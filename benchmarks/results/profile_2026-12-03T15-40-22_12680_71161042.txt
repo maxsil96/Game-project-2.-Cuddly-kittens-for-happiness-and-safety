@@ -1,0 +1,67 @@
+MERIDIAN // SIMULATION PROFILE
+Mode: interactive / workload: live_session / instrumented: true
+Completed seconds: 32 / wall seconds: 32.172 / measured work seconds: 0.474
+Correctness: not checked (live gameplay) / interrupted: false
+Engine: 4.7.2-stable (official) / Windows / Intel(R) Pentium(R) CPU N4200 @ 1.10GHz / rev 695ce213bef6721fbf6f38e8f7a70392507a83c6
+Electrical solver mode: conditional
+Simulated s / wall s: 0.99
+Steps: 32 / median 5.758 ms / P95 7.417 ms / P99 7.508 ms / max 7.508 ms
+Frame max gap: 241.496 ms; step percentile samples: 32
+NAVIGATION (first/repeat in capture; next two frame gaps, not GPU timings)
+electrical.first | visits 1 | sampled gaps 2 | max 241.496 ms
+GRAPHICS / main viewport counters only; steady gaps exclude first two after entry
+Renderer: gl_compatibility / opengl3_angle / GPU: ANGLE (Intel, Intel(R) HD Graphics 505 (0x00005A84) Direct3D11 vs_5_0 ps_5_0, D3D11-30.0.101.1003) / window: (1366, 768) / reported root texture: (1749.0, 984.0) / effective cap: 0
+OMIT (NATIVE diagnostic only): none
+Prepared geometry backend: triangle_array
+Canvas primitives are backend topology counts; legacy canvas_vertices fields alias them.
+Resolution audit: { "requested": "(1366, 768)", "window_mode": 3, "content_scale_size": "(1024, 600)", "content_scale_factor": 1.0, "content_scale_mode": 1, "content_scale_aspect": 4, "root_visible_rect": "[P: (0.0, 0.0), S: (1067.0, 600.0)]", "root_stretch": "[X: (1.280225, 0.0), Y: (0.0, 1.28), O: (0.0, 0.0)]", "root_final": "[X: (1.280225, 0.0), Y: (0.0, 1.28), O: (0.0, 0.0)]", "root_screen": "[X: (1.280225, 0.0), Y: (0.0, 1.28), O: (0.0, 0.0)]", "screen_size": "(1366, 768)", "screen_scale": 1.0, "screen_dpi": 96 }
+ViewportTexture.get_size() reported value; not physical framebuffer proof (Godot #110922)
+electrical.mesh | gaps 1060 | samples 1060 | p50/p95/p99/max 28.450 / 33.280 / 38.266 / 180.075 ms
+  compositions 4 | geometry updates 2 | text updates 4 | latest commands { "line": 82, "circle": 40, "arc": 4, "polyline": 3, "polygon": 5, "rect": 117 } | text entries 100
+  layout: { "logical_size": "(1013.0, 468.0)", "screen_scale": "(1.0, 1.0)", "viewport_transform": "[X: (1.280225, 0.0), Y: (0.0, 1.28), O: (0.0, 0.0)]", "global_with_canvas": "[X: (1.0, 0.0), Y: (0.0, 1.0), O: (16.0, 16.0)]", "screen_transform": "[X: (1.0, 0.0), Y: (0.0, 1.0), O: (16.0, 16.0)]", "viewport_stretch": "[X: (1.280225, 0.0), Y: (0.0, 1.28), O: (0.0, 0.0)]", "cache_pixels": "not applicable", "omit": "none", "geometry_replay_entries": 208, "prepared_stroke": { "backend": "triangle_array", "source_entries": 251, "emitted_entries": 208, "eligible_lines": 82, "grouped_lines": 59, "singleton_lines": 23, "unsupported_lines": 0, "triangle_groups": 20, "run_sizes": { 4: 2, 1: 23, 2: 13, 5: 5 }, "vertices": 2124, "indices": 3186, "triangles": 1062, "hairline_runs": 1, "hairline_source_entries": 5, "fallback_entries": 187 } }
+  triangle replays 2 | submission requests 40 | submitted vertices 4248 | indices 6372
+  root canvas samples 70 | mean/max draws 437.0/437 | mean objects 1700.3 | mean primitives 8394.5
+SCOPE | CALLS | INCLUSIVE ms | EXCLUSIVE ms | MEAN ms | MAX ms | EXCLUSIVE %
+ui.electrical.replay.mesh | 3 | 91.155 | 91.155 | 30.385 | 52.388 | 19.2%
+ui.electrical.text.draw | 5 | 82.208 | 82.208 | 16.442 | 39.843 | 17.3%
+session.readings_publication | 32 | 57.779 | 57.779 | 1.806 | 2.796 | 12.2%
+electrical.diagnostics | 32 | 43.879 | 43.879 | 1.371 | 2.151 | 9.2%
+station.readiness | 64 | 31.657 | 31.657 | 0.495 | 0.760 | 6.7%
+station.demand | 64 | 27.675 | 24.784 | 0.432 | 1.713 | 5.2%
+ui.electrical.geometry.refresh | 3 | 26.900 | 22.328 | 8.967 | 12.241 | 4.7%
+station.step | 32 | 190.011 | 13.345 | 5.938 | 7.508 | 2.8%
+network.advance | 32 | 16.241 | 11.263 | 0.508 | 0.715 | 2.4%
+station.alerts | 32 | 11.167 | 11.167 | 0.349 | 0.503 | 2.4%
+ui.electrical.geometry.first | 1 | 15.822 | 10.717 | 15.822 | 15.822 | 2.3%
+electrical.reuse_check | 64 | 9.817 | 9.817 | 0.153 | 0.267 | 2.1%
+ui.electrical.mesh.prepare | 2 | 9.677 | 9.677 | 4.838 | 5.105 | 2.0%
+network.invalidate_local | 128 | 9.329 | 9.329 | 0.073 | 0.326 | 2.0%
+logistics.advance | 32 | 7.148 | 7.148 | 0.223 | 0.324 | 1.5%
+network.reconcile | 32 | 10.950 | 6.156 | 0.342 | 0.663 | 1.3%
+satellite.advance | 32 | 4.871 | 4.871 | 0.152 | 0.217 | 1.0%
+ui.electrical.initialize | 1 | 4.202 | 4.202 | 4.202 | 4.202 | 0.9%
+electrical.step | 32 | 13.993 | 4.176 | 0.437 | 0.618 | 0.9%
+ui.electrical.initial_readings | 1 | 4.126 | 4.126 | 4.126 | 4.126 | 0.9%
+electrical.solve | 3 | 2.891 | 2.891 | 0.964 | 1.203 | 0.6%
+station.reconcile | 32 | 100.780 | 2.622 | 3.149 | 4.504 | 0.6%
+ui.navigation.electrical | 1 | 10.625 | 2.288 | 10.625 | 10.625 | 0.5%
+station.traffic | 32 | 2.284 | 2.284 | 0.071 | 0.127 | 0.5%
+communications.advance | 32 | 2.137 | 2.137 | 0.067 | 0.139 | 0.5%
+hf.advance | 32 | 0.893 | 0.893 | 0.028 | 0.075 | 0.2%
+station.observations | 32 | 0.672 | 0.672 | 0.021 | 0.067 | 0.1%
+external.advance | 32 | 0.477 | 0.477 | 0.015 | 0.044 | 0.1%
+network.schedule_auto | 32 | 0.246 | 0.246 | 0.008 | 0.011 | 0.1%
+network.schedule_remote | 32 | 0.197 | 0.197 | 0.006 | 0.008 | 0.0%
+ui.navigation.palette | 1 | 0.009 | 0.009 | 0.009 | 0.009 | 0.0%
+Elapsed solver intervals: 32 / reused 32 / fallback 0 / reference 0
+SLOWEST STEPS / SCENARIO SECOND | ms
+259229 | 7.508
+259215 | 7.417
+259218 | 6.767
+259220 | 6.504
+259212 | 6.476
+259210 | 6.367
+259228 | 6.350
+259208 | 6.348
+259207 | 6.303
+259226 | 6.182

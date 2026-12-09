@@ -9,7 +9,7 @@ static func run(check: Callable) -> void:
 	var reading := state.logistics_readings()
 	check.call(reading.bays[Logistics.INSPECTION_BAY].slots.size() == 6 and reading.bays[Logistics.REPAIR_BAY].slots.size() == 6, "Service terminal six observed slots per bay")
 	check.call(reading.bays[Logistics.INSPECTION_BAY].slots[0].state == "READY" and reading.bays[Logistics.INSPECTION_BAY].slots[1].state == "CHARGING" and reading.bays[Logistics.INSPECTION_BAY].slots[1].charge_remaining == 20, "Service terminal observed charge state and eligible timer")
-	check.call(reading.schedule.configured and reading.schedule.targets == 1 and reading.schedule.overdue == 0 and reading.material.operational, "Service terminal truthful installed roster and material status")
+	check.call(reading.schedule.configured and reading.schedule.targets == 7 and reading.schedule.overdue == 0 and reading.material.operational, "Service terminal truthful installed roster and material status")
 	for bay_id in Logistics.BAY_IDS:
 		check.call(reading.bays[bay_id].docked == 6 and reading.bays[bay_id].assigned == 6, "Service terminal initial dock occupancy")
 		for row in reading.bays[bay_id].slots:
@@ -41,7 +41,7 @@ static func run(check: Callable) -> void:
 	check.call(reading.bays[Logistics.INSPECTION_BAY].slots[0].state == "RETRIEVING" and reading.bays[Logistics.INSPECTION_BAY].slots[0].remaining == 70, "Service terminal live recovery timer")
 	check.call(not reading.bays[Logistics.INSPECTION_BAY].slots[0].docked and not reading.bays[Logistics.REPAIR_BAY].slots[0].docked and reading.bays[Logistics.REPAIR_BAY].slots[0].state == "RETRIEVAL" and reading.bays[Logistics.REPAIR_BAY].docked == 5, "Service terminal both retrieval units away")
 	var traffic := state.logistics_traffic_readings()
-	check.call(traffic.travel == [{"slot": 0, "route": "OUT", "progress": 0.0, "recovery": false}] and traffic.bays[Logistics.INSPECTION_BAY].away == 1 and traffic.bays[Logistics.INSPECTION_BAY].due_back == 1 and traffic.bays[Logistics.REPAIR_BAY].due_back == 1 and traffic.next_return == 70, "Service overview retrieval departure and due-back counts")
+	check.call(traffic.travel == [{"slot": 0, "route": "OUT", "progress": 0.0, "recovery": false, "cargo": false}] and traffic.bays[Logistics.INSPECTION_BAY].away == 1 and traffic.bays[Logistics.INSPECTION_BAY].due_back == 1 and traffic.bays[Logistics.REPAIR_BAY].due_back == 1 and traffic.next_return == 70, "Service overview retrieval departure and due-back counts")
 	traffic.travel.clear()
 	check.call(state.logistics_traffic_readings().travel.size() == 1, "Service overview traffic projection is detached")
 	check.call(not session.logistics_command("abandon", "ID-01", true).accepted and publications[0] == 1, "Service terminal cannot abandon reserved target")
@@ -60,7 +60,7 @@ static func run(check: Callable) -> void:
 	check.call(state.logistics_traffic_readings().travel.is_empty() and state.logistics_traffic_readings().next_return == 40, "Service overview work remains off map")
 	session.advance(10.0)
 	traffic = state.logistics_traffic_readings()
-	check.call(traffic.travel == [{"slot": 0, "route": "RETURN", "progress": 0.0, "recovery": true}] and traffic.next_return == 30, "Service overview retrieval return starts linked pair")
+	check.call(traffic.travel == [{"slot": 0, "route": "RETURN", "progress": 0.0, "recovery": true, "cargo": false}] and traffic.next_return == 30, "Service overview retrieval return starts linked pair")
 	session.advance(15.0)
 	traffic = state.logistics_traffic_readings()
 	check.call(traffic.travel.size() == 1 and is_equal_approx(traffic.travel[0].progress, 0.5) and traffic.next_return == 15, "Service overview paired return progress")

@@ -1,4 +1,5 @@
 extends SceneTree
+const ReclamationInstrument = preload("res://ui/reclamation_page.gd")
 const TimingFixture = preload("res://tests/orbital_timing_fixture.gd")
 const Keys = preload("res://ui/mfd_keys.gd")
 const Preferences = preload("res://ui/preferences.gd")
@@ -14,11 +15,23 @@ const Diagram = preload("res://ui/station_link_diagram.gd")
 const NetworkPage = preload("res://ui/network_page.gd")
 const Profiler = preload("res://simulation/debug/simulation_profiler.gd")
 const ProfileWorkloads = preload("res://simulation/debug/profile_workloads.gd")
+const SharedGraphicsCompare = preload("res://tests/shared_graphics_compare.gd")
+const GraphicsIsolation = preload("res://simulation/debug/graphics_isolation.gd")
+const ProfileReport = preload("res://simulation/debug/profile_report.gd")
 const Overview = preload("res://ui/station_overview.gd")
 const ElectricalOverview = preload("res://ui/electrical_overview.gd")
+const PreparedStroke = preload("res://ui/prepared_stroke.gd")
+const GaugeBatch = preload("res://ui/gauge_batch.gd")
+const StrokeBatch = preload("res://ui/stroke_batch.gd")
 const MaintenanceObservations = preload("res://simulation/electrical/maintenance_observations.gd")
 const LogisticsPage = preload("res://ui/logistics_page.gd")
+const DataAlignmentPage = preload("res://ui/data_page.gd")
+const SatelliteAlignmentPage = preload("res://ui/satellite_page.gd")
+const HFAlignmentPage = preload("res://ui/hf_link_page.gd")
 const ServiceCenterPage = preload("res://ui/service_center_page.gd")
+const WarehousePage = preload("res://ui/warehouse_page.gd")
+const WarehouseRails = preload("res://ui/warehouse_rail_topology.gd")
+const WarehouseVisual = preload("res://ui/warehouse_visual_routes.gd")
 const Logistics = preload("res://simulation/logistics/logistics_system.gd")
 var failures := 0
 
@@ -30,7 +43,26 @@ func check(condition: bool, message: String) -> void:
 		failures += 1
 		push_error(message)
 
+# Source-level regression: native hover popup paths must not be reintroduced
+# by dynamic refreshes or custom Control implementations. ItemList's
+# automatic fallback is checked against actual diagnostic rows below.
+func _check_no_hover_tooltip_sources() -> void:
+	var directory := DirAccess.open("res://ui")
+	check(directory != null, "Tooltip policy can inspect production UI sources")
+	if directory == null:
+		return
+	var paths := PackedStringArray(["res://main.tscn"])
+	for filename in directory.get_files():
+		if filename.ends_with(".gd") or filename.ends_with(".tscn"):
+			paths.append("res://ui/" + filename)
+	for path in paths:
+		var source := FileAccess.get_file_as_string(path)
+		check(not source.is_empty(), "Tooltip policy reads " + path)
+		for forbidden in ["tooltip_text", "_get_tooltip(", "_make_custom_tooltip(", "set_item_tooltip(", "set_tooltip("]:
+			check(not source.contains(forbidden), "No floating tooltip source: " + path + " / " + forbidden)
+
 func _run() -> void:
+	_check_no_hover_tooltip_sources()
 	var native = [KEY_F15, KEY_F16, KEY_F17, KEY_F18, KEY_F19, KEY_F20, KEY_F21, KEY_F24, KEY_F23, KEY_F22]
 	var regular = [KEY_F1, KEY_F2, KEY_F3, KEY_F4, KEY_F5, KEY_F6, KEY_F7, KEY_F8, KEY_F9, KEY_F10]
 	for slot in range(10):
@@ -79,19 +111,42 @@ func _run() -> void:
 		check(Palettes.make_theme(id) != null, "Palette theme")
 	await _test_compact_shell_layout()
 	await _test_configuration_layout()
+	_test_prepared_strokes()
+	_test_mixed_geometry()
+	_test_gauge_batch()
+	_test_prepared_shapes()
 	await _test_rendering_preferences()
 	await _test_profiler_interface()
+	await _test_instrument_entry_resources()
+	await _test_alignment_profile_navigation()
 	await _test_save_load_interface()
 	await _test_main_layout()
 	await _test_data_archive_interface()
+	await _test_data_narrative_preview()
+	await _test_data_presentation_retention()
+	await _test_data_scroll_retention()
+	await _test_data_archive_layout()
 	await _test_alert_instruments()
 	await _test_subsystem_navigation()
 	await _test_logistics_navigation()
+	await _test_reclamation_maintenance()
+	await _test_reclamation_telemetry_maintenance()
 	await _test_logistics_layout()
+	await _test_logistics_retention()
+	_test_logistics_header_observation()
 	await _test_logistics_preview()
 	await _test_logistics_live_traffic()
+	await _test_logistics_stock_transfer()
+	await _test_logistics_material_routes()
 	await _test_service_center()
+	await _test_warehouse()
 	await _test_logistics_debug()
+	await _test_shared_graphics_comparison()
+	await _test_graphics_isolation()
+	await _test_graphics_isolation_uncapped_completion()
+	await _test_logistics_benchmark()
+	await _test_logistics_focused_isolation()
+	await _test_logistics_timing()
 	await _test_shared_softkey_holds()
 	await _test_auxiliary_apply_hold()
 	await _test_alert_inspection_hold()
@@ -102,6 +157,7 @@ func _run() -> void:
 	await _test_weld_tie_debug()
 	await _test_maintenance_resize()
 	await _test_comms_live_indications()
+	await _test_comms_ordered_regions()
 	await _test_network_pan_layout()
 	await _test_network_graphical_chain()
 	await _test_remote_node_interface()
@@ -109,11 +165,15 @@ func _run() -> void:
 	await _test_comms_operator_interaction()
 	await _test_satellite_instrument_navigation()
 	await _test_hf_instrument()
+	await _test_secondary_presentation_retention()
 	await _test_production_orbital_instruments()
 	await _test_long_range_instruments()
 	await _test_long_range_overview()
 	var app = Scene.instantiate()
 	app.station_session = Session.new(TimingFixture.new())
+	# This legacy cross-instrument suite asserts stable electrical flow;
+	# normal commissioned production has independent station coverage.
+	app.station_session.state = State.new(TimingFixture.new(), false)
 	root.add_child(app)
 	await process_frame
 	app.preferences.path = path
@@ -127,6 +187,7 @@ func _run() -> void:
 	for slot in range(10):
 		check(app.shell.buttons[slot].vertical == (slot >= 7), "Softkey orientation")
 		check(app.shell.buttons[slot].key_hint == Keys.caption_for(slot, true), "Softkey hint")
+		check(app.shell.buttons[slot].tooltip_text.is_empty(), "Shared softkey has no floating tooltip")
 	check(app.shell.buttons[2].disabled and not app.shell.buttons[1].disabled and not app.shell.buttons[0].disabled and not app.shell.buttons[6].disabled, "Inactive and active tiles")
 	check(app.shell.buttons[0].command == "ELECTRICAL", "Electrical command caption")
 	check(app.shell.buttons[6].command == "CONFIG", "Command caption")
@@ -517,6 +578,7 @@ func _run() -> void:
 	pan_press.pressed = false
 	geometry_map._gui_input(pan_press)
 	check(not geometry_map._dragging and empty_clicks.is_empty(), "Release ends map drag without deselecting")
+	geometry_map._clear_hits() # Synthetic empty-hit fixture, not a production refresh.
 	pan_press.pressed = true
 	geometry_map._gui_input(pan_press)
 	pan_press.pressed = false
@@ -720,6 +782,14 @@ func _run() -> void:
 	check(app.page == "power_management" and app._power_management.selected_source == "geothermal", "Management navigation")
 	check(is_instance_valid(app._balance_header) and ElectricalOverview.balance_metrics(app._balance_snapshot)[1].label == "DEL / DEMAND", "Shared station demand header on management")
 	check(app._balance_axes.size() == 3 and app._balance_states.size() == 3, "All diagnostic annunciators include named states")
+	# Header width is assigned by the deferred container layout.
+	await process_frame
+	await process_frame
+	var balance_motion := InputEventMouseMotion.new()
+	balance_motion.position = ElectricalOverview.diagnostic_rect(app._balance_header.size.x).get_center() * ElectricalOverview.header_scale(app._balance_header.size.x)
+	app._balance_header.gui_input.emit(balance_motion)
+	check(app._balance_hot and app._balance_header.tooltip_text.is_empty() and app._balance_header.mouse_default_cursor_shape == Control.CURSOR_POINTING_HAND, "Shared electrical header retains hover without legacy popup")
+	app._clear_balance_hover()
 	check(ElectricalOverview.DIAGNOSTIC_RECT.size.x < 324.0 and ElectricalOverview.DIAGNOSTIC_RECT.size.x > 88.0 and ElectricalOverview.POWER_START > ElectricalOverview.DIAGNOSTIC_RECT.end.x, "Compact diagnostic block retains room for named states")
 	check(ElectricalOverview.HEADER_SIZE.y < 52.0 and app._balance_header.custom_minimum_size.y == ElectricalOverview.HEADER_SIZE.y, "Compact shared strip reduces subsystem minimum height")
 	for width in [800.0, 960.0, 1366.0, 2560.0]:
@@ -1004,13 +1074,14 @@ func _run() -> void:
 	var snapshot: Dictionary = app._electrical_overview._readings
 	var residual_initial: float = model.consumer_reading("RESIDUAL").requested_kw
 	check(snapshot == model.readings(), "Instrument starts from complete model snapshot")
-	check(snapshot.consumers.size() == 12 and is_equal_approx(snapshot.demand_kw, 100.0), "Installed communications and logistics base loads conserve nominal demand")
+	check(snapshot.consumers.size() == 25 and is_equal_approx(snapshot.demand_kw, 100.0), "Installed communications and logistics base loads conserve nominal demand")
 	check(model.consumer_reading("HF-01").description == "HF TRANSCEIVER" and model.consumer_reading("HTG-01").description == "SAT-01 HEATER", "Installed consumer descriptions")
 	check(preload("res://ui/electrical_distribution.gd").consumer_power(0.08) == "80 W" and preload("res://ui/electrical_distribution.gd").consumer_power(2.0) == "2.00 kW", "Scale-aware consumer units")
 	var instrument = app._electrical_overview
 	check(instrument._interaction_canvas.get_parent() == instrument and instrument._interaction_canvas.mouse_filter == Control.MOUSE_FILTER_IGNORE and instrument._interaction_canvas.draw.is_connected(instrument._draw_interactions), "POWER interaction overlay is independent and non-interactive")
-	check(instrument._static_target == instrument._static_surface and instrument._static_texture.mouse_filter == Control.MOUSE_FILTER_IGNORE and instrument._static_viewport.gui_disable_input, "Static schematic cache is separate and non-interactive")
-	check(instrument._static_surface.draw.is_connected(instrument._draw_cached_geometry) and instrument._static_texture.texture == instrument._static_viewport.get_texture(), "Static cache uses retained render target")
+	check(instrument._draw_regions.size() == 4, "Production schematic uses four native geometry surfaces")
+	for region in instrument._draw_regions:
+		check(region.target.get_parent() == instrument and region.target.mouse_filter == Control.MOUSE_FILTER_IGNORE, "Regional schematic geometry cannot consume input")
 	check(instrument._text_canvas.get_parent() == instrument and instrument._text_canvas.mouse_filter == Control.MOUSE_FILTER_IGNORE and instrument._text_canvas.draw.is_connected(instrument._draw_direct_text), "Cached schematic text is drawn in the main viewport")
 	instrument._rebuild_static_cache()
 	check(not instrument._geometry_commands.is_empty() and not instrument._text_commands.is_empty(), "Static cache records shapes and text separately")
@@ -1051,6 +1122,12 @@ func _run() -> void:
 	check(stopped_key != instrument._static_signature(operation), "Generator aborted-start glyph invalidates static presentation")
 	var cached_regions: Array = instrument._hit_regions()
 	check(is_same(cached_regions, instrument._hit_regions()), "POWER mouse hit regions reuse cached layout")
+	var hover_motion := InputEventMouseMotion.new()
+	hover_motion.position = ElectricalOverview.diagnostic_rect(instrument.size.x).get_center() * ElectricalOverview.header_scale(instrument.size.x)
+	instrument._gui_input(hover_motion)
+	check(instrument._hover_target == "diagnostics" and not instrument._hover_hint().is_empty() and instrument.tooltip_text.is_empty() and instrument.mouse_default_cursor_shape == Control.CURSOR_POINTING_HAND, "Electrical hover retains contextual hint and cursor without popup")
+	instrument._clear_hover()
+	check(instrument._hover_target.is_empty() and instrument.tooltip_text.is_empty() and instrument.mouse_default_cursor_shape == Control.CURSOR_ARROW, "Electrical hover clears without popup")
 	var unrelated_regions: Dictionary = snapshot.duplicate(true)
 	unrelated_regions.fuel_l -= 0.1
 	instrument.refresh(unrelated_regions)
@@ -1560,7 +1637,7 @@ func _run() -> void:
 		check(app._distribution.palette_id == id and app._distribution._snapshot == model.readings(), "Distribution palette and telemetry")
 	app._dispatch(7)
 	# Preserve empty-feeder/pagination coverage with an explicit fixture.
-	for id in ["IBAY-01", "RBAY-01", "MAT-01"]:
+	for id in ["IBAY-01", "RBAY-01", "MAT-01", "HND-01", "HND-02", "RCV-01", "DSP-01", "DCK-01", "DCK-02"] + State.Reclamation.IDS:
 		check(model.consumer_reading(id).feeder_id == "FDR-03", "Logistics consumer default feeder")
 		check(model.assign_consumer(id, "FDR-04"), "Prepare empty FDR-03 fixture")
 	app._refresh_overview()
@@ -1725,6 +1802,14 @@ func _test_electrical_maintenance() -> void:
 		var zone_rect: Rect2 = zone.rect
 		_click_schematic(overview, zone_rect.get_center())
 		check(overlay.selected_key == zone.key and overlay.selected_target == zone.target and overlay._details.get("id") == zone.target and overlay._popup.visible, "Each installed maintenance representation opens correct popup: " + String(zone.key))
+		var details: Dictionary = overlay._details
+		var popup_rect: Rect2 = overlay._popup_rect()
+		check(details.has("external_panels") and details.header_rows == details.rows and is_equal_approx(popup_rect.size.x, 400.0) and Rect2(Vector2.ZERO, overlay.size).encloses(popup_rect), "All electrical identities share the fitted structured popup: " + String(zone.key))
+		if zone.target != "BT-01":
+			check(details.integrated.is_empty() and details.faults.is_empty() and details.fault_empty_text == "NO PHYSICAL ASSESSMENT AVAILABLE" and details.external_panels[0][0] == "NOT IMPLEMENTED" and details.external_panels[1][0] == "NOT IMPLEMENTED", "Read-only popup preserves unknown assessment without fabricated service: " + String(zone.key))
+			for i in range(2):
+				var point: Vector2 = overlay._service_button_rect(i).get_center()
+				check(not overlay.action_available(["INSPECT", "REPAIR"][i], zone.target) and overlay._binding_at(point).get("kind") == "popup", "Unmodeled request is disabled and opaque: " + String(zone.key))
 		overlay.close_popup()
 	check(model.export_state() == before and model.readings() == snapshot, "Observation resolution and all maintenance selections leave installed state unchanged")
 	var tie_point: Vector2 = overlay.get_global_rect().position + overlay._origin() + Vector2(480, 157) * overlay._factor()
@@ -1881,10 +1966,12 @@ func _test_weld_tie_debug() -> void:
 			app._dispatch(7)
 			await process_frame
 		overview = app._electrical_overview
+		check(is_instance_valid(overview._tie_fault_effect) and overview._tie_fault_effect.is_processing(), "Faulted overview reentry reconstructs retained mismatch layer")
 		app._set_maintenance_mode(true)
 		_click_schematic(overview, Vector2(480, 157))
 		var details: Dictionary = overview._maintenance._details
 		check(details.get("rows", []).has(["POSITION FEEDBACK", "MISMATCH"]) and details.get("condition") == "NOT ASSESSED", "Maintenance details reveal symptom but not latent weld")
+		check(details.get("faults", []) == [{"name": "POSITION MISMATCH", "status": "REQUIRES INSPECTION", "cost": "UNKNOWN", "role": "fault"}] and details.get("integrated", {}).is_empty(), "H1 marks observable mismatch red without latent cost or tooling")
 		# Follow the real persistent alert's inspection route, not a direct
 		# model call masquerading as a player command.
 		var state: State = session.state
@@ -1899,6 +1986,7 @@ func _test_weld_tie_debug() -> void:
 			# Exercise the exact bounded stripe cache independently of whether
 			# headless rendering emits the popup's draw callback.
 			var popup_rect: Rect2 = overlay._popup_rect()
+			check(is_equal_approx(popup_rect.size.x, 400.0) and overlay._service_panel_rect(0, popup_rect).size == overlay._service_panel_rect(1, popup_rect).size, "H1 shared 400px popup has equal external elements")
 			var header_rect := Rect2(popup_rect.position, Vector2(popup_rect.size.x, 26))
 			overlay._refresh_cap_geometry(header_rect)
 			var left_bands: Array = overlay._left_cap_bands
@@ -1941,6 +2029,7 @@ func _test_weld_tie_debug() -> void:
 			check(state.export_state() == before, "Held inspection request cannot reactivate after availability changes")
 			_comms_click(inspect_point)
 			check(overlay._details.service_rows[0][1].contains("ARRIVES IN 30s") and not overlay.action_available("INSPECT", "BT-01") and overlay._service_feedback.get("accepted", false), "Actual popup request assigns inspection, retains selection and shows feedback")
+			check(overlay._details.external_panels[0][3] == "ARRIVES IN 30s" and overlay._details.external_panels[1][2] == "NO ACTIVE WORK" and overlay._popup_rect() == popup_rect, "H1 inspection timer independent of repair element and stable geometry")
 			session.set_time_rate(5)
 			session.advance_realtime(5.8)
 			check(overlay._details.service_rows[0][1].contains("ARRIVES IN 1s"), "Outbound countdown ends at arrival")
@@ -1955,10 +2044,46 @@ func _test_weld_tie_debug() -> void:
 			check(overlay._popup_hover == "REPAIR", "Newly enabled repair request highlights")
 			overlay._clear_pointer()
 			check(overlay._popup_hover.is_empty(), "Pointer exit clears button highlight")
+			# Supply the real handling and transfer path. Requesting repair
+			# first creates an order; a ready sortie is assigned after staging.
+			check(model.set_generator_running_for_scenario("GT-03", true) and model.set_connected("GT-03", true) and model.set_feeder_priority("FDR-03", 1), "Material repair fixture supply")
+			state.refresh_communications_power()
+			app._refresh_overview()
 			_comms_click(repair_point)
-			check(overlay._details.service_rows[0][1].contains("REPAIR") and overlay._service_feedback.get("accepted", false), "Actual popup repair request dispatches")
+			check(overlay._details.service_rows[0][1].contains("REPAIR") and overlay._service_feedback.get("accepted", false) and state.material_order.is_repair_order(), "Actual popup authorizes material fulfillment")
+			var cancel_id: int = overlay.action_job_id("CANCEL")
+			check(cancel_id > 0 and overlay.action_available("CANCEL", "BT-01") and overlay._details.faults[0].cost == "05 ELECTRICAL", "H1 exact repair authorization and derived cost")
+			var authorized_state := state.export_state()
+			check(not session.equipment_service_command("CANCEL", "BT-01", cancel_id + 1).accepted and state.export_state() == authorized_state, "Stale cancellation identity is rejected without mutation")
+			var cancel_copy := Session.new(TimingFixture.new())
+			var cancel_problem := cancel_copy.state.restore_candidate(authorized_state)
+			check(cancel_problem.is_empty(), "Cancellation preview restores: " + cancel_problem)
+			if cancel_problem.is_empty():
+				check(cancel_copy.equipment_service_command("CANCEL", "BT-01", cancel_id).accepted, "Exact eligible authorization uses normal cancellation boundary")
+				check(not cancel_copy.equipment_service_command("CANCEL", "BT-01", cancel_id).accepted, "Canceled authorization cannot be canceled twice")
+			cancel_copy.free()
+			for second in range(120):
+				if state.material_status_for("BT-01") == State.MaterialOrder.CARRIED:
+					break
+				session.advance(1.0)
+			check(state.material_status_for("BT-01") == State.MaterialOrder.CARRIED, "Material fulfillment dispatches actual repair")
+			var dispatched_state: Dictionary = state.export_state()
+			app._dispatch(4)
+			_tap_button_signals(app._logistics_page.facility_buttons["logistics_service"])
+			await process_frame
+			check(app.page == "logistics_service" and state.export_state() == dispatched_state, "Service navigation during active repair preserves station state")
+			app._dispatch(1)
+			await process_frame
+			overview = app._electrical_overview
+			check(is_instance_valid(overview._tie_fault_effect) and overview._tie_fault_effect.is_processing(), "Repair in flight retains fault animation after reentry")
+			app._set_maintenance_mode(true)
+			_click_schematic(overview, Vector2(480, 157))
+			overlay = overview._maintenance
+			origin = overlay.get_global_rect().position
+			check(overlay._details.service_rows[0][1].contains("REPAIR") and not overlay.action_available("REPAIR", "BT-01"), "Reopened maintenance reads current repair rather than stale eligibility")
 			session.advance(40.0)
 			check(overlay._details.condition == "VERIFY AFTER REPAIR" and overlay._details.service_rows[2][1].begins_with("SUCCESS") and not overlay.action_available("REPAIR", "BT-01") and not model.readings().tie.closed and not model.tie_position_mismatch(), "Repair follows previous OPEN but receipt is not physical health verification")
+			check(overlay._details.faults.size() == 1 and overlay._details.faults[0].status == "VERIFICATION REQUIRED" and overlay._details.faults[0].role == "unknown", "Post-repair verification is neutral rather than an active fault")
 			app._dispatch(7)
 			app._dispatch(7)
 			check(is_instance_valid(overview._tie_fault_effect) and not overview._tie_fault_effect.visible and not overview._tie_fault_effect.is_processing(), "Repair stops and hides animation without a further command")
@@ -1977,7 +2102,7 @@ func _test_maintenance_resize() -> void:
 	# A standalone overview allows deterministic logical sizes independent of
 	# the runner window. No model publication occurs between the two layouts.
 	var model = State.new(TimingFixture.new()).electrical
-	var probe := ElectricalOverview.new("amber", false)
+	var probe := ElectricalOverview.new("amber")
 	probe.size = Vector2(960, 450)
 	root.add_child(probe)
 	await process_frame
@@ -2133,6 +2258,8 @@ func _test_electrical_pointer_access() -> void:
 	app._dispatch(9)
 	var diagnostics = app._diagnostics_page
 	check(diagnostics._finding_list.item_count == diagnostics.finding_count() and diagnostics.finding_count() > 1, "Current findings have direct rows in SYS")
+	for i in range(diagnostics._finding_list.item_count):
+		check(not diagnostics._finding_list.is_item_tooltip_enabled(i), "Electrical finding disables native item tooltip fallback")
 	if diagnostics.finding_count() > 1:
 		diagnostics._finding_list.item_selected.emit(1)
 		check(diagnostics.position().finding == diagnostics._finding_list.get_item_metadata(1), "Finding row selects stable identity")
@@ -2273,6 +2400,138 @@ func _test_subsystem_navigation() -> void:
 	app.queue_free()
 	await process_frame
 
+# Compare submitted native primitives against the single authored reference.
+# This verifies ordered barriers and exact endpoint/colour/width inventory,
+# not physical-pixel corner rasterization or font fidelity on target hardware.
+func _reclamation_expanded_plan(plan: Array) -> Array:
+	var result: Array = []
+	for command in plan:
+		if command[0] == "multiline":
+			var points: PackedVector2Array = command[1]
+			for i in range(0, points.size(), 2):
+				result.append(["line", points[i], points[i + 1], command[2], command[3]])
+		elif command[0] == "caption":
+			result.append(["caption", command[1]])
+		else:
+			result.append(command)
+	return result
+
+func _check_reclamation_lamp_plan(plant: ReclamationInstrument) -> void:
+	var groups: Array = []
+	# Exercise active, inactive and unavailable text using the same native source.
+	for i in range(6):
+		groups.append(plant._lamp_commands(plant._plant_lamp_rect(i), plant.PLANT_LAMPS[i], i == 0, "alert_warning", i != 5))
+	for i in range(4):
+		for row in range(3):
+			groups.append(plant._lamp_commands(plant._line_lamp_rect(i, row), plant.LINE_LAMPS[row], row == 1 and i == 0, "alert_warning", i != 3))
+	var native := plant._lamp_plan(groups, false)
+	var grouped := plant._lamp_plan(groups, true)
+	var expanded := _reclamation_expanded_plan(grouped)
+	var reference := _reclamation_expanded_plan(native)
+	check(expanded.size() == reference.size() and native.size() == 72, "Reclamation lens bank preserves 18 complete native lamps")
+	for command in reference:
+		check(reference.count(command) == expanded.count(command), "Reclamation lens grouping preserves exact face, edge and text inventory")
+	# Explicit independent small labels guarantee a real batching opportunity,
+	# even on a font for which the authored bank must conservatively fall back.
+	var first := plant._lamp_commands(Rect2(0, 0, 140, 30), "A", false, "alert_warning")
+	var second := plant._lamp_commands(Rect2(160, 0, 140, 30), "B", false, "alert_warning")
+	var separate := plant._lamp_plan([first, second], true)
+	check(separate.size() < 8 and _reclamation_expanded_plan(separate).size() == 8, "Disjoint native lens edges batch with unchanged segment count")
+	check(plant._lamp_plan([first, first], true) == plant._lamp_plan([first, first], false), "Overlapping lens coverage retains original painter order")
+
+func _check_reclamation_mimic_plan(plant: ReclamationInstrument) -> void:
+	var source: Array = []
+	for command in plant._mimic_source_commands:
+		if command[0] == "annunciators":
+			source.append_array(plant._annunciator_commands(false))
+		else:
+			source.append(command)
+	var native := _reclamation_expanded_plan(source)
+	var grouped := _reclamation_expanded_plan(plant._mimic_plan)
+	check(native.size() == grouped.size(), "Reclamation native grouping preserves primitive and caption count")
+	for command in native:
+		check(native.count(command) == grouped.count(command), "Reclamation native grouping preserves exact authored primitive")
+	var native_frames := _reclamation_expanded_plan(plant._annunciator_commands(false))
+	var grouped_frames := _reclamation_expanded_plan(plant._mimic_bevel_plan)
+	check(native_frames.size() == grouped_frames.size() and plant._mimic_bevel_plan.size() < native_frames.size(), "Reclamation disjoint bevel batch reduces submitted commands")
+	check(grouped_frames.slice(0, 10) == native_frames.slice(0, 10), "Reclamation parent mounting plate order unchanged")
+	var native_barriers: Array = []
+	var grouped_barriers: Array = []
+	# Outside the disjoint child bevel bank, preserve every noncaption
+	# primitive's original sequence; that bank has its own coverage proof.
+	for command in native:
+		if command[0] != "caption" and command not in native_frames:
+			native_barriers.append(command)
+	for command in grouped:
+		if command[0] != "caption" and command not in grouped_frames:
+			grouped_barriers.append(command)
+	check(native_barriers == grouped_barriers, "Reclamation geometry retains authored noncaption barriers")
+	# Grouped lettering is optional on fonts with larger bounds.
+	var count: int = plant._mimic_caption_count
+	if count > 0:
+		for command in plant._mimic_plan.slice(-count):
+			var found := false
+			for original in plant._mimic_source_commands:
+				if original[0] == "caption" and original[1] == command[1] and original[2].has_area() and original[2].encloses(plant._caption_bounds(original[1])):
+					found = true
+					break
+			check(found, "Reclamation moved caption has authored safe area and fitting font bounds")
+
+func _test_reclamation_register_retention(plant: ReclamationInstrument) -> void:
+	var initial: Dictionary = plant._readings.duplicate(true)
+	var counts: Array[int] = []
+	for index in range(plant._register_layers.size()):
+		counts.append(0)
+		plant._register_layers[index].draw.connect(func(): counts[index] += 1)
+	await process_frame
+	await process_frame
+	check(plant._register_layers.size() == 11 and plant._registers.get_child_count() == 11, "Reclamation keeps bounded ordered native register sections")
+	var before := counts.duplicate()
+	var previous_profiler := plant.presentation_profiler
+	var register_capture := Profiler.new()
+	plant.presentation_profiler = func(): return register_capture
+	var unrelated := initial.duplicate(true)
+	unrelated["test_irrelevant_metadata"] = 1
+	plant.refresh(unrelated)
+	await process_frame
+	await process_frame
+	check(counts == before, "Unrelated observation retains all reclamation register sections")
+	var retained: Dictionary = register_capture.report().frames.graphics.get("reclamation.native", {}).get("region_work", {})
+	check(retained.get("register_sections_changed", -1) == 0 and retained.get("register_sections_retained", 0) == 11, "Reclamation retention counters survive profiler export")
+	var changed := unrelated.duplicate(true)
+	changed.drone_returns = {"reporting": true, "rows": [{"drone": "RD-01", "category": "MECHANICAL", "units": 5, "phase": "IN TRANSIT", "remaining": 30}]}
+	plant.refresh(changed)
+	await process_frame
+	await process_frame
+	for i in range(counts.size()):
+		check(counts[i] == before[i] + int(i == 2), "Scrap return observation updates only custody register")
+	before = counts.duplicate()
+	changed = changed.duplicate(true)
+	changed.drone_returns.rows[0].remaining = 29
+	plant.refresh(changed)
+	await process_frame
+	await process_frame
+	for i in range(counts.size()):
+		check(counts[i] == before[i] + int(i == 2), "Scrap countdown retains gauges and grouped annunciator bank")
+	before = counts.duplicate()
+	changed = changed.duplicate(true)
+	changed.drone_returns = {"reporting": false}
+	plant.refresh(changed)
+	await process_frame
+	await process_frame
+	check(counts[2] == before[2] + 1 and plant._register_keys[2][2] == [false, []], "Unavailable scrap observation clears retained displayed custody")
+	before = counts.duplicate()
+	plant._select_equipment("RCL-01")
+	await process_frame
+	await process_frame
+	for i in range(counts.size()):
+		check(counts[i] == before[i] + int(i in [0, 10]), "Selection changes only outline and feedback sections")
+	plant._select_equipment("RCL-01")
+	plant.presentation_profiler = previous_profiler
+	plant.refresh(initial)
+	await process_frame
+	await process_frame
+
 func _test_logistics_navigation() -> void:
 	var app = Scene.instantiate()
 	app.station_session = Session.new(TimingFixture.new())
@@ -2295,8 +2554,132 @@ func _test_logistics_navigation() -> void:
 		check(app.page == "logistics", "Facility command requires a captured press")
 		_tap_button_signals(target)
 		check(app.page == destination and app.shell.buttons[4].subsystem_active, "Direct facility navigation")
+		# The old overview is still queued for deletion here. Test its stale
+		# signal before any process_frame can release it.
 		overview.facility_requested.emit("logistics_warehouse")
 		check(app.page == destination, "Stale overview cannot navigate")
+		if destination == "logistics_reclamation":
+			var plant = app._logistics_page
+			check(plant is ReclamationInstrument and plant._targets.size() == 7, "Reclamation live process mimic represents all seven assemblies")
+			check(plant._readings == app.station_session.state.reclamation_readings() and not plant.is_processing(), "Reclamation uses detached observations and idle animation stops")
+			check(plant.mimic_backend() == "native_grouped" and plant._mimic.get_parent() == plant and plant._mimic.get_child_count() == 0, "Reclamation uses native schematic without an offscreen viewport")
+			_check_reclamation_mimic_plan(plant)
+			_check_reclamation_lamp_plan(plant)
+			await _test_reclamation_register_retention(plant)
+			await process_frame
+			check(plant._chrome.position == Vector2.ZERO and is_equal_approx(plant._chrome.scale.x, ElectricalOverview.header_scale(plant.size.x))
+				and plant._offset.y + 38.0 * plant._scale >= 38.0 * plant._chrome.scale.x - 0.01
+				and is_equal_approx(plant._offset.y + 440.0 * plant._scale, plant.size.y), "Reclamation header anchored like Electrical and body clears header")
+			check(plant._operation_detail({"reporting": true, "admission": {"reason": "MFG. DELAY", "remaining": 84}}) == "MFG. DELAY / 01:24", "Reclamation admission countdown formatting")
+			var lamp_reading := {"equipment": {"EXP-01": {"reporting": true, "status": "STANDBY"}}, "transfer": {"reporting": true, "phase": "WAIT RECEIPT"}, "finished": {"reporting": true, "total": 15, "reserved": 5}}
+			var lamps: Dictionary = plant._plant_annunciators(lamp_reading)
+			check(lamps.flags[2] and lamps.flags[3] and lamps.known[2] and lamps.known[3], "Carrier blockage and fully committed staging light annunciators")
+			lamp_reading.transfer.phase = "RECEIPT PAUSED"
+			check(plant._plant_annunciators(lamp_reading).flags[2], "Interrupted receiving lights export blocked")
+			lamp_reading.transfer.phase = "IN TRANSIT"
+			lamp_reading.finished.reserved = 4
+			lamps = plant._plant_annunciators(lamp_reading)
+			check(not lamps.flags[2] and not lamps.flags[3], "Moving carrier and available staging clear annunciators")
+			lamp_reading.equipment["IMP-01"] = {"status": "ACTIVE", "reporting": true, "diagnosed_fault": true, "strategic_feed_available": false}
+			lamp_reading.equipment["RCL-01"] = {"status": "RESTORING", "reporting": true, "diagnosed_fault": true}
+			lamps = plant._plant_annunciators(lamp_reading)
+			check(lamps.flags[0] and lamps.flags[1] and lamps.flags[5] and lamps.known[0] and lamps.known[1] and lamps.known[5], "Maintenance captions do not mask diagnosed plant faults or inhibited feed")
+			var line_lamps: Dictionary = plant._line_annunciators({"status": "SHUTDOWN", "enabled": false, "diagnosed_fault": true, "restoring_tooling": true})
+			check(line_lamps.flags == [true, true, true] and line_lamps.known == [true, true, true], "Line shutdown fault and restoration lamps can coexist")
+			line_lamps = plant._line_annunciators({"status": "UNAVAILABLE", "enabled": false})
+			check(line_lamps.flags == [true, false, false] and line_lamps.known == [true, false, false], "Line outage preserves shutdown intent and marks live fault/restoration unknown")
+			line_lamps = plant._line_annunciators({"status": "OFF", "enabled": false})
+			check(line_lamps.known == [true, false, false], "Isolated line does not assert live fault or restoration clearance")
+			for button in plant._targets.values():
+				check(app.shell.content.get_global_rect().grow(1.0).encloses(button.get_global_rect()), "Reclamation equipment target stays inside workspace")
+			_tap_button_signals(plant._targets["RCL-01"])
+			check(plant.selected_id == "RCL-01" and not plant._enable_button.disabled, "Reclamation direct selection exposes validated equipment command")
+			check(plant._plant_lamp_rect(5).end.y == plant._line_lamp_rect(3, 2).end.y
+				and plant._enable_button.position.y + plant._enable_button.size.y <= plant._plant_lamp_rect(0).position.y
+				and plant._enable_button.position.x < plant._line_lamp_rect(0, 0).position.x, "Reclamation annunciators share bottom edge and plant command is above its matrix")
+			check(ReclamationInstrument.RETURN_LABEL.position.y > ReclamationInstrument.HOPPER.end.y and not ReclamationInstrument.RETURN_LABEL.intersects(ReclamationInstrument.EQUIPMENT_PANEL), "Reclamation return and equipment registers fit below preparation equipment")
+			var overflow_route := ReclamationInstrument._overflow_route()
+			check(overflow_route.size() == 3 and overflow_route[0].y == ReclamationInstrument.RETURN_LABEL.position.y
+				and overflow_route[0].x > ReclamationInstrument.HOPPER.end.x and overflow_route[0].x < ReclamationInstrument.RECLAIM.position.x
+				and overflow_route[0].x == overflow_route[1].x and overflow_route[2] == Vector2(ReclamationInstrument.DEPOT_TERMINAL.position.x, plant._strategic_start().y), "Overflow route runs between assemblies to opposite depot port")
+			var prior_readings: Dictionary = plant._readings
+			var motion_fixture := {"drone_returns": {"reporting": true, "rows": [], "recent_diverted": 3}}
+			plant.refresh(motion_fixture, 1)
+			check(plant._flow_routes == [overflow_route], "Confirmed diversion alone activates native overflow particles")
+			plant.refresh({"drone_returns": {"reporting": true, "rows": []}}, 1)
+			check(plant._flow_routes.is_empty(), "Idle returns do not activate overflow motion")
+			plant.refresh(prior_readings, 0)
+			check(ReclamationInstrument.DEPOT_TERMINAL.position.x == ReclamationInstrument.RECLAIM.position.x and ReclamationInstrument.RAW_CONTENTS.end.y < ReclamationInstrument.HOPPER.position.y, "Raw register and depot aligned above respective assemblies")
+			check(ReclamationInstrument.EQUIPMENT_PANEL.end.x == ReclamationInstrument.RECLAIM.end.x and ReclamationInstrument.EQUIPMENT_PANEL.encloses(ReclamationInstrument.EQUIPMENT_CONTROL), "Equipment control panel aligns with reclaimator right edge")
+			check(ReclamationInstrument.drone_return_rows({"reporting": true, "rows": [{"drone": "RD-01", "category": "ELECTRICAL", "units": 5, "phase": "IN TRANSIT", "remaining": 24}, {"drone": "RD-02", "category": "MECHANICAL", "units": 5, "phase": "AWAIT PICKUP", "remaining": 41}]}) == [["RD-01", "05 ELEC", "IN TRANSIT", "00:24"], ["RD-02", "05 MECH", "AWAIT PICKUP", "00:41"]], "Reclamation drone register distinguishes committed pickup and carried cargo")
+			check(ReclamationInstrument.drone_return_rows({"reporting": false}).is_empty(), "Reclamation drone register suppresses unavailable rows")
+			check(plant._hopper_polygon(0).is_empty() and plant._hopper_hatch_at(0).is_empty()
+				and not plant._hopper_hatch.is_empty(), "Reclamation empty hopper has no fill, fixed hatch prepared")
+			var hatch_before: PackedVector2Array = plant._hopper_hatch.duplicate()
+			for units in [1, 25, 50, 100, 150, 200]:
+				var level: float = plant._hopper_level(units)
+				var polygon: PackedVector2Array = plant._hopper_polygon(units)
+				var hatch: PackedVector2Array = plant._hopper_hatch_at(units)
+				check(polygon.size() >= 4 and is_equal_approx(polygon[0].y, level)
+					and level >= ReclamationInstrument.HATCH_TOP and level < ReclamationInstrument.HATCH_BOTTOM, "Reclamation proportional hopper level")
+				var inside := hatch.size() % 2 == 0
+				for point in hatch:
+					var span: Vector2 = plant._hopper_span(point.y)
+					inside = inside and point.y >= level - 0.002 and point.y <= ReclamationInstrument.HATCH_BOTTOM + 0.002
+					inside = inside and point.x >= span.x - 0.002 and point.x <= span.y + 0.002
+				check(inside and (units < 200 or hatch == hatch_before), "Reclamation hatch remains clipped to vessel and observed level")
+			check(plant._hopper_hatch == hatch_before, "Reclamation hatch lattice stays fixed across fill levels")
+			for i in range(6):
+				var lamp: Rect2 = plant._plant_lamp_rect(i)
+				check(ReclamationInstrument.PLANT_PLATE.encloses(lamp)
+					and lamp.encloses(plant._lamp_face_rect(lamp)), "Reclamation plant window recessed inside plate")
+			for i in range(4):
+				for row in range(3):
+					var lamp: Rect2 = plant._line_lamp_rect(i, row)
+					check(ReclamationInstrument.LINE_PLATE.encloses(lamp)
+						and lamp.encloses(plant._lamp_face_rect(lamp)), "Reclamation line window recessed inside plate")
+			var axis: float = ReclamationInstrument.HOPPER.get_center().y
+			check(ReclamationInstrument.RECLAIM.get_center().y == axis
+				and ReclamationInstrument.EXPORT.get_center().y == axis
+				and (ReclamationInstrument.BUFFERS[0].get_center().y + ReclamationInstrument.BUFFERS[3].get_center().y) * 0.5 == axis
+				and (ReclamationInstrument.LINE_RECTS[0].get_center().y + ReclamationInstrument.LINE_RECTS[3].get_center().y) * 0.5 == axis, "Reclamation device chain shares a common vertical center")
+			var intake: PackedVector2Array = plant._intake_route()
+			check(intake[0] == Vector2(ReclamationInstrument.HOPPER.end.x, axis)
+				and intake[-1] == Vector2(ReclamationInstrument.RECLAIM.position.x, axis), "Reclamation intake trace matches centered devices")
+			for index in range(4):
+				var prep: PackedVector2Array = plant._reclaim_route(index)
+				var output: PackedVector2Array = plant._output_route(index)
+				check(prep[0] == Vector2(ReclamationInstrument.RECLAIM.end.x, axis)
+					and prep[-1] == Vector2(ReclamationInstrument.BUFFERS[index].position.x, ReclamationInstrument.BUFFERS[index].get_center().y), "Reclamation preparation trace matches shifted equipment")
+				check(output[0] == Vector2(ReclamationInstrument.LINE_RECTS[index].end.x, ReclamationInstrument.LINE_RECTS[index].get_center().y)
+					and output[-1] == Vector2(ReclamationInstrument.EXPORT.position.x, axis), "Reclamation output trace matches shifted equipment")
+				check(plant._line_label_rect(index).end.y <= plant._line_lamp_rect(index, 0).position.y
+					and plant._line_label_rect(index).position.y <= ReclamationInstrument.ANNUNCIATOR_RULE_Y
+					and plant._line_label_rect(index).end.y >= ReclamationInstrument.ANNUNCIATOR_RULE_Y, "Reclamation equipment label inset in annunciator divider")
+			for category in range(4):
+				for line in range(4):
+					var route: PackedVector2Array = plant._prepared_route(category, line)
+					if (category >> 1) == (line >> 1):
+						check(not route.is_empty() and route[0].x == ReclamationInstrument.BUFFERS[category].end.x
+							and route[-1] == plant._prepared_inlet(line), "Reclamation paired feed route matches inlet")
+					else:
+						check(route.is_empty(), "Reclamation no incompatible pair route")
+				var strategic: PackedVector2Array = plant._strategic_route(category)
+				check(strategic[-1] == plant._strategic_inlet(category) and strategic[-1] != plant._prepared_inlet(category), "Reclamation distinct strategic inlet")
+				check(strategic.size() == 4 and strategic[0].y == strategic[1].y and strategic[0] == plant._strategic_start()
+					and strategic[1].x == strategic[2].x and strategic[2].y > strategic[1].y, "Strategic feed runs straight then down")
+			check(ReclamationInstrument.EXPORT_STATUS.end.y < ReclamationInstrument.EXPORT.position.y
+				and ReclamationInstrument.WAREHOUSE_LINK.position.y > ReclamationInstrument.EXPORT.end.y
+				and app.shell.content.get_global_rect().grow(1.0).encloses(plant._warehouse_button.get_global_rect()), "Export status and navigation fit around export assembly")
+			check(plant._export_status_rows({}) == ["NO TELEMETRY", "--", "", ""], "Export register distinguishes unknown readings")
+			var observed := {"production_available": true, "equipment": {"EXP-01": {"reporting": true, "status": "ACTIVE", "work": {"category": "MECHANICAL", "units": 5, "remaining": 3}}}, "transfer": {"reporting": true, "phase": "IDLE"}}
+			check(plant._export_status_rows(observed) == ["LOADING", "MECHANICAL", "05 COMMITTED", "LOAD 00:03"], "Export register shows actual loading batch")
+			observed.transfer = {"reporting": true, "phase": "IN TRANSIT", "category": "ELECTRICAL", "units": 3, "remaining": 6}
+			check(plant._export_status_rows(observed) == ["IN TRANSIT", "ELECTRICAL", "03 CARGO", "ARRIVAL 00:06"], "Export register prioritizes actual carrier cargo")
+			observed.transfer.phase = "WAIT RECEIPT"
+			check(plant._export_status_rows(observed) == ["AWAIT RECEIPT", "ELECTRICAL", "03 CARGO", "AT RECEIVER"], "Export awaiting receipt does not invent arrival timer")
+			observed.transfer.phase = "RECEIPT PAUSED"
+			check(plant._export_status_rows(observed) == ["RECEIPT PAUSED", "ELECTRICAL", "03 CARGO", "AT RECEIVER"], "Export register shows interrupted receipt")
 		app._dispatch(0)
 		app._dispatch(4)
 		check(app.page == destination, "Remember logistics facility workspace")
@@ -2305,6 +2688,44 @@ func _test_logistics_navigation() -> void:
 		if is_instance_valid(overview):
 			overview.facility_requested.emit("logistics_warehouse")
 			check(app.page == "logistics", "Stale overview cannot navigate a replacement overview")
+	_tap_button_signals(app._logistics_page.facility_buttons["logistics_reclamation"])
+	var source = app._logistics_page
+	var warehouse_link: Button = source._warehouse_button
+	warehouse_link.pressed.emit()
+	check(app.page == "logistics_reclamation", "Warehouse shortcut requires captured press")
+	source.facility_requested.emit("logistics_service")
+	check(app.page == "logistics_reclamation", "Reclamation cannot navigate unrelated facilities")
+	warehouse_link.button_down.emit()
+	source.hide()
+	source.show()
+	warehouse_link.button_up.emit()
+	warehouse_link.pressed.emit()
+	check(app.page == "logistics_reclamation", "Hidden reclamation cancels held shortcut")
+	_tap_button_signals(warehouse_link)
+	check(app.page == "logistics_warehouse", "Reclamation warehouse shortcut opens live warehouse")
+	var warehouse = app._logistics_page
+	var upstream: Button = warehouse.hit_buttons["link:logistics_reclamation"]
+	var downstream: Button = warehouse.hit_buttons["link:logistics_service"]
+	upstream.pressed.emit()
+	check(app.page == "logistics_warehouse", "Warehouse upstream shortcut requires captured press")
+	warehouse.set_maintenance_mode(true)
+	warehouse.facility_requested.emit("logistics_service")
+	check(app.page == "logistics_warehouse", "Maintenance mode blocks warehouse navigation commands")
+	warehouse.set_maintenance_mode(false)
+	_tap_button_signals(upstream)
+	check(app.page == "logistics_reclamation", "Warehouse receiving shortcut opens reclamation")
+	warehouse.facility_requested.emit("logistics_service")
+	check(app.page == "logistics_reclamation", "Stale warehouse source cannot navigate")
+	_tap_button_signals(app._logistics_page._warehouse_button)
+	warehouse = app._logistics_page
+	downstream = warehouse.hit_buttons["link:logistics_service"]
+	_tap_button_signals(downstream)
+	check(app.page == "logistics_service", "Warehouse dispatch shortcut opens service center")
+	app._dispatch(7)
+	check(app.page == "logistics", "Warehouse shortcut preserves fixed BACK parent")
+	if is_instance_valid(source):
+		source.facility_requested.emit("logistics_warehouse")
+		check(app.page == "logistics", "Stale reclamation shortcut cannot navigate")
 	var held_overview = app._logistics_page
 	var held: Button = held_overview.facility_buttons["logistics_service"]
 	held.button_down.emit()
@@ -2322,20 +2743,122 @@ func _test_logistics_navigation() -> void:
 	app.queue_free()
 	await process_frame
 
+func _test_reclamation_maintenance() -> void:
+	var app = Scene.instantiate()
+	app.station_session = Session.new(TimingFixture.new())
+	root.add_child(app)
+	await process_frame
+	app.station_session.set_physics_process(false)
+	var session: Session = app.station_session
+	var state: State = session.state
+	app._dispatch(4)
+	_tap_button_signals(app._logistics_page.facility_buttons["logistics_reclamation"])
+	var plant: ReclamationInstrument = app._logistics_page
+	await process_frame
+	var target := "RCL-01"
+	check(state.reclamation.fail_for_scenario(target, true) and state.reclamation.fail_for_scenario(target), "Reclamation maintenance combined fault fixture")
+	state.refresh_communications_power()
+	app._refresh_overview()
+	app._set_maintenance_mode(true)
+	check(plant.maintenance_active() and plant._maintenance._zones.size() == 7 and plant._enable_button.disabled, "Reclamation maintenance exposes seven equipment zones and inhibits operation")
+	var overlay = plant._maintenance
+	var before := state.export_state()
+	plant._targets[target].command_pressed.emit()
+	plant.facility_requested.emit("logistics_warehouse")
+	check(app.page == ReclamationInstrument.SERVICE and plant.selected_id.is_empty() and state.export_state() == before, "Maintenance rejects normal equipment and shortcut operations")
+	var rect: Rect2 = plant._equipment_rect(target)
+	var center: Vector2 = plant._offset + rect.get_center() * plant._scale
+	check(overlay._zone_at(center).get("target") == target, "Reclamation overlay uses actual bottom-anchored schematic transform")
+	check(plant.open_maintenance_target(target), "Reclamation shared popup opens selected assembly")
+	check(overlay.action_available("INSPECT", target) and not overlay.action_available("REPAIR", target), "Reclamation popup gates repair on physical diagnosis")
+	overlay.service_requested.emit("INSPECT", target)
+	check(overlay._service_feedback.get("accepted", false), "Reclamation popup dispatches real inspection")
+	session.advance(40.0)
+	check(overlay.action_available("REPAIR", target) and overlay._details.inspection == "PRIMARY + TOOLING FAULT", "Reclamation popup receives diagnosed combined fault")
+	check(overlay._details.faults.size() == 2 and overlay._details.integrated.owner == target and Rect2(Vector2.ZERO, overlay.size).encloses(overlay._popup_rect()), "H1 combined faults have separate rows and integrated footer fits")
+	overlay.service_requested.emit("REPAIR", target)
+	check(overlay._service_feedback.get("accepted", false), "Reclamation popup dispatches authorized repair")
+	session.advance(40.0)
+	check(not overlay.action_available("REPAIR", target) and overlay._details.rows[2][1] == "LOCAL TOOLING", "Reclamation popup observes restoration of local coverage")
+	app._dispatch(7)
+	check(app.page == ReclamationInstrument.SERVICE and plant.maintenance_active() and overlay.selected_target.is_empty(), "Reclamation BACK closes popup first")
+	app._set_maintenance_mode(false)
+	check(not plant.maintenance_active(), "Reclamation exits maintenance in place")
+	_tap_button_signals(plant._targets[target])
+	check(plant.selected_id == target and not plant._enable_button.disabled, "Reclamation normal selection restored")
+	app.queue_free()
+	await process_frame
+
+# Use the actual isolated debug preset, not fabricated popup data. Keep
+# selection open across confirmation, dispatch, receipt and restoration.
+func _test_reclamation_telemetry_maintenance() -> void:
+	var app = Scene.instantiate()
+	app.station_session = Session.new(TimingFixture.new())
+	root.add_child(app)
+	await process_frame
+	app.station_session.set_physics_process(false)
+	var session: Session = app.station_session
+	session.set_config_paused(true)
+	var started := session.start_logistics_debug("reclamation_telemetry")
+	check(started, "RCL telemetry maintenance debug preset starts")
+	if not started:
+		app.queue_free()
+		await process_frame
+		return
+	session.set_config_paused(false)
+	var state: State = session.state
+	app._dispatch(4)
+	_tap_button_signals(app._logistics_page.facility_buttons["logistics_reclamation"])
+	var plant: ReclamationInstrument = app._logistics_page
+	await process_frame
+	var target := "RCL-01"
+	app._set_maintenance_mode(true)
+	var overlay = plant._maintenance
+	var reading := state.equipment_service_reading(target)
+	check(not reading.has("local_coverage") and not reading.local_inspection.reporting, "Telemetry outage omits unavailable coverage rather than revealing physical tooling")
+	var before := state.export_state()
+	check(plant.open_maintenance_target(target), "RCL telemetry outage popup opens")
+	var details: Dictionary = overlay._details
+	check(details.get("id") == target and details.get("rows", []).size() == 3 and details.get("rows", [])[2][1] == "UNCONFIRMED" and details.get("inspection_rows", [])[2][1] == "—", "Popup represents unknown coverage and due time without inferred external dependency")
+	check(not overlay.action_available("REPAIR", target) and state.export_state() == before, "Selecting unavailable telemetry is read-only and cannot authorize repair")
+	check(details.get("integrated", {}).get("owner") == target and details.integrated.diagnostics[0] == "UNCONFIRMED" and details.integrated.repair[0] == "UNCONFIRMED" and details.faults[0].role == "fault" and details.faults[0].status == "REQUIRES INSPECTION", "H1 unknown local tooling retains installed footer and red telemetry symptom")
+	var original_rect: Rect2 = overlay._popup_rect()
+	var original_inspect: Rect2 = overlay._service_button_rect(0)
+	var original_repair: Rect2 = overlay._service_button_rect(1)
+	session.advance(5.0)
+	check(overlay.selected_target == target and overlay._details.get("id") == target and not overlay.action_available("REPAIR", target), "Open telemetry popup survives automatic assignment without premature repair")
+	check(overlay._popup_rect() == original_rect and overlay._service_button_rect(0) == original_inspect and overlay._service_button_rect(1) == original_repair, "H1 investigation leaves geometry and controls stationary")
+	var confirmed_snapshot := state.export_state()
+	app._open_alerts_from_bar("station/RCL_TELEMETRY")
+	await process_frame
+	check(app.page == ReclamationInstrument.SERVICE and app._maintenance_mode and app._logistics_page._maintenance.selected_target == target and state.export_state() == confirmed_snapshot, "H1 RCL alert routes to maintenance without operation")
+	plant = app._logistics_page
+	overlay = plant._maintenance
+	session.advance(40.0)
+	check(overlay.selected_target == target and overlay._details.get("inspection") == "TELEMETRY FAULT" and overlay.action_available("REPAIR", target), "Open telemetry popup receives real diagnosis and authorizes repair")
+	check(overlay._details.faults[0].name == "TELEMETRY MODULE" and overlay._details.faults[0].cost == "NONE", "H1 telemetry diagnosis reports actual material-free procedure")
+	if overlay.action_available("REPAIR", target):
+		overlay.service_requested.emit("REPAIR", target)
+		check(overlay._service_feedback.get("accepted", false), "Telemetry popup dispatches authorized repair")
+		session.advance(40.0)
+		details = overlay._details
+		check(details.get("id") == target and details.get("rows", []).size() == 3 and details.get("rows", [])[2][1] == "LOCAL TOOLING" and not overlay.action_available("REPAIR", target), "Open popup observes restored reporting and local coverage")
+	app.queue_free()
+	await process_frame
+
 func _test_logistics_layout() -> void:
 	var bounds := Rect2(Vector2.ZERO, LogisticsPage.CANVAS)
 	var header := Rect2(0, 0, LogisticsPage.CANVAS.x, LogisticsPage.OVERVIEW_HEADER_HEIGHT)
-	var body := Rect2(0, LogisticsPage.OVERVIEW_HEADER_HEIGHT, LogisticsPage.CANVAS.x, LogisticsPage.OVERVIEW_FOOTER_Y - LogisticsPage.OVERVIEW_HEADER_HEIGHT)
-	var footer := Rect2(0, LogisticsPage.OVERVIEW_FOOTER_Y, LogisticsPage.CANVAS.x, LogisticsPage.OVERVIEW_FOOTER_HEIGHT)
+	var body := Rect2(0, LogisticsPage.OVERVIEW_HEADER_HEIGHT, LogisticsPage.CANVAS.x, LogisticsPage.CANVAS.y - LogisticsPage.OVERVIEW_HEADER_HEIGHT)
 	check(LogisticsPage.OVERVIEW_HEADER_HEIGHT == ElectricalOverview.HEADER_SIZE.y and LogisticsPage.OVERVIEW_HEADER_HEIGHT == ServiceCenterPage.HEADER_HEIGHT, "Logistics overview uses common instrument header height")
 	for rect in LogisticsPage.SUMMARY_RECTS:
 		check(header.encloses(rect), "Supervision readout fits independent header")
-	check(body.encloses(LogisticsPage.DEPOT_RECT) and body.encloses(LogisticsPage.ACTIVITY_RECT) and bounds.encloses(footer), "Station activity and depot fit between anchored header and footer")
+	check(body.encloses(LogisticsPage.DEPOT_RECT) and body.encloses(LogisticsPage.ACTIVITY_RECT) and bounds.encloses(body), "Station activity and depot fit below anchored header")
 	for facility in LogisticsPage.FACILITY_RECTS:
 		check(not facility.intersects(LogisticsPage.ACTIVITY_RECT), "Station activity does not overlap facility target")
 	for column in LogisticsPage.ACTIVITY_COLUMNS:
 		check(LogisticsPage.ACTIVITY_RECT.encloses(column), "Activity column fits station register")
-	check(not footer.intersects(LogisticsPage.ACTIVITY_RECT), "Footer clears activity register")
+	check(is_equal_approx(LogisticsPage.CANVAS.y - LogisticsPage.ACTIVITY_RECT.end.y, 6.0), "Activity register uses reclaimed footer space with bottom margin")
 	check(LogisticsPage.FACILITY_RECTS[0].position.x == ServiceCenterPage.BAY_RECTS[0].position.x and LogisticsPage.FACILITY_RECTS[2].end.x == ServiceCenterPage.BAY_RECTS[1].end.x, "Facility panels share service-center outer margins")
 	check(LogisticsPage.ACTIVITY_RECT.position.x == LogisticsPage.FACILITY_RECTS[0].position.x and LogisticsPage.ACTIVITY_RECT.end.x == LogisticsPage.FACILITY_RECTS[2].end.x, "Activity register aligns with outer facility panels")
 	for index in range(LogisticsPage.FACILITY_RECTS.size()):
@@ -2348,13 +2871,27 @@ func _test_logistics_layout() -> void:
 		for source_size in [Vector2(320, 624), Vector2(1024, 160), Vector2(256, 256)]:
 			var alternative := LogisticsPage.facility_art_rect(facility, source_size)
 			check(available.grow(0.01).encloses(alternative) and is_equal_approx(alternative.size.aspect(), source_size.aspect()), "Alternative SVG aspect ratio remains drop-in compatible")
-		check(body.encloses(facility) and not facility.intersects(footer), "Facility target clears anchored chrome")
-	# Repositioned facility boundaries retain all route endpoints.
+		check(body.encloses(facility), "Facility target clears anchored header")
+	# Ordinary supply flows only through reclamation, warehouse and service.
 	var routes := LogisticsPage.ROUTE_POINTS
 	var facilities := LogisticsPage.FACILITY_RECTS
-	check(routes[0][1].y == facilities[0].position.y and routes[1][2].y == facilities[1].position.y, "Depot routes meet facility top edges")
-	check(routes[2][0].x == facilities[0].end.x and routes[2][1].x == facilities[1].position.x and routes[3][0].x == facilities[1].end.x and routes[3][1].x == facilities[2].position.x, "Interfacility routes meet new side edges")
-	check(routes[4][1].y == facilities[0].end.y and routes[5][0].y == facilities[1].end.y and routes[6][0].y == facilities[2].end.y and routes[7][1].y == facilities[2].end.y, "Station-facing guideways retain facility attachment")
+	var depot := LogisticsPage.DEPOT_RECT
+	check(routes.size() == 13 and LogisticsPage.ROUTE_KINDS == [3, 0, 0, 2, 2, 2, 0, 2, 2, 2, 2, 3, 3], "Overview has thirteen directed routes and distinct carrier kinds")
+	check(depot.get_center().x == LogisticsPage.CANVAS.x * 0.5 and routes[LogisticsPage.STRATEGIC_FEED_ROUTE][0].x == depot.position.x and routes[LogisticsPage.STRATEGIC_FEED_ROUTE][-1].y == facilities[0].position.y, "Centered depot feeds reclamation from left port")
+	check(routes[LogisticsPage.SCRAP_DIVERSION_ROUTE][-1].x == depot.position.x and routes[LogisticsPage.USABLE_DIVERSION_ROUTE][-1].x == depot.end.x, "Separate scrap and usable stock diversion enter depot ports")
+	check(routes[LogisticsPage.DEPOT_OUT_ROUTE][0].y == facilities[2].position.y and routes[LogisticsPage.DEPOT_OUT_ROUTE][-1].x == depot.end.x, "Emergency depot route bypasses warehouse")
+	for pair in [[LogisticsPage.RACK_OUT_ROUTE, LogisticsPage.RACK_RETURN_ROUTE], [LogisticsPage.DEPOT_OUT_ROUTE, LogisticsPage.DEPOT_RETURN_ROUTE]]:
+		var forward: Array = routes[pair[0]].duplicate()
+		forward.reverse()
+		check(forward == routes[pair[1]] and pair[1] in LogisticsPage.SHARED_REVERSE_ROUTES, "Emergency guideway has reciprocal paths but one visible track")
+	check(routes[LogisticsPage.MAT_RETURN_ROUTE][0].x == facilities[2].position.x and routes[LogisticsPage.MAT_RETURN_ROUTE][-1].x == facilities[1].end.x and routes[LogisticsPage.MAT_RETURN_ROUTE][0].y != routes[LogisticsPage.MAT_SUPPLY_ROUTE][0].y, "Ordinary mixed returns have separate physical carrier lane")
+	check(routes[LogisticsPage.SCRAP_ROUTE][0].y == LogisticsPage.ACTIVITY_RECT.position.y and routes[LogisticsPage.SCRAP_ROUTE][-1].y == facilities[0].end.y, "Scrap originates at lower station boundary, not Service Center")
+	check(routes[1][0].x == facilities[0].end.x and routes[1][1].x == facilities[1].position.x and routes[2][0].x == facilities[1].end.x and routes[2][1].x == facilities[2].position.x, "Interfacility rails retain facility attachment")
+	check(routes[3][1].y == facilities[0].end.y and routes[LogisticsPage.SERVICE_OUT_ROUTE][0].y == facilities[2].end.y and routes[LogisticsPage.SERVICE_RETURN_ROUTE][1].y == facilities[2].end.y, "Returns and service guideways retain facility attachment")
+	check(routes[LogisticsPage.SERVICE_OUT_ROUTE][-1].y == LogisticsPage.ACTIVITY_RECT.position.y and routes[LogisticsPage.SERVICE_RETURN_ROUTE][0].y == LogisticsPage.ACTIVITY_RECT.position.y, "Extended service guideways meet relocated station boundary")
+	for route in routes:
+		for point in [route[0], route[-1]]:
+			check(not (point.x > facilities[1].position.x and point.x < facilities[1].end.x and point.y in [facilities[1].position.y, facilities[1].end.y]), "No direct depot or station-facing warehouse route")
 	# Straight and bent full-length tracks share a centerline with activity glyphs.
 	for points in [PackedVector2Array([Vector2(0, 0), Vector2(50, 0)]), PackedVector2Array([Vector2(0, 0), Vector2(50, 0), Vector2(50, 40)]), PackedVector2Array([Vector2(0, 50), Vector2(0, 0)])]:
 		var left := LogisticsPage.offset_rail(points, -2.0)
@@ -2391,19 +2928,177 @@ func _test_logistics_layout() -> void:
 			var factor := LogisticsPage.overview_chrome_scale(overview.size.x)
 			check(is_equal_approx(factor, ElectricalOverview.header_scale(overview.size.x)), "Overview header width scaling matches ELECTRICAL")
 			var upper := LogisticsPage.OVERVIEW_HEADER_HEIGHT * factor
-			var lower := overview.size.y - LogisticsPage.OVERVIEW_FOOTER_HEIGHT * factor
-			check(overview._offset.y + LogisticsPage.OVERVIEW_HEADER_HEIGHT * overview._scale >= upper - 0.01 and overview._offset.y + LogisticsPage.OVERVIEW_FOOTER_Y * overview._scale <= lower + 0.01, "Fitted overview body respects anchored chrome")
+			var lower := overview.size.y
+			check(overview._offset.y + LogisticsPage.OVERVIEW_HEADER_HEIGHT * overview._scale >= upper - 0.01 and overview._offset.y + LogisticsPage.CANVAS.y * overview._scale <= lower + 0.01, "Fitted overview body respects header and workspace bottom")
 			for index in range(LogisticsPage.ORDER.size()):
 				var rect: Rect2 = LogisticsPage.FACILITY_RECTS[index]
 				var button: Button = overview.facility_buttons[LogisticsPage.ORDER[index]]
 				check(button.position.is_equal_approx(overview._offset + rect.position * overview._scale) and button.size.is_equal_approx(rect.size * overview._scale), "Facility hit regions follow body transform")
 			check(overview._live_register.position.is_equal_approx(overview._offset) and overview._live_register.scale.is_equal_approx(Vector2.ONE * overview._scale), "Service register shares body transform")
-			check(overview.find_children("*", "Button", true, false).size() == 3, "Footer adds no unsupported interactive controls")
+			check(overview.find_children("*", "Button", true, false).size() == 3, "Only three facility navigation controls")
 			check(overview._paths.size() == LogisticsPage.ROUTE_POINTS.size() and overview._activity_layer == null and overview._glyphs.is_empty() and overview._endpoint_glows.is_empty() and overview._route_highlights.is_empty(), "Static overview allocates no preview effects")
 			check(not overview.is_processing(), "No recurring work for static logistics schematic")
 			shell.content.remove_child(overview)
 			overview.queue_free()
 	shell.queue_free()
+	await process_frame
+
+func _test_secondary_presentation_retention() -> void:
+	var sky := SatelliteAlignmentPage.SkyPlot.new()
+	sky.size = Vector2(320, 320)
+	root.add_child(sky)
+	sky.show_terrain = true
+	await process_frame
+	await process_frame
+	var sky_counts := {"grid": 0, "markers": 0}
+	sky._grid_layer.draw.connect(func(): sky_counts.grid += 1)
+	sky.draw.connect(func(): sky_counts.markers += 1)
+	var grid_key: Array = sky._grid_key
+	var contacts: Array[Dictionary] = []
+	sky.refresh({"azimuth_deg": 30.0, "elevation_deg": 40.0}, contacts)
+	await process_frame
+	await process_frame
+	check(sky_counts == {"grid": 0, "markers": 1} and is_same(grid_key, sky._grid_key), "Sky observation retains independent reference grid")
+	sky.show_terrain = false
+	await process_frame
+	await process_frame
+	check(sky_counts.grid == 1 and grid_key != sky._grid_key, "Terrain policy updates retained sky grid")
+	sky.size = Vector2(340, 320)
+	await process_frame
+	await process_frame
+	check(sky._grid_key[0] == sky.size and sky._grid_layer.show_behind_parent, "Sky reference layer matches actual layout and painter order")
+	sky.free()
+	var path := HFAlignmentPage.LinkPath.new()
+	path.size = Vector2(900, 52)
+	root.add_child(path)
+	var meters := HFAlignmentPage.ReceiverMeters.new()
+	meters.size = Vector2(320, 100)
+	root.add_child(meters)
+	var reading := {"rack": "NET-01", "rack_ready": true, "rack_free": true, "hf_ready": true, "active": false, "relay_id": "RLY-01", "state": "IDLE", "measurement": {"carrier": false, "noise_dbm": -95.0}}
+	path.refresh(reading)
+	meters.refresh(reading.measurement)
+	await process_frame
+	await process_frame
+	var counts := {"path": 0, "meters": 0}
+	path.draw.connect(func(): counts.path += 1)
+	meters.draw.connect(func(): counts.meters += 1)
+	var path_key: Array = path._visual_key
+	var unrelated: Dictionary = reading.duplicate(true)
+	unrelated["sent_bytes"] = 48
+	path.refresh(unrelated)
+	path.set_rack_access(true, 1)
+	meters.refresh(unrelated.measurement)
+	await process_frame
+	await process_frame
+	check(counts == {"path": 0, "meters": 0} and is_same(path_key, path._visual_key), "HF unchanged visible readings retain path and meters")
+	unrelated.measurement.carrier = true
+	unrelated.measurement.signal_dbm = -80.0
+	unrelated.measurement.snr_db = 15.0
+	path.refresh(unrelated)
+	meters.refresh(unrelated.measurement)
+	await process_frame
+	await process_frame
+	check(counts == {"path": 1, "meters": 1}, "HF carrier change updates path and observed meters")
+	path.free()
+	meters.free()
+	await process_frame
+
+func _test_logistics_retention() -> void:
+	var view := LogisticsPage.new("amber")
+	view.size = Vector2(960, 440)
+	root.add_child(view)
+	await process_frame
+	await process_frame
+	var resources = view.logistics_resources
+	var old_path = view._paths[0]
+	var old_style := view.facility_buttons["logistics_warehouse"].get_theme_stylebox("hover") as StyleBoxFlat
+	var old_id: int = view.facility_buttons["logistics_warehouse"].get_instance_id()
+	check(resources.logistics_geometry.is_read_only() and view._tracks.is_read_only(), "Logistics retained geometry containers are read-only")
+	check(view._header_layer.get_index() < view._body_layer.get_index() and view._body_layer.get_index() < view.facility_buttons["logistics_warehouse"].get_index() and view.facility_buttons["logistics_warehouse"].get_index() < view._live_register.get_index(), "Logistics preserves chrome/body/control/register painter order")
+	for index in range(view._paths.size()):
+		var path = view._paths[index]
+		var track: Dictionary = view._tracks[index]
+		var guideway: bool = LogisticsPage.ROUTE_KINDS[index] != 0
+		var half_width := LogisticsPage.GUIDEWAY_HALF_WIDTH if guideway else LogisticsPage.RAIL_HALF_WIDTH
+		check(track.is_read_only() and track.left == LogisticsPage.offset_rail(path.points, -half_width) and track.right == LogisticsPage.offset_rail(path.points, half_width), "Retained rail geometry matches original route " + str(index))
+		check(track.marks == LogisticsPage.route_marks(path.points, half_width - 0.5 if guideway else half_width, 11.0 if guideway else 13.0, 3.0 if guideway else 0.0), "Retained marks match original route " + str(index))
+		check(track.dashes == LogisticsPage.route_dashes(path.points, 6.0, 4.0) and track.ports.size() == 4, "Prepared route dashes and terminal ports match centerline")
+		var edited: PackedVector2Array = track.left.duplicate()
+		edited.append(Vector2(9999, 9999))
+		check(edited.size() == track.left.size() + 1, "Packed geometry edits preserve shared rail source")
+	for index in range(LogisticsPage.ART.size()):
+		check(view._art_rects[index] == LogisticsPage.facility_art_rect(LogisticsPage.FACILITY_RECTS[index], LogisticsPage.ART[index].get_size()), "Retained art fit matches authored geometry")
+	var counts := {"header": 0, "body": 0}
+	view._header_layer.draw.connect(func(): counts.header += 1)
+	view._body_layer.draw.connect(func(): counts.body += 1)
+	var old_offset: Vector2 = view._offset
+	view._layout()
+	await process_frame
+	await process_frame
+	check(counts == {"header": 0, "body": 0}, "Equivalent Logistics layout retains every structural layer")
+	view.size = Vector2(960, 380)
+	check(view._offset != old_offset and view._body_layer.position == view._offset and view._body_layer.scale == Vector2.ONE * view._scale and view._live_register.position == view._offset, "Actual height change synchronizes body and overlay transforms")
+	await process_frame
+	await process_frame
+	check(counts == {"header": 0, "body": 0}, "Height-only layout retains logical schematic and chrome")
+	view.size = Vector2(1100, 380)
+	await process_frame
+	await process_frame
+	check(counts == {"header": 1, "body": 0}, "Wider chrome redraws only header")
+	for key in counts:
+		counts[key] = 0
+	view.set_preview_activity(true)
+	await process_frame
+	await process_frame
+	check(counts == {"header": 1, "body": 0}, "Preview changes only header, not static infrastructure")
+	view.set_preview_activity(false)
+	await process_frame
+	await process_frame
+	for key in counts:
+		counts[key] = 0
+	var state := State.new()
+	var observation := state.logistics_traffic_readings()
+	view.refresh_traffic(observation)
+	await process_frame
+	await process_frame
+	check(counts == {"header": 1, "body": 0}, "First live publication updates only the overview header")
+	for key in counts:
+		counts[key] = 0
+	observation["next_return"] = 17
+	view.refresh_traffic(observation)
+	await process_frame
+	await process_frame
+	check(counts == {"header": 0, "body": 0}, "Unrelated countdown publication retains static body and header")
+	observation.power.unserved_kw += 1.0
+	view.refresh_traffic(observation)
+	await process_frame
+	await process_frame
+	check(counts == {"header": 1, "body": 0} and view._header_readings()[3], "Power warning updates only header")
+	view.refresh_traffic(state.logistics_traffic_readings())
+	view.hide()
+	view.size = Vector2.ZERO
+	view.size = Vector2(960, 440)
+	view.show()
+	await process_frame
+	await process_frame
+	check(view._body_layer.position == view._offset and view._body_layer.scale == Vector2.ONE * view._scale, "Hidden/zero layout recovers coherent Logistics body")
+	view.free()
+	var next := LogisticsPage.new("amber")
+	next.logistics_resources = resources
+	next.size = Vector2(960, 440)
+	root.add_child(next)
+	await process_frame
+	check(next._paths[0] == old_path and is_same(next._tracks, resources.logistics_geometry.tracks) and next.facility_buttons["logistics_warehouse"].get_instance_id() != old_id and next.facility_buttons["logistics_warehouse"].get_theme_stylebox("hover") == old_style, "Logistics reentry reuses immutable geometry and styles but not controls")
+	check(next._activity_layer == null and next._live_layer == null, "Reentry never retains prior effect nodes")
+	var alternate := LogisticsPage.new("spacecraft_blue")
+	alternate.logistics_resources = resources
+	alternate.size = Vector2(960, 440)
+	root.add_child(alternate)
+	await process_frame
+	var alternate_style := alternate.facility_buttons["logistics_warehouse"].get_theme_stylebox("hover") as StyleBoxFlat
+	check(alternate._paths[0] == old_path and alternate_style != old_style and alternate_style.border_color == Palettes.color("spacecraft_blue", "accent"), "Palette change retains geometry but uses correct immutable style")
+	next.free()
+	alternate.free()
 	await process_frame
 
 func _test_logistics_preview() -> void:
@@ -2431,10 +3126,10 @@ func _test_logistics_preview() -> void:
 		var half_width: float = LogisticsPage.RAIL_HALF_WIDTH if LogisticsPage.ROUTE_KINDS[index] == 0 else LogisticsPage.GUIDEWAY_HALF_WIDTH
 		var edge_offset: float = half_width + LogisticsPage.HIGHLIGHT_OFFSET
 		check(edges.left == LogisticsPage.offset_rail(route.points, -edge_offset) and edges.right == LogisticsPage.offset_rail(route.points, edge_offset), "Activity highlight follows full outer route edges")
-	var long_path = overview._paths[1]
-	var short_distance: float = path.length - 2.0 * LogisticsPage.GLYPH_MARGIN
-	var long_distance: float = long_path.length - 2.0 * LogisticsPage.GLYPH_MARGIN
-	check(long_path.preview_travel_seconds > path.preview_travel_seconds and long_distance / long_path.preview_travel_seconds > short_distance / path.preview_travel_seconds, "Longer routes take longer but move faster")
+	var short_path = overview._paths[LogisticsPage.STOCK_ROUTE]
+	var short_distance: float = short_path.length - 2.0 * LogisticsPage.GLYPH_MARGIN
+	var long_distance: float = path.length - 2.0 * LogisticsPage.GLYPH_MARGIN
+	check(path.preview_travel_seconds > short_path.preview_travel_seconds and long_distance / path.preview_travel_seconds > short_distance / short_path.preview_travel_seconds, "Longer routes take longer but move faster")
 	overview._preview_seconds = LogisticsPage.PREVIEW_DISPATCH_SECONDS * 0.5
 	overview._place_preview_glyphs()
 	check(glyph.visible and glyph.modulate.a > 0.0 and glyph.modulate.a < 1.0 and glow.visible and glow.position.is_equal_approx(path.points[0]), "Dispatch fades in carrier at source glow")
@@ -2479,6 +3174,39 @@ func _test_logistics_preview() -> void:
 	app.queue_free()
 	await process_frame
 
+func _test_logistics_header_observation() -> void:
+	var state := State.new()
+	var power: Dictionary = state.logistics_traffic_readings().power
+	var expected := Vector3.ZERO
+	var ids := {}
+	for allocation in [state.logistics_allocation(), state.warehouse_allocation(), state.reclamation_allocation()]:
+		for id in allocation:
+			check(not ids.has(id), "Logistics header counts installed consumer once")
+			ids[id] = true
+			var entry := state.electrical.consumer_reading(id)
+			expected += Vector3(entry.delivered_kw, entry.requested_kw, maxf(0.0, entry.requested_kw - entry.delivered_kw))
+	check(Vector3(power.delivered_kw, power.requested_kw, power.unserved_kw).is_equal_approx(expected), "Logistics power equals current solved consumer totals")
+	state.electrical.assign_consumer(Logistics.REPAIR_BAY, "FDR-02")
+	state.electrical.set_connected("FDR-02", false)
+	state.refresh_communications_power()
+	var shed := state.logistics_traffic_readings()
+	check(not shed.bays[Logistics.REPAIR_BAY].available and shed.power.unserved_kw > 0.0 and shed.power.requested_kw > shed.power.delivered_kw, "Logistics power reports shed demand independently of bay telemetry")
+	var fixture := {"stock_transfer": {"reporting": true, "phase": "IN TRANSIT"},
+		"supply_transfer": {"reporting": true, "phase": "RECEIVING"},
+		"return_transfer": {"reporting": true, "phase": "WAIT RECEIPT"},
+		"bays": {Logistics.REPAIR_BAY: {"available": true}},
+		"travel": [{"route": "OUT"}], "flows": {"FEED": true, "SCRAP_DIVERSION": true}}
+	check(LogisticsPage.active_transfer_caption(fixture) == "03", "Header counts physical travel and receiving but not waiting or abstract flows")
+	fixture.return_transfer = {"reporting": false}
+	check(LogisticsPage.active_transfer_caption(fixture) == "03 / PARTIAL", "Header identifies partial transfer visibility")
+	check(LogisticsPage.active_transfer_caption({}) == "—", "Header distinguishes unavailable data from zero transfers")
+	var view := LogisticsPage.new()
+	view.refresh_traffic(shed)
+	check(view._header_readings()[3], "Header indicates actual aggregate unmet demand")
+	view.preview_activity = true
+	check(view._header_readings() == ["—", "—", "—", false], "Demo suppresses all live header telemetry")
+	view.free()
+
 func _test_logistics_live_traffic() -> void:
 	var app = Scene.instantiate()
 	app.station_session = Session.new(TimingFixture.new())
@@ -2492,14 +3220,19 @@ func _test_logistics_live_traffic() -> void:
 	state.refresh_communications_power()
 	app._dispatch(4)
 	var overview: LogisticsPage = app._logistics_page
-	check(overview._live_register.values == ["00 / 00", "00 / 00", "—"] and overview._live_layer == null and not overview.is_processing(), "Live overview idle readings without allocated traffic or recurring work")
+	check(overview._live_register.values.slice(0, 3) == ["00 / 00", "00 / 00", "—"] and overview._live_layer == null and not overview.is_processing(), "Live overview idle readings without allocated traffic or recurring work")
+	check(overview._live_register.values[3] == "06 / 06", "Overview reports docked fleet independently of away counts")
+	var initial_register := state.logistics_traffic_readings()
+	var initial_recovery: Dictionary = initial_register.recovery
+	var initial_distribution: Dictionary = initial_register.distribution
+	check(overview._live_register.recovery[0] == LogisticsPage._capacity_caption(initial_recovery, "raw", "raw_capacity") and overview._live_register.distribution[3] == ("%02d U" % int(initial_distribution.demand) if initial_distribution.has("demand") else "—"), "Overview uses focused recovery and distribution observations")
 	check(state.logistics.strand_drone_for_scenario("ID-01") and state.logistics.strand_drone_for_scenario("ID-02"), "Live overview two retrieval targets")
 	state.refresh_communications_power()
 	check(session.logistics_command("retrieve", "ID-01").accepted, "Live overview first retrieval dispatched")
-	check(overview._live_layer != null and overview._live_glyphs.size() == Logistics.SLOT_COUNT and overview._live_highlights.size() == 2, "Live overview bounded pool allocated on demand")
+	check(overview._live_layer != null and overview._live_glyphs.size() == Logistics.SLOT_COUNT and overview._live_highlights.size() == LogisticsPage.LIVE_DRONE_ROUTES.size(), "Live overview bounded pool allocated on demand")
 	var first = overview._live_glyphs[0]
 	check(first.is_visible_in_tree() and not first.recovery and overview._live_highlights[0].visible and not overview._live_highlights[1].visible, "Live outbound single drone and outgoing guideway")
-	check(overview._live_register.values == ["02 / 01", "01 / 01", "01:10"] and not overview.is_processing(), "Live register uses observed away and timed return counts")
+	check(overview._live_register.values.slice(0, 3) == ["02 / 01", "01 / 01", "01:10"] and not overview.is_processing(), "Live register uses observed away and timed return counts")
 	var start_position: Vector2 = first.position
 	var transitions := [0, 0]
 	first.visibility_changed.connect(func() -> void: transitions[0] += 1)
@@ -2533,13 +3266,14 @@ func _test_logistics_live_traffic() -> void:
 	check(first.position.is_equal_approx(midpoint), "Live overview re-entry reconstructs actual travel position")
 	check(session.logistics_command("retrieve", "ID-02").accepted, "Live overview second staggered retrieval")
 	var second = overview._live_glyphs[1]
-	check(second.is_visible_in_tree() and first.is_visible_in_tree() and overview._live_register.values == ["02 / 02", "02 / 02", "00:55"], "Live overview concurrent retrieval assignments")
+	check(second.is_visible_in_tree() and first.is_visible_in_tree() and overview._live_register.values.slice(0, 3) == ["02 / 02", "02 / 02", "00:55"], "Live overview concurrent retrieval assignments")
 	session.advance(15.0)
 	check(not first.visible and second.visible and overview._live_highlights[0].visible, "Live overview first work phase off map while second travels")
 	session.advance(10.0)
 	check(first.visible and first.recovery and second.visible and not second.recovery and overview._live_highlights[0].visible and overview._live_highlights[1].visible, "Live outbound and paired return can coexist")
 	overview.set_preview_activity(true)
-	check(not overview._live_layer.visible and overview._activity_layer.visible and overview._live_register.values == ["— / —", "— / —", "—"], "Demo isolates live effects and readings")
+	check(not overview._live_layer.visible and overview._activity_layer.visible and overview._live_register.values == ["— / —", "— / —", "—", "— / —"], "Demo isolates live effects and readings")
+	check(overview._live_register.recovery == ["—", "—", "—", "—"] and overview._live_register.distribution == ["—", "—", "—", "—"] and overview._live_register.facilities == ["NO TELEMETRY", "NO TELEMETRY", "NO TELEMETRY"], "Demo hides all facility and material observations")
 	overview.set_preview_activity(false)
 	check(overview._live_layer.visible and not overview._activity_layer.visible and overview._live_glyphs[0] == first and not overview.is_processing(), "Leaving preview restores retained observed effects")
 	overview.hide()
@@ -2555,17 +3289,119 @@ func _test_logistics_live_traffic() -> void:
 	state.electrical.set_connected("FDR-02", false)
 	state.refresh_communications_power()
 	app._refresh_overview()
-	check(not overview._live_layer.visible and overview._live_register.values == ["02 / —", "00 / —", "—"], "Repair reporting outage suppresses travel and retrieval return estimates")
+	check(not overview._live_layer.visible and overview._live_register.values.slice(0, 3) == ["02 / —", "00 / —", "—"], "Repair reporting outage suppresses travel and retrieval return estimates")
 	session.advance(5.0)
 	state.electrical.assign_consumer(Logistics.REPAIR_BAY, "FDR-03")
 	state.refresh_communications_power()
 	app._refresh_overview()
-	check(overview._live_layer.visible and overview._live_glyphs[0] == first and overview._live_register.values == ["02 / 02", "02 / 02", "00:10"], "Live reporting recovery resumes actual elapsed return positions")
+	check(overview._live_layer.visible and overview._live_glyphs[0] == first and overview._live_register.values.slice(0, 3) == ["02 / 02", "02 / 02", "00:10"], "Live reporting recovery resumes actual elapsed return positions")
 	session.advance(10.0)
-	check(not first.visible and second.visible and overview._live_register.values == ["01 / 01", "01 / 01", "00:15"], "Live first arrival retires only its own glyph")
+	check(not first.visible and second.visible and overview._live_register.values.slice(0, 3) == ["01 / 01", "01 / 01", "00:15"], "Live first arrival retires only its own glyph")
 	session.advance(15.0)
-	check(not overview._live_layer.visible and overview._live_register.values == ["00 / 00", "00 / 00", "—"] and overview._live_glyphs[0] == first and not overview.is_processing(), "Live arrivals leave idle retained pool without ongoing work")
+	check(not overview._live_layer.visible and overview._live_register.values.slice(0, 3) == ["00 / 00", "00 / 00", "—"] and overview._live_glyphs[0] == first and not overview.is_processing(), "Live arrivals leave idle retained pool without ongoing work")
 	app.queue_free()
+	await process_frame
+
+# One real transfer observation on the existing STOCK route. Exercise the
+# retained view independently of the already tested physical cargo owner.
+func _test_logistics_stock_transfer() -> void:
+	var view := LogisticsPage.new()
+	root.add_child(view)
+	view.size = Vector2(960, 440)
+	await process_frame
+	var state := State.new()
+	var observation := state.logistics_traffic_readings()
+	view.refresh_traffic(observation)
+	check(view._overview_stock_layer == null and not view.is_processing(), "Stock rail idle allocates no live carrier")
+	observation.stock_transfer = {"reporting": true, "phase": "IN TRANSIT", "progress": 0.0, "units": 12}
+	view.refresh_traffic(observation)
+	check(view._live_register.distribution[0] == "TRANSIT / 12 U", "Distribution reports actual carrier units and phase")
+	check(view._overview_stock_layer != null, "Observed stock transfer creates retained glyph")
+	if view._overview_stock_layer != null:
+		var glyph := view._overview_stock_glyph
+		var path := view._paths[LogisticsPage.STOCK_ROUTE]
+		var source := glyph.position
+		check(view._overview_stock_layer.visible and view._overview_stock_highlight.visible and view._overview_stock_glow.visible, "Stock release shows source and live rail")
+		observation.stock_transfer.progress = 0.5
+		view.refresh_traffic(observation)
+		var middle: Vector2 = glyph.position
+		check(middle.is_equal_approx(path.points[0].lerp(path.points[-1], 0.5)) and middle.x > source.x and not view._overview_stock_glow.visible, "Stock carrier uses reported midpoint")
+		view._process(20.0)
+		check(glyph.position == middle and not view.is_processing(), "Live stock carrier has no independent clock")
+		observation.stock_transfer.phase = "WAIT RECEIPT"
+		observation.stock_transfer.progress = 1.0
+		view.refresh_traffic(observation)
+		var arrival: Vector2 = glyph.position
+		check(arrival.x > middle.x and not view._overview_stock_highlight.visible and glyph.modulate.a < 1.0, "Stock carrier waits at receiver without active route highlight")
+		observation.stock_transfer.phase = "RECEIVING"
+		view.refresh_traffic(observation)
+		check(glyph.position == arrival and view._overview_stock_glow.visible and view._overview_stock_highlight.visible, "Stock carrier holds during receiving")
+		observation.stock_transfer.phase = "RECEIPT PAUSED"
+		view.refresh_traffic(observation)
+		check(glyph.position == arrival and not view._overview_stock_glow.visible and not view._overview_stock_highlight.visible, "Interrupted receipt retains stationary cargo")
+		view.set_preview_activity(true)
+		check(not view._overview_stock_layer.visible and view._activity_layer.visible, "Demo suppresses actual stock carrier")
+		view.set_preview_activity(false)
+		check(view._overview_stock_layer.visible and view._overview_stock_glyph == glyph, "Leaving demo restores actual stock carrier")
+		view.hide()
+		check(not view._overview_stock_layer.visible, "Hidden overview suppresses stock effects")
+		view.show()
+		check(view._overview_stock_layer.visible and glyph.position == arrival, "Stock view reconstructs observed waiting position")
+		observation.stock_transfer = {"reporting": false}
+		view.refresh_traffic(observation)
+		check(not view._overview_stock_layer.visible and view._live_register.distribution[0] == "—", "Unknown stock transfer hides actual cargo and register quantity")
+		observation.stock_transfer = {"reporting": true, "phase": "IDLE"}
+		view.refresh_traffic(observation)
+		check(not view._overview_stock_layer.visible and not view.is_processing(), "Receipt completion retires stock glyph")
+	view.queue_free()
+	await process_frame
+
+# Isolate transport observation/rendering contracts from independently
+# tested mission and material owners. Two carrier lanes can coexist.
+func _test_logistics_material_routes() -> void:
+	var mission := {"kind": Logistics.REPAIR, "remaining": Logistics.SCRAP_MISSION_SECONDS, "scrap_return": true}
+	check(Logistics.mission_traffic_leg(mission).route == "OUT" and Logistics.mission_traffic_leg(mission).progress == 0.0, "Scrap-capable repair starts at actual departure rather than legacy 70 second offset")
+	mission.remaining = Logistics.SCRAP_RETURN_SECONDS
+	check(Logistics.mission_traffic_leg(mission).route == "SCRAP" and Logistics.mission_traffic_leg(mission).progress == 0.0, "Scrap travel begins at physical pickup boundary")
+	mission.remaining = 40
+	check(Logistics.mission_traffic_leg(mission).is_empty(), "Hopper work is not airborne travel")
+	mission.remaining = 30
+	check(Logistics.mission_traffic_leg(mission).route == "RETURN", "Final return follows actual unloading")
+	mission = {"kind": Logistics.REPAIR, "delivery": true, "emergency": true, "supply_source": Logistics.SOURCE_DEPOT, "remaining": Logistics.DEPOT_MISSION_SECONDS}
+	check(Logistics.mission_traffic_leg(mission).route == "DEPOT_OUT", "Depot mission uses depot departure path")
+	mission.remaining -= Logistics.DISPATCH_SECONDS
+	check(Logistics.mission_traffic_leg(mission).is_empty(), "Depot extraction is stationary")
+	mission.remaining = Logistics.DEPOT_MISSION_SECONDS - Logistics.DEPOT_PICKUP_AT
+	check(Logistics.mission_traffic_leg(mission).route == "DEPOT_RETURN", "Depot source-facing delivery leg starts at actual extraction boundary")
+	mission.remaining = Logistics.DEPOT_RETURN_SECONDS
+	check(Logistics.mission_traffic_leg(mission).requires_failed_return, "Unresolved emergency post-handoff travel requires actual failure evidence")
+	var view := LogisticsPage.new("amber")
+	root.add_child(view)
+	view.size = Vector2(960, 440)
+	await process_frame
+	var reading := {"supply_transfer": {"reporting": true, "phase": "IN TRANSIT", "progress": 0.25},
+		"return_transfer": {"reporting": true, "phase": "IN TRANSIT", "progress": 0.75},
+		"flows": {"SCRAP_DIVERSION": true}, "flow_stamp": 2,
+		"travel": [{"slot": 0, "route": "SCRAP", "progress": 0.5, "recovery": false, "cargo": true}]}
+	view.refresh_traffic(reading)
+	var supply: Dictionary = view._extra_effects[LogisticsPage.MAT_SUPPLY_ROUTE]
+	var returning: Dictionary = view._extra_effects[LogisticsPage.MAT_RETURN_ROUTE]
+	var diversion: Dictionary = view._extra_effects[LogisticsPage.SCRAP_DIVERSION_ROUTE]
+	check(supply.root.visible and returning.root.visible and diversion.root.visible and diversion.glyph.kind == 3, "Simultaneous ordinary carriers and symbolic diversion use independent effects")
+	check(view._live_glyphs[0].visible and view._live_glyphs[0].cargo and view._live_highlights[2].visible, "Reported scrap cargo uses direct station-to-reclamation route")
+	var before: Vector2 = returning.glyph.position
+	reading.return_transfer.progress = 1.0
+	reading.return_transfer.phase = "WAIT RECEIPT"
+	reading.supply_transfer = {"reporting": false}
+	reading.flows = {}
+	reading.travel = []
+	view.refresh_traffic(reading)
+	check(not supply.root.visible and returning.root.visible and returning.glyph.position.x < before.x and not returning.highlight.visible and not diversion.root.visible and not view._live_layer.visible, "Unknown supply and expired diversion retire independently; return holds at receiving boundary")
+	view.set_preview_activity(true)
+	check(not view._extra_effect_layer.visible, "Preview hides all observed material effects")
+	view.set_preview_activity(false)
+	check(view._extra_effect_layer.visible and returning.root.visible and view._extra_effects.size() == 3 and not view.is_processing(), "Leaving preview retains bounded observed carrier pool without independent clock")
+	view.free()
 	await process_frame
 
 # Inspect actual retained draw commands; no dependency on GPU readback.
@@ -2583,7 +3419,165 @@ func _service_has_caption(panel: ServiceCenterPage, value: String) -> bool:
 			return true
 	return false
 
+# Compare exact ordered streams and the active transform for every primitive.
+# Regional batching may split a run but must never move across a transform.
+func _service_transformed_stream(commands: Array, inherited: Array) -> Array:
+	var result: Array = []
+	var transform := inherited
+	for command in commands:
+		if command[0] == "transform":
+			transform = [command[1], command[2]]
+		else:
+			result.append([transform, command])
+	return result
+
+func _check_service_regions(view: ServiceCenterPage, reference: ServiceCenterPage, label: String) -> void:
+	reference._next_geometry = []
+	reference._next_text = []
+	reference._region_offsets.clear()
+	reference._collecting = true
+	reference._draw_content()
+	reference._collecting = false
+	var geometry: Array = []
+	var lettering: Array = []
+	var transformed_geometry: Array = []
+	var transformed_text: Array = []
+	for region in view._draw_regions:
+		geometry.append_array(region.source)
+		lettering.append_array(region.text)
+		transformed_geometry.append_array(_service_transformed_stream(region.source, region.transform))
+		transformed_text.append_array(_service_transformed_stream(region.text, region.transform))
+		var cold := StrokeBatch.prepare(region.source, false)
+		check(region.plan.commands == cold.commands and region.plan.stats == cold.stats, "Service regional cold plan " + label)
+	check(geometry == reference._next_geometry and lettering == reference._next_text, "Service regional exact source and overlay " + label)
+	check(transformed_geometry == _service_transformed_stream(reference._next_geometry, [Vector2.ZERO, Vector2.ONE]) and transformed_text == _service_transformed_stream(reference._next_text, [Vector2.ZERO, Vector2.ONE]), "Service regional inherited transform parity " + label)
+
+func _test_service_regions(readings: Dictionary, palette: String, extent: Vector2) -> void:
+	var view := ServiceCenterPage.new(palette)
+	var reference := ServiceCenterPage.new(palette)
+	for candidate in [view, reference]:
+		candidate.size = extent
+		root.add_child(candidate)
+		candidate.refresh(readings)
+	await process_frame
+	await process_frame
+	check(view._draw_regions.size() == 5 and view._regions_coherent(), "Service initial regional coherence")
+	_check_service_regions(view, reference, "initial")
+	check(view._fragment_cache.size() == 19, "Service owns bounded authored fragment cache")
+	var capture := Profiler.new()
+	view.presentation_profiler = func(): return capture
+	view._rebuild_render_cache()
+	check(view._fragment_composed == 0 and view._fragment_reused == 19, "Equivalent Service composition reuses every authored fragment")
+	var layout: Dictionary = capture.report().frames.graphics["service.regional"].layout
+	var entries := 0
+	for region in view._draw_regions:
+		entries += region.plan.commands.size()
+	check(layout.geometry_replay_entries == entries and layout.stroke_batch.emitted_entries == entries, "Capture lazily aggregates all existing Service plans")
+	view.presentation_profiler = Callable()
+	var before: Array = []
+	for region in view._draw_regions:
+		before.append([region.draws, region.text_draws])
+	view._resize_render_cache()
+	await process_frame
+	await process_frame
+	for id in range(view._draw_regions.size()):
+		check([view._draw_regions[id].draws, view._draw_regions[id].text_draws] == before[id], "Service equivalent layout retains both draw lists")
+	# Exact gauge fraction changes without any structural state transition.
+	var changed := readings.duplicate(true)
+	var row: Dictionary = changed.bays[Logistics.INSPECTION_BAY].slots[0]
+	check(row.has("endurance"), "Service gauge-only fixture has endurance")
+	if row.has("endurance"):
+		row.endurance = maxf(0.0, float(row.endurance) - 1.0)
+	for candidate in [view, reference]:
+		candidate.refresh(changed)
+	await process_frame
+	await process_frame
+	_check_service_regions(view, reference, "gauge only")
+	check(view._fragment_composed == 1 and view._fragment_reused == 18, "Single exact card gauge change composes only affected fragment")
+	for id in range(view._draw_regions.size()):
+		check(view._draw_regions[id].draws == before[id][0] and view._draw_regions[id].text_draws == int(before[id][1]) + (1 if id == 1 else 0), "Service gauge-only overlay locality")
+	for candidate in [view, reference]:
+		candidate._select_slot(Logistics.INSPECTION_BAY, 0)
+	await process_frame
+	await process_frame
+	_check_service_regions(view, reference, "selection")
+	changed = changed.duplicate(true)
+	changed.bays[Logistics.INSPECTION_BAY] = {"available": false}
+	for candidate in [view, reference]:
+		candidate.refresh(changed)
+	await process_frame
+	await process_frame
+	_check_service_regions(view, reference, "bay outage")
+	for candidate in [view, reference]:
+		candidate.size = Vector2(800, 375)
+	await process_frame
+	await process_frame
+	check(view._regions_coherent(), "Service real resize coherent")
+	_check_service_regions(view, reference, "resize")
+	view.hide()
+	view.show()
+	await process_frame
+	await process_frame
+	check(view._regions_coherent(), "Service visibility recovery")
+	root.remove_child(view)
+	root.add_child(view)
+	await process_frame
+	await process_frame
+	check(view._regions_coherent(), "Service reentry recovery")
+	_check_service_regions(view, reference, "reattach")
+	for candidate in [view, reference]:
+		root.remove_child(candidate)
+		candidate.queue_free()
+
 func _test_service_center() -> void:
+	check(ServiceCenterPage.diagnostic_status({"available": false, "delivered_kw": 0.0, "requested_kw": 4.0}) == "LOW PWR", "Service annunciator reports measured supply deficit")
+	check(ServiceCenterPage.diagnostic_status({"available": true, "condition": Logistics.MINIMUM, "delivered_kw": 4.0, "requested_kw": 4.0}) == "MINIMUM", "Service annunciator distinguishes minimum bay operation")
+	check(ServiceCenterPage.diagnostic_status({"available": true, "operational": false, "delivered_kw": 4.0, "requested_kw": 4.0}, true) == "FAULT", "Service annunciator reports actual MAT fault")
+	check(ServiceCenterPage.diagnostic_status({"available": false, "delivered_kw": 4.0, "requested_kw": 4.0}) == "NO DATA", "Service annunciator does not diagnose hidden bay fault")
+	var card := ServiceCenterPage.drone_card_reading({"state": "BAY_REPAIR", "charge_remaining": 72, "repair_remaining": 8}, Logistics.REPAIR_BAY)
+	check(card == {"activity": "REPAIRING", "destination": "CHG 01:12", "timer": "FIX 00:08"}, "Drone card distinguishes concurrent charge and repair")
+	card = ServiceCenterPage.drone_card_reading({"state": "BAY_REPAIR", "charge_remaining": 72}, Logistics.REPAIR_BAY)
+	check(card == {"activity": "AWAIT REPAIR", "destination": "CHG 01:12", "timer": ""}, "Drone card does not invent a waiting repair timer")
+	card = ServiceCenterPage.drone_card_reading({"state": "ROUTINE", "remaining": 384}, Logistics.INSPECTION_BAY)
+	check(card == {"activity": "PATROL", "destination": "RETURN IN", "timer": "06:24"}, "Drone card labels routine return timer")
+	card = ServiceCenterPage.drone_card_reading({"state": "DISPATCH", "phase": "TO DEPOT", "target": "HND-01", "phase_remaining": 23}, Logistics.REPAIR_BAY)
+	check(card == {"activity": "EN ROUTE", "destination": "DEPOT", "timer": "00:23"}, "Drone card shows actual emergency waypoint instead of final target")
+	card = ServiceCenterPage.drone_card_reading({"state": "RETURNING", "phase": "HOPPER WORK", "target": "BT-01", "phase_remaining": 6}, Logistics.REPAIR_BAY)
+	check(card == {"activity": "UNLOADING", "destination": "HOPPER", "timer": "00:06"}, "Drone card shows scrap handoff waypoint")
+	card = ServiceCenterPage.drone_card_reading({"state": "RETURNING", "phase": "ROUTE PENDING", "target": "HND-01", "remaining": 30}, Logistics.REPAIR_BAY)
+	check(card == {"activity": "UNCONFIRMED", "destination": "HND-01", "timer": ""}, "Drone card does not invent an unconfirmed route timer")
+	card = ServiceCenterPage.drone_card_reading({"state": "RETURN CARGO"}, Logistics.REPAIR_BAY)
+	check(card == {"activity": "AWAIT UNLOAD", "destination": "MAT-01", "timer": ""}, "Held cargo has no guessed unloading time")
+	var route := {"kind": Logistics.REPAIR, "target": "BT-01", "scrap_return": true, "remaining": 110}
+	check(Logistics.mission_phase_reading(route) == {"phase": "DISPATCH", "phase_remaining": 30}, "Service itinerary uses actual outbound boundary")
+	route.remaining = 80
+	check(Logistics.mission_phase_reading(route) == {"phase": "REPAIR", "phase_remaining": 10}, "Service itinerary uses actual work boundary")
+	route.remaining = 70
+	check(Logistics.mission_phase_reading(route) == {"phase": "TO HOPPER", "phase_remaining": 30}, "Service itinerary distinguishes hopper transit")
+	route.remaining = 40
+	check(Logistics.mission_phase_reading(route) == {"phase": "HOPPER WORK", "phase_remaining": 10}, "Service itinerary distinguishes hopper handoff")
+	route.remaining = 30
+	check(Logistics.mission_phase_reading(route) == {"phase": "RETURNING", "phase_remaining": 30}, "Service itinerary final return")
+	var emergency := {"kind": Logistics.REPAIR, "target": "HND-01", "emergency": true, "delivery": true, "supply_source": Logistics.SOURCE_DEPOT, "remaining": Logistics.DEPOT_MISSION_SECONDS - 30}
+	check(Logistics.mission_phase_reading(emergency) == {"phase": "EXTRACTION", "phase_remaining": 120}, "Service itinerary uses depot extraction duration")
+	emergency.remaining = Logistics.DEPOT_RETURN_SECONDS
+	check(Logistics.mission_phase_reading(emergency) == {"phase": "ROUTE PENDING"}, "Unconfirmed delivery route has no invented timer")
+	emergency["delivery_route"] = Logistics.DELIVERY_ROUTE_SCRAP
+	emergency.remaining = Logistics.SERVICE_SECONDS + Logistics.SCRAP_RETURN_SECONDS
+	check(Logistics.mission_phase_reading(emergency) == {"phase": "SCRAP PICKUP", "phase_remaining": 10}, "Service itinerary uses selected combined pickup boundary")
+	var subpage := ServiceCenterPage.new("amber", "logistics_schedule")
+	subpage.size = Vector2(960, 440)
+	root.add_child(subpage)
+	await process_frame
+	await process_frame
+	var redraws: Array[int] = [0]
+	subpage.draw.connect(func() -> void: redraws[0] += 1)
+	subpage.size = Vector2(800, 375)
+	await process_frame
+	await process_frame
+	check(redraws[0] > 0 and subpage._draw_regions.is_empty(), "Direct Service subpage redraws at the resized fitted layout")
+	root.remove_child(subpage)
+	subpage.queue_free()
 	var app = Scene.instantiate()
 	app.station_session = Session.new(TimingFixture.new())
 	root.add_child(app)
@@ -2596,6 +3590,8 @@ func _test_service_center() -> void:
 	var state: State = app.station_session.state
 	var initial := state.export_state()
 	check(service is ServiceCenterPage and not service.is_processing(), "Service center live retained instrument")
+	for button in service.hit_buttons.values():
+		check(button.tooltip_text.is_empty() and button.mouse_default_cursor_shape == Control.CURSOR_POINTING_HAND, "Service retains pointer feedback without legacy popup")
 	check(service._readings.bays[Logistics.INSPECTION_BAY].slots.size() == 6 and service._readings.bays[Logistics.REPAIR_BAY].slots.size() == 6, "Service center initial live fleet")
 	for destination in ServiceCenterPage.HEADER_KEYS:
 		_tap_button_signals(service.hit_buttons[destination])
@@ -2607,24 +3603,40 @@ func _test_service_center() -> void:
 	check(state.export_state() == initial, "Service center navigation does not mutate simulation")
 	await process_frame
 	await process_frame
-	var point: Vector2 = service.hit_buttons[Logistics.MATERIAL_PICKUP].get_global_rect().get_center()
+	var point: Vector2 = service.get_global_rect().position + service._offset + ServiceCenterPage.MATERIAL_ART_RECT.get_center() * service._scale
 	_left_button(point, true, true)
 	_left_button(point, false)
-	check(app.page == "logistics_material", "Service center material pickup double click")
-	if app.page == "logistics_material":
-		app._dispatch(7)
+	check(app.page == ServiceCenterPage.SERVICE and not ServiceCenterPage.SUBPAGES.has("logistics_material") and not service.hit_buttons.has("logistics_material"), "MAT-01 double click no longer navigates to retired child")
+	check(service.selected_id.is_empty() and not service.hit_buttons.has(Logistics.MATERIAL_PICKUP) and not service.hit_buttons.has(Logistics.INSPECTION_BAY) and not service.hit_buttons.has(Logistics.REPAIR_BAY), "Normal operation has no assembly selection targets")
+	check(not ServiceCenterPage.MATERIAL_ART_RECT.intersects(ServiceCenterPage.MATERIAL_WAREHOUSE_RECT) and ServiceCenterPage.MATERIAL_RECT.encloses(ServiceCenterPage.MATERIAL_WAREHOUSE_RECT), "MAT-01 warehouse link has its own nonoverlapping header hit")
+	var warehouse_link: Button = service.hit_buttons["logistics_warehouse"]
+	warehouse_link.pressed.emit()
+	check(app.page == ServiceCenterPage.SERVICE, "MAT-01 warehouse shortcut requires captured press")
+	service.facility_requested.emit("logistics_reclamation")
+	check(app.page == ServiceCenterPage.SERVICE, "Service cannot navigate unrelated facilities")
+	warehouse_link.button_down.emit()
+	service.hide()
+	service.show()
+	warehouse_link.button_up.emit()
+	warehouse_link.pressed.emit()
+	check(app.page == ServiceCenterPage.SERVICE, "Hidden service cancels held warehouse shortcut")
+	_tap_button_signals(warehouse_link)
+	check(app.page == WarehousePage.SERVICE and state.export_state() == initial, "MAT-01 warehouse link opens live warehouse without changing simulation")
+	if is_instance_valid(service):
+		service.facility_requested.emit("logistics_warehouse")
+	check(app.page == WarehousePage.SERVICE, "Stale service link cannot change workspace")
+	_tap_button_signals(app._logistics_page.hit_buttons["link:logistics_service"])
 	service = app._logistics_page
-	# BACK creates a fresh Control; the container assigns its render size
-	# during deferred layout. Inspect render commands only after that boundary.
 	await process_frame
 	await process_frame
-	check(service.size.x > 0.0 and service.size.y > 0.0 and not service._geometry_commands.is_empty(), "Service center returned from material status with initialized render cache")
+	check(app.page == ServiceCenterPage.SERVICE and service.size.x > 0.0 and service.size.y > 0.0 and not service._geometry_commands.is_empty() and state.export_state() == initial, "Reciprocal warehouse link returns to live service with initialized cache")
 	service._rebuild_render_cache()
 	check(_service_art_tints(service, 0, 0) == [service._color("text_bright")] and _service_art_tints(service, 0, 1) == [service._color("alert_caution")], "Service center docked ready and charging artwork retains task tint")
 	check(_service_has_caption(service, "ASSIGNED 06/06  DOCKED 06"), "Service center header reports assigned and physical dock counts")
 	_tap_button_signals(service.hit_buttons["IBAY-01:slot:0"])
 	service._rebuild_render_cache()
 	check(_service_has_caption(service, "BAY: DOCKED"), "Service center selected docked presence label")
+	check(_service_has_caption(service, "SERVICE OPERATIONS") and not _service_has_caption(service, "UNIT / TASK INFORMATION"), "Service summary stays visible after unit selection")
 	check(state.logistics.strand_drone_for_scenario("ID-01") and state.logistics.strand_drone_for_scenario("ID-02"), "Service center graphical recovery fixture")
 	state.refresh_communications_power()
 	app._refresh_overview()
@@ -2651,8 +3663,32 @@ func _test_service_center() -> void:
 	var before := state.export_state()
 	_tap_button_signals(abandon)
 	check(service._confirm_id == "ID-01" and state.export_state() == before and not service.hit_buttons["IBAY-01:cancel"].disabled, "Service center abandonment confirmation is UI-only")
+	service._rebuild_render_cache()
+	check(_service_has_caption(service, "ABANDON ID-01? LOSS IRREVERSIBLE") and _service_has_caption(service, "SERVICE OPERATIONS"), "Bay-local irreversible confirmation retains service summary")
 	app._dispatch(7)
 	check(app.page == "logistics_service" and service._confirm_id.is_empty() and state.export_state() == before, "Service center BACK cancels confirmation")
+	# Entering maintenance invalidates an ordinary held command.
+	retrieve.button_down.emit()
+	app._set_maintenance_mode(true)
+	var service_overlay = service._maintenance
+	check(service.maintenance_active() and service.selected_id.is_empty() and retrieve.disabled, "Service maintenance clears normal selection and commands")
+	retrieve.button_up.emit()
+	retrieve.pressed.emit()
+	service.recovery_requested.emit("retrieve", "ID-01", false)
+	service.facility_requested.emit("logistics_warehouse")
+	check(app.page == ServiceCenterPage.SERVICE and state.export_state() == before, "Maintenance rejects held commands and Warehouse shortcut")
+	var drone_center := service._offset + ServiceCenterPage.slot_rect(0, 0).get_center() * service._scale
+	var bay_center := service._offset + (ServiceCenterPage.BAY_RECTS[0].position + Vector2(5, 5)) * service._scale
+	var mat_center := service._offset + ServiceCenterPage.MATERIAL_ART_RECT.get_center() * service._scale
+	var gauge_center := service._offset + (ServiceCenterPage.MATERIAL_RECT.position + Vector2(30, 60)) * service._scale
+	check(service_overlay._zone_at(drone_center).get("target") == "ID-01" and service_overlay._zone_at(bay_center).get("target") == Logistics.INSPECTION_BAY, "Service nested drone card takes precedence over full bay")
+	check(service_overlay._zone_at(mat_center).get("target") == Logistics.MATERIAL_PICKUP and service_overlay._zone_at(gauge_center).is_empty(), "MAT maintenance selects art only")
+	check(service.open_maintenance_target("ID-01") and not service_overlay.action_available("INSPECT", "ID-01") and not service_overlay.action_available("REPAIR", "ID-01"), "Service drone uses read-only shared maintenance popup")
+	check(service_overlay._details.faults.is_empty() and service_overlay._details.integrated.is_empty() and Rect2(Vector2.ZERO, service_overlay.size).encloses(service_overlay._popup_rect()), "Service maintenance does not invent diagnosis or tooling and popup fits")
+	app._dispatch(7)
+	check(service.maintenance_active() and service_overlay.selected_target.is_empty(), "Service BACK closes maintenance popup first")
+	app._set_maintenance_mode(false)
+	_tap_button_signals(slot)
 	# Held command must not retarget a different selection on release.
 	retrieve.button_down.emit()
 	_tap_button_signals(service.hit_buttons["IBAY-01:slot:1"])
@@ -2662,7 +3698,7 @@ func _test_service_center() -> void:
 	_tap_button_signals(retrieve)
 	check(state.logistics.drone_docked_state("ID-02") == "RETRIEVING" and state.elapsed_seconds() == 0, "Service center validated retrieval")
 	service._rebuild_render_cache()
-	check(_service_art_tints(service, 1, 0) == [service._color("muted")] and _service_has_caption(service, "RETRIEVAL") and _service_has_caption(service, "ASSIGNED 06/06  DOCKED 05"), "Service center repair drone departure updates retained silhouette and header")
+	check(_service_art_tints(service, 1, 0) == [service._color("muted")] and _service_has_caption(service, "RECOVERING") and _service_has_caption(service, "ASSIGNED 06/06  DOCKED 05"), "Service center repair drone departure updates retained silhouette and header")
 	_tap_button_signals(slot)
 	_tap_button_signals(abandon)
 	_tap_button_signals(abandon)
@@ -2671,10 +3707,17 @@ func _test_service_center() -> void:
 	check(service.selected_id == "IBAY-01:slot:0", "Service center construction slot selected")
 	service._rebuild_render_cache()
 	check(_service_art_tints(service, 0, 0) == [service._color("muted")] and _service_has_caption(service, "BAY: EMPTY") and _service_has_caption(service, "BUILDING"), "Service center reserved slot displays construction rather than deployed identity")
+	app._set_maintenance_mode(true)
+	var reserved_center := service._offset + ServiceCenterPage.slot_rect(0, 0).get_center() * service._scale
+	check(service._maintenance._zone_at(reserved_center).get("target") == Logistics.INSPECTION_BAY, "Reserved construction slot resolves to its bay")
+	check(service.open_maintenance_target("ID-02"), "Away observed drone remains selectable")
 	state.electrical.set_connected("FDR-03", false)
 	state.refresh_communications_power()
 	app._refresh_overview()
+	check(service._maintenance.selected_target.is_empty() and service._maintenance._zone_at(reserved_center).get("target") == Logistics.INSPECTION_BAY, "Lost bay telemetry clears drone selection but retains assembly")
+	app._set_maintenance_mode(false)
 	check(service.selected_id.is_empty() and not service._readings.bays[Logistics.INSPECTION_BAY].has("slots") and abandon.disabled and retrieve.disabled, "Service center outage blanks state and revokes commands")
+	check(not service._readings.operations.has("routine") and not service._readings.operations.has("active") and not service._readings.operations.has("queued"), "Unavailable reporting does not manufacture zero service counts")
 	service._rebuild_render_cache()
 	check(_service_art_tints(service, 0, 0).is_empty() and _service_art_tints(service, 1, 0).is_empty() and _service_has_caption(service, "ASSIGNED —/06  DOCKED —"), "Service center outage does not assert occupancy or show drone art")
 	var after := state.export_state()
@@ -2706,10 +3749,11 @@ func _test_service_center() -> void:
 			var workspace: Rect2 = shell.content.get_global_rect()
 			for button in panel.hit_buttons.values():
 				check(workspace.grow(0.1).encloses(button.get_global_rect()), "Service center target within workspace")
-			check(panel.hit_buttons.size() == 26 and not panel.is_processing(), "Service center bounded native controls and no per-frame processing")
+			check(panel.hit_buttons.size() == 23 and not panel.is_processing(), "Service center bounded native controls and no per-frame processing")
 			panel._rebuild_render_cache()
-			check(is_instance_valid(panel._geometry_viewport) and not panel._geometry_commands.is_empty() and not panel._text_commands.is_empty(), "Service center caches geometry separately from native text")
-			check(panel._geometry_texture.mouse_filter == Control.MOUSE_FILTER_IGNORE and panel._text_surface.mouse_filter == Control.MOUSE_FILTER_IGNORE, "Service center render layers do not intercept native hits")
+			check(panel._draw_regions.size() == 5 and not panel._geometry_commands.is_empty() and not panel._text_commands.is_empty(), "Service center retains regional geometry separately from native overlays")
+			for region in panel._draw_regions:
+				check(region.geometry.mouse_filter == Control.MOUSE_FILTER_IGNORE and region.overlay.mouse_filter == Control.MOUSE_FILTER_IGNORE, "Service center render layers do not intercept native hits")
 			var geometry: Array = panel._geometry_commands
 			var lettering: Array = panel._text_commands
 			var bindings: Array = panel._hit_signature
@@ -2736,17 +3780,17 @@ func _test_service_center() -> void:
 			panel._rebuild_render_cache()
 			check(geometry != panel._geometry_commands and bindings != panel._hit_signature, "Service center selection invalidates geometry and bindings")
 			panel.hide()
-			check(panel._geometry_viewport.render_target_update_mode == SubViewport.UPDATE_DISABLED, "Service center hidden geometry target is disabled")
+			check(panel._geometry_resize_pending, "Service hidden geometry invalidated conservatively")
 			panel.show()
-			panel._rebuild_render_cache()
-			check(panel._geometry_viewport.render_target_update_mode == SubViewport.UPDATE_ONCE, "Service center visible geometry target refreshes on demand")
+			await process_frame
+			await process_frame
+			check(panel._regions_coherent(), "Service visible geometry restores coherent regions")
 			check(panel.get_viewport().size_changed.is_connected(panel._viewport_size_changed), "Service center listens for viewport density changes")
-			var expected_pixels: Vector2i = panel._geometry_pixels
 			var slot_position: Vector2 = panel.hit_buttons["IBAY-01:slot:0"].position
-			panel._geometry_pixels = Vector2i.ZERO
 			panel._viewport_size_changed()
-			panel._rebuild_render_cache()
-			check(panel._geometry_pixels == expected_pixels and panel._geometry_viewport.size == expected_pixels and panel.hit_buttons["IBAY-01:slot:0"].position == slot_position, "Service center viewport refresh reconstructs geometry dimensions without moving logical hits")
+			await process_frame
+			await process_frame
+			check(panel._regions_coherent() and panel.hit_buttons["IBAY-01:slot:0"].position == slot_position, "Service viewport refresh preserves logical hits")
 			var diagnostic_rect: Rect2 = ServiceCenterPage.HEADER_RECTS[0]
 			check(panel._hit_rects["logistics_diagnostics"] == diagnostic_rect, "Service center entire annunciator is the diagnostic navigation target")
 			var header_factor := ServiceCenterPage.header_scale(panel.size.x)
@@ -2758,8 +3802,10 @@ func _test_service_center() -> void:
 				var expected_rect := ServiceCenterPage.header_rect(header_index, panel.size.x)
 				check(header_hit.position.is_equal_approx(expected_rect.position * header_factor) and header_hit.size.is_equal_approx(expected_rect.size * header_factor), "Service center header hit follows width-anchored drawing")
 			check(panel._offset.y + ServiceCenterPage.BAY_RECTS[0].position.y * panel._scale >= ServiceCenterPage.HEADER_HEIGHT * header_factor, "Service center height-fitted body clears anchored header")
-			check(not diagnostic_rect.intersects(ServiceCenterPage.HEADER_RECTS[1]) and not diagnostic_rect.intersects(ServiceCenterPage.HEADER_RECTS[2]), "Service center annunciator clears adjacent header keys")
-			check(ServiceCenterPage.DIAGNOSTIC_NAMES.size() == 3 and ServiceCenterPage.DIAGNOSTIC_PLACEHOLDER == "NO DATA", "Service center diagnostics explicitly unassessed")
+			check(ServiceCenterPage.HEADER_KEYS.size() == 2 and not diagnostic_rect.intersects(ServiceCenterPage.HEADER_RECTS[1]), "Service center retains only diagnostic and schedule header keys")
+			check(ServiceCenterPage.DIAGNOSTIC_NAMES.size() == 3 and ServiceCenterPage.diagnostic_status({}) == "NO DATA", "Service center diagnostics distinguish unavailable observations")
+			check(_service_has_caption(panel, "DEL / DEMAND") and _service_has_caption(panel, "UNSERVED"), "Service header includes aggregate supplied and unserved power")
+			check(not ServiceCenterPage.HEADER_RECTS[1].intersects(LogisticsPage.SUMMARY_RECTS[1]), "Service schedule leaves room for power fields")
 			for cell_index in range(ServiceCenterPage.DIAGNOSTIC_NAMES.size()):
 				var cell := ServiceCenterPage.diagnostic_cell_rect(cell_index)
 				check(diagnostic_rect.grow(0.01).encloses(cell), "Service center diagnostic cell inside register")
@@ -2774,6 +3820,1300 @@ func _test_service_center() -> void:
 			shell.content.remove_child(panel)
 			panel.queue_free()
 	shell.queue_free()
+	await process_frame
+
+# Validate the actual imported SVG's authored stroke coordinates and tile
+# transforms against the same source used by the native rail reference.
+# This is source geometry parity, not a pixel/AA acceptance assertion.
+func _test_warehouse_rail_mask(graph: WarehouseRails) -> void:
+	var paths := graph.drawing_paths()
+	check(WarehousePage.rail_mask_matches(paths), "Warehouse rail atlas matches installed centerlines and extent")
+	var changed := paths.duplicate()
+	changed[0] = PackedVector2Array([paths[0][0], paths[0][1] + Vector2(1, 0)])
+	check(not WarehousePage.rail_mask_matches(changed), "Warehouse changed topology requires native rail fallback")
+	var parser := XMLParser.new()
+	var source := FileAccess.get_file_as_string("res://assets/illustrations/warehouse_rail_masks.svg")
+	if source.is_empty() or parser.open_buffer(source.to_utf8_buffer()) != OK:
+		check(false, "Warehouse rail atlas source available for parity check")
+		return
+	var path_index := -1
+	var part := -1
+	var line_index := 0
+	var total := 0
+	var groups := 0
+	var expected_lines: Array = []
+	while parser.read() == OK:
+		if parser.get_node_type() == XMLParser.NODE_ELEMENT and parser.get_node_name() == "g":
+			var id := parser.get_named_attribute_value("id")
+			var fields := id.trim_prefix("p").split("_")
+			check(fields.size() == 2, "Warehouse rail atlas group identity")
+			if fields.size() != 2:
+				return
+			path_index = int(fields[0])
+			part = int(fields[1])
+			check(path_index >= 0 and path_index < paths.size() and part in [0, 1]
+				and groups == path_index * 2 + part, "Warehouse rail atlas preserves path and role order")
+			if path_index < 0 or path_index >= paths.size() or part not in [0, 1]:
+				return
+			var dest: Rect2 = WarehousePage.RAIL_MASK_DESTS[path_index]
+			var tile: Rect2 = WarehousePage.RAIL_MASK_SOURCES[path_index][part]
+			var translation := tile.position / 4.0 - dest.position
+			check(parser.get_named_attribute_value("transform") == "translate(%d %d)" % [int(translation.x), int(translation.y)]
+				and tile.size == dest.size * 4.0, "Warehouse rail atlas tile projection exact")
+			var geometry := WarehousePage.rail_geometry(paths[path_index])
+			expected_lines = [geometry[0], geometry[1]] if part == 0 else []
+			if part == 1:
+				var marks: PackedVector2Array = geometry[2]
+				for i in range(0, marks.size(), 2):
+					expected_lines.append(PackedVector2Array([marks[i], marks[i + 1]]))
+			line_index = 0
+			groups += 1
+		elif parser.get_node_type() == XMLParser.NODE_ELEMENT and parser.get_node_name() == "polyline":
+			if line_index >= expected_lines.size():
+				check(false, "Warehouse rail atlas has no extra strokes")
+				return
+			var actual := parser.get_named_attribute_value("points").split(" ", false)
+			var expected: PackedVector2Array = expected_lines[line_index]
+			check(actual.size() == expected.size(), "Warehouse rail atlas stroke vertex count")
+			if actual.size() != expected.size():
+				return
+			for i in range(actual.size()):
+				var coordinates := actual[i].split(",")
+				check(coordinates.size() == 2, "Warehouse rail atlas point syntax")
+				if coordinates.size() != 2:
+					return
+				var point := Vector2(float(coordinates[0]), float(coordinates[1]))
+				# Mirroring swaps the normal of a line; tie endpoints may be
+				# reversed with no coverage difference. Compare ordered source.
+				check(point.distance_to(expected[i]) < 0.01, "Warehouse rail atlas stroke follows native geometry")
+			line_index += 1
+			total += 1
+		elif parser.get_node_type() == XMLParser.NODE_ELEMENT_END and parser.get_node_name() == "g":
+			check(line_index == expected_lines.size(), "Warehouse rail atlas has all source strokes")
+	check(groups == paths.size() * 2 and total == 162, "Warehouse rail atlas complete ordered stroke inventory")
+
+func _test_warehouse_fixed_caption_plan() -> void:
+	var font := Palettes.technical_font()
+	var source: Array = [
+		[Vector2(12, 17), "WAREHOUSE", 20, "text_bright"],
+		[Vector2(12, 32), "STORAGE / MATERIAL HANDLING", 11, "muted"],
+		[Vector2(580, 13), "STOCK TELEMETRY", 10, "muted"],
+		[Vector2(738, 13), "ACTIVE WORK", 10, "muted"],
+		[Vector2(854, 13), "MAINTENANCE", 10, "muted"],
+		[Vector2(20, 200), "TEST", 11, "accent"]]
+	source.append_array(WarehousePage.fixed_readout_captions())
+	var grouped := WarehousePage.grouped_caption_plan(source, font)
+	check(grouped.size() == source.size() and grouped[0] == source[0], "Warehouse fixed caption group keeps entry count and initial title")
+	for entry in source:
+		check(grouped.count(entry) == source.count(entry), "Warehouse fixed caption plan preserves exact baseline, value, size and role")
+	check(grouped[2] == source[5] and WarehousePage.fixed_readout_captions().size() == 9,
+		"Warehouse disjoint captions group by font size, including fixed readout headings")
+	var overlap: Array = [[Vector2(10, 20), "ONE", 11, "text"], [Vector2(10, 20), "TWO", 20, "muted"],
+		[Vector2(10, 20), "THREE", 11, "text_bright"]]
+	check(WarehousePage.grouped_caption_plan(overlap, font) == overlap,
+		"Warehouse overlapping captions retain original text painter order")
+
+func _test_warehouse_rail_topology() -> void:
+	_test_warehouse_fixed_caption_plan()
+	var graph := WarehouseRails.new()
+	_test_warehouse_rail_mask(graph)
+	var nodes := graph.node_ids()
+	var sections := graph.section_ids()
+	var model_graph := WarehousePage.Model.RailGraph.new()
+	check(nodes == model_graph.node_ids() and sections == model_graph.section_ids(),
+		"Warehouse drawing topology matches authoritative graph IDs")
+	var partial_start := model_graph.section_anchor("L-RACK-W:L-RACK-E", 5000)
+	var partial_end := model_graph.section_anchor("CROSS-R", 3000)
+	var partial_record := model_graph.shortest(partial_start, partial_end)
+	var drawn := graph.route_from_record(partial_record)
+	check(drawn.points[0].is_equal_approx(graph.anchor_position(partial_start))
+		and drawn.points[-1].is_equal_approx(graph.anchor_position(partial_end)),
+		"Warehouse authoritative partial routes reconstruct exact geometry endpoints")
+	for step in range(9):
+		var p := float(step) / 8.0
+		var point := WarehouseRails.pose_at(drawn, WarehouseVisual.route_progress(drawn, p, {"bias": 0.6}, 8.0))
+		check(Vector2(point.position).distance_to(graph.anchor_position(model_graph.anchor_at(partial_record, step, 8))) < 0.05,
+			"Warehouse visual bias preserves authoritative whole-second location")
+	check(nodes.size() == 20 and sections.size() == 20 and graph.drawing_paths().size() == 6,
+		"Warehouse rail graph partitions the two rails, crossovers and spurs without extra links")
+	for start in nodes:
+		for finish in nodes:
+			var start_anchor := {"node": start}
+			var finish_anchor := {"node": finish}
+			var candidates := model_graph.candidates(start_anchor, finish_anchor)
+			check(not candidates.is_empty() and candidates.size() <= 2,
+				"Warehouse all named endpoints connected by bounded owner routes")
+			for owner_record in candidates:
+				var route := graph.route_from_record(owner_record)
+				var points: PackedVector2Array = route.points
+				check(points[0].is_equal_approx(graph.node_position(str(start)))
+					and points[-1].is_equal_approx(graph.node_position(str(finish)))
+					and route.sections.size() == owner_record.pieces.size()
+					and route.weight == model_graph.route_weight(owner_record)
+					and is_equal_approx(route.length, WarehouseRails.path_length(points)),
+					"Warehouse projected owner route preserves anchors, sections and weights")
+				var rebuilt := PackedVector2Array([points[0]])
+				for piece in owner_record.pieces:
+					var edge := model_graph.section(piece[0])
+					var part := graph.section_points(piece[0], edge.start if piece[1] == 0 else edge.finish)
+					for k in range(1, part.size()):
+						rebuilt.append(part[k])
+				var same_geometry := rebuilt.size() == points.size()
+				if same_geometry:
+					for k in range(points.size()):
+						same_geometry = same_geometry and points[k].is_equal_approx(rebuilt[k])
+				check(same_geometry, "Warehouse projection follows authored rail samples without shortcuts")
+	# Both handlers can plan both transfer directions for every category.
+	for i in range(2):
+		for category in WarehousePage.Model.Inventory.CATEGORIES:
+			for direction in [WarehousePage.Model.Inventory.INBOUND, WarehousePage.Model.Inventory.OUTBOUND]:
+				var job := {"category": category, "direction": direction, "units": 20}
+				var record := model_graph.task_plan(i, job, {"node": WarehouseRails.dock_node(i)})
+				check(not record.is_empty(), "Warehouse owner finds a work route")
+				if record.is_empty():
+					continue
+				var empty := graph.route_from_record(record.empty)
+				var loaded := graph.route_from_record(record.loaded)
+				check(empty.points[0].is_equal_approx(WarehousePage._dock_position(i))
+					and empty.points[-1].is_equal_approx(loaded.points[0]),
+					"Warehouse projected work phases meet at the owner pickup anchor")
+				check(WarehouseRails.pose_at(loaded, 0.0).position.is_equal_approx(loaded.points[0])
+					and WarehouseRails.pose_at(loaded, 1.0).position.is_equal_approx(loaded.points[-1]),
+					"Warehouse route pose preserves exact phase endpoints")
+
+func _test_warehouse_visual_routes() -> void:
+	var graph := WarehouseRails.new()
+	# Two passing vehicles on distinct parallel rails need no adjustment.
+	var model_graph := WarehousePage.Model.RailGraph.new()
+	var upper := graph.route_from_record(model_graph.shortest({"node": "U-RECEIVING"}, {"node": "U-DISPATCH"}))
+	var lower := graph.route_from_record(model_graph.shortest({"node": "L-DISPATCH"}, {"node": "L-RECEIVING"}))
+	var job := {"picked": true, "units": 10}
+	var entry := {"status": "ACTIVE", "job": job, "remaining": 10, "duration": 10}
+	var entries: Array = [entry, entry]
+	var first: Dictionary = {"loaded": upper}
+	var second: Dictionary = {"loaded": lower}
+	check(WarehouseVisual.pair_clear(entries, [first, second], [{}, {}]),
+		"Warehouse visual swept clearance accepts parallel passing")
+	var opposing := graph.route_from_record(model_graph.shortest({"node": "U-DISPATCH"}, {"node": "U-RECEIVING"}))
+	check(not WarehouseVisual.pair_clear(entries, [first, {"loaded": opposing}], [{}, {}]),
+		"Warehouse visual swept clearance rejects opposing shared track")
+	var options_a: Array[Dictionary] = [first]
+	var options_b := WarehouseVisual.options(entry, second)
+	var chosen := WarehouseVisual.choose(entries, options_a, options_b, [{}, {}])
+	check(chosen.clear and chosen.plans[1] == second and chosen.attempts == 1,
+		"Warehouse deterministic coordinator preserves clear owner route")
+	check(chosen == WarehouseVisual.choose(entries, options_a, options_b, [{}, {}]),
+		"Warehouse repeated visual search is deterministic")
+	# Synthetic crossing isolates the speed adjustment algorithm from the
+	# authored graph. Both straight paths have the same endpoints/timers
+	# before and after the adjustment.
+	var east := {"loaded": {"points": PackedVector2Array([Vector2(0, 200), Vector2(400, 200)]), "length": 400.0}}
+	var south := {"loaded": {"points": PackedVector2Array([Vector2(200, 0), Vector2(200, 400)]), "length": 400.0}}
+	check(not WarehouseVisual.pair_clear(entries, [east, south], [{}, {}]),
+		"Warehouse simultaneous perpendicular passage conflicts without timing adjustment")
+	var timed := WarehouseVisual.choose(entries, WarehouseVisual.options(entry, east),
+		WarehouseVisual.options(entry, south), [{}, {}])
+	check(timed.clear and timed.plans != [east, south]
+		and timed.plans[0].loaded == east.loaded and timed.plans[1].loaded == south.loaded,
+		"Warehouse deterministic speed adjustment resolves a crossing without changing routes")
+	var blocked := {"status": "OFF"}
+	var obstruction := {"position": Vector2(480, 173), "angle": 0.0}
+	check(not WarehouseVisual.pair_clear([entry, blocked], [first, {}], [{}, obstruction]),
+		"Warehouse swept route avoids a stationary last-known obstruction")
+	var fail_options: Array[Dictionary] = [{}]
+	var failed := WarehouseVisual.choose([entry, blocked], options_a, fail_options, [{}, obstruction])
+	check(not failed.clear and failed.plans[0] == first,
+		"Warehouse impossible visual plan returns explicit fallback without changing task")
+	check(not WarehouseVisual.overlaps({"position": Vector2(480, 173), "angle": 0.0},
+		{"position": Vector2(480, 194), "angle": 0.0})
+		and WarehouseVisual.overlaps({"position": Vector2(480, 173), "angle": PI / 4.0},
+		{"position": Vector2(480, 194), "angle": 0.0}),
+		"Warehouse overlap checks full rotated footprint rather than center coincidence")
+	for bias in WarehouseVisual.BIASES:
+		var mapping := WarehouseVisual.curve(0.2, 0.3, bias)
+		var previous := 0.3
+		check(is_equal_approx(WarehouseVisual.map_progress(0.2, mapping), 0.3)
+			and is_equal_approx(WarehouseVisual.map_progress(1.0, mapping), 1.0),
+			"Warehouse speed remapping anchors existing position and phase endpoint")
+		for i in range(21, 101):
+			var at := WarehouseVisual.map_progress(float(i) / 100.0, mapping)
+			check(at >= previous and at <= 1.0, "Warehouse monotone visual distance mapping")
+			previous = at
+	# A rack dwell is a stationary portion of the same observed custody leg.
+	var dwell_entry := {"status": "ACTIVE", "job": job, "remaining": 3, "duration": 13, "transfer_dwell_seconds": 3}
+	check(WarehouseVisual.pose(first, dwell_entry) == WarehouseVisual.pose(first, dwell_entry, 2.0)
+		and WarehouseVisual.pose(first, dwell_entry) == WarehouseRails.pose_at(upper, 1.0),
+		"Warehouse rack dwell holds position through interpolation")
+	var approaching := dwell_entry.duplicate()
+	approaching.remaining = 4
+	check(WarehouseVisual.pose(first, approaching, 1.0) == WarehouseVisual.pose(first, dwell_entry),
+		"Warehouse arrives at rack before stationary dwell")
+	var rack_endpoint := WarehouseRails.pose_at(upper, 1.0)
+	var crossing_end := {"loaded": {"points": PackedVector2Array([rack_endpoint.position + Vector2(0, -100), rack_endpoint.position + Vector2(0, 100)]), "length": 200.0}}
+	var crossing_entry := {"status": "ACTIVE", "job": job, "remaining": 3, "duration": 3}
+	check(not WarehouseVisual.pair_clear([dwell_entry, crossing_entry], [first, crossing_end], [{}, {}]),
+		"Warehouse clearance planner includes stationary rack operation")
+	var halfway := entry.duplicate()
+	halfway.remaining = 5
+	var adjusted := WarehouseVisual.adjusted(first, halfway, 0.6)
+	check(WarehouseVisual.pose(adjusted, halfway) == WarehouseVisual.pose(first, halfway),
+		"Warehouse future speed adjustment preserves currently displayed pose")
+
+func _test_warehouse_motion() -> void:
+	var model_graph := WarehousePage.Model.RailGraph.new()
+	var graph := WarehouseRails.new()
+	var partial_start := model_graph.section_anchor("CROSS-L", 5000)
+	var partial := model_graph.shortest(partial_start, {"node": "DCK-02"})
+	var drawn := graph.route_from_record(partial)
+	check(drawn.points[0].is_equal_approx(graph.anchor_position(partial_start))
+		and drawn.points[-1].is_equal_approx(graph.node_position("DCK-02")),
+		"Warehouse interruption projects owner-authored partial rail record")
+	var view := WarehousePage.new()
+	root.add_child(view)
+	view.size = Vector2(960, 440)
+	var standby := {"enabled": true, "reporting": true, "status": "STANDBY", "parked": true}
+	var active := {"enabled": true, "reporting": true, "status": "ACTIVE",
+		"job": {"direction": "INBOUND", "category": "ELECTRICAL", "units": 20, "picked": true},
+		"remaining": 1, "duration": 15}
+	active["rail_work"] = model_graph.task_plan(0, active.job, {"node": "DCK-01"})
+	var reading := {"reporting": true, "racks": [], "equipment": {
+		"HND-01": active, "HND-02": standby, "DCK-01": standby, "DCK-02": standby}}
+	view.refresh(reading, 0, 1)
+	var before: Vector2 = view.last_observed_poses["HND-01"].position
+	view._process(0.25)
+	var middle: Vector2 = view.last_observed_poses["HND-01"].position
+	check(view.is_processing() and not before.is_equal_approx(middle) and view._carriage_keys[0][1],
+		"Warehouse active frame motion advances a retained glyph without changing cargo")
+	view.hide()
+	view._process(1.0)
+	check(not view.is_processing() and view.last_observed_poses["HND-01"].position == middle,
+		"Warehouse hidden motion is stopped")
+	view.show()
+	view._process(10.0)
+	var arrived: Vector2 = view.last_observed_poses["HND-01"].position
+	check(view._visual_extra == 1.0 and not view.is_processing() and view._carriage_keys[0][1],
+		"Warehouse interpolation stops at one observed interval without inventing delivery")
+	var returning := {"enabled": true, "reporting": true, "status": "ACTIVE", "parked": false,
+		"travel": {"kind": "RETURN", "remaining": WarehousePage.RETURN_SECONDS,
+			"duration": WarehousePage.RETURN_SECONDS}}
+	returning["rail_travel"] = model_graph.shortest(active.rail_work.loaded.finish, {"node": "DCK-01"})
+	reading.equipment["HND-01"] = returning
+	view.refresh(reading, 1, 1)
+	check(not view._returns[0].is_empty() and view.last_observed_poses["HND-01"].position.is_equal_approx(arrived)
+		and not view._dock_engaged[0] and not view._carriage_keys[0][1],
+		"Warehouse observed delivery begins authoritative empty return at destination")
+	view._process(0.5)
+	var on_return: Vector2 = view.last_observed_poses["HND-01"].position
+	check(not on_return.is_equal_approx(arrived), "Warehouse operational return follows rails")
+	var interrupted := model_graph.anchor_at(returning.rail_travel, 1, WarehousePage.RETURN_SECONDS)
+	var departure := {"enabled": true, "reporting": true, "status": "ACTIVE",
+		"job": {"direction": "OUTBOUND", "category": "STRUCTURAL", "units": 20, "picked": false},
+		"remaining": 11, "duration": 11, "transfer_dwell_seconds": 3}
+	departure["rail_work"] = model_graph.task_plan(0, departure.job, interrupted)
+	reading.equipment["HND-01"] = departure
+	view.refresh(reading, 2, 1)
+	var interrupted_position := graph.anchor_position(interrupted)
+	check(view._returns[0].is_empty() and view._task_plans[0].empty.points[0].is_equal_approx(interrupted_position)
+		and view.last_observed_poses["HND-01"].position.is_equal_approx(interrupted_position),
+		"Warehouse assignment interrupts return at owner-authorized partial anchor")
+	var loaded := departure.duplicate(true)
+	loaded.job.picked = true
+	loaded.remaining = 1
+	loaded.duration = 15
+	loaded.transfer_dwell_seconds = 0
+	reading.equipment["HND-01"] = loaded
+	view.refresh(reading, 3, 0)
+	var delivered_at := WarehouseRails.pose_at(view._task_plans[0].loaded, 1.0)
+	var next := departure.duplicate(true)
+	next.job.category = "ELECTRONIC"
+	next["rail_work"] = model_graph.task_plan(0, next.job, loaded.rail_work.loaded.finish)
+	reading.equipment["HND-01"] = next
+	view.refresh(reading, 4, 0)
+	check(view._task_plans[0].empty.points[0].is_equal_approx(delivered_at.position),
+		"Warehouse consecutive job starts at observed delivery anchor")
+	# No path may be fabricated for an incomplete observation.
+	var missing := next.duplicate(true)
+	missing.erase("rail_work")
+	reading.equipment["HND-01"] = missing
+	view.refresh(reading, 5, 1)
+	check(not view._carriages[0].visible and view._motion_plans[0].is_empty()
+		and not view.is_processing(), "Warehouse missing route does not invent a carriage path")
+	missing["rail_anchor"] = next.rail_work.empty.start
+	reading.equipment["HND-01"] = missing
+	view.refresh(reading, 6, 1)
+	check(view._carriages[0].visible and not view.is_processing()
+		and view.last_observed_poses["HND-01"].position.is_equal_approx(graph.anchor_position(missing.rail_anchor)),
+		"Warehouse incomplete route may show only its reported stationary anchor")
+	loaded = next.duplicate(true)
+	loaded.job.picked = true
+	loaded.remaining = 1
+	loaded.duration = 15
+	loaded.transfer_dwell_seconds = 0
+	reading.equipment["HND-01"] = loaded
+	view.refresh(reading, 7, 0)
+	returning = returning.duplicate(true)
+	returning["rail_travel"] = model_graph.shortest(loaded.rail_work.loaded.finish, {"node": "DCK-01"})
+	reading.equipment["HND-01"] = returning
+	view.refresh(reading, 8, 0)
+	check(not view._returns[0].is_empty() and not view._dock_engaged[0],
+		"Warehouse dock remains retracted during operational parking")
+	returning = returning.duplicate(true)
+	returning.travel.remaining = 1
+	reading.equipment["HND-01"] = returning
+	view.refresh(reading, 13, 0)
+	check(not view._returns[0].is_empty() and not view._dock_engaged[0], "Warehouse six-second return has not completed after five seconds")
+	reading.equipment["HND-01"] = standby
+	view.refresh(reading, 8 + WarehousePage.RETURN_SECONDS, 0)
+	check(view._returns[0].is_empty() and view._dock_engaged[0]
+		and view.last_observed_poses["HND-01"].position.is_equal_approx(WarehousePage._dock_position(0)),
+		"Warehouse completed return engages dock only at visible park anchor")
+	view.queue_free()
+
+func _test_warehouse() -> void:
+	_test_warehouse_rail_topology()
+	_test_warehouse_visual_routes()
+	_test_warehouse_motion()
+	var app = Scene.instantiate()
+	app.station_session = Session.new(TimingFixture.new())
+	root.add_child(app)
+	await process_frame
+	app.station_session.set_physics_process(false)
+	var session: Session = app.station_session
+	var original: State = session.state
+	var initial := original.export_state()
+	app._dispatch(4)
+	_tap_button_signals(app._logistics_page.facility_buttons["logistics_warehouse"])
+	await process_frame
+	var view: WarehousePage = app._logistics_page
+	check(view is WarehousePage and not view.is_processing() and not view.preview_activity,
+		"Warehouse live native instrument has no frame clock")
+	check(view._readings.racks.size() == 4 and view._stock_key[0][1].size() == 12
+		and view._readings.racks[0].stored == 80, "Warehouse initial live occupancy")
+	for texture in WarehousePage.CASSETTE_MASKS:
+		check(texture.get_size() == Vector2(116, 72), "Warehouse cassette masks preserve 4x slot extent")
+	var redraws := view._readout_invalidations
+	var skipped := view._idle_publications_skipped
+	var stamp := view._observed_second
+	view.refresh(view._readings, stamp + 1, 0)
+	check(view._readout_invalidations == redraws and view._idle_publications_skipped == skipped + 1
+		and view.route_memory.stamp == stamp + 1 and not view.is_processing(),
+		"Warehouse idle clock-only publication preserves retained drawing and observation stamp")
+	view.refresh(view._readings, stamp, 0)
+	var warehouse_capture := Profiler.new()
+	warehouse_capture.record_navigation("warehouse", "native")
+	warehouse_capture.record_frame_gap(1000)
+	warehouse_capture.record_frame_gap(1000)
+	warehouse_capture.record_frame_gap(2000)
+	check(warehouse_capture.report().frames.graphics["warehouse.native"].gap_count == 1,
+		"Warehouse has independent graphical capture bucket")
+	check(WarehousePage.RACK_ART.get_size() == Vector2(760, 360), "Warehouse shared rack artwork has authored extent")
+	check(WarehousePage.DOCK_ART.get_size() == Vector2(432, 264)
+		and WarehousePage.DOCK_ENGAGED_ART.get_size() == WarehousePage.DOCK_ART.get_size()
+		and WarehousePage.HANDLER_ART.get_size() == Vector2(160, 72), "Warehouse dock variants and vehicle artwork extents")
+	var standby := {"reporting": true, "status": "STANDBY", "parked": true}
+	check(WarehousePage.dock_engaged(standby, standby)
+		and not WarehousePage.dock_engaged({}, standby)
+		and not WarehousePage.dock_engaged(standby, {})
+		and not WarehousePage.dock_engaged(standby, {"reporting": false, "status": "OFF"})
+		and not WarehousePage.dock_engaged({"reporting": true, "status": "ACTIVE", "job": {"picked": false}}, standby),
+		"Warehouse engaged artwork only follows known idle parking and powered dock")
+	check(view._dock_engaged == [true, true], "Warehouse initial idle docks show engaged art")
+	check(WarehousePage.inventory_quantity_text(view._readings.racks[0]) == "080 / 100"
+		and WarehousePage.inventory_quantity_text({"available": false, "capacity": 100}) == WarehousePage.UNKNOWN + " / 100"
+		and WarehousePage.inventory_quantity_text({"available": true, "stored": 0, "capacity": 100}) == "000 / 100",
+		"Warehouse central inventory distinguishes exact stored stock and unavailable telemetry")
+	check(WarehousePage.transfer_phase({}) == "NO DATA" and WarehousePage.transfer_phase({"reporting": true, "phase": "RETURN PREPARATION"}) == "PREPARING", "Warehouse transfer captions preserve unavailable and preparation distinctions")
+	check(WarehousePage.staging_segments({"ELECTRICAL": 3, "MECHANICAL": 2}) == [[0, 0, 0], [0, 1, 0], [0, 2, 0], [0, 3, 2], [1, 0, 2]], "Mixed staging renders exact category composition without rounding occupied cells")
+	check(view._readings.racks[0].inbound == 0 and view._readings.racks[0].outbound == 0 and view._readings.racks[0].emergency_reserved == 0, "Warehouse initial inventory separates commitments and emergency reservations")
+	for i in range(2):
+		var transfer: Rect2 = WarehousePage.TRANSFER_PANELS[i]
+		check(not transfer.intersects(WarehousePage.STATIONS[i]) and transfer.end.y < WarehousePage.RAIL_Y[0] and not transfer.intersects(WarehousePage.DOCK_RECTS[i]), "Warehouse transfer registers clear physical assemblies and rails")
+		var panel: Rect2 = WarehousePage.PANELS[i]
+		check(not panel.intersects(WarehousePage.INVENTORY_PANEL)
+			and WarehousePage.HANDLER_CONTROL.size == WarehousePage.DOCK_CONTROL.size
+			and not WarehousePage.HANDLER_CONTROL.intersects(WarehousePage.DOCK_CONTROL)
+			and panel.encloses(view._hits["command:" + WarehousePage.Model.Inventory.HANDLERS[i]])
+			and panel.encloses(view._hits["command:" + WarehousePage.Model.DOCKS[i]]),
+			"Warehouse compact handler controls remain inside independent panels")
+	for i in range(2):
+		var dock_art := WarehousePage.dock_art_rect(i)
+		var bay := WarehousePage.dock_bay_rect(i)
+		var parked: Dictionary = view.last_observed_poses[WarehousePage.Model.Inventory.HANDLERS[i]]
+		var bounds := WarehousePage.carriage_bounds(parked.position, parked.angle)
+		check(parked.position == dock_art.position + Vector2(54, 26),
+			"Warehouse parking anchor aligns handler service pads with tool slide")
+		check(WarehousePage.DOCK_RECTS[i].encloses(dock_art) and dock_art.encloses(bay)
+			and bay.encloses(bounds) and is_equal_approx(absf(parked.angle), PI * 0.5),
+			"Warehouse parked handler aligns with vertical bay and clears rear machinery")
+		check(WarehousePage.carriage_bounds(Vector2.ZERO, 0.0) == WarehousePage.CAR_RECT
+			and WarehousePage.CAR_RECT.encloses(WarehousePage.CAR_CARGO_RECT),
+			"Warehouse vehicle hit bounds and cargo cradle share art coordinates")
+		check(is_equal_approx(absf(view._carriages[i].rotation), PI * 0.5)
+			and view._hits[WarehousePage.Model.Inventory.HANDLERS[i]].encloses(bounds),
+			"Warehouse parked art and native hit geometry follow actual displayed pose")
+		var spur := WarehousePage.dock_spur(i)
+		var cross := WarehousePage.crossover(i)
+		check(spur[0] == WarehousePage._dock_position(i) and spur[1] == dock_art.position + Vector2(54, 0)
+			and spur[-1].y == WarehousePage.RAIL_Y[1]
+			and cross[0].y == WarehousePage.RAIL_Y[1] and cross[-1].y == WarehousePage.RAIL_Y[0],
+			"Warehouse both dock leads join lower rail and crossover joins upper")
+		var source := Vector2(375, WarehousePage.RAIL_Y[i])
+		var model_graph := WarehousePage.Model.RailGraph.new()
+		var record := model_graph.shortest({"node": WarehouseRails.dock_node(i)}, {"node": WarehouseRails.rail_node(i, "RACK-W")})
+		var path: PackedVector2Array = view._rail_topology.route_from_record(record).points
+		check(path[0].is_equal_approx(spur[0]) and path[-1].is_equal_approx(source) and spur[-1] in path,
+			"Warehouse positioning uses shared dock path")
+		if i == 0:
+			check(cross[0] in path and cross[-1] in path, "Warehouse upper carriage follows crossover")
+		check(WarehouseRails.point_along(path, 0.0).is_equal_approx(path[0])
+			and WarehouseRails.point_along(path, WarehouseRails.path_length(path)).is_equal_approx(source),
+			"Warehouse route interpolation endpoints")
+	for i in range(4):
+		var art := WarehousePage.rack_art_rect(i)
+		var label := WarehousePage.rack_label_rect(i)
+		var rack: Rect2 = WarehousePage.RACKS[i]
+		check(rack.encloses(art) and rack.encloses(label) and not art.intersects(label),
+			"Warehouse rack and outer label strip remain in disjoint equipment regions")
+		check(label.end.y <= art.position.y if i < 2 else label.position.y >= art.end.y,
+			"Warehouse label strip is away from the rail-facing rack edge")
+		var gauge := WarehousePage.rack_gauge_rect(i)
+		check(label.encloses(gauge) and not art.intersects(gauge)
+			and gauge.get_center().y == label.get_center().y,
+			"Warehouse stock gauge fits centered label strip away from rails")
+		check(rack.size == Vector2(190, 113) and art.size == Vector2(190, 90)
+			and (rack.end.y == 161.0 if i < 2 else rack.position.y == 207.0),
+			"Warehouse three-tier frames keep the existing rail-facing edges")
+		check(view._hits[WarehousePage.Model.RACK_IDS[i]] == rack,
+			"Warehouse rack hit bounds match the restored full-height frame")
+		for slot in range(WarehousePage.RACK_SLOT_COUNT):
+			var cell := WarehousePage.slot_rect(i, slot)
+			var row := floori(float(slot) / float(WarehousePage.RACK_SLOT_COLUMNS))
+			check(art.encloses(cell) and not cell.intersects(label) and cell.size == Vector2(29, 18),
+				"Warehouse cargo overlay lies within rack scaffold and outside label")
+			check(is_equal_approx(cell.end.y - art.position.y, 27.0 + row * 24.0),
+				"Warehouse cassette feet seat on the authored shelf plane")
+		var name_width := Palettes.technical_font().get_string_size(WarehousePage.Model.Inventory.CATEGORIES[i], HORIZONTAL_ALIGNMENT_LEFT, -1, 13).x
+		check(label.position.x + 9.0 + name_width + 3.0 <= gauge.position.x,
+			"Warehouse full category and gauge fit separated label columns")
+		var full := WarehousePage.occupied_slots(100, 100, i)
+		var less := WarehousePage.occupied_slots(40, 100, i)
+		var middle := WarehousePage.occupied_slots(80, 100, i)
+		check(full.size() == 15 and less.size() == 6 and middle.size() == 12
+			and middle == WarehousePage.occupied_slots(80, 100, i), "Warehouse deterministic rack occupancy")
+		var previous: Array = []
+		for quantity in range(101):
+			var cells := WarehousePage.occupied_slots(quantity, 100, i)
+			check(cells.size() == roundi(15.0 * float(quantity) / 100.0),
+				"Warehouse occupancy matches quantity at every stock level")
+			for slot in previous:
+				check(slot in cells, "Warehouse depletion is monotonic by slot")
+			previous = cells
+	check(is_equal_approx(WarehousePage.rack_stock_fraction({"available": true, "stored": 80, "capacity": 100}), 0.8)
+		and WarehousePage.rack_stock_fraction({"available": true, "stored": 0, "capacity": 100}) == 0.0
+		and WarehousePage.rack_stock_fraction({"available": true, "stored": 100, "capacity": 100}) == 1.0,
+		"Warehouse stock gauge uses exact quantity ratio, not rounded graphic occupancy")
+	check(WarehousePage.rack_stock_fraction({"available": false, "capacity": 100}) < 0.0
+		and WarehousePage.rack_stock_fraction({"available": true, "capacity": 100}) < 0.0,
+		"Warehouse gauge distinguishes unavailable and missing readings from zero")
+	_tap_button_signals(view.hit_buttons["STG-01"])
+	check(view.selected_id == "STG-01", "Warehouse selectable rack")
+	var control: Button = view.hit_buttons["command:HND-01"]
+	control.pressed.emit()
+	check(original.export_state() == initial, "Warehouse rejects uncaptured control release")
+	control.button_down.emit()
+	view.hide()
+	view.show()
+	control.button_up.emit()
+	control.pressed.emit()
+	check(original.export_state() == initial, "Warehouse hidden control invalidates press")
+	var parked_position := view._carriages[0].position
+	_tap_button_signals(control)
+	check(view._dock_engaged == [false, true], "Warehouse disabled handler retracts only its observed dock art")
+	check(view._carriages[0].visible and view._carriages[0].position == parked_position
+		and view._carriage_keys[0] == [true, false, "OFF"]
+		and view.hit_buttons["HND-01"].visible,
+		"Warehouse deliberately disabled parked handler retains red last-known glyph")
+	check(original.electrical.consumer_reading("HND-01").requested_kw == 0.0
+		and original.electrical.consumer_reading("DCK-01").requested_kw == 0.5,
+		"Warehouse handler control leaves dock supply independent")
+	_tap_button_signals(control)
+	check(original.warehouse.export_state() == initial.warehouse, "Warehouse independent enable/disable returns owner to baseline")
+	check(view._dock_engaged == [true, true], "Warehouse restored idle handler re-engages its dock art")
+	# Parked handlers have a nested physical hit region as well as a stable
+	# panel target. The outer dock remains independently selectable.
+	app._set_maintenance_mode(true)
+	var parked_overlay = view._maintenance
+	var parked_snapshot := original.export_state()
+	for index in range(2):
+		var origin: Vector2 = parked_overlay.get_global_rect().position + parked_overlay._origin()
+		var scale: float = parked_overlay._factor()
+		var handler: String = WarehousePage.Model.Inventory.HANDLERS[index]
+		var dock: String = WarehousePage.Model.DOCKS[index]
+		_comms_click(origin + WarehousePage.dock_bay_rect(index).get_center() * scale)
+		check(parked_overlay.selected_target == handler and parked_overlay.selected_key == "panel:" + handler, "Parked handler artwork selects canonical handler target")
+		parked_overlay.close_popup()
+		_comms_click(origin + (WarehousePage.dock_art_rect(index).position + Vector2(10, 26)) * scale)
+		check(parked_overlay.selected_target == dock, "Exposed dock body selects dock rather than nested handler")
+		parked_overlay.close_popup()
+	check(original.export_state() == parked_snapshot, "Parked handler/dock selections do not mutate simulation")
+	app._set_maintenance_mode(false)
+	# Preserve the original live station through the existing test-session boundary.
+	var before_test := original.export_state()
+	app._dispatch(6)
+	app._open_debug_view()
+	check(_press_config_button(app, "WAREHOUSE") and app.page == "logistics_warehouse",
+		"Warehouse developer preset opens live instrument")
+	view = app._logistics_page
+	await process_frame
+	check(session.logistics_debug_preset() == "warehouse" and session.state != original
+		and app.shell.time_status.text.begins_with("TEST / "), "Warehouse test is isolated and marked")
+	check(view._dock_engaged == [false, false], "Warehouse assigned work retracts both dock variants before departure")
+	var h1 := view._carriages[0]
+	var h2 := view._carriages[1]
+	var start := h1.position
+	var initial_plans := view._task_plans.duplicate(true)
+	check(not initial_plans[0].is_empty() and not initial_plans[1].is_empty(),
+		"Warehouse retains complete phase plans on observed assignment")
+	for i in range(2):
+		var reading: Dictionary = view._readings.equipment[WarehousePage.Model.Inventory.HANDLERS[i]]
+		check(initial_plans[i].empty.sections == view._rail_topology.route_from_record(reading.rail_work.empty).sections
+			and initial_plans[i].loaded.sections == view._rail_topology.route_from_record(reading.rail_work.loaded).sections,
+			"Warehouse actual view uses owner-authorized section sequence")
+	check(view._readings.equipment["HND-01"].job.direction == "INBOUND"
+		and view._readings.equipment["HND-02"].job.direction == "OUTBOUND",
+		"Warehouse test runs actual concurrent directions")
+	session.advance(8.0)
+	check(view._carriages[0] == h1 and view._carriages[1] == h2 and h1.position != start
+		and not view._readings.equipment["HND-01"].job.picked
+		and not view._readings.equipment["HND-02"].job.picked
+		and view._readings.equipment["HND-01"].phase == "RCV LOAD"
+		and view._readings.equipment["HND-02"].phase == "RACK LOAD", "Warehouse retained glyphs reach receiving and rack loading endpoints")
+	var rack_pose := h2.position
+	var receiving_pose := h1.position
+	session.advance(1.0)
+	check(h1.position == receiving_pose and not view._readings.equipment["HND-01"].job.picked,
+		"Warehouse receiving loading holds handler stationary")
+	session.advance(1.0)
+	check(h1.position == receiving_pose and view._readings.equipment["HND-01"].job.picked
+		and h2.position == rack_pose and not view._readings.equipment["HND-02"].job.picked,
+		"Warehouse receiving pickup after two seconds; rack loading remains stationary")
+	session.advance(1.0)
+	check(view._readings.equipment["HND-02"].job.picked and h2.position == rack_pose,
+		"Warehouse rack pickup completes after three seconds at the same endpoint")
+	check(is_zero_approx(h1.rotation) and is_zero_approx(h2.rotation),
+		"Warehouse loaded carriages align to their through rails")
+	check(view._task_plans == initial_plans, "Warehouse unchanged observed job retains both phase routes across pickup")
+	var pos := h1.position
+	_tap_button_signals(view.hit_buttons["command:HND-01"])
+	check(h1.visible and h1.position == pos and view._carriage_keys[0][1]
+		and view._readings.equipment["HND-01"].shutdown_pending
+		and view._readings.equipment["HND-01"].job.picked
+		and session.state.electrical.consumer_reading("HND-01").requested_kw == 5.0,
+		"Warehouse shutdown request retains active loaded pose, power and cargo")
+	app._render()
+	await process_frame
+	view = app._logistics_page
+	h1 = view._carriages[0]
+	h2 = view._carriages[1]
+	check(h1.visible and h1.position == pos and view._carriage_keys[0][1]
+		and view._readings.equipment["HND-01"].shutdown_pending,
+		"Warehouse shutdown intent and loaded position survive station-scoped page rebuild")
+	_tap_button_signals(view.hit_buttons["command:HND-01"])
+	check(h1.visible and h1.position == pos and view._carriage_keys[0][1]
+		and not view._readings.equipment["HND-01"].shutdown_pending,
+		"Warehouse cancellation restores ordinary operation at unchanged pose")
+	var captured := session.state.export_state()
+	view._process(99.0)
+	check(h1.position == pos and session.state.export_state() == captured,
+		"Warehouse presentation cannot advance physical work")
+	check(session.state.electrical.set_connected("FDR-03", false), "Warehouse blackout fixture")
+	session.state.refresh_communications_power()
+	app._refresh_overview()
+	check(not view._readings.reporting and not view._readings.racks[0].has("stored")
+		and not h1.visible and not h2.visible and not view._stock_key[0][0]
+		and view._dock_engaged == [false, false],
+		"Warehouse outage hides unknown stock and carriage telemetry")
+	check(session.state.electrical.set_connected("FDR-03", true), "Warehouse restore feeder")
+	session.state.refresh_communications_power()
+	app._refresh_overview()
+	check(h1.visible and h2.visible and h1.position == pos, "Warehouse restored reporting reconstructs retained cargo position")
+	for palette in Palettes.IDS:
+		app.preferences.palette = palette
+		app._render()
+		await process_frame
+		view = app._logistics_page
+		check(view.palette_id == palette and view._readings == session.state.warehouse_readings(),
+			"Warehouse palette and reentry retain observed state")
+		for button in view.hit_buttons.values():
+			if button.visible:
+				check(view.get_global_rect().grow(1.0).encloses(button.get_global_rect()),
+					"Warehouse hit control remains in workspace")
+	# Finish the current healthy task before isolating at its dock.
+	_tap_button_signals(view.hit_buttons["command:HND-01"])
+	var finishing: Dictionary = session.state.warehouse_readings().equipment["HND-01"]
+	session.advance(float(finishing.remaining))
+	var parking: Dictionary = view._readings.equipment["HND-01"]
+	check(parking.shutdown_pending and parking.travel.kind == "RETURN" and parking.travel.remaining == WarehousePage.RETURN_SECONDS
+		and not view._dock_engaged[0], "Warehouse active shutdown transitions to observed return")
+	session.advance(float(WarehousePage.RETURN_SECONDS - 1))
+	check(view._readings.equipment["HND-01"].shutdown_pending and not view._dock_engaged[0],
+		"Warehouse return cannot isolate or engage dock prematurely")
+	session.advance(1.0)
+	check(view._readings.equipment["HND-01"].status == "OFF" and view._readings.equipment["HND-01"].parked
+		and view._carriage_keys[0] == [true, false, "OFF"]
+		and view.last_observed_poses.get("HND-01", {}).get("position") == WarehousePage._dock_position(0),
+		"Warehouse completed shutdown displays parked OFF handler")
+	app._dispatch(6)
+	app._open_debug_view()
+	check(_press_config_button(app, "END TEST") and session.state == original
+		and original.export_state() == before_test, "Warehouse end test restores exact original station")
+	check(_press_config_button(app, "WAREHOUSE LOOP") and app.page == "logistics_warehouse",
+		"Warehouse continuous traversal preview opens from DEBUG")
+	await process_frame
+	view = app._logistics_page
+	check(view.traversal_preview and session.logistics_debug_preset() == "warehouse_loop"
+		and session.state != original and app.shell.time_status.text.begins_with("TEST / "),
+		"Warehouse loop is explicitly labeled and isolated")
+	var driver := session._warehouse_traversal_preview
+	var saw_loaded := false
+	var saw_return := false
+	var saw_concurrent := false
+	var saw_restart := false
+	var loop_visible := true
+	for i in range(220):
+		view.refresh(view._readings, view._observed_second, 1)
+		for frame in range(4):
+			view._process(0.25)
+			loop_visible = loop_visible and view._carriages[0].visible and view._carriages[1].visible
+		session.advance(1.0)
+		loop_visible = loop_visible and view._carriages[0].visible and view._carriages[1].visible
+		var jobs := 0
+		for handler in WarehousePage.Model.Inventory.HANDLERS:
+			var observed: Dictionary = view._readings.equipment[handler]
+			var job: Dictionary = observed.get("job", {})
+			if not job.is_empty():
+				jobs += 1
+				saw_loaded = saw_loaded or job.get("picked", false)
+		saw_concurrent = saw_concurrent or jobs == 2
+		saw_return = saw_return or not view._returns[0].is_empty() or not view._returns[1].is_empty()
+		saw_restart = saw_restart or (driver.completed_cycles >= 1 and jobs > 0)
+		if driver.completed_cycles >= 2:
+			break
+	check(saw_loaded and saw_concurrent and saw_return and saw_restart and driver.completed_cycles >= 2,
+		"Warehouse loop exercises concurrent real tasks, parking and repeated cycles")
+	check(loop_visible, "Warehouse loop represents both reporting handlers at publications and interpolated frames")
+	var warehouse_snapshot := session.state.warehouse.export_state()
+	check(warehouse_snapshot.inventory.stored == {"ELECTRICAL": 80, "ELECTRONIC": 80, "MECHANICAL": 80, "STRUCTURAL": 80}
+		and warehouse_snapshot.inventory.handlers.is_empty() and warehouse_snapshot.timers.is_empty(),
+		"Warehouse paired traversal cycles conserve balanced stock through real accepted handoffs")
+	app._dispatch(6)
+	app._open_debug_view()
+	check(_press_config_button(app, "WAREHOUSE LOOP") and session._warehouse_traversal_preview != driver
+		and session._warehouse_traversal_preview.completed_cycles == 0,
+		"Warehouse loop restart resets workload rather than modifying suspended station")
+	app._dispatch(6)
+	app._open_debug_view()
+	check(_press_config_button(app, "END TEST") and session._warehouse_traversal_preview == null
+		and session.state == original and original.export_state() == before_test,
+		"Warehouse loop off restores exact original station and retires driver")
+	check(_press_config_button(app, "WAREHOUSE RECOVERY") and app.page == "logistics_warehouse",
+		"Warehouse recovery opens isolated debug station")
+	await process_frame
+	view = app._logistics_page
+	var recovery: Dictionary = view._readings.equipment["HND-01"]
+	var recovery_dock: Dictionary = view._readings.equipment["DCK-01"]
+	check(recovery.travel.kind == "RETRIEVE" and recovery.dock_tracking and not recovery.reporting
+		and recovery_dock.maintenance.phase == "RETRIEVE" and not view._dock_engaged[0],
+		"Warehouse independent observed retrieval does not invent cargo or dock engagement")
+	check(view._carriage_status(0, recovery) == "FAULT" and view._carriage_keys[0][2] == "FAULT",
+		"Warehouse live dock-tracked fault overrides retrieval activity tint")
+	# Use an isolated view with a single tracked handler to exercise loss of
+	# observation; then deliberately coincide two tracked poses to test the
+	# compact marker independently of ordinary route planning.
+	var tracking_view := WarehousePage.new()
+	root.add_child(tracking_view)
+	tracking_view.size = Vector2(960, 440)
+	var tracked: Dictionary = view._readings.duplicate(true)
+	tracked.equipment["HND-02"] = {"enabled": true, "reporting": false, "status": "UNAVAILABLE"}
+	tracking_view.refresh(tracked, 0, 1)
+	check(tracking_view._carriage_keys[0] == [true, false, "FAULT"], "Warehouse fault glyph is live without cargo telemetry")
+	check(tracking_view._handler_fault_labels[0].visible and tracking_view.is_processing()
+		and is_equal_approx(WarehousePage.fault_pulse_alpha(0.0), 1.0)
+		and is_equal_approx(WarehousePage.fault_pulse_alpha(WarehousePage.FAULT_PULSE_SECONDS * 0.5), WarehousePage.FAULT_PULSE_MIN),
+		"Warehouse retained fault text pulses between readable limits")
+	var last_pose: Dictionary = tracking_view.last_observed_poses["HND-01"].duplicate()
+	var lost := tracked.duplicate(true)
+	lost.equipment["HND-01"] = {"enabled": true, "reporting": false, "status": "UNAVAILABLE"}
+	lost.equipment["DCK-01"] = {"enabled": false, "reporting": false, "status": "OFF"}
+	tracking_view.refresh(lost, 1, 1)
+	tracking_view._process(0.9)
+	check(tracking_view._carriage_keys[0] == [true, false, "LAST POSITION"]
+		and tracking_view.last_observed_poses["HND-01"] == last_pose
+		and not tracking_view._handler_fault_labels[0].visible
+		and not tracking_view.is_processing(), "Warehouse stale fault glyph remains frozen and grey without invented data")
+	var rebuilt := WarehousePage.new()
+	rebuilt.last_observed_poses = tracking_view.last_observed_poses
+	rebuilt.route_memory = tracking_view.route_memory
+	root.add_child(rebuilt)
+	rebuilt.size = Vector2(960, 440)
+	rebuilt.refresh(lost, 2, 1)
+	check(rebuilt._carriage_keys[0] == [true, false, "LAST POSITION"]
+		and rebuilt.last_observed_poses["HND-01"] == last_pose, "Warehouse stale fault evidence survives workspace rebuild")
+	rebuilt.refresh(tracked, 3, 1)
+	check(rebuilt._carriage_keys[0] == [true, false, "FAULT"], "Warehouse restored dock tracking returns live red fault glyph")
+	var coincident := tracked.duplicate(true)
+	coincident.equipment["HND-01"].status = "BLOCKED"
+	coincident.equipment["HND-02"] = coincident.equipment["HND-01"].duplicate(true)
+	var overlap_view := WarehousePage.new()
+	root.add_child(overlap_view)
+	overlap_view.size = Vector2(960, 440)
+	overlap_view.refresh(coincident, 0, 1)
+	check(overlap_view._position_limited == [false, true]
+		and overlap_view._carriages[0].visible and overlap_view._carriages[1].visible
+		and overlap_view._handler_fault_labels[0].visible and overlap_view._handler_fault_labels[1].visible
+		and overlap_view.last_observed_poses["HND-01"] == overlap_view.last_observed_poses["HND-02"]
+		and not overlap_view._hits["HND-01"].intersects(overlap_view._hits["HND-02"])
+		and overlap_view.hit_buttons["HND-02"].visible,
+		"Warehouse coincident fault poses retain both identities, true anchors, pulse labels and separate hits")
+	var compact_lost := coincident.duplicate(true)
+	compact_lost.equipment["HND-02"] = {"enabled": true, "reporting": false, "status": "UNAVAILABLE"}
+	overlap_view.refresh(compact_lost, 1, 1)
+	check(overlap_view._carriage_keys[1] == [true, false, "LAST POSITION"]
+		and overlap_view.last_observed_poses["HND-02"] == overlap_view.last_observed_poses["HND-01"]
+		and not overlap_view._handler_fault_labels[1].visible,
+		"Warehouse compact marker retains real last position, not offset callout location")
+	compact_lost.equipment["HND-02"] = {"enabled": true, "reporting": true, "status": "STANDBY", "parked": true}
+	overlap_view.refresh(compact_lost, 2, 1)
+	check(overlap_view._position_limited == [false, false]
+		and overlap_view._carriages[1].visible and overlap_view._marker_offsets[1] == Vector2.ZERO,
+		"Warehouse separated observations immediately restore full carriage artwork")
+	overlap_view.queue_free()
+	tracking_view.queue_free()
+	rebuilt.queue_free()
+	var dock_before: Dictionary = session.state.warehouse.export_state()
+	_tap_button_signals(view.hit_buttons["command:DCK-01"])
+	session.advance(2.0)
+	check(session.state.warehouse.export_state().parking["HND-01"] == dock_before.parking["HND-01"]
+		and not view._readings.equipment["HND-01"].get("dock_tracking", false),
+		"Warehouse actual dock isolation freezes retrieval and removes live tracking")
+	_tap_button_signals(view.hit_buttons["command:DCK-01"])
+	check(view._carriage_status(0, view._readings.equipment["HND-01"]) == "FAULT",
+		"Warehouse actual restored dock supply resumes fault indication")
+	session.advance(float(WarehousePage.Model.RETRIEVAL_SECONDS))
+	check(view._readings.equipment["HND-01"].parked and view._dock_engaged[0]
+		and view._readings.equipment["DCK-01"].maintenance.phase == "INSPECT",
+		"Warehouse retrieval arrival enables dock inspection")
+	session.advance(float(WarehousePage.Model.LOCAL_INSPECTION_SECONDS + WarehousePage.Model.LOCAL_REPAIR_SECONDS))
+	check(view._readings.equipment["HND-01"].travel.kind == "REDEPLOY" and not view._dock_engaged[0],
+		"Warehouse repaired handler begins authoritative redeployment")
+	check(view._carriage_status(0, view._readings.equipment["HND-01"]) == "ACTIVE"
+		and not view.route_memory["HND-01"].fault_tracked, "Warehouse restored primary telemetry retires stale fault evidence")
+	app._dispatch(6)
+	app._open_debug_view()
+	check(_press_config_button(app, "END TEST") and session.state == original and original.export_state() == before_test,
+		"Warehouse recovery debug restores original station exactly")
+	check(_press_config_button(app, "WAREHOUSE ESCALATION") and app.page == "logistics_warehouse",
+		"Warehouse double-fault escalation preview opens")
+	await process_frame
+	view = app._logistics_page
+	check(WarehousePage.dock_fault_caption(view._readings.equipment["DCK-01"]) == "[SERVICE FAULT]"
+		and WarehousePage.dock_fault_caption(view._readings.equipment["DCK-02"]).is_empty(),
+		"Warehouse powered failed dock reports explicit service fault")
+	check(view._dock_fault_labels[0].visible and not view._dock_fault_labels[1].visible and view.is_processing(),
+		"Warehouse confirmed stationary dock fault activates retained label pulse")
+	var pulse_start: float = view._dock_fault_labels[0].self_modulate.a
+	view._process(WarehousePage.FAULT_PULSE_SECONDS * 0.5)
+	check(not is_equal_approx(view._dock_fault_labels[0].self_modulate.a, pulse_start)
+		and view._dock_fault_labels[0].self_modulate.a >= WarehousePage.FAULT_PULSE_MIN - 0.001
+		and view._dock_layers[0].self_modulate.a == 1.0,
+		"Warehouse pulse changes only label opacity, never the dock artwork")
+	if view._handler_fault_labels[0].visible:
+		check(is_equal_approx(view._handler_fault_labels[0].self_modulate.a, view._dock_fault_labels[0].self_modulate.a),
+			"Warehouse handler and dock fault pulses share one phase")
+	_tap_button_signals(view.hit_buttons["command:DCK-01"])
+	check(WarehousePage.dock_fault_caption(view._readings.equipment["DCK-01"]).is_empty()
+		and not view._dock_fault_labels[0].visible,
+		"Warehouse isolated dock does not claim live service fault")
+	_tap_button_signals(view.hit_buttons["command:DCK-01"])
+	check(WarehousePage.dock_fault_caption(view._readings.equipment["DCK-01"]) == "[SERVICE FAULT]",
+		"Warehouse restored dock telemetry confirms service fault again")
+	app._set_maintenance_mode(true)
+	check(view.maintenance_active() and view._maintenance._zones.size() == 10
+		and not view.can_command("disable", "DCK-01"), "Warehouse maintenance mode offers ten stable targets without operation fallthrough")
+	check(view.open_maintenance_target("DCK-01"), "Warehouse maintenance opens failed dock")
+	var dock_overlay = view._maintenance
+	check(dock_overlay.action_available("INSPECT", "DCK-01") and not dock_overlay.action_available("REPAIR", "DCK-01"),
+		"Warehouse dock popup exposes actual diagnosis-gated servicing")
+	dock_overlay.service_requested.emit("INSPECT", "DCK-01")
+	check(dock_overlay._service_feedback.get("accepted", false), "Warehouse shared popup dispatches real inspection")
+	session.advance(40.0)
+	check(dock_overlay.action_available("REPAIR", "DCK-01"), "Warehouse shared popup updates after physical inspection receipt")
+	dock_overlay.service_requested.emit("REPAIR", "DCK-01")
+	check(dock_overlay._service_feedback.get("accepted", false), "Warehouse shared popup dispatches real repair")
+	session.advance(40.0)
+	check(view._readings.equipment["DCK-01"].maintenance.phase == "RETRIEVE"
+		and WarehousePage.dock_fault_caption(view._readings.equipment["DCK-01"]).is_empty()
+		and not dock_overlay.action_available("REPAIR", "DCK-01"),
+		"Warehouse actual dock repair restores local retrieval and excludes duplicate dispatch")
+	app._set_maintenance_mode(false)
+	check(not view.maintenance_active() and view.can_command("disable", "DCK-01"),
+		"Warehouse normal controls restored on maintenance exit")
+	app._dispatch(6)
+	app._open_debug_view()
+	check(_press_config_button(app, "END TEST") and session.state == original and original.export_state() == before_test,
+		"Warehouse escalation preview restores exact original station")
+	check(_press_config_button(app, "REROUTE") and app.page == "logistics_warehouse",
+		"Warehouse reroute fixture opens from DEBUG")
+	await process_frame
+	view = app._logistics_page
+	check(not view._obstruction_key.is_empty()
+		and view._readings.equipment["HND-02"].get("rail_blocked", false) == false
+		and view._readings.equipment["HND-02"].job.direction == "INBOUND",
+		"Warehouse confirmed obstruction and alternate active route")
+	check({"node": "L-SW-L"} in view._obstruction_key
+		and "CROSS-R" in view._task_plans[1].empty.sections
+		and "CROSS-L" not in view._task_plans[1].empty.sections,
+		"Warehouse actual display marks fouled switch and uses right crossover")
+	var reroute_visible := true
+	for second in range(60):
+		view.refresh(view._readings, view._observed_second, 1)
+		for frame in range(4):
+			view._process(0.25)
+			reroute_visible = reroute_visible and view._carriages[0].visible and view._carriages[1].visible
+		session.advance(1.0)
+		reroute_visible = reroute_visible and view._carriages[0].visible and view._carriages[1].visible
+	check(reroute_visible and session.state.warehouse.export_state().inventory.stored["ELECTRICAL"] == 100,
+		"Warehouse reroute stays visible throughout movement and delivers batch")
+	app._dispatch(6)
+	app._open_debug_view()
+	check(_press_config_button(app, "CUT-OFF") and app.page == "logistics_warehouse",
+		"Warehouse cut-off fixture opens from DEBUG")
+	await process_frame
+	view = app._logistics_page
+	check(not view._obstruction_key.is_empty()
+		and view._readings.equipment["HND-01"].get("rail_blocked", false)
+		and view._readings.equipment["HND-01"].requested_kw == 1.0,
+		"Warehouse cut-off displays confirmed rail obstruction and blocked standby")
+	var parked_anchor: Dictionary = view._readings.equipment["HND-01"].rail_anchor.duplicate()
+	session.advance(3.0)
+	check(view._readings.equipment["HND-01"].rail_anchor == parked_anchor,
+		"Warehouse rail blockage freezes healthy carriage position")
+	_tap_button_signals(view.hit_buttons["command:DCK-02"])
+	check(view._obstruction_key.is_empty() and view._readings.equipment["HND-01"].rail_blocked,
+		"Warehouse dock telemetry loss hides location, not actual rail constraint")
+	_tap_button_signals(view.hit_buttons["command:DCK-02"])
+	check(not view._obstruction_key.is_empty(),
+		"Warehouse restored dock telemetry reacquires obstruction")
+	app._dispatch(6)
+	app._open_debug_view()
+	check(_press_config_button(app, "END TEST") and session.state == original and original.export_state() == before_test,
+		"Warehouse rail fixtures restore original station exactly")
+	app._dispatch(6)
+	app._open_debug_view()
+	check(_press_config_button(app, "DUAL RECOVERY") and app.page == "logistics_warehouse",
+		"Warehouse dual recovery opens isolated fixture")
+	await process_frame
+	view = app._logistics_page
+	check(view._readings.equipment["HND-02"].get("rail_blocked", false)
+		and view._readings.equipment["DCK-02"].maintenance.phase == "RAIL BLOCKED"
+		and view._readings.equipment["DCK-02"].requested_kw == 0.5,
+		"Warehouse blocked recovery is visible from independently supplied dock")
+	check(not view._carriages[0].visible and view._carriages[1].visible
+		and not view.last_observed_poses.has("HND-01"),
+		"Warehouse initial isolated dock cannot invent an unobserved failed handler position")
+	_tap_button_signals(view.hit_buttons["command:DCK-01"])
+	session.advance(1.0)
+	check(view._readings.equipment["HND-01"].travel.remaining == WarehousePage.Model.RETRIEVAL_SECONDS - 1
+		and view._readings.equipment["HND-02"].travel.remaining == WarehousePage.Model.RETRIEVAL_SECONDS,
+		"Warehouse clearing retrieval advances without premature second recovery")
+	var dual_visible := view._carriages[0].visible and view._carriages[1].visible
+	for second in range(180):
+		view.refresh(view._readings, view._observed_second, 1)
+		for frame in range(4):
+			view._process(0.25)
+			dual_visible = dual_visible and view._carriages[0].visible and view._carriages[1].visible
+		session.advance(1.0)
+		dual_visible = dual_visible and view._carriages[0].visible and view._carriages[1].visible
+	check(dual_visible, "Warehouse both tracked handlers stay represented throughout dual recovery")
+	check(not session.state.warehouse.export_state().faults["HND-01"] and not session.state.warehouse.export_state().faults["HND-02"]
+		and view._obstruction_key.is_empty(),
+		"Warehouse both recovery faults and obstruction annotations clear")
+	app._dispatch(6)
+	app._open_debug_view()
+	check(_press_config_button(app, "END TEST") and session.state == original and original.export_state() == before_test,
+		"Warehouse dual recovery restores original station exactly")
+	# Both material presets must pass the real DEBUG action gate, not
+	# merely a direct StationSession fixture call.
+	var handler_started: bool = _press_config_button(app, "HANDLER PARTS") and app.page == WarehousePage.SERVICE and session.logistics_debug_preset() == "handler_material_recovery" and session.state != original
+	check(handler_started, "HANDLER PARTS button opens isolated live warehouse")
+	if handler_started:
+		await process_frame
+		var handler_fixture: Dictionary = session.state.warehouse.export_state()
+		check(handler_fixture.replacement_required and handler_fixture.faults["HND-01"] and handler_fixture.faults["DSP-01"] and handler_fixture.faults["STG-03"] and handler_fixture.enabled["DSP-01"] and handler_fixture.accessible["MECHANICAL"], "HANDLER PARTS launches repairable physical faults without availability overrides")
+		check(app.shell.time_status.text.begins_with("TEST / ") and not session.is_config_paused(), "HANDLER PARTS resumes with global test marker")
+		session.advance(float(WarehousePage.Model.LOCAL_INSPECTION_SECONDS))
+		view = app._logistics_page
+		app._set_maintenance_mode(true)
+		var handler_overlay = view._maintenance
+		var handler_point: Vector2 = handler_overlay.get_global_rect().position + handler_overlay._origin() + WarehousePage.dock_bay_rect(0).get_center() * handler_overlay._factor()
+		_comms_click(handler_point)
+		check(handler_overlay.selected_target == "HND-01" and handler_overlay.action_available("EMERGENCY", "HND-01"), "Parked failed handler can be selected and emergency delivery authorized")
+		app._set_maintenance_mode(false)
+		app._dispatch(6)
+		app._open_debug_view()
+		check(_press_config_button(app, "END TEST") and session.state == original and original.export_state() == before_test, "HANDLER PARTS restores suspended station")
+	var depot_started: bool = _press_config_button(app, "DEPOT PARTS") and app.page == WarehousePage.SERVICE and session.logistics_debug_preset() == "handler_depot_recovery" and session.state != original
+	check(depot_started, "DEPOT PARTS button opens isolated depot fallback fixture")
+	if depot_started:
+		var depot_fixture: Dictionary = session.state.warehouse.export_state()
+		check(session.state.warehouse.reclamation_capacity_inputs().stored["MECHANICAL"] == 0 and depot_fixture.faults["RCV-01"] and depot_fixture.faults["DSP-01"] and depot_fixture.faults["STG-03"] and depot_fixture.enabled["RCV-01"] and depot_fixture.enabled["DSP-01"] and depot_fixture.accessible["MECHANICAL"], "Depot fixture starts with empty rack and repairable receiving, dispatch and rack faults")
+		check(session.state.logistics_material_reading().get("operational", false), "Depot fixture does not permanently disable MAT-01")
+		app._dispatch(6)
+		app._open_debug_view()
+		check(_press_config_button(app, "END TEST") and session.state == original and original.export_state() == before_test, "DEPOT PARTS restores suspended station")
+	var material_started: bool = _press_config_button(app, "MAT. TRANSFER") and app.page == ServiceCenterPage.SERVICE and session.logistics_debug_preset() == "material_fulfillment" and session.state != original
+	check(material_started, "MAT. TRANSFER button opens isolated live material instrument")
+	if material_started:
+		await process_frame
+		check(session.state.material_order.has_order() and not session.state.material_order.is_repair_order() and not session.is_config_paused(), "MAT. TRANSFER launches actual controlled fulfillment")
+		var mat: ServiceCenterPage = app._logistics_page
+		var reading: Dictionary = session.state.logistics_material_reading()
+		var lanes: Dictionary = reading.get("lanes", {})
+		check(lanes.get("inbound", {}).get("planned", 0) > 0 and lanes.get("inbound", {}).get("units", -1) == 0 and lanes.get("return", {}).get("phase") == "IDLE", "MAT. TRANSFER displays planned but not yet loaded inbound material and idle return")
+		mat._rebuild_render_cache()
+		check(_service_has_caption(mat, "INBOUND") and _service_has_caption(mat, "RETURN") and _service_has_caption(mat, "WAREHOUSE"), "Main instrument renders both material lanes and warehouse link")
+		check(ServiceCenterPage.MATERIAL_ART.get_width() == ServiceCenterPage.MATERIAL_ART.get_height() and ServiceCenterPage.MATERIAL_RECT.encloses(ServiceCenterPage.MATERIAL_ART_RECT), "MAT-01 square art fits between lane readouts")
+		app._dispatch(6)
+		app._open_debug_view()
+		check(_press_config_button(app, "END TEST") and session.state == original and original.export_state() == before_test, "MAT. TRANSFER restores suspended station")
+	app.queue_free()
+	await process_frame
+
+func _test_profile_revision_metadata() -> void:
+	var root_path := ProjectSettings.globalize_path("user://profile-revision-fixture-%d" % Time.get_ticks_usec())
+	var git_dir := root_path.path_join(".git")
+	var ref_name := "refs/heads/fixture"
+	var sha := "0123456789abcdef0123456789abcdef01234567"
+	var loose_sha := "abcdef0123456789abcdef0123456789abcdef01"
+	DirAccess.make_dir_recursive_absolute(git_dir.path_join("refs/heads"))
+	var head := FileAccess.open(git_dir.path_join("HEAD"), FileAccess.WRITE)
+	head.store_string("ref: " + ref_name + "\n")
+	head.close()
+	var packed := FileAccess.open(git_dir.path_join("packed-refs"), FileAccess.WRITE)
+	packed.store_string("# pack-refs\n" + sha + " " + ref_name + "\n")
+	packed.close()
+	check(ProfileReport._revision_at(root_path) == sha, "Profiler resolves packed Git ref")
+	var loose := FileAccess.open(git_dir.path_join(ref_name), FileAccess.WRITE)
+	loose.store_string(loose_sha + "\n")
+	loose.close()
+	check(ProfileReport._revision_at(root_path) == loose_sha, "Profiler prefers loose Git ref over packed ref")
+	var worktree := root_path.path_join("checkout")
+	var worktree_git := git_dir.path_join("worktrees/fixture")
+	DirAccess.make_dir_recursive_absolute(worktree)
+	DirAccess.make_dir_recursive_absolute(worktree_git)
+	var pointer := FileAccess.open(worktree.path_join(".git"), FileAccess.WRITE)
+	pointer.store_string("gitdir: ../.git/worktrees/fixture\n")
+	pointer.close()
+	var common := FileAccess.open(worktree_git.path_join("commondir"), FileAccess.WRITE)
+	common.store_string("../..\n")
+	common.close()
+	var work_head := FileAccess.open(worktree_git.path_join("HEAD"), FileAccess.WRITE)
+	work_head.store_string("ref: " + ref_name + "\n")
+	work_head.close()
+	check(ProfileReport._revision_at(worktree) == loose_sha, "Profiler resolves linked worktree common ref")
+	work_head = FileAccess.open(worktree_git.path_join("HEAD"), FileAccess.WRITE)
+	work_head.store_string(sha + "\n")
+	work_head.close()
+	check(ProfileReport._revision_at(worktree) == sha, "Profiler resolves detached worktree HEAD")
+	for path in [worktree.path_join(".git"), worktree_git.path_join("HEAD"), worktree_git.path_join("commondir"),
+		git_dir.path_join(ref_name), git_dir.path_join("packed-refs"), git_dir.path_join("HEAD"),
+		worktree, worktree_git, git_dir.path_join("worktrees"), git_dir.path_join("refs/heads"), git_dir.path_join("refs"), git_dir, root_path]:
+		DirAccess.remove_absolute(path)
+
+func _test_graphics_isolation() -> void:
+	_test_profile_revision_metadata()
+	# Synthetic monotone frame timestamps test case progression and reporting
+	# without imposing hardware timing expectations or waiting in headless CI.
+	var capture := GraphicsIsolation.new()
+	for i in range(GraphicsIsolation.CASES.size()):
+		var current := capture.current()
+		capture.begin(0)
+		check(not capture.tick(GraphicsIsolation.WARMUP_US - 1, 0), "Graphical isolation excludes warmup")
+		check(not capture.tick(GraphicsIsolation.WARMUP_US, 0), "Graphical isolation starts sample")
+		for frame in range(1, 11):
+			var second := 0 if current.frozen else floori(float(frame) / 2.0)
+			var complete := capture.tick(GraphicsIsolation.WARMUP_US + frame * 500000, second)
+			check(complete == (frame == 10), "Graphical isolation case duration")
+	check(capture.complete() and capture.rows.size() == GraphicsIsolation.CASES.size()
+		and capture.rows[0].mean_fps == 2.0 and capture.rows[1].advanced_seconds == 0
+		and capture.rows[0].graphics.gap_count == 8,
+		"Graphical isolation captures each case and excludes navigation gaps from steady percentiles")
+	var app = Scene.instantiate()
+	app.station_session = Session.new(TimingFixture.new())
+	root.add_child(app)
+	await process_frame
+	app.station_session.set_physics_process(false)
+	app.station_session.set_time_rate(5)
+	var original: State = app.station_session.state
+	var initial := original.export_state()
+	var cap := Engine.max_fps
+	var uncapped: bool = app._graphics_uncapped
+	var saved_limit: int = app.preferences.fps_limit
+	app._dispatch(6)
+	app._open_debug_view()
+	check(app._start_graphics_isolation(true), "Graphical isolation opens detached test")
+	if app._graphics_isolation == null:
+		app.queue_free()
+		return
+	check(Engine.max_fps == 0 and app._graphics_uncapped and app.preferences.fps_limit == saved_limit
+		and app._graphics_isolation_environment.max_fps == 0 and app._graphics_isolation_environment.original_max_fps == cap,
+		"Graphical isolation temporarily uncaps without changing saved preferences and reports effective cap")
+	check(app.page == WarehousePage.SERVICE and app.station_session.state != original
+		and app.station_session.time_rate() == 1 and not app.station_session.is_config_paused()
+		and app._logistics_page.isolation_omit == "none" and app._logistics_page.rail_backend() == "mask_atlas"
+		and app._logistics_page.lettering_backend() == "grouped_fixed", "Graphical isolation starts full normal warehouse")
+	app.station_session.advance(2.0)
+	app._graphics_isolation.index = 1
+	app._begin_graphics_isolation_case()
+	check(app.station_session.is_config_paused() and app._logistics_page.isolation_omit == "none"
+		and app.station_session.state.export_state() == app._graphics_isolation_baseline,
+		"Graphical isolation reconstructs exact fixture and freezes the full instrument")
+	# Retain the full normal/frozen Reclamation pair and frozen repeat,
+	# not investigation-only omissions or alternate production renderers.
+	var reclamation_case := -1
+	for i in range(GraphicsIsolation.CASES.size()):
+		if GraphicsIsolation.CASES[i].id == "reclamation_normal":
+			reclamation_case = i
+			break
+	check(GraphicsIsolation.CASES.size() == 14 and reclamation_case >= 0, "Graphical isolation retains 14 production/reference cases")
+	if reclamation_case >= 0:
+		for offset in range(3):
+			app._graphics_isolation.index = reclamation_case + offset
+			app._begin_graphics_isolation_case()
+			var plant: ReclamationInstrument = app._logistics_page
+			check(plant._mimic.visible and plant._registers.visible and plant._chrome.visible and plant._controls.visible
+				and plant.mimic_backend() == "native_grouped" and plant.register_backend() == "native_grouped_lamps"
+				and app.station_session.is_config_paused() == (offset != 0)
+				and app.station_session.state.export_state() == app._graphics_isolation_baseline,
+				"Reclamation isolation uses full accepted renderer and exact fixture")
+	app._graphics_isolation.index = GraphicsIsolation.CASES.size() - 3
+	app._begin_graphics_isolation_case()
+	check(app._logistics_page.lettering_backend() == "native" and app._logistics_page.rail_backend() == "mask_atlas"
+		and app.station_session.is_config_paused(), "Graphical isolation lettering reference isolates text only")
+	var reference_index := GraphicsIsolation.CASES.size() - 2
+	app._graphics_isolation.index = reference_index
+	app._begin_graphics_isolation_case()
+	check(app._logistics_page.rail_backend() == "native" and app.station_session.is_config_paused(), "Graphical isolation retains native rail reference")
+	var frozen: Dictionary = app.station_session.state.export_state()
+	app.station_session.advance(5.0)
+	check(app.station_session.state.export_state() == frozen, "Graphical isolation frozen case cannot advance")
+	app._dispatch(0)
+	check(app.page == WarehousePage.SERVICE, "Graphical isolation blocks subsystem changes")
+	app._dispatch(7)
+	check(app._graphics_isolation == null and app.page == "settings" and app._profiler_open
+		and app.station_session.state == original and original.export_state() == initial
+		and app.station_session.time_rate() == 5 and Engine.max_fps == cap and app._graphics_uncapped == uncapped and app.preferences.fps_limit == saved_limit
+		and app.station_session.is_config_paused() and app.station_session.logistics_debug_preset().is_empty(),
+		"Graphical isolation cancellation restores original paused station and settings")
+	check(app._profile_result.interrupted and app._profile_result.original_station_restored and app._profile_result.original_max_fps_restored
+		and ProfileReport.summary(app._profile_result).contains("GRAPHICAL ISOLATION"),
+		"Graphical isolation interruption remains exportable and labelled")
+	app.queue_free()
+	await process_frame
+
+func _test_graphics_isolation_uncapped_completion() -> void:
+	var app = Scene.instantiate()
+	app.station_session = Session.new(TimingFixture.new())
+	root.add_child(app)
+	await process_frame
+	app.station_session.set_physics_process(false)
+	var original: State = app.station_session.state
+	var initial := original.export_state()
+	app._dispatch(6)
+	app._open_debug_view()
+	app._graphics_uncapped = true
+	Engine.max_fps = 0
+	var saved_limit: int = app.preferences.fps_limit
+	check(app._start_graphics_isolation(true), "Already uncapped isolation opens")
+	if app._graphics_isolation != null:
+		app._graphics_isolation.index = GraphicsIsolation.CASES.size() - 1
+		app._begin_graphics_isolation_case()
+		check(Engine.max_fps == 0 and app._graphics_isolation_environment.max_fps == 0, "Isolation remains uncapped across cases")
+		app._finish_graphics_isolation("")
+		check(app.station_session.state == original and original.export_state() == initial and app._profile_result.case == "logistics_presentation" and not app._profile_result.interrupted, "Isolation completion restores original station")
+		check(Engine.max_fps == 0 and app._graphics_uncapped and app.preferences.fps_limit == saved_limit and app._profile_result.original_max_fps_restored, "Isolation completion preserves preexisting uncapped override")
+	app.queue_free()
+	await process_frame
+
+func _test_logistics_benchmark() -> void:
+	var runner := GraphicsIsolation.new(true)
+	check(runner.case_count() == 16 and runner.warmup_us() == 2000000 and runner.sample_us() == 10000000, "Logistics bench covers nominal and active workloads at both rates")
+	var unique := {}
+	for i in range(runner.case_count()):
+		var spec := runner.current()
+		unique[spec.id] = true
+		runner.begin(0)
+		check(not runner.tick(runner.warmup_us(), 0), "Bench starts sample after warmup")
+		for frame in range(1, 21):
+			check(runner.tick(runner.warmup_us() + frame * 500000, floori(float(frame * int(spec.rate)) / 2.0)) == (frame == 20), "Bench sample duration")
+	check(runner.complete() and unique.size() == 16 and runner.rows[-1].advanced_seconds == 50, "Bench records unique cases and measured simulation advancement")
+	var app = Scene.instantiate()
+	app.station_session = Session.new(TimingFixture.new())
+	root.add_child(app)
+	await process_frame
+	app.station_session.set_physics_process(false)
+	var original: State = app.station_session.state
+	var initial := original.export_state()
+	var cap := Engine.max_fps
+	app._dispatch(6)
+	app._open_debug_view()
+	check(app._start_graphics_isolation(true, true), "Logistics bench opens detached station")
+	if app._graphics_isolation != null:
+		check(Engine.max_fps == cap and app.page == "logistics" and app.station_session.time_rate() == 1, "Bench retains host cap and starts nominal overview")
+		# Exercise each active fixture and its 5x counterpart without a wall
+		# clock wait; failure must stop rather than silently sample idle.
+		for index in [1, 3, 5, 7, 9, 11, 13, 15]:
+			if app._graphics_isolation == null:
+				break
+			app._graphics_isolation.index = index
+			app._begin_graphics_isolation_case()
+			check(app._graphics_isolation != null, "Bench active fixture accepted: " + str(index))
+			if app._graphics_isolation == null:
+				break
+			var spec: Dictionary = app._graphics_isolation.current()
+			check(app.page == spec.page and app.station_session.logistics_debug_preset() == spec.preset and app.station_session.time_rate() == spec.rate, "Bench selects exact active preset and rate")
+			if spec.preset in ["mixed", "material_fulfillment"]:
+				check(app._logistics_bench_start_observation.travel.size() >= 2, "Bench dispatches real observed retrieval missions")
+		if app._graphics_isolation != null:
+			app._dispatch(7)
+		check(app._profile_result.mode == "logistics_benchmark" and app._profile_result.interrupted and app._profile_result.original_station_restored and app.station_session.state == original and original.export_state() == initial and Engine.max_fps == cap, "Bench cancellation restores exact original station and cap")
+		check(ProfileReport.summary(app._profile_result).contains("LOGISTICS BENCHMARK"), "Bench export has distinct report heading")
+	app.queue_free()
+	await process_frame
+
+func _test_logistics_focused_isolation() -> void:
+	var runner := GraphicsIsolation.new(false, true)
+	var plan := GraphicsIsolation.focused_cases()
+	check(plan.size() == 16 and runner.case_count() == 16 and runner.warmup_us() == 2000000 and runner.sample_us() == 10000000, "Focused isolation uses sixteen ten-second cases")
+	var pairs := {}
+	for i in range(8):
+		var first: Dictionary = plan[i]
+		var second: Dictionary = plan[15 - i]
+		var key := str(first.page) + ":" + str(first.frozen)
+		pairs[key] = true
+		check(first.repeat == 1 and second.repeat == 2 and first.page == second.page and first.frozen == second.frozen and first.omit == "none" and second.omit == "none", "Focused isolation reverses identical production page/mode pairs")
+	check(pairs.size() == 8, "Focused isolation covers four pages normal and frozen")
+	for i in range(runner.case_count()):
+		var spec := runner.current()
+		runner.begin(0)
+		check(not runner.tick(runner.warmup_us(), 0), "Focused isolation starts after warmup")
+		for frame in range(1, 21):
+			check(runner.tick(runner.warmup_us() + frame * 500000, 0 if spec.frozen else floori(float(frame) / 2.0)) == (frame == 20), "Focused isolation sample duration")
+	check(runner.complete(), "Focused isolation validates advancement and freeze")
+	var app = Scene.instantiate()
+	app.station_session = Session.new(TimingFixture.new())
+	root.add_child(app)
+	await process_frame
+	app.station_session.set_physics_process(false)
+	var original: State = app.station_session.state
+	var initial := original.export_state()
+	var cap := Engine.max_fps
+	app._dispatch(6)
+	app._open_debug_view()
+	check(app._start_graphics_isolation(true, false, true), "Focused isolation opens detached fixture")
+	if app._graphics_isolation != null:
+		check(Engine.max_fps == 0 and app.page == "logistics" and not app.station_session.is_config_paused(), "Focused isolation uncaps normal overview")
+		app._graphics_isolation.index = 1
+		app._begin_graphics_isolation_case()
+		check(app.station_session.is_config_paused() and app.station_session.state.export_state() == app._graphics_isolation_baseline, "Focused isolation freezes exact restored snapshot")
+		app.station_session.advance(5.0)
+		check(app.station_session.state.export_state() == app._graphics_isolation_baseline, "Focused frozen fixture never advances")
+		app._dispatch(7)
+		check(app._profile_result.mode == "logistics_isolation" and app._profile_result.interrupted and app._profile_result.original_station_restored and app.station_session.state == original and original.export_state() == initial and Engine.max_fps == cap, "Focused cancellation restores exact original station and cap")
+		check(ProfileReport.summary(app._profile_result).contains("LOGISTICS ISOLATION"), "Focused isolation distinct report")
+	app.queue_free()
+	await process_frame
+
+func _test_logistics_timing() -> void:
+	var runner := GraphicsIsolation.new(true, false, true)
+	check(runner.case_count() == 16, "Timing covers eight workload pairs")
+	var plan := GraphicsIsolation.timing_cases()
+	for i in range(0, plan.size(), 2):
+		var a: Dictionary = plan[i]
+		var b: Dictionary = plan[i + 1]
+		check(a.page == b.page and a.preset == b.preset and a.rate == b.rate and a.instrumented != b.instrumented, "Timing pairs share actual fixture and rate")
+	for i in range(runner.case_count()):
+		var spec := runner.current()
+		runner.begin(0)
+		check(runner.sampling_profiler() == null, "Timing warmup is uninstrumented")
+		runner.tick(runner.warmup_us(), 0)
+		var capture := runner.sampling_profiler()
+		check((capture != null) == spec.instrumented, "Only timed sample exposes capture")
+		if capture != null:
+			capture.begin_scope("fixture.scope")
+			capture.end_scope()
+		for frame in range(1, 21):
+			runner.tick(runner.warmup_us() + frame * 500000, floori(float(frame * int(spec.rate)) / 2.0))
+		check(runner.rows[-1].has("profile") == spec.instrumented, "Only instrumented case exports scopes")
+	check(runner.complete(), "Timing sequence completes")
+	var app = Scene.instantiate()
+	app.station_session = Session.new(TimingFixture.new())
+	root.add_child(app)
+	await process_frame
+	app.station_session.set_physics_process(false)
+	var original: State = app.station_session.state
+	var initial := original.export_state()
+	var cap := Engine.max_fps
+	app._dispatch(6)
+	app._open_debug_view()
+	check(app._start_graphics_isolation(true, true, false, true), "Timing opens detached station")
+	if app._graphics_isolation != null:
+		app._graphics_isolation.index = 1
+		app._begin_graphics_isolation_case()
+		var capture_start := Time.get_ticks_usec() + GraphicsIsolation.BENCH_WARMUP_US
+		app._graphics_isolation.tick(capture_start, app.station_session.state.elapsed_seconds())
+		app._sync_graphics_timing_capture()
+		check(app.station_session.state.profiler != null and app._active_presentation_profiler() == app.station_session.state.profiler, "Timed sample attaches same owner and presentation capture")
+		app.station_session.advance(1.0)
+		var measured: Dictionary = app.station_session.state.profiler.report()
+		check(measured.steps.count > 0 and not measured.scopes.is_empty(), "Timing records actual advancement scopes")
+		var detached: State = app.station_session.state
+		app._dispatch(7)
+		check(detached.profiler == null and original.profiler == null and app.station_session.state == original and original.export_state() == initial and Engine.max_fps == cap and app._profile_result.mode == "logistics_timing", "Timing cancellation detaches and restores original station")
+	app.queue_free()
+	await process_frame
+
+func _test_shared_graphics_comparison() -> void:
+	var cases := SharedGraphicsCompare.case_plan()
+	check(cases.size() == 24 and cases[0].page == "home" and not cases[0].frozen
+		and cases[-1].page == "home" and not cases[-1].frozen, "Shared graphics benchmark reverses page and mode order")
+	var counts: Dictionary = {}
+	for spec in cases:
+		var key := str(spec.page) + ":" + str(spec.frozen)
+		counts[key] = int(counts.get(key, 0)) + 1
+	check(counts.size() == 12, "Shared graphics benchmark covers every instrument/mode pair")
+	for key in counts:
+		check(counts[key] == 2, "Shared graphics benchmark repeats every pair")
+	var runner := SharedGraphicsCompare.new()
+	runner.test_mode = true
+	root.add_child(runner)
+	await process_frame
+	for i in range(12):
+		var spec: Dictionary = cases[i]
+		runner.index = i
+		var problem := runner.prepare_case(spec)
+		check(problem.is_empty(), "Shared graphics benchmark prepares " + str(spec.page) + ": " + problem)
+		if not problem.is_empty():
+			break
+		check(runner.app.station_session.state.export_state() == runner.baseline,
+			"Shared graphics benchmark restores exact branch-local baseline")
+		var before := runner.publications
+		runner.app.station_session.advance(1.0)
+		check(runner.app.station_session.state.elapsed_seconds() == (0 if spec.frozen else 1)
+			and runner.publications - before == (0 if spec.frozen else 1),
+			"Shared graphics benchmark freezes both simulation and publication only in frozen mode")
+		await process_frame
+	runner.queue_free()
 	await process_frame
 
 func _test_logistics_debug() -> void:
@@ -3261,12 +5601,12 @@ func _test_configuration_layout() -> void:
 			check(shell.fps_status.get_global_rect().end.y <= shell.buttons[0].get_global_rect().position.y, "FPS indicator clears softkeys")
 			shell.content.remove_child(config)
 			config.queue_free()
-			var debug := ConfigurationPage.new(palette, 0, true, 5, false, {}, false, 120, true, true)
+			var debug := ConfigurationPage.new(palette, 0, true, 5, false, {}, false, 120, true, true, false, "", true)
 			shell.content.add_child(debug)
 			await process_frame
 			await process_frame
 			for child in debug.find_children("*", "Button", true, false):
-				check(shell.content.get_global_rect().encloses((child as Button).get_global_rect()), "DEBUG button fits workspace")
+				check(shell.content.get_global_rect().encloses((child as Button).get_global_rect()), "DEBUG button fits workspace: " + (child as Button).text)
 			shell.content.remove_child(debug)
 			debug.queue_free()
 			var slots: Array[Dictionary] = [
@@ -3293,6 +5633,282 @@ func _test_configuration_layout() -> void:
 	shell.queue_free()
 	await process_frame
 
+func _test_prepared_shapes() -> void:
+	var ink := Color(0.7, 0.3, 0.2, 1.0)
+	var background := Color(0.1, 0.1, 0.1, 1.0)
+	var line: Array = ["line", Vector2(0, 0), Vector2(5, 0), ink, 1.2]
+	var circle: Array = ["circle", Vector2(5, 0), 1.7, Color.WHITE]
+	var arrow: Array = ["polygon", PackedVector2Array([Vector2(7, 0), Vector2(3, 3), Vector2(3, -3)]), ink]
+	var reversed: Array = ["polygon", PackedVector2Array([Vector2(3, -3), Vector2(3, 3), Vector2(7, 0)]), ink]
+	var rect: Array = ["rect", Rect2(4, -2, 8, 4), background, true, -1.0]
+	var outline: Array = ["rect", Rect2(4, -2, 8, 4), ink, false, -1.0]
+	var source: Array = [line, arrow, circle, rect, outline, reversed, line]
+	var original := source.duplicate(true)
+	var base := PreparedStroke.prepare(source, true)
+	var arrows := PreparedStroke.prepare(source, true, "arrows", {3: true})
+	var shapes := PreparedStroke.prepare(source, true, "shapes", {3: true})
+	check(source == original and base.commands == PreparedStroke.prepare(source, true, "none", {3: true}).commands, "SHAPES leaves original source and GAUGE comparator unchanged")
+	check(arrows.stats.grouped_arrows == 2 and arrows.stats.grouped_backgrounds == 0 and arrows.commands.size() == 4 and arrows.commands[1] == rect, "ARROWS isolates polygon preparation and retains native background")
+	check(shapes.commands.size() == 3 and shapes.commands[1] == outline and shapes.stats.grouped_arrows == 2 and shapes.stats.grouped_backgrounds == 1 and shapes.stats.grouped_lines == 2 and shapes.stats.grouped_circles == 1 and shapes.stats.shape_groups == 2 and shapes.stats.triangle_groups == 2, "SHAPES extends ordered runs without crossing outline")
+	check(shapes.stats.vertices == 148 and shapes.stats.indices == 312 and shapes.stats.triangles == 104 and shapes.stats.fallback_entries == 1, "SHAPES accounts for variable primitive sizes")
+	if shapes.commands.size() == 3 and shapes.commands[0][0] == "triangles" and shapes.commands[2][0] == "triangles":
+		var points: PackedVector2Array = shapes.commands[0][2]
+		var colors: PackedColorArray = shapes.commands[0][3]
+		var indices: PackedInt32Array = shapes.commands[0][1]
+		var expected_arrow := Geometry2D.triangulate_polygon(arrow[1])
+		check(points.size() == 109 and indices.size() == 255 and points.slice(36, 39) == arrow[1], "Arrow retains native points at variable offset")
+		for i in range(3):
+			check(indices[54 + i] == 36 + expected_arrow[i] and colors[36 + i] == ink, "Arrow native index order and RGBA")
+		check(points.slice(105, 109) == PackedVector2Array([Vector2(4, -2), Vector2(4, 2), Vector2(12, 2), Vector2(12, -2)]) and indices.slice(249, 255) == PackedInt32Array([105, 106, 107, 108, 105, 107]), "Background exact native quad corners and diagonal")
+		for i in range(105, 109):
+			check(colors[i] == background, "Background retains opaque source color")
+		var reverse_indices: PackedInt32Array = shapes.commands[2][1]
+		var reverse_points: PackedVector2Array = shapes.commands[2][2]
+		check(reverse_points.slice(0, 3) == reversed[1] and reverse_indices.slice(0, 3) == Geometry2D.triangulate_polygon(reversed[1]), "Reversed arrow winding follows native triangulator")
+		var line_plan := PreparedStroke.prepare([line, line], true)
+		check(reverse_points.slice(3, 39) == line_plan.commands[0][2].slice(0, 36), "Stroke after arrow uses correct offset")
+		for i in range(54):
+			check(reverse_indices[3 + i] == line_plan.commands[0][1][i] + 3, "Stroke indices after arrow are offset")
+	var first_reuse := PreparedStroke.prepare(source, true, "shapes", {3: true}, [])
+	var second_reuse := PreparedStroke.prepare(source, true, "shapes", {3: true}, first_reuse.runs)
+	check(first_reuse.commands == shapes.commands and first_reuse.stats == shapes.stats and first_reuse.reuse.generated_groups == 2 and second_reuse.commands == shapes.commands and second_reuse.stats == shapes.stats and second_reuse.reuse.reused_groups == 2 and second_reuse.reuse.reused_vertices == shapes.stats.vertices and second_reuse.reuse.reused_indices == shapes.stats.indices, "PREP exact unchanged run reuse and unchanged normal stats")
+	var edited := source.duplicate(true)
+	edited[0][3] = Color.WHITE
+	var edited_plan := PreparedStroke.prepare(edited, true, "shapes", {3: true}, second_reuse.runs)
+	var edited_reference := PreparedStroke.prepare(edited, true, "shapes", {3: true})
+	check(edited_plan.commands == edited_reference.commands and edited_plan.stats == edited_reference.stats and edited_plan.reuse.generated_groups == 1 and edited_plan.reuse.reused_groups == 1 and source == original, "PREP changed run misses, unaffected run retained")
+	var changed_auth := PreparedStroke.prepare(source, true, "shapes", {}, edited_plan.runs)
+	var auth_reference := PreparedStroke.prepare(source, true, "shapes")
+	check(changed_auth.commands == auth_reference.commands and changed_auth.stats == auth_reference.stats, "PREP changing authorization preserves exact plan")
+	var joined := source.duplicate(true)
+	joined.remove_at(4)
+	var joined_plan := PreparedStroke.prepare(joined, true, "shapes", {3: true}, first_reuse.runs)
+	var joined_reference := PreparedStroke.prepare(joined, true, "shapes", {3: true})
+	check(joined_plan.commands == joined_reference.commands and joined_plan.stats == joined_reference.stats, "PREP run merge preserves exact plan")
+	var bad_arrow: Array = ["polygon", PackedVector2Array([Vector2.ZERO, Vector2.ONE, Vector2(2, 2)]), ink]
+	var faded_arrow: Array = ["polygon", arrow[1], Color(ink, 0.4)]
+	var bad_rect: Array = ["rect", Rect2(4, -2, -8, 4), background, true, -1.0]
+	check(PreparedStroke.arrow_indices(bad_arrow).is_empty() and PreparedStroke.arrow_indices(faded_arrow).is_empty() and not PreparedStroke.eligible_background(bad_rect), "Degenerate/translucent/negative shapes are unsupported")
+	var invalid := PreparedStroke.prepare([line, bad_arrow, faded_arrow, rect], true, "shapes", {3: true})
+	check(invalid.stats.unsupported_arrows == 2 and invalid.stats.grouped_backgrounds == 0 and invalid.commands == [line, bad_arrow, faded_arrow, rect], "Unsupported and isolated shapes retain native order")
+	check(PreparedStroke.prepare([line, rect, rect], true, "shapes", {1: true}).commands == [line, rect, rect], "Never break consecutive native fill run")
+	check(PreparedStroke.prepare([line, rect], true, "shapes").commands == [line, rect] and PreparedStroke.prepare([line, rect], true, "shapes", {1: true, 99: true}).commands == [line, rect], "Missing or malformed background authorization fails closed")
+	check(PreparedStroke.prepare([arrow], true, "arrows").commands == [arrow], "Singleton arrow stays native")
+	# Explicit protected spans in both successful and rejected projection.
+	var a: Array = ["rect", Rect2(0, 10, 4, 11), ink, false, -1.0]
+	var b: Array = ["rect", Rect2(6, 10, 4, 11), ink, false, -1.0]
+	var fa: Array = ["rect", Rect2(0, 10, 4, 11), ink, true, -1.0]
+	var fb: Array = ["rect", Rect2(6, 10, 2, 11), ink, true, -1.0]
+	var gauge_source: Array = [line, rect, a, fa, b, fb, line, rect]
+	var span := {"id": "test", "start": 2, "end": 6, "count": 2, "origin": Vector2(0, 10), "pitch": 6.0, "width": 4.0, "height": 11.0}
+	var accepted := GaugeBatch.prepare(gauge_source, [span], Vector2.ONE, [1, 7])
+	var rejected := GaugeBatch.prepare(gauge_source, [span], Vector2.ZERO, [1, 7])
+	check(accepted.authorized_backgrounds == {1: true, 6: true} and rejected.authorized_backgrounds == {1: true, 7: true}, "Background provenance remaps only copied non-gauge indices")
+	for scale: Vector2 in [Vector2.ONE, Vector2.ZERO]:
+		var gauge := GaugeBatch.prepare(gauge_source, [span], scale, [1, 7])
+		var prepared := PreparedStroke.prepare(gauge.commands, true, "shapes", gauge.authorized_backgrounds)
+		check(prepared.stats.grouped_backgrounds == 2 and prepared.commands.has(fa) and prepared.commands.has(fb), "Both accepted and fallback gauge fills remain native")
+		check(GaugeBatch.prepare(gauge_source, [span], scale, [1, 3, 7]).authorized_backgrounds.is_empty(), "Authorization inside any gauge span fails closed")
+	var malformed := span.duplicate()
+	malformed["end"] = 99
+	check(GaugeBatch.prepare(gauge_source, [malformed], Vector2.ONE, [1, 7]).authorized_backgrounds.is_empty(), "Malformed span map cannot authorize rectangles")
+
+func _test_gauge_batch() -> void:
+	var ink := Color(0.7, 0.3, 0.2, 1.0)
+	var frame := Color(0.2, 0.2, 0.2, 1.0)
+	var before: Array = ["line", Vector2.ZERO, Vector2.ONE, ink, 1.2]
+	var after: Array = ["circle", Vector2(9, 4), 1.7, ink]
+	var outline_a: Array = ["rect", Rect2(0, 0, 4, 11), frame, false, -1.0]
+	var outline_b: Array = ["rect", Rect2(6, 0, 4, 11), frame, false, -1.0]
+	var outline_c: Array = ["rect", Rect2(12, 0, 4, 11), frame, false, -1.0]
+	var fill_a: Array = ["rect", Rect2(0, 0, 4, 11), ink, true, -1.0]
+	var fill_b: Array = ["rect", Rect2(6, 0, 1.5, 11), ink, true, -1.0]
+	var source: Array = [before, outline_a, fill_a, outline_b, fill_b, outline_c, after]
+	var original := source.duplicate(true)
+	var span := {"id": "test", "start": 1, "end": 6, "count": 3, "origin": Vector2.ZERO, "pitch": 6.0, "width": 4.0, "height": 11.0}
+	var plan := GaugeBatch.prepare(source, [span], Vector2.ONE)
+	check(source == original and plan.commands.size() == 5 and plan.stats.batched_gauges == 1 and plan.stats.batched_segments == 3 and plan.stats.batched_fills == 2 and plan.stats.outline_batches == 1 and plan.stats.emitted_entries == 5, "GAUGE retains source and batches only explicitly authored outlines")
+	if plan.commands.size() == 5:
+		var multiline: Array = plan.commands[1]
+		check(plan.commands[0] == before and plan.commands[2] == fill_a and plan.commands[3] == fill_b and plan.commands[4] == after and multiline[0] == "multiline", "Gauge fill order and outside-span barriers unchanged")
+		if multiline[0] == "multiline":
+			var expected := StrokeBatch.prepare([outline_a, outline_b, outline_c], true, false)
+			check(multiline == expected.commands[0] and multiline[1].size() == 24 and multiline[2] == frame and multiline[3] == -1.0 and not multiline[4], "Gauge outline batch uses exact hairline endpoints and style")
+	check(plan.stats.spans[0].reason == "batched" and is_equal_approx(float(plan.stats.spans[0].gap_pixels), 2.0), "Gauge plan exports actual projected gap")
+	for scale: Vector2 in [Vector2.ZERO, Vector2(0.5, 1.0), Vector2(0.75, 1.0)]:
+		var fallback := GaugeBatch.prepare(source, [span], scale)
+		check(fallback.commands == original and fallback.stats.fallback_gauges == 1 and fallback.stats.batched_gauges == 0, "Unproven or insufficient gauge separation preserves original order")
+	var battery: Array = []
+	for i in range(10):
+		var pos := Vector2(47.0 + i * 5.7, 266.0)
+		battery.append(["rect", Rect2(pos, Vector2(4.5, 17)), frame, false, -1.0])
+		battery.append(["rect", Rect2(pos, Vector2(4.5, 17)), ink, true, -1.0])
+	var bank_span := {"id": "BAT-A", "start": 0, "end": 20, "count": 10, "origin": Vector2(47, 266), "pitch": 5.7, "width": 4.5, "height": 17.0}
+	var low := GaugeBatch.prepare(battery, [bank_span], Vector2.ONE)
+	var high := GaugeBatch.prepare(battery, [bank_span], Vector2(1.34, 1.34))
+	check(low.commands == battery and low.stats.spans[0].reason == "insufficient_pixel_gap" and high.stats.batched_gauges == 1 and high.commands.size() == 11, "Fractional battery gap uses scale-dependent fallback and native fills")
+	var empty := GaugeBatch.prepare([outline_a, outline_b, outline_c], [{"id": "empty", "start": 0, "end": 3, "count": 3, "origin": Vector2.ZERO, "pitch": 6.0, "width": 4.0, "height": 11.0}], Vector2.ONE)
+	check(empty.commands.size() == 1 and empty.stats.batched_fills == 0, "Empty gauge keeps only outline")
+	var malformed := span.duplicate()
+	malformed["end"] = 99
+	check(GaugeBatch.prepare(source, [malformed], Vector2.ONE).commands == source and GaugeBatch.prepare(source, [span, span], Vector2.ONE).commands == source, "Invalid or overlapping gauge span map preserves full source")
+	var wrong_fill := source.duplicate(true)
+	wrong_fill[4][1] = Rect2(6, 0, 5, 11)
+	var wrong := GaugeBatch.prepare(wrong_fill, [span], Vector2.ONE)
+	check(wrong.commands == wrong_fill and wrong.stats.spans[0].reason == "invalid_cells", "Gauge rejects overflowing fill")
+	var translucent := source.duplicate(true)
+	translucent[4][2] = Color(ink, 0.5)
+	check(GaugeBatch.prepare(translucent, [span], Vector2.ONE).commands == translucent, "Gauge rejects translucent fill")
+	var rotated := Transform2D(0.2, Vector2.ZERO)
+	var scaled := Transform2D(Vector2(1.3, 0), Vector2(0, 1.2), Vector2(32, 16))
+	check(GaugeBatch.projected_scale(scaled, true).is_equal_approx(Vector2(1.3, 1.2)) and GaugeBatch.projected_scale(scaled, false) == Vector2.ZERO and GaugeBatch.projected_scale(rotated, true) == Vector2.ZERO and GaugeBatch.projected_scale(Transform2D(Vector2(-1, 0), Vector2(0, 1), Vector2.ZERO), true) == Vector2.ZERO, "Guard accepts only supported positive axis-aligned projection")
+
+func _test_mixed_geometry() -> void:
+	var ink := Color(0.7, 0.3, 0.2, 1.0)
+	var contact := Color(0.2, 0.6, 0.9, 1.0)
+	var line_a: Array = ["line", Vector2(0, 0), Vector2(5, 0), ink, 1.2]
+	var line_b: Array = ["line", Vector2(5, 0), Vector2(12, 4), Color.WHITE, 3.0]
+	var circle_a: Array = ["circle", Vector2(5, 0), 1.7, contact]
+	var circle_b: Array = ["circle", Vector2(12, 4), 2.4, ink]
+	var source: Array = [line_a, circle_a, circle_b, line_b]
+	var original := source.duplicate(true)
+	var plan := PreparedStroke.prepare(source, true)
+	check(source == original and plan.commands.size() == 1 and plan.stats.mixed_groups == 1 and plan.stats.line_groups == 0 and plan.stats.circle_groups == 0, "MIXED preserves source and combines interleaved contact sequence")
+	check(plan.stats.eligible_lines == 2 and plan.stats.grouped_lines == 2 and plan.stats.eligible_circles == 2 and plan.stats.grouped_circles == 2 and plan.stats.fallback_entries == 0 and plan.stats.run_sizes == {4: 1}, "MIXED accounts for both primitive types")
+	check(plan.stats.vertices == 204 and plan.stats.indices == 492 and plan.stats.triangles == 164 and plan.stats.triangle_groups == 1, "MIXED retains native 18-triangle strokes and 64-triangle circles")
+	if plan.commands.size() != 1 or plan.commands[0][0] != "triangles":
+		return
+	var points: PackedVector2Array = plan.commands[0][2]
+	var colors: PackedColorArray = plan.commands[0][3]
+	var indices: PackedInt32Array = plan.commands[0][1]
+	check(points.size() == 204 and colors.size() == 204 and indices.size() == 492, "Mixed buffers use exact variable sizes")
+	if points.size() != 204 or colors.size() != 204 or indices.size() != 492:
+		return
+	var strokes := PreparedStroke.prepare([line_a, line_b])
+	check(strokes.commands.size() == 1 and points.slice(0, 36) == strokes.commands[0][2].slice(0, 36) and points.slice(168, 204) == strokes.commands[0][2].slice(36, 72) and colors.slice(0, 36) == strokes.commands[0][3].slice(0, 36) and colors.slice(168, 204) == strokes.commands[0][3].slice(36, 72), "Mixed line offsets preserve existing MESH geometry and feather colors")
+	check(indices.slice(0, 54) == strokes.commands[0][1].slice(0, 54), "First mixed stroke preserves original indices")
+	for i in range(54):
+		check(indices[438 + i] == strokes.commands[0][1][54 + i] + 132, "Stroke after two circles uses correct vertex offset")
+	for circle_index in range(2):
+		var base := 36 + circle_index * 66
+		var index_base := 54 + circle_index * 192
+		var command: Array = source[circle_index + 1]
+		var center: Vector2 = command[1]
+		var radius := float(command[2])
+		var color: Color = command[3]
+		check(points[base + 65] == center and points[base].distance_to(center + Vector2(radius, 0)) < 0.0001 and points[base + 16].distance_to(center + Vector2(0, radius)) < 0.0001 and points[base + 32].distance_to(center - Vector2(radius, 0)) < 0.0001 and points[base + 48].distance_to(center - Vector2(0, radius)) < 0.0001 and points[base + 64].distance_to(points[base]) < 0.0001, "Native circle center, cardinal points and seam")
+		for i in range(66):
+			check(points[base + i].is_finite() and colors[base + i] == color, "Circle vertices finite and retain source RGBA")
+		for i in range(64):
+			var at := index_base + i * 3
+			check(indices[at] == base + 65 and indices[at + 1] == base + i and indices[at + 2] == base + i + 1, "Exact native circle fan index order")
+			var angle := float(i) * TAU / 64.0
+			check(points[base + i].distance_to(center + Vector2(cos(angle), sin(angle)) * radius) < 0.0001, "Native circle perimeter sample")
+	for index in indices:
+		check(index >= 0 and index < points.size(), "Mixed triangle index in bounds")
+	var fill: Array = ["rect", Rect2(1, 2, 8, 8), Color.WHITE, true, -1.0]
+	var transform: Array = ["transform", Vector2(2, 3), Vector2.ONE]
+	var outline_a: Array = ["rect", Rect2(0, 0, 3, 4), Color.WHITE, false, -1.0]
+	var outline_b: Array = ["rect", Rect2(4, 0, 3, 4), Color.WHITE, false, -1.0]
+	var translucent: Array = ["circle", Vector2.ONE, 1.0, Color(contact, 0.5)]
+	var invalid: Array = ["circle", Vector2.ZERO, 0.0, ink]
+	check(not PreparedStroke.eligible_circle(translucent) and not PreparedStroke.eligible_circle(invalid) and not PreparedStroke.eligible_circle(["circle", Vector2.ZERO, -1.0, ink]) and not PreparedStroke.eligible_circle(["circle", Vector2(INF, 0), 1.0, ink]) and not PreparedStroke.eligible_circle(["circle", Vector2.ZERO, INF, ink]) and not PreparedStroke.eligible_circle(["circle", Vector2.ZERO, 1.0, ink, true]) and not PreparedStroke.eligible_circle([]), "Unsupported circles retain native fallback")
+	var barriers: Array = [circle_a, circle_b, fill, line_a, translucent, circle_a, transform, line_a, line_b, outline_a, outline_b, invalid]
+	var grouped := PreparedStroke.prepare(barriers, true)
+	check(grouped.stats.circle_groups == 1 and grouped.stats.line_groups == 1 and grouped.stats.mixed_groups == 0 and grouped.stats.eligible_lines == 3 and grouped.stats.grouped_lines == 2 and grouped.stats.singleton_lines == 1 and grouped.stats.eligible_circles == 3 and grouped.stats.grouped_circles == 2 and grouped.stats.singleton_circles == 1 and grouped.stats.unsupported_circles == 2 and grouped.stats.hairline_runs == 1 and grouped.stats.fallback_entries == 6 and grouped.stats.triangle_groups == 2, "Mixed planner counts singleton, unsupported and retained hairline fallback")
+	var emitted: Array = grouped.commands
+	check(emitted.size() == 9, "Mixed planner does not cross native barriers")
+	if emitted.size() == 9:
+		check(emitted[0][0] == "triangles" and emitted[1] == fill and emitted[2] == line_a and emitted[3] == translucent and emitted[4] == circle_a and emitted[5] == transform and emitted[6][0] == "triangles" and emitted[7][0] == "multiline" and emitted[8] == invalid, "Mixed run order and native barriers preserved")
+	var mesh_only := PreparedStroke.prepare(source)
+	check(mesh_only.commands == source and mesh_only.stats.singleton_lines == 2 and not mesh_only.stats.has("grouped_circles"), "MESH comparator still leaves circles and isolated strokes native")
+	check(PreparedStroke.prepare([line_a, line_b], true).commands == strokes.commands and PreparedStroke.prepare([], true).commands.is_empty(), "Mixed line-only geometry equals MESH and empty plan is safe")
+
+func _test_prepared_strokes() -> void:
+	# Pinned Godot width compensation uses width-dependent remap endpoints.
+	for pair in [[1.2, 0.6], [2.0, 1.0], [2.5, 1.25], [2.500001, 1.2500005], [2.50002, 1.250015], [3.0, 1.675], [3.75, 2.5], [5.0, 4.375], [5.000001, 4.37500175], [6.0, 5.375]]:
+		check(absf(PreparedStroke.core_width(pair[0]) - float(pair[1])) < 0.00002, "Pinned AA core width: " + str(pair[0]))
+	var ink := Color(0.7, 0.2, 0.4, 1.0)
+	var clear := Color(ink, 0.0)
+	var horizontal: Array = ["line", Vector2.ZERO, Vector2(10, 0), ink, 1.2]
+	var points := PackedVector2Array()
+	var colors := PackedColorArray()
+	var indices := PackedInt32Array()
+	points.resize(36)
+	colors.resize(36)
+	indices.resize(54)
+	PreparedStroke._write_line(points, colors, indices, horizontal, 0)
+	check(points.size() == 36 and colors.size() == 36 and indices.size() == 54, "Independent stroke has nine quads and eighteen triangles")
+	if points.size() != 36 or colors.size() != 36 or indices.size() != 54:
+		return
+	var expected := PackedVector2Array([
+		Vector2(0, 0.3), Vector2(0, -0.3), Vector2(10, -0.3), Vector2(10, 0.3),
+		Vector2(0, 0.3), Vector2(0, 1.05), Vector2(10, 1.05), Vector2(10, 0.3),
+		Vector2(0, -0.3), Vector2(0, -1.05), Vector2(10, -1.05), Vector2(10, -0.3),
+		Vector2(0, 0.3), Vector2(-0.75, 0.3), Vector2(-0.75, -0.3), Vector2(0, -0.3),
+		Vector2(10, 0.3), Vector2(10.75, 0.3), Vector2(10.75, -0.3), Vector2(10, -0.3),
+		Vector2(0, 0.3), Vector2(-0.75, 0.3), Vector2(-0.75, 1.05), Vector2(0, 1.05),
+		Vector2(0, -0.3), Vector2(-0.75, -0.3), Vector2(-0.75, -1.05), Vector2(0, -1.05),
+		Vector2(10, 0.3), Vector2(10.75, 0.3), Vector2(10.75, 1.05), Vector2(10, 1.05),
+		Vector2(10, -0.3), Vector2(10.75, -0.3), Vector2(10.75, -1.05), Vector2(10, -1.05)])
+	for i in range(36):
+		check(points[i].is_equal_approx(expected[i]), "Native stroke vertex %d" % i)
+	for quad in range(9):
+		var base := quad * 4
+		var ix := quad * 6
+		check(indices.slice(ix, ix + 6) == PackedInt32Array([base, base + 1, base + 2, base, base + 2, base + 3]), "Native stroke triangle order")
+		var expected_colors := PackedColorArray([ink, ink, ink, ink]) if quad == 0 else (PackedColorArray([ink, clear, clear, ink]) if quad < 5 else PackedColorArray([ink, clear, clear, clear]))
+		check(colors.slice(base, base + 4) == expected_colors, "Native stroke feather preserves RGB and alpha")
+	for endpoint_pair in [[Vector2(3, 5), Vector2(3, -7)], [Vector2(10, 0), Vector2.ZERO], [Vector2(2, 3), Vector2(6, 8)], [Vector2.ZERO, Vector2(0.001, 0.002)]]:
+		var line: Array = ["line", endpoint_pair[0], endpoint_pair[1], ink, 3.0]
+		var p := PackedVector2Array()
+		var c := PackedColorArray()
+		var ix := PackedInt32Array()
+		p.resize(36)
+		c.resize(36)
+		ix.resize(54)
+		PreparedStroke._write_line(p, c, ix, line, 0)
+		check(PreparedStroke.eligible(line) and p.size() == 36 and c.size() == 36 and ix.size() == 54, "Vertical/reversed/diagonal/short stroke tessellates")
+		if p.size() == 36:
+			var start: Vector2 = endpoint_pair[0]
+			var finish: Vector2 = endpoint_pair[1]
+			var normal := (start - finish).orthogonal().normalized()
+			check(p[0].is_equal_approx(start + normal * 0.8375) and p[2].is_equal_approx(finish - normal * 0.8375), "Oriented core geometry")
+			for point in p:
+				check(point.is_finite(), "Prepared coordinates remain finite")
+	var diagonal: Array = ["line", Vector2(2, 3), Vector2(6, 8), Color.RED, 3.0]
+	var fill: Array = ["rect", Rect2(1, 2, 8, 8), Color.WHITE, true, -1.0]
+	var outline_a: Array = ["rect", Rect2(2, 3, 5, 5), Color.WHITE, false, -1.0]
+	var outline_b: Array = ["rect", Rect2(8, 3, 5, 5), Color.WHITE, false, -1.0]
+	var translucent: Array = ["line", Vector2.ZERO, Vector2.ONE, Color(ink, 0.5), 1.2]
+	var degenerate: Array = ["line", Vector2.ONE, Vector2.ONE, ink, 1.2]
+	var transform: Array = ["transform", Vector2(2, 3), Vector2.ONE]
+	check(not PreparedStroke.eligible(translucent) and not PreparedStroke.eligible(degenerate) and not PreparedStroke.eligible(["line", Vector2.ZERO, Vector2.ONE, ink, -1.0]) and not PreparedStroke.eligible(["line", Vector2(INF, 0), Vector2.ONE, ink, 1.2]) and not PreparedStroke.eligible([]), "Unsupported strokes remain native")
+	var source: Array = [horizontal, diagonal, fill, diagonal, translucent, horizontal, degenerate, horizontal, diagonal, outline_a, outline_b, transform, horizontal]
+	var original := source.duplicate(true)
+	var plan := PreparedStroke.prepare(source)
+	var emitted: Array = plan.commands
+	check(source == original and plan.stats.source_entries == 13 and plan.stats.eligible_lines == 7 and plan.stats.grouped_lines == 4 and plan.stats.singleton_lines == 3 and plan.stats.unsupported_lines == 2, "Prepared grouping retains source and eligibility accounting")
+	check(plan.stats.triangle_groups == 2 and plan.stats.vertices == 144 and plan.stats.indices == 216 and plan.stats.triangles == 72 and plan.stats.hairline_runs == 1 and plan.stats.hairline_source_entries == 2 and plan.stats.fallback_entries == 7, "Prepared triangle and retained hairline counts")
+	check(emitted.size() == 10 and plan.stats.emitted_entries == 10, "Prepared commands preserve barriers and reduce entries")
+	if emitted.size() == 10:
+		check(emitted[0][0] == "triangles" and emitted[1] == fill and emitted[2] == diagonal and emitted[3] == translucent and emitted[4] == horizontal and emitted[5] == degenerate and emitted[6][0] == "triangles" and emitted[7][0] == "multiline" and emitted[8] == transform and emitted[9] == horizontal, "No cross-barrier grouping or wide multiline fallback")
+		check(emitted[0][1].size() == 108 and emitted[0][2].size() == 72 and emitted[0][3].size() == 72 and emitted[0][3][0] == ink and emitted[0][3][36] == Color.RED, "Consecutive different color/width strokes share ordered triangles")
+		for index in emitted[0][1]:
+			check(index >= 0 and index < 72, "Prepared index in bounds")
+	check(PreparedStroke.prepare([]).commands.is_empty(), "Empty composition prepares safely")
+
+# Subsystem shortcuts restore remembered workspaces. Only press the facility
+# button if the logistics overview actually opened; otherwise SERVICE may
+# already be active. Fail explicitly rather than abort the test on a missing key.
+func _enter_rendering_service(app: Control) -> void:
+	app._dispatch(4)
+	if app.page == "logistics" and is_instance_valid(app._logistics_page):
+		var button = app._logistics_page.facility_buttons.get("logistics_service")
+		if is_instance_valid(button):
+			_tap_button_signals(button)
+	check(app.page == ServiceCenterPage.SERVICE and app._logistics_page is ServiceCenterPage, "Rendering fixture reaches Service Center through restored workspace or facility button")
+
 func _test_rendering_preferences() -> void:
 	var previous_limit := Engine.max_fps
 	var physics_ticks := Engine.physics_ticks_per_second
@@ -3304,26 +5920,42 @@ func _test_rendering_preferences() -> void:
 	var app = Scene.instantiate()
 	app.preferences = Preferences.new(path)
 	app.station_session = Session.new(TimingFixture.new())
-	app.station_session.set_physics_process(false)
 	root.add_child(app)
+	# Godot enables scripted physics callbacks on tree entry. Disable the
+	# attached session before yielding, so render frames cannot advance time.
+	app.station_session.set_physics_process(false)
 	await process_frame
+	check(not app.station_session.is_physics_processing(), "Rendering fixture keeps simulation physics disabled after tree entry")
 	check(Engine.max_fps == 60 and not app.shell.fps_status.visible, "Startup applies cap and hides overlay")
 	app._dispatch(6)
 	var snapshot: Dictionary = app.station_session.state.export_state()
 	check(_press_config_button(app, "DEBUG") and app._debug_view_open, "DEBUG opens from CONFIG")
-	check(_press_config_button(app, "DIRECT") and not app._power_static_cache, "DEBUG selects direct static renderer")
-	check(app.station_session.is_config_paused() and app.station_session.state.export_state() == snapshot, "DEBUG selection leaves paused station unchanged")
+	check(app.station_session.is_config_paused() and app.station_session.state.export_state() == snapshot, "DEBUG leaves paused station unchanged")
+	for retired in ["DIRECT", "CACHED", "NATIVE", "BATCHED", "MESH", "MIXED", "GAUGE", "ARROWS", "SHAPES", "INV: REGION", "SCALE BENCH", "OMIT: NONE"]:
+		check(not _press_config_button(app, retired), "Retired experimental control absent: " + retired)
 	app._dispatch(7)
 	check(app.page == "settings" and not app._debug_view_open, "DEBUG right rail returns to CONFIG")
-	check(_press_config_button(app, "DEBUG") and _press_config_button(app, "TEST POWER / RESUME"), "DEBUG direct POWER test")
-	check(app.page == "electrical" and not app.station_session.is_config_paused() and app._electrical_overview._effects.is_processing(), "Direct fallback retains normal POWER animation")
-	check(not app._electrical_overview._cache_static and app._electrical_overview._static_target == app._electrical_overview, "Direct mode bypasses static texture")
+	app._dispatch(1)
+	await process_frame
+	await process_frame
+	var region_power = app._electrical_overview
+	check(region_power._draw_regions.size() == 4 and region_power._regions_coherent() and region_power._effects.is_processing(), "Production Electrical uses native regional prepared geometry with live effects")
+	check(region_power._aggregate_region_diagnostics().batch.triangle_groups > 0 and region_power._sections.size() == 11 and app._profile_environment().regional_geometry, "Production Electrical uses accepted PREP/REGION path")
+	var environment: Dictionary = app._profile_environment()
+	check(environment.production_renderers == {"electrical": "native_prepared_shapes_regions", "service": "native_batched_regions", "distribution": "cached", "comms": "native_ordered_equipment_regions", "network": "native_retained_backdrop_map", "remote_node": "native_retained_backdrop_context_map", "logistics": "native_retained_logical_infrastructure", "reclamation": "native_grouped_mimic_grouped_lamps"} and not environment.power_static_cache, "Profiler explicitly reports production paths")
 	app._open_distribution("")
-	check(not app._distribution._cache_static and not is_instance_valid(app._distribution._geometry_viewport) and app._distribution._geometry_surface.get_parent() == app._distribution, "DIRECT also bypasses distribution geometry cache")
-	check(not app._distribution._geometry_commands.is_empty() and app._distribution.is_processing(), "DIRECT distribution retains geometry and animations")
+	check(app._distribution._cache_static and is_instance_valid(app._distribution._geometry_viewport), "Production selection preserves Distribution cache")
+	_enter_rendering_service(app)
+	await process_frame
+	await process_frame
+	if app.page == ServiceCenterPage.SERVICE and app._logistics_page is ServiceCenterPage:
+		var regional_service: ServiceCenterPage = app._logistics_page
+		check(regional_service._draw_regions.size() == 5 and regional_service._regions_coherent() and app._effective_geometry_mode("service") == "regional", "Production Service Center native region attribution and coherent display")
+		check(regional_service.hit_buttons.has("IBAY-01:slot:0"), "Production Service Center retains input")
 	app._dispatch(6)
-	check(_press_config_button(app, "DEBUG") and _press_config_button(app, "CACHED") and _press_config_button(app, "BACK TO CONFIG"), "DEBUG restore full and cached static rendering and pointer back")
-	check(app.station_session.state.export_state() == snapshot, "DEBUG navigation leaves station unchanged when physics disabled")
+	check(not app.station_session.is_physics_processing() and app.station_session.state.export_state() == snapshot, "Production navigation preserves frozen station state")
+	check(_press_config_button(app, "DEBUG") and _press_config_button(app, "CAP: ON") and Engine.max_fps == 0 and app.preferences.fps_limit == 60, "DEBUG uncapped override leaves stored cap intact")
+	check(_press_config_button(app, "CAP: OFF") and Engine.max_fps == 60 and _press_config_button(app, "BACK TO CONFIG"), "DEBUG restores saved cap")
 	check(_press_config_button(app, "VSYNC: ON") and not app.preferences.vsync_enabled, "VSync push button toggles off")
 	check(_press_config_button(app, "VSYNC: OFF") and app.preferences.vsync_enabled, "VSync push button toggles on")
 	for limit in [60, 90, 120, 30]:
@@ -3349,11 +5981,11 @@ func _test_rendering_preferences() -> void:
 	var restarted = Scene.instantiate()
 	restarted.preferences = Preferences.new(path)
 	restarted.station_session = Session.new(TimingFixture.new())
-	restarted.station_session.set_physics_process(false)
 	root.add_child(restarted)
+	restarted.station_session.set_physics_process(false)
 	await process_frame
 	check(Engine.max_fps == 90 and restarted.shell.fps_status.visible and not restarted.preferences.vsync_enabled, "Restart applies saved rendering preferences")
-	check(restarted._power_static_cache and not restarted._debug_view_open, "DEBUG selection is not persisted")
+	check(restarted._profile_environment().regional_geometry and not restarted._debug_view_open, "Restart retains production renderer without diagnostic state")
 	restarted.queue_free()
 	await process_frame
 	check(Engine.max_fps == previous_limit, "Rendering test restores original engine limit")
@@ -3695,6 +6327,130 @@ func _test_alert_instruments() -> void:
 	app.queue_free()
 	await process_frame
 
+func _test_comms_ordered_regions() -> void:
+	var path := "user://comms_regions_%d.cfg" % OS.get_process_id()
+	var app = Scene.instantiate()
+	app.preferences = Preferences.new(path)
+	app.station_session = Session.new(TimingFixture.new())
+	root.add_child(app)
+	await process_frame
+	app.station_session.set_physics_process(false)
+	var baseline: Dictionary = app.station_session.state.export_state()
+	app._dispatch(2)
+	await process_frame
+	await process_frame
+	var comms = app._communications
+	check(comms._sequence == null and comms._progress == null and comms._check_rows.is_empty(), "COMMS does not construct hidden POST widgets")
+	var old_path: Dictionary = comms._logical_path("HF-01", "NET-01")
+	var old_hatches: Array = comms._hatches("SAT-01", 3)
+	var old_region: PackedVector2Array = comms._region("SAT-01", "selection_region")
+	var changed_region: PackedVector2Array = comms._region("SAT-01", "selection_region")
+	changed_region.append(Vector2(9999, 9999))
+	check(comms._region("SAT-01", "selection_region") == old_region and old_path.is_read_only() and old_hatches.is_read_only(), "Shared COMMS source geometry protects ordered polygon edits and read-only containers")
+	var old_button: Button = comms._controls["HF-01/power"]
+	var old_button_id := old_button.get_instance_id()
+	var old_style: StyleBox = old_button.get_theme_stylebox("hover")
+	var old_keys: Dictionary = comms._body_keys
+	var old_pulses: Dictionary = comms._traffic_pulses
+	var old_page_id: int = comms.get_instance_id()
+	var old_port_style: StyleBox = comms._controls["HF-01/port"].get_theme_stylebox("disabled")
+	check(comms._controls["SAT-01/power"].get_theme_stylebox("hover") == old_style, "Equivalent compact inherited styles are shared within page")
+	check(comms._canvas.get_child(0) == comms._body_canvas and comms._canvas.get_child(1) == comms._header_canvas and comms._canvas.get_child(2) == comms._traffic_canvas, "COMMS ordered body before header and traffic")
+	check(comms._body_canvas.get_children() == [comms._routes_canvas, comms._pair_canvas, comms._equipment_root, comms._register_canvas], "COMMS preserves route/pair/equipment/register painter order")
+	var counts: Dictionary = {}
+	for id in comms._body_keys:
+		counts[id] = 0
+		var target: Control
+		match id:
+			"routes": target = comms._routes_canvas
+			"pair": target = comms._pair_canvas
+			"register": target = comms._register_canvas
+			_: target = comms._equipment_canvases[id]
+		check(target.mouse_filter == Control.MOUSE_FILTER_IGNORE and target.size == comms.CANVAS, "COMMS body region inherits coordinates without input interception " + id)
+		target.draw.connect(func(): counts[id] += 1)
+	for index in range(comms._devices.size()):
+		check(comms._equipment_root.get_child(index) == comms._equipment_canvases[comms._devices[index].id], "COMMS preserves authored device order")
+	# Reset after initial pending draw notifications; actual draw callbacks,
+	# not merely signature changes, establish locality.
+	await process_frame
+	await process_frame
+	for id in counts:
+		counts[id] = 0
+	app._refresh_overview()
+	await process_frame
+	await process_frame
+	for id in counts:
+		check(counts[id] == 0, "Unchanged COMMS publication does not redraw " + id)
+	var original: Dictionary = comms._sat_snapshot
+	comms._sat_snapshot = original.duplicate(true)
+	var old_band: int = comms._ice_band(original["SAT-01"].ice)
+	comms._sat_snapshot["SAT-01"].ice = 0.1 if old_band == 0 else 0.0
+	comms._invalidate_diagram_if_changed()
+	await process_frame
+	await process_frame
+	for id in counts:
+		check(counts[id] == (1 if id == "SAT-01" else 0), "Local ice change draws only affected region " + id)
+		counts[id] = 0
+	comms._sat_snapshot = original
+	comms._invalidate_diagram_if_changed()
+	await process_frame
+	await process_frame
+	for id in counts:
+		counts[id] = 0
+	comms._deselect()
+	await process_frame
+	await process_frame
+	for id in counts:
+		counts[id] = 0
+	comms.select_device("HF-01")
+	await process_frame
+	await process_frame
+	for id in counts:
+		check(counts[id] == (1 if id == "HF-01" else 0), "Selection redraws only selected region " + id)
+	# Stale telemetry changes are the live refresh's only body dependency.
+	var traffic: Dictionary = app.station_session.state.communications_traffic()
+	var stale: Array[Dictionary] = [{"observation": Alerts.Observation.STALE, "source": "communications.electronics", "equipment_id": "HF-01", "id": "HF-01/POST"}]
+	var no_alerts: Array[Dictionary] = []
+	for id in counts:
+		counts[id] = 0
+	comms.refresh_live(traffic, stale)
+	await process_frame
+	await process_frame
+	for id in counts:
+		check(counts[id] == (1 if id == "HF-01" else 0), "New stale observation redraws affected equipment only " + id)
+		counts[id] = 0
+	comms.refresh_live(traffic, stale)
+	await process_frame
+	await process_frame
+	for id in counts:
+		check(counts[id] == 0, "Unchanged live observation retains regions " + id)
+	comms.refresh_live(traffic, no_alerts)
+	await process_frame
+	await process_frame
+	for id in counts:
+		check(counts[id] == (1 if id == "HF-01" else 0), "Cleared stale observation restores affected equipment only " + id)
+	check(app.station_session.state.export_state() == baseline, "COMMS local rendering and selection preserve station state")
+	app.page = "home"
+	app._render()
+	check(not comms.is_inside_tree(), "COMMS regional body detaches on departure")
+	app.page = "communications"
+	app._render()
+	await process_frame
+	await process_frame
+	var next = app._communications
+	check(next.get_instance_id() != old_page_id and next._body_keys.size() == 9 and next._equipment_canvases.size() == 6, "COMMS reentry creates coherent independent regions")
+	check(next.shared_resources == app._presentation_resources and next._controls["HF-01/power"].get_instance_id() != old_button_id and next._controls["HF-01/power"].get_theme_stylebox("hover") == old_style and next._controls["HF-01/port"].get_theme_stylebox("disabled") == old_port_style, "COMMS reentry shares immutable styles but not controls")
+	check(is_same(next._logical_path("HF-01", "NET-01"), old_path) and is_same(next._hatches("SAT-01", 3), old_hatches) and next._region("SAT-01", "selection_region") == old_region, "COMMS reentry reuses fixed logical geometry")
+	check(not is_same(next._body_keys, old_keys) and not is_same(next._traffic_pulses, old_pulses), "COMMS mutable presentation remains local")
+	app.page = "equipment"
+	app._render()
+	await process_frame
+	check(is_instance_valid(app._communications._sequence) and is_instance_valid(app._communications._progress) and app._communications._check_rows.size() == 5 and not app._communications._sequence.text.is_empty(), "EQUIP retains and updates full POST register")
+	app.queue_free()
+	await process_frame
+	if FileAccess.file_exists(path):
+		DirAccess.remove_absolute(ProjectSettings.globalize_path(path))
+
 func _test_comms_live_indications() -> void:
 	var app = Scene.instantiate()
 	app.station_session = Session.new(TimingFixture.new())
@@ -3775,11 +6531,12 @@ func _test_comms_live_indications() -> void:
 	check(not comms._hatches("SAT-01",1).is_empty() and comms._hatches("SAT-01",5).size() > comms._hatches("SAT-01",1).size(), "Clipped hatch density increases")
 	check(comms._pulse_count(0) == 0 and comms._pulse_count(1) == 1 and comms._pulse_count(1000000) == 3, "Bounded pulse count")
 	check(comms._traffic_canvas.get_parent() == comms._canvas and comms._traffic_canvas.mouse_filter == Control.MOUSE_FILTER_IGNORE and comms._traffic_canvas.size == comms.CANVAS, "Traffic layer inherits diagram transform without intercepting input")
-	check(comms._traffic_canvas.draw.is_connected(comms._draw_traffic) and comms._canvas.draw.is_connected(comms._draw_diagram), "Static and traffic drawings have separate CanvasItems")
+	check(comms._traffic_canvas.draw.is_connected(comms._draw_traffic) and comms._routes_canvas.draw.is_connected(comms._draw_body_region.bind("routes", comms._routes_canvas)), "Static and traffic drawings have separate CanvasItems")
 	check(comms._header_canvas.draw.is_connected(comms._draw_header) and comms._header_canvas.mouse_filter == Control.MOUSE_FILTER_IGNORE, "COMMS countdown header has its own noninteractive canvas")
-	var body_key: Array = comms._diagram_key
+	var body_keys: Dictionary = comms._body_keys.duplicate()
 	comms.refresh_network({"pending": app.station_session.state.network.pending_exchange_readings()})
-	check(is_same(body_key, comms._diagram_key), "Exchange register refresh retains equipment diagram")
+	for id in body_keys:
+		check(is_same(body_keys[id], comms._body_keys[id]), "Exchange register refresh retains body region " + id)
 	check(app.station_session.state.network.pending_exchange_readings() == app.station_session.state.network.readings().pending, "Narrow exchange projection matches full network reading")
 	check(comms._path_glyphs.size() == 18 and comms._rf_wave_canvas.get_parent() == comms._traffic_canvas, "COMMS retained effects use bounded pools")
 	# Detached presentation fixture: ice density must invalidate the body,
@@ -3788,24 +6545,29 @@ func _test_comms_live_indications() -> void:
 	comms._sat_snapshot = original_sat.duplicate(true)
 	comms._sat_snapshot["SAT-01"].ice = 0.0
 	comms._invalidate_diagram_if_changed()
-	var dry_key: Array = comms._diagram_key
+	var dry_key: Array = comms._body_keys["SAT-01"]
+	var other_keys: Dictionary = comms._body_keys.duplicate()
 	comms._sat_snapshot["SAT-01"].ice = 0.1
 	comms._invalidate_diagram_if_changed()
-	check(dry_key != comms._diagram_key, "Ice onset invalidates equipment diagram")
-	var ice_key: Array = comms._diagram_key
+	check(dry_key != comms._body_keys["SAT-01"], "Ice onset invalidates only local equipment")
+	for id in other_keys:
+		if id != "SAT-01":
+			check(is_same(other_keys[id], comms._body_keys[id]), "Ice onset preserves region " + id)
+	var ice_key: Array = comms._body_keys["SAT-01"]
 	comms._sat_snapshot["SAT-01"].ice = 0.11
 	comms._invalidate_diagram_if_changed()
-	check(is_same(ice_key, comms._diagram_key), "Same ice band retains diagram")
+	check(is_same(ice_key, comms._body_keys["SAT-01"]), "Same ice band retains equipment region")
 	comms._sat_snapshot = original_sat
 	comms._invalidate_diagram_if_changed()
 	var previous_hf: Dictionary = comms._hf_snapshot
 	comms._hf_snapshot = previous_hf.duplicate(true)
 	comms._hf_snapshot.rack = ""
 	comms._invalidate_diagram_if_changed()
-	var unassigned_key: Array = comms._diagram_key
+	var unassigned_key: Array = comms._body_keys["routes"]
+	var equipment_key: Array = comms._body_keys["HF-01"]
 	comms._hf_snapshot.rack = "NET-01"
 	comms._invalidate_diagram_if_changed()
-	check(unassigned_key != comms._diagram_key, "Rack assignment invalidates COMMS diagram")
+	check(unassigned_key != comms._body_keys["routes"] and is_same(equipment_key, comms._body_keys["HF-01"]), "Rack assignment invalidates routes, not HF equipment")
 	comms._hf_snapshot = previous_hf
 	comms._sync_rows()
 	var row: Button = comms._rows["HF-01"]
@@ -3889,6 +6651,25 @@ func _test_network_pan_layout() -> void:
 	if orbital_id.is_empty():
 		map.free()
 		return
+	# Independent backdrop retains the exact crop and frame through
+	# route/selection changes; map marks remain above the parent.
+	check(map._backdrop_layer.get_parent() == map and map._backdrop_layer.show_behind_parent and map._ground_layer.get_index() > map._backdrop_layer.get_index() and map._border_layer.get_index() < map._traffic_layer.get_index(), "NETWORK preserves backdrop/connection/mark/frame/traffic order")
+	var composition_counts := {"backdrop": 0, "routes": 0, "frame": 0}
+	map._backdrop_layer.draw.connect(func(): composition_counts.backdrop += 1)
+	map.draw.connect(func(): composition_counts.routes += 1)
+	map._border_layer.draw.connect(func(): composition_counts.frame += 1)
+	var backdrop_key: Array = map._backdrop_key
+	var frame_key: Array = map._frame_key
+	map.refresh(snapshot, contacts.timing_predictions(now), "node", orbital_id, contacts.timing_predictions(now - 60))
+	await process_frame
+	await process_frame
+	check(is_same(backdrop_key, map._backdrop_key) and is_same(frame_key, map._frame_key), "Selection preserves backdrop and frame keys")
+	check(composition_counts == {"backdrop": 0, "routes": 1, "frame": 0}, "Selection redraws connections without resubmitting terrain or frame")
+	map.refresh(snapshot, contacts.timing_predictions(now), "node", "MERIDIAN", contacts.timing_predictions(now - 60))
+	await process_frame
+	await process_frame
+	for id in composition_counts:
+		composition_counts[id] = 0
 	var orbit_before := map._point(orbital_id)
 	var draw_counts := {"map": 0, "orbitals": 0}
 	map.draw.connect(func(): draw_counts.map += 1)
@@ -3901,6 +6682,7 @@ func _test_network_pan_layout() -> void:
 	if draw_counts.map > 0:
 		check(draw_counts.orbitals == 0, "Pan redraw retains fixed orbital CanvasItem")
 	check(map._point(orbital_id) == orbit_before and is_equal_approx(map.pan, 120.0), "Stable viewport preserves orbital position during deferred pan")
+	check(composition_counts == {"backdrop": 1, "routes": 1, "frame": 0} and is_same(frame_key, map._frame_key) and backdrop_key != map._backdrop_key, "Actual pan refreshes exact crop and connections, not frame")
 	# The main map and regional preview share the original pan geometry.
 	var miniature := NetworkPage.PanoramaOverview.new()
 	miniature.map = map
@@ -3910,6 +6692,40 @@ func _test_network_pan_layout() -> void:
 	map.pan_changed.connect(miniature.sync_viewport.unbind(1))
 	map.resized.connect(miniature.sync_viewport)
 	map.set_pan(634.0)
+	# Geometry is immediately usable before a deferred paint, including
+	# after pan. Exact glyph beats a coincident label/route as before.
+	var station_hit: Rect2 = map._hit_glyphs["MERIDIAN"]
+	check(station_hit == map._station_rect() and {"kind": "node", "id": "MERIDIAN"} in map.hit_candidates(station_hit.get_center()), "Pan immediately publishes exact station hit")
+	var immediate_key: Array = map._node_hit_key
+	await process_frame
+	await process_frame
+	check(is_same(immediate_key, map._node_hit_key) and map._hit_glyphs["MERIDIAN"] == station_hit, "Draw does not regenerate or replace node hit geometry")
+	var hover_counts := {"ground": 0, "orbital": 0}
+	map._ground_layer.draw.connect(func(): hover_counts.ground += 1)
+	map._orbital_layer.draw.connect(func(): hover_counts.orbital += 1)
+	for id in composition_counts:
+		composition_counts[id] = 0
+	var motion := InputEventMouseMotion.new()
+	motion.position = map._origin + station_hit.get_center() * map._scale_factor
+	map._gui_input(motion)
+	check(map._hovering("node", "MERIDIAN"), "Immediate ground glyph hover uses current layout")
+	await process_frame
+	await process_frame
+	check(hover_counts == {"ground": 1, "orbital": 0} and composition_counts == {"backdrop": 0, "routes": 0, "frame": 0}, "Ground hover redraws only ground marks")
+	map._clear_hover()
+	await process_frame
+	await process_frame
+	for id in hover_counts:
+		hover_counts[id] = 0
+	# Actual visible orbital hit, not a synthetic edge selection.
+	var orbital_hit: Rect2 = map._hit_glyphs[orbital_id]
+	motion.position = map._origin + orbital_hit.get_center() * map._scale_factor
+	map._gui_input(motion)
+	check(map._hovering("node", orbital_id), "Orbital hover uses same node hit priority")
+	await process_frame
+	await process_frame
+	check(hover_counts == {"ground": 0, "orbital": 1} and composition_counts == {"backdrop": 0, "routes": 0, "frame": 0}, "Orbital hover redraws only orbital marks")
+	map._clear_hover()
 	await process_frame
 	await process_frame
 	var ground_key: Array = map._ground_key
@@ -3921,6 +6737,7 @@ func _test_network_pan_layout() -> void:
 	miniature._view_fill.draw.connect(func(): layer_counts.fill += 1)
 	miniature._view_outline.draw.connect(func(): layer_counts.outline += 1)
 	map.set_pan(644.0)
+	check(map._hit_glyphs["MERIDIAN"] == Rect2(station_hit.position - Vector2(10, 0), station_hit.size), "Pan moves station hit immediately before draw")
 	check(is_same(ground_key, map._ground_key) and map._ground_layer.position.is_equal_approx(Vector2(-644, 0)), "Pan within visible ground set retains panorama geometry")
 	check(miniature._view_fill.position.is_equal_approx(miniature.viewport_box().position) and miniature._view_outline.position.is_equal_approx(miniature.viewport_box().position) and miniature._view_size == view_size, "Miniature moves both viewport layers without rebuilding rectangle")
 	await process_frame
@@ -3928,17 +6745,32 @@ func _test_network_pan_layout() -> void:
 	check(layer_counts == {"ground": 0, "miniature": 0, "marks": 0, "fill": 0, "outline": 0}, "Stable crop retains ground and miniature drawing commands")
 	# Crossing the original visibility boundary must remove ground glyphs.
 	map.set_pan(0.0)
+	check(not map._hit_glyphs.has("MERIDIAN"), "Off-crop node is immediately removed from hit directory")
 	check(map._ground_key != ground_key and map._ground_layer.position == Vector2.ZERO, "Crossing crop boundary invalidates ground marks")
 	map.set_pan(634.0)
 	var changed := snapshot.duplicate(true)
 	changed.nodes["RLY-01"].status = "NO REPLY"
 	map.refresh(changed, contacts.timing_predictions(now), "node", "MERIDIAN", contacts.timing_predictions(now - 60))
 	check(map._ground_key != ground_key, "Visible ground status change invalidates retained marks")
+	var same_hits: Array = map._node_hit_key
 	map.refresh(snapshot, contacts.timing_predictions(now), "node", "MERIDIAN", contacts.timing_predictions(now - 60))
 	check(map._ground_key == ground_key, "Restored ground readings recover original display signature")
+	check(is_same(same_hits, map._node_hit_key), "Status-only publication retains hit geometry")
+	var prior_backdrop: Array = map._backdrop_key
+	var prior_frame: Array = map._frame_key
 	map.size = Vector2(960, 450)
+	check(map._backdrop_key != prior_backdrop and map._frame_key != prior_frame, "Actual map resize changes backdrop and frame dependencies")
+	check(map._scale_factor == map.view_scale() and map._hit_glyphs["MERIDIAN"] == map._station_rect(), "Resize publishes matching hit transform immediately")
 	check(miniature._view_size != view_size and miniature._view_size.is_equal_approx(miniature.viewport_box().size), "Resize changes retained miniature viewport width")
 	miniature.free()
+	map.show_all_satellites = true
+	map.refresh(snapshot, contacts.timing_predictions(now), "node", orbital_id, contacts.timing_predictions(now - 60))
+	var full_hits := map._hit_glyphs.size()
+	map.context_only = true
+	map.refresh(snapshot, contacts.timing_predictions(now), "node", orbital_id, contacts.timing_predictions(now - 60))
+	check(map._hit_glyphs.has(orbital_id) and map._hit_glyphs.size() <= full_hits, "Remote context filters hit geometry together with visible marks")
+	for hit_id in map._hit_glyphs:
+		check(map._shown.has(hit_id), "Context hit belongs to visible node " + hit_id)
 	map.set_pan(3000.0)
 	check(is_equal_approx(map.pan, 1920.0), "Settled viewport retains actual resize and pan limits")
 	map.free()
@@ -3987,6 +6819,7 @@ func _test_network_graphical_chain() -> void:
 	var visual_key: Array = page._map._visual_key
 	page.refresh(state.network.readings(), page._predictions, page._earlier_predictions)
 	check(is_same(visual_key, page._map._visual_key), "Identical network map state retains visual key")
+	_check_network_edge_inventory(page._map)
 	var map_snapshot: Dictionary = state.network.readings()
 	var contacts: Array[Dictionary] = [{"id": "ORB-01", "visible": true}]
 	page._map.refresh(map_snapshot, contacts, "node", "MERIDIAN")
@@ -4008,6 +6841,7 @@ func _test_network_graphical_chain() -> void:
 	verified.nodes["RLY-02"].path = {"edges": ["T01"], "uplink": "HF-01"}
 	page._map.refresh(verified, contacts, "node", "RLY-01")
 	check(evidence_key != page._map._visual_key, "Verified-route evidence invalidates network map")
+	_check_network_edge_inventory(page._map)
 	page._map.refresh(map_snapshot, page._predictions, page.selection_kind, page.selected_id, page._earlier_predictions)
 	check(page._link_rows.has("N/RLY-01") and not page._link_rows.has("U/HF-01"), "Overview lists active nodes instead of uplinks")
 	check(not page._link_rows.has("N/ORB-01") and not page._link_rows.has("N/ORB-02"), "Unlinked orbital catalogue entries are not active nodes")
@@ -4668,6 +7502,14 @@ func _test_long_range_overview() -> void:
 	check(comms._traffic_ids() == ["HF-01", "SAT-LR"] and comms._traffic_ids().get_typed_builtin() == TYPE_STRING, "Coupled traffic identity list is a typed string array")
 	check(comms._uplink_data("SAT-01").rack.is_empty() and comms._uplink_data("SAT-02").rack.is_empty(), "Dormant LEO routing suppressed")
 	check(comms._controls["SAT-01/assign"].visible and not comms._controls["SAT-02/assign"].visible and comms._controls["SAT-02/connect"].text == "SAT DATA", "One paired command bank")
+	for key in ["SAT-02/track", "SAT-02/connect"]:
+		var paired_button: Button = comms._controls[key]
+		var final_binding: Dictionary = paired_button.get_meta("command")
+		paired_button.button_down.emit()
+		app._refresh_overview()
+		check(paired_button.has_meta("held_command") and is_same(paired_button.get_meta("command"), final_binding), "Unrelated refresh preserves paired navigation binding " + key)
+		if paired_button.has_meta("held_command"):
+			paired_button.remove_meta("held_command")
 	_comms_button(comms._controls["SAT-02/port"])
 	check(comms._assignment == "SAT-02" and comms._detail_title.text.contains("SAT-LR"), "Either physical port previews shared processor")
 	_comms_button(comms._controls["NET-01/port"])
@@ -4789,6 +7631,875 @@ func _test_profiler_interface() -> void:
 	if FileAccess.file_exists(path):
 		DirAccess.remove_absolute(ProjectSettings.globalize_path(path))
 
+# Cold unsectioned source authoring checks exact painter order and retained
+# dependency validity, without constructing a second renderer.
+func _cold_electrical_source(reference: Control) -> Dictionary:
+	reference._next_geometry = []
+	reference._next_text = []
+	reference._next_gauge_spans = []
+	reference._next_background_indices = []
+	reference._draw_static(false)
+	return {"geometry": reference._next_geometry, "text": reference._next_text, "spans": reference._next_gauge_spans, "backgrounds": reference._next_background_indices, "header": reference._current_header_key()}
+
+func _check_section_parity(candidate: Control, reference: Control, label: String) -> void:
+	candidate._rebuild_static_cache()
+	_check_electrical_regions(candidate, reference, label)
+
+func _test_section_collection(readings: Dictionary, palette: String, extent: Vector2) -> void:
+	var candidate := ElectricalOverview.new(palette)
+	var reference := ElectricalOverview.new(palette)
+	var capture := Profiler.new()
+	candidate.presentation_profiler = func(): return capture
+	for view in [candidate, reference]:
+		view.size = extent
+		root.add_child(view)
+	_check_section_parity(candidate, reference, "initial no telemetry")
+	for view in [candidate, reference]:
+		view.refresh(readings)
+	_check_section_parity(candidate, reference, "initial snapshot")
+	check(candidate._section_collected.size() == 11 and candidate._section_reused.is_empty(), "First section assembly collects every authored section")
+	# Flush ready/resize notifications before measuring reuse.
+	await process_frame
+	await process_frame
+	_check_section_parity(candidate, reference, "settled layout")
+	for view in [candidate, reference]:
+		view.select_equipment("GT-01")
+		view.show_result({"message": "REJECTED: A long command outcome used to verify retained footer lettering and wrap", "accepted": false})
+	_check_section_parity(candidate, reference, "selection and footer")
+	check(candidate._section_collected == ["register", "context", "footer"] and candidate._section_reused.size() == 8, "Selection and outcome reuse network and links")
+	var prior_source: Array = candidate._geometry_commands
+	var prior_spans: Array = candidate._gauge_spans
+	var prior_backgrounds: Array = candidate._background_indices
+	var changed := readings.duplicate(true)
+	changed.fuel_l = changed.fuel_capacity_l * 0.05
+	for view in [candidate, reference]:
+		view.refresh(changed)
+	_check_section_parity(candidate, reference, "fuel count changes rebase later gauge spans and backgrounds")
+	check(candidate._section_collected == ["fuel"] and candidate._section_reused.size() == 10, "Fuel update reuses later authored sections")
+	var fuel_class := GaugeBatch.classify_source_change(prior_source, prior_spans, prior_backgrounds, candidate._geometry_commands, candidate._gauge_spans, candidate._background_indices)
+	check(fuel_class.kind == "fill_only" and fuel_class.gauges == ["DG-01 FUEL"], "Source classifier recognizes fill count and color changes independent of projection")
+	check(GaugeBatch.classify_source_change(prior_source, [], prior_backgrounds, candidate._geometry_commands, candidate._gauge_spans, candidate._background_indices).kind == "invalid_metadata", "Source classifier rejects missing provenance")
+	prior_source = candidate._geometry_commands
+	prior_spans = candidate._gauge_spans
+	prior_backgrounds = candidate._background_indices
+	changed = changed.duplicate(true)
+	changed.banks[0].soc = 0.0
+	changed.banks[0].storage_power_kw = 0.0
+	changed.tie.closed = not changed.tie.closed
+	changed.tie.power_kw = 0.0
+	changed.feeders[0].priority += 100
+	for view in [candidate, reference]:
+		view.refresh(changed)
+		view.select_equipment("BAT-A")
+		view.show_result({"message": "ACCEPTED", "accepted": true})
+	_check_section_parity(candidate, reference, "combined topology, empty battery, priority, selection and footer")
+	var mixed_class := GaugeBatch.classify_source_change(prior_source, prior_spans, prior_backgrounds, candidate._geometry_commands, candidate._gauge_spans, candidate._background_indices)
+	check(mixed_class.kind == "mixed" and "BAT-A" in mixed_class.gauges, "Source classifier recognizes gauge and nongauge geometry changes")
+	changed = changed.duplicate(true)
+	changed.tie.position_mismatch = true
+	changed.tie.service_condition = "WELD REPORTED"
+	changed.solar_target = "BAT-B"
+	changed.banks[1].solar_charge_kw = 0.25
+	for view in [candidate, reference]:
+		view.refresh(changed)
+		view.select_equipment("PV-CTRL")
+	_check_section_parity(candidate, reference, "fault, solar target and context")
+	for view in [candidate, reference]:
+		view.hide()
+		view.size = Vector2(800, 375)
+		view.show()
+	_check_section_parity(candidate, reference, "resize and visibility")
+	check(candidate._draw_regions.size() == 4, "Retained authored sections feed bounded native regions")
+	await _test_electrical_regions(readings, palette, extent)
+	for view in [candidate, reference]:
+		root.remove_child(view)
+		view.queue_free()
+
+# Compare unmodified ordered authoring against whole PREP; independently
+# cold-prepare each region at both supported and fallback projections.
+func _check_electrical_regions(view: Control, reference: Control, label: String) -> void:
+	var expected := _cold_electrical_source(reference)
+	var source: Array = []
+	var spans: Array = []
+	var backgrounds: Array = []
+	for region in view._draw_regions:
+		var offset := source.size()
+		source.append_array(region.source)
+		for original in region.spans:
+			var span: Dictionary = original.duplicate()
+			span.start += offset
+			span.end += offset
+			spans.append(span)
+		for index: int in region.backgrounds:
+			backgrounds.append(index + offset)
+		var gauge := GaugeBatch.prepare(region.source, region.spans, region.scale, region.backgrounds)
+		var cold := PreparedStroke.prepare(gauge.commands, true, "shapes", gauge.authorized_backgrounds)
+		check(region.plan.commands == cold.commands and region.plan.stats == cold.stats, "Electrical region cold-plan parity: " + label)
+	check(source == expected.geometry and spans == expected.spans and backgrounds == expected.backgrounds and view._text_commands == expected.text and view._header_key == expected.header, "Electrical regional exact ordered source/provenance and text parity: " + label)
+	# Headless ZERO is not the supported graphical eligibility case.
+	# Gauge reordering/remapped mask authorizations must remain identical.
+	for projection in [Vector2.ZERO, Vector2(2, 2)]:
+		var whole := GaugeBatch.prepare(expected.geometry, expected.spans, projection, expected.backgrounds if expected.spans.size() == 3 else [])
+		var local_commands: Array = []
+		var authorized: Dictionary = {}
+		for region in view._draw_regions:
+			var gauge := GaugeBatch.prepare(region.source, region.spans, projection, region.backgrounds)
+			var offset := local_commands.size()
+			for index in gauge.authorized_backgrounds:
+				authorized[int(index) + offset] = true
+			local_commands.append_array(gauge.commands)
+		check(local_commands == whole.commands and authorized == whole.authorized_backgrounds, "Electrical regional gauge command/mask parity at " + str(projection) + ": " + label)
+
+func _test_electrical_regions(readings: Dictionary, palette: String, extent: Vector2) -> void:
+	var view := ElectricalOverview.new(palette)
+	var reference := ElectricalOverview.new(palette)
+	for candidate in [view, reference]:
+		candidate.size = extent
+		root.add_child(candidate)
+	await process_frame
+	await process_frame
+	check(view._regions_coherent(), "Electrical regional no-telemetry display coherent")
+	_check_electrical_regions(view, reference, "no telemetry")
+	for candidate in [view, reference]:
+		candidate.refresh(readings)
+	await process_frame
+	await process_frame
+	check(view._draw_regions.size() == 4 and view._regions_coherent(), "Electrical regional entry coherent")
+	_check_electrical_regions(view, reference, "initial")
+	check(view._section_collected.is_empty() and view._section_reused.is_empty(), "Ordinary section collection skips diagnostic bookkeeping")
+	# Start a capture after an unprofiled rebuild; diagnostics must describe
+	# the existing plans even when no region needs new preparation.
+	var capture := Profiler.new()
+	view.presentation_profiler = func(): return capture
+	view._rebuild_static_cache()
+	var layout: Dictionary = capture.report().frames.graphics["electrical.shapes"].layout
+	var entries := 0
+	for region in view._draw_regions:
+		entries += region.plan.commands.size()
+	check(layout.geometry_replay_entries == entries and layout.prepared_shapes.emitted_entries == entries, "Capture lazily aggregates all existing Electrical plans")
+	view.presentation_profiler = Callable()
+	# Malformed maps, overlapping ranges and boundary-crossing spans cannot
+	# authorize specialized gauge reordering or background conversion.
+	check(ElectricalOverview.valid_region_provenance(10, [5], [{"start": 1, "end": 5}, {"start": 5, "end": 9}], [0, 9]), "Adjacent contained spans valid")
+	check(not ElectricalOverview.valid_region_provenance(10, [5], [{"start": 1, "end": 6}], [0]), "Cross-region span rejected")
+	check(not ElectricalOverview.valid_region_provenance(10, [5], [{"start": 1, "end": 4}, {"start": 3, "end": 5}], []), "Overlapping span map rejected")
+	check(not ElectricalOverview.valid_region_provenance(10, [5], [{"start": 1, "end": 4}], [2]), "Background inside span rejected")
+	check(not ElectricalOverview.valid_region_provenance(10, [5], [{"start": 1}], []), "Malformed span rejected")
+	check(not ElectricalOverview.valid_region_provenance(10, [5], [], [10]), "Out-of-range background rejected")
+	var original_spans: Array = view._next_gauge_spans
+	view._next_gauge_spans = original_spans.duplicate(true)
+	view._next_gauge_spans[0].end = int(view._section_offsets["auxiliary"]) + 1
+	view._prepare_regions(null)
+	var fallback_source: Array = []
+	for region in view._draw_regions:
+		fallback_source.append_array(region.source)
+		var fallback := PreparedStroke.prepare(region.source, true, "shapes")
+		check(region.spans.is_empty() and region.backgrounds.is_empty() and region.plan.commands == fallback.commands, "Invalid regional map preserves source without specialized gauge/background authorization")
+	check(fallback_source == view._geometry_commands, "Invalid map retains complete ordered source")
+	view._next_gauge_spans = original_spans
+	view._prepare_regions(null)
+	await process_frame
+	await process_frame
+	_check_electrical_regions(view, reference, "provenance recovery")
+	var before: Array = []
+	for region in view._draw_regions:
+		before.append(region.draws)
+	view._region_layout_request("transform")
+	await process_frame
+	await process_frame
+	for id in range(view._draw_regions.size()):
+		check(view._draw_regions[id].draws == before[id], "Electrical equivalent layout retains region draw list")
+	var changed := readings.duplicate(true)
+	changed.fuel_l = changed.fuel_capacity_l * 0.05
+	for candidate in [view, reference]:
+		candidate.refresh(changed)
+	await process_frame
+	await process_frame
+	_check_electrical_regions(view, reference, "fuel")
+	for id in range(view._draw_regions.size()):
+		check(view._draw_regions[id].draws == int(before[id]) + (1 if id == 0 else 0), "Electrical fuel redraw confined to supply")
+	before.clear()
+	for region in view._draw_regions:
+		before.append(region.draws)
+	for candidate in [view, reference]:
+		candidate.show_result({"message": "ACCEPTED", "accepted": true})
+	await process_frame
+	await process_frame
+	_check_electrical_regions(view, reference, "footer")
+	for id in range(view._draw_regions.size()):
+		check(view._draw_regions[id].draws == before[id], "Electrical footer lettering does not redraw regions")
+	changed = changed.duplicate(true)
+	changed.tie.position_mismatch = true
+	changed.tie.closed = not changed.tie.closed
+	changed.banks[0].soc = 0.0
+	for candidate in [view, reference]:
+		candidate.refresh(changed)
+		candidate.select_equipment("BAT-A")
+	await process_frame
+	await process_frame
+	_check_electrical_regions(view, reference, "fault, bank and selection")
+	for candidate in [view, reference]:
+		candidate.size = Vector2(800, 375)
+	await process_frame
+	await process_frame
+	check(view._regions_coherent(), "Electrical actual resize coherent")
+	_check_electrical_regions(view, reference, "resize")
+	for candidate in [view, reference]:
+		candidate.hide()
+		candidate.show()
+	await process_frame
+	await process_frame
+	check(view._regions_coherent(), "Electrical visibility recovery")
+	var prior_generation: int = view._draw_regions[0].generation
+	view.position += Vector2(7, 3)
+	await process_frame
+	await process_frame
+	check(view._regions_coherent() and int(view._draw_regions[0].generation) > prior_generation, "Electrical actual transform is not suppressed at ZERO projection")
+	root.remove_child(view)
+	root.add_child(view)
+	await process_frame
+	await process_frame
+	check(view._regions_coherent(), "Electrical regional detach/reentry coherence")
+	_check_electrical_regions(view, reference, "reattach")
+	for candidate in [view, reference]:
+		root.remove_child(candidate)
+		candidate.queue_free()
+
+# Exercise real page construction and capture attachment; synthetic gaps
+# below test accounting, not hardware timings.
+func _test_alignment_profile_navigation() -> void:
+	var path := "user://alignment_profile_%d.cfg" % OS.get_process_id()
+	var app = Scene.instantiate()
+	app.preferences = Preferences.new(path)
+	app.station_session = Session.new(TimingFixture.new())
+	root.add_child(app)
+	await process_frame
+	app.station_session.set_physics_process(false)
+	var baseline: Dictionary = app.station_session.state.export_state()
+	app._start_live_profile()
+	for destination in ["communications", "network", "logistics"]:
+		for visit in range(2):
+			app.page = destination
+			app._render()
+			await process_frame
+			await process_frame
+			await process_frame
+			app.page = "home"
+			app._render()
+			await process_frame
+	app.page = "settings"
+	app._render()
+	var report: Dictionary = app._profile_result.profile
+	var scopes: Array = report.scopes.map(func(row: Dictionary) -> String: return row.scope)
+	for destination in ["comms", "network", "logistics"]:
+		check(report.frames.navigation.get(destination + ".first", {}).get("visits", 0) == 1 and report.frames.navigation.get(destination + ".repeat", {}).get("visits", 0) == 1, "Alignment capture distinguishes entry visits: " + destination)
+		check(report.frames.graphics.has(destination + ".native") and ("ui.navigation." + destination) in scopes, "Alignment capture separates graphics and navigation: " + destination)
+	for scope in ["ui.comms_draw_body", "ui.network_draw_map", "ui.logistics_draw", "ui.logistics_readings", "ui.logistics_refresh"]:
+		check(scope in scopes, "Alignment capture records " + scope)
+	check(app.station_session.state.export_state() == baseline and app.station_session.state.profiler == null, "Alignment capture preserves station state and detaches")
+	var synthetic := Profiler.new()
+	for destination in ["comms", "network", "remote_node", "logistics"]:
+		synthetic.record_navigation(destination, "native")
+		synthetic.record_frame_gap(20)
+		synthetic.record_frame_gap(30)
+		synthetic.record_frame_gap(1000)
+		synthetic.cancel_navigation_window()
+		synthetic.record_frame_gap(2000)
+	var frames: Dictionary = synthetic.report().frames
+	for destination in ["comms", "network", "remote_node", "logistics"]:
+		check(frames.navigation[destination + ".first"].max_gap_us == 30 and frames.graphics[destination + ".native"].gap_count == 1 and frames.graphics[destination + ".native"].max_gap_us == 1000, "Alignment frame attribution excludes entry and departure: " + destination)
+	app.queue_free()
+	await process_frame
+	if FileAccess.file_exists(path):
+		DirAccess.remove_absolute(ProjectSettings.globalize_path(path))
+
+func _test_instrument_entry_resources() -> void:
+	var path := "user://entry_resources_%d.cfg" % OS.get_process_id()
+	var app = Scene.instantiate()
+	app.preferences = Preferences.new(path)
+	app.station_session = Session.new(TimingFixture.new())
+	root.add_child(app)
+	await process_frame
+	app.station_session.set_physics_process(false)
+	var baseline: Dictionary = app.station_session.state.export_state()
+	var theme_before: Theme = app.shell.theme
+	var font_before: Font = theme_before.default_font
+	check(font_before == Palettes.technical_font(), "Shell and technical instruments use the same configured font")
+	app._start_live_profile()
+	app._dispatch(1)
+	await process_frame
+	await process_frame
+	var power = app._electrical_overview
+	power._rebuild_static_cache()
+	var tail: Texture2D = power._effects._particles._tails.texture
+	var dot: Texture2D = power._effects._particles._dots.texture
+	var tail_batch: MultiMesh = power._effects._particles._tails.multimesh
+	var dot_batch: MultiMesh = power._effects._particles._dots.multimesh
+	check(app.shell.theme == theme_before and power.get_theme_default_font() == font_before, "Same-palette navigation retains shell theme and font")
+	check(not power._geometry_commands.is_empty() and not power._size_request_pending, "Initial electrical entry composes latest valid geometry size")
+	check(power._draw_regions.size() == 4 and power._regions_coherent(), "Production entry retains coherent regional native draw lists")
+	var previous_surface: Control = power._static_surface
+	app._dispatch(7)
+	check(not power.is_inside_tree(), "Electrical page detaches on departure")
+	app._dispatch(1)
+	var next_power = app._electrical_overview
+	check(next_power != power and next_power._static_surface != previous_surface and next_power._effects._particles._tails.multimesh != tail_batch and next_power._effects._particles._dots.multimesh != dot_batch, "Electrical reentry owns independent region and instance buffers")
+	check(next_power._effects._particles._tails.texture == tail and next_power._effects._particles._dots.texture == dot, "Electrical reentry shares immutable textures")
+	check(next_power._effects._particles._tails.multimesh.mesh == tail_batch.mesh and next_power._effects._particles._dots.multimesh.mesh == dot_batch.mesh, "Electrical reentry shares fixed quad meshes")
+	power._rebuild_static_cache()
+	await process_frame
+	await process_frame
+	check(next_power._regions_coherent() and not next_power._geometry_commands.is_empty(), "Rapid Electrical reentry displays fresh coherent geometry")
+	app._dispatch(4)
+	_tap_button_signals(app._logistics_page.facility_buttons["logistics_service"])
+	await process_frame
+	await process_frame
+	var service: ServiceCenterPage = app._logistics_page
+	check(service._draw_regions.size() == 5 and service._regions_coherent(), "Service entry has coherent native geometry and overlays")
+	var mask: Texture2D = service._gauge_fill_texture
+	var normal: StyleBox = service.hit_buttons["IBAY-01:slot:0"].get_theme_stylebox("normal")
+	var hover: StyleBox = service.hit_buttons["IBAY-01:slot:0"].get_theme_stylebox("hover")
+	check(service._font == font_before and service.hit_buttons["RBAY-01:slot:0"].get_theme_stylebox("hover") == hover and normal != hover, "Service shares font and identical immutable hit styles")
+	var service_surface: Control = service._geometry_surface
+	var held = service.hit_buttons["logistics_schedule"]
+	held.button_down.emit()
+	app._dispatch(7)
+	held.pressed.emit()
+	check(app.page == "logistics" and not service.is_inside_tree(), "Detached service held command cannot navigate")
+	service._rebuild_render_cache()
+	_tap_button_signals(app._logistics_page.facility_buttons["logistics_service"])
+	var next_service: ServiceCenterPage = app._logistics_page
+	check(next_service != service and next_service._geometry_surface != service_surface and next_service.hit_buttons["logistics_schedule"] != held and next_service.selected_id.is_empty() and next_service._confirm_id.is_empty(), "Service reentry creates fresh regions, commands and selection")
+	check(next_service._gauge_fill_texture == mask and next_service.hit_buttons["IBAY-01:slot:0"].get_theme_stylebox("normal") == normal and next_service.hit_buttons["IBAY-01:slot:0"].get_theme_stylebox("hover") == hover, "Service reentry reuses immutable styles and neutral mask")
+	await process_frame
+	await process_frame
+	check(next_service._regions_coherent() and app.shell.theme == theme_before, "Repeated service entry retains theme and displays coherent geometry")
+	app._dispatch(6)
+	var report: Dictionary = app._profile_result.profile
+	var scopes: Array = report.scopes.map(func(row: Dictionary) -> String: return row.scope)
+	for scope in ["ui.navigation.electrical", "ui.navigation.service", "ui.navigation.palette",
+		"ui.electrical.initialize", "ui.service.initialize", "ui.electrical.initial_readings", "ui.service.initial_readings",
+		"ui.electrical.geometry.first", "ui.service.geometry.first"]:
+		check(scope in scopes, "Live capture records " + scope)
+	var navigation: Dictionary = report.frames.navigation
+	for destination in ["electrical", "service"]:
+		check(navigation.get(destination + ".first", {}).get("visits", 0) == 1 and navigation.get(destination + ".repeat", {}).get("visits", 0) == 1, "Navigation capture distinguishes first and repeat " + destination)
+	check(app.station_session.state.export_state() == baseline, "Entry resource reuse and capture do not change station state")
+	var alternate := "spacecraft_blue" if app.preferences.palette != "spacecraft_blue" else "amber"
+	app.shell.apply_palette(alternate)
+	check(app.shell.theme != theme_before and app.shell.theme.default_font == font_before, "Actual palette change creates a new theme with shared font")
+	# Verify alternate palette assets, cold authoring and actual regional lifecycle.
+	var alternate_power := ElectricalOverview.new(alternate)
+	alternate_power.shared_resources = app._presentation_resources
+	alternate_power.size = Vector2(800, 375)
+	root.add_child(alternate_power)
+	var shape_readings: Dictionary = app.station_session.state.electrical.readings()
+	alternate_power.refresh(shape_readings)
+	await process_frame
+	await process_frame
+	check(alternate_power._regions_coherent() and alternate_power._background_indices.size() == 4 + shape_readings.feeders.size() and alternate_power._gauge_spans.size() == 3, "Production Electrical preserves source and explicit gauge/background provenance")
+	check(alternate_power._effects._particles._tails.texture != tail and alternate_power._effects._particles._dots.texture != dot and alternate_power._effects._particles._tails.multimesh.mesh == tail_batch.mesh, "Alternate palette uses separate particle textures but shared mesh")
+	for projection in [Vector2.ZERO, Vector2(2, 2)]:
+		var shape_input := GaugeBatch.prepare(alternate_power._geometry_commands, alternate_power._gauge_spans, projection, alternate_power._background_indices)
+		var original_gauge := PreparedStroke.prepare(shape_input.commands, true)
+		var prepared_shapes := PreparedStroke.prepare(shape_input.commands, true, "shapes", shape_input.authorized_backgrounds)
+		check(prepared_shapes.stats.grouped_backgrounds > 0 and prepared_shapes.commands.size() < original_gauge.commands.size(), "Actual SHAPES source reduces compatible commands at supported and fallback projection")
+		check(shape_input.authorized_backgrounds.size() == alternate_power._background_indices.size(), "All authored backgrounds remain outside gauge spans")
+		if projection != Vector2.ZERO:
+			check(shape_input.stats.batched_gauges == 3 and shape_input.stats.batched_segments == 44, "Actual gauge spans valid at supported projection")
+	var old_source: Array = alternate_power._geometry_commands
+	var old_plan: Array = alternate_power._draw_regions.map(func(region: Dictionary) -> Array: return region.plan.commands)
+	alternate_power.hide()
+	alternate_power.size = Vector2.ZERO
+	alternate_power._rebuild_static_cache()
+	check(alternate_power._size_request_pending and alternate_power._geometry_commands == old_source and alternate_power._draw_regions.map(func(region: Dictionary) -> Array: return region.plan.commands) == old_plan, "Hidden production Electrical retains plan while deferring layout")
+	alternate_power.size = Vector2(800, 375)
+	alternate_power.show()
+	await process_frame
+	await process_frame
+	check(alternate_power._regions_coherent(), "Production Electrical recovers actual layout")
+	root.remove_child(alternate_power)
+	alternate_power._rebuild_static_cache()
+	alternate_power.queue_free()
+	await _test_section_collection(shape_readings, alternate, Vector2(960, 450))
+	var colored := ServiceCenterPage.new(alternate)
+	colored.shared_resources = app._presentation_resources
+	colored.size = Vector2(800, 375)
+	root.add_child(colored)
+	colored.refresh(app.station_session.state.logistics_readings())
+	await process_frame
+	await process_frame
+	var alternate_outline: StyleBoxFlat = colored.hit_buttons["IBAY-01:slot:0"].get_theme_stylebox("hover")
+	check(colored._regions_coherent() and colored._gauge_fill_texture == mask and alternate_outline != hover and alternate_outline.border_color == Palettes.color(alternate, "accent"), "Production Service uses shared mask and palette-specific immutable style")
+	colored.hide()
+	colored.size = Vector2.ZERO
+	colored._rebuild_render_cache()
+	check(colored._size_request_pending, "Hidden production Service defers invalid size")
+	colored.size = Vector2(800, 375)
+	colored.show()
+	await process_frame
+	await process_frame
+	check(colored._regions_coherent(), "Production Service recovers actual layout")
+	root.remove_child(colored)
+	colored._rebuild_render_cache()
+	colored.queue_free()
+	await _test_service_regions(app.station_session.state.logistics_readings(), alternate, Vector2(960, 440))
+	# Synthetic frame gaps validate bounded attribution, not host performance.
+	var capture := Profiler.new()
+	capture.record_navigation("electrical")
+	capture.record_frame_gap(20)
+	capture.record_frame_gap(30)
+	capture.record_frame_gap(1000)
+	capture.record_navigation("electrical")
+	capture.record_frame_gap(40)
+	capture.cancel_navigation_window()
+	capture.record_frame_gap(2000)
+	var gaps: Dictionary = capture.report().frames.navigation
+	check(gaps["electrical.first"] == {"visits": 1, "gaps": 2, "max_gap_us": 30} and gaps["electrical.repeat"] == {"visits": 1, "gaps": 1, "max_gap_us": 40}, "Navigation gaps are bounded and cancel on departure")
+	# Independent mode buckets, entry exclusion, counts and percentile calculation.
+	var graphics_capture := Profiler.new()
+	graphics_capture.record_navigation("electrical", "native")
+	graphics_capture.record_frame_gap(5000)
+	graphics_capture.record_frame_gap(6000)
+	for value in range(1, 21):
+		graphics_capture.record_frame_gap(value * 100)
+	graphics_capture.record_canvas_sample(0, 0, 0)
+	graphics_capture.record_canvas_sample(12, 24, 48)
+	graphics_capture.record_composition("electrical.native", [["line"], ["rect"], ["line"]], 5, true, false, {"logical_size": "test"})
+	graphics_capture.cancel_navigation_window()
+	graphics_capture.record_frame_gap(100000)
+	graphics_capture.record_navigation("service", "cached")
+	graphics_capture.record_frame_gap(4000)
+	graphics_capture.record_frame_gap(5000)
+	graphics_capture.record_frame_gap(700)
+	graphics_capture.record_navigation("electrical", "batched")
+	graphics_capture.record_frame_gap(5000)
+	graphics_capture.record_frame_gap(6000)
+	graphics_capture.record_frame_gap(900)
+	graphics_capture.record_composition("electrical.batched", [["line"], ["line"]], 1, true, false, {"stroke_batch": {"source_entries": 2, "emitted_entries": 1}})
+	graphics_capture.record_navigation("service", "batched")
+	graphics_capture.record_frame_gap(4000)
+	graphics_capture.record_frame_gap(5000)
+	graphics_capture.record_frame_gap(800)
+	graphics_capture.record_navigation("electrical", "mesh")
+	graphics_capture.record_frame_gap(5000)
+	graphics_capture.record_frame_gap(6000)
+	graphics_capture.record_frame_gap(750)
+	graphics_capture.record_canvas_sample(20, 30, 40)
+	graphics_capture.record_composition("electrical.mesh", [["line"], ["line"]], 1, true, false, {"prepared_stroke": {"triangle_groups": 1}})
+	graphics_capture.record_triangle_submission(2, 144, 216)
+	graphics_capture.record_triangle_submission(1, 72, 108)
+	graphics_capture.record_navigation("electrical", "mixed")
+	graphics_capture.record_frame_gap(5000)
+	graphics_capture.record_frame_gap(6000)
+	graphics_capture.record_frame_gap(650)
+	graphics_capture.record_canvas_sample(15, 25, 45)
+	graphics_capture.record_composition("electrical.mixed", [["line"], ["circle"]], 1, true, false, {"prepared_mixed": {"mixed_groups": 1}})
+	graphics_capture.record_triangle_submission(1, 102, 246, "electrical.mixed")
+	graphics_capture.record_navigation("electrical", "gauge")
+	graphics_capture.record_frame_gap(5000)
+	graphics_capture.record_frame_gap(6000)
+	graphics_capture.record_frame_gap(600)
+	graphics_capture.record_composition("electrical.gauge", [["rect"]], 1, true, false, {"gauge_batch": {"batched_gauges": 1}})
+	graphics_capture.record_triangle_submission(1, 102, 246, "electrical.gauge")
+	graphics_capture.record_gauge_guard_fallback("electrical.gauge", "unsupported_to_supported", true, false, true)
+	check(ElectricalOverview.gauge_guard_reason(true, Vector2.ZERO, Vector2.ONE) == "no_plan" and ElectricalOverview.gauge_guard_reason(false, Vector2.ONE, Vector2.ZERO) == "supported_to_unsupported" and ElectricalOverview.gauge_guard_reason(false, Vector2.ONE, Vector2(2, 2)) == "scale_changed", "Guard mismatch classification preserves explicit transition categories")
+	for factor: String in ["arrows", "shapes"]:
+		var bucket := "electrical." + factor
+		graphics_capture.record_navigation("electrical", factor)
+		graphics_capture.record_frame_gap(5000)
+		graphics_capture.record_frame_gap(6000)
+		graphics_capture.record_frame_gap(550)
+		graphics_capture.record_composition(bucket, [["polygon"]], 1, true, false, {"prepared_shapes": {"shape_factor": factor}})
+		graphics_capture.record_triangle_submission(1, 39, 57, bucket)
+		graphics_capture.record_gauge_guard_fallback(bucket)
+	var collected_sections: Array[String] = ["fuel"]
+	var reused_sections: Array[String] = ["banks", "links"]
+	var combined_reasons: Array[String] = ["telemetry", "header", "footer"]
+	graphics_capture.record_invalidation_pass(combined_reasons, false)
+	graphics_capture.record_sections(collected_sections, reused_sections)
+	graphics_capture.record_sections(reused_sections, collected_sections)
+	graphics_capture.record_section_changes({"banks": "geometry", "register": "text_only"})
+	graphics_capture.record_geometry_change("fill_only", ["BAT-A"], 3)
+	graphics_capture.record_preparation_work({"generated_groups": 1, "reused_groups": 2, "generated_vertices": 36, "reused_vertices": 72})
+
+	var graphics: Dictionary = graphics_capture.report().frames.graphics
+	var section_row: Dictionary = graphics["electrical.shapes"]
+	check(section_row.section_change_kinds == {"banks": {"geometry": 1}, "register": {"text_only": 1}} and section_row.geometry_change_kinds == {"fill_only": 1} and section_row.changed_gauges == {"BAT-A": 1} and section_row.fill_only_all_spans_accepted == 1 and section_row.preparation_work.generated_groups == 1 and section_row.preparation_work.reused_groups == 2, "PREP capture separates source changes, supported spans and CPU reuse")
+	check(section_row.section_assembly_passes == 2 and section_row.sections_collected == 3 and section_row.sections_reused == 3 and section_row.section_counts.fuel == {"collected": 1, "reused": 1} and section_row.invalidation_passes == {"full:footer,header,telemetry": 1}, "Section profiler accounts for collected and retained fragments")
+	for factor: String in ["arrows", "shapes"]:
+		var shape_row: Dictionary = graphics["electrical." + factor]
+		check(shape_row.p50_us == 550 and shape_row.layout.prepared_shapes.shape_factor == factor and shape_row.triangle_submission_requests == 1 and shape_row.gauge_guard_replay_fallbacks == 1 and not graphics.has("service." + factor), "Shape profiler separates factor and guard fallback")
+	var gauge_row: Dictionary = graphics["electrical.gauge"]
+	check(gauge_row.p50_us == 600 and gauge_row.layout.gauge_batch.batched_gauges == 1 and gauge_row.triangle_submission_requests == 1 and gauge_row.gauge_guard_replay_fallbacks == 1 and not graphics.has("service.gauge"), "GAUGE profiler separates prepared submissions and transient guard fallback")
+	check(gauge_row.gauge_guard_reasons == {"unsupported_to_supported": 1} and gauge_row.gauge_guard_resize_pending == 1 and gauge_row.gauge_guard_rebuild_pending == 0 and gauge_row.gauge_guard_empty_source == 1, "Guard diagnostics count bounded reasons and pending flags")
+	var mixed_row: Dictionary = graphics["electrical.mixed"]
+	check(mixed_row.p50_us == 650 and mixed_row.layout.prepared_mixed.mixed_groups == 1 and mixed_row.triangle_replays == 1 and mixed_row.triangle_submission_requests == 1 and mixed_row.submitted_vertices == 102 and mixed_row.submitted_indices == 246 and mixed_row.canvas_primitives_total == 45 and not graphics.has("service.mixed"), "MIXED counters are separate from MESH and Service BATCHED")
+	var mesh_row: Dictionary = graphics["electrical.mesh"]
+	check(mesh_row.p50_us == 750 and mesh_row.layout.prepared_stroke.triangle_groups == 1 and mesh_row.triangle_replays == 2 and mesh_row.triangle_submission_requests == 3 and mesh_row.submitted_vertices == 216 and mesh_row.submitted_indices == 324, "MESH profiler attributes submissions and source composition separately")
+	graphics_capture.record_triangle_submission(4, 120, 180, "electrical.shapes", 3)
+	var res_row: Dictionary = graphics_capture.report().frames.graphics["electrical.shapes"]
+	check(res_row.mesh_submission_requests == 3 and res_row.prepared_submission_requests == res_row.triangle_submission_requests + res_row.mesh_submission_requests, "RES counts all prepared submissions without mislabeling mesh calls")
+	check(mesh_row.canvas_primitives_total == 40 and mesh_row.canvas_primitives_mean == 40.0 and mesh_row.canvas_vertices_total == 40 and mesh_row.canvas_vertices_mean == 40.0 and not graphics.has("service.mesh"), "Topology counter uses corrected name and legacy alias; Service is BATCHED")
+	check(graphics["electrical.batched"].gap_count == 1 and graphics["electrical.batched"].p50_us == 900 and graphics["electrical.batched"].layout.stroke_batch.emitted_entries == 1 and graphics["service.batched"].p50_us == 800, "Batched profiler records separate mode buckets and preparation counts")
+	var native_row: Dictionary = graphics["electrical.native"]
+	check(native_row.gap_count == 20 and native_row.sample_count == 20 and native_row.p50_us == 1000 and native_row.p95_us == 1900 and native_row.max_gap_us == 2000, "Graphics percentiles exclude navigation and other pages")
+	check(native_row.canvas_samples == 1 and native_row.canvas_draw_calls_mean == 12.0 and native_row.geometry_commands == {"line": 2, "rect": 1} and native_row.geometry_updates == 1 and native_row.text_updates == 0, "Graphics command and valid canvas counters are separate")
+	check(graphics["service.cached"].gap_count == 1 and graphics["service.cached"].max_gap_us == 700, "Graphics modes and destinations attributed separately")
+	app.queue_free()
+	await process_frame
+	if FileAccess.file_exists(path):
+		DirAccess.remove_absolute(ProjectSettings.globalize_path(path))
+
+func _test_data_presentation_retention() -> void:
+	var state := State.new()
+	state.archive.load_samples(0)
+	var records: Array[Dictionary] = state.archive.index_readings()
+	var initial_revision: int = state.archive.revision
+	var baseline: Dictionary = state.export_state()
+	var archive_before := state.archive.export_state()
+	var view := DataAlignmentPage.new("amber")
+	root.add_child(view)
+	view.refresh(records, initial_revision)
+	var resources = view.shared_resources
+	check(view.category.is_empty() and view._dashboard.visible and view._generated.size() == 1, "DATA default dashboard and generated-only register")
+	view.set_category("DOCUMENTS")
+	view.select_record("sample.document.v1")
+	var collection: Array = view._library
+	var style := view._rows[0].get_theme_stylebox("normal")
+	var art: Texture2D = view._rows[0].get_meta("file_art").texture
+	var pane_key: Array = view._pane_keys["library"]
+	check(art == DataAlignmentPage.FILE_ART["DOCUMENTS"] and DataAlignmentPage.BINDER_ART.get_size() == DataAlignmentPage.BINDER_SIZE and view._categories["DOCUMENTS"].get_meta("binder_display") == [1, 1, true] and view._categories["DOCUMENTS"].text.is_empty(), "DATA full-spine artwork and integrated live unread state")
+	var updated: Array[Dictionary] = records.duplicate(true)
+	for item in updated:
+		if not item.authored:
+			item.read = true
+	view.refresh(updated, initial_revision + 1)
+	check(is_same(collection, view._library) and view._rows[0].get_theme_stylebox("normal") == style and is_same(pane_key, view._pane_keys["library"]) and view._rows[0].get_meta("file_art").texture == art, "Unrelated generated publication retains selected library, pane binding and artwork")
+	view._open.button_down.emit()
+	view.set_category("SOFTWARE")
+	view.set_category("DOCUMENTS")
+	check(view._open._active_press == 0, "Binder changes invalidate held OPEN")
+	view._header_sort.button_down.emit()
+	view.set_category("SOFTWARE")
+	check(view._header_sort._active_press == 0, "Held sort cannot cross binder context")
+	view.set_category("DOCUMENTS")
+	var many: Array[Dictionary] = records.duplicate(true)
+	var template: Dictionary = records.filter(func(record: Dictionary) -> bool: return record.id == "sample.document.v1")[0]
+	for i in range(24):
+		var fixture := template.duplicate(true)
+		fixture.id = "fixture.%02d" % i
+		fixture.title = "Fixture %02d" % (23 - i)
+		many.append(fixture)
+	var generated: Dictionary = records.filter(func(record: Dictionary) -> bool: return not record.authored)[0].duplicate(true)
+	generated.id = "fixture.durable"
+	generated.routine = false
+	generated.category = "DOCUMENTS"
+	many.append(generated)
+	view.refresh(many, initial_revision + 2)
+	check(view._library.size() == 25 and view._generated.size() == 2 and view._rows.size() == DataAlignmentPage.LIBRARY_ROWS, "DATA bounded library and durable generated partition")
+	var durable_row: Button = view._generated_rows[view._record_index("generated", "fixture.durable")]
+	var routine_row: Button = view._generated_rows[view._record_index("generated", "sample.weather.live")]
+	check(durable_row.text.contains(" *\n") and not routine_row.text.contains(" *\n"), "Durable generated unread marker excludes routine records")
+	view.select_record("fixture.00")
+	view.toggle_sort()
+	check(view.library_id == "fixture.00" and view.library_page == 2 and not view._open.disabled, "Name sort retains exact selection on later page")
+	view.change_page(-1)
+	view.move_selection(1)
+	check(view.library_page == 1 and view.library_id == view._library[DataAlignmentPage.LIBRARY_ROWS].id, "Native selection begins at current browser page")
+	view.set_category("SOFTWARE")
+	check(view._rows[0].get_meta("file_art").texture == DataAlignmentPage.FILE_ART["SOFTWARE"] and not view._rows[1].visible and view._rows[1].get_meta("file_art").texture == null, "Reused file cells replace artwork and hide vacant cells")
+	var old_row: int = view._rows[0].get_instance_id()
+	view.free()
+	var reader := DataAlignmentPage.new("amber", {}, "sample.weather.live")
+	reader.shared_resources = resources
+	root.add_child(reader)
+	var payload: Dictionary = state.archive.record(reader.viewer_id)
+	reader.refresh(records, initial_revision, payload)
+	var content: Array = reader._viewer_content_key
+	var original_text := reader._viewer_body.text
+	reader.refresh(updated, initial_revision + 1, payload)
+	check(is_same(content, reader._viewer_content_key) and reader._viewer_body.text == original_text, "DATA reader retains content for unrelated archive revision")
+	var changed: Dictionary = payload.duplicate(true)
+	changed.fields["Alignment fixture"] = "Updated"
+	reader.refresh(updated, initial_revision + 2, changed)
+	check(reader._viewer_body.text.contains("Alignment fixture: Updated"), "DATA reader updates exact payload")
+	reader.refresh([], initial_revision + 3)
+	check(reader._viewer_content_key.is_empty() and reader._viewer_title.text == "RECORD NOT RETAINED", "DATA reader invalidates expired content")
+	reader.free()
+	# Exercise a real valid generated correspondence with typed scalar
+	# values that are not attachment metadata.
+	check(state.archive.receive_generated("fixture.generated.mail", {"title": "Generated mail category", "category": "CORRESPONDENCE", "size": 1, "fields": {"sender": 42, "attachment": true, "attachment_id": 7}}, "TEST", 0, 0, -1, -1), "Generated correspondence-category fixture accepted")
+	var generic := DataAlignmentPage.new("amber", {}, "fixture.generated.mail")
+	root.add_child(generic)
+	generic.refresh(state.archive.index_readings(), state.archive.revision, state.archive.record(generic.viewer_id))
+	check(generic._viewer_mode.text == "TITLE:" and not generic._viewer_sender.visible and not generic._viewer_footer.visible and generic._viewer_attachment.disabled and generic._viewer_body.text.contains("attachment: true") and generic._viewer_body.text.contains("attachment_id: 7"), "Generated correspondence uses generic reader, not attachment semantics")
+	generic.free()
+	# This test deliberately added a valid record; restore the original
+	# archive before checking the presentation-only invariant below.
+	check(state.archive.restore_state(archive_before, 0), "Restore original archive after generated fixture")
+	var next := DataAlignmentPage.new("amber")
+	next.shared_resources = resources
+	root.add_child(next)
+	next.refresh(records, initial_revision)
+	next.set_category("DOCUMENTS")
+	next.select_record("sample.document.v1")
+	check(next._rows[0].get_instance_id() != old_row and next._rows[0].get_theme_stylebox("normal") == style and next._rows[0].get_meta("file_art").texture == art, "DATA reentry shares artwork and styles, not controls")
+	next.free()
+	check(state.export_state() == baseline, "DATA presentation never mutates archive owner")
+	await process_frame
+
+func _test_data_scroll_retention() -> void:
+	var shell := Shell.new()
+	root.add_child(shell)
+	shell.size = Vector2(1024, 600)
+	var state := State.new()
+	state.archive.load_samples(0)
+	var records: Array[Dictionary] = state.archive.index_readings()
+	var template: Dictionary = records.filter(func(record: Dictionary) -> bool: return record.id == "sample.software.v1")[0]
+	for i in range(11):
+		var item := template.duplicate(true)
+		item.id = "fixture.software.%02d" % i
+		item.title = "Software %02d" % i
+		records.append(item)
+	var view := DataAlignmentPage.new("amber")
+	view.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	shell.content.add_child(view)
+	view.refresh(records, 1)
+	view.set_category("SOFTWARE")
+	await process_frame
+	await process_frame
+	var scroll := view._browser_scroll
+	var bar := scroll.get_v_scroll_bar()
+	check(bar.max_value > bar.page, "Expanded software browser actually overflows")
+	scroll.scroll_vertical = int(bar.max_value - bar.page)
+	var before := scroll.scroll_vertical
+	var updated: Array[Dictionary] = records.duplicate(true)
+	updated[-1].read = true
+	view.refresh(updated, 2)
+	await process_frame
+	check(before > 0 and scroll.scroll_vertical == before, "Same-binder publication preserves manual scrolling")
+	view.select_record("fixture.software.10")
+	await process_frame
+	var moved: Array[Dictionary] = updated.duplicate(true)
+	var last: Dictionary = moved.pop_back()
+	moved.push_front(last)
+	view.refresh(moved, 3)
+	await process_frame
+	await process_frame
+	check(view.library_id == last.id and scroll.scroll_vertical == 0, "Publication moving selected identity into first row reveals it")
+	scroll.scroll_vertical = before
+	view.toggle_sort()
+	await process_frame
+	check(view.library_id == last.id and scroll.get_global_rect().intersects(view._rows[view._record_index("library", last.id) % DataAlignmentPage.LIBRARY_ROWS].get_global_rect()), "Explicit sorting reveals retained selected file")
+	view.set_category("DOCUMENTS")
+	await process_frame
+	check(scroll.scroll_vertical == 0, "Explicit binder change resets browser scroll")
+	shell.free()
+	await process_frame
+
+func _data_fixed_geometry(view: DataAlignmentPage, shell: Shell) -> Array[Rect2]:
+	var result: Array[Rect2] = [shell.content.get_global_rect(), shell.alert_strip.get_global_rect(),
+		shell.buttons[5].get_global_rect(), view._archive_header.get_global_rect(),
+		view._register_frame.get_global_rect(), view._shelf_frame.get_global_rect(),
+		view._contents_frame.get_global_rect(), view._generated_open.get_global_rect()]
+	for row in view._generated_rows:
+		result.append(row.get_global_rect())
+	return result
+
+func _check_data_fixed_geometry(view: DataAlignmentPage, shell: Shell, expected: Array[Rect2], caption: String) -> void:
+	var actual := _data_fixed_geometry(view, shell)
+	for i in range(expected.size()):
+		check(actual[i].is_equal_approx(expected[i]), "%s geometry %d: %s vs %s" % [caption, i, actual[i], expected[i]])
+
+func _test_data_archive_layout() -> void:
+	var shell := Shell.new()
+	root.add_child(shell)
+	var state := State.new()
+	state.archive.load_samples(0)
+	state.archive.load_narrative_preview(0)
+	var records: Array[Dictionary] = state.archive.index_readings()
+	for viewport_size in [Vector2(1024, 600), Vector2(1366.0 * 600.0 / 768.0, 600), Vector2(2560.0 * 600.0 / 1440.0, 600)]:
+		shell.size = viewport_size
+		for palette in Palettes.IDS:
+			shell.apply_palette(palette)
+			var view := DataAlignmentPage.new(palette)
+			view.size_flags_vertical = Control.SIZE_EXPAND_FILL
+			shell.content.add_child(view)
+			view.refresh(records, state.archive.revision)
+			view.set_category("DOCUMENTS")
+			await process_frame
+			await process_frame
+			var workspace: Rect2 = shell.content.get_global_rect()
+			var expected_workspace := Rect2(shell.global_position + Vector2(16, 16), shell.size - Vector2(54, 16 + Shell.WORKSPACE_BOTTOM))
+			check(workspace.is_equal_approx(expected_workspace), "DATA workspace stays within fixed shell anchors: %s vs %s" % [workspace, expected_workspace])
+			var fixed_geometry := _data_fixed_geometry(view, shell)
+			var browser_footer: Rect2 = view._open.get_global_rect()
+			var header: Rect2 = view._archive_header.get_global_rect()
+			var register: Rect2 = view._register_frame.get_global_rect()
+			var shelf: Rect2 = view._shelf_frame.get_global_rect()
+			var contents: Rect2 = view._contents_frame.get_global_rect()
+			check(header.position.is_equal_approx(workspace.position) and is_equal_approx(header.size.y, ElectricalOverview.HEADER_SIZE.y) and absf(header.end.x - workspace.end.x) <= 1.0, "DATA header shares ELECTRICAL origin, height and width: %s vs %s" % [header, workspace])
+			check(register.position.x == workspace.position.x and is_equal_approx(register.position.y, shelf.position.y) and is_equal_approx(register.end.y, contents.end.y) and absf(contents.end.x - workspace.end.x) <= 1.0 and is_equal_approx(contents.end.y, workspace.end.y), "DATA register and library frames align within shared workspace: %s / %s / %s" % [register, contents, workspace])
+			check(is_equal_approx(shelf.end.x, contents.end.x) and is_equal_approx(shelf.position.x, contents.position.x) and is_equal_approx(contents.position.y - shelf.end.y, DataAlignmentPage.SECTION_GAP) and register.end.x < shelf.position.x, "DATA aligned section borders and consistent gutters")
+			for binder in view._categories.values():
+				check(binder.size.is_equal_approx(DataAlignmentPage.BINDER_SIZE) and shelf.encloses(binder.get_global_rect()) and binder.text.is_empty(), "DATA full binder hit slot is the artwork bounds")
+			check(shelf.size.x >= DataAlignmentPage.BINDER_SHELF_TARGET * DataAlignmentPage.BINDER_SIZE.x + (DataAlignmentPage.BINDER_SHELF_TARGET - 1) * DataAlignmentPage.BINDER_GAP, "DATA shelf has room for twelve binder spines")
+			check(workspace.grow(1.0).encloses(view._open.get_global_rect()) and view._open.get_global_rect().end.y <= shell.alert_strip.get_global_rect().position.y, "DATA compact footer clears persistent alert strip")
+			if viewport_size == Vector2(1024, 600) and palette == "amber":
+				# Exercise the real viewport hit path, not emitted GUI signals.
+				var baseline: Dictionary = state.export_state()
+				view.select_record("sample.document.v1")
+				var space := view._contents_space.get_global_rect().get_center()
+				_comms_click(space)
+				check(view.category == "DOCUMENTS" and view.library_id.is_empty(), "Blank contents clears selected file first")
+				_comms_click(space)
+				check(view.category == "DOCUMENTS" and view.library_id.is_empty() and view._browser.visible, "Repeated blank contents clicks keep binder open")
+				_comms_click(Vector2(header.position.x + 30.0, header.position.y + 10.0))
+				check(view.category.is_empty() and view._dashboard.visible, "Blank header closes binder")
+				view.set_category("DOCUMENTS")
+				_comms_click(view._generated_rows[1].get_global_rect().get_center())
+				check(view.category.is_empty() and view._dashboard.visible, "Empty generated register slot closes binder")
+				view.set_category("DOCUMENTS")
+				_comms_click(Vector2((register.end.x + shelf.position.x) * 0.5, shelf.get_center().y))
+				check(view.category.is_empty() and view._dashboard.visible, "Blank inter-panel gutter closes binder")
+				_comms_click(view._categories["SOFTWARE"].get_global_rect().get_center())
+				check(view.category == "SOFTWARE", "Binder hit remains distinct from shelf background")
+				view.select_record("sample.software.v1")
+				view._open.button_down.emit()
+				_comms_click(view._shelf_space.get_global_rect().get_center())
+				check(view.category.is_empty() and view.library_id.is_empty() and view._dashboard.visible and view._open._active_press == 0, "Blank shelf closes binder and cancels held OPEN")
+				check(state.export_state() == baseline, "Blank-space navigation is presentation only")
+			if view.category != "SOFTWARE":
+				view.set_category("SOFTWARE")
+			await process_frame
+			await process_frame
+			_check_data_fixed_geometry(view, shell, fixed_geometry, "Software cassette browser")
+			check(view._library_grid.columns == DataAlignmentPage.SOFTWARE_COLUMNS and view._rows[0].size.is_equal_approx(DataAlignmentPage.SOFTWARE_ICON_SIZE), "Software binder uses larger standalone cassette targets")
+			var software_caption: Label = view._rows[0].get_meta("file_caption")
+			check(software_caption.get_global_rect().position.y > view._rows[0].get_global_rect().end.y and view._open.get_global_rect().is_equal_approx(browser_footer), "Software caption and fixed footer remain correctly placed")
+			var browser_bar := view._browser_scroll.get_v_scroll_bar()
+			var track: StyleBoxFlat = browser_bar.get_theme_stylebox("scroll")
+			var thumb: StyleBoxFlat = browser_bar.get_theme_stylebox("grabber")
+			check(browser_bar.custom_minimum_size.x == DataAlignmentPage.SCROLLBAR_WIDTH and track.bg_color.is_equal_approx(Palettes.color(palette, "background")) and thumb.border_color.is_equal_approx(Palettes.color(palette, "accent")) and thumb.corner_radius_top_left == 0, "DATA scrollbar uses squared palette track and thumb")
+			if view.category != "CORRESPONDENCE":
+				view.set_category("CORRESPONDENCE")
+			await process_frame
+			await process_frame
+			_check_data_fixed_geometry(view, shell, fixed_geometry, "Populated correspondence browser")
+			check(view._library_grid.columns == DataAlignmentPage.LIBRARY_COLUMNS and view._rows[0].size.is_equal_approx(DataAlignmentPage.FILE_ICON_SIZE), "Ordinary file targets restore after software binder")
+			check(view._open.get_global_rect().is_equal_approx(browser_footer), "DATA browser action strip stays fixed when opening dense binder")
+			view.select_record("narrative.entertainment.01.v1")
+			await process_frame
+			_check_data_fixed_geometry(view, shell, fixed_geometry, "Selected correspondence")
+			var position := view.position()
+			var view_resources = view.shared_resources
+			shell.content.remove_child(view)
+			view.free()
+			var reader := DataAlignmentPage.new(palette, position, "narrative.entertainment.01.v1")
+			reader.shared_resources = view_resources
+			reader.size_flags_vertical = Control.SIZE_EXPAND_FILL
+			shell.content.add_child(reader)
+			reader.refresh(records, state.archive.revision, state.archive.record(reader.viewer_id))
+			await process_frame
+			await process_frame
+			_check_data_fixed_geometry(reader, shell, fixed_geometry, "Correspondence reader")
+			check(reader._viewer_scroll.get_v_scroll_bar().get_theme_stylebox("scroll") == track and reader._viewer_scroll.get_v_scroll_bar().get_theme_stylebox("grabber") == thumb, "Browser and reader share immutable palette scrollbar styles")
+			check(contents.grow(1.0).encloses(reader._viewer_footer.get_global_rect()) and reader._viewer_scroll.size.y > 0, "DATA reader attachment and message remain inside fixed lower panel")
+			shell.content.remove_child(reader)
+			reader.free()
+	shell.queue_free()
+	await process_frame
+
+func _test_data_narrative_preview() -> void:
+	var app = Scene.instantiate()
+	app.station_session = Session.new(TimingFixture.new())
+	app.station_session.set_physics_process(false)
+	root.add_child(app)
+	await process_frame
+	app._dispatch(6)
+	app._open_debug_view()
+	app._configuration_action("test_data_narrative")
+	check(app.page == "data" and app._archive_page._records.size() == 22 and app._archive_page._generated.is_empty() and app.shell.buttons[5].detail == "UNREAD 22", "Explicit narrative preview opens DATA with authored content only")
+	app._archive_page.set_category("CORRESPONDENCE")
+	check(app._archive_page._library.size() == 10, "Entertainment correspondence populates ten browser entries")
+	await process_frame
+	await process_frame
+	var browser_view = app._archive_page
+	var file_cell: Button = browser_view._rows[0]
+	var file_art: TextureRect = file_cell.get_meta("file_art")
+	var file_caption: Label = file_cell.get_meta("file_caption")
+	check(file_cell.size.is_equal_approx(DataAlignmentPage.FILE_ICON_SIZE) and file_art.size.is_equal_approx(file_cell.size) and file_art.get_global_rect().end.y < file_caption.get_global_rect().position.y and file_caption.text.contains("Entertainment Channels update"), "File icon is fixed-size hit target above independent title label")
+	check(file_caption.get_parent() == file_cell.get_parent() and file_caption.mouse_filter == Control.MOUSE_FILTER_IGNORE and file_cell.get_parent().mouse_filter == Control.MOUSE_FILTER_IGNORE and file_cell.get_theme_stylebox("normal") is StyleBoxEmpty, "Unselected icons have no plate; label and grid cell are passive")
+	for category in DataAlignmentPage.FILE_ART:
+		var texture: Texture2D = DataAlignmentPage.FILE_ART[category]
+		var expected_size := DataAlignmentPage.SOFTWARE_ICON_SIZE * 3.0 if category == "SOFTWARE" else Vector2(132, 132)
+		check(texture.get_size() == expected_size, "Replaceable SVG icon retains high-resolution import")
+	var second_cell: Button = browser_view._rows[1]
+	var first_rect: Rect2 = file_cell.get_global_rect()
+	var second_rect: Rect2 = second_cell.get_global_rect()
+	check(absf(second_rect.position.x - first_rect.position.x - DataAlignmentPage.FILE_CELL_SIZE.x - DataAlignmentPage.FILE_COLUMN_GAP) <= 1.0, "File hit targets use compact fixed column pitch")
+	check(file_caption.size.x <= DataAlignmentPage.FILE_CELL_SIZE.x + 1.0 and file_caption.max_lines_visible == 2 and file_caption.autowrap_mode == TextServer.AUTOWRAP_WORD_SMART, "File caption remains bounded to two lines")
+	# Test actual visible lines, not merely the requested wrap configuration.
+	for i in range(10):
+		var mail_caption: Label = browser_view._rows[i].get_meta("file_caption")
+		check(mail_caption.get_line_count() >= 2 and mail_caption.get_visible_line_count() == 2, "Mail caption displays two lines: %s (%d visible of %d, height %.1f, line height %d)" % [mail_caption.text, mail_caption.get_visible_line_count(), mail_caption.get_line_count(), mail_caption.size.y, mail_caption.get_line_height()])
+	_comms_click(first_rect.get_center())
+	check(browser_view.library_id == file_cell.get_meta("record_id", ""), "Icon itself selects exact record")
+	_comms_click(Vector2((first_rect.end.x + second_rect.position.x) * 0.5, first_rect.get_center().y))
+	check(browser_view.category == "CORRESPONDENCE" and browser_view.library_id.is_empty(), "Gap between icons is empty-space deselection")
+	_comms_click(Vector2((first_rect.end.x + second_rect.position.x) * 0.5, first_rect.get_center().y))
+	check(browser_view.category == "CORRESPONDENCE" and browser_view._browser.visible, "Repeated file gap click never closes binder")
+	check(file_cell.tooltip_text.is_empty() and browser_view._categories["CORRESPONDENCE"].tooltip_text.is_empty() and browser_view._metadata.tooltip_text.is_empty(), "DATA does not restore floating tooltips")
+	var bounds: Rect2 = browser_view._contents_frame.get_global_rect()
+	check(bounds.grow(1.0).encloses(browser_view._open.get_global_rect()) and bounds.grow(1.0).encloses(browser_view._browser_scroll.get_global_rect()) and browser_view._open.get_global_rect().end.y <= app.shell.content.get_global_rect().end.y + 1.0, "File viewport and fixed footer fit contents panel")
+	app._archive_page.select_record("narrative.entertainment.01.v1")
+	_tap_button_signals(app._archive_page._open)
+	check(app.page == "data_record" and app._archive_page._viewer_title.text == "Entertainment Channels update (1)" and app._archive_page._viewer_mode.text == "SUBJECT:", "Mail reader presents the actual subject")
+	check(app._archive_page._viewer_sender.text == "SENDER: " + app.station_session.state.archive.record("narrative.entertainment.01.v1").fields.sender and app._archive_page._viewer_sender.visible, "Mail reader presents the supplied sender")
+	check(app._archive_page._viewer_attachment.text == "D7C04004808.VTR" and not app._archive_page._viewer_attachment.disabled and app._archive_page._viewer_footer.visible and not app._archive_page._viewer_body.text.contains("ATTACHMENT:") and not app._archive_page._viewer_body.text.contains("SENDER:") and not app._archive_page._viewer_body.text.contains("//METADATA"), "Mail reader separates attachment, sender and message without private metadata")
+	check(app._archive_page._viewer_body.text.begins_with("I cant really vouch") and app._archive_page._viewer_body.text.contains("20 payloads"), "Mail reader retains the supplied message")
+	check(app._archive_page._categories.size() == 6 and app._archive_page._rows.is_empty() and app._archive_page._reader_content.get_parent() == app._archive_page._library_summary.get_parent(), "Integrated reader retains shelf, replaces browser without hidden cells")
+	await process_frame
+	await process_frame
+	check(app._archive_page._contents_frame.get_global_rect().is_equal_approx(bounds) and bounds.grow(1.0).encloses(app._archive_page._viewer_footer.get_global_rect()), "Reader replaces same lower panel, attachment stays inside frame")
+	var before_link: Dictionary = app.station_session.state.export_state()
+	var media_id: String = app.station_session.state.archive.record("narrative.entertainment.01.v1").fields.attachment_id
+	_comms_click(app._archive_page._viewer_attachment.get_global_rect().get_center())
+	check(app.page == "data" and app._archive_page.category == "MEDIA" and app._archive_page.library_id == media_id and app._archive_page._library.size() == 10, "Attachment hyperlink selects exact media without opening it")
+	check(app.station_session.state.export_state() == before_link and not app.station_session.state.archive.record(media_id).read, "Attachment selection is presentation only")
+	# Missing target in a detached snapshot cannot be linked by filename.
+	var position: Dictionary = app._archive_page.position()
+	var missing := DataAlignmentPage.new("amber", position, "narrative.entertainment.01.v1")
+	root.add_child(missing)
+	var index: Array[Dictionary] = app.station_session.state.archive.index_readings()
+	var reduced: Array[Dictionary] = []
+	for entry in index:
+		if entry.id != media_id:
+			reduced.append(entry)
+	var mail: Dictionary = app.station_session.state.archive.record(missing.viewer_id)
+	missing.refresh(reduced, 1, mail)
+	check(missing._viewer_attachment.disabled and missing._viewer_attachment_status.text == "NOT RETAINED LOCALLY" and missing._viewer_attachment._binding.is_empty(), "Missing attachment is informational, not actionable")
+	missing.refresh(index, 2, mail)
+	missing._viewer_attachment.button_down.emit()
+	missing.refresh(reduced, 3, mail)
+	check(missing._viewer_attachment._active_press == 0 and missing._viewer_attachment.disabled, "Attachment disappearance invalidates held command")
+	missing.free()
+	app._archive_page.set_category("CORRESPONDENCE")
+	app._archive_page.select_record("narrative.entertainment.10.v1")
+	_tap_button_signals(app._archive_page._open)
+	_tap_button_signals(app._archive_page._viewer_attachment)
+	check(app.page == "data" and app._archive_page.category == "MEDIA" and app._archive_page.library_id == "narrative.entertainment.media.10.v1", "Last attachment resolves exact media identity")
+	_tap_button_signals(app._archive_page._open)
+	check(app.page == "data_record" and app._archive_page._viewer_body.text.contains("NO PAYLOAD"), "Empty media inspection does not claim playback")
+	_tap_button_signals(app._archive_page._categories["SOFTWARE"])
+	check(app.page == "data" and app._archive_page.category == "SOFTWARE", "Binder click in reader opens selected collection")
+	app._archive_page.select_record("narrative.sentryguns.firmware.v1")
+	_tap_button_signals(app._archive_page._open)
+	check(app.page == "data_record" and app._archive_page._viewer_body.text.contains("DESIGNATION: TSI-FW/04") and not app._archive_page._viewer_body.text.contains("[ai]"), "Firmware preview opens read-only flavor text without AI marker")
+	app.queue_free()
+	await process_frame
+
 func _test_data_archive_interface() -> void:
 	var app = Scene.instantiate()
 	app.station_session = Session.new(TimingFixture.new())
@@ -4796,101 +8507,82 @@ func _test_data_archive_interface() -> void:
 	root.add_child(app)
 	await process_frame
 	_press_native(KEY_F20)
-	check(app.page == "data" and app._archive_page._open.disabled, "DATA available with empty local archive")
+	check(app.page == "data" and app._archive_page._dashboard.visible and app._archive_page._generated_open.disabled, "Empty DATA opens dashboard")
 	app._archive_page._workspace_buttons["SOFTWARE"].pressed.emit()
-	check(app.page == "data_software" and app._archive_page.software_selection.is_empty() and not app._archive_page._software_rows["demo.firmware"].visible, "Normal SOFTWARE contains no fabricated installed entries")
+	check(app.page == "data_software" and app._archive_page.software_selection.is_empty(), "No fabricated installed entries")
 	_right_click()
-	check(app.page == "data", "BACK from SOFTWARE returns to ARCHIVE index")
 	app._dispatch(6)
 	app._open_debug_view()
 	app._configuration_action("test_data")
-	check(app.page == "data" and app._archive_page._records.size() == 6 and app.shell.buttons[5].detail == "UNREAD 5" and app.shell.buttons[4].detail.is_empty() and app.shell.buttons[3].detail.is_empty(), "Explicit developer sample provisioning and unread indicator on new DATA slot")
-	check(app._archive_page._visible.size() == 5 and app._archive_page._categories["ROUTINE"].text.contains("1"), "Default documents exclude routine records")
-	app._archive_page.select_record("sample.software.v1")
-	app._archive_page._workspace_buttons["SOFTWARE"].pressed.emit()
-	app._archive_page._workspace_buttons["ARCHIVE"].pressed.emit()
-	check(app._archive_page.selected_id == "sample.software.v1" and app._archive_page.category == "ALL", "Archive restores non-first selection across workspace change")
+	check(app.page == "data" and app._archive_page._records.size() == 6 and app.shell.buttons[5].detail == "UNREAD 5", "Explicit samples and unread indicator")
 	var before: Dictionary = app.station_session.state.export_state()
 	app._archive_page.set_category("CORRESPONDENCE")
-	check(app._archive_page.selected_id == "sample.correspondence.v1" and app.station_session.state.export_state() == before, "Filter and select without reading or network mutation")
+	app._archive_page.select_record("sample.correspondence.v1")
+	check(app._archive_page._library.size() == 1 and app._archive_page._generated.size() == 1 and app.station_session.state.export_state() == before, "Exclusive partition and read-free selection")
 	app._archive_page._open.button_down.emit()
 	app._archive_page.set_category("SOFTWARE")
+	app._archive_page.select_record("sample.software.v1")
 	app._archive_page._open.button_up.emit()
 	app._archive_page._open.pressed.emit()
-	check(app.page == "data" and app.station_session.state.export_state() == before, "Held OPEN cannot read a different record after category change")
+	check(app.page == "data" and app.station_session.state.export_state() == before, "Held OPEN cannot read replacement record")
 	app._archive_page.set_category("CORRESPONDENCE")
+	app._archive_page.select_record("sample.correspondence.v1")
 	_tap_button_signals(app._archive_page._open)
-	check(app.page == "data_record" and app._archive_page._viewer_body.text.contains("EXAMPLE CORRESPONDENCE") and app.shell.buttons[5].detail == "UNREAD 4", "Open exact record and mark read")
-	check(app.station_session.state.network.export_state() == before.network, "Offline read does not send network traffic")
-	check(app._archive_page._categories["CORRESPONDENCE"].visible and app._archive_page._workspace_buttons["SOFTWARE"].visible and app._archive_page._viewer_scroll.visible, "Reader retains directory and workspace navigation")
+	check(app.page == "data_record" and app._archive_page._viewer_body.text.contains("EXAMPLE CORRESPONDENCE") and app.shell.buttons[5].detail == "UNREAD 4", "Exact integrated reader")
+	check(app._archive_page._categories.size() == 6 and app._archive_page._rows.is_empty() and app.station_session.state.network.export_state() == before.network, "Reader retains shelf, no hidden browser, and reads offline")
 	var read_state: Dictionary = app.station_session.state.export_state()
 	app._archive_page._workspace_buttons["SOFTWARE"].pressed.emit()
-	check(app.page == "data_software" and app._archive_page._software_details.text.contains("NOT INSTALLED"), "Software samples are explicitly noninstalled examples")
 	app._archive_page.select_software("demo.utility")
-	check(app._archive_page._software_title.text == "Data decoder" and app._archive_page.command_slots().is_empty(), "Utility inspection has no unimplemented execution command")
+	check(app._archive_page._software_title.text == "Data decoder" and app._archive_page.command_slots().is_empty(), "Software inspection unchanged")
 	app._dispatch(0)
 	app._dispatch(5)
-	check(app.page == "data_software" and app._archive_page.software_selection == "demo.utility", "Resume software workspace and selection")
+	check(app.page == "data_software" and app._archive_page.software_selection == "demo.utility", "Software workspace resumes")
 	app._archive_page._workspace_buttons["ARCHIVE"].pressed.emit()
-	check(app.page == "data_record" and app._archive_page.viewer_id == "sample.correspondence.v1", "Archive tab restores remembered reader")
-	app._archive_page._workspace_buttons["SOFTWARE"].pressed.emit()
-	check(app._archive_page.software_selection == "demo.utility", "Independent software selection persists across tabs")
-	app._archive_page._workspace_buttons["ARCHIVE"].pressed.emit()
-	check(app.station_session.state.export_state() == read_state, "Workspace navigation and software inspection do not mutate station state")
+	check(app.page == "data_record" and app._archive_page.viewer_id == "sample.correspondence.v1", "Archive resumes reader")
 	_right_click()
-	check(app.page == "data" and app._archive_page.category == "CORRESPONDENCE" and app._archive_page.selected_id == "sample.correspondence.v1", "BACK restores archive selection")
-	# A double-click cannot follow a row binding that changed away and back.
-	var old_row = app._archive_page._rows[0]
-	var first_click := InputEventMouseButton.new()
-	first_click.button_index = MOUSE_BUTTON_LEFT
-	first_click.pressed = true
-	old_row.gui_input.emit(first_click)
-	_tap_button_signals(old_row)
-	app._archive_page.set_category("SOFTWARE")
-	app._archive_page.set_category("CORRESPONDENCE")
-	first_click.double_click = true
-	old_row.gui_input.emit(first_click)
-	_tap_button_signals(old_row)
-	check(app.page == "data", "Rebound row cannot inherit earlier double-click")
-	app._archive_page.set_category("ROUTINE")
-	var row = app._archive_page._rows[0]
+	check(app.page == "data" and app._archive_page.category == "CORRESPONDENCE" and app._archive_page.library_id == "sample.correspondence.v1", "BACK restores binder and record")
+	_right_click()
+	check(app.page == "data" and app._archive_page.category.is_empty(), "BACK closes binder to dashboard")
+	var row = app._archive_page._generated_rows[0]
 	var click := InputEventMouseButton.new()
 	click.button_index = MOUSE_BUTTON_LEFT
 	click.pressed = true
 	row.gui_input.emit(click)
 	_tap_button_signals(row)
-	check(app.page == "data", "Single row click only selects")
+	check(app.page == "data" and app.station_session.state.export_state() == read_state, "Generated selection does not read")
 	click.double_click = true
 	row.gui_input.emit(click)
 	_tap_button_signals(row)
-	check(app.page == "data_record" and app._archive_page._viewer_body.text.contains("Temperature"), "Double-click opens exact generated sample viewer")
+	check(app.page == "data_record" and app._archive_page._viewer_body.text.contains("Temperature"), "Generated double-click opens exact report")
 	app._dispatch(0)
 	app._dispatch(5)
-	check(app.page == "data_record" and app._archive_page.viewer_id == "sample.weather.live", "Resume remembered record viewer")
+	check(app.page == "data_record" and app._archive_page.viewer_id == "sample.weather.live", "Resume generated viewer")
 	app._dispatch(5)
-	check(app.page == "data", "Active DATA key returns to register")
-	app._archive_page.set_category("CORRESPONDENCE")
-	_tap_button_signals(app._archive_page._open)
-	app._archive_page.set_category("SOFTWARE")
-	check(app.page == "data" and app._archive_page.category == "SOFTWARE" and app._archive_page.selected_id == "sample.software.v1", "Category change in reader opens chosen index without reading")
-	_tap_button_signals(app._archive_page._open)
-	app._archive_page._index_button.pressed.emit()
-	check(app.page == "data" and app._archive_page.selected_id == "sample.software.v1", "Explicit RECORD INDEX restores selection")
-	app._archive_page._workspace_buttons["SOFTWARE"].pressed.emit()
-	app._dispatch(5)
-	check(app.page == "data", "Active DATA shortcut returns from SOFTWARE to archive overview")
-	app._archive_page.set_category("ROUTINE")
-	_tap_button_signals(app._archive_page._open)
+	check(app.page == "data" and app._archive_page.category.is_empty(), "Active DATA key returns to dashboard")
+	app._archive_page.select_record("sample.weather.live")
+	_tap_button_signals(app._archive_page._generated_open)
 	app._archive_page._workspace_buttons["SOFTWARE"].pressed.emit()
 	app.station_session.state.archive.advance_to(app.station_session.state.scenario_seconds() + 600)
 	app._refresh_archive()
 	app._archive_page._workspace_buttons["ARCHIVE"].pressed.emit()
-	check(app.page == "data" and app._archive_page.category == "ROUTINE" and app._archive_page.selected_id.is_empty(), "Expired remembered reader returns to valid empty index")
+	check(app.page == "data" and app._archive_page.generated_id.is_empty(), "Expired remembered reader returns to valid register")
 	app.queue_free()
 	await process_frame
 
 # Compare actual shared drawing inputs/visibility against a full register,
 # without changing selection, pan or authoritative state.
+func _check_network_edge_inventory(map: NetworkPage.NetworkMap) -> void:
+	var active: Dictionary = {}
+	for node in map.snapshot.nodes.values():
+		if node.status == "REACHABLE":
+			for edge in node.path.get("edges", []):
+				active[edge] = true
+	var expected: Array = []
+	for id in map.snapshot.edges:
+		if map._edge_visible(id, active):
+			expected.append(id)
+	check(map._active_edges == active and map._visible_edges == expected and map._operation_marks == map.chain_marks(), "Shared NETWORK inventory matches original ordered edge predicate")
+
 func _check_docked_map_projection(app: Control, state: State) -> void:
 	var map: NetworkPage.NetworkMap = app._remote_map
 	var narrow: Dictionary = map.snapshot
@@ -4903,6 +8595,7 @@ func _check_docked_map_projection(app: Control, state: State) -> void:
 	var earlier := contacts.timing_predictions(now - 60)
 	map.refresh(state.network.readings(), current, "node", map.selection_id, earlier)
 	check(map._visual_signature() == visual_key and map._shown == shown and map.chain_marks() == marks, "Docked map drawing semantics match full NETWORK register")
+	_check_network_edge_inventory(map)
 	map.refresh(narrow, current, "node", map.selection_id, earlier)
 	check(map._visual_signature() == visual_key and not map.snapshot.has("events"), "Docked map returns to narrow projection")
 
@@ -5015,10 +8708,50 @@ func _test_remote_node_interface() -> void:
 	check(map._traffic_segments.size() == 1 and map._traffic_segments[0].a == map._point("RLY-01"), "RX arrows reverse direction")
 	var pool_size: int = map._traffic_glyphs.size()
 	var key: Array = map._visual_key.duplicate(true)
+	var segment_key: Array = map._traffic_geometry_key
+	var original_segments: Array = map._traffic_segments
+	var original_snapshot: Dictionary = map.snapshot
+	var selection_kind: String = map.selection_kind
+	var selected_id: String = map.selection_id
+	var current: Array[Dictionary] = state.satellites.contacts.timing_predictions(epoch)
+	var earlier: Array[Dictionary] = state.satellites.contacts.timing_predictions(epoch - 60)
+	map.refresh(original_snapshot, current, "node", "MERIDIAN", earlier)
+	check(is_same(segment_key, map._traffic_geometry_key) and is_same(original_segments, map._traffic_segments), "Selection-only publication retains prepared traffic segments")
+	map.refresh(original_snapshot, current, selection_kind, selected_id, earlier)
+	check(is_same(original_segments, map._traffic_segments), "Restored selection retains traffic geometry")
+	key = map._visual_key.duplicate(true)
+	var unrelated: Dictionary = original_snapshot.duplicate(true)
+	unrelated.nodes["WX-01"].definition["unused_test_caption"] = "Not map-visible"
+	map.refresh(unrelated, current, selection_kind, selected_id, earlier)
+	check(map._visual_key == key and is_same(original_segments, map._traffic_segments), "Nonvisual directory metadata does not invalidate map or traffic")
+	# Changed linked state must remove pulses regardless of map selection.
+	var disconnected: Dictionary = original_snapshot.duplicate(true)
+	for link in disconnected.uplinks:
+		if link.id == "HF-01":
+			link.linked = false
+	map.refresh(disconnected, current, selection_kind, selected_id, earlier)
+	check(map._traffic_segments.is_empty(), "Invalidated uplink removes observed traffic immediately")
+	map.refresh(original_snapshot, current, selection_kind, selected_id, earlier)
+	check(map._traffic_segments.size() == 1, "Still-fresh sample recovers valid geometry")
+	var repeat_segments: Array = map._traffic_segments
+	map._process(0.1)
+	sample.interval_end += 1
+	map.refresh_traffic(sample)
+	check(is_same(repeat_segments, map._traffic_segments) and is_zero_approx(map._traffic_age), "Equal fresh interval reuses geometry and restarts phase")
+	key = map._visual_key.duplicate(true)
+	pool_size = map._traffic_glyphs.size()
 	map._process(0.1)
 	check(map._traffic_glyphs.size() == pool_size and map._visual_key == key, "Animation reuses retained glyphs and leaves static topology unchanged")
 	map._process(1.0)
 	check(not map.is_processing() and map._traffic_segments.is_empty(), "Traffic animation expires and idles")
+	var prior_pan: float = map.pan
+	map.set_pan(map.pan_limit())
+	sample.interval_end += 1
+	map.refresh_traffic(sample)
+	check(map._traffic_segments.is_empty() and map.is_processing(), "Off-crop fresh interval retains only bounded expiry processing")
+	map._process(1.0)
+	map.set_pan(prior_pan)
+	check(map._traffic_routes.is_empty() and map._traffic_segments.is_empty() and not map.is_processing(), "Expired off-crop observation cannot replay after pan")
 	# Reset only the synthetic sample gate before continuing real gameplay.
 	map._traffic_interval = epoch
 

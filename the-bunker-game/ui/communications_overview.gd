@@ -4,6 +4,8 @@ signal command_requested(command: Dictionary)
 const ArtGeometry = preload("res://ui/comms_asset_geometry.gd")
 const Alerts = preload("res://simulation/station_alerts.gd")
 const Profiler = preload("res://simulation/debug/simulation_profiler.gd")
+const PresentationResources = preload("res://ui/presentation_resources.gd")
+var shared_resources: PresentationResources
 # Query the current owner attachment at draw time; never keep an ended capture.
 var draw_profiler_source: Callable
 const UPLINKS := ["SAT-01", "SAT-02", "HF-01"]
@@ -24,9 +26,17 @@ const RACK_STACK_WIDTH := 86.0
 var _holder: Control
 var _canvas: Control
 var _header_canvas: Control
-var _diagram_key: Array = []
+# Ordered body surfaces inherit the same logical canvas as the original.
+var _body_canvas: Control
+var _routes_canvas: Control
+var _pair_canvas: Control
+var _equipment_root: Control
+var _register_canvas: Control
+var _equipment_canvases: Dictionary = {}
+var _equipment_order: Array[String] = []
+var _body_keys: Dictionary = {}
 var _header_key: Array = []
-# Immutable styles scoped to this instrument and its palette.
+# Shared immutable styles; controls and command bindings remain instance-local.
 var _compact_styles: Dictionary = {}
 var _traffic_canvas: Control
 var _rf_wave_canvas: Control
@@ -59,6 +69,8 @@ var _exchange_label: Label
 var _traffic_interval := -2
 var _traffic_age := 0.0
 var _traffic_pulses: Dictionary = {}
+var _fitted_art_cache: Dictionary = {}
+var _anchor_cache: Dictionary = {}
 var _path_cache: Dictionary = {}
 var _region_cache: Dictionary = {}
 var _hatch_cache: Dictionary = {}
@@ -66,6 +78,14 @@ var _stale_faults: Dictionary = {}
 var _stale_ice: Dictionary = {}
 
 func _ready() -> void:
+	if shared_resources == null:
+		shared_resources = PresentationResources.new()
+	_compact_styles = shared_resources.comms_styles
+	_fitted_art_cache = shared_resources.comms_fitted_art
+	_anchor_cache = shared_resources.comms_anchors
+	_region_cache = shared_resources.comms_regions
+	_path_cache = shared_resources.comms_paths
+	_hatch_cache = shared_resources.comms_hatches
 	set_process(false)
 	visibility_changed.connect(_visibility_changed)
 	_holder = Control.new()
@@ -74,8 +94,8 @@ func _ready() -> void:
 	_canvas = Control.new()
 	_canvas.size = CANVAS
 	_holder.add_child(_canvas)
-	_canvas.draw.connect(_draw_diagram)
 	_canvas.gui_input.connect(_diagram_input)
+	_create_body_layers()
 	_header_canvas = Control.new()
 	_header_canvas.name = "CommsHeader"
 	_header_canvas.mouse_filter = Control.MOUSE_FILTER_IGNORE
@@ -113,15 +133,7 @@ func _ready() -> void:
 	_detail_title = _placed_label(Rect2(494, 319, 256, 14), 12, "text_bright")
 	_status = _placed_label(Rect2(494, 333, 256, 13), 10, "accent")
 	_power = _placed_label(Rect2(494, 346, 256, 13), 10, "text")
-	# The original full POST instrument is retained as the EQUIP detail page.
-	var hidden := VBoxContainer.new()
-	hidden.hide()
-	_canvas.add_child(hidden)
-	_sequence = _label(hidden, "", 11, "text")
-	_progress = ProgressBar.new()
-	hidden.add_child(_progress)
-	for i in range(5):
-		_check_rows.append(_label(hidden, "", 11, "text"))
+	# EQUIP owns the full POST widgets. COMMS only draws the local POST bar.
 	_hf_detail = _detail_group()
 	_hf_status = _label(_hf_detail, "", 10, "text_bright")
 	_hf_config = _label(_hf_detail, "", 10, "text")
@@ -133,6 +145,10 @@ func _ready() -> void:
 	_sat_heat = _label(_sat_detail, "", 10, "text")
 	_sat_pass = _label(_sat_detail, "", 10, "text")
 	_sat_observation = _label(_sat_detail, "", 10, "text")
+	for group in [_hf_detail, _sat_detail]:
+		for child in group.get_children():
+			if child is Label:
+				child.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
 	_rack_detail = _placed_label(Rect2(494, 359, 256, 38), 10, "text")
 	_hint = _placed_label(Rect2(494, 397, 256, 13), 10, "muted")
 	_exchange_label = _placed_label(Rect2(760, 317, 190, 13), 10, "accent")
@@ -185,8 +201,12 @@ func _fit_canvas() -> void:
 	var factor := minf(_holder.size.x / CANVAS.x, _holder.size.y / CANVAS.y)
 	if factor <= 0.0:
 		return
-	_canvas.scale = Vector2.ONE * factor
-	_canvas.position = (_holder.size - CANVAS * factor) * 0.5
+	var next_scale := Vector2.ONE * factor
+	var next_position := (_holder.size - CANVAS * factor) * 0.5
+	if _canvas.scale != next_scale:
+		_canvas.scale = next_scale
+	if _canvas.position != next_position:
+		_canvas.position = next_position
 
 func _placed_label(rect: Rect2, font_size: int, role: String) -> Label:
 	var label := _label(_canvas, "", font_size, role)
@@ -213,12 +233,17 @@ func _compact_button(b: Button) -> void:
 	for state in ["normal", "hover", "pressed", "disabled"]:
 		var style: StyleBox = b.get_theme_stylebox(state)
 		if style.content_margin_left != 3.0 or style.content_margin_top != 2.0:
-			var compact := style.duplicate() as StyleBox
-			compact.content_margin_left = 3.0
-			compact.content_margin_right = 3.0
-			compact.content_margin_top = 2.0
-			compact.content_margin_bottom = 2.0
-			b.add_theme_stylebox_override(state, compact)
+			var key := [palette_id, state]
+			var cached: Dictionary = shared_resources.comms_source_styles.get(key, {})
+			if cached.is_empty() or not is_same(cached.source, style):
+				var compact := style.duplicate() as StyleBox
+				compact.content_margin_left = 3.0
+				compact.content_margin_right = 3.0
+				compact.content_margin_top = 2.0
+				compact.content_margin_bottom = 2.0
+				cached = {"source": style, "compact": compact}
+				shared_resources.comms_source_styles[key] = cached
+			b.add_theme_stylebox_override(state, cached.compact)
 
 # Reuse final compact resources, not full-margin styles followed by a
 # second override. Only replace a theme slot when its resource changes.
@@ -261,7 +286,7 @@ func _pointer_command(b: Button) -> void:
 		select_device(cmd.target)
 	execute_command(cmd)
 
-func _set_control(b: Button, caption: String, cmd: Dictionary, enabled: bool, tooltip: String = "") -> void:
+func _set_control(b: Button, caption: String, cmd: Dictionary, enabled: bool) -> void:
 	if b.has_meta("held_command") and (not enabled or b.get_meta("held_command") != cmd):
 		b.remove_meta("held_command")
 	if b.text != caption:
@@ -270,16 +295,13 @@ func _set_control(b: Button, caption: String, cmd: Dictionary, enabled: bool, to
 		b.disabled = not enabled
 	if not b.has_meta("command") or b.get_meta("command") != cmd:
 		b.set_meta("command",cmd)
-	var hint := caption if tooltip.is_empty() else tooltip
-	if b.tooltip_text != hint:
-		b.tooltip_text = hint
 
 func _button(id: String, key: String, caption: String, domain: String, action: String, value: String, enabled: bool, binding: Array = []) -> void:
 	var b: Button = _controls[id + "/" + key]
 	var command := {"domain": domain, "action": action, "target": id, "value": value}
 	if not binding.is_empty():
 		command["binding"] = binding
-	_set_control(b, caption, command, enabled and not _preview_active(), caption + " / " + id)
+	_set_control(b, caption, command, enabled and not _preview_active())
 
 func _preview_active() -> bool:
 	return not _assignment.is_empty() or not _choice_source.is_empty()
@@ -476,13 +498,17 @@ func refresh_network(snapshot: Dictionary) -> void:
 	if _active_exchanges != active.size():
 		_active_exchanges = active.size()
 		_invalidate_header_if_changed()
-	_exchange_label.text = "EXCHANGES / %02d" % _active_exchanges
+	var caption := "EXCHANGES / %02d" % _active_exchanges
+	if _exchange_label.text != caption:
+		_exchange_label.text = caption
 	for i in range(_exchange_rows.size()):
 		var entry: String = active[i] if i < active.size() else ("NONE" if i == 0 else "")
-		_exchange_rows[i].text = entry.get_slice("\n",0)
-		_exchange_phases[i].text = entry.get_slice("\n",1) if entry.contains("\n") else ""
-		_exchange_rows[i].tooltip_text = entry
-		_exchange_phases[i].tooltip_text = entry
+		var heading := entry.get_slice("\n",0)
+		var phase := entry.get_slice("\n",1) if entry.contains("\n") else ""
+		if _exchange_rows[i].text != heading:
+			_exchange_rows[i].text = heading
+		if _exchange_phases[i].text != phase:
+			_exchange_phases[i].text = phase
 
 func _byte_progress(bytes: int, total: int) -> String:
 	if total <= 0:
@@ -546,9 +572,6 @@ func _sync_rows() -> void:
 				row.size = Vector2(RACK_STACK_WIDTH, 52)
 		# Parent selection styling is replaced with its final compact form.
 		_set_compact_style(row, "normal", "active_bg" if id == selected_id else "panel", "accent" if id == selected_id else "border")
-		var hint := row.text + ("\nOPEN SAT CTRL" if id.begins_with("SAT") else ("\nOPEN HF LINK" if id == "HF-01" else "\nOPEN EQUIP"))
-		if row.tooltip_text != hint:
-			row.tooltip_text = hint
 		row.disabled = not _choice_source.is_empty() or (not _assignment.is_empty() and (id not in RACKS or id == _assignment_original))
 	_update_buttons()
 	_invalidate_diagram_if_changed()
@@ -705,11 +728,6 @@ func _update_detail() -> void:
 		_hint.text = "PAIR / TX " + String(_shared_sat.tx) + " · RX " + String(_shared_sat.rx)
 		_hint.show()
 	_register_button("equip","EQUIP","equipment",true)
-	for group in [_hf_detail,_sat_detail]:
-		for child in group.get_children():
-			if child is Label:
-				child.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
-				child.tooltip_text = child.text
 
 func _update_buttons() -> void:
 	_set_control(_controls["catalogue/open"], "CATALOGUE", {"domain":"navigation", "action":"catalogue", "target":selected_id, "value":""}, not _preview_active())
@@ -730,14 +748,16 @@ func _update_buttons() -> void:
 			var expanded: bool = not _predictions.is_empty() and _predictions[0].has("orbital_id")
 			_button(id,"target","CAT" if expanded else (s.target if not s.target.is_empty() else "ORB --"),"navigation" if expanded else "local","catalogue" if expanded else "choose_target",s.target,expanded or (not s.track_requested and not data.active and not _predictions.is_empty()))
 			var shared_bay := _coupled() and id == "SAT-02"
-			_button(id, "track", "HOLD" if s.track_requested else "TRACK", "satellite", "hold" if s.track_requested else "track", "", not s.target.is_empty(), [s.target] + pair_binding)
-			_button(id, "connect", "DROP" if data.active else "CONNECT", "data", "disconnect" if data.active else "connect", "", data.active or data.can_connect, link_binding)
-			_button(id, "assign", data.rack if not data.rack.is_empty() else "NO NET", "local", "assign", data.rack, not data.active, pair_binding)
-			_button(id, "upload", "SEND DIAG", "data", "upload", "", data.can_transfer, link_binding)
-			# One shared command bank, independent of which dish is TX.
+			# Publish each final binding once. Transient ordinary bindings on the
+			# shared bay used to cancel unchanged held navigation commands.
 			if shared_bay:
 				_button(id, "track", "SAT CTRL", "navigation", "satellite", "", true, pair_binding)
 				_button(id, "connect", "SAT DATA", "navigation", "satellite_data", "", true, pair_binding)
+			else:
+				_button(id, "track", "HOLD" if s.track_requested else "TRACK", "satellite", "hold" if s.track_requested else "track", "", not s.target.is_empty(), [s.target] + pair_binding)
+				_button(id, "connect", "DROP" if data.active else "CONNECT", "data", "disconnect" if data.active else "connect", "", data.active or data.can_connect, link_binding)
+				_button(id, "assign", data.rack if not data.rack.is_empty() else "NO NET", "local", "assign", data.rack, not data.active, pair_binding)
+				_button(id, "upload", "SEND DIAG", "data", "upload", "", data.can_transfer, link_binding)
 			for key in ["assign", "upload"]:
 				var button: Button = _controls[id+"/"+key]
 				button.visible = not shared_bay
@@ -754,12 +774,12 @@ func _update_buttons() -> void:
 			var data := _uplink_data(id)
 			var port: Button = _controls[id+"/port"]
 			var binding: Array = [] if id == "HF-01" else [_coupled(), _shared_sat.get("tx", "") if _coupled() else ""]
-			_set_control(port,"+" if data.get("rack","").is_empty() else "o",{"domain":"local","action":"assign","target":id,"value":data.get("rack",""),"binding":binding},not _preview_active() and not data.get("active",false), "PROCESSOR ROUTING / "+("SAT-LR" if _coupled() and id.begins_with("SAT") else id))
+			_set_control(port,"+" if data.get("rack","").is_empty() else "o",{"domain":"local","action":"assign","target":id,"value":data.get("rack",""),"binding":binding},not _preview_active() and not data.get("active",false))
 			_set_compact_style(port, "disabled", "active_bg" if id == _assignment else "background", "accent" if id == _assignment else "border")
 		elif id in RACKS:
 			var port: Button = _controls[id+"/port"]
 			var routing := not _assignment.is_empty()
-			_set_control(port,"+" if routing and id != _assignment_original else "o",{"domain":"local","action":"assign_to" if routing else "select","target":id,"value":id},_choice_source.is_empty() and (not routing or id != _assignment_original), id+" / "+_rack_condition(id))
+			_set_control(port,"+" if routing and id != _assignment_original else "o",{"domain":"local","action":"assign_to" if routing else "select","target":id,"value":id},_choice_source.is_empty() and (not routing or id != _assignment_original))
 			_set_compact_style(port, "normal", "active_bg" if routing and id != _assignment_original else "panel", "accent" if routing and id != _assignment_original else "border")
 		if _sat_snapshot.has(id):
 			for i in range(3):
@@ -791,11 +811,13 @@ func _art_rect(id: String) -> Rect2:
 	return Rect2(52+240*ANTENNAS.find(id), 77, 136, 136)
 
 func _fitted_art(id: String) -> Rect2:
-	var rect := _art_rect(id)
-	var dims: Array = ArtGeometry.GEOMETRY[_kind(id)]["size"]
-	var source := Vector2(dims[0], dims[1])
-	var scaled := source * minf(rect.size.x/source.x, rect.size.y/source.y)
-	return Rect2(rect.get_center()-scaled*0.5, scaled)
+	if not _fitted_art_cache.has(id):
+		var rect := _art_rect(id)
+		var dims: Array = ArtGeometry.GEOMETRY[_kind(id)]["size"]
+		var source := Vector2(dims[0], dims[1])
+		var scaled := source * minf(rect.size.x/source.x, rect.size.y/source.y)
+		_fitted_art_cache[id] = Rect2(rect.get_center()-scaled*0.5, scaled)
+	return _fitted_art_cache[id]
 
 func _point(id: String, xy: Array) -> Vector2:
 	var rect := _fitted_art(id)
@@ -803,7 +825,10 @@ func _point(id: String, xy: Array) -> Vector2:
 	return rect.position + Vector2(float(xy[0])/dims[0], float(xy[1])/dims[1]) * rect.size
 
 func _anchor(id: String, role: String) -> Vector2:
-	return _point(id, ArtGeometry.GEOMETRY[_kind(id)].anchors[role])
+	var key := id + "/" + role
+	if not _anchor_cache.has(key):
+		_anchor_cache[key] = _point(id, ArtGeometry.GEOMETRY[_kind(id)].anchors[role])
+	return _anchor_cache[key]
 
 func _region(id: String, role: String) -> PackedVector2Array:
 	var key := id + "/" + role
@@ -1032,8 +1057,8 @@ func _native_control(slots: Dictionary, slot: int, key: String) -> void:
 func _ink(role: String) -> Color:
 	return Palettes.color(palette_id, role)
 
-func _text_at(pos: Vector2, value: String, font_size: int, role: String) -> void:
-	_canvas.draw_string(get_theme_default_font(), pos, value, HORIZONTAL_ALIGNMENT_LEFT, -1, font_size, _ink(role))
+func _text_at(target: Control, pos: Vector2, value: String, font_size: int, role: String) -> void:
+	target.draw_string(get_theme_default_font(), pos, value, HORIZONTAL_ALIGNMENT_LEFT, -1, font_size, _ink(role))
 
 # Only new completed intervals can start pulses. Current readings gate any
 # residual effect after a command, including disconnect or local supply loss.
@@ -1066,15 +1091,21 @@ func _traffic_matches(id: String, sample: Dictionary) -> bool:
 	return data.get("state", "") == "LINKED" and data.get("rack", "") == sample.get("rack", "") and sample.get("rack", "") in RACKS
 
 func refresh_live(traffic: Dictionary, active_alerts: Array[Dictionary]) -> void:
-	_stale_faults.clear()
-	_stale_ice.clear()
+	var faults: Dictionary = {}
+	var ice: Dictionary = {}
 	for item in active_alerts:
 		if item.observation != Alerts.Observation.STALE:
 			continue
 		if item.source == "communications.electronics":
-			_stale_faults[item.equipment_id] = true
+			faults[item.equipment_id] = true
 		elif item.source == "communications.antenna" and item.id.ends_with("/ICE"):
-			_stale_ice[item.equipment_id] = true
+			ice[item.equipment_id] = true
+	# refresh()/selection already check equipment/routing keys. A live
+	# interval alone does not change the body; only changed stale flags do.
+	if faults != _stale_faults or ice != _stale_ice:
+		_stale_faults = faults
+		_stale_ice = ice
+		_invalidate_diagram_if_changed()
 	var interval: int = traffic.get("interval_end", -1)
 	if _traffic_interval == -2:
 		# On first entry/resume the previous interval is history, not live traffic.
@@ -1094,7 +1125,6 @@ func refresh_live(traffic: Dictionary, active_alerts: Array[Dictionary]) -> void
 		if not _traffic_matches(id, _traffic_pulses[id]):
 			_traffic_pulses.erase(id)
 	set_process(not _traffic_pulses.is_empty() and is_visible_in_tree())
-	_invalidate_diagram_if_changed()
 	_sync_traffic_visuals()
 
 func _visibility_changed() -> void:
@@ -1137,7 +1167,9 @@ func _logical_path(id: String, rack: String) -> Dictionary:
 			var span := points[i].distance_to(points[i+1])
 			spans.append(span)
 			length += span
-		_path_cache[key] = {"points": points, "length": length, "spans": spans}
+		var path := {"points": points, "length": length, "spans": spans}
+		path.make_read_only()
+		_path_cache[key] = path
 	return _path_cache[key]
 
 func _path_position(path: Dictionary, fraction: float) -> Vector2:
@@ -1180,7 +1212,7 @@ func _animate_path_pulses(path: Dictionary, bytes: int, tx: bool, index: int) ->
 		index += 1
 	return index
 
-func _draw_logical_paths() -> void:
+func _draw_logical_paths(target: Control) -> void:
 	if not _assignment.is_empty() and _assignment_valid():
 		for rack in RACKS:
 			if rack == _assignment_original:
@@ -1189,7 +1221,7 @@ func _draw_logical_paths() -> void:
 			for source in sources:
 				var preview: PackedVector2Array = _logical_path(source,rack).points
 				for i in range(preview.size()-1):
-					_canvas.draw_dashed_line(preview[i],preview[i+1],Color(_ink("accent"),0.3),1.0,3.0)
+					target.draw_dashed_line(preview[i],preview[i+1],Color(_ink("accent"),0.3),1.0,3.0)
 	for id in UPLINKS:
 		var data := _uplink_data(id)
 		var rack: String = data.get("rack", "")
@@ -1200,12 +1232,12 @@ func _draw_logical_paths() -> void:
 		var active: bool = data.get("active",false)
 		var ink := _ink("accent") if active else _ink("muted")
 		if active:
-			_canvas.draw_polyline(points,ink,1.4,true)
+			target.draw_polyline(points,ink,1.4,true)
 		else:
 			for i in range(points.size()-1):
-				_canvas.draw_dashed_line(points[i],points[i+1],ink,1.0,5.0)
-		_canvas.draw_circle(points[0],2.2,ink,false,1.0,true)
-		_canvas.draw_circle(points[points.size()-1],2.2,ink,false,1.0,true)
+				target.draw_dashed_line(points[i],points[i+1],ink,1.0,5.0)
+		target.draw_circle(points[0],2.2,ink,false,1.0,true)
+		target.draw_circle(points[points.size()-1],2.2,ink,false,1.0,true)
 
 # Five cached hatch densities; even the first observed 5% is visible.
 func _ice_band(ice: Variant) -> int:
@@ -1228,18 +1260,19 @@ func _hatches(id: String, band: int) -> Array:
 				var line := PackedVector2Array([Vector2(x,bounds.end.y),Vector2(x+bounds.size.y,bounds.position.y)])
 				clipped.append_array(Geometry2D.intersect_polyline_with_polygon(line,poly))
 				x += spacing
+		clipped.make_read_only()
 		_hatch_cache[key] = clipped
 	return _hatch_cache[key]
 
-func _outline(poly: PackedVector2Array, ink: Color, dashed: bool = false) -> void:
+func _outline(target: Control, poly: PackedVector2Array, ink: Color, dashed: bool = false) -> void:
 	if poly.size() < 3:
 		return
 	poly.append(poly[0])
 	if dashed:
 		for i in range(poly.size()-1):
-			_canvas.draw_dashed_line(poly[i],poly[i+1],ink,1.4,3.0)
+			target.draw_dashed_line(poly[i],poly[i+1],ink,1.4,3.0)
 	else:
-		_canvas.draw_polyline(poly,ink,1.4,true)
+		target.draw_polyline(poly,ink,1.4,true)
 
 func _status_point(id: String) -> Vector2:
 	var anchors: Dictionary = ArtGeometry.GEOMETRY[_kind(id)].anchors
@@ -1248,35 +1281,35 @@ func _status_point(id: String) -> Vector2:
 func _ice_hatch_color() -> Color:
 	return Color.html("#69b9ec") if palette_id == "amber" else _ink("warning")
 
-func _draw_mechanical(id: String, s: Dictionary) -> void:
+func _draw_mechanical(target: Control, id: String, s: Dictionary) -> void:
 	var band := _ice_band(s.get("ice"))
 	for segment in _hatches(id,band):
-		_canvas.draw_polyline(segment,Color(_ice_hatch_color(),0.8),1.0,true)
+		target.draw_polyline(segment,Color(_ice_hatch_color(),0.8),1.0,true)
 	var drive := _region(id,"drive_region")
 	var at := _status_point(id)
 	if s.ice_interlock == true:
-		_outline(drive,_ink("warning"),true)
-		_text_at(at+Vector2(0,16),"LOCK",10,"warning")
+		_outline(target, drive,_ink("warning"),true)
+		_text_at(target, at+Vector2(0,16),"LOCK",10,"warning")
 	elif _stale_ice.has(id):
-		_outline(drive,_ink("muted"),true)
-		_text_at(at+Vector2(0,16),"LOCK?",10,"muted")
+		_outline(target, drive,_ink("muted"),true)
+		_text_at(target, at+Vector2(0,16),"LOCK?",10,"muted")
 	elif s.motion == "DRIVE FAULT":
-		_outline(drive,_ink("alert_warning"))
-		_text_at(at+Vector2(0,16),"DRV X",10,"alert_warning")
+		_outline(target, drive,_ink("alert_warning"))
+		_text_at(target, at+Vector2(0,16),"DRV X",10,"alert_warning")
 	elif s.get("azimuth_deg") != null:
 		if s.motion in ["SLEW","PREPOSITION"]:
-			_text_at(at+Vector2(0,16),">> MOV",10,"accent")
+			_text_at(target, at+Vector2(0,16),">> MOV",10,"accent")
 			# Symbolic activity advances with observed whole-second motion, not a fake pointing angle.
 			var phase := posmod(_scenario_now,3)
 			for i in range(3):
 				var mark := at + Vector2(i*7,21)
-				_canvas.draw_line(mark,mark+Vector2(4,0),_ink("accent" if i == phase else "border"),1.5)
+				target.draw_line(mark,mark+Vector2(4,0),_ink("accent" if i == phase else "border"),1.5)
 		elif s.motion == "TRACK":
-			_text_at(at+Vector2(0,16),"TRK",10,"accent")
+			_text_at(target, at+Vector2(0,16),"TRK",10,"accent")
 		elif s.motion == "HOLD":
-			_text_at(at+Vector2(0,16),"HOLD",10,"muted")
+			_text_at(target, at+Vector2(0,16),"HOLD",10,"muted")
 
-func _draw_equipment_state(unit: Dictionary) -> void:
+func _draw_equipment_state(target: Control, unit: Dictionary) -> void:
 	var id: String = unit.id
 	var at := _status_point(id)
 	var role := "muted"
@@ -1289,8 +1322,8 @@ func _draw_equipment_state(unit: Dictionary) -> void:
 			label = "POST"
 			role = "accent"
 			var fraction := clampf(float(unit.sequence_elapsed)/maxf(1.0,float(unit.sequence_total)),0.0,1.0)
-			_canvas.draw_rect(Rect2(at+Vector2(0,4),Vector2(32,4)),_ink("border"),false)
-			_canvas.draw_rect(Rect2(at+Vector2(0,4),Vector2(32*fraction,4)),_ink(role))
+			target.draw_rect(Rect2(at+Vector2(0,4),Vector2(32,4)),_ink("border"),false)
+			target.draw_rect(Rect2(at+Vector2(0,4),Vector2(32*fraction,4)),_ink(role))
 		"READY":
 			label = "+"
 			role = "accent"
@@ -1300,22 +1333,22 @@ func _draw_equipment_state(unit: Dictionary) -> void:
 		"FAULT":
 			label = "X"
 			role = "alert_warning"
-	_text_at(at,label,11,role)
+	_text_at(target, at,label,11,role)
 	if _stale_faults.has(id):
-		_text_at(at+Vector2(0,29),"POST?",10,"muted")
+		_text_at(target, at+Vector2(0,29),"POST?",10,"muted")
 
-func _draw_rf(id: String, measurement: Dictionary) -> void:
+func _draw_rf(target: Control, id: String, measurement: Dictionary) -> void:
 	if not measurement.get("carrier",false):
 		return
 	var origin := _anchor(id,"rf_origin")
 	var ink := _ink("accent")
 	if id == "HF-01":
-		_canvas.draw_arc(origin,10,PI,TAU,16,ink,1.0,true)
+		target.draw_arc(origin,10,PI,TAU,16,ink,1.0,true)
 	else:
 		var d := (_anchor(id,"rf_axis")-origin).normalized()
 		var side := d.orthogonal()
-		_canvas.draw_line(origin,origin+d*31.0+side*10.0,Color(ink,0.55),1.0,true)
-		_canvas.draw_line(origin,origin+d*31.0-side*10.0,Color(ink,0.55),1.0,true)
+		target.draw_line(origin,origin+d*31.0+side*10.0,Color(ink,0.55),1.0,true)
+		target.draw_line(origin,origin+d*31.0-side*10.0,Color(ink,0.55),1.0,true)
 
 # Rebuild the static traffic register/cones only when observed samples change.
 func _sync_traffic_visuals() -> void:
@@ -1325,7 +1358,10 @@ func _sync_traffic_visuals() -> void:
 	if key != _traffic_visual_key:
 		_traffic_visual_key = key
 		_traffic_canvas.queue_redraw()
-	_animate_traffic()
+		_animate_traffic()
+	elif not _traffic_pulses.is_empty():
+		# A fresh interval may have the same counts but a reset phase.
+		_animate_traffic()
 
 func _animate_traffic() -> void:
 	var index := 0
@@ -1453,7 +1489,7 @@ func _draw_header() -> void:
 	var frame := _ink("border")
 	_header_text(Vector2(8, 17), "COMMUNICATIONS", 19, "text_bright")
 	_header_canvas.draw_line(Vector2(0,38), Vector2(960,38), frame)
-	var values := _header_values()
+	var values := _header_key if not _header_key.is_empty() else _header_values()
 	for i in range(3):
 		var x := 240.0+i*96
 		_header_canvas.draw_rect(Rect2(x,2,96,33), frame, false)
@@ -1468,82 +1504,158 @@ func _draw_header() -> void:
 	if capture != null:
 		capture.end_scope()
 
-# All fields consumed by the body drawing, reduced to their visible states.
-# Do not include countdowns, raw signal levels, or transfer byte counts.
-func _body_signature() -> Array:
-	var key: Array = [selected_id, _assignment, _assignment_original, _assignment_valid(),
-		_coupled(), _shared_sat.get("data", {}).get("active", false),
-		_stale_faults.duplicate(), _stale_ice.duplicate()]
+# The container and all drawing children ignore input; native controls and
+# the original canvas retain exactly the same hit coordinates. Device order
+# is the model's existing authored order, not a style or spatial sort.
+func _new_body_layer(parent: Control, layer_name: String) -> Control:
+	var layer := Control.new()
+	layer.name = layer_name
+	layer.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	layer.size = CANVAS
+	parent.add_child(layer)
+	return layer
+
+func _create_body_layers() -> void:
+	_body_canvas = _new_body_layer(_canvas, "OrderedBody")
+	_routes_canvas = _new_body_layer(_body_canvas, "LogicalRoutes")
+	_routes_canvas.draw.connect(_draw_body_region.bind("routes", _routes_canvas))
+	_pair_canvas = _new_body_layer(_body_canvas, "LongRangePair")
+	_pair_canvas.draw.connect(_draw_body_region.bind("pair", _pair_canvas))
+	_equipment_root = _new_body_layer(_body_canvas, "Equipment")
+	_register_canvas = _new_body_layer(_body_canvas, "InformationFrame")
+	_register_canvas.draw.connect(_draw_body_region.bind("register", _register_canvas))
+
+func _sync_equipment_layers() -> void:
+	var order: Array[String] = []
 	for unit in _devices:
-		key.append([unit.id, unit.operation_state,
-			unit.get("sequence_elapsed", 0) if unit.operation_state == "INITIALIZING" else 0,
-			unit.get("sequence_total", 0) if unit.operation_state == "INITIALIZING" else 0])
+		order.append(str(unit.id))
+	if order == _equipment_order:
+		return
+	for id in _equipment_canvases.keys():
+		if id not in order:
+			var old: Control = _equipment_canvases[id]
+			_equipment_root.remove_child(old)
+			old.queue_free()
+			_equipment_canvases.erase(id)
+			_body_keys.erase(id)
+	for index in range(order.size()):
+		var id := order[index]
+		if not _equipment_canvases.has(id):
+			var layer := _new_body_layer(_equipment_root, id)
+			layer.draw.connect(_draw_body_region.bind(id, layer))
+			_equipment_canvases[id] = layer
+		_equipment_root.move_child(_equipment_canvases[id], index)
+	_equipment_order = order
+
+func _route_signature() -> Array:
+	var key: Array = [_assignment, _assignment_original, _assignment_valid(), _coupled()]
 	for id in UPLINKS:
 		var data := _uplink_data(id)
-		key.append([id, data.get("rack", ""), data.get("active", false)])
-		if _sat_snapshot.has(id):
-			var s: Dictionary = _sat_snapshot[id]
-			key.append([_ice_band(s.get("ice")), s.get("ice_interlock"), s.get("motion"),
-				s.get("azimuth_deg") != null, s.get("measurement", {}).get("carrier", false),
-				posmod(_scenario_now, 3) if s.get("motion") in ["SLEW", "PREPOSITION"] else 0])
-		elif id == "HF-01":
-			key.append(_hf_snapshot.get("measurement", {}).get("carrier", false))
+		key.append([data.get("rack", ""), data.get("active", false)])
 	return key
 
-func _invalidate_diagram_if_changed() -> void:
-	var key := _body_signature()
-	if key != _diagram_key:
-		_diagram_key = key
-		_canvas.queue_redraw()
+func _pair_signature() -> Array:
+	return [_coupled(), _shared_sat.get("data", {}).get("active", false) if _coupled() else false]
 
-func _draw_diagram() -> void:
+func _register_signature() -> Array:
+	return [_assignment, _coupled() and _assignment.begins_with("SAT")]
+
+# Only data consumed by the corresponding device's draw callback. Keep exact
+# command/observation inputs in the control path rather than visual rounding.
+func _equipment_signature(unit: Dictionary) -> Array:
+	var id: String = unit.id
+	var key: Array = [unit.operation_state,
+		unit.get("sequence_elapsed", 0) if unit.operation_state == "INITIALIZING" else 0,
+		unit.get("sequence_total", 0) if unit.operation_state == "INITIALIZING" else 0,
+		_stale_faults.has(id), id == selected_id or (not _assignment.is_empty() and id in RACKS and id != _assignment_original)]
+	if _sat_snapshot.has(id):
+		var sat: Dictionary = _sat_snapshot[id]
+		key.append([_ice_band(sat.get("ice")), sat.get("ice_interlock"), _stale_ice.has(id), sat.get("motion"),
+			sat.get("azimuth_deg") != null, sat.get("measurement", {}).get("carrier", false),
+			posmod(_scenario_now, 3) if sat.get("motion") in ["SLEW", "PREPOSITION"] else 0])
+	elif id == "HF-01":
+		key.append(_hf_snapshot.get("measurement", {}).get("carrier", false))
+	return key
+
+func _invalidate_body_layer(id: String, target: Control, key: Array) -> void:
+	if not _body_keys.has(id) or _body_keys[id] != key:
+		_body_keys[id] = key
+		target.queue_redraw()
+
+func _invalidate_diagram_if_changed() -> void:
+	_sync_equipment_layers()
+	_invalidate_body_layer("routes", _routes_canvas, _route_signature())
+	_invalidate_body_layer("pair", _pair_canvas, _pair_signature())
+	for unit in _devices:
+		var id: String = unit.id
+		_invalidate_body_layer(id, _equipment_canvases[id], _equipment_signature(unit))
+	_invalidate_body_layer("register", _register_canvas, _register_signature())
+
+func _draw_body_region(id: String, target: Control) -> void:
 	var capture: Profiler = draw_profiler_source.call() if draw_profiler_source.is_valid() else null
 	if capture != null:
 		capture.begin_scope("ui.comms_draw_body")
-	var frame := _ink("border")
-	var bright := _ink("text_bright")
-	var muted := _ink("muted")
+		capture.begin_scope("ui.comms_draw_region." + id)
+	match id:
+		"routes": _draw_logical_paths(target)
+		"pair": _draw_pair(target)
+		"register": _draw_information_frame(target)
+		_:
+			for unit in _devices:
+				if unit.id == id:
+					_draw_equipment(target, unit)
+					break
+	if capture != null:
+		capture.end_scope()
+		capture.end_scope()
+
+func _draw_pair(target: Control) -> void:
 	var accent := _ink("accent")
-	_draw_logical_paths()
+	var muted := _ink("muted")
 	if _coupled():
 		# Pair bracket lives in the free gutter between the two antenna assets.
 		var pair_ink := accent if _shared_sat.data.active else muted
 		var pair_role := "accent" if _shared_sat.data.active else "text"
-		_canvas.draw_polyline(PackedVector2Array([Vector2(196,133),Vector2(196,141),Vector2(284,141),Vector2(284,133)]),pair_ink,1.3,true)
-		_text_at(Vector2(203,112),"LONG RANGE",10,pair_role)
-		_text_at(Vector2(218,125),"SAT-LR",10,pair_role)
-		_text_at(Vector2(268,291),"PAIR CONTROL: SAT-01",10,"muted")
-	for unit in _devices:
-		var id: String = unit.id
-		var kind := _kind(id)
-		var tint := bright
-		if unit.operation_state in ["OFF","UNPOWERED","NEED START"]:
-			tint = Color(muted,0.55)
-		elif unit.operation_state == "INITIALIZING":
-			tint = Color(bright,0.72)
-		elif unit.operation_state == "FAULT":
-			tint = Color(muted,0.8)
-		_canvas.draw_texture_rect(ART[kind], _fitted_art(id), false, tint)
-		_draw_equipment_state(unit)
-		if _sat_snapshot.has(id):
-			var s: Dictionary = _sat_snapshot[id]
-			_draw_mechanical(id,s)
-			_draw_rf(id,s.measurement)
-		elif id == "HF-01":
-			_draw_rf(id,_hf_snapshot.get("measurement",{}))
-		if id == selected_id or (not _assignment.is_empty() and id in RACKS and id != _assignment_original):
-			var poly := _region(id,"selection_region")
-			if not poly.is_empty():
-				poly.append(poly[0])
-				_canvas.draw_polyline(poly,accent,1.3,true)
-	_canvas.draw_rect(Rect2(486,305,470,145),frame,false)
-	_canvas.draw_line(Vector2(754,318),Vector2(754,435),frame)
-	_canvas.draw_line(Vector2(486,437),Vector2(956,437),frame)
-	_text_at(Vector2(494,316),"INFORMATION REGISTER",10,"muted")
+		target.draw_polyline(PackedVector2Array([Vector2(196,133),Vector2(196,141),Vector2(284,141),Vector2(284,133)]),pair_ink,1.3,true)
+		_text_at(target, Vector2(203,112),"LONG RANGE",10,pair_role)
+		_text_at(target, Vector2(218,125),"SAT-LR",10,pair_role)
+		_text_at(target, Vector2(268,291),"PAIR CONTROL: SAT-01",10,"muted")
+
+func _draw_equipment(target: Control, unit: Dictionary) -> void:
+	var bright := _ink("text_bright")
+	var muted := _ink("muted")
+	var accent := _ink("accent")
+	var id: String = unit.id
+	var kind := _kind(id)
+	var tint := bright
+	if unit.operation_state in ["OFF","UNPOWERED","NEED START"]:
+		tint = Color(muted,0.55)
+	elif unit.operation_state == "INITIALIZING":
+		tint = Color(bright,0.72)
+	elif unit.operation_state == "FAULT":
+		tint = Color(muted,0.8)
+	target.draw_texture_rect(ART[kind], _fitted_art(id), false, tint)
+	_draw_equipment_state(target, unit)
+	if _sat_snapshot.has(id):
+		var s: Dictionary = _sat_snapshot[id]
+		_draw_mechanical(target, id,s)
+		_draw_rf(target, id,s.measurement)
+	elif id == "HF-01":
+		_draw_rf(target, id,_hf_snapshot.get("measurement",{}))
+	if id == selected_id or (not _assignment.is_empty() and id in RACKS and id != _assignment_original):
+		var poly := _region(id,"selection_region")
+		if not poly.is_empty():
+			poly.append(poly[0])
+			target.draw_polyline(poly,accent,1.3,true)
+
+func _draw_information_frame(target: Control) -> void:
+	var frame := _ink("border")
+	target.draw_rect(Rect2(486,305,470,145),frame,false)
+	target.draw_line(Vector2(754,318),Vector2(754,435),frame)
+	target.draw_line(Vector2(486,437),Vector2(956,437),frame)
+	_text_at(target, Vector2(494,316),"INFORMATION REGISTER",10,"muted")
 	if not _assignment.is_empty():
-		_text_at(Vector2(8,335),"ROUTE "+("SAT-LR" if _coupled() and _assignment.begins_with("SAT") else _assignment)+" / SELECT RACK",11,"accent")
-	if capture != null:
-		capture.end_scope()
+		_text_at(target, Vector2(8,335),"ROUTE "+("SAT-LR" if _coupled() and _assignment.begins_with("SAT") else _assignment)+" / SELECT RACK",11,"accent")
 
 # Small bounded pool; fixed link arrows never regenerate their geometry.
 class TrafficGlyph:

@@ -1,0 +1,17 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<svg xmlns="http://www.w3.org/2000/svg" width="88" height="68" viewBox="0 0 88 68">
+  <title>Meridian DATA software cassette</title>
+  <desc>Replaceable 88 by 68 logical pixel software cartridge. Transparent palette mask; live titles and status remain code-owned.</desc>
+  <g fill="none" stroke="#fff" stroke-width="1.6" stroke-linecap="square" stroke-linejoin="miter">
+    <path d="M5 8 H78 L83 13 V60 H5 Z" fill="#fff" fill-opacity=".09" stroke-width="2"/>
+    <path d="M9 12 H75 L79 16 V56 H9 Z" stroke-opacity=".65"/>
+    <rect x="14" y="16" width="60" height="23" fill="#fff" fill-opacity=".09"/>
+    <path d="M19 21 H56 M19 26 H48 M19 31 H39" stroke-opacity=".75"/>
+    <rect x="60" y="21" width="9" height="12" stroke-opacity=".8"/>
+    <path d="M17 56 L21 43 H67 L71 56 Z" fill="#fff" fill-opacity=".13"/>
+    <rect x="28" y="46" width="32" height="7"/>
+    <path d="M35 46 V53 M41 46 V53 M47 46 V53 M53 46 V53" stroke-opacity=".6"/>
+    <circle cx="13" cy="48" r="2"/><circle cx="75" cy="48" r="2"/>
+    <path d="M11 8 V5 H25 V8 M65 8 V5 H77 V8"/>
+  </g>
+</svg>

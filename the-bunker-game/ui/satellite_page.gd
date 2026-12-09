@@ -13,7 +13,13 @@ class SkyPlot extends Control:
 	var register_ids: Array[String] = []
 	var trajectory: Array[Dictionary] = []
 	var heo_trajectories: Dictionary = {}
-	var show_terrain := false
+	var show_terrain := false:
+		set(value):
+			if show_terrain != value:
+				show_terrain = value
+				_sync_grid()
+	var _grid_layer: Node2D
+	var _grid_key: Array = []
 	var palette_id := "amber"
 	var unit: Dictionary = {}
 	var predictions: Array[Dictionary] = []
@@ -24,6 +30,24 @@ class SkyPlot extends Control:
 	var leo_ids: Array[String] = []
 	var _held := ""
 	var _generation := 0
+
+	func _ready() -> void:
+		_grid_layer = Node2D.new()
+		_grid_layer.name = "SkyReferenceGrid"
+		_grid_layer.show_behind_parent = true
+		add_child(_grid_layer)
+		_grid_layer.draw.connect(_draw_grid)
+		resized.connect(_sync_grid)
+		theme_changed.connect(_sync_grid)
+		_sync_grid()
+
+	func _sync_grid() -> void:
+		if not is_instance_valid(_grid_layer):
+			return
+		var key: Array = [size, palette_id, show_terrain, get_theme_default_font()]
+		if key != _grid_key:
+			_grid_key = key
+			_grid_layer.queue_redraw()
 
 	func set_selection(enabled: bool, candidate: String, generation: int) -> void:
 		if not enabled or generation != _generation or candidate != pending:
@@ -82,13 +106,11 @@ class SkyPlot extends Control:
 				target_requested.emit("" if chosen == "AMBIGUOUS" else chosen)
 		accept_event()
 
-	func _draw() -> void:
+	func _draw_grid() -> void:
 		var radius := _radius()
 		var center := size * 0.5
 		var border := Colors.color(palette_id, "border")
 		var muted := Colors.color(palette_id, "muted")
-		var accent := Colors.color(palette_id, "accent")
-		var bright := Colors.color(palette_id, "text_bright")
 		var font := get_theme_default_font()
 		# Separate directional terrain from the circular antenna floor.
 		if show_terrain:
@@ -100,21 +122,29 @@ class SkyPlot extends Control:
 				var inner := _point(angle, elevation, center, radius)
 				horizon.append(inner)
 				if elevation > float(Geometry.MERIDIAN.floor_deg) + 0.1 and az % 6 == 0:
-					draw_line(_point(angle - 3.0, float(Geometry.MERIDIAN.floor_deg), center, radius), inner, Color(terrain_color, 0.65), 1.0, true)
-			draw_polyline(horizon, terrain_color, 1.0, true)
+					_grid_layer.draw_line(_point(angle - 3.0, float(Geometry.MERIDIAN.floor_deg), center, radius), inner, Color(terrain_color, 0.65), 1.0, true)
+			_grid_layer.draw_polyline(horizon, terrain_color, 1.0, true)
 			var floor_radius := radius * (90.0 - float(Geometry.MERIDIAN.floor_deg)) / 90.0
 			for i in range(48):
-				draw_arc(center, floor_radius, TAU * float(i) / 48.0, TAU * (float(i) + 0.55) / 48.0, 3, muted, 1.0, true)
+				_grid_layer.draw_arc(center, floor_radius, TAU * float(i) / 48.0, TAU * (float(i) + 0.55) / 48.0, 3, muted, 1.0, true)
 		for elevation in [0.0, 30.0, 60.0]:
 			var ring: float = radius * (90.0 - float(elevation)) / 90.0
-			draw_arc(center,ring,0,TAU,64,border,1.0,true)
-			draw_string(font,center+Vector2(4,-ring+11),"%d°" % int(elevation),HORIZONTAL_ALIGNMENT_LEFT,-1,9,muted)
-		draw_line(center - Vector2(radius, 0), center + Vector2(radius, 0), border)
-		draw_line(center - Vector2(0, radius), center + Vector2(0, radius), border)
-		draw_string(font, center + Vector2(-5, -radius - 7), "N", HORIZONTAL_ALIGNMENT_LEFT, -1, 13, muted)
-		draw_string(font, center + Vector2(radius + 7, 5), "E", HORIZONTAL_ALIGNMENT_LEFT, -1, 13, muted)
-		draw_string(font, center + Vector2(-5, radius + 17), "S", HORIZONTAL_ALIGNMENT_LEFT, -1, 13, muted)
-		draw_string(font, center + Vector2(-radius - 17, 5), "W", HORIZONTAL_ALIGNMENT_LEFT, -1, 13, muted)
+			_grid_layer.draw_arc(center,ring,0,TAU,64,border,1.0,true)
+			_grid_layer.draw_string(font,center+Vector2(4,-ring+11),"%d°" % int(elevation),HORIZONTAL_ALIGNMENT_LEFT,-1,9,muted)
+		_grid_layer.draw_line(center - Vector2(radius, 0), center + Vector2(radius, 0), border)
+		_grid_layer.draw_line(center - Vector2(0, radius), center + Vector2(0, radius), border)
+		_grid_layer.draw_string(font, center + Vector2(-5, -radius - 7), "N", HORIZONTAL_ALIGNMENT_LEFT, -1, 13, muted)
+		_grid_layer.draw_string(font, center + Vector2(radius + 7, 5), "E", HORIZONTAL_ALIGNMENT_LEFT, -1, 13, muted)
+		_grid_layer.draw_string(font, center + Vector2(-5, radius + 17), "S", HORIZONTAL_ALIGNMENT_LEFT, -1, 13, muted)
+		_grid_layer.draw_string(font, center + Vector2(-radius - 17, 5), "W", HORIZONTAL_ALIGNMENT_LEFT, -1, 13, muted)
+
+	func _draw() -> void:
+		var radius := _radius()
+		var center := size * 0.5
+		var muted := Colors.color(palette_id, "muted")
+		var accent := Colors.color(palette_id, "accent")
+		var bright := Colors.color(palette_id, "text_bright")
+		var font := get_theme_default_font()
 		# Thin dotted HEO pass traces remain secondary to the selected LEO track.
 		for points in heo_trajectories.values():
 			for i in range(1, points.size(), 3):
@@ -238,22 +268,39 @@ func _panel(parent: Container, ratio: float) -> VBoxContainer:
 	panel.add_child(stack)
 	return stack
 
-func _path_box(parent: Control, tooltip: String) -> Button:
+func _path_box(parent: Control) -> Button:
 	var button := Button.new()
 	button.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	button.custom_minimum_size = Vector2(110, 36)
 	button.focus_mode = Control.FOCUS_NONE
 	button.add_theme_font_size_override("font_size", 13)
-	button.tooltip_text = tooltip
 	parent.add_child(button)
 	return button
+
+# Immutable variants are bounded by authored roles and margins.
+var _register_styles: Dictionary = {}
+
+func _register_style(fill: String, border: String, vertical: bool = false, horizontal: bool = false) -> StyleBoxFlat:
+	var key := [palette_id, fill, border, vertical, horizontal]
+	if not _register_styles.has(key):
+		var style := Palettes.style(palette_id, fill, border)
+		if vertical:
+			style.content_margin_top = 2
+			style.content_margin_bottom = 2
+		if horizontal:
+			style.content_margin_left = 3
+			style.content_margin_right = 3
+		_register_styles[key] = style
+	return _register_styles[key]
 
 func _path_status(button: Button, name: String, status: String, role: String) -> void:
 	button.text = name + "\n" + status
 	button.add_theme_color_override("font_color", Palettes.color(palette_id, role))
 	button.add_theme_color_override("font_disabled_color", Palettes.color(palette_id, role))
-	button.add_theme_stylebox_override("normal", Palettes.style(palette_id, "panel", "accent" if role == "accent" else "border"))
-	button.add_theme_stylebox_override("disabled", Palettes.style(palette_id, "panel", "accent" if role == "accent" else "border"))
+	var style := _register_style("panel", "accent" if role == "accent" else "border")
+	if not button.has_theme_stylebox_override("normal") or button.get_theme_stylebox("normal") != style:
+		button.add_theme_stylebox_override("normal", style)
+		button.add_theme_stylebox_override("disabled", style)
 
 func _navigation_strip(active: String) -> void:
 	var nav := HBoxContainer.new()
@@ -293,13 +340,13 @@ func _ready() -> void:
 	var path := HBoxContainer.new()
 	path.add_theme_constant_override("separation", 3)
 	add_child(path)
-	_rack_box = _path_box(path, "Open processor selection register. Drop active session first.")
+	_rack_box = _path_box(path)
 	_rack_box.pressed.connect(_open_rack)
 	_local_wire = _label(path, "----", 14, "muted")
-	_terminal_box = _path_box(path, "Open satellite data terminal")
+	_terminal_box = _path_box(path)
 	_terminal_box.pressed.connect(_navigate.bind("satellite_data",terminal_id))
 	_remote_wire = _label(path, "----", 14, "muted")
-	_orb_box = _path_box(path, "Open target selection register")
+	_orb_box = _path_box(path)
 	_orb_box.pressed.connect(_target_shortcut)
 	add_child(HSeparator.new())
 	var body := HBoxContainer.new()
@@ -606,13 +653,10 @@ func _refresh_smart() -> void:
 		var timing := _duration(contact.seconds_remaining if contact.visible else contact.seconds_to_start)
 		_set_button(row, "%s%s %s %s" % [mark, id, "LOS" if contact.visible else "AOS", timing],
 			"smart_pick", id, _target_allowed() and not _rack_preview)
-		var style := Palettes.style(palette_id, "active_bg" if id == _unit.target or id == _candidate else "panel", "accent" if id == _unit.target or id == _candidate else "border")
-		style.content_margin_top = 2
-		style.content_margin_bottom = 2
-		style.content_margin_left = 3
-		style.content_margin_right = 3
-		row.add_theme_stylebox_override("normal", style)
-		row.add_theme_stylebox_override("disabled", style)
+		var style := _register_style("active_bg" if id == _unit.target or id == _candidate else "panel", "accent" if id == _unit.target or id == _candidate else "border", true, true)
+		if not row.has_theme_stylebox_override("normal") or row.get_theme_stylebox("normal") != style:
+			row.add_theme_stylebox_override("normal", style)
+			row.add_theme_stylebox_override("disabled", style)
 		row.add_theme_color_override("font_disabled_color", Palettes.color(palette_id, "text" if id != _unit.target else "text_bright"))
 	_smart_status.text = "RESELECT %s" % (_candidate if not _candidate.is_empty() else "CONTACT") if _target_preview else ("DROP FIRST" if _unit.data.active else ("HOLD FIRST" if _unit.track_requested else "SELECT TWICE"))
 	_smart_status.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
@@ -634,7 +678,6 @@ func _refresh_smart() -> void:
 func _update_leo_toggle() -> void:
 	_leo_toggle.visible = _long_range
 	_set_button(_leo_toggle, "LEO DISPLAY: ON" if show_leo else "LEO DISPLAY: OFF", "leo_overlay", "OFF" if show_leo else "ON", _long_range)
-	_leo_toggle.tooltip_text = "Show or hide secondary LEO predictions; only HEO targets are selectable in LONG RANGE."
 
 func _update_controls() -> void:
 	if _unit.is_empty():
@@ -642,9 +685,7 @@ func _update_controls() -> void:
 	_refresh_smart()
 	_mode_status.text = "MODE: " + ("LONG RANGE" if _long_range else "STANDARD")
 	var blocker: String = _pair.get("mode_blocker", "")
-	_mode_status.tooltip_text = blocker
 	_set_button(_mode_button, ("SET STANDARD" if _long_range else "SET LONG RANGE") if blocker.is_empty() else blocker, "mode", "STANDARD" if _long_range else "LONG RANGE", not _preview_active() and blocker.is_empty())
-	_mode_button.tooltip_text = "Reconfigure both satellite terminals. Both must be held and disconnected."
 	_update_leo_toggle()
 	_role_button.visible = _long_range
 	_partner.visible = _long_range
@@ -656,16 +697,14 @@ func _update_controls() -> void:
 	_set_button(_track_button,"HOLD" if _unit.track_requested else "TRACK","hold" if _unit.track_requested else "track","",not _preview_active() and not _unit.target.is_empty())
 	var data: Dictionary = _unit.data
 	_set_button(_session_button, "DROP" if data.active else "CONNECT", "disconnect" if data.active else "connect", "", not _preview_active() and (data.active or data.can_connect))
-	_session_button.tooltip_text = "Drop active session" if data.active else ("Connect selected target" if data.can_connect else "Requires assigned ready processor and RF readiness; see SAT DATA")
 	for i in range(3):
 		var mode: String = ["OFF","ANTI-ICE","DE-ICE"][i]
 		var chosen: bool = _unit.heater_mode == mode
 		var b := _heat_buttons[i]
 		_set_button(b,mode,"heater",mode,not _preview_active() and not chosen)
-		var style := Palettes.style(palette_id,"active_bg" if chosen else "background","accent" if chosen else "border")
-		style.content_margin_top = 2
-		style.content_margin_bottom = 2
-		b.add_theme_stylebox_override("disabled",style)
+		var style := _register_style("active_bg" if chosen else "background","accent" if chosen else "border", true)
+		if not b.has_theme_stylebox_override("disabled") or b.get_theme_stylebox("disabled") != style:
+			b.add_theme_stylebox_override("disabled",style)
 		b.add_theme_color_override("font_disabled_color",Palettes.color(palette_id,"text_bright" if chosen else "muted"))
 	_normal_readings.modulate.a = 0.0 if _rack_preview else 1.0
 	_selection_overlay.visible = _rack_preview
@@ -682,10 +721,9 @@ func _update_controls() -> void:
 		if _rack_preview and id != "UNASSIGNED":
 			caption += " / "+str(_rack_conditions.get(id,"--"))
 		_set_button(row,("> " if id == _candidate else "  ")+caption+(" *" if id == _original_target else ""),"target_pick",id,true)
-		var style := Palettes.style(palette_id,"active_bg" if id == _candidate else "panel","accent" if id == _candidate else "border")
-		style.content_margin_top = 2
-		style.content_margin_bottom = 2
-		row.add_theme_stylebox_override("normal",style)
+		var style := _register_style("active_bg" if id == _candidate else "panel","accent" if id == _candidate else "border", true)
+		if not row.has_theme_stylebox_override("normal") or row.get_theme_stylebox("normal") != style:
+			row.add_theme_stylebox_override("normal",style)
 	_set_button(_apply,"APPLY","target_apply",_candidate,not _candidate.is_empty() and _candidate != _original_target)
 	_set_button(_cancel,"CANCEL","cancel","",true)
 
@@ -718,7 +756,6 @@ func refresh(snapshot: Dictionary, operation: String, rack_conditions: Dictionar
 		var other_id := "SAT-02" if terminal_id == "SAT-01" else "SAT-01"
 		var other: Dictionary = snapshot.units[other_id]
 		_partner.text = "%s %s / %s" % [other_id, other.role, other.contact]
-		_partner.tooltip_text = "%s / %s" % [_partner.text, other.motion]
 	_predictions.clear()
 	var leo_predictions: Array[Dictionary] = []
 	for prediction in snapshot.predictions:

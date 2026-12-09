@@ -1,5 +1,37 @@
 # Simulation profiler results
 
-The in-game CONFIG → DEBUG → PROFILER instrument exports timestamped JSON and TXT reports here when running from a repository checkout. Exported games use a writable user-data directory instead. Use OPEN FOLDER to find the actual destination. Commit only captures relevant to the investigation; the game does not perform Git operations.
+The in-game CONFIG → DEBUG → PROFILER instrument exports timestamped JSON and TXT reports here when running from a repository checkout. LOGISTICS BENCH and GRAPHICS ISOLATION automatically export on completion or interruption and return to PROFILER. Exported games use a writable user-data directory instead. Use OPEN FOLDER to find the actual destination. Commit only captures relevant to the investigation; the game does not perform Git operations.
 
-Report files contain timing aggregates and hardware/engine/build metadata, not gameplay saves. A Git revision may be unknown (for example packed refs or exported builds); note the exact tested commit and any local changes in the PR when contributing measurements. Compare like-for-like workloads, profiling settings and execution modes. Graphical sliced runs include frame scheduling; headless bulk runs are the raw-throughput baseline. See [TECHNICAL_BASELINE.md](../../TECHNICAL_BASELINE.md).
+Report files contain timing aggregates and hardware/engine/build metadata, not gameplay saves. A Git revision may be unknown outside a readable checkout (for example exported builds); loose/packed refs and linked worktrees are supported. Note the exact tested commit and any local changes in the PR when contributing measurements. Compare like-for-like workloads, profiling settings and execution modes. Graphical sliced runs include frame scheduling; headless bulk runs are the raw-throughput baseline. See [TECHNICAL_BASELINE.md](../../TECHNICAL_BASELINE.md).
+
+## Rendering alignment (PR #77, 2026-12-04)
+
+- Main `e9b023c`: [JSON](profile_2026-12-04T01-32-47_7968_201554343.json) / [TXT](profile_2026-12-04T01-32-47_7968_201554343.txt).
+- Candidate `2418420`: [JSON](profile_2026-12-04T01-37-38_14104_213091095.json) / [TXT](profile_2026-12-04T01-37-38_14104_213091095.txt).
+
+Same Windows N4200/HD505 and Godot 4.7.2 settings, but actual main lacks the new per-instrument capture buckets and workloads differ. See the [technical interpretation](../../TECHNICAL_BASELINE.md#existing-instrument-alignment--pr-77-2026-12-04) and [full historical record](../../docs/engineering/INSTRUMENT_ALIGNMENT_PLAN.md). Preserve these raw reports without rewriting them. Cyberdeck graphical acceptance deferred; no ARM64 measurement implied.
+
+## Warehouse and shared instruments (PR #79, 2026-12-05–07)
+
+Windows N4200 / HD505, Godot 4.7.2. See [interpretation and CI simulation evidence](../../TECHNICAL_BASELINE.md#warehouse-performance-and-acceptance--pr-79).
+
+| Capture (revision) | JSON | TXT |
+| --- | --- | --- |
+| Cassette/idle retention, original rail isolation (`e0adc4c`) | [JSON](profile_2026-12-05T04-05-30_11100_169302576.json) | [TXT](profile_2026-12-05T04-05-30_11100_169302576.txt) |
+| Rail atlas + same-run native reference (`4c4f13a`) | [JSON](profile_2026-12-05T04-16-45_15132_130120634.json) | [TXT](profile_2026-12-05T04-16-45_15132_130120634.txt) |
+| Fixed caption grouping + same-run native reference (`5e09726`) | [JSON](profile_2026-12-05T04-36-10_12940_124576338.json) | [TXT](profile_2026-12-05T04-36-10_12940_124576338.txt) |
+| Earlier candidate shared comparison (`ebad91c`, Dec 5) | [JSON](profile_2026-12-05T04-50-40_1520_304071198.json) | [TXT](profile_2026-12-05T04-50-40_1520_304071198.txt) |
+| Matched main-derived comparison (`2e9a4ff`, Dec 7) | [JSON](profile_2026-12-07T15-31-10_15200_303043479.json) | [TXT](profile_2026-12-07T15-31-10_15200_303043479.txt) |
+| Matched candidate (`2595c96`, Dec 7) | [JSON](profile_2026-12-07T15-39-44_12620_306197784.json) | [TXT](profile_2026-12-07T15-39-44_12620_306197784.txt) |
+
+The second exports at 04:05:34, 04:16:47 and 04:36:28 contain identical parsed measurements to their respective first exports, not independent runs. Retain existing raw files unchanged. December 7 captures are the matched comparison; December 5 candidate illustrates host drift, not an additional baseline. No current ARM64 measurement or active-operation FPS guarantee.
+
+## Material servicing (PR #82)
+
+Use CONFIG → DEBUG → LOGISTICS BENCH for the 16-case nominal/active 1×/5× baseline. See [protocol and interpretation](../../TECHNICAL_BASELINE.md#graphical-performance-comparisons). Compare the same host/settings and inspect the JSON workload observations; preserve raw reports and add links once results have been evaluated. First laptop baseline (`4886d8e`): [JSON](profile_2026-12-09T02-13-47_15444_225682973.json) / [TXT](profile_2026-12-09T02-13-47_15444_225682973.txt). All sixteen cases completed; see [interpretation](../../TECHNICAL_BASELINE.md#material-servicing-checkpoint--pr-82). Follow up using LOGISTICS ISOL. (two reversed-order passes, uncapped nominal normal/frozen).
+
+Paired laptop isolation (`682f35c`): [JSON](profile_2026-12-09T02-25-31_16084_214952860.json) / [TXT](profile_2026-12-09T02-25-31_16084_214952860.txt). All sixteen cases completed; original station and cap restored. The paired results demonstrate run variation and repeatable normal-mode frame tails; see [interpretation](../../TECHNICAL_BASELINE.md#material-servicing-checkpoint--pr-82). No further static rendering change justified by this evidence alone.
+
+Paired laptop timing (`e4e4fbe`): [JSON](profile_2026-12-09T02-51-46_1480_281319597.json) / [TXT](profile_2026-12-09T02-51-46_1480_281319597.txt). Sixteen cases completed; instrumented/plain FPS pairs within 2%. Reclamation register draw and Service composition dominate instrument-specific measured update work. [Material servicing CI 48214619315](https://github.com/maxsil96/Game-project-2.-Cuddly-kittens-for-happiness-and-safety/actions/runs/48214619315) passed matched throughput and 2 h/10 h checkpoint/restore comparisons; see [technical evidence](../../TECHNICAL_BASELINE.md#material-servicing-checkpoint--pr-82) for preserved timings and limitations. CI raw logs/artifacts are temporary.
+
+Post-optimization timing (`8515120`): [JSON](profile_2026-12-09T03-06-42_15892_244113502.json) / [TXT](profile_2026-12-09T03-06-42_15892_244113502.txt). Matched evaluation in [technical baseline](../../TECHNICAL_BASELINE.md#material-servicing-checkpoint--pr-82): all 16 cases match workload endpoints/windows; lower target update costs and p99 frame times, broadly unchanged mean FPS. Raw reports unchanged; owner accepted optimized desktop presentation and waived controlled primary-target benchmarking based on qualitative exported-build testing. No new ARM64 performance measurement.

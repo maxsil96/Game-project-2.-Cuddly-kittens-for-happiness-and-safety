@@ -1,5 +1,8 @@
 extends RefCounted
 ## Focused isolated logistics owner checks, invoked by station_smoke.gd.
+const WarehouseSystemChecks = preload("res://tests/warehouse_system_checks.gd")
+const WarehouseInventoryChecks = preload("res://tests/warehouse_inventory_checks.gd")
+const MaterialOrderChecks = preload("res://tests/repair_material_order_checks.gd")
 const Logistics = preload("res://simulation/logistics/logistics_system.gd")
 const State = preload("res://simulation/station_state.gd")
 const ElectricalConfig = preload("res://simulation/electrical/electrical_config.gd")
@@ -69,6 +72,8 @@ static func _work_reuse_checks(check: Callable) -> void:
 	check.call(owner.restore_state(settled) and not owner._work_summary(Logistics.INSPECTION_BAY).active and owner.export_state() == settled, "Logistics restore discards derived work summary")
 
 static func run(check: Callable) -> void:
+	WarehouseInventoryChecks.run(check)
+	WarehouseSystemChecks.run(check)
 	_work_reuse_checks(check)
 	var owner := Logistics.new()
 	var initial := owner.export_state()
@@ -175,10 +180,12 @@ static func fully_charge_for_fixture(owner: Logistics, now: int) -> void:
 	assert(accepted, "Invalid fully charged logistics fixture")
 
 static func run_station(check: Callable) -> void:
+	WarehouseSystemChecks.run_station(check)
+	MaterialOrderChecks.run_station(check)
 	var state := State.new()
 	var electrical := state.electrical
-	check.call(is_equal_approx(electrical.consumer_reading("RESIDUAL").requested_kw, 83.0), "Logistics nominal residual budget")
-	check.call(electrical.readings().consumers.size() == 12, "Logistics installs exactly three additional consumers")
+	check.call(is_equal_approx(electrical.consumer_reading("RESIDUAL").requested_kw, 72.0), "Logistics nominal residual budget including warehouse and reclamation")
+	check.call(electrical.readings().consumers.size() == 25, "Station installs three service, six warehouse and seven reclamation consumers")
 	check.call(is_equal_approx(electrical.readings().demand_kw, 122.0), "Logistics initial station demand")
 	for request in state.logistics.requests():
 		var consumer := electrical.consumer_reading(request.id)

@@ -38,6 +38,7 @@ var _background: ColorRect
 var _alert_rule: ColorRect
 var _maintenance_frame: Control
 var _palette := "amber"
+var _palette_applied := false
 var _generation: Array[int] = [0,0,0,0,0,0,0,0,0,0]
 
 func _ready() -> void:
@@ -142,13 +143,11 @@ func _ready() -> void:
 	header.add_child(status)
 	command_menu = MenuButton.new()
 	command_menu.text = "CMDS"
-	command_menu.tooltip_text = "Current instrument commands — pointer access without changing softkey mode"
 	_style_header_button(command_menu)
 	header.add_child(command_menu)
 	command_menu.get_popup().id_pressed.connect(func(slot: int) -> void: context_command_requested.emit(slot))
 	mode_button = Button.new()
 	mode_button.text = "MODE: SYS"
-	mode_button.tooltip_text = "Switch subsystem/contextual softkey mode"
 	_style_header_button(mode_button)
 	header.add_child(mode_button)
 	mode_button.pressed.connect(func() -> void: softkey_mode_requested.emit())
@@ -203,7 +202,11 @@ func invalidate_pointer_presses() -> void:
 		button.cancel_command_press()
 
 func apply_palette(id: String) -> void:
+	# Navigation still invalidates commands and refreshes readings separately.
+	if _palette_applied and id == _palette:
+		return
 	_palette = id
+	_palette_applied = true
 	theme = Palettes.make_theme(id)
 	_background.color = Palettes.color(id, "background")
 	_alert_rule.color = Palettes.color(id, "border")

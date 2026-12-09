@@ -525,7 +525,6 @@ class EquipmentDiagram extends Control:
 	func _clear_pointer() -> void:
 		_pressed.clear()
 		_hover = ""
-		tooltip_text = ""
 		mouse_default_cursor_shape = Control.CURSOR_ARROW
 		queue_redraw()
 
@@ -533,7 +532,6 @@ class EquipmentDiagram extends Control:
 		if event is InputEventMouseMotion:
 			var region := _at(event.position)
 			var key: String = region.get("key", "")
-			tooltip_text = region.get("label", "")
 			mouse_default_cursor_shape = Control.CURSOR_ARROW if key.is_empty() else Control.CURSOR_POINTING_HAND
 			if key != _hover:
 				_hover = key

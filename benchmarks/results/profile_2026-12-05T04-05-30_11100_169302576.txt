@@ -1,0 +1,21 @@
+MERIDIAN // GRAPHICAL ISOLATION
+Engine: 4.7.2-stable (official) / Windows / Intel(R) Pentium(R) CPU N4200 @ 1.10GHz / rev aa2ee29e2c8bb852f5cd027556d247dd23789f20
+GPU: ANGLE (Intel, Intel(R) HD Graphics 505 (0x00005A84) Direct3D11 vs_5_0 ps_5_0, D3D11-30.0.101.1003) / gl_compatibility / opengl3_angle / window (1366, 768) / cap 0 / VSync 0
+Interrupted: false / original station restored: true / 
+Same fresh idle fixture per case, fixed 1x, 1.5 s warmup / 5 s sample. No simulation timing instrumentation.
+Mean FPS includes all sampled gaps; steady percentiles omit first two. Canvas counters are root viewport samples, not GPU timings.
+CASE | FPS | p50/p95/p99/max ms | simulated s | draw calls / primitives (mean)
+warehouse_normal | 50.38 | 19.50 / 24.54 / 27.48 / 34.00 | 5 | 262.0 / 6029.0
+warehouse_frozen | 46.63 | 21.36 / 24.96 / 26.91 / 29.07 | 0 | 261.0 / 6013.0
+warehouse_no_stock | 51.67 | 19.20 / 21.53 / 22.16 / 23.23 | 0 | 258.0 / 5725.0
+warehouse_no_rails | 59.81 | 16.63 / 18.34 / 18.98 / 20.29 | 0 | 219.0 / 2521.0
+warehouse_no_lettering | 57.03 | 17.39 / 19.06 / 19.82 / 20.11 | 0 | 223.0 / 5149.0
+warehouse_no_equipment_art | 52.90 | 18.78 / 20.58 / 21.03 / 21.40 | 0 | 254.0 / 5997.0
+service_normal | 51.19 | 19.24 / 21.33 / 34.48 / 38.22 | 5 | 272.1 / 3071.3
+service_frozen | 52.44 | 18.97 / 21.07 / 22.44 / 23.34 | 0 | 269.0 / 3062.0
+electrical_normal | 44.96 | 21.03 / 29.65 / 37.49 / 40.67 | 5 | 284.0 / 8468.1
+electrical_frozen | 54.18 | 18.31 / 20.21 / 21.11 / 22.42 | 0 | 284.0 / 8467.7
+comms_normal | 49.57 | 19.41 / 27.59 / 33.59 / 35.78 | 5 | 255.0 / 3319.0
+comms_frozen | 54.59 | 18.15 / 20.12 / 20.91 / 22.08 | 0 | 252.0 / 3215.0
+warehouse_frozen_repeat | 46.67 | 20.45 / 30.66 / 32.69 / 33.54 | 0 | 261.0 / 6013.0
+Omissions are independent frozen comparisons; differences are not additive. Capped samples cannot establish headroom.

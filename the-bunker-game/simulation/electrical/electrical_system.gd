@@ -25,6 +25,9 @@ var _tie_welded := false
 var _topology_reconcile_pending := false
 var _tie_commanded_closed := false
 const TIE_SERVICE_TARGET := "BT-01"
+const TIE_REPAIR_CATEGORY := "ELECTRICAL"
+const TIE_REPAIR_UNITS := 5 # Provisional contact-assembly replacement cost.
+const TIE_RECOVERED_UNITS := 5 # Damaged electrical units from the removed assembly.
 const TIE_WELD_FINDING := "CONTACT WELDED CLOSED"
 const TIE_CLEAR_FINDING := "NO WELD DETECTED"
 # Received evidence is historical and never derived from latent condition.
@@ -35,6 +38,10 @@ var _panels: Array[Dictionary] = []
 var _banks: Array[Dictionary] = []
 var _feeders: Array[Dictionary] = []
 var _consumers: Array[Dictionary] = []
+# Index the same authoritative records, not a second registry or forecast.
+# Only registration and validated restore replace registry membership.
+var _consumer_by_id: Dictionary = {}
+var force_linear_consumer_lookup_for_test := false
 var _buses: Dictionary = {}
 var _geo_factor := 1.0
 var _solar_factor := Config.INITIAL_SOLAR_FACTOR
@@ -70,7 +77,9 @@ func _init() -> void:
 		_feeders.append({"id": "FDR-%02d" % (i + 1), "bus": "A" if i % 2 == 0 else "B",
 			"connected": true, "capacity_kw": Config.FEEDER_KW, "priority": i + 1,
 			"demand_kw": 0.0, "served_kw": 0.0, "unserved_kw": 0.0})
-	_consumers.append(_consumer("RESIDUAL", "FDR-01", Config.INITIAL_RESIDUAL_KW, 0.0, 1, true))
+	var residual := _consumer("RESIDUAL", "FDR-01", Config.INITIAL_RESIDUAL_KW, 0.0, 1, true)
+	_consumers.append(residual)
+	_consumer_by_id["RESIDUAL"] = residual
 	_solve()
 
 func _generator(id: String, kind: String, bus: String, rated_kw: float, running: bool) -> Dictionary:
@@ -91,6 +100,16 @@ func _find(records: Array[Dictionary], id: String) -> Dictionary:
 		if record.id == id:
 			return record
 	return {}
+
+func _find_consumer(id: String) -> Dictionary:
+	if force_linear_consumer_lookup_for_test:
+		return _find(_consumers, id)
+	return _consumer_by_id.get(id, {})
+
+func _rebuild_consumer_index() -> void:
+	_consumer_by_id.clear()
+	for record in _consumers:
+		_consumer_by_id[record.id] = record
 
 # Commands return acceptance; rejected requests leave the model unchanged.
 # Events/condition inputs use the same authoritative boundary.
@@ -196,6 +215,13 @@ func tie_service_condition() -> String:
 # Equipment authorization uses received diagnosis, not hidden fault truth.
 # A successful received repair supersedes that diagnosis for dispatch
 # purposes; a new inspection can authorize another repair.
+# The equipment owner defines the applicable procedure and its provisional
+# material cost from received evidence, never from inferred mismatch.
+func tie_repair_requirement() -> Dictionary:
+	if tie_service_condition() != "WELD REPORTED":
+		return {}
+	return {"category": TIE_REPAIR_CATEGORY, "units": TIE_REPAIR_UNITS, "diagnosis_at": _tie_inspection.acquired_at}
+
 func service_authorization(kind: String, target: String, _now: int) -> bool:
 	if target != TIE_SERVICE_TARGET:
 		return false
@@ -275,15 +301,17 @@ func _valid_request(requested: float, minimum: float) -> bool:
 # A genuinely new/additional consumer may use zero replacement.
 func register_consumer(id: String, feeder: String, requested: float, minimum: float = 0.0,
 		priority: int = 1, replace_residual_kw: float = 0.0, description: String = "") -> bool:
-	var residual := _find(_consumers, "RESIDUAL")
-	if id.strip_edges().is_empty() or id != id.strip_edges() or not _find(_consumers, id).is_empty():
+	var residual := _find_consumer("RESIDUAL")
+	if id.strip_edges().is_empty() or id != id.strip_edges() or not _find_consumer(id).is_empty():
 		return false
 	if _find(_feeders, feeder).is_empty() or not _valid_request(requested, minimum) or priority < 1:
 		return false
 	if not is_finite(replace_residual_kw) or replace_residual_kw < 0.0 or replace_residual_kw > residual.requested_kw:
 		return false
 	residual.requested_kw -= replace_residual_kw
-	_consumers.append(_consumer(id, feeder, requested, minimum, priority, false, description))
+	var record := _consumer(id, feeder, requested, minimum, priority, false, description)
+	_consumers.append(record)
+	_consumer_by_id[id] = record
 	_solve()
 	return true
 
@@ -306,7 +334,7 @@ func set_consumer_requests(requests: Array) -> bool:
 			return false
 		var requested_kw := float(requested)
 		var minimum_kw := float(minimum)
-		var consumer := _find(_consumers, id)
+		var consumer := _find_consumer(id)
 		if consumer.is_empty() or not _valid_request(requested_kw, minimum_kw):
 			return false
 		# Residual is a proportional unmodeled scenario budget.
@@ -323,20 +351,26 @@ func set_consumer_requests(requests: Array) -> bool:
 	return true
 
 func consumer_reading(id: String) -> Dictionary:
-	return _find(_consumers, id).duplicate(true)
+	return _find_consumer(id).duplicate(true)
 
 # Scalar model-to-model query for installed consumers. Unlike the public
 # detached record this does not copy unrelated configuration or readings.
 # Unknown IDs are a wiring/programming error, not a valid zero allocation.
 func consumer_delivered_kw(id: String) -> float:
-	var consumer := _find(_consumers, id)
+	var consumer := _find_consumer(id)
 	assert(not consumer.is_empty(), "Unknown installed electrical consumer: " + id)
 	return consumer.delivered_kw
+
+# Demand actually submitted to the current solved electrical boundary.
+func consumer_requested_kw(id: String) -> float:
+	var consumer := _find_consumer(id)
+	assert(not consumer.is_empty(), "Unknown installed electrical consumer: " + id)
+	return consumer.requested_kw
 
 # Operator configuration; an installed selector moves exactly one consumer
 # atomically (break-before-make, no modeled transient or dual bus path).
 func assign_consumer(id: String, feeder: String) -> bool:
-	var consumer := _find(_consumers, id)
+	var consumer := _find_consumer(id)
 	if consumer.is_empty() or _find(_feeders, feeder).is_empty():
 		return false
 	consumer.feeder_id = feeder
@@ -352,7 +386,7 @@ func set_feeder_priority(id: String, priority: int) -> bool:
 	return true
 
 func set_consumer_priority(id: String, priority: int) -> bool:
-	var consumer := _find(_consumers, id)
+	var consumer := _find_consumer(id)
 	if consumer.is_empty() or priority < 1:
 		return false
 	consumer.priority = priority
@@ -794,7 +828,7 @@ func reorder_priority(id: String, anchor: String, feeder_order: bool) -> bool:
 	if feeder_order:
 		ordered = _feeders.duplicate()
 	else:
-		var selected := _find(_consumers, id)
+		var selected := _find_consumer(id)
 		if selected.is_empty():
 			return false
 		for consumer in _consumers:
@@ -824,7 +858,7 @@ func move_priority(id: String, direction: int, feeder_order: bool) -> bool:
 	if feeder_order:
 		ordered = _feeders.duplicate()
 	else:
-		var selected := _find(_consumers, id)
+		var selected := _find_consumer(id)
 		if selected.is_empty():
 			return false
 		for consumer in _consumers:
@@ -1440,6 +1474,7 @@ func restore_state(snapshot: Dictionary) -> bool:
 	var candidate = get_script().new()
 	# Only registered consumer definitions vary from the fixed constructor.
 	candidate._consumers = _consumers.duplicate(true)
+	candidate._rebuild_consumer_index()
 	if not _restore_rows(candidate._generators, SAVE_GENERATOR_FIELDS, snapshot.get("generators")) or not _restore_rows(candidate._panels, SAVE_PANEL_FIELDS, snapshot.get("panels")) or not _restore_rows(candidate._banks, SAVE_BANK_FIELDS, snapshot.get("banks")):
 		return false
 	if not _restore_rows(candidate._feeders, SAVE_FEEDER_FIELDS, snapshot.get("feeders")) or not _restore_rows(candidate._consumers, SAVE_CONSUMER_FIELDS, snapshot.get("consumers")) or not _restore_rows(candidate._local_aux, SAVE_LOCAL_FIELDS, snapshot.get("local_aux")):
@@ -1467,6 +1502,7 @@ func restore_state(snapshot: Dictionary) -> bool:
 	_banks = candidate._banks
 	_feeders = candidate._feeders
 	_consumers = candidate._consumers
+	_consumer_by_id = candidate._consumer_by_id
 	_local_aux = candidate._local_aux
 	_aux = candidate._aux
 	_network = candidate._network

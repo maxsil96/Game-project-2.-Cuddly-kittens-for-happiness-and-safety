@@ -4,6 +4,9 @@ signal readings_changed
 const StationState = preload("res://simulation/station_state.gd")
 const SaveStore = preload("res://persistence/save_store.gd")
 const Logistics = preload("res://simulation/logistics/logistics_system.gd")
+const Warehouse = preload("res://simulation/logistics/warehouse_system.gd")
+const Reclamation = preload("res://simulation/logistics/reclamation_system.gd")
+const WarehouseTraversalPreview = preload("res://simulation/debug/warehouse_traversal_preview.gd")
 
 var state: StationState
 var _config_paused := false
@@ -11,6 +14,7 @@ var _time_rate := 1
 # The live station is suspended, not copied or serialized, during a debug test.
 var _logistics_debug_original: StationState
 var _logistics_debug_preset := ""
+var _warehouse_traversal_preview: WarehouseTraversalPreview
 
 func _init(scenario_fixture: RefCounted = null) -> void:
 	state = StationState.new(scenario_fixture)
@@ -46,6 +50,9 @@ func advance(delta: float) -> void:
 	var previous := state.elapsed_seconds()
 	state.advance(delta)
 	if state.elapsed_seconds() != previous:
+		if _warehouse_traversal_preview != null:
+			if _warehouse_traversal_preview.tick(state.warehouse, state.elapsed_seconds()):
+				state.refresh_communications_power()
 		_publish_readings()
 
 # Time the synchronous signal recipients (including actual instruments when attached).
@@ -77,6 +84,14 @@ func debug_weld_tie() -> bool:
 	return true
 
 # Explicit paused developer command; no fictional receipt in normal play.
+func load_archive_narrative_preview() -> int:
+	if not _config_paused:
+		return 0
+	var added := state.archive.load_narrative_preview(state.scenario_seconds())
+	if added > 0:
+		_publish_readings()
+	return added
+
 func load_archive_samples() -> int:
 	if not _config_paused:
 		return 0
@@ -92,30 +107,155 @@ func logistics_debug_preset() -> String:
 	return _logistics_debug_preset
 
 func start_logistics_debug(preset: String) -> bool:
-	if not _config_paused or preset not in ["mixed", "fleet_loss"] or state.profiler != null:
+	if not _config_paused or preset not in ["mixed", "fleet_loss", "graphics_isolation", "warehouse", "warehouse_loop", "warehouse_recovery", "warehouse_escalation", "warehouse_reroute", "warehouse_cutoff", "warehouse_dual_recovery", "reclamation", "reclamation_recovery", "material_fulfillment", "handler_material_recovery", "handler_depot_recovery", "reclamation_telemetry"] or state.profiler != null:
 		return false
-	var candidate := StationState.new()
-	var owner := candidate.logistics
-	# Conditional array literals are untyped in GDScript; both lists contain string IDs.
-	var stranded: Array = ["ID-01", "ID-02", "ID-03", "RD-01"] if preset == "mixed" else ["ID-01", "RD-01", "RD-02", "RD-03", "RD-04", "RD-05", "RD-06"]
-	for id in stranded:
-		if not owner.strand_drone_for_scenario(id):
+	# Warehouse-only fixtures retain their controlled legacy supply workload.
+	var candidate := StationState.new(null, not preset.begins_with("warehouse"))
+	var preview: WarehouseTraversalPreview
+	if preset == "graphics_isolation":
+		pass # Fresh, nominal idle station, shared snapshot across graphical cases.
+	elif preset == "reclamation_telemetry":
+		if not candidate.electrical.set_generator_running_for_scenario("GT-03", true) or not candidate.electrical.set_connected("GT-03", true) or not candidate.electrical.set_feeder_priority("FDR-03", 1) or not candidate.reclamation.fail_telemetry_for_scenario():
 			return false
-	if preset == "mixed":
-		if not owner.damage_docked_drone_for_scenario("ID-04"):
+	elif preset in ["handler_material_recovery", "handler_depot_recovery"]:
+		if not candidate.electrical.set_generator_running_for_scenario("GT-03", true) or not candidate.electrical.set_connected("GT-03", true) or not candidate.electrical.set_feeder_priority("FDR-03", 1):
+			return false
+		# Use real repairable physical faults, not permanent scenario
+		# availability overrides. The operator can restore every gate.
+		var rack: String = Warehouse.RACK_IDS[Warehouse.Inventory.CATEGORIES.find(Warehouse.REPLACEMENT_CATEGORY)]
+		if not candidate.warehouse.fail_replacement_for_scenario() or not candidate.warehouse.fail_external_equipment_for_scenario(Warehouse.DISPATCH) or not candidate.warehouse.fail_external_equipment_for_scenario(rack):
+			return false
+		if preset == "handler_depot_recovery":
+			# Block replenishment until the operator repairs the receiver.
+			# Leave reclamation and MAT-01 operational; the extreme
+			# forced-outage independence case belongs in owner tests.
+			if not candidate.warehouse.set_stored_for_scenario(Warehouse.REPLACEMENT_CATEGORY, 0) or not candidate.warehouse.fail_external_equipment_for_scenario(Warehouse.RECEIVING):
+				return false
+	elif preset == "material_fulfillment":
+		# Representative workload only, not a BT-01 diagnosis or repair cost.
+		if not candidate.electrical.set_generator_running_for_scenario("GT-03", true) or not candidate.electrical.set_connected("GT-03", true) or not candidate.electrical.set_feeder_priority("FDR-03", 1):
+			return false
+		if not candidate.request_repair_material_for_scenario("ELECTRICAL", 5):
+			return false
+	elif preset in ["reclamation", "reclamation_recovery"]:
+		# Explicit isolated terminal lots use the same timed station coordinator
+		# for acceptance/diversion; never inject hopper stock directly.
+		for category in ["ELECTRICAL", "MECHANICAL"]:
+			if not candidate.stage_reclamation_return_for_scenario(category, 8):
+				return false
+			candidate.refresh_communications_power()
+			candidate.advance(5.0)
+			if not candidate._reclamation_return.is_empty():
+				return false
+		if preset == "reclamation_recovery":
+			if not candidate.reclamation.fail_for_scenario(Reclamation.RCL) or not candidate.reclamation.fail_for_scenario(Reclamation.RCL, true):
+				return false
+	elif preset == "warehouse_loop":
+		preview = WarehouseTraversalPreview.new()
+		if not preview.start(candidate.warehouse):
+			return false
+		# Issue the first ordinary receipt before the first publication.
+		preview.tick(candidate.warehouse, candidate.elapsed_seconds())
+	elif preset == "warehouse_reroute":
+		# Two real assignments: HND-01 fails on the left bridge while
+		# HND-02 is approaching the now inaccessible lower receiving leg.
+		# Isolate both until the receipt and outbound demand coexist.
+		candidate.warehouse.set_enabled("HND-01", false)
+		candidate.warehouse.set_enabled("HND-02", false)
+		if not candidate.warehouse.begin_receipt("ELECTRICAL", 20):
+			return false
+		candidate.advance(float(Warehouse.handoff_seconds(20)))
+		if not candidate.warehouse.request_outbound("MECHANICAL", 20):
+			return false
+		candidate.warehouse.set_enabled("HND-01", true)
+		candidate.warehouse.set_enabled("HND-02", true)
+		candidate.refresh_communications_power()
+		candidate.advance(4.0)
+		if not candidate.warehouse.set_dock_fault_for_scenario("DCK-01", true) or not candidate.warehouse.fail_drive_for_scenario("HND-01"):
+			return false
+	elif preset == "warehouse_dual_recovery":
+		# HND-02 loads at receiving before HND-01 reaches the left
+		# bridge. Both drives fail; the left dock can clear the bridge
+		# but is intentionally isolated until the operator enables it.
+		candidate.warehouse.set_enabled("HND-01", false)
+		if not candidate.warehouse.begin_receipt("ELECTRICAL", 20):
+			return false
+		candidate.advance(float(Warehouse.handoff_seconds(20) + Warehouse.POSITION_SECONDS))
+		if not candidate.warehouse.request_outbound("MECHANICAL", 20):
+			return false
+		candidate.warehouse.set_enabled("HND-01", true)
+		candidate.refresh_communications_power()
+		candidate.advance(4.0)
+		if not candidate.warehouse.set_enabled("DCK-01", false) or not candidate.warehouse.fail_drive_for_scenario("HND-01") or not candidate.warehouse.fail_drive_for_scenario("HND-02"):
+			return false
+	elif preset == "warehouse_cutoff":
+		# HND-02 carries a real inbound batch across the left bridge.
+		# HND-01 has just departed its dock when that connection fails.
+		candidate.warehouse.set_enabled("HND-01", false)
+		if not candidate.warehouse.begin_receipt("ELECTRICAL", 20):
+			return false
+		candidate.advance(float(Warehouse.handoff_seconds(20) + Warehouse.POSITION_SECONDS + Warehouse.RECEIVING_LOAD_SECONDS + 7))
+		if not candidate.warehouse.request_outbound("MECHANICAL", 20):
+			return false
+		candidate.warehouse.set_enabled("HND-01", true)
+		candidate.refresh_communications_power()
+		candidate.advance(1.0)
+		if not candidate.warehouse.set_dock_fault_for_scenario("DCK-02", true) or not candidate.warehouse.fail_drive_for_scenario("HND-02"):
+			return false
+	elif preset in ["warehouse_recovery", "warehouse_escalation"]:
+		# A real loaded job fails on the rails; the independent dock owns
+		# the recovery and normal station time advances every phase.
+		if not candidate.warehouse.request_outbound("MECHANICAL", 40):
+			return false
+		candidate.refresh_communications_power()
+		candidate.advance(float(Warehouse.POSITION_SECONDS + Warehouse.RACK_LOAD_SECONDS + 4))
+		if not candidate.warehouse.fail_drive_for_scenario("HND-01"):
+			return false
+		if preset == "warehouse_escalation" and not candidate.warehouse.set_dock_fault_for_scenario("DCK-01", true):
+			return false
+	elif preset == "warehouse":
+		# Real bounded receipt and demand on an isolated fresh station.
+		# Advance the receipt through its ordinary time/power path so both
+		# handler directions can be seen as soon as the instrument opens.
+		if not candidate.warehouse.begin_receipt("ELECTRICAL", 20):
+			return false
+		candidate.advance(float(Warehouse.handoff_seconds(20)))
+		if not candidate.warehouse.request_outbound("MECHANICAL", 40) or not candidate.warehouse.begin_receipt("ELECTRONIC", 20):
 			return false
 	else:
-		# One permanent loss leaves a known vacancy after telemetry returns.
-		if not owner.lose_disabled_drone_for_scenario("RD-01"):
-			return false
-		if not owner.damage_bay_for_scenario(Logistics.REPAIR_BAY):
-			return false
-		owner.set_material_pickup_operational_for_scenario(false)
+		var owner := candidate.logistics
+		# Conditional array literals are untyped in GDScript; both lists contain string IDs.
+		var stranded: Array = ["ID-01", "ID-02", "ID-03", "RD-01"] if preset == "mixed" else ["ID-01", "RD-01", "RD-02", "RD-03", "RD-04", "RD-05", "RD-06"]
+		for id in stranded:
+			if not owner.strand_drone_for_scenario(id):
+				return false
+		if preset == "mixed":
+			if not owner.damage_docked_drone_for_scenario("ID-04"):
+				return false
+		else:
+			# One permanent loss leaves a known vacancy after telemetry returns.
+			if not owner.lose_disabled_drone_for_scenario("RD-01"):
+				return false
+			if not owner.damage_bay_for_scenario(Logistics.REPAIR_BAY):
+				return false
+			owner.set_material_pickup_operational_for_scenario(false)
 	candidate.refresh_communications_power()
 	if _logistics_debug_original == null:
 		_logistics_debug_original = state
 	state = candidate
 	_logistics_debug_preset = preset
+	_warehouse_traversal_preview = preview
+	_publish_readings()
+	return true
+
+# Swap only a fully restored detached fixture, never the suspended station.
+func restore_graphics_isolation_fixture(snapshot: Dictionary) -> bool:
+	if not _config_paused or _logistics_debug_preset != "graphics_isolation" or _logistics_debug_original == null or state.profiler != null:
+		return false
+	var candidate := StationState.new()
+	if not candidate.restore_candidate(snapshot).is_empty() or candidate.export_state() != snapshot:
+		return false
+	state = candidate
 	_publish_readings()
 	return true
 
@@ -125,6 +265,7 @@ func end_logistics_debug() -> bool:
 	state = _logistics_debug_original
 	_logistics_debug_original = null
 	_logistics_debug_preset = ""
+	_warehouse_traversal_preview = null
 	_publish_readings()
 	return true
 
@@ -244,12 +385,42 @@ func electrical_command(action: String, target: String, value: Variant = null) -
 # Targeted equipment servicing is separate from fleet recovery commands.
 # Revalidate the observed authorization against current solved allocation.
 # A rejected request never publishes or changes owner state.
-func equipment_service_command(kind: String, target: String) -> Dictionary:
+func equipment_service_command(kind: String, target: String, expected_job_id: int = 0) -> Dictionary:
 	if _config_paused:
 		return {"accepted": false, "message": "REJECTED: CONFIG PAUSED"}
+	if kind == "CANCEL":
+		var availability := state.repair_cancellation_availability(target)
+		if expected_job_id <= 0 or availability.get("job_id", 0) != expected_job_id or not availability.get("available", false) or not state.cancel_repair_job(expected_job_id):
+			return {"accepted": false, "message": "CANCEL / JOB NO LONGER ELIGIBLE"}
+		state.refresh_communications_power()
+		_publish_readings()
+		return {"accepted": true, "message": "CANCEL / AUTHORIZATION WITHDRAWN"}
+	if kind == "EMERGENCY" and target != Warehouse.REPLACEMENT_TARGET:
+		return {"accepted": false, "message": "EMERGENCY / LOGISTICS RECOVERY ONLY"}
+	if target == Warehouse.REPLACEMENT_TARGET and (kind == "EMERGENCY" or (kind == Logistics.REPAIR and not state.warehouse.replacement_requirement().is_empty())):
+		var emergency_requested := kind == "EMERGENCY"
+		var label := "EMERGENCY" if emergency_requested else "HND-01 / REPAIR"
+		var available := state.handler_material_availability(emergency_requested)
+		if not available.available:
+			return {"accepted": false, "message": label + " / " + String(available.reason)}
+		var emergency := state.request_handler_material(emergency_requested)
+		if emergency.is_empty():
+			return {"accepted": false, "message": label + (" / DISPATCH UNAVAILABLE" if emergency_requested else " / AUTHORIZATION UNAVAILABLE")}
+		state.refresh_communications_power()
+		_publish_readings()
+		if emergency_requested:
+			return {"accepted": true, "message": "EMERGENCY " + String(emergency.supply_source) + " / " + String(emergency.drone), "order": emergency.order, "drone": emergency.drone, "supply_source": emergency.supply_source, "job_id": emergency.job_id}
+		return {"accepted": true, "message": "HND-01 / MATERIAL ORDER AUTHORIZED", "job_id": emergency.job_id}
+	if kind == Logistics.REPAIR and target == "BT-01":
+		var planned := state.tie_repair_order_availability()
+		if not planned.available or not state.request_tie_repair_order():
+			return {"accepted": false, "message": "%s / REPAIR / REJECTED: %s" % [target, planned.reason]}
+		state.refresh_communications_power()
+		_publish_readings()
+		return {"accepted": true, "message": "BT-01 / MATERIAL ORDER AUTHORIZED", "job_id": state.repair_jobs.job_for(target).get("id", 0)}
 	var allocation := state.logistics_allocation()
 	var now := state.scenario_seconds()
-	var authorization := state.electrical.service_authorization
+	var authorization := state.equipment_service_authorization
 	var availability := state.logistics.service_availability(kind, target, now, allocation, authorization)
 	if not availability.available:
 		return {"accepted": false, "message": "%s / %s / REJECTED: %s" % [target, kind, availability.reason]}
@@ -275,6 +446,38 @@ func logistics_command(action: String, target: String, confirmed: bool = false) 
 					accepted = not state.logistics.request_retrieval(target, state.scenario_seconds(), allocation).is_empty()
 				"abandon":
 					accepted = state.logistics.abandon_drone(target, confirmed, allocation)
+	if accepted:
+		state.refresh_communications_power()
+		_publish_readings()
+	return {"accepted": accepted, "message": "%s / %s / %s" % [target, action.to_upper(), "ACCEPTED" if accepted else "REJECTED"]}
+
+# Local enable intent is independent from electrical feeder configuration.
+# No material injection, fault setters or unimplemented maintenance commands.
+func warehouse_command(action: String, target: String) -> Dictionary:
+	var accepted := false
+	if not _config_paused and action in ["enable", "disable"] and (target in Warehouse.Inventory.HANDLERS or target in Warehouse.DOCKS):
+		accepted = state.warehouse.set_enabled(target, action == "enable")
+	if accepted:
+		state.refresh_communications_power()
+		_publish_readings()
+	return {"accepted": accepted, "message": "%s / %s / %s" % [target, action.to_upper(), "ACCEPTED" if accepted else "REJECTED"]}
+
+# Reclamation commands express operator intent only; no scenario injection.
+func reclamation_command(action: String, target: String, value: String = "") -> Dictionary:
+	var accepted := false
+	if not _config_paused:
+		if action in ["enable", "disable"] and target in Reclamation.IDS:
+			accepted = state.reclamation.set_enabled(target, action == "enable")
+		elif action == "policy" and target in ["PRC", "FAB"]:
+			var pair := 0 if target == "PRC" else 1
+			var allocation := state.reclamation_allocation()
+			# Policy configuration requires a reporting controller in the pair.
+			for i in range(pair * 2, pair * 2 + 2):
+				var id: String = Reclamation.LINES[i]
+				var demand := state.reclamation.requested_kw(id)
+				if demand > 0.0 and float(allocation[id]) + Reclamation.EPS >= demand:
+					accepted = state.reclamation.set_policy(pair, value)
+					break
 	if accepted:
 		state.refresh_communications_power()
 		_publish_readings()

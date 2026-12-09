@@ -1,0 +1,25 @@
+MERIDIAN // LOGISTICS ISOLATION
+Engine: 4.7.2-stable (official) / Windows / Intel(R) Pentium(R) CPU N4200 @ 1.10GHz / rev 682f35c5b6d47b1cf4efe27b7c38d676b3e99c39
+GPU: ANGLE (Intel, Intel(R) HD Graphics 505 (0x00005A84) Direct3D11 vs_5_0 ps_5_0, D3D11-30.0.101.1003) / gl_compatibility / opengl3_angle / window (1366, 768) / cap 0 / VSync 0
+Original effective cap: 60 / restored: true (0 = uncapped; saved preference unchanged)
+Interrupted: false / original station restored: true / 
+Fixture: fresh idle station. 2.0 s warmup / 10.0 s sample. No simulation timing instrumentation.
+Mean FPS includes all sampled gaps; steady percentiles omit first two. Canvas counters are root viewport samples, not GPU timings.
+CASE | FPS | p50/p95/p99/max ms | simulated s | draw calls / primitives (mean)
+logistics_normal_p1 | 55.24 | 17.68 / 22.34 / 29.48 / 32.16 | 10 | 228.0 / 5537.0
+logistics_frozen_p1 | 55.65 | 17.91 / 19.99 / 20.92 / 22.40 | 0 | 228.0 / 5529.0
+logistics_reclamation_normal_p1 | 49.71 | 19.51 / 24.57 / 39.44 / 42.41 | 10 | 267.0 / 3753.0
+logistics_reclamation_frozen_p1 | 56.86 | 17.32 / 19.22 / 21.22 / 23.46 | 0 | 267.0 / 3753.0
+logistics_warehouse_normal_p1 | 62.47 | 15.57 / 19.03 / 25.22 / 26.97 | 10 | 230.0 / 2978.0
+logistics_warehouse_frozen_p1 | 63.99 | 15.45 / 16.89 / 17.66 / 18.18 | 0 | 230.0 / 2978.0
+logistics_service_normal_p1 | 52.50 | 18.46 / 20.11 / 41.32 / 48.04 | 10 | 313.6 / 3362.5
+logistics_service_frozen_p1 | 54.07 | 18.31 / 20.07 / 21.90 / 23.37 | 0 | 310.0 / 3345.0
+logistics_service_frozen_p2 | 54.19 | 18.23 / 19.94 / 21.40 / 25.88 | 0 | 310.0 / 3345.0
+logistics_service_normal_p2 | 52.11 | 18.55 / 20.70 / 41.41 / 47.31 | 10 | 313.6 / 3362.5
+logistics_warehouse_frozen_p2 | 63.55 | 15.49 / 17.37 / 19.19 / 23.31 | 0 | 230.0 / 2978.0
+logistics_warehouse_normal_p2 | 63.29 | 15.49 / 17.11 / 25.03 / 26.75 | 10 | 230.0 / 2978.0
+logistics_reclamation_frozen_p2 | 57.09 | 17.31 / 19.10 / 19.72 / 22.34 | 0 | 267.0 / 3753.0
+logistics_reclamation_normal_p2 | 55.34 | 17.45 / 19.68 / 36.58 / 38.38 | 10 | 267.0 / 3753.0
+logistics_frozen_p2 | 64.32 | 15.43 / 16.84 / 17.61 / 18.45 | 0 | 228.0 / 5529.0
+logistics_normal_p2 | 63.76 | 15.35 / 16.89 / 26.62 / 29.83 | 10 | 228.0 / 5537.0
+Two reversed-order passes; compare both normal/frozen pairs and repeat spread. Frozen stops simulation/publications, not rendering; no layer omissions or alternate renderers.

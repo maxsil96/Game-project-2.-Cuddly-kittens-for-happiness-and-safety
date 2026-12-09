@@ -114,7 +114,6 @@ func _ready() -> void:
 		lamp.size_flags_horizontal = Control.SIZE_SHRINK_END
 		lamp.custom_minimum_size.x = 62
 		lamp.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-		lamp.tooltip_text = "Bytes granted to this destination in the latest completed simulation interval"
 	_route_metrics = _label(header, "", 11, "accent")
 	_route_metrics.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
 	_route = _label(header, "", 11, "muted")
@@ -251,7 +250,6 @@ func _sync_status_tiles(node: Dictionary) -> void:
 		var label: Label = _status_values[field]
 		label.text = values[field]
 		label.add_theme_color_override("font_color", Palettes.color(palette_id, "text_bright" if quality == "CURRENT" else "muted"))
-		label.tooltip_text = "STATUS REPORT / " + quality
 
 func _stamp(seconds: int) -> String:
 	if seconds < 0:
@@ -362,7 +360,6 @@ func _sync() -> void:
 	var org := _placeholder_org(kind, node.definition.get("orbit_class", ""))
 	_org_mark.configure(org[0], "")
 	_organization.text = "DRAFT ID / " + org[1]
-	_organization.tooltip_text = "Provisional organization artwork, not a received affiliation report"
 	var traffic: Dictionary = _snapshot.get("traffic", {})
 	for direction in ["tx", "rx"]:
 		var lamp: Label = _tx if direction == "tx" else _rx
@@ -370,7 +367,6 @@ func _sync() -> void:
 		lamp.text = "%s %d B" % [direction.to_upper(), count]
 		lamp.add_theme_color_override("font_color", Palettes.color(palette_id, "accent" if count > 0 else "muted"))
 	_title.text = "%s / %s" % [target, node.definition.get("orbit_class", kind) if kind == "ORBITAL" else kind]
-	_title.tooltip_text = _title.text
 	var active := false
 	var active_path: Dictionary = {}
 	var selected_job := _job("DOWNLOAD", selected_content) if service == "REPOSITORY" else {}
@@ -387,11 +383,8 @@ func _sync() -> void:
 	var route: Dictionary = active_path if active else node.path
 	_connection.text = "REACHABLE" if _reachable() else ("TRANSFER ACTIVE / UNVERIFIED" if active else "OFFLINE / " + str(node.status))
 	_connection.add_theme_color_override("font_color", Palettes.color(palette_id, "accent" if _reachable() else "warning"))
-	_connection.tooltip_text = _connection.text
 	_route_metrics.text = "LOCAL WORKSPACE / NO VERIFIED ROUTE" if route.is_empty() else "%s  |  %s  |  %d B/s  |  %d s" % ["ACTIVE" if active else "VERIFIED", route.uplink, route.rate, route.latency]
-	_route_metrics.tooltip_text = _route_metrics.text
 	_route.text = "PATH // NOT AVAILABLE" if route.is_empty() else "MERIDIAN > " + " > ".join(PackedStringArray(route.nodes))
-	_route.tooltip_text = _route.text
 	var reported := _reported()
 	for name in _service_buttons:
 		var button: CommandButton = _service_buttons[name]
@@ -451,7 +444,6 @@ func _sync() -> void:
 		else:
 			lines.append("%s  %s  %s  %s" % [_stamp(event.time), event.action, event.outcome, event.uplink])
 	_console.text = "\n".join(lines) if not lines.is_empty() else "NO RETAINED EXCHANGES"
-	_console.tooltip_text = _console.text
 	if expanded_log:
 		_commands.clear()
 	for slot in _buttons:
@@ -526,7 +518,6 @@ func execute_slot(slot: int) -> void:
 
 func show_result(result: Dictionary) -> void:
 	_notice.text = result.message
-	_notice.tooltip_text = result.message
 	_notice.add_theme_color_override("font_color", Palettes.color(palette_id, "accent" if result.accepted else "warning"))
 
 

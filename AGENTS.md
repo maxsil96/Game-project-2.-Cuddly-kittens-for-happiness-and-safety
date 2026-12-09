@@ -24,6 +24,8 @@ Follow [ARCHITECTURE.md](ARCHITECTURE.md) when designing or changing subsystem b
 
 Before implementing a new or substantially revised simulation model, establish its authoritative state, advancement strategy, time resolution, dependency and transition boundaries, observation cadence, persistence and verification requirements under the [simulation development contract](ARCHITECTURE.md#simulation-development-contract). Choose computationally proportionate methods from the outset; do not defer clearly avoidable expensive recurring work to a later optimization pass. Design for prolonged unattended advancement as well as interactive operation, considering cumulative cost and blocking latency against the [shared suspension performance objective](TECHNICAL_BASELINE.md#low-end-support-and-development-priorities). Fixed-step, periodic, analytical, scheduled and conditional approaches are all acceptable when justified by the model. Record consequential decisions in the owning specification, integrate through the existing station coordinator, and verify behavior and relevant cost using the [development verification guidance](ARCHITECTURE.md#simulation-verification-contract) and [profiler](TECHNICAL_BASELINE.md#simulation-profiler). Keep the work proportional; no mandatory shared hybrid framework, duplicate reference implementation or extensive benchmark campaign for a small feature.
 
+Before implementing a new or substantially revised instrument or complex graphical feature, follow the [presentation development contract](ARCHITECTURE.md#presentation-development-contract). Read the [rendering engineering guide](docs/engineering/RENDERING_GUIDE.md) before choosing the presentation structure for substantial custom work. Establish expected workload (including future density and simultaneous changes), authoritative readings, natural authored sections, visible dependencies and update cadence, resource ownership/lifetime, fidelity and proportional verification from inception. Include these decisions in the feature plan or owning specification where consequential, not a separate mandatory report. Avoid known unnecessary recurring work in the first implementation. Prefer simple native controls/drawing and reuse suitable existing presentation utilities; do not make experimental renderer modes, a universal rendering framework or extensive benchmarks mandatory for small features. Verify consequential changes using [graphical performance comparisons](TECHNICAL_BASELINE.md#graphical-performance-comparisons), the MFD contract and actual target hardware where material. Keep simulation and presentation authority separate. Consult the [rendering investigation findings](TECHNICAL_BASELINE.md#rendering-investigation-findings) selectively when optimizing an existing instrument or selecting a rendering technique; they are evidence and limitations, not a requirement to reproduce the experimental modes or benchmark campaign. Use the guide's research index to consult the preserved historical investigation only when needed; old experiment plans are not current instructions.
+
 ## Electrical system
 
 Consult [ELECTRICAL_SYSTEM.md](ELECTRICAL_SYSTEM.md) when developing generation, storage, distribution, electrical dependencies or their instruments. Follow the simulation-first contract in ARCHITECTURE.md for all gameplay systems.
@@ -38,7 +40,7 @@ Consult [DATA_SYSTEM.md](DATA_SYSTEM.md) when developing local content, virtual 
 
 ## Logistics and resource philosophy
 
-Consult [LOGISTICS_SYSTEM.md](LOGISTICS_SYSTEM.md) for the station-wide replenishable-resource policy and when developing physical maintenance, inspection/repair drones, equipment-integrated servicing, warehousing, solid-material reclamation or distribution. Distinguish shared logistics responsibilities from equipment-owned condition and local mechanisms; follow the agreed integrated-maintenance and external inspection/repair direction in that specification. Follow the provisional service-center ratings and installed simulation contract. Routine duty and explicit external servicing are implemented, including BT-01 as the first production equipment target. When developing serviceable equipment, follow the [shared servicing integration contract](LOGISTICS_SYSTEM.md#shared-servicing-integration), including target composition, owner callbacks, observation boundaries and restore semantics; extend the demonstrated real-equipment integration incrementally. Warehouse/reclamation and detailed equipment mechanisms remain future work.
+Consult [LOGISTICS_SYSTEM.md](LOGISTICS_SYSTEM.md) for the station-wide replenishable-resource policy, [warehouse](LOGISTICS_SYSTEM.md#warehouse-equipment-and-operational-composition), [reclamation](LOGISTICS_SYSTEM.md#reclamation-simulation-contract), [fleet and servicing](LOGISTICS_SYSTEM.md#shared-servicing-integration), [material custody and recovery](LOGISTICS_SYSTEM.md#material-dependent-servicing-implementation), and [operator instruments](LOGISTICS_SYSTEM.md#operator-instruments-and-development-scope). Preserve equipment-owned condition/coverage and actual work, shared fleet and owner-specific stock/capacity, received evidence, coherent interval power and reciprocal restore validation. Extend real equipment integration incrementally; don't revive the single-order model or add speculative schedulers, inventory systems or recovery guarantees. Follow the [material servicing acceptance](LOGISTICS_SYSTEM.md#material-servicing-acceptance) and [deferred decisions](LOGISTICS_SYSTEM.md#deferred-decisions) rather than historical implementation stages.
 
 ## Station-wide alerts
 
@@ -73,6 +75,19 @@ Do not conceal a limitation through unexplained reductions in fidelity, hardcode
 If a restriction affects the project's core premise or intended simulation depth, flag it before substantial dependent work is undertaken. Offer feasible alternatives transparently; do not adopt a materially different objective without the owner's agreement.
 
 These instructions require candor within the agent's actual capabilities and applicable constraints; they do not require bypassing restrictions or disclosing protected internal instructions.
+
+## GitHub operational resilience
+
+A single failed operation does not establish that GitHub access is unavailable.
+
+- Before declaring access unavailable, inspect available connector capabilities and attempt a lightweight repository read. Distinguish local execution limitations from authenticated connector access.
+- Distinguish transient service failures, authentication, authorization, rate limits, payload restrictions and repository conflicts.
+- Recover from transient failures autonomously through reasonable, bounded retries or alternative authorized operations. Respect rate limits, authorization requirements and existing development approval boundaries.
+- After an ambiguous write failure, verify remote state before retrying. Preserve intervening changes and avoid duplicate operations.
+- Keep requests and write payloads proportionate. Resume interrupted work from the last verified state.
+- If recovery fails, report the specific error, attempted recovery and outstanding work. Request owner intervention only when necessary.
+
+Do not require the owner to reprompt merely to retry a recoverable failure.
 
 ## Honest delivery
 

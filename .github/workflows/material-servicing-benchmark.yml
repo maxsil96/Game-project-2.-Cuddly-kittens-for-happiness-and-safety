@@ -1,0 +1,138 @@
+name: Material servicing benchmark
+
+# Investigation-only benchmark; correctness checks, never wall-clock thresholds.
+on:
+  push:
+    branches: [feature/material-servicing]
+    paths:
+      - 'the-bunker-game/simulation/**'
+      - 'the-bunker-game/tests/material_endurance_benchmark.gd'
+      - '.github/workflows/material-servicing-benchmark.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: material-benchmark-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  verify:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    env:
+      GODOT_VERSION: '4.7.2'
+      GODOT_SHA256: cadd3204e728a35d3f13adb7fd0d7902636b79f6b95c40c265eb73b6c35329e4
+      BASE_REVISION: '6bd25f274b94f9c95d1f0936729ae69d53b991d3'
+    steps:
+      - name: Checkout candidate
+        uses: actions/checkout@v4
+        with:
+          path: candidate
+      - name: Checkout fixed main
+        uses: actions/checkout@v4
+        with:
+          ref: ${{ env.BASE_REVISION }}
+          path: baseline
+      - name: Install pinned Godot
+        shell: bash
+        run: |
+          set -euo pipefail
+          archive="Godot_v${GODOT_VERSION}-stable_linux.x86_64.zip"
+          curl -fsSL --retry 3 "https://github.com/godotengine/godot/releases/download/${GODOT_VERSION}-stable/$archive" -o "$RUNNER_TEMP/$archive"
+          echo "$GODOT_SHA256  $RUNNER_TEMP/$archive" | sha256sum --check
+          unzip -q "$RUNNER_TEMP/$archive" -d "$RUNNER_TEMP"
+          mkdir -p "$RUNNER_TEMP/bin"
+          mv "$RUNNER_TEMP/Godot_v${GODOT_VERSION}-stable_linux.x86_64" "$RUNNER_TEMP/bin/godot"
+          chmod +x "$RUNNER_TEMP/bin/godot"
+          echo "$RUNNER_TEMP/bin" >> "$GITHUB_PATH"
+      - name: Import both revisions and record environment
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p results
+          { godot --version; uname -a; lscpu; git -C baseline rev-parse HEAD; git -C candidate rev-parse HEAD; } > results/environment.txt
+          for revision in baseline candidate; do
+            godot --headless --path "$revision/the-bunker-game" --editor --import 2>&1 | tee "results/$revision-import.log"
+            if grep -Eq 'SCRIPT ERROR:|^ERROR:' "results/$revision-import.log"; then exit 1; fi
+          done
+      - name: Matched nominal simulation throughput
+        shell: bash
+        run: |
+          set -euo pipefail
+          run_nominal() {
+            local revision="$1" label="$2" profile="$3"
+            local log="results/$revision-nominal-$label.log"
+            timeout 120s godot --headless --path "$revision/the-bunker-game" --script res://tests/suspension_benchmark.gd -- --seconds=600 --case=nominal --mode=bulk --profile="$profile" 2>&1 | tee "$log"
+            grep -Fx 'SUSPENSION_BENCH_RESULT failures=0' "$log"
+            if grep -Eq 'SCRIPT ERROR:|^ERROR:|^FAIL:' "$log"; then exit 1; fi
+          }
+          run_nominal baseline 1 0
+          run_nominal candidate 1 0
+          run_nominal candidate 2 0
+          run_nominal baseline 2 0
+          run_nominal baseline 3 0
+          run_nominal candidate 3 0
+          run_nominal baseline profile 1
+          run_nominal candidate profile 1
+      - name: Two-hour scoped repair and restore check
+        shell: bash
+        run: |
+          set -euo pipefail
+          log=results/material-profile.log
+          timeout 300s godot --headless --path candidate/the-bunker-game --script res://tests/material_endurance_benchmark.gd -- --hours=2 --profile=1 2>&1 | tee "$log"
+          grep -Fx 'MATERIAL_ENDURANCE_RESULT failures=0' "$log"
+          grep -Fx 'MATERIAL_EQUIVALENCE all checkpoints, final full-state and forecast match' "$log"
+          if grep -Eq 'SCRIPT ERROR:|^ERROR:|^FAIL:' "$log"; then exit 1; fi
+      - name: Ten-hour material endurance and deterministic continuation
+        shell: bash
+        run: |
+          set -euo pipefail
+          log=results/material-endurance.log
+          timeout 720s godot --headless --path candidate/the-bunker-game --script res://tests/material_endurance_benchmark.gd -- --hours=10 2>&1 | tee "$log"
+          grep -Fx 'MATERIAL_ENDURANCE_RESULT failures=0' "$log"
+          grep -Fx 'MATERIAL_EQUIVALENCE all checkpoints, final full-state and forecast match' "$log"
+          if grep -Eq 'SCRIPT ERROR:|^ERROR:|^FAIL:' "$log"; then exit 1; fi
+      - name: Summarize measurements
+        if: always()
+        shell: bash
+        run: |
+          mkdir -p results
+          python3 - <<'PY' | tee results/summary.md >> "$GITHUB_STEP_SUMMARY"
+          import json, pathlib, statistics
+          results = pathlib.Path("results")
+          print("## Material servicing verification (headless)")
+          print("Same runner/pinned engine; no timing threshold. Baseline and candidate have different installed equipment.")
+          medians = {}
+          for revision in ("baseline", "candidate"):
+              samples = []
+              for i in range(1, 4):
+                  p = results / f"{revision}-nominal-{i}.log"
+                  if p.exists():
+                      for line in p.read_text(errors="replace").splitlines():
+                          if line.startswith("{"):
+                              row = json.loads(line)
+                              if row.get("mode") == "bulk":
+                                  samples.append(row["wall_s"])
+              if samples:
+                  medians[revision] = statistics.median(samples)
+                  print(f"- {revision} nominal 600 s: {samples}; median {medians[revision]:.4f} s")
+          if len(medians) == 2:
+              print(f"- Candidate median wall-time change: {(medians['candidate']/medians['baseline']-1)*100:+.2f}%")
+          for p in sorted(results.glob("material-*.log")):
+              for line in p.read_text(errors="replace").splitlines():
+                  if line.startswith("MATERIAL_ENDURANCE "):
+                      row = json.loads(line.split(" ", 1)[1])
+                      print(f"- {p.stem}, reference={row['reference']}, instrumented={row['instrumented']}: {row['seconds']} simulated s, {row['steps_per_s']:.1f} steps/s, {row['ordinary']} ordinary / {row['emergency']} emergency repairs, {row['installed_units']} units installed, {row['scrap_accepted']} accepted + {row['scrap_diverted']} diverted scrap, {row['restores']} adopted restores.")
+                  if line.startswith("MATERIAL_EQUIVALENCE "):
+                      print("- " + line)
+          print("Raw scope profiles, logs, environment and summary are in the artifact. Missing rows indicate incomplete execution.")
+          PY
+      - name: Preserve benchmark evidence
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: material-servicing-benchmark-${{ github.sha }}
+          path: results/
+          retention-days: 30

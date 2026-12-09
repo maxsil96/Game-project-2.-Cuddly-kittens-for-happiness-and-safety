@@ -49,8 +49,13 @@ class NetworkMap extends Control:
 	var _requested_initial_pan := DEFAULT_PAN
 	var _recent: Dictionary = {}
 	var _shown: Dictionary = {}
+	# One ordered inventory per publication, shared by signature and draw.
+	var _active_edges: Dictionary = {}
+	var _visible_edges: Array = []
+	var _operation_marks: Dictionary = {}
 	var _scale_factor := 1.0
 	var _origin := Vector2.ZERO
+	var _node_hit_key: Array = []
 	var _hit_nodes: Dictionary = {}
 	var _hit_edges: Dictionary = {}
 	var _hit_uplinks: Dictionary = {}
@@ -67,11 +72,15 @@ class NetworkMap extends Control:
 	var _traffic_age := 0.0
 	var _traffic_routes: Array = []
 	var _traffic_segments: Array = []
+	var _traffic_geometry_key: Array = []
 	var _traffic_layer: Node2D
 	var _traffic_glyphs: Array[Node2D] = []
 	var _visual_key: Array = []
 	var _orbital_key: Array = []
 	var _ground_key: Array = []
+	var _backdrop_layer: Node2D
+	var _backdrop_key: Array = []
+	var _frame_key: Array = []
 	var _ground_layer: Node2D
 	var _orbital_layer: Node2D
 	var _border_layer: Node2D
@@ -91,14 +100,17 @@ class NetworkMap extends Control:
 		selection_kind = kind
 		selection_id = id
 		_update_visibility()
+		_sync_node_hits()
 		var key := _visual_signature()
 		if key != _visual_key:
 			_visual_key = key
 			queue_redraw()
-			if is_instance_valid(_border_layer):
-				_border_layer.queue_redraw()
-			_rebuild_traffic_segments()
+		_sync_traffic_geometry()
+		_sync_backdrop_and_frame()
 		_sync_ground_layer()
+		_sync_orbital_layer()
+
+	func _sync_orbital_layer() -> void:
 		var orbital_key := _orbital_signature()
 		if orbital_key != _orbital_key:
 			_orbital_key = orbital_key
@@ -113,32 +125,31 @@ class NetworkMap extends Control:
 			var node: Dictionary = snapshot.nodes[id]
 			if node.definition.kind != "ORBITAL" or not _shown.has(id):
 				continue
-			key.append([id, node.definition.duplicate(true), node.status, _local_contact(id),
+			key.append([id, _position_definition(node.definition), node.status, _local_contact(id),
 				selection_kind == "node" and selection_id == id,
-				not preview_nodes.is_empty() and preview_nodes[-1] == id, id in eligible_nodes])
+				not preview_nodes.is_empty() and preview_nodes[-1] == id, id in eligible_nodes, _hovering("node", id)])
 		return key
+
+	# Extract the exact schematic position/class inputs rather than copying the
+	# complete directory definition (services, names, etc.).
+	func _position_definition(definition: Dictionary) -> Array:
+		return [definition.kind, definition.position, definition.get("orbital_id", ""), definition.get("orbit_class", "")]
 
 	# Compare only map-visible semantics. Registers still receive the complete
 	# snapshot every refresh, including all ages, byte counts and capacities.
 	func _visual_signature() -> Array:
-		var active_edges := {}
-		var key: Array = [selection_kind, selection_id, preview_edges.duplicate(),
+		var key: Array = [palette_id, selection_kind, selection_id, preview_edges.duplicate(),
 			preview_nodes.duplicate(), eligible_edges.duplicate(), eligible_nodes.duplicate(),
-			preview_uplink, preview_prefix_count, _shown.duplicate(), chain_marks()]
+			preview_uplink, preview_prefix_count, _shown.duplicate(), _operation_marks]
 		for id in snapshot.nodes:
 			var node: Dictionary = snapshot.nodes[id]
-			if node.status == "REACHABLE":
-				for edge in node.path.get("edges", []):
-					active_edges[edge] = true
 			if _shown.has(id):
-				key.append([id, node.definition.duplicate(true), node.status, _local_contact(id),
+				key.append([id, _position_definition(node.definition), node.definition.get("forward", false), node.status, _local_contact(id),
 					node.path.get("edges", []).duplicate() if node.status == "REACHABLE" else [],
 					node.path.get("uplink", "") if node.status == "REACHABLE" else ""])
-		for id in snapshot.edges:
-			if not _edge_visible(id, active_edges):
-				continue
+		for id in _visible_edges:
 			var edge: Dictionary = snapshot.edges[id]
-			key.append([id, edge.a, edge.b, edge.configured, edge.predicted,
+			key.append([id, edge.a, edge.b, edge.configured, edge.predicted, _active_edges.has(id),
 				not edge.connection.operation.is_empty(), edge.has("orbital_id"), edge.has("crosslink")])
 		for link in snapshot.uplinks:
 			if link.configured:
@@ -186,8 +197,14 @@ class NetworkMap extends Control:
 
 	func _ready() -> void:
 		set_process(false)
-		# Parent draws terrain and clipped links. Ground marks retain their
-		# panorama geometry; orbital marks, frame and traffic draw above.
+		# Preserve original painter order: backdrop, parent connection lists,
+		# then ground/orbital marks, frame and traffic. The backdrop cannot
+		# intercept input; the parent still owns all GUI events.
+		_backdrop_layer = Node2D.new()
+		_backdrop_layer.name = "TerrainBackdrop"
+		_backdrop_layer.show_behind_parent = true
+		add_child(_backdrop_layer)
+		_backdrop_layer.draw.connect(_draw_backdrop)
 		_ground_layer = Node2D.new()
 		_ground_layer.name = "GroundInstallationMarks"
 		add_child(_ground_layer)
@@ -220,18 +237,19 @@ class NetworkMap extends Control:
 		else:
 			_apply_pan(pan)
 		_clear_hits()
+		_sync_node_hits()
 		queue_redraw()
 		if is_instance_valid(_orbital_layer):
 			_orbital_layer.queue_redraw()
-		if is_instance_valid(_border_layer):
-			_border_layer.queue_redraw()
+		_sync_backdrop_and_frame()
 		_sync_ground_layer()
 		# A layer that drew at zero size may have no retained commands yet.
 		if is_instance_valid(_ground_layer):
 			_ground_layer.queue_redraw()
-		_rebuild_traffic_segments()
+		_sync_traffic_geometry()
 
 	func _clear_hits() -> void:
+		_node_hit_key = []
 		_hit_nodes.clear()
 		_hit_edges.clear()
 		_hit_uplinks.clear()
@@ -240,19 +258,81 @@ class NetworkMap extends Control:
 		_clear_hover()
 
 	func _clear_hover() -> void:
-		if not _hover.is_empty():
-			var orbital_hover := _has_orbital_hover(_hover)
-			_hover.clear()
-			queue_redraw()
-			_sync_ground_layer()
-			if orbital_hover and is_instance_valid(_orbital_layer):
-				_orbital_layer.queue_redraw()
+		_set_hover([])
+
+	func _set_hover(candidates: Array) -> void:
+		if candidates == _hover:
+			return
+		var orbital_hover := _has_orbital_hover(_hover) or _has_orbital_hover(candidates)
+		_hover = candidates
+		# Pointer hits can only produce nodes. Connections are telemetry,
+		# not hover targets, so they never need a pointer-driven redraw.
+		_sync_ground_layer()
+		if orbital_hover and is_instance_valid(_orbital_layer):
+			_sync_orbital_layer()
 
 	func _has_orbital_hover(items: Array) -> bool:
 		for item in items:
 			if snapshot.get("nodes", {}).get(item.id, {}).get("definition", {}).get("kind", "") == "ORBITAL":
 				return true
 		return false
+
+	# The hit transform and geometry belong to the current publication and
+	# effective viewport, not to the last deferred CanvasItem draw. The
+	# ordered key holds exactly the visible glyph positions and hit classes.
+	func _sync_node_hits() -> void:
+		_scale_factor = view_scale()
+		var extent := visible_extent()
+		_origin = Vector2(maxf(0.0, size.x - extent.x * _scale_factor) * 0.5, 0.0)
+		var crop := Rect2(Vector2.ZERO, extent)
+		var key: Array = []
+		if not snapshot.is_empty() and size.x > 0.0 and size.y > 0.0:
+			if crop.has_point(ground_point("MERIDIAN")):
+				key.append(["MERIDIAN", ground_point("MERIDIAN"), "station"])
+			for id in snapshot.nodes:
+				if not _shown.has(id):
+					continue
+				var p := _point(id)
+				if not crop.has_point(p):
+					continue
+				var definition: Dictionary = snapshot.nodes[id].definition
+				var kind := "ground"
+				if definition.kind == "ORBITAL":
+					kind = "heo" if definition.get("orbit_class", "") == "HEO" else "leo"
+				key.append([id, p, kind])
+		if key == _node_hit_key:
+			return
+		_node_hit_key = key
+		_hit_nodes.clear()
+		_hit_glyphs.clear()
+		for label_id in _hit_labels.keys():
+			if label_id.begins_with("node/"):
+				_hit_labels.erase(label_id)
+		for entry in key:
+			var id: String = entry[0]
+			var p: Vector2 = entry[1]
+			match entry[2]:
+				"station":
+					var rect := _station_rect()
+					_hit_nodes[id] = rect
+					_hit_glyphs[id] = rect
+					_record_label("node", id, Rect2(p + Vector2(-33, 6), Vector2(80, 18)))
+				"heo", "leo":
+					var heo: bool = entry[2] == "heo"
+					_hit_nodes[id] = Rect2(p - Vector2(17, 14), Vector2(34, 36))
+					_hit_glyphs[id] = Rect2(p - Vector2(8, 8), Vector2(16, 16))
+					_record_label("node", id, Rect2(p + Vector2(-22 if heo else -15, 9), Vector2(90 if heo else 31, 15)))
+				_:
+					_hit_nodes[id] = Rect2(p - Vector2(40,22), Vector2(80,58))
+					_hit_glyphs[id] = Rect2(p - Vector2(22,22), Vector2(44,44))
+					_record_label("node", id, Rect2(p + Vector2(-29, 22), Vector2(80, 24)))
+		# A disappearing contact must not retain an invalid hover. Retain
+		# order/ambiguity for remaining visible nodes.
+		var retained: Array = []
+		for item in _hover:
+			if _hit_nodes.has(item.id):
+				retained.append(item)
+		_set_hover(retained)
 
 	func _hovering(kind: String, id: String) -> bool:
 		return {"kind": kind, "id": id} in _hover
@@ -308,12 +388,12 @@ class NetworkMap extends Control:
 			capture.begin_scope("ui.network_pan")
 		pan = next
 		_clear_hits()
+		_sync_node_hits()
 		queue_redraw()
+		_sync_backdrop_and_frame()
 		_sync_ground_layer()
 		pan_changed.emit(pan)
-		# No active routes means there is no moving geometry to rebuild.
-		if not _traffic_routes.is_empty():
-			_rebuild_traffic_segments()
+		_sync_traffic_geometry()
 		if capture != null:
 			capture.end_scope()
 
@@ -403,7 +483,8 @@ class NetworkMap extends Control:
 
 	func _update_visibility() -> void:
 		_shown = {"MERIDIAN": true}
-		var active_edges := {}
+		_active_edges = {}
+		var relevant_edges: Array = []
 		for id in snapshot.nodes:
 			var node: Dictionary = snapshot.nodes[id]
 			var definition: Dictionary = node.definition
@@ -411,13 +492,14 @@ class NetworkMap extends Control:
 				_shown[id] = true
 			if node.get("status", "") == "REACHABLE":
 				for edge in node.get("path", {}).get("edges", []):
-					active_edges[edge] = true
+					_active_edges[edge] = true
 		if selection_kind == "node" and snapshot.nodes.has(selection_id):
 			_shown[selection_id] = true
 		for id in preview_nodes:
 			_shown[id] = true
 		for id in snapshot.edges:
-			if _edge_relevant(id, active_edges):
+			if _edge_relevant(id, _active_edges):
+				relevant_edges.append(id)
 				var edge: Dictionary = snapshot.edges[id]
 				_shown[edge.a] = true
 				_shown[edge.b] = true
@@ -445,6 +527,12 @@ class NetworkMap extends Control:
 			for id in _shown.keys():
 				if snapshot.nodes.has(id) and snapshot.nodes[id].definition.kind == "ORBITAL" and not relevant.has(id):
 					_shown.erase(id)
+		_visible_edges = []
+		for id in relevant_edges:
+			var edge: Dictionary = snapshot.edges[id]
+			if _shown.has(edge.a) and _shown.has(edge.b):
+				_visible_edges.append(id)
+		_operation_marks = chain_marks()
 
 	# Clip mixed-layer segments to the logical map viewport before drawing
 	# or recording hit regions. The ground translation is never applied to
@@ -534,17 +622,54 @@ class NetworkMap extends Control:
 				marks[id].append("%d/%d %s" % [i + 1, chain.path.edges.size(), phase])
 		return marks
 
+	# The original cropped texture command and fixed map captions are
+	# retained together. Panning changes the source rect, but route,
+	# selection and observation changes alone cannot invalidate them.
+	func _sync_backdrop_and_frame() -> void:
+		if not is_instance_valid(_backdrop_layer) or not is_instance_valid(_border_layer):
+			return
+		var populated := not snapshot.is_empty()
+		var next_backdrop: Array = [populated, size, palette_id, pan]
+		if next_backdrop != _backdrop_key:
+			_backdrop_key = next_backdrop
+			_backdrop_layer.queue_redraw()
+		var next_frame: Array = [populated, size, palette_id]
+		if next_frame != _frame_key:
+			_frame_key = next_frame
+			_border_layer.queue_redraw()
+
+	func _draw_backdrop() -> void:
+		if snapshot.is_empty() or size.x <= 0.0 or size.y <= 0.0:
+			return
+		var capture: Profiler = draw_profiler_source.call() if draw_profiler_source.is_valid() else null
+		if capture != null:
+			capture.begin_scope("ui.network_draw_backdrop")
+		var factor := view_scale()
+		var extent := visible_extent()
+		var origin := Vector2(maxf(0.0, size.x - extent.x * factor) * 0.5, 0.0)
+		var fill := Colors.color(palette_id, "panel")
+		var muted := Colors.color(palette_id, "muted")
+		var border := Colors.color(palette_id, "border")
+		_backdrop_layer.draw_rect(Rect2(Vector2.ZERO, size), fill)
+		_backdrop_layer.draw_set_transform(origin, 0.0, Vector2.ONE * factor)
+		# One cached imported texture; no live vector rasterization or
+		# per-frame terrain mesh. Tint monochrome artwork with the palette.
+		_backdrop_layer.draw_rect(Rect2(Vector2.ZERO, extent), fill)
+		_backdrop_layer.draw_texture_rect_region(TERRAIN, Rect2(Vector2.ZERO, extent), Rect2(Vector2(pan, 0), extent), muted)
+		_backdrop_layer.draw_line(Vector2(8, 66), Vector2(extent.x - 8, 66), border, 0.8)
+		_label(Vector2(12, 17), "HEO // LOGICAL", muted, 12, _backdrop_layer)
+		_label(Vector2(12, 82), "LEO", muted, 12, _backdrop_layer)
+		_label(Vector2(12, 166), "REGIONAL RELIEF / NTS", muted, 12, _backdrop_layer)
+		_backdrop_layer.draw_set_transform(Vector2.ZERO)
+		if capture != null:
+			capture.end_scope()
+
 	func _draw() -> void:
 		if snapshot.is_empty() or size.x <= 0.0 or size.y <= 0.0:
 			return
 		var capture: Profiler = draw_profiler_source.call() if draw_profiler_source.is_valid() else null
 		if capture != null:
 			capture.begin_scope("ui.network_draw_map")
-		_scale_factor = view_scale()
-		var extent := visible_extent()
-		var spare := size - extent * _scale_factor
-		_origin = Vector2(maxf(0.0, spare.x) * 0.5, 0.0)
-		draw_rect(Rect2(Vector2.ZERO, size), Colors.color(palette_id, "panel"))
 		draw_set_transform(_origin, 0.0, Vector2.ONE * _scale_factor)
 		var border := Colors.color(palette_id, "border")
 		var muted := Colors.color(palette_id, "muted")
@@ -552,38 +677,25 @@ class NetworkMap extends Control:
 		var accent := Colors.color(palette_id, "accent")
 		var warning := Colors.color(palette_id, "warning")
 		var fill := Colors.color(palette_id, "panel")
-		_hit_nodes.clear()
+		# Preserve noninteractive route geometry records without touching node hits.
 		_hit_edges.clear()
 		_hit_uplinks.clear()
-		_hit_glyphs.clear()
-		_hit_labels.clear()
-		# One cached imported texture; no live vector rasterization or
-		# per-frame terrain mesh. Tint monochrome artwork with the palette.
-		draw_rect(Rect2(Vector2.ZERO, extent), fill)
-		draw_texture_rect_region(TERRAIN, Rect2(Vector2.ZERO, extent), Rect2(Vector2(pan, 0), extent), muted)
-		draw_line(Vector2(8, 66), Vector2(extent.x - 8, 66), border, 0.8)
-		_label(Vector2(12, 17), "HEO // LOGICAL", muted, 12)
-		_label(Vector2(12, 82), "LEO", muted, 12)
-		_label(Vector2(12, 166), "REGIONAL RELIEF / NTS", muted, 12)
-		var active_edges := {}
+		for label_id in _hit_labels.keys():
+			if not label_id.begins_with("node/"):
+				_hit_labels.erase(label_id)
+		var active_edges := _active_edges
 		var selected_path: Dictionary = {}
-		var marks := chain_marks()
+		var marks := _operation_marks
 		var inspected_bridge: Dictionary = snapshot.bridges.get(selection_id, {}) if selection_kind == "bridge" else {}
 		var bridge_edges: Array = []
 		for hop in inspected_bridge.get("orbital_hops", []):
 			bridge_edges.append(hop[0])
-		for id in snapshot.nodes:
-			var node: Dictionary = snapshot.nodes[id]
-			if node.status != "REACHABLE":
-				continue
-			for edge in node.path.get("edges", []):
-				active_edges[edge] = true
-			if selection_kind == "node" and selection_id == id:
+		if selection_kind == "node":
+			var node: Dictionary = snapshot.nodes.get(selection_id, {})
+			if node.get("status", "") == "REACHABLE":
 				selected_path = node.path
-		for id in snapshot.edges:
+		for id in _visible_edges:
 			var edge: Dictionary = snapshot.edges[id]
-			if not _edge_visible(id, active_edges):
-				continue
 			var segment := _clip_segment(_point(edge.a), _point(edge.b))
 			if segment.is_empty():
 				continue
@@ -662,26 +774,6 @@ class NetworkMap extends Control:
 				draw_rect(label_rect, bright, false, 1.0)
 			_label(mid + Vector2(-21,4),link.id,ink,11)
 			_record_label("uplink", link.id, label_rect)
-		# Record node hits in the same directory order as the original map.
-		var station_rect := _station_rect()
-		if Rect2(Vector2.ZERO, extent).has_point(ground_point("MERIDIAN")):
-			_hit_nodes["MERIDIAN"] = station_rect
-			_hit_glyphs["MERIDIAN"] = station_rect
-			_record_label("node", "MERIDIAN", Rect2(ground_point("MERIDIAN") + Vector2(-33, 6), Vector2(80, 18)))
-		for id in snapshot.nodes:
-			var node: Dictionary = snapshot.nodes[id]
-			var p := _point(id)
-			if not _shown.has(id) or not Rect2(Vector2.ZERO, extent).has_point(p):
-				continue
-			if node.definition.kind == "ORBITAL":
-				var heo: bool = node.definition.get("orbit_class", "") == "HEO"
-				_hit_nodes[id] = Rect2(p - Vector2(17, 14), Vector2(34, 36))
-				_hit_glyphs[id] = Rect2(p - Vector2(8, 8), Vector2(16, 16))
-				_record_label("node", id, Rect2(p + Vector2(-22 if heo else -15, 9), Vector2(90 if heo else 31, 15)))
-			else:
-				_hit_nodes[id] = Rect2(p - Vector2(40,22), Vector2(80,58))
-				_hit_glyphs[id] = Rect2(p - Vector2(22,22), Vector2(44,44))
-				_record_label("node", id, Rect2(p + Vector2(-29, 22), Vector2(80, 24)))
 		draw_set_transform(Vector2.ZERO)
 		if capture != null:
 			capture.end_scope()
@@ -766,8 +858,8 @@ class NetworkMap extends Control:
 		if capture != null:
 			capture.end_scope()
 
-	# Fixed orbital drawing is independent of horizontal pan. Its hit
-	# rectangles are still recorded by the parent in the original order.
+	# Fixed orbital drawing is independent of horizontal pan. Node hit
+	# rectangles are maintained independently in original directory order.
 	func _draw_orbitals() -> void:
 		if snapshot.is_empty() or size.x <= 0.0 or size.y <= 0.0:
 			return
@@ -850,13 +942,7 @@ class NetworkMap extends Control:
 		if event is InputEventMouseMotion:
 			if not _dragging:
 				var candidates := hit_candidates((event.position - _origin) / maxf(_scale_factor, 0.001))
-				if candidates != _hover:
-					var orbital_hover := _has_orbital_hover(_hover) or _has_orbital_hover(candidates)
-					_hover = candidates
-					queue_redraw()
-					_sync_ground_layer()
-					if orbital_hover and is_instance_valid(_orbital_layer):
-						_orbital_layer.queue_redraw()
+				_set_hover(candidates)
 				return
 			if not (event.button_mask & MOUSE_BUTTON_MASK_LEFT):
 				cancel_drag()
@@ -912,6 +998,8 @@ class NetworkMap extends Control:
 		if interval <= _traffic_interval:
 			return
 		_traffic_interval = interval
+		if not is_visible_in_tree():
+			return
 		_traffic_age = 0.0
 		_traffic_routes = sample.get("routes", []).duplicate(true)
 		if native.get("interval_end", -1) == interval:
@@ -922,34 +1010,32 @@ class NetworkMap extends Control:
 				for direction in ["tx", "rx"]:
 					if row.get("native_" + direction, 0) > 0:
 						_traffic_routes.append({"uplink": link.id, "nodes": [link.target], "edges": [], "direction": direction, "bytes": row["native_" + direction]})
-		_rebuild_traffic_segments()
+		_sync_traffic_geometry(true)
 
 	func _traffic_visibility() -> void:
 		if not is_visible_in_tree():
 			_traffic_routes.clear()
 			_traffic_segments.clear()
+			_traffic_geometry_key = []
 			_traffic_interval = -2
 			_animate_traffic()
 			set_process(false)
 
-	func _rebuild_traffic_segments() -> void:
-		if not is_instance_valid(_traffic_layer):
-			return
-		_traffic_segments.clear()
+	# Resolve only observed hops, with the original first-occurrence
+	# deduplication order. No selection, hover or preview dependency.
+	func _traffic_candidates() -> Array:
+		var candidates: Array = []
+		if _traffic_routes.is_empty() or snapshot.is_empty():
+			return candidates
 		var used := {}
-		var factor := view_scale()
-		var origin := Vector2(maxf(0.0, size.x - visible_extent().x * factor) * 0.5, 0.0)
-		_traffic_layer.position = origin
-		_traffic_layer.scale = Vector2.ONE * factor
+		var linked := {}
+		for link in snapshot.get("uplinks", []):
+			if link.linked:
+				linked[[link.id, link.target]] = true
 		for route in _traffic_routes:
 			if route.bytes <= 0 or route.nodes.is_empty():
 				continue
-			var link_found := false
-			for link in snapshot.get("uplinks", []):
-				if link.id == route.uplink and link.linked and link.target == route.nodes[0]:
-					link_found = true
-					break
-			if not link_found:
+			if not linked.has([route.uplink, route.nodes[0]]):
 				continue
 			for i in range(route.nodes.size()):
 				var a_id: String = "MERIDIAN" if i == 0 else route.nodes[i - 1]
@@ -972,26 +1058,65 @@ class NetworkMap extends Control:
 					var swap := a
 					a = b
 					b = swap
-				var clipped := _clip_segment(a, b)
-				if clipped.is_empty() or a.distance_to(b) < 1.0:
-					continue
-				# Use the full segment for motion, not its clipped endpoints,
-				# so panning never changes the represented direction.
-				_traffic_segments.append({"a": a, "b": b, "angle": (b - a).angle(), "count": clampi(ceili(float(route.bytes) / 32.0), 1, 4)})
-				if _traffic_segments.size() >= TRAFFIC_LIMIT:
-					break
-			if _traffic_segments.size() >= TRAFFIC_LIMIT:
+				candidates.append([a, b, clampi(ceili(float(route.bytes) / 32.0), 1, 4)])
+		return candidates
+
+	func _sync_traffic_geometry(restart_phase: bool = false) -> void:
+		if not is_instance_valid(_traffic_layer):
+			return
+		var factor := view_scale()
+		var extent := visible_extent()
+		var origin := Vector2(maxf(0.0, size.x - extent.x * factor) * 0.5, 0.0)
+		if _traffic_layer.position != origin:
+			_traffic_layer.position = origin
+		if _traffic_layer.scale != Vector2.ONE * factor:
+			_traffic_layer.scale = Vector2.ONE * factor
+		if _traffic_routes.is_empty() and _traffic_segments.is_empty() and _traffic_geometry_key.is_empty():
+			set_process(false)
+			return
+		var candidates := _traffic_candidates()
+		var key: Array = [extent, candidates] if not candidates.is_empty() else []
+		if key != _traffic_geometry_key:
+			_traffic_geometry_key = key
+			_rebuild_traffic_segments(candidates)
+			_animate_traffic()
+		elif restart_phase:
+			# Equal geometry in a new completed interval still restarts
+			# the pulse phase. Do not retain the old glyph positions.
+			_animate_traffic()
+		# Expire fresh observations even when all hops are outside the crop.
+		# This bounded lifetime prevents a later pan replaying old traffic.
+		set_process(is_visible_in_tree() and not _traffic_routes.is_empty() and _traffic_age < TRAFFIC_SECONDS)
+
+	func _rebuild_traffic_segments(candidates: Array) -> void:
+		var capture: Profiler = draw_profiler_source.call() if draw_profiler_source.is_valid() else null
+		if capture != null:
+			capture.begin_scope("ui.network_prepare_traffic")
+		var segments: Array = []
+		for candidate in candidates:
+			var a: Vector2 = candidate[0]
+			var b: Vector2 = candidate[1]
+			var clipped := _clip_segment(a, b)
+			if clipped.is_empty() or a.distance_to(b) < 1.0:
+				continue
+			# Motion always uses full endpoints, not clipped endpoints.
+			segments.append({"a": a, "b": b, "angle": (b - a).angle(), "count": candidate[2]})
+			if segments.size() >= TRAFFIC_LIMIT:
 				break
-		_animate_traffic()
-		set_process(is_visible_in_tree() and not _traffic_segments.is_empty() and _traffic_age < TRAFFIC_SECONDS)
+		_traffic_segments = segments
+		if capture != null:
+			capture.end_scope()
 
 	func _process(delta: float) -> void:
 		_traffic_age += delta
 		if _traffic_age >= TRAFFIC_SECONDS:
 			_traffic_routes.clear()
 			_traffic_segments.clear()
+			_traffic_geometry_key = []
 			set_process(false)
-		_animate_traffic()
+			_animate_traffic()
+		elif not _traffic_segments.is_empty():
+			_animate_traffic()
 
 	func _animate_traffic() -> void:
 		if not is_instance_valid(_traffic_layer):
@@ -1825,7 +1950,6 @@ func _refresh_link_register() -> void:
 		_link_register.move_child(row, index)
 		index += 1
 		row.text = entry.text
-		row.tooltip_text = entry.text
 		row.disabled = entry.kind.is_empty()
 		row.set_pressed_no_signal(selection_kind == entry.kind and selected_id == entry.id)
 		row.set_command_binding([] if row.disabled else [entry.kind, entry.id])
@@ -1887,7 +2011,6 @@ func _refresh_connections() -> void:
 			_connection_rows[id] = button
 		var row = _connection_rows[id]
 		row.text = entry.text
-		row.tooltip_text = entry.text
 		row.set_command_binding([id, entry.owner, entry.build, _selection.duplicate(true)])
 	_connection_register.visible = not entries.is_empty()
 	_connection_heading.visible = not entries.is_empty()
@@ -1936,7 +2059,6 @@ func _refresh_operations() -> void:
 		var target: String = chain.path.nodes[-1]
 		var row = _operation_rows[uplink]
 		row.text = "%s > %s\n%s / %d/%d / %s" % [uplink, target, chain.desired, chain.next_index, chain.path.edges.size(), outcome]
-		row.tooltip_text = "%s\n%s\n%s" % [" > ".join(PackedStringArray(chain.path.nodes)), outcome, _stamp(chain.ended_at if chain.ended_at >= 0 else chain.started_at)]
 		row.disabled = uplink not in _ids("uplink")
 		row.set_command_binding([] if row.disabled else [uplink, chain.id])
 		row.add_theme_color_override("font_color", Palettes.color(palette_id, "warning" if chain.status in ["UNCERTAIN", "INTERRUPTED"] else "text_bright"))
@@ -2269,5 +2391,4 @@ func command_slots() -> Dictionary:
 
 func show_result(result: Dictionary) -> void:
 	_result.text = result.message
-	_result.tooltip_text = result.message
 	_result.add_theme_color_override("font_color",Palettes.color(palette_id,"accent" if result.accepted else "warning"))

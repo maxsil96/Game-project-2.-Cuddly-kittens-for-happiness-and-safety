@@ -468,7 +468,7 @@ static func draw_prepared_readout(target: CanvasItem, at: Vector2, layout: Dicti
 	for run in layout.runs:
 		# Punctuation, native fallback glyphs, conventional text and markers
 		# are order barriers. Do not collect across transforms or atlases.
-		var batch_digit := texture_runs and run.segment and not run.get("marker",false) and int(run.pixels) < 14 and compact_pixel_advance("0",run.pixels,screen.x.x) >= 4 and _numeric_char(run.text)
+		var batch_digit: bool = texture_runs and run.segment and not run.get("marker",false) and int(run.pixels) < 14 and compact_pixel_advance("0",run.pixels,screen.x.x) >= 4 and _numeric_char(run.text)
 		if not batch_digit and not pending.is_empty():
 			_flush_compact_regions(target,pending)
 		var next_role: String = run.role

@@ -1,0 +1,302 @@
+# Opt-in Windows graphical benchmark; no admin, ETW, or installs.
+[CmdletBinding()]
+param(
+    [string]$GodotExe,
+    [string]$BaselineRef = '1c5f23d889513f783a76210a2882559661aca308',
+    [string]$CandidateRef = 'HEAD',
+    [ValidateRange(1,10)][int]$SampleSeconds = 1,
+    [ValidateRange(60,600)][int]$RunTimeoutSeconds = 120,
+    [ValidateRange(60,1800)][int]$ImportTimeoutSeconds = 600
+)
+Set-StrictMode -Version Latest
+$ErrorActionPreference = 'Stop'
+if ($env:OS -ne 'Windows_NT') { throw 'Requires an interactive Windows desktop.' }
+$repoRoot = (Resolve-Path (Join-Path $PSScriptRoot '..\..')).Path
+function Invoke-Git([string[]]$Arguments) {
+    $out = & git -C $repoRoot @Arguments
+    if ($LASTEXITCODE -ne 0) { throw "Git failed: $($Arguments -join ' ')" }
+    return $out
+}
+function UnixNow { return ([DateTimeOffset]::UtcNow.ToUnixTimeMilliseconds() / 1000.0) }
+if (-not $GodotExe) {
+    $paths = @(Get-Process -Name 'Godot*' -ErrorAction SilentlyContinue |
+        ForEach-Object { try { $_.Path } catch {} } | Where-Object { $_ } | Sort-Object -Unique)
+    if ($paths.Count -eq 1) { $GodotExe = $paths[0] }
+    else {
+        $command = Get-Command godot.exe -ErrorAction SilentlyContinue
+        if ($command) { $GodotExe = $command.Source }
+    }
+}
+if (-not $GodotExe) { throw 'Specify -GodotExe with the full path to your Godot editor executable, or leave exactly one Godot editor open.' }
+$GodotExe = (Resolve-Path -LiteralPath $GodotExe).Path
+if ($GodotExe -match '_console\.exe$') {
+    $GodotExe = $GodotExe -replace '_console\.exe$','.exe'
+    if (-not (Test-Path -LiteralPath $GodotExe)) { throw 'Specify the non-console Godot executable.' }
+}
+if (@(Invoke-Git @('status','--porcelain','--untracked-files=no')).Count) {
+    Write-Warning 'Tracked local changes are NOT tested; only committed revisions are used.'
+}
+$baseline = [string](Invoke-Git @('rev-parse','--verify',"$BaselineRef^{commit}"))
+$candidate = [string](Invoke-Git @('rev-parse','--verify',"$CandidateRef^{commit}"))
+if ($baseline -eq $candidate) { throw 'Baseline and candidate resolve to the same revision.' }
+$runId = [DateTime]::UtcNow.ToString('yyyyMMddTHHmmssfffZ') + '-' + $PID
+$tempRoot = Join-Path ([IO.Path]::GetTempPath()) "meridian-render-$runId"
+$outputDir = Join-Path $repoRoot 'benchmarks\results'
+$scene = 'res://tests/comms_etw_capture.tscn'
+$worktrees = [System.Collections.Generic.List[string]]::new()
+$results = [System.Collections.Generic.List[object]]::new()
+$logical = [Environment]::ProcessorCount
+$null = New-Item -ItemType Directory -Path $tempRoot,$outputDir -Force
+$gpuClass = 'Win32_PerfFormattedData_GPUPerformanceCounters_GPUEngine'
+$gpuSupported = $false
+$gpuProbeError = $null
+try {
+    $null = Get-CimClass -ClassName $gpuClass -OperationTimeoutSec 3
+    $gpuSupported = $true
+} catch { $gpuProbeError = $_.Exception.Message; Write-Warning 'GPU engine counters unavailable; CPU sampling will still run.' }
+
+function New-GodotProcess([string]$Project,[string]$Arguments,[string]$LogName) {
+    $opts = @{
+        FilePath=$GodotExe; ArgumentList=('--path "' + $Project + '" ' + $Arguments)
+        WorkingDirectory=$Project; PassThru=$true
+        RedirectStandardOutput=(Join-Path $tempRoot "$LogName.stdout.log")
+        RedirectStandardError=(Join-Path $tempRoot "$LogName.stderr.log")
+    }
+    return Start-Process @opts
+}
+function Stop-OwnedProcess($Process) {
+    if ($null -ne $Process) {
+        try {
+            if (-not $Process.HasExited) { $Process.Kill(); $null = $Process.WaitForExit(5000) }
+        } finally { $Process.Dispose() }
+    }
+}
+function Import-Project([string]$Project,[string]$Label) {
+    $process = $null
+    try {
+        $process = New-GodotProcess $Project '--headless --editor --import' "$Label-import"
+        if (-not $process.WaitForExit($ImportTimeoutSeconds * 1000)) { throw "Import timeout ($Label)." }
+        if ($process.ExitCode -ne 0) { throw "Import failed ($Label): exit $($process.ExitCode)." }
+    } finally { Stop-OwnedProcess $process }
+}
+function Read-Cpu($Process) {
+    $Process.Refresh()
+    $threads = @{}
+    $processMs = [double]$Process.TotalProcessorTime.TotalMilliseconds
+    foreach ($thread in $Process.Threads) {
+        try {
+            $key = "$($thread.Id):$($thread.StartTime.ToUniversalTime().Ticks)"
+            $threads[$key] = [double]$thread.TotalProcessorTime.TotalMilliseconds
+        } catch { } # inaccessible/exited thread is not a zero observation
+    }
+    return @{ unix=(UnixNow); tick=[Diagnostics.Stopwatch]::GetTimestamp(); cpu_ms=$processMs; threads=$threads }
+}
+function Read-Gpu([int]$GamePid) {
+    $start = UnixNow
+    if (-not $gpuSupported) { return @{start_unix=$start; end_unix=$start; available=$false; instances=@(); error='GPU counter class unavailable'} }
+    try {
+        $rows = @(Get-CimInstance -ClassName $gpuClass -Filter "Name LIKE 'pid_$($GamePid)_%'" -OperationTimeoutSec 3 |
+            Where-Object { $_.Name -match "^pid_$($GamePid)_" } |
+            ForEach-Object { @{name=[string]$_.Name; utilization_percent=[double]$_.UtilizationPercentage} })
+        return @{start_unix=$start; end_unix=(UnixNow); available=($rows.Count -gt 0); instances=$rows; error=$null}
+    } catch { return @{start_unix=$start; end_unix=(UnixNow); available=$false; instances=@(); error=$_.Exception.Message} }
+}
+function Read-Interval($Previous,$Current,$Process) {
+    $elapsedMs = ($Current.tick - $Previous.tick) * 1000.0 / [Diagnostics.Stopwatch]::Frequency
+    if ($elapsedMs -le 0 -or $Current.cpu_ms -lt $Previous.cpu_ms) { return $null }
+    $threadRows = @(foreach ($key in $Current.threads.Keys) {
+        if ($Previous.threads.ContainsKey($key)) {
+            $delta = $Current.threads[$key] - $Previous.threads[$key]
+            if ($delta -ge 0) { @{thread_key=$key; cpu_ms=$delta; one_core_percent=(100.0*$delta/$elapsedMs)} }
+        }
+    })
+    $deltaMs = $Current.cpu_ms - $Previous.cpu_ms
+    return @{
+        start_unix=$Previous.unix; end_unix=$Current.unix; duration_ms=$elapsedMs
+        process_cpu_ms=$deltaMs; process_one_core_percent=(100.0*$deltaMs/$elapsedMs)
+        process_machine_percent=(100.0*$deltaMs/$elapsedMs/$logical)
+        threads=$threadRows; gpu=(Read-Gpu $Process.Id)
+    }
+}
+function Find-Report([string]$Folder,[int]$GamePid,[double]$Launched) {
+    foreach ($file in @(Get-ChildItem -LiteralPath $Folder -Filter "profile_*_$($GamePid)_*.json" -File -ErrorAction SilentlyContinue)) {
+        if ($file.LastWriteTimeUtc -lt [DateTimeOffset]::FromUnixTimeMilliseconds([long]($Launched*1000)).UtcDateTime.AddSeconds(-1)) { continue }
+        $txt = [IO.Path]::ChangeExtension($file.FullName,'.txt')
+        if (-not (Test-Path -LiteralPath $txt)) { continue }
+        try {
+            $data = Get-Content -LiteralPath $file.FullName -Raw | ConvertFrom-Json
+            if ($data.protocol -ne 'comms-etw-frozen-v1' -or $data.process_id -ne $GamePid) { continue }
+            $handle = [IO.File]::Open($txt,[IO.FileMode]::Open,[IO.FileAccess]::Read,[IO.FileShare]::None)
+            try { if ($handle.Length -eq 0) { continue } } finally { $handle.Dispose() }
+            return @{file=$file.FullName; txt=$txt; data=$data}
+        } catch { } # wait for both report files to finish writing
+    }
+    return $null
+}
+function Assert-Report($Report,[string]$Revision) {
+    $data = $Report.data
+    if ($data.revision -ne $Revision -or $data.interrupted -or $data.error -or @($data.comparisons).Count -ne 1) {
+        throw "Unexpected/incomplete benchmark report: $($Report.file). Error: $($data.error)"
+    }
+    $row = $data.comparisons[0]
+    if ((-not $row.frozen) -or $row.viewport_timing -or $row.advanced_seconds -ne 0 -or $row.publications -ne 0 -or
+        $row.wall_us -lt 30000000 -or $row.sample_end_unix_seconds -le $row.sample_start_unix_seconds -or
+        $data.max_fps -ne 0 -or $data.vsync_actual -ne 0 -or $data.embedded) {
+        throw "Unexpected workload, timing or display settings: $($Report.file)"
+    }
+    return $row
+}
+function Summarize-Samples($Samples,$Row) {
+    $inside = @($Samples | Where-Object { $_.start_unix -ge $Row.sample_start_unix_seconds -and $_.end_unix -le $Row.sample_end_unix_seconds })
+    $cpuMs = 0.0; $wallMs = 0.0; $threads = @{}
+    foreach ($sample in $inside) {
+        $cpuMs += $sample.process_cpu_ms; $wallMs += $sample.duration_ms
+        foreach ($thread in $sample.threads) {
+            if (-not $threads.ContainsKey($thread.thread_key)) { $threads[$thread.thread_key] = @{cpu_ms=0.0; duration_ms=0.0; intervals=0} }
+            $entry = $threads[$thread.thread_key]
+            $entry.cpu_ms += $thread.cpu_ms; $entry.duration_ms += $sample.duration_ms; $entry.intervals++
+        }
+    }
+    $threadSummary = @(foreach ($key in $threads.Keys) {
+        $entry = $threads[$key]
+        @{thread_key=$key; cpu_ms=$entry.cpu_ms; observed_duration_ms=$entry.duration_ms; intervals=$entry.intervals
+            one_core_percent=100.0*$entry.cpu_ms/$entry.duration_ms}
+    })
+    $gpuInside = @($inside | Where-Object { $_.gpu.start_unix -ge $Row.sample_start_unix_seconds -and $_.gpu.end_unix -le $Row.sample_end_unix_seconds })
+    $gpuRows = @($gpuInside | Where-Object { $_.gpu.available })
+    $engines = @{}
+    foreach ($sample in $gpuRows) {
+        foreach ($instance in $sample.gpu.instances) {
+            if (-not $engines.ContainsKey($instance.name)) { $engines[$instance.name] = [System.Collections.Generic.List[double]]::new() }
+            $engines[$instance.name].Add($instance.utilization_percent)
+        }
+    }
+    $engineSummary = @(foreach ($key in ($engines.Keys | Sort-Object)) {
+        $stats = $engines[$key] | Measure-Object -Average -Maximum
+        @{instance=$key; observations=$stats.Count; mean_percent=$stats.Average; max_percent=$stats.Maximum}
+    })
+    return @{
+        cpu_intervals=$inside.Count; cpu_observed_ms=$wallMs
+        process_one_core_percent= $(if ($wallMs -gt 0) { 100.0*$cpuMs/$wallMs } else { $null })
+        process_machine_percent= $(if ($wallMs -gt 0) { 100.0*$cpuMs/$wallMs/$logical } else { $null })
+        top_threads=@($threadSummary | Sort-Object { $_.cpu_ms } -Descending | Select-Object -First 8)
+        gpu_query_intervals=$gpuInside.Count; gpu_available_intervals=$gpuRows.Count
+        gpu_engines=$engineSummary; samples=$inside
+    }
+}
+function Run-Case([string]$Label,[string]$Worktree,[string]$Revision,[bool]$Sample) {
+    $project = Join-Path $Worktree 'the-bunker-game'
+    $folder = Join-Path $Worktree 'benchmarks\results'
+    $mode = if ($Sample) { 'sampled' } else { 'control' }
+    Write-Host "Running $Label / $mode. Do not change focus until the game closes."
+    $process = $null
+    $samples = [System.Collections.Generic.List[object]]::new()
+    $sampleErrors = 0
+    $report = $null
+    try {
+        $launched = UnixNow
+        $process = New-GodotProcess $project $scene "$Label-$mode"
+        $clock = [Diagnostics.Stopwatch]::StartNew()
+        $previous = $null
+        $next = 1.0
+        while ($clock.Elapsed.TotalSeconds -lt $RunTimeoutSeconds) {
+            if ($process.HasExited) { throw "Godot exited before report ($Label/$mode): $($process.ExitCode)." }
+            $report = Find-Report $folder $process.Id $launched
+            if ($null -ne $report) { break }
+            if ($Sample -and $clock.Elapsed.TotalSeconds -ge $next) {
+                try {
+                    $current = Read-Cpu $process
+                    if ($null -ne $previous) {
+                        $interval = Read-Interval $previous $current $process
+                        if ($null -ne $interval) { $samples.Add($interval) }
+                    }
+                    $previous = $current
+                } catch { $sampleErrors++; $previous = $null }
+                $next = $clock.Elapsed.TotalSeconds + $SampleSeconds
+            }
+            Start-Sleep -Milliseconds 250
+        }
+        if ($null -eq $report) { throw "No completed report within timeout ($Label/$mode). Inspect local logs." }
+        $row = Assert-Report $report $Revision
+        $summary = if ($Sample) { Summarize-Samples $samples $row } else { $null }
+        foreach ($source in @($report.file,$report.txt)) {
+            $target = Join-Path $outputDir (Split-Path $source -Leaf)
+            if (Test-Path -LiteralPath $target) { throw "Refusing to overwrite $target" }
+            Copy-Item -LiteralPath $source -Destination $target
+        }
+        $result = @{
+            label=$Label; mode=$mode; revision=$Revision; report_json=(Split-Path $report.file -Leaf); report_txt=(Split-Path $report.txt -Leaf)
+            process_id=$process.Id; mean_fps=$row.mean_fps; p50_us=$row.p50_us; p95_us=$row.p95_us; p99_us=$row.p99_us
+            sample_start_unix=$row.sample_start_unix_seconds; sample_end_unix=$row.sample_end_unix_seconds
+            environment=[ordered]@{engine=$report.data.engine; cpu=$report.data.cpu; gpu=$report.data.gpu; gpu_api=$report.data.gpu_api
+                rendering_driver=$report.data.rendering_driver; window_size=$report.data.window_size; resolution=$report.data.resolution
+                palette=$report.data.palette; fps_overlay=$report.data.fps_overlay; resolution_audit=$report.data.resolution_audit
+                max_fps=$report.data.max_fps; vsync_actual=$report.data.vsync_actual; fixture=$report.data.fixture}
+            sample_errors=$sampleErrors; telemetry=$summary
+        }
+        $results.Add($result)
+        Write-Host ('  {0:F2} FPS / p50 {1:F2} ms' -f $row.mean_fps,($row.p50_us/1000))
+    } finally { Stop-OwnedProcess $process }
+}
+$success = $false
+try {
+    $baseTree = Join-Path $tempRoot 'baseline'
+    $candidateTree = Join-Path $tempRoot 'candidate'
+    foreach ($spec in @(@{path=$baseTree; revision=$baseline},@{path=$candidateTree; revision=$candidate})) {
+        $null = Invoke-Git @('worktree','add','--detach',$spec.path,$spec.revision)
+        $worktrees.Add($spec.path)
+        if (-not (Test-Path -LiteralPath (Join-Path $spec.path 'the-bunker-game\tests\comms_etw_capture.tscn'))) {
+            throw 'Both revisions must contain the matched capture scene.'
+        }
+    }
+    foreach ($relative in @('tests/comms_etw_capture.tscn','tests/shared_graphics_compare.gd','simulation/debug/profile_report.gd')) {
+        $a = (Get-FileHash -LiteralPath (Join-Path $baseTree "the-bunker-game/$relative")).Hash
+        $b = (Get-FileHash -LiteralPath (Join-Path $candidateTree "the-bunker-game/$relative")).Hash
+        if ($a -ne $b) { throw "Diagnostic differs between revisions: $relative" }
+    }
+    Import-Project (Join-Path $baseTree 'the-bunker-game') 'baseline'
+    Import-Project (Join-Path $candidateTree 'the-bunker-game') 'candidate'
+    # ABBA branch order, reversed control/sampler order.
+    Run-Case 'baseline' $baseTree $baseline $false
+    Run-Case 'candidate' $candidateTree $candidate $true
+    Run-Case 'candidate' $candidateTree $candidate $false
+    Run-Case 'baseline' $baseTree $baseline $true
+    $reference = $results[0].environment | ConvertTo-Json -Depth 20 -Compress
+    foreach ($case in $results) {
+        if (($case.environment | ConvertTo-Json -Depth 20 -Compress) -ne $reference) {
+            throw 'Benchmark environment/fixture differed between cases. Raw reports retained; comparison not certified.'
+        }
+    }
+    $success = $true
+} finally {
+    foreach ($tree in $worktrees) {
+        try { $null = Invoke-Git @('worktree','remove','--force',$tree) } catch { Write-Warning "Cleanup failed: $tree" }
+    }
+    $bundle = @{
+        schema=1; protocol='windows-comms-sampler-v1'; complete=$success; baseline_revision=$baseline; candidate_revision=$candidate
+        requested_sample_seconds=$SampleSeconds; logical_processors=$logical; gpu_counter_class=$gpuClass
+        gpu_class_available=$gpuSupported; gpu_probe_error=$gpuProbeError; cases=$results.ToArray()
+        notes=@('CPU percentages are process CPU time per wall interval: 100% = one logical core; machine percentage divides by logical processor count.',
+          'Thread percentages use only observed intervals; missing/exited threads are not zero. GPU formatted engine counters are delayed estimates, not execution timestamps.',
+          'GPU engine instances are separate; do not sum different engines or infer total GPU saturation from process utilization.',
+          'Controls use the same launch/report polling but no in-run CPU/GPU sampling. Compare control vs sampled FPS before interpreting telemetry.',
+          'One run per mode; repeat close/anomalous results. No exclusive CPU/GPU decomposition, no ETW or function attribution.')
+    }
+    $bundlePath = Join-Path $outputDir "render_sampler_$runId.json"
+    $bundle | ConvertTo-Json -Depth 30 | Set-Content -LiteralPath $bundlePath -Encoding UTF8
+    $textPath = [IO.Path]::ChangeExtension($bundlePath,'.txt')
+    $lines = @("Windows COMMS sampler v1 / complete=$success","Baseline $baseline","Candidate $candidate","GPU class available: $gpuSupported")
+    foreach ($case in $results) {
+        $lines += ('{0} {1}: {2:F2} FPS, p50 {3:F2} ms, p95 {4:F2} ms' -f $case.label,$case.mode,$case.mean_fps,($case.p50_us/1000),($case.p95_us/1000))
+        if ($null -ne $case.telemetry) {
+            $t = $case.telemetry
+            $lines += "  CPU intervals=$($t.cpu_intervals), one-core %=$($t.process_one_core_percent), machine %=$($t.process_machine_percent); GPU available $($t.gpu_available_intervals)/$($t.gpu_query_intervals)"
+            foreach ($engine in $t.gpu_engines) { $lines += ('  {0}: mean {1:F2}%, max {2:F2}%, n={3}' -f $engine.instance,$engine.mean_percent,$engine.max_percent,$engine.observations) }
+        }
+    }
+    $lines | Set-Content -LiteralPath $textPath -Encoding UTF8
+    Write-Host "Reports: $bundlePath"
+    if ($success -and @($worktrees | Where-Object { Test-Path -LiteralPath $_ }).Count -eq 0) {
+        Remove-Item -LiteralPath $tempRoot -Recurse -Force
+    } else { Write-Warning "Local logs retained: $tempRoot" }
+}

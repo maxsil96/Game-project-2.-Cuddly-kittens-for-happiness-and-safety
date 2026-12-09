@@ -57,7 +57,7 @@ try {
 
 function New-GodotProcess([string]$Project,[string]$Arguments,[string]$LogName) {
     $opts = @{
-        FilePath=$GodotExe; ArgumentList=('--path "' + $Project + '" ' + $Arguments)
+        FilePath=$GodotExe; ArgumentList=('--path "' + $Project + '" --log-file "' + (Join-Path $tempRoot "$LogName.godot.log") + '" ' + $Arguments)
         WorkingDirectory=$Project; PassThru=$true
         RedirectStandardOutput=(Join-Path $tempRoot "$LogName.stdout.log")
         RedirectStandardError=(Join-Path $tempRoot "$LogName.stderr.log")
@@ -67,7 +67,10 @@ function New-GodotProcess([string]$Project,[string]$Arguments,[string]$LogName) 
 function Stop-OwnedProcess($Process) {
     if ($null -ne $Process) {
         try {
-            if (-not $Process.HasExited) { $Process.Kill(); $null = $Process.WaitForExit(5000) }
+            if (-not $Process.HasExited) {
+                $null = $Process.CloseMainWindow()
+                if (-not $Process.WaitForExit(3000)) { $Process.Kill(); $null = $Process.WaitForExit(5000) }
+            }
         } finally { $Process.Dispose() }
     }
 }
@@ -77,6 +80,8 @@ function Import-Project([string]$Project,[string]$Label) {
         $process = New-GodotProcess $Project '--headless --editor --import' "$Label-import"
         if (-not $process.WaitForExit($ImportTimeoutSeconds * 1000)) { throw "Import timeout ($Label)." }
         if ($process.ExitCode -ne 0) { throw "Import failed ($Label): exit $($process.ExitCode)." }
+        $logs = @(Get-ChildItem -LiteralPath $tempRoot -Filter "$Label-import.*.log" -File)
+        if (@($logs | Select-String -Pattern '(^|\s)(SCRIPT ERROR|ERROR):').Count) { throw "Godot reported import errors ($Label); inspect local logs." }
     } finally { Stop-OwnedProcess $process }
 }
 function Read-Cpu($Process) {
@@ -217,7 +222,11 @@ function Run-Case([string]$Label,[string]$Worktree,[string]$Revision,[bool]$Samp
             Start-Sleep -Milliseconds 250
         }
         if ($null -eq $report) { throw "No completed report within timeout ($Label/$mode). Inspect local logs." }
-        $row = Assert-Report $report $Revision
+        # Keep interrupted/invalid raw reports locally for failure diagnosis.
+        try { $row = Assert-Report $report $Revision } catch {
+            Copy-Item -LiteralPath $report.file,$report.txt -Destination $tempRoot
+            throw
+        }
         $summary = if ($Sample) { Summarize-Samples $samples $row } else { $null }
         foreach ($source in @($report.file,$report.txt)) {
             $target = Join-Path $outputDir (Split-Path $source -Leaf)
@@ -254,6 +263,7 @@ try {
         $b = (Get-FileHash -LiteralPath (Join-Path $candidateTree "the-bunker-game/$relative")).Hash
         if ($a -ne $b) { throw "Diagnostic differs between revisions: $relative" }
     }
+    Write-Host 'Importing both detached projects (first import can take a while).'
     Import-Project (Join-Path $baseTree 'the-bunker-game') 'baseline'
     Import-Project (Join-Path $candidateTree 'the-bunker-game') 'candidate'
     # ABBA branch order, reversed control/sampler order.

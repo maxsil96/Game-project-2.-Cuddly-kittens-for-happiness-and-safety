@@ -81,23 +81,24 @@ func _glyph(at: Vector2, ch: String, pixels: int, ink: Color) -> void:
 			draw_rect(Rect2(p + Vector2(floorf(w * 0.5), floorf(h * 0.5) - 2), Vector2(t, 5)), ink)
 
 # Each run is measured with the same renderer used to paint it.
-# All digits are segmented, including fixed capacities and identifier digits.
+# Numerical readouts use segmented digits, including fixed capacities.
+# Identifiers and other permanent lettering use _text or _label instead.
 # Letters, units and unknown markers retain conventional lettering.
-func _runs(value: String, pixels: int, role: String, label_text: bool) -> Array:
+func _runs(value: String, pixels: int, role: String) -> Array:
 	var result: Array = []
 	var unit_start := value.find(" kW")
-	var value_role := "text_bright" if role == "text" and not label_text else role
+	var value_role := "text_bright" if role == "text" else role
 	for index in range(value.length()):
 		var ch := value.substr(index, 1)
 		var suffix := unit_start >= 0 and index >= unit_start
-		var is_glyph := (_numeric_char(ch) if label_text else _segment_char(ch)) and not suffix
+		var is_glyph := _segment_char(ch) and not suffix
 		var fs := pixels
 		var ink_role := value_role
 		if suffix:
 			fs = maxi(9, pixels - 1)
 			if role in ["text", "text_bright", "muted"]:
 				ink_role = "muted"
-		if not label_text and not is_glyph and not _segment_char(ch) and ch != " " and (unit_start < 0 or index < unit_start):
+		if not is_glyph and not _segment_char(ch) and ch != " " and (unit_start < 0 or index < unit_start):
 			ink_role = "muted" if role in ["text", "text_bright"] else role
 		# Coalesce ordinary text runs for normal font spacing.
 		if not is_glyph and not result.is_empty():
@@ -113,7 +114,7 @@ func _run_width(run: Dictionary) -> float:
 		return _segment_width(run.text, run.pixels)
 	return P.technical_font().get_string_size(run.text, HORIZONTAL_ALIGNMENT_LEFT, -1, run.pixels).x
 
-func _reading(at: Vector2, value: String, pixels: int = 11, role: String = "text", width: float = 100.0, right: bool = true, label_text: bool = false) -> void:
+func _reading(at: Vector2, value: String, pixels: int = 11, role: String = "text", width: float = 100.0, right: bool = true) -> void:
 	if variant == 0:
 		if right:
 			_right(at, value, pixels, role)
@@ -128,7 +129,7 @@ func _reading(at: Vector2, value: String, pixels: int = 11, role: String = "text
 			_text(at, value, pixels, "muted")
 		return
 	var fs := pixels
-	var runs := _runs(value, fs, role, label_text)
+	var runs := _runs(value, fs, role)
 	var measured := 0.0
 	while true:
 		measured = 0.0
@@ -137,7 +138,7 @@ func _reading(at: Vector2, value: String, pixels: int = 11, role: String = "text
 		if measured <= width or fs <= 9:
 			break
 		fs -= 1
-		runs = _runs(value, fs, role, label_text)
+		runs = _runs(value, fs, role)
 	# If exceptionally tight, keep the full content and use a local x scale.
 	var fit := minf(1.0, width / maxf(1.0, measured))
 	var origin := at - Vector2(measured * fit if right else 0.0, 0.0)
@@ -230,10 +231,10 @@ func _transfer(o: Vector2, inbound: bool) -> void:
 		_text(o + Vector2(6, 42), "STRUCTURAL")
 		_status(o + Vector2(6, 54), "IN TRANSIT", 10, "accent", 81)
 		_reading(o + Vector2(130, 54), "00:08", 10, "text_bright", 38)
-		_reading(o + Vector2(6, 77), "MAT-01 RETURN", 10, "muted", 124, false, true)
+		_text(o + Vector2(6, 77), "MAT-01 RETURN", 10, "muted")
 		_status(o + Vector2(6, 101), "IDLE", 10, "muted")
 	else:
-		_reading(o + Vector2(6, 30), "TO MAT-01", 10, "muted", 124, false, true)
+		_text(o + Vector2(6, 30), "TO MAT-01", 10, "muted")
 		_text(o + Vector2(6, 45), "ELECTRICAL")
 		_status(o + Vector2(6, 60), "IN TRANSIT", 11, "accent", 124)
 		_text(o + Vector2(6, 74), "SHIPMENT", 10, "muted")
@@ -245,7 +246,7 @@ func _transfer(o: Vector2, inbound: bool) -> void:
 
 func _handler(o: Vector2) -> void:
 	_housing(Rect2(o, Vector2(290, 94)))
-	_reading(o + Vector2(9, 16), "HANDLER 01", 14, "text_bright", 140, false, true)
+	_text(o + Vector2(9, 16), "HANDLER 01", 14, "text_bright")
 	_status(o + Vector2(282, 16), "ACTIVE", 11, "muted" if variant == 0 else "accent", 124, true)
 	draw_line(o + Vector2(145, 23), o + Vector2(145, 66), _ink("border"))
 	_text(o + Vector2(8, 30), "OUTBOUND / ELECTRICAL")

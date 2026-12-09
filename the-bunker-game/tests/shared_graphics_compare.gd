@@ -8,6 +8,12 @@ const PAGES := ["home", "data", "electrical", "communications", "logistics", "lo
 const WARMUP_US := 2000000
 const SAMPLE_US := 10000000
 const PROTOCOL := "shared-graphics-v1"
+const TIMING_PROTOCOL := "comms-viewport-cpu-v1"
+const TRACE_PROTOCOL := "comms-etw-frozen-v1"
+const TRACE_SAMPLE_US := 30000000
+# Only the standalone diagnostic scenes set this. Ordinary graphics
+# comparison and gameplay never enable render timestamps.
+@export_enum("Ordinary", "CPU timing comparison", "ETW frozen capture") var diagnostic_mode: int = 0
 var test_mode := false
 var app
 var baseline: Dictionary = {}
@@ -30,6 +36,12 @@ var _object_sum := 0
 var _primitive_sum := 0
 var _canvas_samples := 0
 var _cases: Array[Dictionary] = []
+var _timing_viewport := RID()
+var _cpu_times: Array[int] = []
+var _cpu_invalid := 0
+var _cpu_duplicates := 0
+var _last_drawn_frame := -1
+var _sample_start_unix := 0.0
 
 # Reverse both page and mode order on the second pass to reduce systematic
 # warmup/order bias. Every case starts with the same branch-local snapshot.
@@ -42,6 +54,21 @@ static func case_plan() -> Array[Dictionary]:
 				result.append({"page": page, "frozen": mode == 1 if repeat == 0 else mode == 0, "repeat": repeat + 1})
 	return result
 
+# Reverse all four combinations, not just the timing switch.
+static func timing_case_plan() -> Array[Dictionary]:
+	var result: Array[Dictionary] = []
+	for repeat in range(2):
+		for step in range(4):
+			var slot := step if repeat == 0 else 3-step
+			result.append({"page":"communications","frozen":slot % 2 == 1,"viewport_timing":slot >= 2,"repeat":repeat+1})
+	return result
+
+static func trace_case_plan() -> Array[Dictionary]:
+	return [{"page":"communications","frozen":true,"viewport_timing":false,"repeat":1}]
+
+func _sample_duration_us() -> int:
+	return TRACE_SAMPLE_US if diagnostic_mode == 2 else SAMPLE_US
+
 func _ready() -> void:
 	set_process(false)
 	app = AppScene.instantiate()
@@ -52,7 +79,7 @@ func _ready() -> void:
 	app.station_session.readings_changed.connect(_published)
 	app.station_session.set_time_rate(1)
 	baseline = app.station_session.state.export_state()
-	_cases = case_plan()
+	_cases = timing_case_plan() if diagnostic_mode == 1 else (trace_case_plan() if diagnostic_mode == 2 else case_plan())
 	if test_mode:
 		app.station_session.set_physics_process(false)
 		return
@@ -72,11 +99,14 @@ func _ready() -> void:
 		return
 	environment = Report.metadata()
 	environment.merge(app._profile_environment(), true)
-	environment["protocol"] = PROTOCOL
+	environment["protocol"] = TIMING_PROTOCOL if diagnostic_mode == 1 else (TRACE_PROTOCOL if diagnostic_mode == 2 else PROTOCOL)
+	if diagnostic_mode != 0:
+		environment["process_id"] = OS.get_process_id()
+		environment["timing_note"] = "Viewport CPU elapsed (may include driver waits); delayed completed-frame observations, not exclusive CPU work. GPU timing deliberately not queried: ANGLE unsupported. No CPU/GPU subtraction."
 	environment["fixture"] = {"scenario": "fresh production station, baked orbital catalogue",
 		"initial_scenario_second": app.station_session.state.scenario_seconds(),
 		"catalogue": baseline.catalogue.duplicate(true), "warmup_us": WARMUP_US,
-		"sample_us": SAMPLE_US, "case_count": _cases.size()}
+		"sample_us": _sample_duration_us(), "case_count": _cases.size()}
 	environment["fps_overlay"] = app.preferences.show_fps
 	environment["embedded"] = Engine.is_embedded_in_editor()
 	environment["vsync_actual"] = int(DisplayServer.window_get_vsync_mode())
@@ -111,10 +141,18 @@ func prepare_case(spec: Dictionary) -> String:
 	return "" if app._rendered_page == spec.page else "incorrect instrument"
 
 func _start_case() -> void:
+	if diagnostic_mode != 0:
+		_set_viewport_timing(false)
 	var problem := prepare_case(_cases[index])
 	if not problem.is_empty():
 		_finish(problem)
 		return
+	if diagnostic_mode != 0:
+		_cpu_times.clear()
+		_cpu_invalid = 0
+		_cpu_duplicates = 0
+		_last_drawn_frame = -1
+		_set_viewport_timing(bool(_cases[index].get("viewport_timing",false)))
 	_warmup_until = Time.get_ticks_usec() + WARMUP_US
 	_sample_start = -1
 	_gaps.clear()
@@ -124,6 +162,44 @@ func _start_case() -> void:
 	_primitive_sum = 0
 	_canvas_samples = 0
 	_frozen_start = {}
+
+func _set_viewport_timing(enabled: bool) -> void:
+	if _timing_viewport.is_valid():
+		RenderingServer.viewport_set_measure_render_time(_timing_viewport,false)
+		_timing_viewport = RID()
+	if enabled and DisplayServer.get_name() != "headless":
+		_timing_viewport = get_viewport().get_viewport_rid()
+		RenderingServer.viewport_set_measure_render_time(_timing_viewport,true)
+
+func _exit_tree() -> void:
+	_set_viewport_timing(false)
+
+func _sample_viewport_cpu() -> void:
+	if not _timing_viewport.is_valid():
+		return
+	var drawn := Engine.get_frames_drawn()
+	if drawn == _last_drawn_frame:
+		_cpu_duplicates += 1
+		return
+	_last_drawn_frame = drawn
+	var elapsed_ms := RenderingServer.viewport_get_measured_render_time_cpu(_timing_viewport)
+	if not is_finite(elapsed_ms) or elapsed_ms <= 0.0:
+		_cpu_invalid += 1
+		return
+	_cpu_times.append(maxi(1,roundi(elapsed_ms*1000.0)))
+
+# CPU timing may be unavailable even on a real display. Never represent
+# an absent observation as zero-duration work, or infer GPU time from it.
+static func cpu_timing_summary(samples: Array[int], invalid: int, duplicates: int) -> Dictionary:
+	var result := {"valid_samples":samples.size(),"invalid_samples":invalid,"duplicate_drawn_frame_skips":duplicates,"available":not samples.is_empty()}
+	if not samples.is_empty():
+		var sorted := samples.duplicate()
+		sorted.sort()
+		var total := 0
+		for value in sorted:
+			total += value
+		result.merge({"mean_us":float(total)/sorted.size(),"p50_us":_percentile(sorted,0.5),"p95_us":_percentile(sorted,0.95),"p99_us":_percentile(sorted,0.99),"max_us":sorted[-1]})
+	return result
 
 func _input(event: InputEvent) -> void:
 	# Block all gameplay input, including while preparing and after results.
@@ -151,6 +227,9 @@ func _process(_delta: float) -> void:
 		_first_publications = publications
 		if _cases[index].frozen:
 			_frozen_start = app.station_session.state.export_state()
+		if diagnostic_mode != 0:
+			_sample_start_unix = Time.get_unix_time_from_system()
+			_last_drawn_frame = Engine.get_frames_drawn()
 		_sample_start = Time.get_ticks_usec()
 		_last_us = _sample_start
 		return
@@ -159,6 +238,8 @@ func _process(_delta: float) -> void:
 		return
 	_last_us = now
 	_gaps.append(gap)
+	if diagnostic_mode == 1 and _timing_viewport.is_valid():
+		_sample_viewport_cpu()
 	if _gaps.size() % 15 == 0:
 		var viewport := get_viewport()
 		var draws := viewport.get_render_info(Viewport.RENDER_INFO_TYPE_CANVAS, Viewport.RENDER_INFO_DRAW_CALLS_IN_FRAME)
@@ -171,7 +252,7 @@ func _process(_delta: float) -> void:
 			_primitive_sum += primitives
 			_canvas_samples += 1
 	var duration := now - _sample_start
-	if duration < SAMPLE_US:
+	if duration < _sample_duration_us():
 		return
 	var row := _cases[index].duplicate()
 	row["wall_us"] = duration
@@ -190,6 +271,11 @@ func _process(_delta: float) -> void:
 		row["canvas_draw_calls_max"] = _draw_max
 		row["canvas_objects_mean"] = float(_object_sum) / _canvas_samples
 		row["canvas_primitives_mean"] = float(_primitive_sum) / _canvas_samples
+	if diagnostic_mode != 0:
+		row["sample_start_unix_seconds"] = _sample_start_unix
+		row["sample_end_unix_seconds"] = Time.get_unix_time_from_system()
+		if bool(row.get("viewport_timing",false)):
+			row["viewport_cpu"] = cpu_timing_summary(_cpu_times,_cpu_invalid,_cpu_duplicates)
 	rows.append(row)
 	if row.frozen:
 		if row.advanced_seconds != 0 or row.publications != 0 or app.station_session.state.export_state() != _frozen_start:
@@ -212,10 +298,11 @@ static func _percentile(sorted: Array[int], fraction: float) -> int:
 func _finish(reason: String) -> void:
 	_running = false
 	set_process(false)
+	_set_viewport_timing(false)
 	app.station_session.set_config_paused(true)
 	var result := environment.duplicate(true)
-	result.merge({"mode": "shared_graphics_compare", "case": "shared_instruments",
-		"instrumented": false, "interrupted": not reason.is_empty(), "error": reason,
+	result.merge({"mode": "shared_graphics_compare", "case": "comms_viewport_timing" if diagnostic_mode == 1 else ("comms_etw_trace" if diagnostic_mode == 2 else "shared_instruments"),
+		"instrumented": diagnostic_mode == 1, "interrupted": not reason.is_empty(), "error": reason,
 		"wall_us": Time.get_ticks_usec() - _start_us, "comparisons": rows.duplicate(true)}, true)
 	var written := Report.write(result)
 	var status := "COMPLETE" if reason.is_empty() else "INTERRUPTED: " + reason

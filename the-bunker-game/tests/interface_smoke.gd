@@ -2487,12 +2487,17 @@ func _test_reclamation_register_retention(plant: ReclamationInstrument) -> void:
 	await process_frame
 	check(plant._register_layers.size() == 11 and plant._registers.get_child_count() == 11, "Reclamation keeps bounded ordered native register sections")
 	var before := counts.duplicate()
+	var previous_profiler := plant.presentation_profiler
+	var register_capture := Profiler.new()
+	plant.presentation_profiler = func(): return register_capture
 	var unrelated := initial.duplicate(true)
 	unrelated["test_irrelevant_metadata"] = 1
 	plant.refresh(unrelated)
 	await process_frame
 	await process_frame
 	check(counts == before, "Unrelated observation retains all reclamation register sections")
+	var retained: Dictionary = register_capture.report().frames.graphics.get("reclamation.native", {}).get("region_work", {})
+	check(retained.get("register_sections_changed", -1) == 0 and retained.get("register_sections_retained", 0) == 11, "Reclamation retention counters survive profiler export")
 	var changed := unrelated.duplicate(true)
 	changed.drone_returns = {"reporting": true, "rows": [{"drone": "RD-01", "category": "MECHANICAL", "units": 5, "phase": "IN TRANSIT", "remaining": 30}]}
 	plant.refresh(changed)
@@ -2522,6 +2527,7 @@ func _test_reclamation_register_retention(plant: ReclamationInstrument) -> void:
 	for i in range(counts.size()):
 		check(counts[i] == before[i] + int(i in [0, 10]), "Selection changes only outline and feedback sections")
 	plant._select_equipment("RCL-01")
+	plant.presentation_profiler = previous_profiler
 	plant.refresh(initial)
 	await process_frame
 	await process_frame

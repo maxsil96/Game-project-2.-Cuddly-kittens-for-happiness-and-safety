@@ -1,6 +1,6 @@
 extends RefCounted
 ## Developer-only frame sampling for restored idle isolation and logistics
-## workload sequences. No profiler attachment to model owners.
+## workload sequences. Only explicitly timed samples attach model scopes.
 const Profiler = preload("res://simulation/debug/simulation_profiler.gd")
 const WARMUP_US := 1500000
 const SAMPLE_US := 5000000

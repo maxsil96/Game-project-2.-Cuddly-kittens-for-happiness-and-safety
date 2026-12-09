@@ -208,7 +208,7 @@ func record_invalidation_pass(reasons: Array[String], partial: bool) -> void:
 	row["invalidation_passes"] = counts
 
 func record_region_work(key: String, count: int = 1, bucket: String = "electrical.shapes") -> void:
-	if bucket not in ["electrical.shapes", "service.regional"]:
+	if bucket not in ["electrical.shapes", "service.regional", "reclamation.native"]:
 		return
 	var row := _graphics_row(bucket)
 	var totals: Dictionary = row.get("region_work", {})

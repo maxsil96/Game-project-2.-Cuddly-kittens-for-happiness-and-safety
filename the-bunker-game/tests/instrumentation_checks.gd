@@ -52,12 +52,12 @@ static func run(tree: SceneTree, check: Callable) -> void:
 	var tabs := {}
 	for node in workshop.find_children("*", "Button", true, false):
 		var control := node as Button
-		if control.text in ["COMPONENTS", "MFD + PANELS", "REGISTERS", "WAREHOUSE", "LOGISTICS", "ELECTRICAL"]:
+		if control.text in ["COMPONENTS", "MFD + PANELS", "REGISTERS", "WAREHOUSE", "LOGISTICS", "ELECTRICAL", "MOTION"]:
 			# The toolbar and register group selectors are native text buttons.
 			if control.get_script() == null:
 				tabs[control.text] = control
-	check.call(tabs.size() == 6, "Workshop tab and register group controls exist")
-	if tabs.size() == 6:
+	check.call(tabs.size() == 7, "Workshop tab and register group controls exist")
+	if tabs.size() == 7:
 		for id in P.IDS:
 			workshop._apply_palette(id)
 			for tab in ["COMPONENTS", "MFD + PANELS", "REGISTERS"]:
@@ -67,5 +67,23 @@ static func run(tree: SceneTree, check: Callable) -> void:
 				tabs[group].pressed.emit()
 				await tree.process_frame
 			check.call(workshop.latch.palette_id == id and workshop.mfd_keys[0].palette_id == id and workshop.register_samples[0].palette_id == id, "Shared specimens follow palette " + id)
+		var motion = workshop.motion_study
+		check.call(motion.timer.is_stopped(), "Hidden motion tab has no running timer")
+		tabs["MOTION"].pressed.emit()
+		await tree.process_frame
+		check.call(not motion.timer.is_stopped() and motion.samples.size() == 4, "Visible motion workshop runs four comparisons")
+		check.call(motion.preview.palette_id == P.IDS.back(), "Motion preview follows workshop palette")
+		motion.select_study(2)
+		var before: int = motion.phase
+		motion.advance_phase()
+		check.call(motion.phase == (before + 1) % 700 and motion.preview.study == 2 and motion.preview.phase == motion.phase, "Motion phase and selected footer preview agree")
+		motion.set_paused(true)
+		before = motion.phase
+		motion.advance_phase()
+		check.call(motion.timer.is_stopped() and motion.phase == before, "Pause freezes phase and stops timer")
+		motion.set_paused(false)
+		check.call(not motion.timer.is_stopped(), "Resume restores visible motion timer")
+		tabs["COMPONENTS"].pressed.emit()
+		check.call(motion.timer.is_stopped(), "Leaving motion tab stops timer")
 	workshop.free()
 	await tree.process_frame

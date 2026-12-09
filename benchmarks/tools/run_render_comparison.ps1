@@ -56,7 +56,7 @@ if (@(Invoke-Git @('status','--porcelain','--untracked-files=no')).Count) {
 # The default diagnostic commit may not yet be present in a Desktop clone.
 # Fetch only that branch when the pinned default is missing; never checkout it.
 if ($BaselineRef -eq '1c5f23d889513f783a76210a2882559661aca308') {
-    $null = & $GitExe -C $repoRoot cat-file -e "$BaselineRef^{commit}" 2>$null
+    $null = & $GitExe -C $repoRoot rev-parse --quiet --verify "$BaselineRef^{commit}"
     if ($LASTEXITCODE -ne 0) {
         Write-Host 'Fetching the pinned main diagnostic baseline from origin.'
         $null = Invoke-Git @('fetch','--no-tags','origin','diagnostics/comms-render-timing-main')

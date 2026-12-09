@@ -69,3 +69,5 @@ G9 composed glyphs (retired): [consolidated JSON](render_sampler_20261209T222920
 | Baseline sampled | [report](profile_2026-12-09T22-33-41_10572_46945065.json) | [report](profile_2026-12-09T22-33-41_10572_46945065.txt) |
 
 Retain all raw pairs unchanged. See [interpretation and recovery checkpoint](../../TECHNICAL_BASELINE.md#comms-modernization--paired-rendering-and-hardware-attribution-pr-83-2026-12-09). G8 diagnostic authorized but not implemented at this checkpoint.
+
+G8 separate-render-thread diagnostic (failed at Separate startup, concluded on laptop): [consolidated JSON](render_sampler_20261209T224826051Z-13696.json) / [TXT](render_sampler_20261209T224826051Z-13696.txt), [Safe raw JSON](profile_2026-12-09T22-49-46_7572_47532518.json) / [TXT](profile_2026-12-09T22-49-46_7572_47532518.txt), same db70aae revision. Safe valid; Separate no report, access violation after GLAD initialization error (owner console); remaining cases skipped, cleanup successful. Not a performance comparison. No raw file from failed case expected; preserve existing four files unchanged. Do not rerun this failing configuration by default.

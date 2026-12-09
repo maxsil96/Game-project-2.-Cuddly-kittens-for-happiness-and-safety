@@ -16,6 +16,7 @@ class Specimen:
 	var palette_id := "phosphor"
 	var forced_mode := -1
 	var lamp := false
+	var variant := 0
 
 	func _ready() -> void:
 		for state in ["normal", "hover", "pressed", "hover_pressed", "disabled", "focus"]:
@@ -47,17 +48,42 @@ class Specimen:
 		var outer := Rect2(Vector2(0.5, 0.5), size - Vector2.ONE)
 		var recess := outer.grow(-4.0)
 		var cap := recess.grow(-3.0)
+		var bevel := 2.0
+		if variant == 1: # Low-profile machined key.
+			recess = outer.grow(-2.0)
+			cap = recess.grow(-1.0)
+			bevel = 1.0
+		elif variant == 2: # Molded cap with visible travel.
+			recess = outer.grow(-3.0)
+			cap = Rect2(7, 7 if depressed else 4, size.x - 14, size.y - 14)
+			bevel = 3.0
+		elif variant == 3: # Sealed membrane control.
+			recess = outer.grow(-2.0)
+			cap = recess.grow(-3.0)
+			bevel = 1.0
 		draw_rect(outer, bg)
 		draw_rect(outer, rim, false, 1.0)
 		draw_rect(recess, dark)
 		draw_rect(recess, rim, false, 1.0)
-		draw_rect(cap, face)
+		if variant == 2:
+			draw_rect(cap.grow(3.0), rim)
+		if variant == 3:
+			var a := cap.position
+			var b := cap.end
+			var points := PackedVector2Array([a + Vector2(4, 0), Vector2(b.x - 4, a.y), Vector2(b.x, a.y + 4), b - Vector2(0, 4), b - Vector2(4, 0), Vector2(a.x + 4, b.y), Vector2(a.x, b.y - 4), a + Vector2(0, 4)])
+			draw_colored_polygon(points, face)
+			points.append(points[0])
+			draw_polyline(points, dark if depressed else light, 1.0, true)
+			draw_line(Vector2(a.x + 8, b.y - 3), Vector2(b.x - 8, b.y - 3), light if depressed else rim, 2.0)
+		else:
+			draw_rect(cap, face)
 		var hi := dark if depressed else light
 		var lo := light if depressed else dark
-		draw_line(cap.position, Vector2(cap.end.x, cap.position.y), hi, 2.0)
-		draw_line(cap.position, Vector2(cap.position.x, cap.end.y), hi, 2.0)
-		draw_line(Vector2(cap.position.x, cap.end.y), cap.end, lo, 2.0)
-		draw_line(Vector2(cap.end.x, cap.position.y), cap.end, lo, 2.0)
+		if variant != 3:
+			draw_line(cap.position, Vector2(cap.end.x, cap.position.y), hi, bevel)
+			draw_line(cap.position, Vector2(cap.position.x, cap.end.y), hi, bevel)
+			draw_line(Vector2(cap.position.x, cap.end.y), cap.end, lo, bevel)
+			draw_line(Vector2(cap.end.x, cap.position.y), cap.end, lo, bevel)
 		if lamp:
 			var lamp_color := P.color(palette_id, "accent") if button_pressed else face.lerp(rim, 0.23)
 			draw_rect(Rect2(Vector2(size.x * 0.5 - 16.0, cap.position.y + 5.0), Vector2(32.0, 4.0)), lamp_color)
@@ -65,7 +91,9 @@ class Specimen:
 		var fs := get_theme_font_size("font_size")
 		var ink := P.color(palette_id, "muted" if unavailable else "text_bright")
 		var offset := 1.0 if depressed else 0.0
-		var baseline := (size.y - font.get_height(fs)) * 0.5 + font.get_ascent(fs) + offset
+		var baseline := cap.position.y + (cap.size.y - font.get_height(fs)) * 0.5 + font.get_ascent(fs) + offset
+		if lamp and variant != 0:
+			baseline += 4.0
 		draw_string(font, Vector2(0, baseline), text, HORIZONTAL_ALIGNMENT_CENTER, size.x, fs, ink)
 		if has_focus() and forced_mode < 0:
 			draw_rect(outer.grow(-2.0), P.color(palette_id, "accent"), false, 1.0)
@@ -80,6 +108,7 @@ class PanelSample:
 	var lamp_test := false
 	var value := 65.0
 	var telemetry := true
+	var variant := 0
 
 	func _ink(role: String) -> Color:
 		return P.color(palette_id, role)
@@ -90,6 +119,9 @@ class PanelSample:
 		draw_string(font, Vector2(rect.position.x, baseline), legend, HORIZONTAL_ALIGNMENT_CENTER, rect.size.x, fs, ink)
 
 	func _lens(rect: Rect2, legend: String, role: String) -> void:
+		if variant != 0:
+			_alternate_lens(rect, legend, role)
+			return
 		var bg := _ink("background")
 		draw_rect(rect, _ink("border"), false, 1.0)
 		var socket := rect.grow(-3.0)
@@ -103,6 +135,31 @@ class PanelSample:
 		draw_rect(lens_rect, face)
 		draw_line(lens_rect.position + Vector2(2, 2), Vector2(lens_rect.end.x - 2, lens_rect.position.y + 2), face.lightened(0.35) if on else _ink("border").lerp(face, 0.65), 2.0)
 		_label(lens_rect, legend, ink)
+
+	func _alternate_lens(rect: Rect2, legend: String, role: String) -> void:
+		var on := role != ""
+		var signal_color := _ink(role) if on else _ink("border")
+		draw_rect(rect, _ink("background"))
+		draw_rect(rect, _ink("border"), false)
+		if variant == 1: # Flush backlit tile, broad light-emitting area.
+			var glass := rect.grow(-2.0)
+			var face := signal_color if on else _ink("panel_alt")
+			draw_rect(glass, face)
+			draw_rect(glass, face.lightened(0.25) if on else signal_color, false)
+			var ink := Color("#101810") if face.get_luminance() > 0.35 else Color("#fff9eb")
+			_label(glass, legend, ink if on else _ink("muted"))
+		elif variant == 2: # Separate lamp strip and engraved legend.
+			var plate := rect.grow(-3.0)
+			draw_rect(plate, _ink("panel_alt"))
+			var strip := Rect2(plate.position + Vector2(3, 3), Vector2(plate.size.x - 6, 6))
+			draw_rect(strip, signal_color if on else _ink("background"))
+			draw_rect(strip, _ink("border"), false)
+			_label(Rect2(plate.position + Vector2(0, 7), plate.size - Vector2(0, 7)), legend, _ink("text_bright") if on else _ink("muted"))
+		else: # Smoked glass with luminous legend and perimeter.
+			var glass := rect.grow(-4.0)
+			draw_rect(glass, _ink("background").lerp(_ink("panel_alt"), 0.55))
+			draw_rect(glass, signal_color, false, 2.0 if on else 1.0)
+			_label(glass, legend, signal_color if on else _ink("muted"))
 
 	func _draw() -> void:
 		draw_rect(Rect2(Vector2.ZERO, size), _ink("panel"))
@@ -127,6 +184,12 @@ class PanelSample:
 			var r := Rect2(8 + i * (w + 8), 8, w, size.y - 16)
 			draw_rect(r, _ink("background"))
 			draw_rect(r, _ink("border"), false, 1.0)
+			if variant == 1:
+				draw_rect(r.grow(-3.0), _ink("border"), false)
+			elif variant == 2:
+				draw_rect(r, _ink("panel_alt"))
+				draw_rect(Rect2(r.position + Vector2(5, 22), Vector2(w - 10, 32)), _ink("background"))
+				draw_rect(r, _ink("border_bright"), false)
 			var title: String = ["SEGMENTED CAPACITY", "DIGITAL READOUT", "BIPOLAR TRANSFER"][i]
 			_label(Rect2(r.position, Vector2(w, 22)), title, _ink("muted"), 12)
 			var reading := "-- / NO DATA"
@@ -137,7 +200,7 @@ class PanelSample:
 			if i == 0:
 				var pitch := track.size.x / 20.0
 				for j in range(20):
-					var segment := Rect2(track.position + Vector2(j * pitch, 0), Vector2(pitch - 2, 16))
+					var segment := Rect2(track.position + Vector2(j * pitch, 0), Vector2(pitch - (1 if variant == 2 else 2), 16))
 					draw_rect(segment, _ink("accent") if telemetry and j < roundi(value / 5.0) else _ink("panel_alt"))
 					draw_rect(segment, _ink("border"), false, 1.0)
 			elif i == 2:
@@ -148,6 +211,10 @@ class PanelSample:
 				if telemetry:
 					draw_rect(Rect2(minf(mid, mid + delta), track.position.y + 2, absf(delta), 12), _ink("accent"))
 				draw_line(Vector2(mid, track.position.y - 4), Vector2(mid, track.end.y + 4), _ink("text_bright"))
+			if variant == 1 and i != 1:
+				for tick in range(5):
+					var x := track.position.x + track.size.x * tick / 4.0
+					draw_line(Vector2(x, track.end.y + 2), Vector2(x, track.end.y + (6 if tick % 2 == 0 else 4)), _ink("muted"))
 
 func _ready() -> void:
 	var margin := MarginContainer.new()
@@ -170,7 +237,7 @@ func _ready() -> void:
 		chooser.add_item(name_text)
 	toolbar.add_child(chooser)
 	chooser.item_selected.connect(func(index: int) -> void: _apply_palette(P.IDS[index]))
-	_heading(toolbar, "  A / COMPONENT BASELINE + BEVEL STUDY", 14)
+	_heading(toolbar, "  B / SWITCHABLE COMPONENT STUDIES", 14)
 	var columns := HBoxContainer.new()
 	columns.add_theme_constant_override("separation", 12)
 	body.add_child(columns)
@@ -181,6 +248,7 @@ func _ready() -> void:
 	right.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	columns.add_child(right)
 	_heading(left, "01 / BUTTONS", 17)
+	_variant_picker(left, ["A / REFERENCE BEVEL", "B / MACHINED COMPACT", "C / MOLDED KEYCAP", "D / SEALED MEMBRANE"], _set_button_variant)
 	var baseline := HBoxContainer.new()
 	left.add_child(baseline)
 	var original := Button.new()
@@ -222,6 +290,7 @@ func _ready() -> void:
 	_heading(right, "02 / ANNUNCIATORS", 17)
 	matrix = PanelSample.new()
 	matrix.custom_minimum_size = Vector2(420, 190)
+	_variant_picker(right, ["A / RECESSED LENS", "B / FLUSH BACKLIGHT", "C / SPLIT LAMP + LEGEND", "D / SMOKED GLASS"], _set_lens_variant)
 	right.add_child(matrix)
 	var lamps := HBoxContainer.new()
 	right.add_child(lamps)
@@ -242,6 +311,7 @@ func _ready() -> void:
 	meters = PanelSample.new()
 	meters.is_meter = true
 	meters.custom_minimum_size = Vector2(0, 100)
+	_variant_picker(body, ["A / BASELINE", "B / INSTRUMENT SCALE", "C / RECESSED READOUT"], _set_meter_variant)
 	body.add_child(meters)
 	var meter_controls := HBoxContainer.new()
 	body.add_child(meter_controls)
@@ -266,6 +336,27 @@ func _ready() -> void:
 	_heading(body, "EXPLORATORY / NO LIVE STATION COMMANDS OR TELEMETRY", 12)
 	_apply_palette(palette_id)
 	_update_feedback()
+
+func _variant_picker(parent: Control, names: Array, callback: Callable) -> void:
+	var picker := OptionButton.new()
+	for legend in names:
+		picker.add_item(legend)
+	parent.add_child(picker)
+	picker.select(0)
+	picker.item_selected.connect(callback)
+
+func _set_button_variant(index: int) -> void:
+	for specimen in specimens:
+		specimen.variant = index
+		specimen.queue_redraw()
+
+func _set_lens_variant(index: int) -> void:
+	matrix.variant = index
+	matrix.queue_redraw()
+
+func _set_meter_variant(index: int) -> void:
+	meters.variant = index
+	meters.queue_redraw()
 
 func _heading(parent: Control, title: String, fs: int) -> Label:
 	var label := Label.new()

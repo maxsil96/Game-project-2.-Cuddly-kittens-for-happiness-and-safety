@@ -146,7 +146,6 @@ func _run() -> void:
 	await _test_warehouse()
 	await _test_logistics_debug()
 	await _test_shared_graphics_comparison()
-	await _test_comms_panel_comparison()
 	await _test_graphics_isolation()
 	await _test_graphics_isolation_uncapped_completion()
 	await _test_logistics_benchmark()
@@ -5189,59 +5188,6 @@ func _test_shared_graphics_comparison() -> void:
 	runner.queue_free()
 	await process_frame
 
-func _test_comms_panel_comparison() -> void:
-	var cases := SharedGraphicsCompare.panel_case_plan()
-	check(cases.size() == 16 and cases[0].panel == "displays" and cases[-1].panel == "displays","Panel comparison has two reversed complete normal/frozen passes")
-	for i in range(8):
-		check(cases[i].panel == cases[15-i].panel and cases[i].frozen == cases[15-i].frozen,"Panel comparison reverses each mode")
-	var runner := SharedGraphicsCompare.new()
-	runner.test_mode = true
-	runner.panel_comparison = true
-	root.add_child(runner)
-	await process_frame
-	for i in [0,2,4,6]:
-		var spec: Dictionary = cases[i]
-		runner.index = i
-		var problem := runner.prepare_case(spec)
-		check(problem.is_empty(),"Panel comparison prepares "+str(spec.panel)+": "+problem)
-		if not problem.is_empty():
-			break
-		var comms = runner.app._communications
-		var caps := true
-		var faces := true
-		var header := true
-		var supply := true
-		var shared: bool = spec.panel in ["shared_atlas","atlas_both"]
-		var punctuation: bool = spec.panel in ["punctuation","atlas_both"]
-		check(is_instance_valid(comms._panel_digit_pool) == shared and comms._panel_atlas_punctuation == punctuation,"Only requested G5 atlas features enabled")
-		var surfaces: Array = [comms._header_canvas]
-		surfaces.append_array(comms._reading_faces.values())
-		for surface in surfaces:
-			check(surface.has_meta("_instrument_digit_pool") == shared and bool(surface.get_meta("_instrument_atlas_punctuation",false)) == punctuation,"Digit surface shares only requested resource/punctuation mode")
-		check(is_instance_valid(comms._panel_header_skin) == header and is_instance_valid(comms._panel_supply_bank) == supply,"Only requested G3 owners are enabled")
-		check(is_instance_valid(comms._panel_cap_bank) == caps and is_instance_valid(comms._panel_face_bank) == faces,"Only requested panel owner is enabled")
-		check(runner.app.station_session.state.export_state() == runner.baseline,"Panel grouping preserves authoritative station")
-		for key in comms._panel_cap_ids:
-			var cap: CompactCap = comms._controls[key]
-			check(cap.get_parent() == comms._canvas and cap.external_paint == (caps or String(key).get_slice("/",0) in comms.UPLINKS) and cap.pressed.is_connected(comms._pointer_command.bind(cap)),"Panel cap preserves native command ownership "+key)
-		for id in comms.ANTENNAS + comms.RACKS:
-			var face = comms._faceplates[id]
-			check(face.get_parent() == comms._rows[id] and face.external_paint == faces and face.mouse_filter == Control.MOUSE_FILTER_IGNORE,"Panel face retains original row and hit geometry "+id)
-		if caps:
-			check(comms._panel_cap_bank.mouse_filter == Control.MOUSE_FILTER_IGNORE and InstrumentDraw.compact_bank_disjoint(comms._panel_cap_bank.plans()),"Panel caps are disjoint and input transparent")
-		if faces:
-			check(comms._panel_face_bank.mouse_filter == Control.MOUSE_FILTER_IGNORE and InstrumentDraw.compact_bank_disjoint(comms._panel_face_bank.plans()),"Panel faceplates are disjoint and input transparent")
-		for reading in comms._panel_supply_faces:
-			check(reading.get_parent() is Label and reading.mouse_filter == Control.MOUSE_FILTER_IGNORE,"Supply values retain local native surface")
-			check(reading.external_housing == (supply and comms._panel_supply_bank.active),"Supply housing ownership follows validated active bank")
-		if header:
-			check(comms._panel_header_skin.get_parent() == comms._header_canvas and comms._panel_header_skin.show_behind_parent,"Header housing stays behind original values")
-		if supply:
-			check(comms._panel_supply_bank.mouse_filter == Control.MOUSE_FILTER_IGNORE and comms._panel_supply_bank.faces.size() == 5,"Supply bank tracks five authored readouts without input")
-		await process_frame
-	runner.queue_free()
-	await process_frame
-
 func _test_logistics_debug() -> void:
 	var app = Scene.instantiate()
 	app.station_session = Session.new(TimingFixture.new())
@@ -6068,7 +6014,7 @@ func _test_rendering_preferences() -> void:
 	check(region_power._draw_regions.size() == 4 and region_power._regions_coherent() and region_power._effects.is_processing(), "Production Electrical uses native regional prepared geometry with live effects")
 	check(region_power._aggregate_region_diagnostics().batch.triangle_groups > 0 and region_power._sections.size() == 11 and app._profile_environment().regional_geometry, "Production Electrical uses accepted PREP/REGION path")
 	var environment: Dictionary = app._profile_environment()
-	check(environment.production_renderers == {"electrical": "native_prepared_shapes_regions", "service": "native_batched_regions", "distribution": "cached", "comms": "native_ordered_equipment_regions", "network": "native_retained_backdrop_map", "remote_node": "native_retained_backdrop_context_map", "logistics": "native_retained_logical_infrastructure", "reclamation": "native_grouped_mimic_grouped_lamps"} and not environment.power_static_cache, "Profiler explicitly reports production paths")
+	check(environment.production_renderers == {"electrical": "native_prepared_shapes_regions", "service": "native_batched_regions", "distribution": "cached", "comms": "native_grouped_instruments_ordered_equipment", "network": "native_retained_backdrop_map", "remote_node": "native_retained_backdrop_context_map", "logistics": "native_retained_logical_infrastructure", "reclamation": "native_grouped_mimic_grouped_lamps"} and not environment.power_static_cache, "Profiler explicitly reports production paths")
 	app._open_distribution("")
 	check(app._distribution._cache_static and is_instance_valid(app._distribution._geometry_viewport), "Production selection preserves Distribution cache")
 	_enter_rendering_service(app)
@@ -6654,20 +6600,36 @@ func _test_comms_live_indications() -> void:
 		check((control is CompactCap) != specialized, "Only command caps receive compact tactile rendering " + key)
 		if control is CompactCap:
 			check(control.palette_id == comms.palette_id and not control.has_signal("command_pressed") and control.pressed.is_connected(comms._pointer_command.bind(control)), "Compact cap preserves single COMMS command dispatcher " + key)
-	check(comms._cap_banks.size() == 3,"Only the three dense antenna banks group caps")
+	# Headless is deliberately ineligible for grouped physical hairlines.
+	check(comms._cap_bank.caps.size() == 26 and comms._cap_bank.mouse_filter == Control.MOUSE_FILTER_IGNORE,"All authored caps belong to one input-transparent bank")
+	check(InstrumentDraw.compact_bank_disjoint(comms._cap_bank.plans(true)+comms._face_bank.plans(true)),"Cap and faceplate authored footprints remain disjoint")
+	check(not comms._cap_bank.grouped and not comms._face_bank.grouped,"Headless projection retains local native painters")
 	for key in comms._controls:
 		var cap = comms._controls[key]
 		if cap is CompactCap:
-			check(cap.prepared_individual == (String(key).get_slice("/",0) not in comms.UPLINKS),"Remaining caps opt into local prepared skin without changing hit ownership "+key)
-	for id in comms.UPLINKS:
-		var bank = comms._cap_banks[id]
-		check(bank.grouped and bank.mouse_filter == Control.MOUSE_FILTER_IGNORE and bank.caps.size() > 1 and InstrumentDraw.compact_bank_disjoint(bank.plans()),"Authored cap bank is disjoint and input transparent "+id)
-		for cap in bank.caps:
-			check(cap.external_paint and cap.self_modulate.a == 0.0 and cap.get_parent() == comms._canvas,"Grouped cap retains original native input surface "+id)
+			check(cap.prepared_individual and not cap.external_paint and cap.get_parent() == comms._canvas,"Local fallback preserves native cap owner "+key)
+	check(comms._face_bank.faces.size() == 6 and comms._face_bank.mouse_filter == Control.MOUSE_FILTER_IGNORE,"Faceplate bank tracks six native row owners")
+	check(comms._header_skin.get_parent() == comms._header_canvas and comms._header_skin.show_behind_parent and not comms._header_skin_active,"Header construction has native fallback")
+	check(comms._supply_bank.faces.size() == 5 and not comms._supply_bank.active,"Supply housing bank tracks five readouts with local fallback")
+	var digit_surfaces: Array = [comms._header_canvas]
+	digit_surfaces.append_array(comms._reading_faces.values())
+	for surface in digit_surfaces:
+		check(is_same(surface.get_meta("_instrument_digit_pool"),app._presentation_resources) and surface.get_meta("_instrument_atlas_punctuation",false),"COMMS shares app-owned immutable masks and compatible punctuation")
+	# Explicit ownership transfer must not alter command bindings or native hit
+	# parents, and unsupported projection must restore local painting.
+	var held_cap: CompactCap = comms._controls["SAT-01/power"]
+	var held_binding: Dictionary = held_cap.get_meta("command")
+	held_cap.button_down.emit()
+	comms._cap_bank.set_grouped(true)
+	comms._face_bank.set_grouped(true)
+	check(held_cap.external_paint and held_cap.get_meta("held_command") == held_binding,"Paint transfer preserves held command")
+	comms._refresh_instrument_banks()
+	check(not held_cap.external_paint and held_cap.get_meta("held_command") == held_binding and not comms._face_bank.grouped,"Unsupported projection restores paint without invalidating command")
+	held_cap.remove_meta("held_command")
 	for id in comms.ANTENNAS + comms.RACKS:
 		var row: Button = comms._rows[id]
 		var face = comms._faceplates[id]
-		check(face.get_parent() == row and face.mouse_filter == Control.MOUSE_FILTER_IGNORE and row.self_modulate.a == 0.0 and face.size == row.size,"Equipment face preserves native button hit surface "+id)
+		check(face.get_parent() == row and face.mouse_filter == Control.MOUSE_FILTER_IGNORE and row.self_modulate.a == 0.0 and face.size == row.size and not face.external_paint,"Equipment face preserves native button hit surface "+id)
 		check(face._key[1].begins_with(id) and row.text.contains(face._key[2]) and row.text.contains(face._key[3]),"Equipment face retains identity, state and context "+id)
 	var previous_predictions: Array = comms._predictions
 	comms._predictions = [{"id": "ORB-01", "visible": false, "seconds_to_start": 123, "seconds_remaining": 0}]

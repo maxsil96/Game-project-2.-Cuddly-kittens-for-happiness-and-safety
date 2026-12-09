@@ -97,7 +97,7 @@ static func compact_digit_bitmap(metrics: Vector3i) -> Image:
 	return bitmap
 
 # Bounded immutable texture resources, independent of palette/value.
-# Local references retain command-list lifetime. The opt-in shared owner
+# Local references retain command-list lifetime. An explicit shared owner
 # uses identical CPU-authored masks and never mutates a resident texture.
 static func _compact_atlas(target: CanvasItem, metrics: Vector3i) -> ImageTexture:
 	var atlases: Dictionary = target.get_meta("_instrument_digit_atlases",{})

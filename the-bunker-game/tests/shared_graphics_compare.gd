@@ -8,10 +8,6 @@ const PAGES := ["home", "data", "electrical", "communications", "logistics", "lo
 const WARMUP_US := 2000000
 const SAMPLE_US := 10000000
 const PROTOCOL := "shared-graphics-v1"
-const PANEL_PROTOCOL := "comms-atlas-compatibility-v4"
-const PANEL_MODES := ["displays","shared_atlas","punctuation","atlas_both"]
-@export var panel_comparison := false
-var _panel_at_start: Dictionary = {}
 var test_mode := false
 var app
 var baseline: Dictionary = {}
@@ -46,15 +42,6 @@ static func case_plan() -> Array[Dictionary]:
 				result.append({"page": page, "frozen": mode == 1 if repeat == 0 else mode == 0, "repeat": repeat + 1})
 	return result
 
-static func panel_case_plan() -> Array[Dictionary]:
-	var result: Array[Dictionary] = []
-	for repeat in range(2):
-		for step in range(PANEL_MODES.size()):
-			var mode: String = PANEL_MODES[step if repeat == 0 else PANEL_MODES.size()-1-step]
-			for phase in range(2):
-				result.append({"page":"communications","frozen":phase == 1 if repeat == 0 else phase == 0,"repeat":repeat+1,"panel":mode})
-	return result
-
 func _ready() -> void:
 	set_process(false)
 	app = AppScene.instantiate()
@@ -65,7 +52,7 @@ func _ready() -> void:
 	app.station_session.readings_changed.connect(_published)
 	app.station_session.set_time_rate(1)
 	baseline = app.station_session.state.export_state()
-	_cases = panel_case_plan() if panel_comparison else case_plan()
+	_cases = case_plan()
 	if test_mode:
 		app.station_session.set_physics_process(false)
 		return
@@ -85,7 +72,7 @@ func _ready() -> void:
 		return
 	environment = Report.metadata()
 	environment.merge(app._profile_environment(), true)
-	environment["protocol"] = PANEL_PROTOCOL if panel_comparison else PROTOCOL
+	environment["protocol"] = PROTOCOL
 	environment["fixture"] = {"scenario": "fresh production station, baked orbital catalogue",
 		"initial_scenario_second": app.station_session.state.scenario_seconds(),
 		"catalogue": baseline.catalogue.duplicate(true), "warmup_us": WARMUP_US,
@@ -121,11 +108,7 @@ func prepare_case(spec: Dictionary) -> String:
 	app._render()
 	app.station_session.set_config_paused(spec.frozen)
 	app._update_status()
-	if app._rendered_page != spec.page:
-		return "incorrect instrument"
-	if spec.has("panel"):
-		return app._communications.configure_panel_comparison(spec.panel,test_mode)
-	return ""
+	return "" if app._rendered_page == spec.page else "incorrect instrument"
 
 func _start_case() -> void:
 	var problem := prepare_case(_cases[index])
@@ -141,7 +124,6 @@ func _start_case() -> void:
 	_primitive_sum = 0
 	_canvas_samples = 0
 	_frozen_start = {}
-	_panel_at_start = {}
 
 func _input(event: InputEvent) -> void:
 	# Block all gameplay input, including while preparing and after results.
@@ -169,11 +151,6 @@ func _process(_delta: float) -> void:
 		_first_publications = publications
 		if _cases[index].frozen:
 			_frozen_start = app.station_session.state.export_state()
-		if panel_comparison:
-			if not _panel_owners_match(_cases[index].panel):
-				_finish("panel candidate fell back before sampling")
-				return
-			_panel_at_start = app._communications.panel_comparison_metrics()
 		_sample_start = Time.get_ticks_usec()
 		_last_us = _sample_start
 		return
@@ -213,25 +190,6 @@ func _process(_delta: float) -> void:
 		row["canvas_draw_calls_max"] = _draw_max
 		row["canvas_objects_mean"] = float(_object_sum) / _canvas_samples
 		row["canvas_primitives_mean"] = float(_primitive_sum) / _canvas_samples
-	if panel_comparison:
-		if not _panel_owners_match(_cases[index].panel):
-			_finish("panel candidate fell back during sampling")
-			return
-		var current: Dictionary = app._communications.panel_comparison_metrics()
-		row["panel_paint_entry_and_warmup"] = _panel_at_start.duplicate()
-		var sampled: Dictionary = {}
-		for key in current:
-			sampled[key] = int(current[key])-int(_panel_at_start.get(key,0))
-		row["panel_paint_sample"] = sampled
-		row["panel_cap_count"] = app._communications._panel_cap_ids.size()
-		row["panel_face_count"] = app._communications._faceplates.size()
-		row["panel_cap_grouped"] = is_instance_valid(app._communications._panel_cap_bank)
-		row["panel_face_grouped"] = is_instance_valid(app._communications._panel_face_bank)
-		row["panel_header_grouped"] = app._communications._panel_header_active
-		row["panel_supply_grouped"] = is_instance_valid(app._communications._panel_supply_bank) and app._communications._panel_supply_bank.active
-		row["panel_header_windows"] = app._communications._panel_header_plan.get("windows",[]).size()
-		row["panel_supply_windows"] = app._communications._panel_supply_bank.current.size() if row.panel_supply_grouped else 0
-		row["digit_resources"] = app._communications.panel_digit_resources()
 	rows.append(row)
 	if row.frozen:
 		if row.advanced_seconds != 0 or row.publications != 0 or app.station_session.state.export_state() != _frozen_start:
@@ -246,10 +204,6 @@ func _process(_delta: float) -> void:
 	else:
 		_start_case()
 
-func _panel_owners_match(mode: String) -> bool:
-	var comms = app._communications
-	return is_instance_valid(comms._panel_cap_bank) and is_instance_valid(comms._panel_face_bank) and comms._panel_header_active and is_instance_valid(comms._panel_supply_bank) and comms._panel_supply_bank.active and is_instance_valid(comms._panel_digit_pool) == (mode in ["shared_atlas","atlas_both"]) and comms._panel_atlas_punctuation == (mode in ["punctuation","atlas_both"])
-
 static func _percentile(sorted: Array[int], fraction: float) -> int:
 	if sorted.is_empty():
 		return 0
@@ -260,7 +214,7 @@ func _finish(reason: String) -> void:
 	set_process(false)
 	app.station_session.set_config_paused(true)
 	var result := environment.duplicate(true)
-	result.merge({"mode": "shared_graphics_compare", "case": "comms_panel_grouping" if panel_comparison else "shared_instruments",
+	result.merge({"mode": "shared_graphics_compare", "case": "shared_instruments",
 		"instrumented": false, "interrupted": not reason.is_empty(), "error": reason,
 		"wall_us": Time.get_ticks_usec() - _start_us, "comparisons": rows.duplicate(true)}, true)
 	var written := Report.write(result)

@@ -155,7 +155,7 @@ COMMS is the first production pilot of the merged visual workshop; see [shared v
 
 | Area | Implemented treatment |
 | --- | --- |
-| Routine command banks, heater selectors, catalogue/activity and register commands | Shared compact mounted caps; heater lamps follow the configured mode independently of availability. Existing native COMMS held-command dispatcher remains authoritative. |
+| Routine command banks, heater selectors, catalogue/activity and register commands | Shared compact mounted caps with restrained single bevel and subdued unavailable bezels; heater lamps follow the configured mode independently of availability. Existing native COMMS held-command dispatcher remains authoritative. |
 | Routing sockets and preview selection/paging | Specialized native controls, not generic tactile caps. |
 | Equipment identification faceplates | Native selection/navigation buttons retain hit regions and captions; a noninteractive child draws printed identity, separate bracketed operational state and context, with a narrow accent stripe for selection. Antennas use a fixed compact right-edge state well with centered status lettering and a separate right-hand marker, and retain the full second context row. NET keeps three aligned lines on one flat plate with a quiet separator, without a nested state box. |
 | Central condition matrix | Compact recessed lenses with centered legends; see [condition matrix](#comms-condition-matrix). |
@@ -168,7 +168,7 @@ Recessed windows use a restrained inset perimeter and faint unlit segment struct
 
 ### COMMS condition matrix
 
-The center compartment is two annunciators across and five down. The left column has the five implemented categories; the right has five numbered, unlit RSVD placeholders without conditions or bindings. The shared compact recessed lens painter centers single-line captions on the physical lens in every state, with symmetric clearance for the right-edge marker, confirmed backlighting with !, and an unlit caution-outlined stale lens with ?. Inactive and reserved lenses remain unlit. The footer key explains both markers. The current matrix is noninteractive and has no production lamp test.
+The center compartment is two annunciators across and five down. The left column has the five implemented categories; the right has five numbered, unlit RSVD placeholders without conditions or bindings. The shared compact recessed lens painter centers single-line captions on the physical lens in every state, with symmetric clearance for the right-edge marker, confirmed backlighting with !, and an unlit caution-outlined stale lens with ?. Inactive and reserved lenses remain unlit. Functional unlit legends have stronger contrast than reserved placeholders, which have a quieter rim and face. The matrix uses 73 × 18-unit cells with two-unit row gaps and a dedicated full-height footer key explaining both markers. The current matrix is noninteractive and has no production lamp test.
 
 | Caption | Observation |
 | --- | --- |

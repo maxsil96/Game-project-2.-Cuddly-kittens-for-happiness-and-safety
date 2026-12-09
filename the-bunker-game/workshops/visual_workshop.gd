@@ -118,11 +118,11 @@ class CompactLensStudy:
 		draw_rect(Rect2(0,0,156,131), P.color(palette_id,"border"),false)
 		Draw.draw_centered_label(self, Rect2(4,1,148,13), "COMMS / COMPACT LENSES", P.color(palette_id,"muted"),9)
 		for index in range(10):
-			var cell := Rect2(4+floori(float(index)/5.0)*75,17+(index%5)*21,73,19)
+			var cell := Draw.compact_matrix_cell(index)
 			var caption: String = ["ELEC PWR","HEAT PWR","POST FAIL","ICE LOCK","DRV FAIL"][index] if index < 5 else "RSVD %02d" % (index+1)
 			var role := "alert_caution" if (index == 3 and confirmed) or (index == 2 and stale) else ""
-			Draw.draw_annunciator(self,cell,caption,palette_id,role,9,true,index == 2 and stale)
-		Draw.draw_centered_label(self,Rect2(0,121,156,10),"! ACTIVE / ? STALE",P.color(palette_id,"muted"),9)
+			Draw.draw_annunciator(self,cell,caption,palette_id,role,9,true,index == 2 and stale,index >= 5)
+		Draw.draw_centered_label(self,Draw.compact_matrix_legend_rect(),"! ACTIVE / ? STALE",P.color(palette_id,"muted"),9)
 
 ## Repeated small digits at the actual supply-readout dimensions.
 class FaceplateStudy:

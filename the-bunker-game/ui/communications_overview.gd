@@ -2171,12 +2171,14 @@ func _refresh_annunciators(active_alerts: Array[Dictionary]) -> void:
 
 func _annunciator_cell(index: int) -> Rect2:
 	# Fill down the left column first; the right column remains reserved.
-	var column := floori(float(index)/float(ANNUNCIATOR_ROWS))
-	var row := index % ANNUNCIATOR_ROWS
-	return Rect2(ANNUNCIATOR_FRAME.position + Vector2(4+column*75, 17+row*21), Vector2(73, 19))
+	var cell := InstrumentDraw.compact_matrix_cell(index)
+	cell.position += ANNUNCIATOR_FRAME.position
+	return cell
 
-func _annunciator_text(target: Control, at: Vector2, width: float, caption: String, role: String) -> void:
-	target.draw_string(get_theme_default_font(), at, caption, HORIZONTAL_ALIGNMENT_CENTER, width, 9, _ink(role))
+func _annunciator_legend_rect() -> Rect2:
+	var rect := InstrumentDraw.compact_matrix_legend_rect()
+	rect.position += ANNUNCIATOR_FRAME.position
+	return rect
 
 func _draw_annunciators() -> void:
 	for i in range(ANNUNCIATOR_COLUMNS * ANNUNCIATOR_ROWS):
@@ -2186,8 +2188,8 @@ func _draw_annunciators() -> void:
 		var caption: String = ANNUNCIATOR_CAPTIONS[i] if defined else "RSVD %02d" % (i+1)
 		var role := "" if state == Conditions.State.INACTIVE else "alert_caution"
 		# Spare positions never receive a state or backlighting.
-		InstrumentDraw.draw_annunciator(_annunciator_canvas, rect, caption, palette_id, role, 9, true, state == Conditions.State.STALE)
-	_annunciator_text(_annunciator_canvas, ANNUNCIATOR_FRAME.position+Vector2(0,129), ANNUNCIATOR_FRAME.size.x, "! ACTIVE / ? STALE", "muted")
+		InstrumentDraw.draw_annunciator(_annunciator_canvas, rect, caption, palette_id, role, 9, true, state == Conditions.State.STALE, not defined)
+	InstrumentDraw.draw_centered_label(_annunciator_canvas, _annunciator_legend_rect(), "! ACTIVE / ? STALE", _ink("muted"), 9)
 
 func _draw_information_frame(target: Control) -> void:
 	var frame := _ink("border")

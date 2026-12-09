@@ -405,8 +405,11 @@ func _run() -> void:
 	var result_rect := Rect2(comms._result.position, comms._result.size)
 	check(comms.FEEDBACK_FRAME.encloses(result_rect) and comms.FEEDBACK_FRAME.position.x == detail_frame.position.x and comms.FEEDBACK_FRAME.end.x == activity_frame.end.x, "Command feedback spans all three lower registers")
 	check(comms.ANNUNCIATOR_COLUMNS == 2 and comms.ANNUNCIATOR_ROWS == 5 and CommsConditions.CATEGORIES.size() == 5, "Matrix reserves five defined and five spare positions, two across and five down")
+	var matrix_footer: Rect2 = comms._annunciator_legend_rect()
+	check(annunciator_frame.encloses(matrix_footer) and Palettes.technical_font().get_height(9) <= matrix_footer.size.y,"Annunciator legend retains full-height clearance")
 	for i in range(10):
 		var cell: Rect2 = comms._annunciator_cell(i)
+		check(cell.end.y+2.0 <= matrix_footer.position.y,"Annunciator cells leave clear footer gutter")
 		check(annunciator_frame.encloses(cell), "Annunciator matrix cell stays inside center frame")
 		check(is_equal_approx(cell.position.x, comms._annunciator_cell(0 if i < 5 else 5).position.x) and is_equal_approx(cell.position.y, comms._annunciator_cell(i % 5).position.y), "Annunciators align in two vertical columns and five horizontal rows")
 		for j in range(i):

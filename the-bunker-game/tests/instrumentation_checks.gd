@@ -154,7 +154,27 @@ static func run(tree: SceneTree, check: Callable) -> void:
 	compact.indicator_on = true
 	check.call(compact.indicator_on and compact.disabled and not compact.has_signal("command_pressed"), "Compact cap retains independent lamp and native dispatch ownership")
 	compact.free()
-	var cell := Rect2(4,17,73,19)
+	for palette in P.IDS:
+		var normal := Draw.compact_cap_inks(palette,BaseButton.DRAW_NORMAL,false,false)
+		var disabled := Draw.compact_cap_inks(palette,BaseButton.DRAW_DISABLED,false,false)
+		var selected := Draw.compact_cap_inks(palette,BaseButton.DRAW_DISABLED,true,true)
+		var bg := P.color(palette,"background")
+		check.call(absf(disabled.rim.get_luminance()-bg.get_luminance()) < absf(normal.rim.get_luminance()-bg.get_luminance()),"Disabled cap rim recedes in every palette")
+		check.call(selected.lamp == P.color(palette,"accent") and selected.ink == P.color(palette,"text_bright"),"Disabled selected heater retains observed mode lamp and legible legend")
+		var functional := Draw.compact_annunciator_inks(palette,"",false)
+		var reserved := Draw.compact_annunciator_inks(palette,"",false,true)
+		var confirmed := Draw.compact_annunciator_inks(palette,"alert_caution",false)
+		var stale := Draw.compact_annunciator_inks(palette,"alert_caution",true)
+		var invalid_reserved := Draw.compact_annunciator_inks(palette,"alert_caution",false,true)
+		check.call(not functional.on and not reserved.on and not reserved.unresolved and reserved == invalid_reserved,"Reserved lens never illuminates even if a role is supplied")
+		check.call(functional.ink == P.color(palette,"muted").lerp(P.color(palette,"text"),0.45) and absf(reserved.rim.get_luminance()-bg.get_luminance()) < absf(functional.rim.get_luminance()-bg.get_luminance()),"Functional unlit legend and reserved rim have distinct hierarchy")
+		check.call(confirmed.on and confirmed.face == P.color(palette,"alert_caution") and stale.unresolved and not stale.on and stale.rim == P.color(palette,"alert_caution") and stale.ink == stale.rim,"Confirmed and stale semantic treatments remain distinct")
+	var footer := Draw.compact_matrix_legend_rect()
+	check.call(Rect2(0,0,156,131).encloses(footer) and P.technical_font().get_height(9) <= footer.size.y,"Matrix footer provides full legend height")
+	for index in range(10):
+		var matrix_cell := Draw.compact_matrix_cell(index)
+		check.call(matrix_cell.end.y+2.0 <= footer.position.y and not matrix_cell.intersects(footer),"Matrix cells clear footer legend")
+	var cell := Draw.compact_matrix_cell(0)
 	var lens_geometry := Draw.compact_annunciator_layout(cell)
 	check.call(cell.encloses(lens_geometry.socket) and lens_geometry.socket.encloses(lens_geometry.lens) and lens_geometry.lens.encloses(lens_geometry.label) and lens_geometry.lens.encloses(lens_geometry.marker) and not lens_geometry.label.intersects(lens_geometry.marker) and lens_geometry.label.get_center().is_equal_approx(lens_geometry.lens.get_center()), "Compact legend is centered on the lens with independent state marker clearance")
 	for legend in ["ELEC PWR","HEAT PWR","POST FAIL","ICE LOCK","DRV FAIL","RSVD 10"]:

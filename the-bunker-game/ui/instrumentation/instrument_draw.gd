@@ -22,6 +22,25 @@ static func compact_button_layout(extent: Vector2, lamp: bool, depressed: bool) 
 		label_area.size.y -= 4.0
 	return {"outer":outer, "recess":recess, "cap":cap, "label":label_area, "lamp":lamp_rect}
 
+# Compact optical profile only. Full-size reference caps keep their bevels.
+static func compact_cap_inks(palette_id: String, mode: int, lamp: bool, indicator_on: bool) -> Dictionary:
+	var bg := P.color(palette_id,"background")
+	var border := P.color(palette_id,"border")
+	var disabled := mode == BaseButton.DRAW_DISABLED
+	var depressed := mode == BaseButton.DRAW_PRESSED or mode == BaseButton.DRAW_HOVER_PRESSED
+	var hover := mode == BaseButton.DRAW_HOVER or mode == BaseButton.DRAW_HOVER_PRESSED
+	var face := P.color(palette_id,"active_bg" if hover else "panel_alt")
+	if disabled:
+		face = bg.lerp(face,0.4)
+	face = face.lerp(bg,0.12 if depressed else 0.04)
+	var rim := bg.lerp(border,0.48 if disabled else 0.85)
+	var recess_edge := bg.lerp(border,0.18 if disabled else 0.40)
+	var highlight := face.lerp(border,0.30) if disabled else face.lerp(P.color(palette_id,"border_bright"),0.62 if hover or depressed else 0.48)
+	var shadow := bg.lerp(border,0.45) if bg.get_luminance()>0.5 else bg.darkened(0.35)
+	var ink := P.color(palette_id,"muted" if disabled and not (lamp and indicator_on) else "text_bright")
+	var lamp_ink := P.color(palette_id,"accent") if indicator_on else face.lerp(border,0.23)
+	return {"rim":rim,"recess_edge":recess_edge,"highlight":highlight,"shadow":shadow,"face":face,"ink":ink,"lamp":lamp_ink}
+
 static func draw_button(target: CanvasItem, rect: Rect2, caption: String, palette_id: String, font: Font, fs: int, mode: int, lamp: bool = false, indicator_on: bool = false, focused: bool = false, base_transform: Transform2D = Transform2D.IDENTITY, compact: bool = false) -> void:
 	var extent := rect.size
 	if extent.x < 16.0 or extent.y < 16.0:
@@ -55,10 +74,19 @@ static func draw_button(target: CanvasItem, rect: Rect2, caption: String, palett
 		cap = layout.cap
 		bevel = 1.0
 	face = face.lerp(bg, 0.12 if depressed else 0.04)
+	var compact_inks := {}
+	var recess_edge := rim
+	if compact:
+		compact_inks = compact_cap_inks(palette_id,mode,lamp,indicator_on)
+		rim = compact_inks.rim
+		recess_edge = compact_inks.recess_edge
+		light = compact_inks.highlight
+		dark = compact_inks.shadow
+		face = compact_inks.face
 	target.draw_rect(outer, bg)
 	target.draw_rect(outer, rim, false, 1.0)
 	target.draw_rect(recess, dark)
-	target.draw_rect(recess, rim, false, 1.0)
+	target.draw_rect(recess, recess_edge, false, 1.0)
 	target.draw_rect(cap, face)
 	var hi := dark if depressed else light
 	var lo := light if depressed else dark
@@ -66,9 +94,10 @@ static func draw_button(target: CanvasItem, rect: Rect2, caption: String, palett
 	target.draw_line(cap.position, Vector2(cap.position.x, cap.end.y), hi, bevel)
 	target.draw_line(Vector2(cap.position.x, cap.end.y), cap.end, lo, bevel)
 	target.draw_line(Vector2(cap.end.x, cap.position.y), cap.end, lo, bevel)
-	var inner := cap.grow(-1.0 if compact else -2.0)
-	target.draw_rect(inner, face.lerp(rim, 0.35), false, 1.0)
-	var ink := P.color(palette_id, "muted" if unavailable else "text_bright")
+	# Avoid a third nested outline in a dense compact command bank.
+	if not compact:
+		target.draw_rect(cap.grow(-2.0), face.lerp(rim, 0.35), false, 1.0)
+	var ink := compact_inks.ink if compact else P.color(palette_id, "muted" if unavailable else "text_bright")
 	var label_area := cap
 	if lamp:
 		# Dedicated top lamp gutter; text is centered in the remaining area.
@@ -77,6 +106,7 @@ static func draw_button(target: CanvasItem, rect: Rect2, caption: String, palett
 		var lamp_color := P.color(palette_id, "accent") if indicator_on else face.lerp(rim, 0.23)
 		if compact:
 			lamp_rect = layout.lamp
+			lamp_color = compact_inks.lamp
 		target.draw_rect(lamp_rect.grow(1.0 if compact else 2.0), dark)
 		target.draw_rect(lamp_rect.grow(0.5 if compact else 1.0), rim, false, 1.0)
 		target.draw_rect(lamp_rect, lamp_color)
@@ -193,9 +223,34 @@ static func compact_annunciator_layout(rect: Rect2) -> Dictionary:
 	var marker := Rect2(Vector2(lens.end.x-6.5, label.position.y), Vector2(6,label.size.y))
 	return {"socket":socket, "lens":lens, "label":label, "marker":marker}
 
-static func draw_annunciator(target: CanvasItem, rect: Rect2, legend: String, palette_id: String, role: String, fs: int = 14, compact: bool = false, stale: bool = false) -> void:
+# The pilot matrix keeps two columns and five rows. A one-unit reduction
+# in lens height preserves two-unit row gaps and frees the footer legend.
+static func compact_matrix_cell(index: int) -> Rect2:
+	return Rect2(4+floori(float(index)/5.0)*75,17+(index%5)*20,73,18)
+
+static func compact_matrix_legend_rect() -> Rect2:
+	return Rect2(4,117,148,13)
+
+static func compact_annunciator_inks(palette_id: String, role: String, stale: bool, reserved: bool = false) -> Dictionary:
+	var bg := P.color(palette_id,"background")
+	var border := P.color(palette_id,"border")
+	var on := not reserved and not role.is_empty() and not stale
+	var unresolved := not reserved and not role.is_empty() and stale
+	var face := P.color(palette_id,role) if on else P.color(palette_id,"panel_alt")
+	var rim := P.color(palette_id,role) if unresolved else border
+	var ink := P.color(palette_id,role) if unresolved else P.color(palette_id,"muted").lerp(P.color(palette_id,"text"),0.45)
+	if reserved:
+		face = bg.lerp(face,0.48)
+		rim = bg.lerp(border,0.60)
+		ink = P.color(palette_id,"muted").lerp(face,0.22)
+	elif on:
+		ink = Color("#101810") if face.get_luminance()>0.35 else Color("#fff9eb")
+	var highlight := face.lightened(0.35) if on else rim.lerp(face,0.65)
+	return {"face":face,"rim":rim,"ink":ink,"highlight":highlight,"on":on,"unresolved":unresolved}
+
+static func draw_annunciator(target: CanvasItem, rect: Rect2, legend: String, palette_id: String, role: String, fs: int = 14, compact: bool = false, stale: bool = false, reserved: bool = false) -> void:
 	if compact:
-		_draw_compact_annunciator(target, rect, legend, palette_id, role, fs, stale)
+		_draw_compact_annunciator(target, rect, legend, palette_id, role, fs, stale, reserved)
 		return
 	var bg := P.color(palette_id, "background")
 	target.draw_rect(rect, P.color(palette_id, "border"), false, 1.0)
@@ -211,25 +266,24 @@ static func draw_annunciator(target: CanvasItem, rect: Rect2, legend: String, pa
 	target.draw_line(lens_rect.position + Vector2(2, 2), Vector2(lens_rect.end.x - 2, lens_rect.position.y + 2), face.lightened(0.35) if on else P.color(palette_id, "border").lerp(face, 0.65), 2.0)
 	draw_centered_label(target, lens_rect, legend, ink, fs)
 
-static func _draw_compact_annunciator(target: CanvasItem, rect: Rect2, legend: String, palette_id: String, role: String, fs: int, stale: bool) -> void:
+static func _draw_compact_annunciator(target: CanvasItem, rect: Rect2, legend: String, palette_id: String, role: String, fs: int, stale: bool, reserved: bool) -> void:
 	var layout := compact_annunciator_layout(rect)
 	var socket: Rect2 = layout.socket
 	var lens: Rect2 = layout.lens
 	var label: Rect2 = layout.label
 	var marker: Rect2 = layout.marker
-	var on := not role.is_empty() and not stale
-	var unresolved := not role.is_empty() and stale
-	var face := P.color(palette_id, role) if on else P.color(palette_id, "panel_alt")
-	var rim := P.color(palette_id, role) if unresolved else P.color(palette_id, "border")
-	var ink := P.color(palette_id, role) if unresolved else P.color(palette_id, "muted")
-	if on:
-		ink = Color("#101810") if face.get_luminance() > 0.35 else Color("#fff9eb")
+	var inks := compact_annunciator_inks(palette_id,role,stale,reserved)
+	var on: bool = inks.on
+	var unresolved: bool = inks.unresolved
+	var face: Color = inks.face
+	var rim: Color = inks.rim
+	var ink: Color = inks.ink
 	target.draw_rect(rect, P.color(palette_id, "background"))
 	target.draw_rect(rect, rim, false)
 	target.draw_rect(socket, P.color(palette_id, "background").darkened(0.4))
 	target.draw_rect(lens, face)
 	# A single shallow highlight avoids a busy second bevel at this scale.
-	target.draw_line(lens.position + Vector2(1,0.5), Vector2(lens.end.x-1,lens.position.y+0.5), face.lightened(0.35) if on else P.color(palette_id,"border").lerp(face,0.65))
+	target.draw_line(lens.position + Vector2(1,0.5), Vector2(lens.end.x-1,lens.position.y+0.5), inks.highlight)
 	draw_centered_label(target, label, legend, ink, fs)
 	if on or unresolved:
 		draw_centered_label(target, marker, "?" if unresolved else "!", ink, fs)

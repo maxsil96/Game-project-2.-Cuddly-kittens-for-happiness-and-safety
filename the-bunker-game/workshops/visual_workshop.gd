@@ -9,6 +9,8 @@ var meters: PanelSample
 var latch: Specimen
 var feedback: Label
 var presses := 0
+var variant_pickers: Dictionary = {}
+var quick_variant_buttons: Dictionary = {}
 
 class Specimen:
 	extends Button
@@ -248,7 +250,7 @@ func _ready() -> void:
 	right.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	columns.add_child(right)
 	_heading(left, "01 / BUTTONS", 17)
-	_variant_picker(left, ["A / REFERENCE BEVEL", "B / MACHINED COMPACT", "C / MOLDED KEYCAP", "D / SEALED MEMBRANE"], _set_button_variant)
+	_variant_picker(left, ["A / REFERENCE BEVEL", "B / MACHINED COMPACT", "C / MOLDED KEYCAP", "D / SEALED MEMBRANE"], _set_button_variant, "buttons")
 	var baseline := HBoxContainer.new()
 	left.add_child(baseline)
 	var original := Button.new()
@@ -290,7 +292,7 @@ func _ready() -> void:
 	_heading(right, "02 / ANNUNCIATORS", 17)
 	matrix = PanelSample.new()
 	matrix.custom_minimum_size = Vector2(420, 190)
-	_variant_picker(right, ["A / RECESSED LENS", "B / FLUSH BACKLIGHT", "C / SPLIT LAMP + LEGEND", "D / SMOKED GLASS"], _set_lens_variant)
+	_variant_picker(right, ["A / RECESSED LENS", "B / FLUSH BACKLIGHT", "C / SPLIT LAMP + LEGEND", "D / SMOKED GLASS"], _set_lens_variant, "lenses")
 	right.add_child(matrix)
 	var lamps := HBoxContainer.new()
 	right.add_child(lamps)
@@ -311,7 +313,7 @@ func _ready() -> void:
 	meters = PanelSample.new()
 	meters.is_meter = true
 	meters.custom_minimum_size = Vector2(0, 100)
-	_variant_picker(body, ["A / BASELINE", "B / INSTRUMENT SCALE", "C / RECESSED READOUT"], _set_meter_variant)
+	_variant_picker(body, ["A / BASELINE", "B / INSTRUMENT SCALE", "C / RECESSED READOUT"], _set_meter_variant, "meters")
 	body.add_child(meters)
 	var meter_controls := HBoxContainer.new()
 	body.add_child(meter_controls)
@@ -333,28 +335,63 @@ func _ready() -> void:
 	telemetry.toggled.connect(func(on: bool) -> void:
 		meters.telemetry = on
 		meters.queue_redraw())
+	var quick := HBoxContainer.new()
+	quick.add_theme_constant_override("separation", 14)
+	body.add_child(quick)
+	_quick_variant_bank(quick, "BUTTONS", "buttons", 4, _set_button_variant)
+	_quick_variant_bank(quick, "ANNUNCIATORS", "lenses", 4, _set_lens_variant)
+	_quick_variant_bank(quick, "METERS", "meters", 3, _set_meter_variant)
 	_heading(body, "EXPLORATORY / NO LIVE STATION COMMANDS OR TELEMETRY", 12)
 	_apply_palette(palette_id)
 	_update_feedback()
 
-func _variant_picker(parent: Control, names: Array, callback: Callable) -> void:
+func _variant_picker(parent: Control, names: Array, callback: Callable, family: String) -> void:
 	var picker := OptionButton.new()
 	for legend in names:
 		picker.add_item(legend)
 	parent.add_child(picker)
 	picker.select(0)
+	variant_pickers[family] = picker
 	picker.item_selected.connect(callback)
 
+func _quick_variant_bank(parent: Control, title: String, family: String, count: int, callback: Callable) -> void:
+	var bank := HBoxContainer.new()
+	bank.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	parent.add_child(bank)
+	_heading(bank, title, 13)
+	var buttons: Array[Button] = []
+	for index in range(count):
+		var button := Button.new()
+		button.text = ["A", "B", "C", "D"][index]
+		button.toggle_mode = true
+		button.custom_minimum_size = Vector2(32, 30)
+		button.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		bank.add_child(button)
+		button.set_pressed_no_signal(index == 0)
+		button.pressed.connect(callback.bind(index))
+		buttons.append(button)
+	quick_variant_buttons[family] = buttons
+
+func _sync_variant_controls(family: String, index: int) -> void:
+	var picker: OptionButton = variant_pickers[family]
+	picker.select(index)
+	for i in range(quick_variant_buttons[family].size()):
+		var button: Button = quick_variant_buttons[family][i]
+		button.set_pressed_no_signal(i == index)
+
 func _set_button_variant(index: int) -> void:
+	_sync_variant_controls("buttons", index)
 	for specimen in specimens:
 		specimen.variant = index
 		specimen.queue_redraw()
 
 func _set_lens_variant(index: int) -> void:
+	_sync_variant_controls("lenses", index)
 	matrix.variant = index
 	matrix.queue_redraw()
 
 func _set_meter_variant(index: int) -> void:
+	_sync_variant_controls("meters", index)
 	meters.variant = index
 	meters.queue_redraw()
 

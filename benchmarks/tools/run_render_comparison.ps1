@@ -6,6 +6,7 @@ param(
     [string]$BaselineRef = '1c5f23d889513f783a76210a2882559661aca308',
     [string]$CandidateRef = 'HEAD',
     [ValidateRange(1,10)][int]$SampleSeconds = 1,
+    [switch]$CpuOnly,
     [ValidateRange(60,600)][int]$RunTimeoutSeconds = 120,
     [ValidateRange(60,1800)][int]$ImportTimeoutSeconds = 600
 )
@@ -76,19 +77,51 @@ $null = New-Item -ItemType Directory -Path $tempRoot,$outputDir -Force
 $gpuClass = 'Win32_PerfFormattedData_GPUPerformanceCounters_GPUEngine'
 $gpuSupported = $false
 $gpuProbeError = $null
-try {
-    $null = Get-CimClass -ClassName $gpuClass -OperationTimeoutSec 3
-    $gpuSupported = $true
-} catch { $gpuProbeError = $_.Exception.Message; Write-Warning 'GPU engine counters unavailable; CPU sampling will still run.' }
-
-function New-GodotProcess([string]$Project,[string]$Arguments,[string]$LogName) {
-    $opts = @{
-        FilePath=$GodotExe; ArgumentList=('--path "' + $Project + '" --log-file "' + (Join-Path $tempRoot "$LogName.godot.log") + '" ' + $Arguments)
-        WorkingDirectory=$Project; PassThru=$true
-        RedirectStandardOutput=(Join-Path $tempRoot "$LogName.stdout.log")
-        RedirectStandardError=(Join-Path $tempRoot "$LogName.stderr.log")
+$gpuSource = 'none'
+$gpuCounterPath = '\GPU Engine(*)\Utilization Percentage'
+if (-not $CpuOnly) {
+    # Probe outside the measured interval. CIM cold initialization on slow
+    # systems can take much longer than a steady query.
+    try {
+        $null = Get-CimClass -ClassName $gpuClass -OperationTimeoutSec 15
+        $gpuSupported = $true
+        $gpuSource = 'cim'
+    } catch {
+        $gpuProbeError = $_.Exception.Message
+        Write-Host 'CIM GPU discovery failed; trying the Windows performance counter directly.'
+        try {
+            $null = Get-Counter -Counter $gpuCounterPath -MaxSamples 1
+            $gpuSupported = $true
+            $gpuSource = 'pdh'
+        } catch {
+            $gpuProbeError += '; PDH: ' + $_.Exception.Message
+        }
     }
-    return Start-Process @opts
+}
+if (-not $gpuSupported) { Write-Warning 'GPU engine counter probe unsuccessful or disabled; CPU sampling will still run.' }
+else { Write-Host "GPU counter source: $gpuSource" }
+
+# Start-Process -RedirectStandard* -PassThru has a documented Windows
+# PowerShell exit-code defect (#5421). Own the native .NET process handle.
+# Godot's --log-file provides engine diagnostics without redirected handles.
+function Start-OwnedProcess([string]$Executable,[string]$Arguments,[string]$Directory) {
+    $info = [Diagnostics.ProcessStartInfo]::new()
+    $info.FileName = $Executable
+    $info.Arguments = $Arguments
+    $info.WorkingDirectory = $Directory
+    $info.UseShellExecute = $false
+    $info.CreateNoWindow = $true
+    $process = [Diagnostics.Process]::new()
+    $process.StartInfo = $info
+    try {
+        if (-not $process.Start()) { throw "Unable to start $Executable" }
+        $null = $process.Handle
+        return $process
+    } catch { $process.Dispose(); throw }
+}
+function New-GodotProcess([string]$Project,[string]$Arguments,[string]$LogName) {
+    $argLine = '--path "' + $Project + '" --log-file "' + (Join-Path $tempRoot "$LogName.godot.log") + '" ' + $Arguments
+    return Start-OwnedProcess $GodotExe $argLine $Project
 }
 function Stop-OwnedProcess($Process) {
     if ($null -ne $Process) {
@@ -105,7 +138,12 @@ function Import-Project([string]$Project,[string]$Label) {
     try {
         $process = New-GodotProcess $Project '--headless --editor --import' "$Label-import"
         if (-not $process.WaitForExit($ImportTimeoutSeconds * 1000)) { throw "Import timeout ($Label)." }
-        if ($process.ExitCode -ne 0) { throw "Import failed ($Label): exit $($process.ExitCode)." }
+        $process.WaitForExit()
+        $exit = $process.ExitCode
+        if ($exit -ne 0) { throw "Import failed ($Label): exit $exit." }
+        $log = Join-Path $tempRoot "$Label-import.godot.log"
+        if (-not (Test-Path -LiteralPath $log -PathType Leaf)) { throw "Import did not produce its Godot log ($Label)." }
+        if (-not (Test-Path -LiteralPath (Join-Path $Project '.godot') -PathType Container)) { throw "Import did not produce project cache ($Label)." }
         $logs = @(Get-ChildItem -LiteralPath $tempRoot -Filter "$Label-import.*.log" -File)
         if (@($logs | Select-String -Pattern '(^|\s)(SCRIPT ERROR|ERROR):').Count) { throw "Godot reported import errors ($Label); inspect local logs." }
     } finally { Stop-OwnedProcess $process }
@@ -126,9 +164,16 @@ function Read-Gpu([int]$GamePid) {
     $start = UnixNow
     if (-not $gpuSupported) { return @{start_unix=$start; end_unix=$start; available=$false; instances=@(); error='GPU counter class unavailable'} }
     try {
-        $rows = @(Get-CimInstance -ClassName $gpuClass -Filter "Name LIKE 'pid_$($GamePid)_%'" -OperationTimeoutSec 3 |
-            Where-Object { $_.Name -match "^pid_$($GamePid)_" } |
-            ForEach-Object { @{name=[string]$_.Name; utilization_percent=[double]$_.UtilizationPercentage} })
+        if ($gpuSource -eq 'pdh') {
+            $rows = @((Get-Counter -Counter $gpuCounterPath -MaxSamples 1).CounterSamples |
+                Where-Object { $_.InstanceName -match "^pid_$($GamePid)_" -and $_.Status -eq 0 -and
+                    -not [double]::IsNaN($_.CookedValue) -and -not [double]::IsInfinity($_.CookedValue) -and $_.CookedValue -ge 0 } |
+                ForEach-Object { @{name=[string]$_.InstanceName; utilization_percent=[double]$_.CookedValue} })
+        } else {
+            $rows = @(Get-CimInstance -ClassName $gpuClass -Filter "Name LIKE 'pid_$($GamePid)_%'" -OperationTimeoutSec 3 |
+                Where-Object { $_.Name -match "^pid_$($GamePid)_" } |
+                ForEach-Object { @{name=[string]$_.Name; utilization_percent=[double]$_.UtilizationPercentage} })
+        }
         return @{start_unix=$start; end_unix=(UnixNow); available=($rows.Count -gt 0); instances=$rows; error=$null}
     } catch { return @{start_unix=$start; end_unix=(UnixNow); available=$false; instances=@(); error=$_.Exception.Message} }
 }
@@ -274,6 +319,7 @@ function Run-Case([string]$Label,[string]$Worktree,[string]$Revision,[bool]$Samp
     } finally { Stop-OwnedProcess $process }
 }
 $success = $false
+$failure = $null
 try {
     $baseTree = Join-Path $tempRoot 'baseline'
     $candidateTree = Join-Path $tempRoot 'candidate'
@@ -304,6 +350,9 @@ try {
         }
     }
     $success = $true
+} catch {
+    $failure = $_.Exception.Message
+    throw
 } finally {
     foreach ($tree in $worktrees) {
         try { $null = Invoke-Git @('worktree','remove','--force',$tree) } catch { Write-Warning "Cleanup failed: $tree" }
@@ -311,7 +360,8 @@ try {
     $bundle = @{
         schema=1; protocol='windows-comms-sampler-v1'; complete=$success; baseline_revision=$baseline; candidate_revision=$candidate
         requested_sample_seconds=$SampleSeconds; logical_processors=$logical; gpu_counter_class=$gpuClass
-        gpu_class_available=$gpuSupported; gpu_probe_error=$gpuProbeError; cases=$results.ToArray()
+        gpu_class_available=($gpuSource -eq 'cim'); gpu_counter_available=$gpuSupported; gpu_counter_source=$gpuSource
+        gpu_probe_error=$gpuProbeError; failure=$failure; cases=$results.ToArray()
         notes=@('CPU percentages are process CPU time per wall interval: 100% = one logical core; machine percentage divides by logical processor count.',
           'Thread percentages use only observed intervals; missing/exited threads are not zero. GPU formatted engine counters are delayed estimates, not execution timestamps.',
           'GPU engine instances are separate; do not sum different engines or infer total GPU saturation from process utilization.',
@@ -321,7 +371,8 @@ try {
     $bundlePath = Join-Path $outputDir "render_sampler_$runId.json"
     $bundle | ConvertTo-Json -Depth 30 | Set-Content -LiteralPath $bundlePath -Encoding UTF8
     $textPath = [IO.Path]::ChangeExtension($bundlePath,'.txt')
-    $lines = @("Windows COMMS sampler v1 / complete=$success","Baseline $baseline","Candidate $candidate","GPU class available: $gpuSupported")
+    $lines = @("Windows COMMS sampler v1 / complete=$success","Baseline $baseline","Candidate $candidate","GPU counter source: $gpuSource")
+    if ($failure) { $lines += "Failure: $failure" }
     foreach ($case in $results) {
         $lines += ('{0} {1}: {2:F2} FPS, p50 {3:F2} ms, p95 {4:F2} ms' -f $case.label,$case.mode,$case.mean_fps,($case.p50_us/1000),($case.p95_us/1000))
         if ($null -ne $case.telemetry) {

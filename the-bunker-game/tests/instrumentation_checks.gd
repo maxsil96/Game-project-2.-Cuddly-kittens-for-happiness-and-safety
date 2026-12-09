@@ -78,6 +78,12 @@ static func run(tree: SceneTree, check: Callable) -> void:
 	var widest := maxf(float(recessed.layouts[0].width)*float(recessed.layouts[0].fit),float(recessed.layouts[1].width)*float(recessed.layouts[1].fit))
 	check.call(is_equal_approx(float(recessed.anchor_x)-widest*0.5,recessed.inner.get_center().x),"Paired readings are centered as a shared right-aligned block")
 	check.call(float(heat.baseline)-9.0 >= heat.inner.position.y and float(heat.baseline) < heat.inner.end.y,"Heater digits retain vertical inset clearance")
+	# Compare the fitted digit block to the inset, including both rows.
+	for display in [recessed,heat,Typography.layout_recessed_display([[["290:21","number","text_bright"]]],12,Vector2(58,18),58),Typography.layout_recessed_display([[["7.00 / 7.00","number","accent"],["kW","text","muted"]]],13,Vector2(115,18),115)]:
+		var top := float(display.baseline)-float(display.digit_height)
+		var bottom := float(display.baseline)+float(display.pitch)*float(display.layouts.size()-1)
+		check.call(top >= display.inner.position.y and bottom <= display.inner.end.y,"Fitted digits fit vertically within the inset")
+		check.call(absf((top+bottom)*0.5-display.inner.get_center().y)<=1.5,"Recessed block centers on digit height with restrained optical bias")
 	var paired := Typography.layout_field_lines([[["2.00","number","text"],[" kW DEL","text","muted"]],[["0.00","number","text"],[" kW REQ","text","muted"]]],10,80)
 	check.call(paired[0].fit == paired[1].fit and paired[0].runs[0].pixels == paired[1].runs[0].pixels and paired[0].runs[0].advance == paired[1].runs[0].advance,"Paired supply readouts share digit geometry")
 	var fallback := Typography.layout_readout("080 / 100", 11, "text", 77.0, true)

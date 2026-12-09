@@ -160,12 +160,13 @@ class CompactDigitStudy:
 		T.draw_recessed_display(self,warning,palette_id,Vector2(192,84))
 		T.draw_readout(self,Vector2(4,116),"0123456789",palette_id,10,"text",180,HORIZONTAL_ALIGNMENT_LEFT)
 		T.draw_label(self,Vector2(4,134),"HEADER / DEDICATED WINDOWS",palette_id,10,"muted")
-		T.draw_label(self,Vector2(4,151),"HEO-001",palette_id,10,"muted")
 		var countdown := T.layout_recessed_display([[["290:21","number","text_bright"]]],12,Vector2(58,18),58)
+		var identity := T.layout_fields([["HEO-001","text","muted"]],11,42.0)
+		T.draw_prepared_readout(self,Vector2(46,138+float(countdown.baseline)),identity,palette_id,HORIZONTAL_ALIGNMENT_RIGHT)
 		T.draw_recessed_display(self,countdown,palette_id,Vector2(49,138))
 		var power := T.layout_recessed_display([[["7.00 / 7.00","number","accent"],["kW","text","muted"]]],13,Vector2(115,18),115)
 		T.draw_recessed_display(self,power,palette_id,Vector2(119,138))
-		var unserved := T.layout_recessed_display([[["0.00","number","muted"],["kW","text","muted"]]],13,Vector2(62,18),62)
+		var unserved := T.layout_recessed_display([[["0.00","number","text_bright"],["kW","text","muted"]]],13,Vector2(62,18),62)
 		T.draw_recessed_display(self,unserved,palette_id,Vector2(240,138))
 
 ## Non-interactive register framing specimens, drawn at logical resolution.

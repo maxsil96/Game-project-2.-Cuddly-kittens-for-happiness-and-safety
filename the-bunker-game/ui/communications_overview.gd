@@ -1877,7 +1877,7 @@ func _header_display(index: int, value: String, role: String, width: float) -> D
 		fields.append(["kW","text","muted"])
 	var display := Typography.layout_recessed_display([fields],12 if contact else 13,Vector2(display_width,18),display_width)
 	var offset_x := width-display_width
-	var identity_layout := Typography.layout_fields([[identity,"text","muted"]],10,maxf(0.0,offset_x-3.0))
+	var identity_layout := Typography.layout_fields([[identity,"text","muted"]],11,maxf(0.0,offset_x-3.0))
 	retained = {"key":key,"display":display,"offset_x":offset_x,"identity_layout":identity_layout}
 	_header_readouts[index] = retained
 	return retained
@@ -1890,6 +1890,16 @@ func _draw_header_display(index: int, at: Vector2, value: String, role: String, 
 	if index in [3,4]:
 		Typography.draw_prepared_readout(_header_canvas,at+Vector2(float(retained.offset_x)-3.0,float(retained.display.baseline)),retained.identity_layout,palette_id,HORIZONTAL_ALIGNMENT_RIGHT)
 	Typography.draw_recessed_display(_header_canvas,retained.display,palette_id,at+Vector2(float(retained.offset_x),0))
+
+func _header_value_role(index: int, value: String, shortfall: bool) -> String:
+	if value == "--":
+		return "muted"
+	if index in [6,7]:
+		if shortfall:
+			return "warning"
+		# Known zero is a live measurement, not an inactive display.
+		return "accent" if index == 6 else "text_bright"
+	return "text_bright"
 
 func _draw_header() -> void:
 	var capture: Profiler = draw_profiler_source.call() if draw_profiler_source.is_valid() else null
@@ -1916,11 +1926,7 @@ func _draw_header() -> void:
 		_header_canvas.draw_line(Vector2(x, 3), Vector2(x, 34), frame)
 		_header_right(Vector2(right, 12), captions[i], 10, "muted")
 		var value: String = values[3 + i]
-		var role := "text_bright"
-		if i >= 3:
-			role = "warning" if values[8] else ("accent" if i == 3 else "muted")
-		if value == "--":
-			role = "muted"
+		var role := _header_value_role(i+3,value,bool(values[8]))
 		if i == 2:
 			_header_readout(i+3,Vector2(right,30),value,15,role,right-x-4.0,HORIZONTAL_ALIGNMENT_RIGHT)
 		else:

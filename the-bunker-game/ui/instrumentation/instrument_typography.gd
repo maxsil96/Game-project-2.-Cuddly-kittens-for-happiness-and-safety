@@ -355,14 +355,23 @@ static func layout_recessed_display(lines: Array, pixels: int, extent: Vector2, 
 	var inner := window.grow(-2.0)
 	var layouts := layout_field_lines(numeric_lines,pixels,inner.size.x)
 	var pitch := minf(ceilf(font.get_height(pixels)),inner.size.y/float(lines.size()))
-	var baseline := roundf(inner.position.y+maxf(0.0,(inner.size.y-pitch*lines.size())*0.5)+(pitch+maxf(7.0,float(pixels-1)))*0.5)
+	# Center the actual fitted digit height, not the technical font's
+	# ascent/descent. A half-unit upward optical bias leaves the lower
+	# inset and the compact LED halo distinct from the housing lip.
+	var digit_pixels := 0
+	for layout in layouts:
+		for run in layout.runs:
+			digit_pixels = maxi(digit_pixels,int(run.pixels))
+	var digit_height := maxf(7.0,float(digit_pixels-1))
+	var first_center := inner.get_center().y-float(lines.size()-1)*pitch*0.5
+	var baseline := floorf(first_center+digit_height*0.5-0.5)
 	# Center the widest numerical reading as a block; keep paired rows
 	# right-aligned within that block even when their lengths differ.
 	var widest := 0.0
 	for layout in layouts:
 		widest = maxf(widest,float(layout.width)*float(layout.fit))
 	var anchor_x := inner.get_center().x + (widest*0.5 if layouts.size()>1 else 0.0)
-	return {"window":window,"inner":inner,"layouts":layouts,"captions":captions,"pixels":pixels,"pitch":pitch,"baseline":baseline,"anchor_x":anchor_x}
+	return {"window":window,"inner":inner,"layouts":layouts,"captions":captions,"pixels":pixels,"pitch":pitch,"baseline":baseline,"digit_height":digit_height,"anchor_x":anchor_x}
 
 static func draw_recessed_display(target: CanvasItem, display: Dictionary, palette_id: String, offset: Vector2 = Vector2.ZERO) -> void:
 	if display.is_empty():

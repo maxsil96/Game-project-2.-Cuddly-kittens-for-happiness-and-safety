@@ -28,8 +28,10 @@ const ANTENNA_BANK_X := 162.0
 const ANTENNA_BANK_Y := [106.0, 130.0, 156.0, 180.0, 204.0, 230.0]
 const ANTENNA_BAY_TOP := 44.0
 const ANTENNA_BAY_BOTTOM := 256.0
-const ROUTE_LANE_TOP := 284.0
-const ROUTE_LANE_PITCH := 6.0
+const ROUTE_CORRIDOR := Rect2(4, 258, 952, 45)
+const ROUTE_FIELD_RIGHT := 588.0
+const ROUTE_LANE_TOP := 270.0
+const ROUTE_LANE_PITCH := 12.0
 const RACK_BAY_ORIGIN := Vector2(4, 305)
 const RACK_BAY_SIZE := Vector2(178, 139)
 const RACK_BAY_PITCH := 184.0
@@ -154,8 +156,8 @@ func _ready() -> void:
 	# independent header presents it on COMMS.
 	_summary = _placed_label(Rect2(), 11, "muted")
 	_summary.hide()
-	# Global navigation remains outside the physical VHF instrument.
-	_make_button("catalogue", "open", Rect2(845, 268, 108, 23))
+	# Global navigation occupies the right end of the routing corridor.
+	_make_button("catalogue", "open", Rect2(845, 266, 107, 28))
 	_detail_title = _placed_label(Rect2(494, 319, 256, 14), 12, "text_bright")
 	_status = _placed_label(Rect2(494, 333, 256, 13), 10, "accent")
 	_power = _placed_label(Rect2(494, 346, 256, 13), 10, "text")
@@ -259,7 +261,9 @@ func _routing_port(id: String) -> Vector2:
 		# Independent socket at the upper face of the artwork compartment.
 		# Its short internal lead meets the authored cabinet port.
 		return Vector2(_anchor(id, "data_port").x, _rack_bay_rect(id).position.y + 10.0)
-	return _anchor(id, "data_port")
+	# Align all three source sockets along the bottom of their instrument
+	# frames. The original asset anchor stays the physical lead endpoint.
+	return Vector2(_anchor(id, "data_port").x, ANTENNA_BAY_BOTTOM - 10.0)
 
 func _fit_canvas() -> void:
 	# Match Electrical and Logistics: width-limited chrome, independent
@@ -892,7 +896,10 @@ func _update_buttons() -> void:
 			var port: Button = _controls[id+"/port"]
 			var binding: Array = [] if id == "HF-01" else [_coupled(), _shared_sat.get("tx", "") if _coupled() else ""]
 			_set_control(port,"+" if data.get("rack","").is_empty() else "o",{"domain":"local","action":"assign","target":id,"value":data.get("rack",""),"binding":binding},not _preview_active() and not data.get("active",false))
-			_set_compact_style(port, "disabled", "active_bg" if id == _assignment else "background", "accent" if id == _assignment else "border")
+			var source_preview: bool = id == _assignment or (_coupled() and id.begins_with("SAT") and _assignment.begins_with("SAT"))
+			var reserved: bool = data.get("active", false)
+			_set_compact_style(port, "normal", "panel", "border_bright" if not String(data.get("rack", "")).is_empty() else "border")
+			_set_compact_style(port, "disabled", "active_bg" if source_preview or reserved else "background", "accent" if source_preview or reserved else "border")
 		elif id in RACKS:
 			var supply: Dictionary = _consumers.get(id, {})
 			var caption: String = "%.2f kW DEL\n%.2f kW REQ" % [float(supply.delivered_kw), float(supply.requested_kw)] if supply.has("delivered_kw") and supply.has("requested_kw") else "-- kW DEL\n-- kW REQ"
@@ -1297,9 +1304,9 @@ func _logical_path(id: String, rack: String) -> Dictionary:
 		var a := _routing_port(id)
 		var b := _routing_port(rack)
 		var column := ANTENNAS.find(id)
-		# The compact banks free a direct downward escape from each artwork
-		# port. Rack ingress terminates at the dedicated socket, whose
-		# internal lead connects to the relocated cabinet metadata.
+		# Fixed terminal-specific lanes: both preview and committed routing
+		# use the same immutable socket-to-socket geometry. Internal leads
+		# connect the sockets to the original artwork anchors.
 		var lane := ROUTE_LANE_TOP + float(column)*ROUTE_LANE_PITCH
 		var points := PackedVector2Array([a, Vector2(a.x,lane), Vector2(b.x,lane), b])
 		var length := 0.0
@@ -1353,7 +1360,31 @@ func _animate_path_pulses(path: Dictionary, bytes: int, tx: bool, index: int) ->
 		index += 1
 	return index
 
+func _draw_route_legend(target: Control) -> void:
+	var frame := _ink("border")
+	target.draw_rect(ROUTE_CORRIDOR, frame, false)
+	target.draw_line(Vector2(ROUTE_FIELD_RIGHT, ROUTE_CORRIDOR.position.y), Vector2(ROUTE_FIELD_RIGHT, ROUTE_CORRIDOR.end.y), frame)
+	target.draw_line(Vector2(839, ROUTE_CORRIDOR.position.y), Vector2(839, ROUTE_CORRIDOR.end.y), frame)
+	_text_at(target, Vector2(598, 269), "LOGICAL ROUTING", 10, "text_bright")
+	target.draw_dashed_line(Vector2(598, 280), Vector2(622, 280), _ink("muted"), 1.0, 5.0)
+	_text_at(target, Vector2(627, 284), "CONFIGURED", 10, "muted")
+	target.draw_line(Vector2(728, 280), Vector2(752, 280), _ink("accent"), 1.5)
+	_text_at(target, Vector2(757, 284), "RESERVED", 10, "text")
+	target.draw_line(Vector2(598, 294), Vector2(622, 294), _ink("border"), 1.0)
+	target.draw_polyline(PackedVector2Array([Vector2(607,291), Vector2(612,294), Vector2(607,297)]), _ink("text_bright"), 1.3, true)
+	_text_at(target, Vector2(627, 298), "ACTUAL DATA", 10, "muted")
+
+func _draw_route_line(target: Control, points: PackedVector2Array, ink: Color, reserved: bool, dash: float) -> void:
+	if reserved:
+		target.draw_polyline(points, ink, 1.5, true)
+	else:
+		for i in range(points.size()-1):
+			target.draw_dashed_line(points[i], points[i+1], ink, 1.0, dash)
+
 func _draw_logical_paths(target: Control) -> void:
+	_draw_route_legend(target)
+	# Candidate lines never overwrite the committed route. Paint ordinary
+	# configured paths first and active reservations last for legibility.
 	if not _assignment.is_empty() and _assignment_valid():
 		for rack in RACKS:
 			if rack == _assignment_original:
@@ -1361,24 +1392,17 @@ func _draw_logical_paths(target: Control) -> void:
 			var sources: Array = ["SAT-01", "SAT-02"] if _coupled() and _assignment.begins_with("SAT") else [_assignment]
 			for source in sources:
 				var preview: PackedVector2Array = _logical_path(source,rack).points
-				for i in range(preview.size()-1):
-					target.draw_dashed_line(preview[i],preview[i+1],Color(_ink("accent"),0.3),1.0,3.0)
-	for id in UPLINKS:
-		var data := _uplink_data(id)
-		var rack: String = data.get("rack", "")
-		if rack not in RACKS:
-			continue
-		var path := _logical_path(id,rack)
-		var points: PackedVector2Array = path.points
-		var active: bool = data.get("active",false)
-		var ink := _ink("accent") if active else _ink("muted")
-		if active:
-			target.draw_polyline(points,ink,1.4,true)
-		else:
-			for i in range(points.size()-1):
-				target.draw_dashed_line(points[i],points[i+1],ink,1.0,5.0)
-		target.draw_circle(points[0],2.2,ink,false,1.0,true)
-		target.draw_circle(points[points.size()-1],2.2,ink,false,1.0,true)
+				_draw_route_line(target, preview, Color(_ink("accent"),0.3), false, 3.0)
+	for reserved in [false, true]:
+		for id in UPLINKS:
+			var data := _uplink_data(id)
+			var rack: String = data.get("rack", "")
+			if rack not in RACKS or bool(data.get("active", false)) != reserved:
+				continue
+			var path := _logical_path(id,rack)
+			var points: PackedVector2Array = path.points
+			var ink := _ink("accent") if reserved else _ink("muted")
+			_draw_route_line(target, points, ink, reserved, 5.0)
 
 # Five cached hatch densities; even the first observed 5% is visible.
 func _ice_band(ice: Variant) -> int:
@@ -1799,13 +1823,13 @@ func _draw_pair(target: Control) -> void:
 	var accent := _ink("accent")
 	var muted := _ink("muted")
 	if _coupled():
-		# Pair indication in the cleared strip below the bays and above
-		# the logical routes, between the two metadata-derived port drops.
+		# Pair bracket is above the first horizontal routing lane, while
+		# its captions occupy the legend column, never a data path.
 		var pair_ink := accent if _shared_sat.data.active else muted
 		var pair_role := "accent" if _shared_sat.data.active else "text"
-		target.draw_polyline(PackedVector2Array([Vector2(182,258),Vector2(182,264),Vector2(298,264),Vector2(298,258)]),pair_ink,1.3,true)
-		_text_at(target, Vector2(193,276),"SAT-LR / PAIRED",10,pair_role)
-		_text_at(target, Vector2(332,276),"PAIR CONTROL: SAT-01",10,"muted")
+		target.draw_polyline(PackedVector2Array([Vector2(182,258),Vector2(182,263),Vector2(298,263),Vector2(298,258)]),pair_ink,1.3,true)
+		_text_at(target, Vector2(728,269),"SAT-LR PAIRED",10,pair_role)
+		_text_at(target, Vector2(728,298),"CTRL SAT-01",10,"muted")
 
 func _draw_equipment(target: Control, unit: Dictionary) -> void:
 	var bright := _ink("text_bright")
@@ -1826,6 +1850,8 @@ func _draw_equipment(target: Control, unit: Dictionary) -> void:
 			_text_at(target, Vector2(x+10, 94), "HF / LONG RANGE" if id == "HF-01" else "VHF / LOCAL CONTROL", 10, "muted")
 		if id == "VHF-01":
 			_text_at(target, Vector2(x+ANTENNA_BANK_X, 117), "SUPPLY kW", 10, "muted")
+		if id in UPLINKS:
+			target.draw_line(_anchor(id, "data_port"), _routing_port(id), frame, 1.0, true)
 	elif id in RACKS:
 		var bay := _rack_bay_rect(id)
 		var frame := _ink("border")

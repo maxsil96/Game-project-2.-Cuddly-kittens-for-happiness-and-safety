@@ -347,6 +347,8 @@ func _run() -> void:
 			check(bay.encloses(bounds), "Antenna control inside equipment bay " + key)
 			if not String(key).ends_with("/port"):
 				check(not bounds.intersects(antenna_art), "Antenna command clears artwork " + key)
+			else:
+				check(bounds.get_center().is_equal_approx(comms._routing_port(id)) and is_equal_approx(bounds.get_center().x, comms._anchor(id,"data_port").x) and is_equal_approx(bounds.end.y, bay.end.y - 1.0), "Antenna socket aligns with cabinet anchor and lower frame " + id)
 		var power_control: Button = comms._controls[id+"/power"]
 		check(is_equal_approx(power_control.position.y,230.0), "Common antenna power-control height " + id)
 	check(comms._vhf_supply.text.contains("DEL") and comms._vhf_supply.text.contains("REQ"), "VHF local supply shows reported delivery and demand")
@@ -6641,7 +6643,7 @@ func _test_comms_live_indications() -> void:
 	comms._sync_rows()
 	check(row.text == row_caption and is_same(row_style, row.get_theme_stylebox("normal")), "Unchanged COMMS register preserves caption and style")
 	var path: Dictionary = comms._logical_path("HF-01","NET-01")
-	check(comms._path_position(path,0.0).is_equal_approx(comms._anchor("HF-01","data_port")) and comms._path_position(path,1.0).is_equal_approx(comms._routing_port("NET-01")), "Traffic route is antenna to rack; TX reverses it")
+	check(comms._path_position(path,0.0).is_equal_approx(comms._routing_port("HF-01")) and comms._path_position(path,1.0).is_equal_approx(comms._routing_port("NET-01")), "Traffic route is antenna to rack; TX reverses it")
 	check(app.station_session.state.hf_link.readings().channel == "A", "Native traffic fixture starts on channel A")
 	# The preset is already configured. Reapplying it would be disabled
 	# and leave a selection preview open, blocking assignment.
@@ -7146,8 +7148,10 @@ func _test_comms_operator_interaction() -> void:
 			var path: Dictionary = comms._logical_path(terminal,rack)
 			var points: PackedVector2Array = path.points
 			var bay: Rect2 = comms._antenna_bay_rect(terminal)
-			check(points[0] == comms._anchor(terminal,"data_port") and points[1].x == points[0].x and points[1].y >= bay.end.y + 8.0, "Route exits compact antenna bay directly below its port")
-			check(points[1].y == points[2].y and points[2].y < 305.0 and points[-1] == comms._routing_port(rack), "Route crossover clears lower register and preserves rack port")
+			check(points[0] == comms._routing_port(terminal) and points[1].x == points[0].x and points[1].y >= bay.end.y + 8.0, "Route exits compact antenna bay directly below its port")
+			var lane: float = comms.ROUTE_LANE_TOP + float(comms.ANTENNAS.find(terminal))*comms.ROUTE_LANE_PITCH
+			var corridor: Rect2 = comms.ROUTE_CORRIDOR
+			check(points[1].y == lane and points[2].y == lane and corridor.has_point(points[1]) and corridor.has_point(points[2]) and maxf(points[1].x,points[2].x) < comms.ROUTE_FIELD_RIGHT and points[-1] == comms._routing_port(rack), "Terminal-specific route lane remains inside corridor, clear of legend and register")
 	comms.select_device("HF-01")
 	await process_frame
 	check(comms._hf_detail.position.x+comms._hf_detail.size.x <= comms._exchange_label.position.x and comms._hf_detail.position.y+comms._hf_detail.size.y <= comms._controls["register/inspect"].position.y, "Equipment detail stays outside exchange and inspection controls")

@@ -1,0 +1,65 @@
+extends RefCounted
+## Headless integration checks for the shared native instrumentation library.
+const Typography = preload("res://ui/instrumentation/instrument_typography.gd")
+const InstrumentButton = preload("res://ui/instrumentation/instrument_button.gd")
+const Softkey = preload("res://ui/instrumentation/instrument_softkey.gd")
+const Workshop = preload("res://workshops/visual_workshop.tscn")
+const P = preload("res://ui/palettes.gd")
+
+static func run(tree: SceneTree, check: Callable) -> void:
+	var pair := Typography.layout_readout("080 / 100", 11, "text", 77.0)
+	var digits := 0
+	for run in pair.runs:
+		if run.segment and str(run.text).is_valid_int():
+			digits += 1
+	check.call(digits == 6, "Instrument readout segments both terms of a quantity/capacity pair")
+	check.call(float(pair.width) * float(pair.fit) <= 77.01, "Measured instrument reading fits its allocation")
+	var fallback := Typography.layout_readout("080 / 100", 11, "text", 77.0, true)
+	check.call(fallback.runs.size() == 1 and not fallback.runs[0].segment, "Explicit conventional numeric exception")
+	var unknown := Typography.layout_readout("— / —", 11, "text", 77.0)
+	check.call(unknown.runs.size() == 1 and not unknown.runs[0].segment and unknown.runs[0].text == "— / —", "Unknown instrument readings remain explicit")
+	var button := InstrumentButton.new()
+	button.text = "ENABLE"
+	button.custom_minimum_size = Vector2(150, 56)
+	button.lamp = true
+	tree.root.add_child(button)
+	var count := [0]
+	button.command_pressed.connect(func() -> void: count[0] += 1)
+	button.set_command_binding(["enable", "SAT-01"])
+	button.button_down.emit()
+	button.set_command_binding(["enable", "SAT-02"])
+	button.pressed.emit()
+	check.call(count[0] == 0, "Tactile command control rejects a held command after rebinding")
+	button.button_down.emit()
+	button.pressed.emit()
+	check.call(count[0] == 1 and not button.indicator_on, "Valid command does not fabricate observed lamp state")
+	button.indicator_on = true
+	check.call(button.indicator_on, "Observed lamp can be set independently")
+	button.free()
+	var workshop = Workshop.instantiate()
+	tree.root.add_child(workshop)
+	await tree.process_frame
+	await tree.process_frame
+	check.call(workshop.mfd_keys.size() == 7 and workshop.mfd_side_keys.size() == 3, "Workshop retains all ten MFD specimens")
+	check.call(workshop.mfd_keys[0] is Softkey and workshop.latch is InstrumentButton, "Workshop uses the shared native controls")
+	check.call(workshop.register_samples.size() == 12, "All three register groups retain four comparisons")
+	var tabs := {}
+	for node in workshop.find_children("*", "Button", true, false):
+		var control := node as Button
+		if control.text in ["COMPONENTS", "MFD + PANELS", "REGISTERS", "WAREHOUSE", "LOGISTICS", "ELECTRICAL"]:
+			# The toolbar and register group selectors are native text buttons.
+			if control.get_script() == null:
+				tabs[control.text] = control
+	check.call(tabs.size() == 6, "Workshop tab and register group controls exist")
+	if tabs.size() == 6:
+		for id in P.IDS:
+			workshop._apply_palette(id)
+			for tab in ["COMPONENTS", "MFD + PANELS", "REGISTERS"]:
+				tabs[tab].pressed.emit()
+				await tree.process_frame
+			for group in ["WAREHOUSE", "LOGISTICS", "ELECTRICAL"]:
+				tabs[group].pressed.emit()
+				await tree.process_frame
+			check.call(workshop.latch.palette_id == id and workshop.mfd_keys[0].palette_id == id and workshop.register_samples[0].palette_id == id, "Shared specimens follow palette " + id)
+	workshop.free()
+	await tree.process_frame

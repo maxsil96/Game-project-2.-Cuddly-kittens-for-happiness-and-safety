@@ -4,6 +4,7 @@ extends Control
 ## logistics_page.gd _draw_station_activity/ActivityOverlay;
 ## electrical_overview.gd _draw_bus_register. Values are synthetic.
 const P = preload("res://ui/palettes.gd")
+const Typography = preload("res://ui/instrumentation/instrument_typography.gd")
 var palette_id := "phosphor"
 var kind := 0
 var variant := 0
@@ -12,18 +13,13 @@ func _ink(role: String) -> Color:
 	return P.color(palette_id, role)
 
 func _text(at: Vector2, value: String, pixels: int = 11, role: String = "text") -> void:
-	draw_string(P.technical_font(), at, value, HORIZONTAL_ALIGNMENT_LEFT, -1, pixels, _ink(role))
+	Typography.draw_label(self, at, value, palette_id, pixels, role)
 
 func _right(at: Vector2, value: String, pixels: int = 11, role: String = "text") -> void:
-	var width := P.technical_font().get_string_size(value, HORIZONTAL_ALIGNMENT_LEFT, -1, pixels).x
-	_text(at - Vector2(width, 0), value, pixels, role)
+	Typography.draw_label(self, at, value, palette_id, pixels, role, HORIZONTAL_ALIGNMENT_RIGHT)
 
 func _rule(origin: Vector2, y: float, left: float, right: float) -> void:
 	draw_line(origin + Vector2(left, y), origin + Vector2(right, y), _ink("border"))
-
-# Seven-segment masks: top, upper right, lower right, bottom,
-# lower left, upper left, middle. No font or texture dependency.
-const DIGIT_MASKS := [63, 6, 91, 79, 102, 109, 125, 7, 127, 111]
 
 func _housing(rect: Rect2, open_reference: bool = false) -> void:
 	if open_reference:
@@ -34,86 +30,6 @@ func _housing(rect: Rect2, open_reference: bool = false) -> void:
 func _label(at: Vector2, value: String, pixels: int = 11, role: String = "text") -> void:
 	_text(at, value, pixels, "muted" if variant != 0 and role == "text" else role)
 
-func _numeric_char(ch: String) -> bool:
-	return ch.length() == 1 and ch.unicode_at(0) >= 48 and ch.unicode_at(0) <= 57
-
-func _segment_char(ch: String) -> bool:
-	return _numeric_char(ch) or ch in [".", ":", "/", "+", "-"]
-
-func _segment_width(ch: String, pixels: int) -> float:
-	if ch == "." or ch == ":":
-		return maxf(2.0, roundf(pixels * 0.25))
-	return maxf(5.0, roundf(pixels * 0.64))
-
-func _glyph(at: Vector2, ch: String, pixels: int, ink: Color) -> void:
-	var pitch := _segment_width(ch, pixels)
-	var h := maxf(7.0, float(pixels - 1))
-	var w := pitch - 1.0
-	var t := 1.0 if pixels < 14 else 2.0
-	var p := at - Vector2(0, h)
-	if _numeric_char(ch):
-		var mid := floorf(h * 0.5)
-		var upper := maxf(1.0, mid - t)
-		var lower := maxf(1.0, h - mid - t)
-		var bars: Array[Rect2] = [
-			Rect2(t, 0, maxf(1.0, w - 2 * t), t),
-			Rect2(w - t, t, t, upper),
-			Rect2(w - t, mid, t, lower),
-			Rect2(t, h - t, maxf(1.0, w - 2 * t), t),
-			Rect2(0, mid, t, lower),
-			Rect2(0, t, t, upper),
-			Rect2(t, mid - floorf(t * 0.5), maxf(1.0, w - 2 * t), t)]
-		var mask: int = DIGIT_MASKS[int(ch)]
-		for k in range(7):
-			if mask & (1 << k):
-				var bar: Rect2 = bars[k]
-				draw_rect(Rect2(p + bar.position, bar.size), ink)
-	elif ch == ".":
-		draw_rect(Rect2(at - Vector2(0, t), Vector2(t, t)), ink)
-	elif ch == ":":
-		for y in [0.3, 0.7]:
-			draw_rect(Rect2(p + Vector2(0, floorf(h * y)), Vector2(t, t)), ink)
-	elif ch == "/":
-		draw_line(p + Vector2(w - 1, 1), p + Vector2(0, h - 1), ink, 1.0)
-	else:
-		draw_rect(Rect2(p + Vector2(0, floorf(h * 0.5)), Vector2(w, t)), ink)
-		if ch == "+":
-			draw_rect(Rect2(p + Vector2(floorf(w * 0.5), floorf(h * 0.5) - 2), Vector2(t, 5)), ink)
-
-# Each run is measured with the same renderer used to paint it.
-# Numerical readouts use segmented digits, including fixed capacities.
-# Identifiers and other permanent lettering use _text or _label instead.
-# Letters, units and unknown markers retain conventional lettering.
-func _runs(value: String, pixels: int, role: String) -> Array:
-	var result: Array = []
-	var unit_start := value.find(" kW")
-	var value_role := "text_bright" if role == "text" else role
-	for index in range(value.length()):
-		var ch := value.substr(index, 1)
-		var suffix := unit_start >= 0 and index >= unit_start
-		var is_glyph := _segment_char(ch) and not suffix
-		var fs := pixels
-		var ink_role := value_role
-		if suffix:
-			fs = maxi(9, pixels - 1)
-			if role in ["text", "text_bright", "muted"]:
-				ink_role = "muted"
-		if not is_glyph and not _segment_char(ch) and ch != " " and (unit_start < 0 or index < unit_start):
-			ink_role = "muted" if role in ["text", "text_bright"] else role
-		# Coalesce ordinary text runs for normal font spacing.
-		if not is_glyph and not result.is_empty():
-			var last: Dictionary = result.back()
-			if not last.segment and last.pixels == fs and last.role == ink_role:
-				last.text += ch
-				continue
-		result.append({"text": ch, "pixels": fs, "role": ink_role, "segment": is_glyph})
-	return result
-
-func _run_width(run: Dictionary) -> float:
-	if run.segment:
-		return _segment_width(run.text, run.pixels)
-	return P.technical_font().get_string_size(run.text, HORIZONTAL_ALIGNMENT_LEFT, -1, run.pixels).x
-
 func _reading(at: Vector2, value: String, pixels: int = 11, role: String = "text", width: float = 100.0, right: bool = true) -> void:
 	if variant == 0:
 		if right:
@@ -121,37 +37,7 @@ func _reading(at: Vector2, value: String, pixels: int = 11, role: String = "text
 		else:
 			_text(at, value, pixels, role)
 		return
-	# Preserve unknown readings as readable text, never an apparent zero.
-	if "—" in value:
-		if right:
-			_right(at, value, pixels, "muted")
-		else:
-			_text(at, value, pixels, "muted")
-		return
-	var fs := pixels
-	var runs := _runs(value, fs, role)
-	var measured := 0.0
-	while true:
-		measured = 0.0
-		for run in runs:
-			measured += _run_width(run)
-		if measured <= width or fs <= 9:
-			break
-		fs -= 1
-		runs = _runs(value, fs, role)
-	# If exceptionally tight, keep the full content and use a local x scale.
-	var fit := minf(1.0, width / maxf(1.0, measured))
-	var origin := at - Vector2(measured * fit if right else 0.0, 0.0)
-	draw_set_transform(origin, 0.0, Vector2(fit, 1.0))
-	var x := 0.0
-	for run in runs:
-		var ink := _ink(run.role)
-		if run.segment:
-			_glyph(Vector2(x, 0), run.text, run.pixels, ink)
-		else:
-			draw_string(P.technical_font(), Vector2(x, 0), run.text, HORIZONTAL_ALIGNMENT_LEFT, -1, run.pixels, ink)
-		x += _run_width(run)
-	draw_set_transform(Vector2.ZERO)
+	Typography.draw_readout(self, at, value, palette_id, pixels, role, width, HORIZONTAL_ALIGNMENT_RIGHT if right else HORIZONTAL_ALIGNMENT_LEFT)
 
 func _status(at: Vector2, value: String, pixels: int = 10, role: String = "muted", width: float = 100.0, right: bool = false) -> void:
 	if variant == 0:
@@ -160,22 +46,7 @@ func _status(at: Vector2, value: String, pixels: int = 10, role: String = "muted
 		else:
 			_text(at, value, pixels, role)
 		return
-	# B: approved bracket + marker. C: brackets only. D: marker only.
-	var legend := value if variant == 3 else "[" + value + "]"
-	var marker_width := 0.0 if variant == 2 else 8.0
-	var fs := pixels
-	var length := P.technical_font().get_string_size(legend, HORIZONTAL_ALIGNMENT_LEFT, -1, fs).x
-	while length + marker_width > width and fs > 9:
-		fs -= 1
-		length = P.technical_font().get_string_size(legend, HORIZONTAL_ALIGNMENT_LEFT, -1, fs).x
-	var fit := minf(1.0, width / maxf(1.0, length + marker_width))
-	var origin := at - Vector2((length + marker_width) * fit if right else 0.0, 0)
-	draw_set_transform(origin, 0.0, Vector2(fit, 1.0))
-	# The marker trails the text; left-aligned legends keep their original anchor.
-	draw_string(P.technical_font(), Vector2.ZERO, legend, HORIZONTAL_ALIGNMENT_LEFT, -1, fs, _ink(role))
-	if marker_width > 0.0:
-		draw_rect(Rect2(length + 4.0, -6, 4, 5), _ink(role))
-	draw_set_transform(Vector2.ZERO)
+	Typography.draw_status(self, at, value, palette_id, pixels, role, width, HORIZONTAL_ALIGNMENT_RIGHT if right else HORIZONTAL_ALIGNMENT_LEFT, variant != 3, variant != 2)
 
 func _draw() -> void:
 	match kind:

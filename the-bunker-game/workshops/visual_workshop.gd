@@ -3,6 +3,7 @@ extends Control
 
 const P = preload("res://ui/palettes.gd")
 const RegisterStudy = preload("res://workshops/register_study.gd")
+const SoftkeyStudy = preload("res://ui/instrumentation/instrument_softkey.gd")
 var register_samples: Array[RegisterStudy] = []
 var palette_id := "phosphor"
 var specimens: Array = []
@@ -18,87 +19,20 @@ var mfd_selected := 1
 var mfd_selector_buttons: Array[Button] = []
 var frame_samples: Array[FrameStudy] = []
 
+# Forced states are workshop-only; live controls share production-capable code.
 class Specimen:
-	extends Button
-	const P = preload("res://ui/palettes.gd")
-	var palette_id := "phosphor"
+	extends "res://ui/instrumentation/instrument_button.gd"
 	var forced_mode := -1
-	var lamp := false
-
-	func _ready() -> void:
-		for state in ["normal", "hover", "pressed", "hover_pressed", "disabled", "focus"]:
-			add_theme_stylebox_override(state, StyleBoxEmpty.new())
-		for role in ["font_color", "font_hover_color", "font_pressed_color", "font_hover_pressed_color", "font_disabled_color", "font_focus_color"]:
-			add_theme_color_override(role, Color.TRANSPARENT)
-		mouse_entered.connect(queue_redraw)
-		mouse_exited.connect(queue_redraw)
-		button_down.connect(queue_redraw)
-		button_up.connect(queue_redraw)
-		focus_entered.connect(queue_redraw)
-		focus_exited.connect(queue_redraw)
-		toggled.connect(func(_on: bool) -> void: queue_redraw())
 
 	func _draw() -> void:
-		var mode := get_draw_mode() if forced_mode < 0 else forced_mode
-		var depressed := mode == DRAW_PRESSED or mode == DRAW_HOVER_PRESSED
-		var unavailable := mode == DRAW_DISABLED
-		var bg := P.color(palette_id, "background")
-		var rim := P.color(palette_id, "border")
-		var light := P.color(palette_id, "border_bright")
-		var dark := bg.darkened(0.55)
-		var face := P.color(palette_id, "panel_alt")
-		if mode == DRAW_HOVER or mode == DRAW_HOVER_PRESSED:
-			face = P.color(palette_id, "active_bg")
-		if unavailable:
-			face = bg.lerp(face, 0.4)
-			light = rim
-		var outer := Rect2(Vector2(0.5, 0.5), size - Vector2.ONE)
-		# Owner-selected refined button geometry (former B).
-		var recess := outer.grow(-3.0)
-		var cap := recess.grow(-3.0)
-		var bevel := 2.0
-		if depressed:
-			cap.position.y += 1.0
-			cap.size.y -= 1.0
-		face = face.lerp(bg, 0.12 if depressed else 0.04)
-		draw_rect(outer, bg)
-		draw_rect(outer, rim, false, 1.0)
-		draw_rect(recess, dark)
-		draw_rect(recess, rim, false, 1.0)
-		draw_rect(cap, face)
-		var hi := dark if depressed else light
-		var lo := light if depressed else dark
-		draw_line(cap.position, Vector2(cap.end.x, cap.position.y), hi, bevel)
-		draw_line(cap.position, Vector2(cap.position.x, cap.end.y), hi, bevel)
-		draw_line(Vector2(cap.position.x, cap.end.y), cap.end, lo, bevel)
-		draw_line(Vector2(cap.end.x, cap.position.y), cap.end, lo, bevel)
-		var inner := cap.grow(-2.0)
-		draw_rect(inner, face.lerp(rim, 0.35), false, 1.0)
-		var font := P.technical_font()
-		var fs := get_theme_font_size("font_size")
-		var ink := P.color(palette_id, "muted" if unavailable else "text_bright")
-		var label_area := cap
-		if lamp:
-			# Dedicated top lamp gutter; text is centered in the remaining area.
-			var lamp_width := 38.0
-			var lamp_rect := Rect2(Vector2(cap.get_center().x - lamp_width * 0.5, cap.position.y + 4.0), Vector2(lamp_width, 4.0))
-			var lamp_color := P.color(palette_id, "accent") if button_pressed else face.lerp(rim, 0.23)
-			draw_rect(lamp_rect.grow(2.0), dark)
-			draw_rect(lamp_rect.grow(1.0), rim, false, 1.0)
-			draw_rect(lamp_rect, lamp_color)
-			if button_pressed:
-				draw_line(lamp_rect.position + Vector2(1, 0), Vector2(lamp_rect.end.x - 1, lamp_rect.position.y), lamp_color.lightened(0.35))
-			label_area.position.y += 13.0
-			label_area.size.y -= 15.0
-		var baseline := label_area.position.y + (label_area.size.y - font.get_height(fs)) * 0.5 + font.get_ascent(fs)
-		draw_string(font, Vector2(0, baseline), text, HORIZONTAL_ALIGNMENT_CENTER, size.x, fs, ink)
-		if has_focus() and forced_mode < 0:
-			draw_rect(outer.grow(-2.0), P.color(palette_id, "accent"), false, 1.0)
+		_paint(get_draw_mode() if forced_mode < 0 else forced_mode, button_pressed, has_focus() and forced_mode < 0)
 
 ## Owner-selected reference lenses and meters (former A).
 class PanelSample:
 	extends Control
 	const P = preload("res://ui/palettes.gd")
+	const Draw = preload("res://ui/instrumentation/instrument_draw.gd")
+	const Typography = preload("res://ui/instrumentation/instrument_typography.gd")
 	var palette_id := "phosphor"
 	var is_meter := false
 	var auto_on := false
@@ -111,24 +45,10 @@ class PanelSample:
 		return P.color(palette_id, role)
 
 	func _label(rect: Rect2, legend: String, ink: Color, fs: int = 14) -> void:
-		var font := P.technical_font()
-		var baseline := rect.position.y + (rect.size.y - font.get_height(fs)) * 0.5 + font.get_ascent(fs)
-		draw_string(font, Vector2(rect.position.x, baseline), legend, HORIZONTAL_ALIGNMENT_CENTER, rect.size.x, fs, ink)
+		Draw.draw_centered_label(self, rect, legend, ink, fs)
 
 	func _lens(rect: Rect2, legend: String, role: String) -> void:
-		var bg := _ink("background")
-		draw_rect(rect, _ink("border"), false, 1.0)
-		var socket := rect.grow(-3.0)
-		draw_rect(socket, bg.darkened(0.4))
-		var lens_rect := socket.grow(-2.0)
-		var on := role != ""
-		var face := _ink(role) if on else _ink("panel_alt")
-		var ink := _ink("muted")
-		if on:
-			ink = Color("#101810") if face.get_luminance() > 0.35 else Color("#fff9eb")
-		draw_rect(lens_rect, face)
-		draw_line(lens_rect.position + Vector2(2, 2), Vector2(lens_rect.end.x - 2, lens_rect.position.y + 2), face.lightened(0.35) if on else _ink("border").lerp(face, 0.65), 2.0)
-		_label(lens_rect, legend, ink)
+		Draw.draw_annunciator(self, rect, legend, palette_id, role)
 
 	func _draw() -> void:
 		draw_rect(Rect2(Vector2.ZERO, size), _ink("panel"))
@@ -158,115 +78,19 @@ class PanelSample:
 			var reading := "-- / NO DATA"
 			if telemetry:
 				reading = ("%d %%" % roundi(value)) if i == 0 else (("%05.1f kW" % (value * 1.8)) if i == 1 else ("%+.1f kW" % (value - 50.0)))
-			_label(Rect2(r.position + Vector2(0, 24), Vector2(w, 28)), reading, _ink("text_bright"), 19)
+			var reading_rect := Rect2(r.position + Vector2(0, 24), Vector2(w, 28))
+			if telemetry:
+				var font := P.technical_font()
+				var baseline := reading_rect.position.y + (reading_rect.size.y - font.get_height(19)) * 0.5 + font.get_ascent(19)
+				Typography.draw_readout(self, Vector2(reading_rect.get_center().x, baseline), reading, palette_id, 19, "text_bright", w - 12, HORIZONTAL_ALIGNMENT_CENTER)
+			else:
+				_label(reading_rect, reading, _ink("text_bright"), 19)
 			var track := Rect2(r.position + Vector2(12, 59), Vector2(w - 24, 16))
 			if i == 0:
-				var pitch := track.size.x / 20.0
-				for j in range(20):
-					var segment := Rect2(track.position + Vector2(j * pitch, 0), Vector2(pitch - 2, 16))
-					draw_rect(segment, _ink("accent") if telemetry and j < roundi(value / 5.0) else _ink("panel_alt"))
-					draw_rect(segment, _ink("border"), false, 1.0)
+				Draw.draw_capacity(self, track, value / 100.0, palette_id, telemetry)
 			elif i == 2:
-				draw_rect(track, _ink("panel_alt"))
-				draw_rect(track, _ink("border"), false, 1.0)
-				var mid := track.get_center().x
-				var delta := (value - 50.0) / 100.0 * track.size.x
-				if telemetry:
-					draw_rect(Rect2(minf(mid, mid + delta), track.position.y + 2, absf(delta), 12), _ink("accent"))
-				draw_line(Vector2(mid, track.position.y - 4), Vector2(mid, track.end.y + 4), _ink("text_bright"))
+				Draw.draw_bipolar(self, track, (value - 50.0) / 50.0, palette_id, telemetry)
 
-
-## Workshop-only derivatives; the production softkey remains unchanged.
-class SoftkeyStudy:
-	extends "res://ui/mfd_softkey.gd"
-
-	func _draw() -> void:
-		var extent := size
-		if vertical:
-			draw_set_transform(Vector2(0, size.y), -PI / 2)
-			extent = Vector2(size.y, size.x)
-		var active := not disabled
-		var down := active and (flashing or get_draw_mode() == BaseButton.DRAW_PRESSED or get_draw_mode() == BaseButton.DRAW_HOVER_PRESSED)
-		var hover := active and get_draw_mode() == BaseButton.DRAW_HOVER
-		var bg := Palettes.color(palette_id, "background")
-		var border := Palettes.color(palette_id, "border")
-		var light := Palettes.color(palette_id, "border_bright")
-		var dark := bg.darkened(0.55)
-		var accent := Palettes.color(palette_id, "accent")
-		var bright := Palettes.color(palette_id, "text_bright")
-		var muted := Palettes.color(palette_id, "muted")
-		var face := Palettes.color(palette_id, "panel_alt" if active else "panel")
-		if hover or subsystem_active:
-			face = Palettes.color(palette_id, "active_bg")
-		if down:
-			face = face.lerp(bg, 0.14)
-		var outer := Rect2(Vector2(0.5, 0.5), extent - Vector2.ONE)
-		var cap := outer.grow(-2.0)
-		if down:
-			cap.position.y += 1.0
-			cap.size.y -= 1.0
-		draw_rect(outer, bg)
-		draw_rect(outer, border, false)
-		draw_rect(cap, face)
-		var top := dark if down else light
-		var bottom := light if down else dark
-		if not active:
-			top = border
-			bottom = border
-		if vertical:
-			# Approved side key: former C, flush cap with recessed light channel.
-			draw_rect(cap, border if not active else light, false)
-			draw_line(Vector2(cap.position.x + 1, cap.position.y + 1), Vector2(cap.end.x - 1, cap.position.y + 1), dark if down else light)
-			draw_rect(Rect2(cap.position, Vector2(2, cap.size.y)), border)
-			draw_rect(Rect2(Vector2(cap.end.x - 2, cap.position.y), Vector2(2, cap.size.y)), border)
-		else:
-			# Approved horizontal key: cartridge with inset indicator, no lower light channel.
-			draw_rect(cap, border)
-			cap = cap.grow(-2.0)
-			draw_rect(cap, face)
-			_edges(cap, top, bottom, 1.0)
-			draw_rect(cap.grow(-1.0), face.lerp(border, 0.35), false)
-		var font := get_theme_default_font()
-		var ink := bright if active else muted
-		var y_shift := 1.0 if down else 0.0
-		if vertical:
-			var legend := command + " " + key_hint if active else key_hint
-			draw_string(font, Vector2(3, 14 + y_shift), legend, HORIZONTAL_ALIGNMENT_CENTER, extent.x - 6, 10, ink)
-			if active:
-				var channel := Rect2(6, extent.y - 5, extent.x - 12, 4)
-				draw_rect(channel, dark)
-				draw_line(Vector2(8, extent.y - 3), Vector2(extent.x - 8, extent.y - 3), accent if down else light, 1.0)
-				if down:
-					draw_line(Vector2(8, extent.y - 4), Vector2(extent.x - 8, extent.y - 4), accent, 1.0)
-		else:
-			var hint_baseline := 3.0 + font.get_ascent(10)
-			draw_string(font, Vector2(7, hint_baseline + y_shift), key_hint, HORIZONTAL_ALIGNMENT_LEFT, -1, 10, muted)
-			if active:
-				if detail.is_empty():
-					var lamp := Rect2(extent.x - 21, 7 + y_shift, 12, 4)
-					draw_rect(lamp.grow(1.0), dark)
-					draw_rect(lamp, accent if subsystem_active or down else border)
-					if subsystem_active or down:
-						draw_line(lamp.position + Vector2(1, 0), Vector2(lamp.end.x - 1, lamp.position.y), accent.lightened(0.35))
-				else:
-					draw_string(font, Vector2(32, hint_baseline + y_shift), detail, HORIZONTAL_ALIGNMENT_RIGHT, maxf(0, extent.x - 41), 10, accent)
-				var baseline := extent.y - 7.0 - font.get_descent(14) + y_shift
-				draw_string(font, Vector2(5, baseline), command, HORIZONTAL_ALIGNMENT_CENTER, extent.x - 10, 14, ink)
-				if subsystem_active:
-					# Approved centered end lights, 10 logical px tall and 2 px wide.
-					var cy := extent.y * 0.5
-					for x in [2.0, extent.x - 2.0]:
-						draw_line(Vector2(x, cy - 5.0), Vector2(x, cy + 5.0), accent, 2.0)
-			else:
-				var cy := extent.y - 6.0 - font.get_height(14) * 0.5
-				draw_line(Vector2(extent.x * 0.5 - 8, cy), Vector2(extent.x * 0.5 + 8, cy), border)
-		draw_set_transform(Vector2.ZERO)
-
-	func _edges(rect: Rect2, top: Color, bottom: Color, width: float) -> void:
-		draw_line(rect.position, Vector2(rect.end.x, rect.position.y), top, width)
-		draw_line(rect.position, Vector2(rect.position.x, rect.end.y), top, width)
-		draw_line(Vector2(rect.position.x, rect.end.y), rect.end, bottom, width)
-		draw_line(Vector2(rect.end.x, rect.position.y), rect.end, bottom, width)
 
 ## Non-interactive register framing specimens, drawn at logical resolution.
 class FrameStudy:

@@ -5085,6 +5085,21 @@ func _test_logistics_timing() -> void:
 	await process_frame
 
 func _test_shared_graphics_comparison() -> void:
+	var timing_cases := SharedGraphicsCompare.timing_case_plan()
+	check(timing_cases.size() == 8,"Viewport timing comparison covers eight matched cases")
+	for i in range(4):
+		var first: Dictionary = timing_cases[i]
+		var last: Dictionary = timing_cases[7-i]
+		check(first.page == "communications" and first.frozen == last.frozen and first.viewport_timing == last.viewport_timing,"Viewport timing comparison reverses all four combinations")
+		check(first.frozen == (i % 2 == 1) and first.viewport_timing == (i >= 2),"Viewport timing comparison separates timing and simulation")
+	var trace_cases := SharedGraphicsCompare.trace_case_plan()
+	check(trace_cases.size() == 1 and trace_cases[0].frozen and not trace_cases[0].viewport_timing,"ETW capture uses full frozen COMMS without viewport timing")
+	var timing_samples: Array[int] = [3000,1000,2000,4000]
+	var timing_stats := SharedGraphicsCompare.cpu_timing_summary(timing_samples,2,1)
+	check(timing_stats.available and timing_stats.valid_samples == 4 and timing_stats.invalid_samples == 2 and timing_stats.duplicate_drawn_frame_skips == 1 and timing_stats.mean_us == 2500.0 and timing_stats.p50_us == 2000 and timing_stats.p95_us == 4000,"Viewport CPU report summarizes observed samples")
+	var empty_timing: Array[int] = []
+	var absent_timing := SharedGraphicsCompare.cpu_timing_summary(empty_timing,4,0)
+	check(not absent_timing.available and not absent_timing.has("mean_us") and absent_timing.invalid_samples == 4,"Unavailable CPU timestamps are never reported as zero cost")
 	var cases := SharedGraphicsCompare.case_plan()
 	check(cases.size() == 24 and cases[0].page == "home" and not cases[0].frozen
 		and cases[-1].page == "home" and not cases[-1].frozen, "Shared graphics benchmark reverses page and mode order")

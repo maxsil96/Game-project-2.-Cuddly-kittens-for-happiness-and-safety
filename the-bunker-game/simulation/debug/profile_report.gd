@@ -211,12 +211,23 @@ static func _shared_graphics_summary(result: Dictionary) -> String:
 		"Protocol: %s / revision: %s / host: %s / GPU: %s" % [result.get("protocol", ""), result.get("revision", ""), result.get("cpu", ""), result.get("gpu", "")],
 		"Window: %s / cap: %s / VSync: %s / palette: %s" % [result.get("window_size", ""), result.get("max_fps", ""), result.get("vsync_actual", ""), result.get("palette", "")],
 		"Interrupted: %s / %s" % [result.get("interrupted", true), result.get("error", "")],
-		"Two reversed-order passes; 2 s warmup / 10 s measurement. Frozen suspends simulation and publications, not rendering.",
+		("One frozen 30 s capture; 2 s warmup. No viewport timing enabled." if result.get("case") == "comms_etw_trace" else "Two reversed-order passes; 2 s warmup / 10 s measurement. Frozen suspends simulation and publications, not rendering."),
 		"PAGE | PASS | FROZEN | FPS | p50/p95/p99/max ms | simulated s / publications | draws / primitives"]
 	for row in result.get("comparisons", []):
 		lines.append("%s | %d | %s | %.2f | %.2f / %.2f / %.2f / %.2f | %d / %d | %s" % [
 			row.page, row.repeat, row.frozen, row.mean_fps, row.p50_us / 1000.0, row.p95_us / 1000.0, row.p99_us / 1000.0, row.max_gap_us / 1000.0,
 			row.advanced_seconds, row.publications, "%.1f / %.1f" % [row.get("canvas_draw_calls_mean", 0.0), row.get("canvas_primitives_mean", 0.0)] if row.canvas_samples > 0 else "unavailable"])
+		if row.has("viewport_timing"):
+			lines.append("  Viewport timing: %s / UTC Unix seconds %.6f–%.6f / PID %s" % ["ON" if row.viewport_timing else "OFF",row.sample_start_unix_seconds,row.sample_end_unix_seconds,result.get("process_id","unknown")])
+			if row.has("viewport_cpu"):
+				var cpu: Dictionary = row.viewport_cpu
+				lines.append("  Viewport CPU elapsed: valid %d / invalid %d / duplicate frame skips %d" % [cpu.valid_samples,cpu.invalid_samples,cpu.duplicate_drawn_frame_skips])
+				if cpu.available:
+					lines.append("  CPU elapsed mean/p50/p95/p99/max ms: %.3f / %.3f / %.3f / %.3f / %.3f" % [cpu.mean_us/1000.0,cpu.p50_us/1000.0,cpu.p95_us/1000.0,cpu.p99_us/1000.0,cpu.max_us/1000.0])
+				else:
+					lines.append("  CPU elapsed unavailable (no positive finite samples)")
+	if result.has("timing_note"):
+		lines.append(str(result.timing_note))
 	lines.append("Viewport counters are not GPU timings. Compare same page/mode and both repetitions across branches; branch-local installed equipment differs.")
 	return "\n".join(lines) + "\n"
 

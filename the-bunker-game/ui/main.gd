@@ -768,6 +768,7 @@ func _render_page() -> void:
 		if navigation_capture != null:
 			navigation_capture.end_scope()
 		if page == ServiceCenterPage.SERVICE:
+			_register_maintenance_instrument(service, retain_maintenance)
 			_bind(captions, 0, "DIAG.", "logistics_diagnostics")
 			_bind(captions, 1, "SCHEDULE", "logistics_schedule")
 		_bind(captions, 7, "BACK", PARENTS[page])
@@ -1423,7 +1424,7 @@ func _open_logistics_facility(destination: String, source: LogisticsPage) -> voi
 	var from_overview := page == "logistics" and destination in LogisticsPage.FACILITIES
 	var from_reclamation := page == ReclamationPage.SERVICE and source is ReclamationPage and not (source as ReclamationPage).maintenance_active() and destination == WarehousePage.SERVICE
 	var from_warehouse := page == WarehousePage.SERVICE and source is WarehousePage and not (source as WarehousePage).maintenance_active() and destination in [ReclamationPage.SERVICE, ServiceCenterPage.SERVICE]
-	var from_service := page == ServiceCenterPage.SERVICE and source is ServiceCenterPage and destination == WarehousePage.SERVICE
+	var from_service := page == ServiceCenterPage.SERVICE and source is ServiceCenterPage and not (source as ServiceCenterPage).maintenance_active() and destination == WarehousePage.SERVICE
 	if not from_overview and not from_reclamation and not from_warehouse and not from_service:
 		return
 	page = destination
@@ -1448,7 +1449,7 @@ func _warehouse_command(action: String, target: String, source: WarehousePage) -
 	source.command_feedback(station_session.warehouse_command(action, target))
 
 func _service_recovery_command(action: String, target: String, confirmed: bool, source: ServiceCenterPage) -> void:
-	if page != ServiceCenterPage.SERVICE or not is_instance_valid(source) or source != _logistics_page or not source.is_visible_in_tree() or source.selected_id != target:
+	if page != ServiceCenterPage.SERVICE or not is_instance_valid(source) or source != _logistics_page or not source.is_visible_in_tree() or source.maintenance_active() or source.selected_id != target:
 		return
 	source.command_feedback(station_session.logistics_command(action, target, confirmed))
 

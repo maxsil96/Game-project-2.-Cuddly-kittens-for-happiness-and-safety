@@ -3472,6 +3472,28 @@ func _test_service_center() -> void:
 	check(_service_has_caption(service, "ABANDON ID-01? LOSS IRREVERSIBLE") and _service_has_caption(service, "SERVICE OPERATIONS"), "Bay-local irreversible confirmation retains service summary")
 	app._dispatch(7)
 	check(app.page == "logistics_service" and service._confirm_id.is_empty() and state.export_state() == before, "Service center BACK cancels confirmation")
+	# Entering maintenance invalidates an ordinary held command.
+	retrieve.button_down.emit()
+	app._set_maintenance_mode(true)
+	var service_overlay = service._maintenance
+	check(service.maintenance_active() and service.selected_id.is_empty() and retrieve.disabled, "Service maintenance clears normal selection and commands")
+	retrieve.button_up.emit()
+	retrieve.pressed.emit()
+	service.recovery_requested.emit("retrieve", "ID-01", false)
+	service.facility_requested.emit("logistics_warehouse")
+	check(app.page == ServiceCenterPage.SERVICE and state.export_state() == before, "Maintenance rejects held commands and Warehouse shortcut")
+	var drone_center := service._offset + ServiceCenterPage.slot_rect(0, 0).get_center() * service._scale
+	var bay_center := service._offset + (ServiceCenterPage.BAY_RECTS[0].position + Vector2(5, 5)) * service._scale
+	var mat_center := service._offset + ServiceCenterPage.MATERIAL_ART_RECT.get_center() * service._scale
+	var gauge_center := service._offset + (ServiceCenterPage.MATERIAL_RECT.position + Vector2(30, 60)) * service._scale
+	check(service_overlay._zone_at(drone_center).get("target") == "ID-01" and service_overlay._zone_at(bay_center).get("target") == Logistics.INSPECTION_BAY, "Service nested drone card takes precedence over full bay")
+	check(service_overlay._zone_at(mat_center).get("target") == Logistics.MATERIAL_PICKUP and service_overlay._zone_at(gauge_center).is_empty(), "MAT maintenance selects art only")
+	check(service.open_maintenance_target("ID-01") and not service_overlay.action_available("INSPECT", "ID-01") and not service_overlay.action_available("REPAIR", "ID-01"), "Service drone uses read-only shared maintenance popup")
+	check(service_overlay._details.faults.is_empty() and service_overlay._details.integrated.is_empty() and Rect2(Vector2.ZERO, service_overlay.size).encloses(service_overlay._popup_rect()), "Service maintenance does not invent diagnosis or tooling and popup fits")
+	app._dispatch(7)
+	check(service.maintenance_active() and service_overlay.selected_target.is_empty(), "Service BACK closes maintenance popup first")
+	app._set_maintenance_mode(false)
+	_tap_button_signals(slot)
 	# Held command must not retarget a different selection on release.
 	retrieve.button_down.emit()
 	_tap_button_signals(service.hit_buttons["IBAY-01:slot:1"])
@@ -3490,9 +3512,15 @@ func _test_service_center() -> void:
 	check(service.selected_id == "IBAY-01:slot:0", "Service center construction slot selected")
 	service._rebuild_render_cache()
 	check(_service_art_tints(service, 0, 0) == [service._color("muted")] and _service_has_caption(service, "BAY: EMPTY") and _service_has_caption(service, "BUILDING"), "Service center reserved slot displays construction rather than deployed identity")
+	app._set_maintenance_mode(true)
+	var reserved_center := service._offset + ServiceCenterPage.slot_rect(0, 0).get_center() * service._scale
+	check(service._maintenance._zone_at(reserved_center).get("target") == Logistics.INSPECTION_BAY, "Reserved construction slot resolves to its bay")
+	check(service.open_maintenance_target("ID-02"), "Away observed drone remains selectable")
 	state.electrical.set_connected("FDR-03", false)
 	state.refresh_communications_power()
 	app._refresh_overview()
+	check(service._maintenance.selected_target.is_empty() and service._maintenance._zone_at(reserved_center).get("target") == Logistics.INSPECTION_BAY, "Lost bay telemetry clears drone selection but retains assembly")
+	app._set_maintenance_mode(false)
 	check(service.selected_id.is_empty() and not service._readings.bays[Logistics.INSPECTION_BAY].has("slots") and abandon.disabled and retrieve.disabled, "Service center outage blanks state and revokes commands")
 	check(not service._readings.operations.has("routine") and not service._readings.operations.has("active") and not service._readings.operations.has("queued"), "Unavailable reporting does not manufacture zero service counts")
 	service._rebuild_render_cache()

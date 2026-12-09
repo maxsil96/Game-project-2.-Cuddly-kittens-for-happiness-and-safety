@@ -13,6 +13,8 @@ var _region_offsets: Array[Vector2i] = []
 var _region_layout_key: Array = []
 var shared_resources: PresentationResources
 const Model = preload("res://simulation/logistics/logistics_system.gd")
+const MaintenanceOverlay = preload("res://ui/maintenance_overlay.gd")
+var _maintenance: MaintenanceOverlay
 const SERVICE := "logistics_service"
 const SUBPAGES := {
 	"logistics_diagnostics": "DIAGNOSTICS",
@@ -153,6 +155,10 @@ func _layout() -> void:
 			var rect: Rect2 = _hit_rects[key]
 			button.position = _offset + rect.position * _scale
 			button.size = rect.size * _scale
+	if is_instance_valid(_maintenance):
+		_maintenance.configure_body_transform(_offset, _scale)
+		if maintenance_active():
+			_sync_maintenance_zones()
 	_resize_render_cache()
 
 func _visibility_changed() -> void:
@@ -177,7 +183,103 @@ func refresh(readings: Dictionary) -> void:
 	if not _confirm_id.is_empty() and (_confirm_id != selected_id or "abandon" not in _selected_row().get("actions", [])):
 		_confirm_id = ""
 	_update_hits()
+	if maintenance_active():
+		_sync_maintenance_zones()
+		_refresh_maintenance_details(_maintenance.selected_target)
 	_invalidate_render()
+
+func maintenance_active() -> bool:
+	return is_instance_valid(_maintenance) and _maintenance.active
+
+func set_maintenance_mode(enabled: bool) -> void:
+	if instrument != SERVICE or enabled == maintenance_active():
+		return
+	for button in hit_buttons.values():
+		button.cancel_command_press()
+		button.mouse_filter = Control.MOUSE_FILTER_IGNORE if enabled else Control.MOUSE_FILTER_STOP
+	selected_id = ""
+	_confirm_id = ""
+	_feedback = ""
+	_feedback_bay = ""
+	if enabled:
+		if not is_instance_valid(_maintenance):
+			_maintenance = MaintenanceOverlay.new()
+			_maintenance.palette_id = palette_id
+			add_child(_maintenance)
+			_maintenance.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+			_maintenance.configure_geometry(CANVAS, HEADER_HEIGHT)
+			_maintenance.selection_changed.connect(_refresh_maintenance_details)
+			_maintenance.destination_requested.connect(func(destination: String, _target: String) -> void: _open(destination))
+		_maintenance.configure_body_transform(_offset, _scale)
+		_maintenance.set_active(true)
+		_sync_maintenance_zones()
+	else:
+		_maintenance.set_active(false)
+	_hit_signature.clear()
+	_update_hits()
+	_invalidate_render()
+
+func _sync_maintenance_zones() -> void:
+	var zones: Array[Dictionary] = []
+	# First match wins. Identified roster cards take priority over their
+	# containing bay; vacant and reserved slots resolve to the parent.
+	for index in range(Model.BAY_IDS.size()):
+		var bay_id: String = Model.BAY_IDS[index]
+		for slot in range(Model.SLOT_COUNT):
+			var row := _row(bay_id, slot)
+			var id: String = row.get("id", "")
+			if not id.is_empty():
+				zones.append({"key": id, "target": id, "rect": slot_rect(index, slot)})
+		zones.append({"key": bay_id, "target": bay_id, "rect": BAY_RECTS[index]})
+	zones.append({"key": Model.MATERIAL_PICKUP, "target": Model.MATERIAL_PICKUP, "rect": MATERIAL_ART_RECT})
+	for index in range(HEADER_KEYS.size()):
+		var destination: String = HEADER_KEYS[index]
+		zones.append({"key": destination, "target": "", "destination": destination, "header_space": true, "navigation_only": true, "rect": header_rect(index, size.x)})
+	_maintenance.set_zones(zones)
+
+func close_maintenance_popup() -> bool:
+	return maintenance_active() and _maintenance.close_popup()
+
+func open_maintenance_target(target: String) -> bool:
+	return maintenance_active() and _maintenance.open_target(target)
+
+func _refresh_maintenance_details(target: String) -> void:
+	if not maintenance_active() or target.is_empty():
+		return
+	var rows: Array = []
+	var name := target
+	if target in Model.BAY_IDS:
+		var bay := _bay(target)
+		name = "INSPECTION DRONE BAY" if target == Model.INSPECTION_BAY else "REPAIR DRONE BAY"
+		rows = [["STATUS", str(bay.get("condition", "NO TELEMETRY"))], ["DEL / DEMAND", _power_label(bay)],
+			["ASSIGNED", str(bay.get("assigned", UNKNOWN))], ["DOCKED", str(bay.get("docked", UNKNOWN))],
+			["CHARGE / FIX SLOTS", str(bay.get("dock_limit", UNKNOWN))], ["BUILD QUEUE", str(bay.get("production_count", UNKNOWN))]]
+	elif target == Model.MATERIAL_PICKUP:
+		var material: Dictionary = _readings.get("material", {})
+		name = "MATERIAL TRANSFER ASSEMBLY"
+		var status := "NO TELEMETRY"
+		if material.get("available", false):
+			status = "OPERATIONAL" if material.operational else "FAULT"
+		var lanes: Dictionary = material.get("lanes", {})
+		rows = [["STATUS", status], ["DEL / DEMAND", _power_label(material)],
+			["INBOUND", _lane_caption(lanes.get("inbound", {}))], ["RETURN", _lane_caption(lanes.get("return", {}))]]
+	else:
+		for bay_id in Model.BAY_IDS:
+			for slot in range(Model.SLOT_COUNT):
+				var row := _row(bay_id, slot)
+				if row.get("id", "") != target:
+					continue
+				name = "INSPECTION DRONE" if bay_id == Model.INSPECTION_BAY else "REPAIR DRONE"
+				var display := drone_card_reading(row, bay_id)
+				var endurance := "%d%%" % roundi(float(row.endurance) / Model.ENDURANCE_SECONDS * 100.0) if row.has("endurance") else UNKNOWN
+				rows = [["STATUS", display.activity], ["PRESENCE", "DOCKED" if row.docked else "AWAY"],
+					["ENDURANCE", endurance], ["BAY", bay_id], ["DESTINATION", display.destination if not display.destination.is_empty() else UNKNOWN],
+					["TIMER", display.timer if not display.timer.is_empty() else UNKNOWN]]
+				break
+	if rows.is_empty():
+		_maintenance.set_details({})
+		return
+	_maintenance.set_details({"id": target, "name": name, "rows": rows})
 
 func _bay(bay_id: String) -> Dictionary:
 	return _readings.get("bays", {}).get(bay_id, {})
@@ -210,7 +312,7 @@ func _select_slot(bay_id: String, slot: int) -> void:
 	_select(_row_key(bay_id, slot))
 
 func _select(id: String) -> void:
-	if not is_visible_in_tree():
+	if maintenance_active() or not is_visible_in_tree():
 		return
 	if selected_id != id:
 		selected_id = id
@@ -226,7 +328,7 @@ func _gui_input(event: InputEvent) -> void:
 		accept_event()
 
 func _open_warehouse() -> void:
-	if instrument == SERVICE and is_visible_in_tree():
+	if instrument == SERVICE and is_visible_in_tree() and not maintenance_active():
 		facility_requested.emit("logistics_warehouse")
 
 func _open(destination: String) -> void:
@@ -247,7 +349,7 @@ func _update_hits() -> void:
 	var selected_bay := _selected_bay()
 	var actions: Array = _selected_row().get("actions", [])
 	# Charge and countdown updates do not alter native held-command bindings.
-	var signature: Array = [selected_id, _confirm_id, selected_bay, actions.duplicate()]
+	var signature: Array = [selected_id, _confirm_id, selected_bay, actions.duplicate(), maintenance_active()]
 	for bay_id in Model.BAY_IDS:
 		for slot in range(Model.SLOT_COUNT):
 			signature.append(_row_key(bay_id, slot))
@@ -261,18 +363,18 @@ func _update_hits() -> void:
 			if button == null:
 				continue
 			button.set_command_binding([instrument, bay_id, slot, key])
-			button.disabled = key.is_empty()
+			button.disabled = maintenance_active() or key.is_empty()
 		for action in COMMANDS:
 			var button = hit_buttons.get(_command_button(bay_id, action))
 			if button == null:
 				continue
-			var allowed: bool = bay_id == selected_bay and (action in actions if _confirm_id.is_empty() else action in ["abandon", "cancel"])
+			var allowed: bool = not maintenance_active() and bay_id == selected_bay and (action in actions if _confirm_id.is_empty() else action in ["abandon", "cancel"])
 			button.set_command_binding([instrument, bay_id, action, selected_id, _confirm_id, allowed])
 			button.disabled = not allowed
 			button.visible = (bay_id == selected_bay and not _confirm_id.is_empty()) if action == "cancel" else (allowed if action == "build" else true)
 
 func _command(bay_id: String, action: String) -> void:
-	if not is_visible_in_tree() or _selected_bay() != bay_id:
+	if maintenance_active() or not is_visible_in_tree() or _selected_bay() != bay_id:
 		return
 	if action == "cancel":
 		cancel_confirmation()
@@ -970,7 +1072,7 @@ func _draw_material(rect: Rect2) -> void:
 	var material: Dictionary = _readings.get("material", {})
 	_frame(rect)
 	_caption(rect.position + Vector2(12, 19), Model.MATERIAL_PICKUP, 14, "text_bright")
-	_draw_key(MATERIAL_WAREHOUSE_RECT, "WAREHOUSE", true)
+	_draw_key(MATERIAL_WAREHOUSE_RECT, "WAREHOUSE", not maintenance_active())
 	var status := "NO TELEMETRY"
 	var role := "muted"
 	if material.get("available", false):

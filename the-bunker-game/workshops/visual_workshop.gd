@@ -9,6 +9,12 @@ var meters: PanelSample
 var latch: Specimen
 var feedback: Label
 var presses := 0
+var mfd_rows: Array = []
+var mfd_side_keys: Array = []
+var mfd_feedback: Label
+var mfd_selected := 1
+var mfd_selector_buttons: Array[Button] = []
+var frame_samples: Array[FrameStudy] = []
 
 class Specimen:
 	extends Button
@@ -168,6 +174,133 @@ class PanelSample:
 				draw_line(Vector2(mid, track.position.y - 4), Vector2(mid, track.end.y + 4), _ink("text_bright"))
 
 
+## Workshop-only derivatives; the production softkey remains unchanged.
+class SoftkeyStudy:
+	extends "res://ui/mfd_softkey.gd"
+	var study := 0
+
+	func _draw() -> void:
+		if study == 0:
+			super._draw()
+			return
+		var extent := size
+		if vertical:
+			draw_set_transform(Vector2(0, size.y), -PI / 2)
+			extent = Vector2(size.y, size.x)
+		var active := not disabled
+		var down := active and (flashing or get_draw_mode() == BaseButton.DRAW_PRESSED or get_draw_mode() == BaseButton.DRAW_HOVER_PRESSED)
+		var hover := active and get_draw_mode() == BaseButton.DRAW_HOVER
+		var bg := Palettes.color(palette_id, "background")
+		var border := Palettes.color(palette_id, "border")
+		var light := Palettes.color(palette_id, "border_bright")
+		var dark := bg.darkened(0.55)
+		var accent := Palettes.color(palette_id, "accent")
+		var bright := Palettes.color(palette_id, "text_bright")
+		var muted := Palettes.color(palette_id, "muted")
+		var face := Palettes.color(palette_id, "panel_alt" if active else "panel")
+		if hover or subsystem_active:
+			face = Palettes.color(palette_id, "active_bg")
+		if down:
+			face = face.lerp(bg, 0.14)
+		var outer := Rect2(Vector2(0.5, 0.5), extent - Vector2.ONE)
+		var cap := outer.grow(-3.0 if study == 1 else -2.0)
+		if down:
+			cap.position.y += 1.0
+			cap.size.y -= 1.0
+		draw_rect(outer, bg)
+		draw_rect(outer, border, false)
+		draw_rect(cap, face)
+		var top := dark if down else light
+		var bottom := light if down else dark
+		if not active:
+			top = border
+			bottom = border
+		if study == 1:
+			# Shallow derivative of the approved instrument button.
+			_edges(cap, top, bottom, 1.0)
+			if not vertical:
+				draw_rect(cap.grow(-2.0), face.lerp(border, 0.35), false)
+		elif study == 2:
+			# Flush elastomer key with an illuminated lower feedback rail.
+			draw_rect(cap, border if not active else light, false)
+			draw_line(Vector2(cap.position.x + 1, cap.position.y + 1), Vector2(cap.end.x - 1, cap.position.y + 1), dark if down else light)
+		else:
+			# Instrument cartridge: narrow mounting shoulders and a recessed face.
+			draw_rect(cap, border)
+			cap = cap.grow(-2.0)
+			draw_rect(cap, face)
+			_edges(cap, top, bottom, 1.0)
+		var font := get_theme_default_font()
+		var ink := bright if active else muted
+		var y_shift := 1.0 if down else 0.0
+		if vertical:
+			var legend := command + " " + key_hint if active else key_hint
+			draw_string(font, Vector2(3, 14 + y_shift), legend, HORIZONTAL_ALIGNMENT_CENTER, extent.x - 6, 10, ink)
+			if active:
+				draw_line(Vector2(6, extent.y - 3), Vector2(extent.x - 6, extent.y - 3), accent if down else light, 2.0)
+		else:
+			var hint_baseline := 3.0 + font.get_ascent(10)
+			draw_string(font, Vector2(7, hint_baseline + y_shift), key_hint, HORIZONTAL_ALIGNMENT_LEFT, -1, 10, muted)
+			if active:
+				if detail.is_empty():
+					var lamp := Rect2(extent.x - 19, 5 + y_shift, 12, 4)
+					draw_rect(lamp.grow(1.0), dark)
+					draw_rect(lamp, accent if subsystem_active or down else border)
+				else:
+					draw_string(font, Vector2(32, hint_baseline + y_shift), detail, HORIZONTAL_ALIGNMENT_RIGHT, maxf(0, extent.x - 41), 10, accent)
+				var baseline := extent.y - 7.0 - font.get_descent(14) + y_shift
+				draw_string(font, Vector2(5, baseline), command, HORIZONTAL_ALIGNMENT_CENTER, extent.x - 10, 14, ink)
+				var rail_color := accent if subsystem_active or down else light
+				draw_line(Vector2(7, extent.y - 3), Vector2(extent.x - 7, extent.y - 3), rail_color, 3.0 if subsystem_active else 1.0)
+				if subsystem_active:
+					draw_line(Vector2(2, 5), Vector2(2, extent.y - 5), accent, 2.0)
+					draw_line(Vector2(extent.x - 2, 5), Vector2(extent.x - 2, extent.y - 5), accent, 2.0)
+			else:
+				var cy := extent.y - 6.0 - font.get_height(14) * 0.5
+				draw_line(Vector2(extent.x * 0.5 - 8, cy), Vector2(extent.x * 0.5 + 8, cy), border)
+		draw_set_transform(Vector2.ZERO)
+
+	func _edges(rect: Rect2, top: Color, bottom: Color, width: float) -> void:
+		draw_line(rect.position, Vector2(rect.end.x, rect.position.y), top, width)
+		draw_line(rect.position, Vector2(rect.position.x, rect.end.y), top, width)
+		draw_line(Vector2(rect.position.x, rect.end.y), rect.end, bottom, width)
+		draw_line(Vector2(rect.end.x, rect.position.y), rect.end, bottom, width)
+
+## Non-interactive register framing specimens, drawn at logical resolution.
+class FrameStudy:
+	extends Control
+	const P = preload("res://ui/palettes.gd")
+	var palette_id := "phosphor"
+	var study := 0
+
+	func _draw() -> void:
+		var bg := P.color(palette_id, "background")
+		var panel := P.color(palette_id, "panel")
+		var border := P.color(palette_id, "border")
+		var light := P.color(palette_id, "border_bright")
+		var ink := P.color(palette_id, "text")
+		var bright := P.color(palette_id, "text_bright")
+		var font := P.technical_font()
+		var r := Rect2(Vector2(0.5, 0.5), size - Vector2.ONE)
+		draw_rect(r, panel)
+		draw_rect(r, border, false)
+		if study == 1:
+			draw_rect(r.grow(-3.0), bg)
+			draw_line(Vector2(4, 25), Vector2(size.x - 4, 25), border)
+			draw_line(Vector2(3, 3), Vector2(size.x - 3, 3), light)
+		elif study == 2:
+			draw_rect(Rect2(1, 1, size.x - 2, 24), P.color(palette_id, "panel_alt"))
+			draw_line(Vector2(1, 25), Vector2(size.x - 1, 25), light)
+			for x in [5.0, size.x - 5.0]:
+				draw_line(Vector2(x - 2, 6), Vector2(x + 2, 6), border)
+		draw_string(font, Vector2(12, 17), "AC DISTRIBUTION", HORIZONTAL_ALIGNMENT_LEFT, -1, 12, ink)
+		draw_string(font, Vector2(12, 47), "BUS A", HORIZONTAL_ALIGNMENT_LEFT, -1, 13, ink)
+		draw_string(font, Vector2(12, 47), "120.0 kW", HORIZONTAL_ALIGNMENT_RIGHT, size.x - 24, 14, bright)
+		draw_line(Vector2(12, 55), Vector2(size.x - 12, 55), border)
+		draw_string(font, Vector2(12, 73), "BUS B", HORIZONTAL_ALIGNMENT_LEFT, -1, 13, ink)
+		draw_string(font, Vector2(12, 73), "STANDBY", HORIZONTAL_ALIGNMENT_RIGHT, size.x - 24, 13, ink)
+
+
 func _ready() -> void:
 	var margin := MarginContainer.new()
 	add_child(margin)
@@ -189,7 +322,37 @@ func _ready() -> void:
 		chooser.add_item(name_text)
 	toolbar.add_child(chooser)
 	chooser.item_selected.connect(func(index: int) -> void: _apply_palette(P.IDS[index]))
-	_heading(toolbar, "  APPROVED WORKSHOP BASELINE", 14)
+	var component_page := VBoxContainer.new()
+	component_page.add_theme_constant_override("separation", 8)
+	body.add_child(component_page)
+	var studies_page := VBoxContainer.new()
+	studies_page.add_theme_constant_override("separation", 7)
+	body.add_child(studies_page)
+	var components_tab := Button.new()
+	components_tab.text = "COMPONENTS"
+	toolbar.add_child(components_tab)
+	var studies_tab := Button.new()
+	studies_tab.text = "MFD + PANELS"
+	toolbar.add_child(studies_tab)
+	components_tab.toggle_mode = true
+	studies_tab.toggle_mode = true
+	components_tab.set_pressed_no_signal(true)
+	studies_page.hide()
+	components_tab.pressed.connect(func() -> void:
+		component_page.show()
+		studies_page.hide()
+		components_tab.set_pressed_no_signal(true)
+		studies_tab.set_pressed_no_signal(false)
+		scroll.scroll_vertical = 0)
+	studies_tab.pressed.connect(func() -> void:
+		component_page.hide()
+		studies_page.show()
+		components_tab.set_pressed_no_signal(false)
+		studies_tab.set_pressed_no_signal(true)
+		scroll.scroll_vertical = 0)
+	body = component_page
+	_build_mfd_studies(studies_page)
+	_heading(body, "APPROVED WORKSHOP BASELINE", 14)
 	var columns := HBoxContainer.new()
 	columns.add_theme_constant_override("separation", 12)
 	body.add_child(columns)
@@ -289,6 +452,92 @@ func _ready() -> void:
 	_apply_palette(palette_id)
 	_update_feedback()
 
+func _build_mfd_studies(parent: Control) -> void:
+	_heading(parent, "04 / MFD SOFTKEY STUDIES", 17)
+	_heading(parent, "Click any command to compare navigation selection; hold to inspect the pressed state.", 12)
+	var names := ["A / PRODUCTION", "B / RECESSED BEVEL", "C / FLUSH LIGHT RAIL", "D / MOUNTED CARTRIDGE"]
+	var captions := ["MAIN", "ELECTRICAL", "COMMS", "", "LOGISTICS", "DATA", "CONFIG"]
+	for study in range(names.size()):
+		_heading(parent, names[study], 13)
+		var row := HBoxContainer.new()
+		row.add_theme_constant_override("separation", 5)
+		parent.add_child(row)
+		var keys: Array[SoftkeyStudy] = []
+		for slot in range(captions.size()):
+			var key := _study_key(row, study, captions[slot], "F%d" % (slot + 15), false)
+			key.subsystem_active = slot == mfd_selected
+			key.command_pressed.connect(_select_mfd.bind(slot))
+			keys.append(key)
+		mfd_rows.append(keys)
+	var side := HBoxContainer.new()
+	side.add_theme_constant_override("separation", 16)
+	parent.add_child(side)
+	_heading(side, "SIDE RAIL / 23 × 69", 13)
+	for study in range(names.size()):
+		var pair := HBoxContainer.new()
+		pair.add_theme_constant_override("separation", 5)
+		side.add_child(pair)
+		_heading(pair, ["A", "B", "C", "D"][study], 13)
+		for slot in range(3):
+			var caption: String = ["BACK", "MODE", ""][slot]
+			var key := _study_key(pair, study, caption, "F%d" % (24 - slot), true)
+			key.command_pressed.connect(_side_feedback.bind(caption))
+			mfd_side_keys.append(key)
+	mfd_feedback = _heading(parent, "NAVIGATION TEST / ELECTRICAL", 12)
+	_heading(parent, "05 / REGISTER FRAMES", 17)
+	var frames := HBoxContainer.new()
+	frames.add_theme_constant_override("separation", 8)
+	parent.add_child(frames)
+	for study in range(3):
+		var cell := VBoxContainer.new()
+		cell.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		frames.add_child(cell)
+		_heading(cell, ["A / FLAT", "B / RECESSED", "C / HEADER PLATE"][study], 12)
+		var frame := FrameStudy.new()
+		frame.study = study
+		frame.custom_minimum_size = Vector2(0, 84)
+		cell.add_child(frame)
+		frame_samples.append(frame)
+	_heading(parent, "06 / SEGMENTED MODE SELECTOR", 17)
+	var modes := HBoxContainer.new()
+	modes.add_theme_constant_override("separation", 2)
+	parent.add_child(modes)
+	for index in range(3):
+		var key := _specimen(modes, ["OFF", "AUTO", "MANUAL"][index])
+		key.toggle_mode = true
+		key.set_pressed_no_signal(index == 1)
+		key.pressed.connect(_select_mode.bind(index))
+		mfd_selector_buttons.append(key)
+	_heading(parent, "WORKSHOP ONLY / NO LIVE COMMANDS", 12)
+
+func _study_key(parent: Control, study: int, caption: String, hint: String, vertical: bool) -> SoftkeyStudy:
+	var key := SoftkeyStudy.new()
+	key.study = study
+	key.vertical = vertical
+	key.custom_minimum_size = Vector2(23, 69) if vertical else Vector2(0, 38)
+	if not vertical:
+		key.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	parent.add_child(key)
+	key.configure(caption, hint, hint)
+	key.set_command_binding([caption] if not caption.is_empty() else [])
+	return key
+
+func _select_mfd(slot: int) -> void:
+	mfd_selected = slot
+	for keys in mfd_rows:
+		for i in range(keys.size()):
+			keys[i].subsystem_active = i == slot
+			keys[i].queue_redraw()
+	mfd_feedback.text = "NAVIGATION TEST / " + mfd_rows[0][slot].command
+
+func _side_feedback(caption: String) -> void:
+	mfd_feedback.text = "CONTEXT TEST / " + caption
+
+func _select_mode(index: int) -> void:
+	for i in range(mfd_selector_buttons.size()):
+		mfd_selector_buttons[i].set_pressed_no_signal(i == index)
+		mfd_selector_buttons[i].queue_redraw()
+
 func _heading(parent: Control, title: String, fs: int) -> Label:
 	var label := Label.new()
 	label.text = title
@@ -318,6 +567,16 @@ func _apply_palette(id: String) -> void:
 	for specimen in specimens:
 		specimen.palette_id = id
 		specimen.queue_redraw()
+	for keys in mfd_rows:
+		for key in keys:
+			key.palette_id = id
+			key.queue_redraw()
+	for key in mfd_side_keys:
+		key.palette_id = id
+		key.queue_redraw()
+	for frame in frame_samples:
+		frame.palette_id = id
+		frame.queue_redraw()
 	for panel in [matrix, meters]:
 		panel.palette_id = id
 		panel.queue_redraw()

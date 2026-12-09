@@ -420,10 +420,10 @@ Station smoke covers owner capacity, planning, real simultaneous BT/HND custody,
 
 #### Remaining PR #82 work (ordered checkpoint)
 
-A–G material servicing and H instrument refinements are installed and CI-verified on the unmerged draft branch. Owner accepted the representative functional and graphical scope. The [technical checkpoint](TECHNICAL_BASELINE.md#material-servicing-checkpoint--pr-82) owns revision-specific evidence, performance measurements and limitations. Latest verified implementation `8515120` ([smoke CI 48217353327](https://github.com/maxsil96/Game-project-2.-Cuddly-kittens-for-happiness-and-safety/actions/runs/48217353327)); no new save format.
+A–G material servicing and H instrument refinements are installed and CI-verified on the unmerged draft branch. Owner accepted the functional and graphical scope, including the targeted optimization. The [technical checkpoint](TECHNICAL_BASELINE.md#material-servicing-checkpoint--pr-82) owns revision-specific evidence, performance measurements and limitations. Save format remains 55; review runtime `8fd890d` awaits final CI.
 
-- **I:** laptop workload, paired isolation/timing and headless 2 h/10 h endurance completed. Targeted Service composition and Reclamation register retention optimization implemented and CI passed; matched follow-up timing at `8515120` shows lower update costs and frame-time tails with essentially unchanged mean FPS. Retain native paths; no further targeted optimization indicated. Owner graphical acceptance remains separate. Controlled primary 1024×600 benchmark deferred at owner direction until near PR conclusion; qualitative exported-build observations recorded.
-- **J:** complete PR technical review (custody, recovery, evidence, deterministic tests, obsolete diagnostics and technical debt), final verification and owner merge approval. This documentation consolidation precedes that review; it does not certify the remaining code or benchmark acceptance.
+- **I:** complete. Laptop workload, paired isolation/timing and headless 2 h/10 h endurance completed; matched optimization improved update costs and frame tails at broadly unchanged mean FPS. Owner accepted optimized desktop presentation and waived controlled cyberdeck benchmarking after strong qualitative exported-build tests. No further targeted optimization indicated.
+- **J:** review and bounded corrections completed: failed return cargo/evidence reciprocity, mixed-manifest bounds, ordinary rejection feedback, profiler counter export and obsolete return API removal. Latest full smoke/endurance verification and explicit owner merge approval remain outstanding.
 
 Unresolved feature decisions are collected under [deferred decisions](#deferred-decisions), not a parallel implementation plan.
 

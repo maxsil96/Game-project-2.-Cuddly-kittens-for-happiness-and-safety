@@ -1,0 +1,24 @@
+name: Windows benchmark tooling
+
+on:
+  push:
+    paths:
+      - 'benchmarks/tools/**'
+      - '.github/workflows/windows-benchmark-tooling.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  sampler:
+    name: PowerShell 5.1 sampler logic
+    runs-on: windows-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+      - name: Parse and exercise pure sampler helpers
+        shell: powershell
+        run: |
+          $ErrorActionPreference = 'Stop'
+          & ./benchmarks/tools/test_render_comparison.ps1

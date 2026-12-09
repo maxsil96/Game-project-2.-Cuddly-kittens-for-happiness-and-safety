@@ -25,9 +25,16 @@ static func run(tree: SceneTree, check: Callable) -> void:
 		for field in ["identity","state","context","status_face","selection"]:
 			check.call(Rect2(Vector2.ZERO,extent).encloses(plate[field]) and plate[field].has_area(),"Compact faceplate keeps "+field+" inside native hit rectangle")
 		check.call(not plate.identity.intersects(plate.state) and not plate.identity.intersects(plate.context) and not plate.state.intersects(plate.context),"Faceplate separates printed identity, state and context")
+		check.call(plate.state.encloses(plate.state_text) and plate.state.encloses(plate.state_marker) and not plate.state_text.intersects(plate.state_marker),"Status text and marker retain separate contained areas")
 		if rack:
+			check.call(plate.state_alignment == HORIZONTAL_ALIGNMENT_LEFT and plate.state_text.position.x == plate.state.position.x,"Rack status remains left aligned")
 			check.call(not plate.recessed and plate.identity.position.x == plate.state.position.x and plate.state.position.x == plate.context.position.x,"Rack uses one flat plate with aligned lettering")
 		else:
+			check.call(plate.state_alignment == HORIZONTAL_ALIGNMENT_CENTER and is_equal_approx(plate.state_text.get_center().x,plate.status_face.get_center().x),"Antenna status uses symmetrical marker clearance and centered alignment")
+			for legend in ["[READY]","[INITIALIZING]","[FAULT]"]:
+				var width := minf(plate.state_text.size.x,P.technical_font().get_string_size(legend,HORIZONTAL_ALIGNMENT_LEFT,-1,11).x)
+				var x := Draw.faceplate_text_x(plate.state_text,width,plate.state_alignment)
+				check.call(is_equal_approx(x+width*0.5,plate.status_face.get_center().x),"Antenna fitted legend is centered: "+legend)
 			check.call(plate.recessed and plate.status_face.size.x == 104.0 and plate.status_face.end.x == extent.x-2.0 and plate.identity.end.x <= plate.status_face.position.x-4.0,"Antenna status well is compact and fixed to the right edge")
 	var pair := Typography.layout_readout("080 / 100", 11, "text", 77.0)
 	var digits := 0

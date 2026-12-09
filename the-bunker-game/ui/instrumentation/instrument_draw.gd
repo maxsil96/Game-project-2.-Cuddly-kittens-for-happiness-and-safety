@@ -123,9 +123,24 @@ static func faceplate_layout(extent: Vector2, rack: bool) -> Dictionary:
 		status_face = Rect2(Vector2(inner.end.x-well_width,inner.position.y),Vector2(well_width,15))
 		identity.size.x = status_face.position.x-inner.position.x-4.0
 		state = status_face.grow(-1.0)
-	return {"identity":identity,"state":state,"context":context,"status_face":status_face,"recessed":not rack,"selection":Rect2(1,2,2,extent.y-4)}
+	var state_text := state
+	state_text.size.x -= 5.0
+	var marker := Rect2(state_text.end.x+1,state_text.get_center().y-2,3,4)
+	if not rack:
+		# Match the right marker gutter on the left so the legend is
+		# centered on the physical well rather than pulled off-center.
+		state_text.position.x += 5.0
+		state_text.size.x -= 5.0
+	return {"identity":identity,"state":state,"state_text":state_text,"state_marker":marker,"state_alignment":HORIZONTAL_ALIGNMENT_LEFT if rack else HORIZONTAL_ALIGNMENT_CENTER,"context":context,"status_face":status_face,"recessed":not rack,"selection":Rect2(1,2,2,extent.y-4)}
 
-static func _faceplate_text(target: CanvasItem, area: Rect2, value: String, ink: Color, fs: int, align_right: bool = false) -> void:
+static func faceplate_text_x(area: Rect2, fitted_width: float, alignment: HorizontalAlignment) -> float:
+	if alignment == HORIZONTAL_ALIGNMENT_CENTER:
+		return area.get_center().x-fitted_width*0.5
+	if alignment == HORIZONTAL_ALIGNMENT_RIGHT:
+		return area.end.x-fitted_width
+	return area.position.x
+
+static func _faceplate_text(target: CanvasItem, area: Rect2, value: String, ink: Color, fs: int, alignment: HorizontalAlignment = HORIZONTAL_ALIGNMENT_LEFT) -> void:
 	if value.is_empty() or not area.has_area():
 		return
 	var font := P.technical_font()
@@ -135,7 +150,7 @@ static func _faceplate_text(target: CanvasItem, area: Rect2, value: String, ink:
 		width = font.get_string_size(value,HORIZONTAL_ALIGNMENT_LEFT,-1,fs).x
 	var fit := minf(1.0,area.size.x/maxf(1.0,width))
 	var baseline := area.position.y+(area.size.y-font.get_height(fs))*0.5+font.get_ascent(fs)
-	var x := area.end.x-width*fit if align_right else area.position.x
+	var x := faceplate_text_x(area,width*fit,alignment)
 	target.draw_set_transform_matrix(Transform2D(0.0,Vector2(fit,1),0.0,Vector2(x,baseline)))
 	target.draw_string(font,Vector2.ZERO,value,HORIZONTAL_ALIGNMENT_LEFT,-1,fs,ink)
 	target.draw_set_transform_matrix(Transform2D.IDENTITY)
@@ -161,11 +176,9 @@ static func draw_faceplate(target: CanvasItem, extent: Vector2, rack: bool, iden
 		# Quiet rule only: selection perimeter, ID and legends share one plate.
 		target.draw_line(Vector2(well.position.x,well.position.y-0.5),Vector2(well.end.x,well.position.y-0.5),edge.lerp(panel,0.3))
 	_faceplate_text(target,layout.identity,identity,P.color(palette_id,"text_bright"),11)
-	var state_area: Rect2 = layout.state
-	state_area.size.x -= 5.0
 	var state_ink := P.color(palette_id,state_role)
-	_faceplate_text(target,state_area,"["+state+"]",state_ink,10 if rack else 11,not rack)
-	target.draw_rect(Rect2(state_area.end.x+1,state_area.get_center().y-2,3,4),state_ink)
+	_faceplate_text(target,layout.state_text,"["+state+"]",state_ink,10 if rack else 11,layout.state_alignment)
+	target.draw_rect(layout.state_marker,state_ink)
 	var secondary_ink := P.color(palette_id,"muted") if rack and context in ["FREE","UNAVAILABLE"] else context_ink
 	_faceplate_text(target,layout.context,context,secondary_ink,10 if rack else 11)
 

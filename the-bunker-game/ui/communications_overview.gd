@@ -35,6 +35,9 @@ const RACK_BAY_SIZE := Vector2(178, 139)
 const RACK_BAY_PITCH := 184.0
 const RACK_STACK_WIDTH := 84.0
 const RACK_ART_SIZE := 110.0
+const RACK_ART_WELL_WIDTH := 88.0
+const RACK_INDICATOR_TOP := 79.0
+const RACK_POWER_Y := 113.0
 var _holder: Control
 var _canvas: Control
 var _header_canvas: Control
@@ -197,7 +200,7 @@ func _ready() -> void:
 		_make_button("register", ["inspect", "detail", "equip"][i], Rect2(494+i*85, 419, 81, 18))
 		_controls["register/"+["inspect","detail","equip"][i]].hide()
 	for id in UPLINKS + RACKS:
-		var at := _anchor(id,"data_port")
+		var at := _routing_port(id)
 		_make_button(id, "port", Rect2(at-Vector2(9,9),Vector2(18,18)))
 	_result.text = "COMMAND CHANNEL READY"
 	for id in ANTENNAS:
@@ -216,8 +219,8 @@ func _ready() -> void:
 	for id in RACKS:
 		var bay := _rack_bay_rect(id)
 		var x := bay.position.x + 90.0
-		_rack_supply[id] = _placed_label(Rect2(x+4, 353, 80, 28), 10, "text")
-		_make_button(id, "power", Rect2(x, 418, RACK_STACK_WIDTH, 22))
+		_rack_supply[id] = _placed_label(Rect2(bay.position + Vector2(94, 48), Vector2(80, 30)), 10, "text")
+		_make_button(id, "power", Rect2(Vector2(x, bay.position.y + RACK_POWER_Y), Vector2(RACK_STACK_WIDTH, 22)))
 
 func _make_button_row(id: String, keys: Array, y: float, button_width: float) -> void:
 	var gap := 4.0
@@ -239,6 +242,24 @@ func _antenna_bay_rect(id: String) -> Rect2:
 
 func _rack_bay_rect(id: String) -> Rect2:
 	return Rect2(RACK_BAY_ORIGIN + Vector2(float(RACKS.find(id))*RACK_BAY_PITCH, 0), RACK_BAY_SIZE)
+
+func _rack_art_well(id: String) -> Rect2:
+	var bay := _rack_bay_rect(id)
+	return Rect2(bay.position, Vector2(RACK_ART_WELL_WIDTH, bay.size.y))
+
+func _rack_indicator_rect(id: String) -> Rect2:
+	var bay := _rack_bay_rect(id)
+	return Rect2(bay.position + Vector2(90, RACK_INDICATOR_TOP), Vector2(RACK_STACK_WIDTH, RACK_POWER_Y - RACK_INDICATOR_TOP))
+
+func _rack_io_point(id: String) -> Vector2:
+	return _rack_indicator_rect(id).position + Vector2(57, 28)
+
+func _routing_port(id: String) -> Vector2:
+	if id in RACKS:
+		# Independent socket at the upper face of the artwork compartment.
+		# Its short internal lead meets the authored cabinet port.
+		return Vector2(_anchor(id, "data_port").x, _rack_bay_rect(id).position.y + 10.0)
+	return _anchor(id, "data_port")
 
 func _fit_canvas() -> void:
 	# Match Electrical and Logistics: width-limited chrome, independent
@@ -914,8 +935,18 @@ func _kind(id: String) -> String:
 
 func _art_rect(id: String) -> Rect2:
 	if id in RACKS:
-		var bay := _rack_bay_rect(id)
-		return Rect2(bay.position + Vector2(2, 17), Vector2.ONE * RACK_ART_SIZE)
+		# Center the actual cabinet silhouette, not the transparent square
+		# source. The hit polygon is the authored padded silhouette.
+		var geometry: Dictionary = ArtGeometry.GEOMETRY["processor"]
+		var points: Array = geometry.regions.selection_region
+		var first: Array = points[0]
+		var bounds := Rect2(Vector2(float(first[0]), float(first[1])), Vector2.ZERO)
+		for xy in points:
+			bounds = bounds.expand(Vector2(float(xy[0]), float(xy[1])))
+		var dims: Array = geometry.size
+		var art_size := Vector2.ONE * RACK_ART_SIZE
+		var center_in_art := bounds.get_center() / Vector2(float(dims[0]), float(dims[1])) * art_size
+		return Rect2(_rack_art_well(id).get_center() - center_in_art, art_size)
 	# Use the full left artwork well. The original source geometry,
 	# hit polygon and RF/ice anchors all follow this fitted rectangle.
 	return Rect2(6+240*ANTENNAS.find(id), 104, ANTENNA_ART_SIZE, ANTENNA_ART_SIZE)
@@ -1263,12 +1294,12 @@ func _process(delta: float) -> void:
 func _logical_path(id: String, rack: String) -> Dictionary:
 	var key := id + "/" + rack
 	if not _path_cache.has(key):
-		var a := _anchor(id, "data_port")
-		var b := _anchor(rack, "data_port")
+		var a := _routing_port(id)
+		var b := _routing_port(rack)
 		var column := ANTENNAS.find(id)
 		# The compact banks free a direct downward escape from each artwork
-		# port. Rack ingress follows the relocated artwork metadata; final
-		# corridor framing and boundary sockets are a separate pass.
+		# port. Rack ingress terminates at the dedicated socket, whose
+		# internal lead connects to the relocated cabinet metadata.
 		var lane := ROUTE_LANE_TOP + float(column)*ROUTE_LANE_PITCH
 		var points := PackedVector2Array([a, Vector2(a.x,lane), Vector2(b.x,lane), b])
 		var length := 0.0
@@ -1386,9 +1417,8 @@ func _outline(target: Control, poly: PackedVector2Array, ink: Color, dashed: boo
 
 func _status_point(id: String) -> Vector2:
 	if id in RACKS:
-		# The narrow readout column owns the POST glyph/bar and real I/O
-		# indication; the rack drawing and port stay free of captions.
-		return _rack_bay_rect(id).position + Vector2(94, 81)
+		# POST text is confined to the first row of the indicator band.
+		return _rack_indicator_rect(id).position + Vector2(4, 13)
 	var anchors: Dictionary = ArtGeometry.GEOMETRY[_kind(id)].anchors
 	var at := _anchor(id,"status_anchor") if anchors.has("status_anchor") else _fitted_art(id).position + Vector2(_fitted_art(id).size.x*0.75,16)
 	if id in ANTENNAS:
@@ -1426,6 +1456,25 @@ func _draw_mechanical(target: Control, id: String, s: Dictionary) -> void:
 			_text_at(target, at+Vector2(0,16),"TRK",10,"accent")
 		elif s.motion == "HOLD":
 			_text_at(target, at+Vector2(0,16),"HOLD",10,"muted")
+
+func _draw_rack_indicators(target: Control, unit: Dictionary) -> void:
+	var id: String = unit.id
+	var band := _rack_indicator_rect(id)
+	var at := _status_point(id)
+	# READY/OFF/FAULT are already explicit in the status faceplate.
+	# Reserve this band for transient information, not a second state glyph.
+	if unit.operation_state == "INITIALIZING":
+		_text_at(target, at, "POST", 10, "accent")
+		var fraction := clampf(float(unit.sequence_elapsed)/maxf(1.0,float(unit.sequence_total)),0.0,1.0)
+		var bar := Rect2(band.position + Vector2(35, 7), Vector2(45, 5))
+		if fraction > 0.0:
+			target.draw_rect(Rect2(bar.position, Vector2(bar.size.x * fraction, bar.size.y)), _ink("accent"))
+		target.draw_rect(bar, _ink("border"), false)
+	if _stale_faults.has(id):
+		_text_at(target, band.position + Vector2(4, 28), "POST?", 10, "muted")
+	# Idle is visibly subdued. The existing traffic surface highlights
+	# this exact location only for an observed, currently active pulse.
+	_text_at(target, _rack_io_point(id), "I/O", 10, "muted")
 
 func _draw_equipment_state(target: Control, unit: Dictionary) -> void:
 	var id: String = unit.id
@@ -1549,7 +1598,7 @@ func _draw_traffic() -> void:
 	for id in RACKS:
 		for terminal in _traffic_pulses:
 			if _traffic_pulses[terminal].rack == id:
-				_traffic_canvas.draw_string(get_theme_default_font(),_status_point(id)+Vector2(0,15),"I/O",HORIZONTAL_ALIGNMENT_LEFT,-1,10,_ink("accent"))
+				_traffic_canvas.draw_string(get_theme_default_font(),_rack_io_point(id),"I/O",HORIZONTAL_ALIGNMENT_LEFT,-1,10,_ink("accent"))
 				break
 	if capture != null:
 		capture.end_scope()
@@ -1781,10 +1830,12 @@ func _draw_equipment(target: Control, unit: Dictionary) -> void:
 		var bay := _rack_bay_rect(id)
 		var frame := _ink("border")
 		target.draw_rect(bay, frame, false)
-		target.draw_line(bay.position + Vector2(88, 4), bay.position + Vector2(88, bay.size.y-4), frame)
-		# The identity/condition/actual owner remain on the existing
-		# navigation surface. Power and I/O use the adjacent readout column.
-		_text_at(target, bay.position + Vector2(8, 12), "PROCESSOR", 10, "muted")
+		target.draw_line(bay.position + Vector2(RACK_ART_WELL_WIDTH, 4), bay.position + Vector2(RACK_ART_WELL_WIDTH, bay.size.y-4), frame)
+		var indicators := _rack_indicator_rect(id)
+		target.draw_line(indicators.position, Vector2(indicators.end.x, indicators.position.y), frame)
+		# No extra PROCESSOR caption or glyph in the artwork well.
+		# The faceplate already reports identity and operational state.
+		target.draw_line(_routing_port(id), _anchor(id, "data_port"), frame, 1.0, true)
 	var tint := bright
 	if unit.operation_state in ["OFF","UNPOWERED","NEED START"]:
 		tint = Color(muted,0.55)
@@ -1793,7 +1844,10 @@ func _draw_equipment(target: Control, unit: Dictionary) -> void:
 	elif unit.operation_state == "FAULT":
 		tint = Color(muted,0.8)
 	target.draw_texture_rect(ART[kind], _fitted_art(id), false, tint)
-	_draw_equipment_state(target, unit)
+	if id in RACKS:
+		_draw_rack_indicators(target, unit)
+	else:
+		_draw_equipment_state(target, unit)
 	if _sat_snapshot.has(id):
 		var s: Dictionary = _sat_snapshot[id]
 		_draw_mechanical(target, id,s)

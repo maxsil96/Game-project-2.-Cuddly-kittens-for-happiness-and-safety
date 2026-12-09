@@ -357,16 +357,24 @@ func _run() -> void:
 		var bay: Rect2 = comms._rack_bay_rect(id)
 		var art: Rect2 = comms._fitted_art(id)
 		var body: PackedVector2Array = comms._region(id, "selection_region")
-		var body_right := art.position.x
+		var silhouette := Rect2(body[0], Vector2.ZERO)
 		for point in body:
-			body_right = maxf(body_right, point.x)
-		check(row.position.x > body_right and power.position.x > body_right, "Rack right-side control stack clears physical artwork")
+			silhouette = silhouette.expand(point)
+		var well: Rect2 = comms._rack_art_well(id)
+		check(well.encloses(silhouette) and silhouette.get_center().is_equal_approx(well.get_center()) and art.size == Vector2.ONE * comms.RACK_ART_SIZE, "Rack silhouette centered in artwork compartment " + id)
+		check(row.position.x > silhouette.end.x and power.position.x > silhouette.end.x, "Rack right-side control stack clears physical artwork")
 		var supply: Label = comms._rack_supply[id]
 		var port: Button = comms._controls[id+"/port"]
-		check(bay.encloses(Rect2(row.position,row.size)) and bay.encloses(Rect2(power.position,power.size)) and bay.encloses(art) and bay.encloses(Rect2(port.position,port.size)), "Framed processor contains artwork and controls " + id)
+		var port_rect := Rect2(port.position,port.size)
+		check(bay.encloses(Rect2(row.position,row.size)) and bay.encloses(Rect2(power.position,power.size)) and bay.encloses(silhouette) and well.encloses(port_rect), "Framed processor contains visible artwork and controls " + id)
+		check(port_rect.get_center().is_equal_approx(comms._routing_port(id)) and not port_rect.intersects(silhouette) and is_equal_approx(port_rect.get_center().x, comms._anchor(id,"data_port").x), "Dedicated socket clears cabinet silhouette and aligns with its metadata port " + id)
 		check(bay.encloses(Rect2(supply.position,supply.size)) and supply.text.contains("DEL") and supply.text.contains("REQ"), "Processor exposes reported supply in its readout column " + id)
 		check(not Rect2(port.position,port.size).intersects(Rect2(row.position,row.size)) and not Rect2(port.position,port.size).intersects(Rect2(power.position,power.size)), "Processor port remains independently actionable " + id)
-		check(comms._status_point(id).x > body_right and comms._status_point(id).y+29 < power.position.y, "Processor POST, stale record and I/O indications clear artwork and power control " + id)
+		var band: Rect2 = comms._rack_indicator_rect(id)
+		var status_at: Vector2 = comms._status_point(id)
+		var io_at: Vector2 = comms._rack_io_point(id)
+		check(not band.intersects(Rect2(supply.position,supply.size)) and not band.intersects(Rect2(power.position,power.size)) and band.has_point(status_at) and band.has_point(io_at), "Processor POST, stale record and I/O indications occupy separate lower band " + id)
+		check(not port_rect.intersects(Rect2(supply.position,supply.size)) and not port_rect.intersects(band), "Processor socket clears power and transient readouts " + id)
 	var first_rack_bay: Rect2 = comms._rack_bay_rect("NET-01")
 	var second_rack_bay: Rect2 = comms._rack_bay_rect("NET-02")
 	check(first_rack_bay.end.x < second_rack_bay.position.x and second_rack_bay.end.x < 370.0, "Compact processor bays free lower register width")
@@ -6633,7 +6641,7 @@ func _test_comms_live_indications() -> void:
 	comms._sync_rows()
 	check(row.text == row_caption and is_same(row_style, row.get_theme_stylebox("normal")), "Unchanged COMMS register preserves caption and style")
 	var path: Dictionary = comms._logical_path("HF-01","NET-01")
-	check(comms._path_position(path,0.0).is_equal_approx(comms._anchor("HF-01","data_port")) and comms._path_position(path,1.0).is_equal_approx(comms._anchor("NET-01","data_port")), "Traffic route is antenna to rack; TX reverses it")
+	check(comms._path_position(path,0.0).is_equal_approx(comms._anchor("HF-01","data_port")) and comms._path_position(path,1.0).is_equal_approx(comms._routing_port("NET-01")), "Traffic route is antenna to rack; TX reverses it")
 	check(app.station_session.state.hf_link.readings().channel == "A", "Native traffic fixture starts on channel A")
 	# The preset is already configured. Reapplying it would be disabled
 	# and leave a selection preview open, blocking assignment.
@@ -7139,7 +7147,7 @@ func _test_comms_operator_interaction() -> void:
 			var points: PackedVector2Array = path.points
 			var bay: Rect2 = comms._antenna_bay_rect(terminal)
 			check(points[0] == comms._anchor(terminal,"data_port") and points[1].x == points[0].x and points[1].y >= bay.end.y + 8.0, "Route exits compact antenna bay directly below its port")
-			check(points[1].y == points[2].y and points[2].y < 305.0 and points[-1] == comms._anchor(rack,"data_port"), "Route crossover clears lower register and preserves rack port")
+			check(points[1].y == points[2].y and points[2].y < 305.0 and points[-1] == comms._routing_port(rack), "Route crossover clears lower register and preserves rack port")
 	comms.select_device("HF-01")
 	await process_frame
 	check(comms._hf_detail.position.x+comms._hf_detail.size.x <= comms._exchange_label.position.x and comms._hf_detail.position.y+comms._hf_detail.size.y <= comms._controls["register/inspect"].position.y, "Equipment detail stays outside exchange and inspection controls")

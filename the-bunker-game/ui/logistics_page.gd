@@ -71,6 +71,8 @@ const DEPOT_RETURN_ROUTE := 10
 const USABLE_DIVERSION_ROUTE := 11
 const SCRAP_DIVERSION_ROUTE := 12
 const SHARED_REVERSE_ROUTES := [RACK_RETURN_ROUTE, DEPOT_RETURN_ROUTE]
+const LIVE_DRONE_ROUTES := [SERVICE_OUT_ROUTE, SERVICE_RETURN_ROUTE, SCRAP_ROUTE, RACK_OUT_ROUTE, RACK_RETURN_ROUTE, DEPOT_OUT_ROUTE, DEPOT_RETURN_ROUTE]
+const LIVE_ROUTE_KEYS := ["OUT", "RETURN", "SCRAP", "RACK_OUT", "RACK_RETURN", "DEPOT_OUT", "DEPOT_RETURN"]
 # Visual timing only: longer routes travel faster, but take longer overall.
 const PREVIEW_BASE_TRAVEL := 0.65
 const PREVIEW_LONG_ROUTE_SPEED := 75.0
@@ -80,7 +82,7 @@ const PREVIEW_IDLE_SECONDS := 1.2
 const PREVIEW_IDLE_VARIATION := 0.25
 const PREVIEW_STAGGER_SECONDS := 0.37
 const GLYPH_MARGIN := 7.0
-const RAIL_HALF_WIDTH := 3.0
+const RAIL_HALF_WIDTH := 5.0
 const GUIDEWAY_HALF_WIDTH := 4.0
 const HIGHLIGHT_OFFSET := 1.0
 const HIGHLIGHT_OPACITY := 0.85
@@ -118,6 +120,8 @@ var _overview_stock_layer: Node2D
 var _overview_stock_glyph: TransportGlyph
 var _overview_stock_highlight: RouteHighlight
 var _overview_stock_glow: EndpointGlow
+var _extra_effect_layer: Node2D
+var _extra_effects: Dictionary = {}
 
 func _init(palette: String = "amber", destination: String = "logistics", preview: bool = false) -> void:
 	palette_id = palette
@@ -237,7 +241,7 @@ func _layout() -> void:
 	else:
 		_scale = maxf(0.001, minf(size.x / CANVAS.x, size.y / CANVAS.y))
 		_offset = (size - CANVAS * _scale) * 0.5
-	for layer in [_body_layer, _activity_layer, _live_layer, _overview_stock_layer, _live_register]:
+	for layer in [_body_layer, _activity_layer, _live_layer, _overview_stock_layer, _extra_effect_layer, _live_register]:
 		if is_instance_valid(layer):
 			_set_layer_transform(layer, _offset, _scale)
 	for index in range(ORDER.size()):
@@ -393,10 +397,12 @@ func _draw_route(target: CanvasItem, index: int) -> void:
 		target.draw_multiline(track.dashes, muted, 1.0, true)
 	else:
 		# Paired overhead rails with recessed web and restrained sleepers.
-		target.draw_polyline(points, _color("panel_alt"), 6.0, true)
-		target.draw_multiline(track.marks, muted, 1.0, true)
-		target.draw_polyline(track.left, border, 1.0, true)
-		target.draw_polyline(track.right, border, 1.0, true)
+		target.draw_polyline(points, muted, 13.0, true)
+		target.draw_polyline(points, _color("background"), 11.0, true)
+		target.draw_multiline(track.marks, border, 2.0, true)
+		target.draw_polyline(track.left, border, 1.5, true)
+		target.draw_polyline(track.right, border, 1.5, true)
+		target.draw_multiline(track.ports, border, 3.0, true)
 	target.draw_multiline(track.ports, muted if kind == 3 or kind == 2 else border, 1.0, true)
 
 static func fitted_art(available: Rect2, source_size: Vector2) -> Rect2:
@@ -528,7 +534,7 @@ func _build_live_layer() -> void:
 	add_child(_live_layer)
 	_live_layer.position = _offset
 	_live_layer.scale = Vector2.ONE * _scale
-	for route in [SERVICE_OUT_ROUTE, SERVICE_RETURN_ROUTE]:
+	for route in LIVE_DRONE_ROUTES:
 		var highlight := RouteHighlight.new()
 		highlight.left = _tracks[route].highlight_left
 		highlight.right = _tracks[route].highlight_right
@@ -558,6 +564,7 @@ func _sync_live_traffic() -> void:
 		return
 	var observed := is_visible_in_tree() and not preview_activity
 	_sync_overview_stock_transfer(observed)
+	_sync_extra_effects(observed)
 	var unknown_pair := UNKNOWN + " / " + UNKNOWN
 	var values: Array[String] = [unknown_pair, unknown_pair, UNKNOWN]
 	if observed:
@@ -581,15 +588,18 @@ func _sync_live_traffic() -> void:
 	var active_slots := 0
 	var active_routes := 0
 	for record in travel:
-		var returning: bool = record.route == "RETURN"
+		var lane := LIVE_ROUTE_KEYS.find(record.route)
+		if lane < 0:
+			continue
 		var slot := int(record.slot)
-		var path := _paths[SERVICE_RETURN_ROUTE if returning else SERVICE_OUT_ROUTE]
+		var path := _paths[LIVE_DRONE_ROUTES[lane]]
 		var glyph := _live_glyphs[slot]
+		glyph.set_cargo(record.route == "SCRAP")
 		glyph.set_recovery(bool(record.recovery))
 		var margin := 12.0 if glyph.recovery else GLYPH_MARGIN
 		path.place(glyph, lerpf(margin, path.length - margin, float(record.progress)))
 		active_slots |= 1 << slot
-		active_routes |= 1 << (1 if returning else 0)
+		active_routes |= 1 << lane
 	for slot in range(_live_glyphs.size()):
 		var visible_now := (active_slots & (1 << slot)) != 0
 		if _live_glyphs[slot].visible != visible_now:
@@ -641,6 +651,77 @@ func _sync_overview_stock_transfer(observed: bool) -> void:
 		_overview_stock_glow.present(path.points[0], 0.7, 0.8)
 	else:
 		_overview_stock_glow.hide()
+
+# Bounded independent effect nodes, allocated only when a reported transfer
+# first needs them. Same retained glyph/edge/endpoint primitives as stock.
+func _extra_effect(route: int) -> Dictionary:
+	if _extra_effects.has(route):
+		return _extra_effects[route]
+	if not is_instance_valid(_extra_effect_layer):
+		_extra_effect_layer = Node2D.new()
+		_extra_effect_layer.name = "ObservedMaterialTraffic"
+		add_child(_extra_effect_layer)
+		_set_layer_transform(_extra_effect_layer, _offset, _scale)
+	var root := Node2D.new()
+	_extra_effect_layer.add_child(root)
+	var highlight := RouteHighlight.new()
+	highlight.left = _tracks[route].highlight_left
+	highlight.right = _tracks[route].highlight_right
+	highlight.abstract_dashes = _tracks[route].dashes if ROUTE_KINDS[route] == 3 else PackedVector2Array()
+	highlight.ink = _color("accent")
+	root.add_child(highlight)
+	var glow := EndpointGlow.new()
+	glow.ink = _color("accent")
+	root.add_child(glow)
+	var glyph := TransportGlyph.new()
+	glyph.kind = ROUTE_KINDS[route]
+	glyph.background = _color("background")
+	glyph.ink = _color("text_bright")
+	root.add_child(glyph)
+	var entry := {"root": root, "glyph": glyph, "highlight": highlight, "glow": glow}
+	_extra_effects[route] = entry
+	return entry
+
+func _sync_extra_effects(observed: bool) -> void:
+	if not observed:
+		if is_instance_valid(_extra_effect_layer):
+			_extra_effect_layer.hide()
+		return
+	var routes := {MAT_SUPPLY_ROUTE: _traffic.get("supply_transfer", {}), MAT_RETURN_ROUTE: _traffic.get("return_transfer", {})}
+	for route in routes:
+		var reading: Dictionary = routes[route]
+		var phase: String = reading.get("phase", "")
+		var active: bool = reading.get("reporting", false) and phase in ["IN TRANSIT", "RECEIVING", "WAIT RECEIPT", "RECEIPT PAUSED"]
+		if not active:
+			if _extra_effects.has(route):
+				_extra_effects[route].root.hide()
+			continue
+		var entry := _extra_effect(route)
+		entry.root.show()
+		var path := _paths[route]
+		var progress := clampf(float(reading.get("progress", 0.0)), 0.0, 1.0)
+		path.place(entry.glyph, lerpf(GLYPH_MARGIN, path.length - GLYPH_MARGIN, progress))
+		entry.glyph.modulate.a = 1.0 if phase in ["IN TRANSIT", "RECEIVING"] else 0.65
+		entry.highlight.set_strength(HIGHLIGHT_OPACITY if phase in ["IN TRANSIT", "RECEIVING"] else 0.0)
+		if phase == "RECEIVING" or (phase == "IN TRANSIT" and progress == 0.0):
+			entry.glow.present(path.points[-1] if phase == "RECEIVING" else path.points[0], 0.7, 0.8)
+		else:
+			entry.glow.hide()
+	var abstract_routes := {STRATEGIC_FEED_ROUTE: "FEED", SCRAP_DIVERSION_ROUTE: "SCRAP_DIVERSION", USABLE_DIVERSION_ROUTE: "USABLE_DIVERSION"}
+	for route in abstract_routes:
+		var active: bool = _traffic.get("flows", {}).get(abstract_routes[route], false)
+		if not active:
+			if _extra_effects.has(route):
+				_extra_effects[route].root.hide()
+			continue
+		var entry := _extra_effect(route)
+		entry.root.show()
+		entry.highlight.set_strength(HIGHLIGHT_OPACITY)
+		entry.glow.hide()
+		var path := _paths[route]
+		path.place(entry.glyph, lerpf(GLYPH_MARGIN, path.length - GLYPH_MARGIN, float(posmod(int(_traffic.get("flow_stamp", 0)), 6)) / 5.0))
+	if is_instance_valid(_extra_effect_layer):
+		_extra_effect_layer.show()
 
 static func preview_idle_seconds(index: int) -> float:
 	return PREVIEW_IDLE_SECONDS + float(index % 3) * PREVIEW_IDLE_VARIATION
@@ -818,7 +899,13 @@ class TransportGlyph:
 	var ink := Color.WHITE
 	var background := Color.BLACK
 	var recovery := false
+	var cargo := false
 	var recovery_ink := Color.GRAY
+
+	func set_cargo(next: bool) -> void:
+		if cargo != next:
+			cargo = next
+			queue_redraw()
 
 	func set_recovery(next: bool) -> void:
 		if recovery != next:
@@ -848,6 +935,8 @@ class TransportGlyph:
 				_draw_service_unit(Vector2(6, 0), ink)
 			else:
 				_draw_service_unit(Vector2.ZERO, ink)
+				if cargo:
+					draw_rect(Rect2(-4, -2, 4, 4), ink)
 
 	func _draw_service_unit(at: Vector2, tint: Color) -> void:
 		draw_rect(Rect2(at + Vector2(-5, -4), Vector2(10, 8)), background)

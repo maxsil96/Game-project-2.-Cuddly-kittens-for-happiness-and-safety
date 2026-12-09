@@ -3117,7 +3117,7 @@ func _test_logistics_live_traffic() -> void:
 	check(state.logistics.strand_drone_for_scenario("ID-01") and state.logistics.strand_drone_for_scenario("ID-02"), "Live overview two retrieval targets")
 	state.refresh_communications_power()
 	check(session.logistics_command("retrieve", "ID-01").accepted, "Live overview first retrieval dispatched")
-	check(overview._live_layer != null and overview._live_glyphs.size() == Logistics.SLOT_COUNT and overview._live_highlights.size() == 2, "Live overview bounded pool allocated on demand")
+	check(overview._live_layer != null and overview._live_glyphs.size() == Logistics.SLOT_COUNT and overview._live_highlights.size() == LogisticsPage.LIVE_DRONE_ROUTES.size(), "Live overview bounded pool allocated on demand")
 	var first = overview._live_glyphs[0]
 	check(first.is_visible_in_tree() and not first.recovery and overview._live_highlights[0].visible and not overview._live_highlights[1].visible, "Live outbound single drone and outgoing guideway")
 	check(overview._live_register.values == ["02 / 01", "01 / 01", "01:10"] and not overview.is_processing(), "Live register uses observed away and timed return counts")

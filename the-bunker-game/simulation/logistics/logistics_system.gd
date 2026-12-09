@@ -978,9 +978,12 @@ func traffic_readings(allocation: Dictionary) -> Dictionary:
 				remaining = mission.remaining
 				# Inspection origin is not retained; do not imply a bay
 				# departure or return for a retasked routine inspection.
-				if mission.kind == REPAIR:
-					if not mission.get("emergency", false) or remaining <= RETURN_SECONDS:
-						_append_travel(travel, slot, remaining, false)
+				if bay_id == REPAIR_BAY:
+					var leg := mission_traffic_leg(mission)
+					if not leg.is_empty():
+						leg["slot"] = slot
+						leg["drone"] = id
+						travel.append(leg)
 			elif _retrievals.has(id):
 				remaining = _retrievals[id].remaining
 				_append_travel(travel, slot, remaining, true)
@@ -996,6 +999,42 @@ func traffic_readings(allocation: Dictionary) -> Dictionary:
 		reading["due_back"] = due_back
 	# Earliest *known* return, not a guarantee about an unobserved bay.
 	return {"bays": bays, "travel": travel, "next_return": next_return}
+
+# The facility schematic is symbolic, not a geographical map. Emergency
+# return guideways represent source-facing legs through the service network,
+# never an additional bay stop. Only actual timed legs produce moving glyphs.
+static func mission_traffic_leg(mission: Dictionary) -> Dictionary:
+	var remaining: int = mission.remaining
+	var elapsed := mission_duration(mission) - remaining
+	var pickup := emergency_pickup_at(mission) if mission.get("emergency", false) else 0
+	var handoff := delivery_handoff_seconds(mission)
+	var source: String = mission.get("supply_source", SOURCE_ORDINARY)
+	var route := ""
+	var progress := 0.0
+	if remaining <= 0:
+		return {}
+	if remaining <= RETURN_SECONDS:
+		route = "DEPOT_RETURN" if pickup > 0 and not mission.has("delivery_route") else "RETURN"
+		if route == "DEPOT_RETURN" and source == SOURCE_RACK:
+			route = "RACK_RETURN"
+		progress = float(RETURN_SECONDS - remaining) / RETURN_SECONDS
+	elif pickup > 0 and elapsed < DISPATCH_SECONDS:
+		route = "DEPOT_OUT" if source == SOURCE_DEPOT else "RACK_OUT"
+		progress = float(elapsed) / DISPATCH_SECONDS
+	elif elapsed >= pickup and elapsed < handoff - SERVICE_SECONDS:
+		route = "OUT" if pickup == 0 else ("DEPOT_RETURN" if source == SOURCE_DEPOT else "RACK_RETURN")
+		progress = float(elapsed - pickup) / DISPATCH_SECONDS
+	elif mission.get("delivery_route") == DELIVERY_ROUTE_SCRAP or mission.get("scrap_return", false) or mission.kind == COLLECT_SCRAP:
+		if remaining <= SCRAP_RETURN_SECONDS and remaining > RETURN_SECONDS + SERVICE_SECONDS:
+			route = "SCRAP"
+			progress = float(SCRAP_RETURN_SECONDS - remaining) / DISPATCH_SECONDS
+	elif pickup > 0 and not mission.has("delivery_route") and elapsed >= handoff + DELIVERY_WAIT_SECONDS and remaining > RETURN_SECONDS + SERVICE_SECONDS:
+		# The unresolved installation window must not invent a return leg.
+		route = "DEPOT_OUT" if source == SOURCE_DEPOT else "RACK_OUT"
+		progress = float(RACK_RETURN_SECONDS - remaining) / DISPATCH_SECONDS
+	if route.is_empty():
+		return {}
+	return {"route": route, "progress": clampf(progress, 0.0, 1.0), "recovery": false}
 
 # Retrieval uses the same provisional 30/10/30 presentation split as repair.
 # Its authoritative completion remains the existing single 70-second timer.

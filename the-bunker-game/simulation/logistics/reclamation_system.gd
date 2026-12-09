@@ -755,6 +755,18 @@ func admission_observation(id: String, stored: Dictionary, allowance: Dictionary
 
 # Detached live telemetry, distinct from physical truth and saved evidence.
 # A powered reporting path is required for numeric material quantities.
+# Narrow overview observation: strategic production draws raw feed through
+# IMP directly, not via a tracked carrier. No stock or job snapshot.
+func strategic_feed_activity(allocation: Dictionary) -> bool:
+	if not _feed_open() or not _supplied(IMP, allocation):
+		return false
+	for id in LINES:
+		var machine := _machine(id)
+		var work: Dictionary = machine.work
+		if machine.enabled and not machine.primary_fault and machine.maintenance.is_empty() and _supplied(id, allocation) and work.get("mode") == "STRATEGIC" and int(work.get("remaining", 0)) > 0:
+			return true
+	return false
+
 func readings(allocation: Dictionary, production_available: bool) -> Dictionary:
 	var result := {"production_available": production_available, "equipment": {},
 		"policy": _state.policy.duplicate(), "raw": {"capacity": RAW_CAPACITY},

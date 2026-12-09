@@ -1320,6 +1320,62 @@ func logistics_traffic_readings() -> Dictionary:
 		Logistics.REPAIR_BAY: electrical.consumer_delivered_kw(Logistics.REPAIR_BAY)
 	})
 	result["stock_transfer"] = reclamation_transfer_reading()
+	# Only endpoints and bounded carrier records, no full warehouse or
+	# service-center instrument snapshot on overview publications.
+	var mat_available := logistics.material_pickup_available(electrical.consumer_delivered_kw(Logistics.MATERIAL_PICKUP))
+	var dispatch_supplied := _endpoint_supplied(Warehouse.DISPATCH, warehouse.requested_kw(Warehouse.DISPATCH), warehouse_allocation())
+	var receiver_supplied := _endpoint_supplied(Warehouse.RECEIVING, warehouse.requested_kw(Warehouse.RECEIVING), warehouse_allocation())
+	var supply := material_order.reading()
+	var returns := return_material.reading()
+	if returns.is_empty() and not material_order.is_repair_order() and supply.get("phase") in [MaterialOrder.RETURN_PREPARE, MaterialOrder.RETURN_TRANSIT, MaterialOrder.RETURN_RECEIVE]:
+		returns = supply
+	result["supply_transfer"] = _overview_carrier(supply, false, dispatch_supplied or mat_available, mat_available)
+	result["return_transfer"] = _overview_carrier(returns, true, mat_available or receiver_supplied, receiver_supplied and (return_material.matching_receipt(warehouse) or material_order.matching_receipt(warehouse)))
+	var scrap := reclamation_drone_return_reading()
+	result["scrap_returns"] = scrap
+	# Only physical custody observations authorize the scrap glyph.
+	var carried := {}
+	for row in scrap.get("rows", []):
+		if row.carried > 0:
+			carried[row.drone] = true
+	var visible_travel: Array[Dictionary] = []
+	for leg in result.travel:
+		if leg.route == "SCRAP" and not carried.has(leg.get("drone")):
+			continue
+		visible_travel.append(leg)
+	result.travel = visible_travel
+	var flows := {}
+	if _reclamation_production and reclamation.strategic_feed_activity(reclamation_allocation()):
+		flows["FEED"] = true
+	if int(scrap.get("recent_diverted", 0)) > 0:
+		flows["SCRAP_DIVERSION"] = true
+	var diversion := return_material.diversion_reading()
+	if mat_available and not diversion.is_empty() and _recent_scrap_diversion({"diverted": diversion.units}, int(diversion.at), scenario_seconds()) > 0:
+		flows["USABLE_DIVERSION"] = true
+	result["flows"] = flows
+	if not flows.is_empty():
+		result["flow_stamp"] = scenario_seconds()
+	return result
+
+static func _overview_carrier(record: Dictionary, returning: bool, reporting: bool, accepting: bool) -> Dictionary:
+	var result := {"reporting": reporting, "phase": "IDLE"}
+	if not reporting:
+		return {"reporting": false}
+	var transit := MaterialOrder.RETURN_TRANSIT if returning else MaterialOrder.TRANSIT
+	var receipt := MaterialOrder.RETURN_RECEIVE if returning else MaterialOrder.RECEIVE
+	if record.get("phase") not in [transit, receipt]:
+		return result
+	result["units"] = int(record.units)
+	result["category"] = record.category
+	if record.has("counts"):
+		result["counts"] = record.counts.duplicate()
+	if record.phase == transit:
+		result["phase"] = "IN TRANSIT"
+		result["remaining"] = int(record.remaining)
+		result["progress"] = 1.0 - float(record.remaining) / MaterialOrder.TRANSIT_SECONDS
+	else:
+		result["phase"] = "RECEIVING" if accepting else "WAIT RECEIPT"
+		result["progress"] = 1.0
 	return result
 
 # Physical lane observations, distinct from authorized or assigned repair

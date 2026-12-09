@@ -235,6 +235,10 @@ static func _check_mixed_returns(check: Callable) -> void:
 	var bad := saved.duplicate(true)
 	bad.counts[mech] += 1
 	check.call(not State.ReturnContainer.new().restore_state(bad, 2, 0, true), "Reject overcapacity mixed container")
+	# Individual counts must be bounded before summation (signed wraparound).
+	bad = saved.duplicate(true)
+	bad.counts = {E: 9223372036854775807, mech: 9223372036854775807, structural: 22}
+	check.call(not copy.restore_state(bad, 2, 0, true) and copy.export_state() == saved, "Reject overflowing mixed count sum atomically")
 	for i in range(Order.RECEIPT_SECONDS + Order.TRANSIT_SECONDS):
 		container.advance_interval(warehouse, {}, true)
 	check.call(container.live_order_status() == Order.RETURN_RECEIVE, "Return carrier uses existing elapsed travel")
@@ -250,6 +254,9 @@ static func _check_mixed_returns(check: Callable) -> void:
 	var receiving := warehouse.export_state()
 	var receiver_copy := Warehouse.new()
 	check.call(receiver_copy.restore_state(receiving, 0) and receiver_copy.export_state() == receiving, "Mixed receiving claim persists")
+	var invalid_receipt: Dictionary = receiving.inventory.duplicate(true)
+	invalid_receipt.receipt.counts = {E: 9223372036854775807, mech: 9223372036854775807, structural: 22}
+	check.call(not Warehouse.Inventory.new().restore_state(invalid_receipt), "Reject overflowing mixed receiving manifest")
 	for i in range(Warehouse.EXTERNAL_HANDOFF_SECONDS):
 		for id in Warehouse.CONSUMERS:
 			allocation[id] = warehouse.requested_kw(id)

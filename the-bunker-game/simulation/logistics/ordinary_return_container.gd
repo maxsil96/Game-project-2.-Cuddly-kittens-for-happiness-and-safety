@@ -107,7 +107,7 @@ func restore_state(saved: Dictionary, next_serial: int, now: int, enabled: bool)
 		return false
 	var total := 0
 	for category in saved.counts:
-		if category not in Inventory.CATEGORIES or not saved.counts[category] is int or saved.counts[category] <= 0:
+		if category not in Inventory.CATEGORIES or not saved.counts[category] is int or saved.counts[category] <= 0 or saved.counts[category] > CAPACITY:
 			return false
 		total += int(saved.counts[category])
 	if total > CAPACITY or (saved.serial == 0) != (total == 0):

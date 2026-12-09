@@ -1,5 +1,5 @@
 extends RefCounted
-## Physical warehouse custody and commitments. Only the future warehouse
+## Physical warehouse custody and commitments. Only the warehouse
 ## equipment owner may invoke these transitions at authorized work boundaries.
 ## This ledger has no clock, power solver, equipment diagnosis or UI access.
 const CATEGORIES := ["ELECTRICAL", "ELECTRONIC", "MECHANICAL", "STRUCTURAL"]
@@ -297,7 +297,7 @@ static func _valid_transfer(value: Variant, receiving: bool = false) -> bool:
 			return false
 		var total := 0
 		for category in value.counts:
-			if category not in CATEGORIES or not value.counts[category] is int or value.counts[category] <= 0:
+			if category not in CATEGORIES or not value.counts[category] is int or value.counts[category] <= 0 or value.counts[category] > HANDLER_CAPACITY:
 				return false
 			total += int(value.counts[category])
 		return total == value.units and total > 0 and total <= HANDLER_CAPACITY

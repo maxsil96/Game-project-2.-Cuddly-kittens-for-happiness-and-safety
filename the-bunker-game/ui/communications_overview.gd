@@ -238,7 +238,7 @@ func _ready() -> void:
 		var x := float(ANTENNAS.find(id)) * 240.0
 		if id.begins_with("SAT"):
 			_make_button_row(id, ["off", "anti", "deice"], 81, 72)
-			_heat_labels[id] = _placed_label(Rect2(x+10, 104, 144, 14), 10, "text")
+			_heat_labels[id] = _placed_label(Rect2(x+10, 104, 144, 18), 10, "text")
 			_heat_labels[id].horizontal_alignment = HORIZONTAL_ALIGNMENT_LEFT
 			_make_antenna_bank(id, ["target", "track", "connect", "assign", "upload", "power"])
 		elif id == "HF-01":

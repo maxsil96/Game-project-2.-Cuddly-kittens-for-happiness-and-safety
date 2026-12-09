@@ -160,9 +160,16 @@ static func draw_display_housing(target: CanvasItem, rect: Rect2, palette_id: St
 	var background := P.color(palette_id,"background")
 	var edge := P.color(palette_id,"border")
 	var face := background.darkened(0.05 if background.get_luminance()>0.5 else 0.4)
-	target.draw_rect(rect,face)
+	var bezel := P.color(palette_id,"panel_alt").lerp(edge,0.18)
+	target.draw_rect(rect,bezel)
+	target.draw_rect(rect.grow(-1.0),face)
 	target.draw_rect(rect,edge,false,1.0)
-	target.draw_line(rect.position+Vector2(1,rect.size.y-1),rect.end-Vector2(1,1),edge.lerp(P.color(palette_id,"border_bright"),0.35))
+	# A subdued inner shadow and lower lip suggest an inset, not a button.
+	var shadow := edge.lerp(face,0.65)
+	var lip := edge.lerp(P.color(palette_id,"border_bright"),0.25)
+	target.draw_line(rect.position+Vector2(1,rect.size.y-2),rect.position+Vector2(1,1),shadow)
+	target.draw_line(rect.position+Vector2(1,1),Vector2(rect.end.x-2,rect.position.y+1),shadow)
+	target.draw_line(rect.position+Vector2(1,rect.size.y-2),rect.end-Vector2(2,2),lip)
 	
 # value is normalized 0..1; unknown telemetry leaves all segments unlit.
 static func draw_capacity(target: CanvasItem, track: Rect2, fraction: float, palette_id: String, known: bool = true, count: int = 20) -> void:

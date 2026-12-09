@@ -6606,7 +6606,7 @@ func _test_comms_live_indications() -> void:
 		var face = comms._reading_faces[label]
 		check(face.layouts.size() == 2 and face.layouts[0].fit == face.layouts[1].fit and face.layouts[0].runs[0].pixels == face.layouts[1].runs[0].pixels,"Stacked equipment supply values share common size and fit")
 		check(not face.display.is_empty() and Rect2(Vector2.ZERO,face.size).encloses(face.display.window) and face.display.layouts.size() == 2,"Stacked equipment supply has a shared recessed display")
-	check(not heat_face.display.is_empty() and heat_face.display.layouts.size() == 1,"Heater supply uses an inline recessed display")
+	check(not heat_face.display.is_empty() and heat_face.display.layouts.size() == 1 and heat_face.size.y >= 18.0,"Heater supply uses an inline recessed display with vertical clearance")
 	app._refresh_overview()
 	check(is_same(heat_layouts,heat_face.layouts) and heat_face.mouse_filter == Control.MOUSE_FILTER_IGNORE,"Unchanged electronic reading retains prepared layout without intercepting input")
 	comms._predictions = previous_predictions

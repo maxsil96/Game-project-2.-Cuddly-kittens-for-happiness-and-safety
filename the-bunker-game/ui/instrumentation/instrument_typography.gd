@@ -65,7 +65,7 @@ static func compact_digit_bitmap(metrics: Vector3i) -> Image:
 				for index in range(7):
 					var bar := compact_digit_bar(index,metrics)
 					bar.position += cell.position
-					bitmap.fill_rect(bar,Color(1,1,1,0.07))
+					bitmap.fill_rect(bar,Color(1,1,1,0.09))
 			for index in range(7):
 				if mask & (1 << index):
 					var bar := compact_digit_bar(index,metrics)
@@ -312,23 +312,29 @@ static func layout_recessed_display(lines: Array, pixels: int, extent: Vector2, 
 	var layouts := layout_field_lines(numeric_lines,pixels,inner.size.x)
 	var pitch := minf(ceilf(font.get_height(pixels)),inner.size.y/float(lines.size()))
 	var baseline := roundf(inner.position.y+maxf(0.0,(inner.size.y-pitch*lines.size())*0.5)+(pitch+maxf(7.0,float(pixels-1)))*0.5)
-	return {"window":window,"inner":inner,"layouts":layouts,"captions":captions,"pixels":pixels,"pitch":pitch,"baseline":baseline}
+	# Center the widest numerical reading as a block; keep paired rows
+	# right-aligned within that block even when their lengths differ.
+	var widest := 0.0
+	for layout in layouts:
+		widest = maxf(widest,float(layout.width)*float(layout.fit))
+	var anchor_x := inner.get_center().x + (widest*0.5 if layouts.size()>1 else 0.0)
+	return {"window":window,"inner":inner,"layouts":layouts,"captions":captions,"pixels":pixels,"pitch":pitch,"baseline":baseline,"anchor_x":anchor_x}
 
-static func draw_recessed_display(target: CanvasItem, display: Dictionary, palette_id: String) -> void:
+static func draw_recessed_display(target: CanvasItem, display: Dictionary, palette_id: String, offset: Vector2 = Vector2.ZERO) -> void:
 	if display.is_empty():
 		return
 	var window: Rect2 = display.window
-	var inner: Rect2 = display.inner
+	window.position += offset
 	var layouts: Array = display.layouts
 	Draw.draw_display_housing(target,window,palette_id)
-	var y: float = display.baseline
+	var y: float = display.baseline + offset.y
 	for index in range(layouts.size()):
 		var pair: Array = display.captions[index]
 		if not str(pair[0]).is_empty():
-			draw_label(target,Vector2(0,y),pair[0],palette_id,display.pixels,"muted")
+			draw_label(target,Vector2(offset.x,y),pair[0],palette_id,display.pixels,"muted")
 		if not str(pair[1]).is_empty():
 			draw_label(target,Vector2(window.end.x+2.0,y),pair[1],palette_id,display.pixels,"muted")
-		var at := Vector2(inner.end.x if layouts.size()>1 else inner.get_center().x,y)
+		var at := Vector2(float(display.anchor_x)+offset.x,y)
 		draw_prepared_readout(target,at,layouts[index],palette_id,HORIZONTAL_ALIGNMENT_RIGHT if layouts.size()>1 else HORIZONTAL_ALIGNMENT_CENTER,Transform2D.IDENTITY,true)
 		y += float(display.pitch)
 

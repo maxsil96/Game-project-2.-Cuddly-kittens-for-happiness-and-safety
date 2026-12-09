@@ -44,7 +44,31 @@ static func run(tree: SceneTree, check: Callable) -> void:
 	for y in range(metric.y):
 		check.call(bitmap.get_pixel(zero.position.x,zero.position.y+y).a == bitmap.get_pixel(zero.end.x-1,zero.position.y+y).a,"Zero has equal side strokes in raster mask")
 		check.call(bitmap.get_pixel(one.end.x-1,one.position.y+y).a == 1.0,"One occupies the full height of its digit cell")
-	check.call(bitmap.get_pixel(one.position.x,one.position.y).a == 0.0 and bitmap.get_pixel(one_ghost.position.x,one_ghost.position.y).a > 0.0 and bitmap.get_pixel(one_ghost.position.x,one_ghost.position.y).a < 0.1,"Ghost segments are subtle and restricted to display atlas row")
+	check.call(bitmap.get_pixel(one.position.x,one.position.y).a == 0.0 and absf(bitmap.get_pixel(one_ghost.position.x,one_ghost.position.y).a-Typography.COMPACT_GHOST_ALPHA) <= 1.0/255.0,"Ghost segments are subtle and restricted to display atlas row")
+	# The halo adds no lit core pixels and has only a one-pixel reach.
+	for digit in range(10):
+		var core := Typography.compact_atlas_region(digit,metric,false)
+		var ghost := Typography.compact_atlas_region(digit,metric,true)
+		var halo := Typography.compact_halo_region(digit,metric)
+		check.call(halo.size == core.size+Vector2i(2,2),"LED halo has a one-pixel padded region")
+		for y in range(halo.size.y):
+			for x in range(halo.size.x):
+				var p := Vector2i(x,y)-Vector2i.ONE
+				var lit := Rect2i(Vector2i.ZERO,core.size).has_point(p) and bitmap.get_pixelv(core.position+p).a == 1.0
+				var alpha := bitmap.get_pixelv(halo.position+Vector2i(x,y)).a
+				if lit:
+					check.call(alpha == 0.0 and bitmap.get_pixelv(ghost.position+p).a == 1.0,"Halo and ghosts preserve opaque core pixels")
+				if alpha > 0.0:
+					var adjacent := false
+					for dy in range(-1,2):
+						for dx in range(-1,2):
+							var q := p+Vector2i(dx,dy)
+							if Rect2i(Vector2i.ZERO,core.size).has_point(q) and bitmap.get_pixelv(core.position+q).a == 1.0:
+								adjacent = true
+					check.call(adjacent and alpha <= Typography.COMPACT_HALO_EDGE_ALPHA+1.0/255.0,"Halo derives only from nearby lit pixels")
+	for palette in P.IDS:
+		check.call(Typography.compact_led_halo(palette,"text_bright") == P.color(palette,"accent") and Typography.compact_led_halo(palette,"warning") == P.color(palette,"warning"),"LED halo preserves palette and warning semantics")
+		check.call(Typography.compact_led_halo(palette,"muted").a == 0.0 and Typography.compact_led_core(palette,"muted") == P.color(palette,"muted"),"Muted readings do not acquire emissive treatment")
 	var display_rows := [[["2.02","number","text"],[" kW DEL","text","muted"]],[["0.08","number","text"],[" kW REQ","text","muted"]]]
 	var recessed := Typography.layout_recessed_display(display_rows,10,Vector2(80,30),40)
 	check.call(not recessed.is_empty() and Rect2(0,0,80,30).encloses(recessed.window) and recessed.window.encloses(recessed.inner) and recessed.layouts.size() == 2,"Paired supply uses one contained numeric window")

@@ -5,6 +5,9 @@ extends RefCounted
 const P = preload("res://ui/palettes.gd")
 const Draw = preload("res://ui/instrumentation/instrument_draw.gd")
 const COMPACT_ATLAS_LIMIT := 8
+const COMPACT_GHOST_ALPHA := 0.15
+const COMPACT_HALO_EDGE_ALPHA := 0.16
+const COMPACT_HALO_CORNER_ALPHA := 0.07
 
 # Seven-segment masks: top, upper right, lower right, bottom,
 # lower left, upper left, middle. No font or texture dependency.
@@ -22,8 +25,8 @@ static func _segment_width(ch: String, pixels: int) -> float:
 	return maxf(5.0, roundf(pixels * 0.64))
 
 # Fixed physical digit cell and integer advances at suitable canvas scales.
-# A digit is emitted as ONE texture region, not independently rasterized
-# thin rectangles. Transparent gutters protect adjacent atlas cells.
+# A digit core is emitted as one texture region, not independently
+# rasterized thin rectangles. Optional LED halo has its own padded region.
 static func compact_pixel_advance(ch: String, pixels: int, scale_x: float) -> int:
 	return maxi(1,floori(_segment_width(ch,pixels)*scale_x+0.0001))
 
@@ -52,10 +55,13 @@ static func compact_digit_bar(index: int, metrics: Vector3i) -> Rect2i:
 static func compact_atlas_region(digit: int, metrics: Vector3i, ghosts: bool) -> Rect2i:
 	return Rect2i(1+digit*(metrics.x+2),1+(metrics.y+2 if ghosts else 0),metrics.x,metrics.y)
 
-# CPU-authored alpha mask; both rows contain the same lit geometry.
-# Row two adds only very faint unlit segments for installed displays.
+static func compact_halo_region(digit: int, metrics: Vector3i) -> Rect2i:
+	return Rect2i(digit*(metrics.x+2),2*(metrics.y+2),metrics.x+2,metrics.y+2)
+
+# CPU-authored alpha masks: unchanged lit core, core with unlit segments,
+# and a one-physical-pixel halo derived only from lit pixels.
 static func compact_digit_bitmap(metrics: Vector3i) -> Image:
-	var bitmap := Image.create_empty(10*(metrics.x+2),2*(metrics.y+2),false,Image.FORMAT_RGBA8)
+	var bitmap := Image.create_empty(10*(metrics.x+2),3*(metrics.y+2),false,Image.FORMAT_RGBA8)
 	bitmap.fill(Color(1,1,1,0))
 	for digit in range(10):
 		var mask: int = DIGIT_MASKS[digit]
@@ -65,12 +71,29 @@ static func compact_digit_bitmap(metrics: Vector3i) -> Image:
 				for index in range(7):
 					var bar := compact_digit_bar(index,metrics)
 					bar.position += cell.position
-					bitmap.fill_rect(bar,Color(1,1,1,0.09))
+					bitmap.fill_rect(bar,Color(1,1,1,COMPACT_GHOST_ALPHA))
 			for index in range(7):
 				if mask & (1 << index):
 					var bar := compact_digit_bar(index,metrics)
 					bar.position += cell.position
 					bitmap.fill_rect(bar,Color.WHITE)
+		var core := compact_atlas_region(digit,metrics,false)
+		var halo := compact_halo_region(digit,metrics)
+		for y in range(-1,metrics.y+1):
+			for x in range(-1,metrics.x+1):
+				var p := Vector2i(x,y)
+				if Rect2i(Vector2i.ZERO,core.size).has_point(p) and bitmap.get_pixelv(core.position+p).a > 0.0:
+					continue
+				var alpha := 0.0
+				for dy in range(-1,2):
+					for dx in range(-1,2):
+						var q := p+Vector2i(dx,dy)
+						if (dx == 0 and dy == 0) or not Rect2i(Vector2i.ZERO,core.size).has_point(q):
+							continue
+						if bitmap.get_pixelv(core.position+q).a > 0.0:
+							alpha = maxf(alpha,COMPACT_HALO_EDGE_ALPHA if dx == 0 or dy == 0 else COMPACT_HALO_CORNER_ALPHA)
+				if alpha > 0.0:
+					bitmap.set_pixelv(halo.position+p+Vector2i.ONE,Color(1,1,1,alpha))
 	return bitmap
 
 # CanvasItem-local, bounded immutable texture resources, independent of
@@ -84,14 +107,35 @@ static func _compact_atlas(target: CanvasItem, metrics: Vector3i) -> ImageTextur
 		target.set_meta("_instrument_digit_atlases",atlases)
 	return atlases[metrics]
 
-static func _compact_glyph(target: CanvasItem, at: Vector2, ch: String, pixels: int, ink: Color, screen: Transform2D, ghosts: bool) -> void:
+static func compact_led_core(palette_id: String, role: String) -> Color:
+	var ink := P.color(palette_id,role)
+	if role in ["text","text_bright"]:
+		return P.color(palette_id,"text_bright").lerp(P.color(palette_id,"accent"),0.30)
+	if role == "accent":
+		return ink.lerp(P.color(palette_id,"text_bright"),0.25)
+	if role in ["warning","alert_warning","alert_caution"]:
+		return ink.lerp(P.color(palette_id,"text_bright"),0.18)
+	return ink
+
+static func compact_led_halo(palette_id: String, role: String) -> Color:
+	if role in ["text","text_bright","accent"]:
+		return P.color(palette_id,"accent")
+	if role in ["warning","alert_warning","alert_caution"]:
+		return P.color(palette_id,role)
+	return Color.TRANSPARENT
+
+static func _compact_glyph(target: CanvasItem, at: Vector2, ch: String, pixels: int, ink: Color, screen: Transform2D, ghosts: bool, halo_ink: Color) -> void:
 	var scale := Vector2(screen.x.x,screen.y.y)
 	var metrics := compact_digit_metrics(pixels,scale)
 	var pixel_origin := (screen * at).round() - Vector2(0,metrics.y)
 	var origin := (pixel_origin-screen.origin)/scale
 	if _numeric_char(ch):
 		var region := compact_atlas_region(int(ch),metrics,ghosts)
-		target.draw_texture_rect_region(_compact_atlas(target,metrics),Rect2(origin,Vector2(metrics.x,metrics.y)/scale),Rect2(region),ink)
+		var atlas := _compact_atlas(target,metrics)
+		if halo_ink.a > 0.0:
+			var halo := compact_halo_region(int(ch),metrics)
+			target.draw_texture_rect_region(atlas,Rect2(origin-Vector2.ONE/scale,Vector2(halo.size)/scale),Rect2(halo),halo_ink)
+		target.draw_texture_rect_region(atlas,Rect2(origin,Vector2(metrics.x,metrics.y)/scale),Rect2(region),ink)
 	elif ch == "." or ch == ":":
 		var dot := Vector2.ONE*metrics.z
 		if ch == ".":
@@ -364,10 +408,14 @@ static func draw_prepared_readout(target: CanvasItem, at: Vector2, layout: Dicti
 	var font := P.technical_font()
 	var last_role := ""
 	var ink := Color.TRANSPARENT
+	var led_ink := Color.TRANSPARENT
+	var halo_ink := Color.TRANSPARENT
 	for run in layout.runs:
 		var next_role: String = run.role
 		if next_role != last_role:
 			ink = P.color(palette_id, next_role)
+			led_ink = compact_led_core(palette_id,next_role)
+			halo_ink = compact_led_halo(palette_id,next_role)
 			last_role = next_role
 		if run.get("marker", false):
 			compact_run = false
@@ -376,7 +424,7 @@ static func draw_prepared_readout(target: CanvasItem, at: Vector2, layout: Dicti
 			if snap_compact and int(run.pixels) < 14 and compact_pixel_advance("0",run.pixels,screen.x.x) >= 4:
 				if not compact_run:
 					next_pixel_x = roundf((screen*Vector2(x,0)).x)
-				_compact_glyph(target,Vector2((next_pixel_x-screen.origin.x)/screen.x.x,0),run.text,run.pixels,ink,screen,ghost_segments)
+				_compact_glyph(target,Vector2((next_pixel_x-screen.origin.x)/screen.x.x,0),run.text,run.pixels,led_ink,screen,ghost_segments,halo_ink)
 				next_pixel_x += compact_pixel_advance(run.text,run.pixels,screen.x.x)
 				compact_run = true
 			else:

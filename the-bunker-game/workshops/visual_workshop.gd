@@ -156,6 +156,8 @@ class CompactDigitStudy:
 		T.draw_recessed_display(self,heat,palette_id,Vector2(4,84))
 		var unknown := T.layout_recessed_display([[["--","number","text"],["DEL","text","muted"]],[["--","number","text"],["REQ","text","muted"]]],10,Vector2(68,34),40)
 		T.draw_recessed_display(self,unknown,palette_id,Vector2(192,46))
+		var warning := T.layout_recessed_display([[["0.08","number","warning"],["kW","text","muted"]]],10,Vector2(68,18),40)
+		T.draw_recessed_display(self,warning,palette_id,Vector2(192,84))
 		T.draw_readout(self,Vector2(4,116),"0123456789",palette_id,10,"text",180,HORIZONTAL_ALIGNMENT_LEFT)
 
 ## Non-interactive register framing specimens, drawn at logical resolution.

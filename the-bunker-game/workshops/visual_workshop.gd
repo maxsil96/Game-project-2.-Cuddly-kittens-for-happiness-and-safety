@@ -213,36 +213,18 @@ class SoftkeyStudy:
 			top = border
 			bottom = border
 		if vertical:
-			# Reference: former C, flush elastomer key with feedback rail.
+			# Approved side key: former C, flush cap with recessed light channel.
 			draw_rect(cap, border if not active else light, false)
 			draw_line(Vector2(cap.position.x + 1, cap.position.y + 1), Vector2(cap.end.x - 1, cap.position.y + 1), dark if down else light)
-			if study == 1:
-				# Define the shallow cap with a reversible edge pair.
-				_edges(cap.grow(-1.0), top, bottom, 1.0)
-			elif study == 2:
-				# Small end shoulders and a separate feedback channel.
-				draw_rect(Rect2(cap.position, Vector2(2, cap.size.y)), border)
-				draw_rect(Rect2(Vector2(cap.end.x - 2, cap.position.y), Vector2(2, cap.size.y)), border)
+			draw_rect(Rect2(cap.position, Vector2(2, cap.size.y)), border)
+			draw_rect(Rect2(Vector2(cap.end.x - 2, cap.position.y), Vector2(2, cap.size.y)), border)
 		else:
-			# Reference: former D, mounted cartridge with narrow shoulders.
+			# Approved horizontal key: former C, mounted cartridge with finer molding.
 			draw_rect(cap, border)
-			if study == 1:
-				# Machined shoulder: stationary housing and independently traveling cap.
-				var housing := outer.grow(-2.0)
-				draw_rect(housing, border)
-				_edges(housing, light if active else border, dark if active else border, 1.0)
-				cap = housing.grow(-3.0)
-				if down:
-					cap.position.y += 1.0
-					cap.size.y -= 1.0
-				draw_rect(cap.grow(1.0), dark)
-			else:
-				cap = cap.grow(-2.0)
+			cap = cap.grow(-2.0)
 			draw_rect(cap, face)
 			_edges(cap, top, bottom, 1.0)
-			if study == 2:
-				# Cartridge with a finer inner molding and distinct light channels.
-				draw_rect(cap.grow(-1.0), face.lerp(border, 0.35), false)
+			draw_rect(cap.grow(-1.0), face.lerp(border, 0.35), false)
 		var font := get_theme_default_font()
 		var ink := bright if active else muted
 		var y_shift := 1.0 if down else 0.0
@@ -250,44 +232,37 @@ class SoftkeyStudy:
 			var legend := command + " " + key_hint if active else key_hint
 			draw_string(font, Vector2(3, 14 + y_shift), legend, HORIZONTAL_ALIGNMENT_CENTER, extent.x - 6, 10, ink)
 			if active:
-				if study == 2:
-					var channel := Rect2(6, extent.y - 5, extent.x - 12, 4)
-					draw_rect(channel, dark)
-					draw_line(Vector2(8, extent.y - 3), Vector2(extent.x - 8, extent.y - 3), accent if down else light, 1.0)
-					if down:
-						draw_line(Vector2(8, extent.y - 4), Vector2(extent.x - 8, extent.y - 4), accent, 1.0)
-				else:
-					draw_line(Vector2(6, extent.y - 3), Vector2(extent.x - 6, extent.y - 3), accent if down else light, 2.0)
+				var channel := Rect2(6, extent.y - 5, extent.x - 12, 4)
+				draw_rect(channel, dark)
+				draw_line(Vector2(8, extent.y - 3), Vector2(extent.x - 8, extent.y - 3), accent if down else light, 1.0)
+				if down:
+					draw_line(Vector2(8, extent.y - 4), Vector2(extent.x - 8, extent.y - 4), accent, 1.0)
 		else:
 			var hint_baseline := 3.0 + font.get_ascent(10)
 			draw_string(font, Vector2(7, hint_baseline + y_shift), key_hint, HORIZONTAL_ALIGNMENT_LEFT, -1, 10, muted)
 			if active:
 				if detail.is_empty():
 					var lamp := Rect2(extent.x - 19, 5 + y_shift, 12, 4)
+					if study == 1:
+						lamp.position += Vector2(-2, 2)
 					draw_rect(lamp.grow(1.0), dark)
 					draw_rect(lamp, accent if subsystem_active or down else border)
-					if study == 2 and (subsystem_active or down):
+					if subsystem_active or down:
 						draw_line(lamp.position + Vector2(1, 0), Vector2(lamp.end.x - 1, lamp.position.y), accent.lightened(0.35))
 				else:
 					draw_string(font, Vector2(32, hint_baseline + y_shift), detail, HORIZONTAL_ALIGNMENT_RIGHT, maxf(0, extent.x - 41), 10, accent)
 				var baseline := extent.y - 7.0 - font.get_descent(14) + y_shift
 				draw_string(font, Vector2(5, baseline), command, HORIZONTAL_ALIGNMENT_CENTER, extent.x - 10, 14, ink)
-				var rail_color := accent if subsystem_active or down else light
-				if study == 2:
+				if study == 0:
+					var rail_color := accent if subsystem_active or down else light
 					var channel := Rect2(6, extent.y - 5, extent.x - 12, 4)
 					draw_rect(channel, dark)
 					draw_line(Vector2(8, extent.y - 3), Vector2(extent.x - 8, extent.y - 3), rail_color, 2.0 if subsystem_active else 1.0)
-				else:
-					draw_line(Vector2(7, extent.y - 3), Vector2(extent.x - 7, extent.y - 3), rail_color, 3.0 if subsystem_active else 1.0)
 				if subsystem_active:
-					if study == 2:
-						# Short brackets distinguish selection without lighting the entire housing.
-						for x in [2.0, extent.x - 2.0]:
-							draw_line(Vector2(x, 6), Vector2(x, 13), accent, 2.0)
-							draw_line(Vector2(x, extent.y - 13), Vector2(x, extent.y - 6), accent, 2.0)
-					else:
-						draw_line(Vector2(2, 5), Vector2(2, extent.y - 5), accent, 2.0)
-						draw_line(Vector2(extent.x - 2, 5), Vector2(extent.x - 2, extent.y - 5), accent, 2.0)
+					# Both horizontal studies retain the original selection brackets.
+					for x in [2.0, extent.x - 2.0]:
+						draw_line(Vector2(x, 6), Vector2(x, 13), accent, 2.0)
+						draw_line(Vector2(x, extent.y - 13), Vector2(x, extent.y - 6), accent, 2.0)
 			else:
 				var cy := extent.y - 6.0 - font.get_height(14) * 0.5
 				draw_line(Vector2(extent.x * 0.5 - 8, cy), Vector2(extent.x * 0.5 + 8, cy), border)
@@ -488,7 +463,7 @@ func _ready() -> void:
 func _build_mfd_studies(parent: Control) -> void:
 	_heading(parent, "04 / MFD SOFTKEY STUDIES", 17)
 	_heading(parent, "Click any command to compare navigation selection; hold to inspect the pressed state.", 12)
-	var names := ["A / CARTRIDGE BASELINE (FORMER D)", "B / MACHINED SHOULDER", "C / RECESSED LIGHT CHANNEL"]
+	var names := ["A / LIGHT CHANNEL BASELINE (FORMER C)", "B / NO LOWER CHANNEL + INSET INDICATOR"]
 	var captions := ["MAIN", "ELECTRICAL", "COMMS", "", "LOGISTICS", "DATA", "CONFIG"]
 	for study in range(names.size()):
 		_heading(parent, names[study], 13)
@@ -502,25 +477,15 @@ func _build_mfd_studies(parent: Control) -> void:
 			key.command_pressed.connect(_select_mfd.bind(slot))
 			keys.append(key)
 		mfd_rows.append(keys)
+	_heading(parent, "SIDE RAIL / 23 × 69 / APPROVED BASELINE (FORMER C)", 13)
 	var side := HBoxContainer.new()
-	side.add_theme_constant_override("separation", 16)
+	side.add_theme_constant_override("separation", 5)
 	parent.add_child(side)
-	_heading(parent, "SIDE RAIL / 23 × 69 / REFINEMENTS", 13)
-	parent.move_child(side, parent.get_child_count() - 1)
-	var side_names := ["A / FLUSH BASELINE (FORMER C)", "B / SHALLOW BEVEL", "C / LIGHT CHANNEL"]
-	for study in range(side_names.size()):
-		var cell := VBoxContainer.new()
-		cell.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-		side.add_child(cell)
-		_heading(cell, side_names[study], 12)
-		var pair := HBoxContainer.new()
-		pair.add_theme_constant_override("separation", 5)
-		cell.add_child(pair)
-		for slot in range(3):
-			var caption: String = ["BACK", "MODE", ""][slot]
-			var key := _study_key(pair, study, caption, "F%d" % (24 - slot), true)
-			key.command_pressed.connect(_side_feedback.bind(caption))
-			mfd_side_keys.append(key)
+	for slot in range(3):
+		var caption: String = ["BACK", "MODE", ""][slot]
+		var key := _study_key(side, 0, caption, "F%d" % (24 - slot), true)
+		key.command_pressed.connect(_side_feedback.bind(caption))
+		mfd_side_keys.append(key)
 	mfd_feedback = _heading(parent, "NAVIGATION TEST / ELECTRICAL", 12)
 	_heading(parent, "05 / REGISTER FRAMES", 17)
 	var frames := HBoxContainer.new()

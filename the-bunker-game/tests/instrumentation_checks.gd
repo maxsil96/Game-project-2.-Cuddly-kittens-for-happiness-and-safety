@@ -14,6 +14,10 @@ static func run(tree: SceneTree, check: Callable) -> void:
 			digits += 1
 	check.call(digits == 6, "Instrument readout segments both terms of a quantity/capacity pair")
 	check.call(float(pair.width) * float(pair.fit) <= 77.01, "Measured instrument reading fits its allocation")
+	var advances := 0.0
+	for run in pair.runs:
+		advances += float(run.advance)
+	check.call(is_equal_approx(advances, float(pair.width)), "Prepared readout retains measured advances for replay")
 	var fallback := Typography.layout_readout("080 / 100", 11, "text", 77.0, true)
 	check.call(fallback.runs.size() == 1 and not fallback.runs[0].segment, "Explicit conventional numeric exception")
 	var unknown := Typography.layout_readout("— / —", 11, "text", 77.0)
@@ -35,6 +39,8 @@ static func run(tree: SceneTree, check: Callable) -> void:
 	check.call(count[0] == 1 and not button.indicator_on, "Valid command does not fabricate observed lamp state")
 	button.indicator_on = true
 	check.call(button.indicator_on, "Observed lamp can be set independently")
+	button.indicator_on = true
+	check.call(button.indicator_on, "Equivalent observed state remains valid")
 	button.free()
 	var workshop = Workshop.instantiate()
 	tree.root.add_child(workshop)

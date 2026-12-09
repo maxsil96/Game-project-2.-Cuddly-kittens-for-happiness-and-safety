@@ -5,20 +5,26 @@ const P = preload("res://ui/palettes.gd")
 const Draw = preload("res://ui/instrumentation/instrument_draw.gd")
 var palette_id := "phosphor":
 	set(value):
-		palette_id = value
-		queue_redraw()
+		if palette_id != value:
+			palette_id = value
+			queue_redraw()
 var lamp := false:
 	set(value):
-		lamp = value
-		queue_redraw()
+		if lamp != value:
+			lamp = value
+			queue_redraw()
 var indicator_on := false:
 	set(value):
-		indicator_on = value
-		queue_redraw()
+		if indicator_on != value:
+			indicator_on = value
+			queue_redraw()
 
 func _ready() -> void:
+	# One immutable empty style per control, shared by its state overrides.
+	var empty := StyleBoxEmpty.new()
 	for state in ["normal", "hover", "pressed", "hover_pressed", "disabled", "focus"]:
-		add_theme_stylebox_override(state, StyleBoxEmpty.new())
+		add_theme_stylebox_override(state, empty)
+	resized.connect(queue_redraw)
 	for role in ["font_color", "font_hover_color", "font_pressed_color", "font_hover_pressed_color", "font_disabled_color", "font_focus_color"]:
 		add_theme_color_override(role, Color.TRANSPARENT)
 	mouse_entered.connect(queue_redraw)

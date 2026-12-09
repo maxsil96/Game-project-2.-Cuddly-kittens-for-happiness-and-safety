@@ -376,8 +376,10 @@ func _study_key(parent: Control, caption: String, hint: String, vertical: bool) 
 func _select_mfd(slot: int) -> void:
 	mfd_selected = slot
 	for i in range(mfd_keys.size()):
-		mfd_keys[i].subsystem_active = i == slot
-		mfd_keys[i].queue_redraw()
+		var selected := i == slot
+		if mfd_keys[i].subsystem_active != selected:
+			mfd_keys[i].subsystem_active = selected
+			mfd_keys[i].queue_redraw()
 	mfd_feedback.text = "NAVIGATION TEST / " + mfd_keys[slot].command
 
 func _side_feedback(caption: String) -> void:
@@ -385,8 +387,10 @@ func _side_feedback(caption: String) -> void:
 
 func _select_mode(index: int) -> void:
 	for i in range(mfd_selector_buttons.size()):
-		mfd_selector_buttons[i].set_pressed_no_signal(i == index)
-		mfd_selector_buttons[i].queue_redraw()
+		var selected := i == index
+		if mfd_selector_buttons[i].button_pressed != selected:
+			mfd_selector_buttons[i].set_pressed_no_signal(selected)
+			mfd_selector_buttons[i].queue_redraw()
 
 func _heading(parent: Control, title: String, fs: int) -> Label:
 	var label := Label.new()
@@ -412,11 +416,12 @@ func _update_feedback() -> void:
 	feedback.text = "COMMANDS / %02d    LATCH / %s" % [presses, "ENGAGED" if latch.button_pressed else "DISENGAGED"]
 
 func _apply_palette(id: String) -> void:
+	if palette_id == id and theme != null:
+		return
 	palette_id = id
 	theme = P.make_theme(id)
 	for specimen in specimens:
 		specimen.palette_id = id
-		specimen.queue_redraw()
 	for key in mfd_keys:
 		key.palette_id = id
 		key.queue_redraw()

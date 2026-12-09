@@ -29,19 +29,23 @@ static func _glyph(target: CanvasItem, at: Vector2, ch: String, pixels: int, ink
 		var mid := floorf(h * 0.5)
 		var upper := maxf(1.0, mid - t)
 		var lower := maxf(1.0, h - mid - t)
-		var bars: Array[Rect2] = [
-			Rect2(t, 0, maxf(1.0, w - 2 * t), t),
-			Rect2(w - t, t, t, upper),
-			Rect2(w - t, mid, t, lower),
-			Rect2(t, h - t, maxf(1.0, w - 2 * t), t),
-			Rect2(0, mid, t, lower),
-			Rect2(0, t, t, upper),
-			Rect2(t, mid - floorf(t * 0.5), maxf(1.0, w - 2 * t), t)]
+		# Emit only the lit bars in the original painter order; no array per digit.
+		var horizontal := maxf(1.0, w - 2 * t)
 		var mask: int = DIGIT_MASKS[int(ch)]
-		for k in range(7):
-			if mask & (1 << k):
-				var bar: Rect2 = bars[k]
-				target.draw_rect(Rect2(p + bar.position, bar.size), ink)
+		if mask & 1:
+			target.draw_rect(Rect2(p + Vector2(t, 0), Vector2(horizontal, t)), ink)
+		if mask & 2:
+			target.draw_rect(Rect2(p + Vector2(w - t, t), Vector2(t, upper)), ink)
+		if mask & 4:
+			target.draw_rect(Rect2(p + Vector2(w - t, mid), Vector2(t, lower)), ink)
+		if mask & 8:
+			target.draw_rect(Rect2(p + Vector2(t, h - t), Vector2(horizontal, t)), ink)
+		if mask & 16:
+			target.draw_rect(Rect2(p + Vector2(0, mid), Vector2(t, lower)), ink)
+		if mask & 32:
+			target.draw_rect(Rect2(p + Vector2(0, t), Vector2(t, upper)), ink)
+		if mask & 64:
+			target.draw_rect(Rect2(p + Vector2(t, mid - floorf(t * 0.5)), Vector2(horizontal, t)), ink)
 	elif ch == ".":
 		target.draw_rect(Rect2(at - Vector2(0, t), Vector2(t, t)), ink)
 	elif ch == ":":
@@ -87,7 +91,7 @@ static func _run_width(run: Dictionary) -> float:
 
 static func draw_label(target: CanvasItem, at: Vector2, value: String, palette_id: String, pixels: int = 11, role: String = "text", alignment: HorizontalAlignment = HORIZONTAL_ALIGNMENT_LEFT) -> void:
 	var font := P.technical_font()
-	var width := font.get_string_size(value, HORIZONTAL_ALIGNMENT_LEFT, -1, pixels).x
+	var width := 0.0 if alignment == HORIZONTAL_ALIGNMENT_LEFT else font.get_string_size(value, HORIZONTAL_ALIGNMENT_LEFT, -1, pixels).x
 	target.draw_string(font, at - Vector2(_offset(width, alignment), 0), value, HORIZONTAL_ALIGNMENT_LEFT, -1, pixels, P.color(palette_id, role))
 
 static func _offset(width: float, alignment: HorizontalAlignment) -> float:
@@ -105,14 +109,16 @@ static func layout_readout(value: String, pixels: int, role: String, width: floa
 		while text_width > width and fs > 9:
 			fs -= 1
 			text_width = P.technical_font().get_string_size(value, HORIZONTAL_ALIGNMENT_LEFT, -1, fs).x
-		return {"runs": [{"text": value, "pixels": fs, "role": "muted" if not conventional else role, "segment": false}], "width": text_width, "fit": minf(1.0, maxf(0.0, width) / maxf(1.0, text_width))}
+		return {"runs": [{"text": value, "pixels": fs, "role": "muted" if not conventional else role, "segment": false, "advance": text_width}], "width": text_width, "fit": minf(1.0, maxf(0.0, width) / maxf(1.0, text_width))}
 	var fs := pixels
 	var runs := _runs(value, fs, role)
 	var measured := 0.0
 	while true:
 		measured = 0.0
 		for run in runs:
-			measured += _run_width(run)
+			var advance := _run_width(run)
+			run["advance"] = advance
+			measured += advance
 		if measured <= width or fs <= 9:
 			break
 		fs -= 1
@@ -123,18 +129,31 @@ static func layout_readout(value: String, pixels: int, role: String, width: floa
 static func draw_readout(target: CanvasItem, at: Vector2, value: String, palette_id: String, pixels: int = 11, role: String = "text", width: float = 100.0, alignment: HorizontalAlignment = HORIZONTAL_ALIGNMENT_RIGHT, conventional: bool = false, base_transform: Transform2D = Transform2D.IDENTITY) -> void:
 	if width <= 0.0:
 		return
-	var layout := layout_readout(value, pixels, role, width, conventional)
+	draw_prepared_readout(target, at, layout_readout(value, pixels, role, width, conventional), palette_id, alignment, base_transform)
+
+# Optional caller-owned current layout. Replace when formatted value, font
+# size, role, available width or fallback choice changes. No shared cache.
+# Retaining layout avoids repeated shaping/measurement, not draw submission.
+static func draw_prepared_readout(target: CanvasItem, at: Vector2, layout: Dictionary, palette_id: String, alignment: HorizontalAlignment = HORIZONTAL_ALIGNMENT_RIGHT, base_transform: Transform2D = Transform2D.IDENTITY) -> void:
 	var fit: float = layout.fit
+	if fit <= 0.0:
+		return
 	var origin := at - Vector2(_offset(float(layout.width) * fit, alignment), 0.0)
 	target.draw_set_transform_matrix(base_transform * Transform2D(0.0, Vector2(fit, 1.0), 0.0, origin))
 	var x := 0.0
+	var font := P.technical_font()
+	var last_role := ""
+	var ink := Color.TRANSPARENT
 	for run in layout.runs:
-		var ink := P.color(palette_id, str(run.role))
+		var next_role: String = run.role
+		if next_role != last_role:
+			ink = P.color(palette_id, next_role)
+			last_role = next_role
 		if run.segment:
 			_glyph(target, Vector2(x, 0), run.text, run.pixels, ink)
 		else:
-			target.draw_string(P.technical_font(), Vector2(x, 0), run.text, HORIZONTAL_ALIGNMENT_LEFT, -1, run.pixels, ink)
-		x += _run_width(run)
+			target.draw_string(font, Vector2(x, 0), run.text, HORIZONTAL_ALIGNMENT_LEFT, -1, run.pixels, ink)
+		x += float(run.advance)
 	target.draw_set_transform_matrix(base_transform)
 
 # Approved default is brackets and a trailing marker. Flags support workshop

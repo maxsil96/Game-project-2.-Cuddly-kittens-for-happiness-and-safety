@@ -88,18 +88,21 @@ static func draw_capacity(target: CanvasItem, track: Rect2, fraction: float, pal
 	if count <= 0 or track.size.x <= 0.0 or track.size.y <= 0.0:
 		return
 	var pitch := track.size.x / float(count)
-	var filled := roundi(clampf(fraction, 0.0, 1.0) * count)
+	var filled := roundi(clampf(fraction, 0.0, 1.0) * count) if known else 0
+	var on := P.color(palette_id, "accent")
+	var off := P.color(palette_id, "panel_alt")
+	var edge := P.color(palette_id, "border")
 	for j in range(count):
 		var segment := Rect2(track.position + Vector2(j * pitch, 0), Vector2(maxf(0.0, pitch - 2.0), track.size.y))
-		target.draw_rect(segment, P.color(palette_id, "accent" if known and j < filled else "panel_alt"))
-		target.draw_rect(segment, P.color(palette_id, "border"), false, 1.0)
+		target.draw_rect(segment, on if j < filled else off)
+		target.draw_rect(segment, edge, false, 1.0)
 
 # Signed fraction -1..1, centered zero. Unknown telemetry leaves track empty.
 static func draw_bipolar(target: CanvasItem, track: Rect2, fraction: float, palette_id: String, known: bool = true) -> void:
 	target.draw_rect(track, P.color(palette_id, "panel_alt"))
 	target.draw_rect(track, P.color(palette_id, "border"), false, 1.0)
 	var mid := track.get_center().x
-	var delta := clampf(fraction, -1.0, 1.0) * track.size.x * 0.5
 	if known:
+		var delta := clampf(fraction, -1.0, 1.0) * track.size.x * 0.5
 		target.draw_rect(Rect2(minf(mid, mid + delta), track.position.y + 2, absf(delta), maxf(0.0, track.size.y - 4.0)), P.color(palette_id, "accent"))
 	target.draw_line(Vector2(mid, track.position.y - 4), Vector2(mid, track.end.y + 4), P.color(palette_id, "text_bright"))

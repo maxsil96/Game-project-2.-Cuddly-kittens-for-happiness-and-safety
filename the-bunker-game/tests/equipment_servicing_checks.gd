@@ -324,10 +324,23 @@ static func _check_failed_material_repair(check: Callable) -> void:
 	check.call(state.return_material.live_order_status() == State.MaterialOrder.RETURN_PREPARE and state.return_material.claims().get(cargo.category, 0) == cargo.units and not state.material_order.has_order(), "Drone return retains intact lot in independent return carrier")
 	var return_lanes: Dictionary = state.logistics_material_reading().get("lanes", {})
 	check.call(return_lanes.get("inbound", {}).get("phase") == "IDLE" and return_lanes.get("return", {}).get("units", -1) == cargo.units and return_lanes.get("return", {}).get("counts", {}).get(cargo.category, 0) == cargo.units, "Unused returned cargo appears on return lane only at actual admission")
+	var observed_return := false
+	var observed_receipt := false
 	for second in range(100):
 		if not state.return_material.has_order():
 			break
+		var before := state.export_state()
+		var reading := state.warehouse_readings()
+		var lane: Dictionary = reading.transfers.returns
+		if lane.reporting and lane.get("counts", {}).get(cargo.category, 0) == cargo.units:
+			for rack in reading.racks:
+				if rack.category == cargo.category and rack.get("inbound_known", false):
+					check.call(rack.inbound == cargo.units and rack.outbound == 0, "Return commitment counts external carrier or matching receipt exactly once")
+					observed_return = true
+					observed_receipt = observed_receipt or lane.get("receipt_claimed", false)
+		check.call(state.export_state() == before, "Warehouse projection is read-only across return custody")
 		session.advance(1.0)
+	check.call(observed_return and observed_receipt, "Warehouse return observation covers external and accepted receipt boundaries")
 	check.call(not state.return_material.has_order(), "Failed repair supplies return through real receiving")
 	session.free()
 

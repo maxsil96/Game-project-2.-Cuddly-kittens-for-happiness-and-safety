@@ -687,6 +687,11 @@ func warehouse_readings() -> Dictionary:
 	var dispatch: Dictionary = result.equipment[Warehouse.DISPATCH]
 	var mat_available := logistics.material_pickup_available(electrical.consumer_delivered_kw(Logistics.MATERIAL_PICKUP))
 	var reclamation_in := reclamation_transfer_reading()
+	if reclamation_in.get("phase") == "RECEIVING":
+		if receiving.get("status") == "ACTIVE" and receiving.has("remaining"):
+			reclamation_in["remaining"] = receiving.remaining
+		else:
+			reclamation_in["phase"] = "RECEIPT PAUSED"
 	var returns_in := _warehouse_return_reading(mat_available, receiving)
 	var shipment := _warehouse_dispatch_reading(mat_available, dispatch, result.racks)
 	result["transfers"] = {"reclamation": reclamation_in, "returns": returns_in, "dispatch": shipment}

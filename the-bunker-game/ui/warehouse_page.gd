@@ -341,7 +341,6 @@ func set_maintenance_mode(enabled: bool) -> void:
 			_maintenance.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 			_maintenance.configure_geometry(CANVAS, OVERVIEW_HEADER_HEIGHT)
 			_maintenance.configure_body_transform(_offset, _scale)
-			_maintenance.configure_geometry(CANVAS, FACILITY_HEADER_HEIGHT)
 			_maintenance.selection_changed.connect(_refresh_maintenance_details)
 			_maintenance.service_requested.connect(func(kind: String, target: String) -> void:
 				maintenance_service_requested.emit(kind, target))
@@ -1180,6 +1179,7 @@ func _draw_rack_gauge(layer: Node2D, index: int, fraction: float) -> void:
 func _header_observation() -> Array:
 	var reporting: bool = _readings.get("reporting", false)
 	var active := 0
+	var ordinary_reporting := 0
 	var maintenance_active_count := 0
 	var maintenance_reporting := 0
 	var maintenance_fault := false
@@ -1189,13 +1189,14 @@ func _header_observation() -> Array:
 		var entry := _equipment(id)
 		power_known = power_known and entry.has("requested_kw") and entry.has("delivered_kw")
 		power += Vector2(float(entry.get("delivered_kw", 0.0)), float(entry.get("requested_kw", 0.0)))
-		if id in Model.ORDINARY_CONSUMERS and entry.get("status") == "ACTIVE":
-			active += 1
+		if id in Model.ORDINARY_CONSUMERS:
+			ordinary_reporting += int(entry.get("reporting", false))
+			active += int(entry.get("status") == "ACTIVE")
 		if id in Model.DOCKS:
 			maintenance_reporting += int(entry.get("reporting", false))
 			maintenance_active_count += int(entry.get("status") == "ACTIVE")
 			maintenance_fault = maintenance_fault or entry.get("status") == "FAULT"
-	return [overview_right_shift(size.x), reporting, active, maintenance_reporting, maintenance_active_count, maintenance_fault, power, power_known]
+	return [overview_right_shift(size.x), reporting, active, maintenance_reporting, maintenance_active_count, maintenance_fault, power, power_known, ordinary_reporting]
 
 func _sync_header() -> void:
 	if not is_instance_valid(_chrome):
@@ -1211,7 +1212,7 @@ func _draw_header(layer: Node2D) -> void:
 	_paint_caption(layer, Vector2(0, 17), "WAREHOUSE", 20, "text_bright")
 	_paint_caption(layer, Vector2(0, 32), "TEST / TRAVERSAL LOOP" if traversal_preview else "STORAGE / MATERIAL HANDLING", 11, "accent" if traversal_preview else "muted")
 	var labels := ["STOCK TELEMETRY", "ACTIVE WORK", "MAINTENANCE"]
-	var values := ["AVAILABLE" if reading[1] else "NO DATA", str(reading[2]) + " / 4" if reading[1] else UNKNOWN,
+	var values := ["AVAILABLE" if reading[1] else "NO DATA", (str(reading[2]) + " / 4" if reading[8] == 4 else (str(reading[2]) + " / PARTIAL" if reading[8] > 0 else UNKNOWN)),
 		"FAULT" if reading[5] else (str(reading[4]) + " ACTIVE" if reading[3] == 2 else ("PARTIAL" if reading[3] == 1 else "NO DATA"))]
 	for i in range(3):
 		var rect := Rect2(244 + i * 143 + shift, 1, 139, 34)
@@ -1250,10 +1251,22 @@ func _draw_staging_composition(layer: Node2D, index: int, entry: Dictionary) -> 
 	var known: bool = entry.get("reporting", false)
 	var counts: Dictionary = entry.get("staged", {})
 	if known:
-		for segment in staging_segments(counts):
-			var cell := staging_cell_rect(index, segment[0]).grow(-1.0)
+		# Merge adjacent units of one category in a cell into one draw.
+		# At most thirteen colored rectangles per full forty-unit buffer.
+		var segments := staging_segments(counts)
+		var cursor := 0
+		while cursor < segments.size():
+			var first: Array = segments[cursor]
+			var count := 1
+			while cursor + count < segments.size():
+				var next: Array = segments[cursor + count]
+				if next[0] != first[0] or next[2] != first[2]:
+					break
+				count += 1
+			var cell := staging_cell_rect(index, first[0]).grow(-1.0)
 			var width := cell.size.x / 4.0
-			layer.draw_rect(Rect2(cell.position + Vector2(width * segment[1], 0), Vector2(width, cell.size.y)), _color(MATERIAL_ROLES[segment[2]]))
+			layer.draw_rect(Rect2(cell.position + Vector2(width * first[1], 0), Vector2(width * count, cell.size.y)), _color(MATERIAL_ROLES[first[2]]))
+			cursor += count
 	for i in range(4):
 		var at: Vector2 = STATIONS[index].position + Vector2(8 + (i % 2) * 48, 92 + floori(float(i) / 2.0) * 16)
 		_paint_caption(layer, at, MATERIAL_SHORT[i], 10, MATERIAL_ROLES[i] if known else "muted")
@@ -1302,9 +1315,10 @@ func _draw_transfer_registers(layer: Node2D) -> void:
 	_fit_register(layer, outgoing.position + Vector2(6, 45), str(shipment.get("category", "")), 124, 11)
 	_fit_register(layer, outgoing.position + Vector2(6, 60), phase, 124, 11, "accent" if phase in ["LOADING", "IN TRANSIT", "RECEIVING"] else "muted")
 	if shipment.has("units"):
-		_paint_caption(layer, outgoing.position + Vector2(6, 74), "REQUESTED", 10, "muted")
+		var transported := phase in ["IN TRANSIT", "RECEIVING", "AWAIT RECEIPT"]
+		_paint_caption(layer, outgoing.position + Vector2(6, 74), "SHIPMENT" if transported else "REQUESTED", 10, "muted")
 		_paint_right(layer, Vector2(outgoing.end.x - 6, outgoing.position.y + 74), "%02d" % int(shipment.units), 11)
-		_paint_caption(layer, outgoing.position + Vector2(6, 88), "COMMITTED", 10, "muted")
+		_paint_caption(layer, outgoing.position + Vector2(6, 88), "CARGO" if transported else "COMMITTED", 10, "muted")
 		_paint_right(layer, Vector2(outgoing.end.x - 6, outgoing.position.y + 88), "%02d" % int(shipment.committed) if shipment.has("committed") else UNKNOWN, 11)
 	if shipment.has("remaining") and int(shipment.remaining) > 0:
 		_paint_caption(layer, outgoing.position + Vector2(6, 103), "PHASE TIME", 10, "muted")
@@ -1397,21 +1411,25 @@ func _draw_readouts(layer: Node2D) -> void:
 			task = "PARKED / OFF"
 		elif entry.get("parked", false) and job.is_empty():
 			task = "PARKED"
-		_paint_caption(layer, p + Vector2(8, 30), task, 11, "alert_warning" if off else "text")
+		_fit_register(layer, p + Vector2(8, 30), task, 132, 11, "alert_warning" if off else "text")
 		var cargo := UNKNOWN if not entry.get("reporting", false) else ("%02d / 20" % (int(job.units) if job.get("picked", false) else 0))
 		_paint_caption(layer, p + Vector2(8, 44), "CARGO " + cargo, 11)
 		if not travel.is_empty():
 			var fraction := clampf(1.0 - float(travel.remaining) / float(travel.duration), 0.0, 1.0)
 			var progress := Rect2(p + PANEL_PROGRESS.position, PANEL_PROGRESS.size).grow(-1.0)
 			layer.draw_rect(Rect2(progress.position, Vector2(progress.size.x * fraction, progress.size.y)), _color("accent"))
-			_paint_caption(layer, p + Vector2(8, 57), "%s / %ds" % ["RAIL BLOCKED" if rail_blocked else ("INTERLOCK" if interlock else travel.kind), travel.remaining], 10, "warning" if rail_blocked or interlock else "muted")
+			var travel_phase := "RAIL BLOCKED" if rail_blocked else ("INTERLOCK" if interlock else str(travel.kind))
+			var travel_timed: bool = not rail_blocked and not interlock and entry.get("status") == "ACTIVE"
+			_fit_register(layer, p + Vector2(8, 57), travel_phase + (" / " + _timer(int(travel.remaining)) if travel_timed else ""), 132, 10, "muted" if travel_timed else "warning")
 		elif not job.is_empty():
 			var total_duration := int(entry.get("task_duration", 5 + int(job.units)))
 			var task_remaining := int(entry.get("task_remaining", int(entry.remaining) + (0 if job.picked else int(job.units))))
 			var fraction := clampf(1.0 - float(task_remaining) / float(maxi(1, total_duration)), 0.0, 1.0)
 			var progress := Rect2(p + PANEL_PROGRESS.position, PANEL_PROGRESS.size).grow(-1.0)
 			layer.draw_rect(Rect2(progress.position, Vector2(progress.size.x * fraction, progress.size.y)), _color("accent"))
-			_paint_caption(layer, p + Vector2(8, 57), ("SUSPENDED" if entry.get("parked", false) else ("RAIL BLOCKED" if rail_blocked else ("BLOCKED" if entry.status == "BLOCKED" else str(entry.get("phase", "CARRYING" if job.picked else "POSITIONING"))))) + " / %ds" % int(entry.get("phase_remaining", entry.remaining)), 10, "muted")
+			var job_phase := "SUSPENDED" if entry.get("parked", false) else ("RAIL BLOCKED" if rail_blocked else ("BLOCKED" if entry.status == "BLOCKED" else str(entry.get("phase", "CARRYING" if job.picked else "POSITIONING"))))
+			var job_timed: bool = entry.status == "ACTIVE" and not rail_blocked and not entry.get("parked", false)
+			_fit_register(layer, p + Vector2(8, 57), job_phase + (" / " + _timer(int(entry.get("phase_remaining", entry.remaining))) if job_timed else ""), 132, 10, "muted" if job_timed else "warning")
 		elif off and not _carriage_keys[i][0]:
 			# A red identifier in the panel when no last position is
 			# available; never place an invented vehicle on the schematic.
@@ -1421,7 +1439,9 @@ func _draw_readouts(layer: Node2D) -> void:
 		var local: Dictionary = dock.get("maintenance", {})
 		var service_text := "LOCAL / STANDBY" if dock.get("reporting", false) else "LOCAL / NO DATA"
 		if not local.is_empty():
-			service_text = "EXTERNAL REQUIRED" if local.phase == "ESCALATE" else "%s / %ds" % ["INSPECT" if local.phase == "ROUTINE" else local.phase, local.remaining]
+			service_text = "EXTERNAL REQUIRED" if local.phase == "ESCALATE" else str("INSPECT" if local.phase == "ROUTINE" else local.phase)
+			if dock.get("status") == "ACTIVE" and int(local.remaining) > 0:
+				service_text += " / " + _timer(int(local.remaining))
 		_paint_right(layer, p + Vector2(282, 57), service_text, 10, "alert_warning" if not fault_caption.is_empty() else ("warning" if local.get("phase", "") in ["RAIL BLOCKED", "INTERLOCK"] else "muted"))
 	var status := _feedback if not _feedback.is_empty() else ("SELECTED / " + selected_id if not selected_id.is_empty() else "")
 	_paint_center(layer, Vector2(480, 332), status, 11, "warning" if _feedback_rejected else "accent")

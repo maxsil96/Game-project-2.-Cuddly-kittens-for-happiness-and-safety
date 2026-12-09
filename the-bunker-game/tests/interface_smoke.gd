@@ -4056,6 +4056,8 @@ func _test_warehouse() -> void:
 		check(not transfer.intersects(WarehousePage.STATIONS[i]) and transfer.end.y < WarehousePage.RAIL_Y[0] and not transfer.intersects(WarehousePage.DOCK_RECTS[i]), "Warehouse transfer registers clear physical assemblies and rails")
 		var panel: Rect2 = WarehousePage.PANELS[i]
 		check(not panel.intersects(WarehousePage.INVENTORY_PANEL)
+			and WarehousePage.HANDLER_CONTROL.size == WarehousePage.DOCK_CONTROL.size
+			and not WarehousePage.HANDLER_CONTROL.intersects(WarehousePage.DOCK_CONTROL)
 			and panel.encloses(view._hits["command:" + WarehousePage.Model.Inventory.HANDLERS[i]])
 			and panel.encloses(view._hits["command:" + WarehousePage.Model.DOCKS[i]]),
 			"Warehouse compact handler controls remain inside independent panels")

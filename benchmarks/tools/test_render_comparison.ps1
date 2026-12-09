@@ -6,7 +6,7 @@ $tokens = $null; $errors = $null
 $ast = [System.Management.Automation.Language.Parser]::ParseFile($scriptPath,[ref]$tokens,[ref]$errors)
 if ($errors.Count -ne 0) { throw ($errors | Out-String) }
 # Load only pure functions, without executing the runner's desktop startup.
-foreach ($name in @('Assert-Report','Summarize-Samples','Read-Interval','Find-Report','Start-OwnedProcess','Stop-OwnedProcess')) {
+foreach ($name in @('Assert-Report','Summarize-Samples','Read-Interval','Find-Report','Start-OwnedProcess','Stop-OwnedProcess','Get-BackendOutcome','Get-ComparisonEnvironment')) {
     $def = $ast.Find({param($node) $node -is [System.Management.Automation.Language.FunctionDefinitionAst] -and $node.Name -eq $name},$true)
     if ($null -eq $def) { throw "Missing helper: $name" }
     . ([scriptblock]::Create($def.Extent.Text))
@@ -85,4 +85,19 @@ foreach ($expected in @(0,7)) {
         Assert-Equal $child.ExitCode $expected 'owned process exit code'
     } finally { Stop-OwnedProcess $child }
 }
+$native = [ordered]@{rendering_method='gl_compatibility';rendering_driver='opengl3';gpu='Intel HD Graphics';gpu_api='OpenGL 4.5';fixture='same';window_size='1366x768'}
+$angle = [ordered]@{rendering_method='gl_compatibility';rendering_driver='opengl3_angle';gpu='ANGLE (Intel, D3D11)';gpu_api='OpenGL ES 3.0 (ANGLE)';fixture='same';window_size='1366x768'}
+Assert-Equal (Get-BackendOutcome $native 'opengl3') 'matched' 'native backend identity'
+Assert-Equal (Get-BackendOutcome $angle 'opengl3_angle') 'matched' 'ANGLE backend identity'
+Assert-Equal (Get-BackendOutcome $angle 'opengl3') 'fallback' 'forced fallback rejected'
+Assert-Equal (Get-BackendOutcome $native 'opengl3_angle') 'fallback' 'reverse fallback rejected'
+$native.gpu = 'llvmpipe'
+Assert-Equal (Get-BackendOutcome $native 'opengl3') 'software_adapter' 'software rendering rejected'
+$native.gpu = 'ANGLE (Intel)'
+Assert-Equal (Get-BackendOutcome $native 'opengl3') 'fallback' 'metadata inconsistency rejected'
+$native.gpu = 'Intel HD Graphics'
+Assert-Equal (Get-ComparisonEnvironment $native $true) (Get-ComparisonEnvironment $angle $true) 'only driver fields differ across backends'
+Assert-Rejected { if ((Get-ComparisonEnvironment $native $false) -ne (Get-ComparisonEnvironment $angle $false)) { throw 'backend fields differ' } } 'strict within group'
+$angle.window_size = '1024x600'
+Assert-Rejected { if ((Get-ComparisonEnvironment $native $true) -ne (Get-ComparisonEnvironment $angle $true)) { throw 'geometry differs' } } 'cross-backend geometry mismatch'
 Write-Host 'Windows render sampler tooling checks passed.'

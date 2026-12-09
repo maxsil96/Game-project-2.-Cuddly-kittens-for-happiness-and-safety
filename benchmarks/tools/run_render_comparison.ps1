@@ -7,6 +7,7 @@ param(
     [string]$CandidateRef = 'HEAD',
     [ValidateRange(1,10)][int]$SampleSeconds = 1,
     [switch]$CpuOnly,
+    [switch]$CompareBackends,
     [ValidateRange(60,600)][int]$RunTimeoutSeconds = 120,
     [ValidateRange(60,1800)][int]$ImportTimeoutSeconds = 600
 )
@@ -260,18 +261,40 @@ function Summarize-Samples($Samples,$Row) {
         gpu_engines=$engineSummary; samples=$inside
     }
 }
-function Run-Case([string]$Label,[string]$Worktree,[string]$Revision,[bool]$Sample) {
+# The requested driver is not proof of the driver actually initialized.
+# Preserve fallback captures as evidence, never score them as native GL.
+function Get-BackendOutcome($Environment,[string]$Requested) {
+    if (-not $Requested) { return 'default' }
+    if ($Environment.rendering_method -ne 'gl_compatibility') { return 'unexpected_renderer' }
+    if ($Environment.gpu -match 'llvmpipe|softpipe|SwiftShader|GDI Generic|Microsoft Basic Render Driver|WARP|software raster') { return 'software_adapter' }
+    if ($Environment.rendering_driver -ne $Requested) { return 'fallback' }
+    if ($Requested -eq 'opengl3' -and ($Environment.gpu -match 'ANGLE' -or $Environment.gpu_api -match 'ANGLE|OpenGL ES')) { return 'fallback' }
+    if ($Requested -eq 'opengl3_angle' -and $Environment.gpu -notmatch 'ANGLE' -and $Environment.gpu_api -notmatch 'ANGLE') { return 'unexpected_adapter' }
+    return 'matched'
+}
+function Get-ComparisonEnvironment($Environment,[bool]$AcrossBackends) {
+    $copy = [ordered]@{}
+    foreach ($key in $Environment.Keys) {
+        if ($AcrossBackends -and $key -in @('rendering_driver','gpu','gpu_api')) { continue }
+        $copy[$key] = $Environment[$key]
+    }
+    return ($copy | ConvertTo-Json -Depth 20 -Compress)
+}
+function Run-Case([string]$Label,[string]$Worktree,[string]$Revision,[bool]$Sample,[string]$Driver = '') {
     $project = Join-Path $Worktree 'the-bunker-game'
     $folder = Join-Path $Worktree 'benchmarks\results'
     $mode = if ($Sample) { 'sampled' } else { 'control' }
-    Write-Host "Running $Label / $mode. Do not change focus until the game closes."
+    $backendName = if ($Driver) { $Driver } else { 'default' }
+    Write-Host "Running $Label / $mode / $backendName. Do not change focus until the game closes."
+    $launchArgs = if ($Driver) { "--rendering-method gl_compatibility --rendering-driver $Driver $scene" } else { $scene }
+    $logName = "$Label-$mode-$backendName"
     $process = $null
     $samples = [System.Collections.Generic.List[object]]::new()
     $sampleErrors = 0
     $report = $null
     try {
         $launched = UnixNow
-        $process = New-GodotProcess $project $scene "$Label-$mode"
+        $process = New-GodotProcess $project $launchArgs $logName
         $clock = [Diagnostics.Stopwatch]::StartNew()
         $previous = $null
         $next = 1.0
@@ -309,16 +332,28 @@ function Run-Case([string]$Label,[string]$Worktree,[string]$Revision,[bool]$Samp
             process_id=$process.Id; mean_fps=$row.mean_fps; p50_us=$row.p50_us; p95_us=$row.p95_us; p99_us=$row.p99_us
             sample_start_unix=$row.sample_start_unix_seconds; sample_end_unix=$row.sample_end_unix_seconds
             environment=[ordered]@{engine=$report.data.engine; cpu=$report.data.cpu; gpu=$report.data.gpu; gpu_api=$report.data.gpu_api
-                rendering_driver=$report.data.rendering_driver; window_size=$report.data.window_size; resolution=$report.data.resolution
+                rendering_driver=$report.data.rendering_driver; rendering_method=$report.data.rendering_method; window_size=$report.data.window_size; resolution=$report.data.resolution
                 palette=$report.data.palette; fps_overlay=$report.data.fps_overlay; resolution_audit=$report.data.resolution_audit
                 max_fps=$report.data.max_fps; vsync_actual=$report.data.vsync_actual; fixture=$report.data.fixture}
             sample_errors=$sampleErrors; telemetry=$summary
+        }
+        $result.requested_driver = $backendName
+        $result.backend_outcome = Get-BackendOutcome $result.environment $Driver
+        if ($Driver -and $result.backend_outcome -ne 'matched') {
+            # Include only relevant engine messages, not the full local log.
+            $log = Join-Path $tempRoot "$logName.godot.log"
+            $result.backend_messages = @(Get-Content -LiteralPath $log -ErrorAction SilentlyContinue |
+                Where-Object { $_ -match 'switching to ANGLE|switching to native OpenGL|low quality OpenGL|Could not initialize|software raster' } |
+                Select-Object -First 8)
+            Write-Warning "Requested $Driver; actual $($result.environment.rendering_driver), outcome $($result.backend_outcome)."
         }
         $results.Add($result)
         Write-Host ('  {0:F2} FPS / p50 {1:F2} ms' -f $row.mean_fps,($row.p50_us/1000))
     } finally { Stop-OwnedProcess $process }
 }
 $success = $false
+$handledUnavailable = $false
+$backendStatus = if ($CompareBackends) { 'pending' } else { 'not_requested' }
 $failure = $null
 try {
     $baseTree = Join-Path $tempRoot 'baseline'
@@ -338,27 +373,66 @@ try {
     Write-Host 'Importing both detached projects (first import can take a while).'
     Import-Project (Join-Path $baseTree 'the-bunker-game') 'baseline'
     Import-Project (Join-Path $candidateTree 'the-bunker-game') 'candidate'
-    # ABBA branch order, reversed control/sampler order.
-    Run-Case 'baseline' $baseTree $baseline $false
-    Run-Case 'candidate' $candidateTree $candidate $true
-    Run-Case 'candidate' $candidateTree $candidate $false
-    Run-Case 'baseline' $baseTree $baseline $true
-    $reference = $results[0].environment | ConvertTo-Json -Depth 20 -Compress
-    foreach ($case in $results) {
-        if (($case.environment | ConvertTo-Json -Depth 20 -Compress) -ne $reference) {
-            throw 'Benchmark environment/fixture differed between cases. Raw reports retained; comparison not certified.'
+    if ($CompareBackends) {
+        # Native first: the pinned engine may intentionally select ANGLE for
+        # low-quality Intel OpenGL drivers. Do not bypass that policy.
+        Run-Case 'candidate' $candidateTree $candidate $false 'opengl3'
+        if ($results[0].backend_outcome -ne 'matched') {
+            $backendStatus = 'unavailable_' + $results[0].backend_outcome
+            $handledUnavailable = $true
+            Write-Warning 'Native backend did not initialize as requested. Retaining the probe only; no native-vs-ANGLE performance comparison.'
+        } else {
+            Run-Case 'baseline' $baseTree $baseline $true 'opengl3'
+            Run-Case 'baseline' $baseTree $baseline $false 'opengl3'
+            Run-Case 'candidate' $candidateTree $candidate $true 'opengl3'
+            Run-Case 'baseline' $baseTree $baseline $false 'opengl3_angle'
+            Run-Case 'candidate' $candidateTree $candidate $true 'opengl3_angle'
+            Run-Case 'candidate' $candidateTree $candidate $false 'opengl3_angle'
+            Run-Case 'baseline' $baseTree $baseline $true 'opengl3_angle'
+            $backendStatus = 'complete'
+            foreach ($case in $results) {
+                if ($case.backend_outcome -ne 'matched') { throw "Backend mismatch: $($case.label) / $($case.mode) / $($case.requested_driver)" }
+            }
         }
+    } else {
+        # Original validated ABBA workflow remains unchanged.
+        Run-Case 'baseline' $baseTree $baseline $false
+        Run-Case 'candidate' $candidateTree $candidate $true
+        Run-Case 'candidate' $candidateTree $candidate $false
+        Run-Case 'baseline' $baseTree $baseline $true
     }
-    $success = $true
+    if (-not $handledUnavailable) {
+        $reference = Get-ComparisonEnvironment $results[0].environment ([bool]$CompareBackends)
+        foreach ($case in $results) {
+            if ((Get-ComparisonEnvironment $case.environment ([bool]$CompareBackends)) -ne $reference) {
+                throw 'Benchmark environment/fixture differed between cases. Raw reports retained; comparison not certified.'
+            }
+        }
+        # Only the three backend-dependent fields may differ across driver
+        # groups; within each group require exactly matching adapter/API.
+        if ($CompareBackends) {
+            foreach ($driver in @('opengl3','opengl3_angle')) {
+                $group = @($results | Where-Object { $_.requested_driver -eq $driver })
+                if ($group.Count -ne 4) { throw "Incomplete driver group: $driver" }
+                $groupRef = Get-ComparisonEnvironment $group[0].environment $false
+                foreach ($case in $group) {
+                    if ((Get-ComparisonEnvironment $case.environment $false) -ne $groupRef) { throw "Mismatched environment within $driver" }
+                }
+            }
+        }
+        $success = $true
+    }
 } catch {
     $failure = $_.Exception.Message
+    if ($CompareBackends) { $backendStatus = 'failed' }
     throw
 } finally {
     foreach ($tree in $worktrees) {
         try { $null = Invoke-Git @('worktree','remove','--force',$tree) } catch { Write-Warning "Cleanup failed: $tree" }
     }
     $bundle = @{
-        schema=1; protocol='windows-comms-sampler-v1'; complete=$success; baseline_revision=$baseline; candidate_revision=$candidate
+        schema=1; protocol=$(if ($CompareBackends) { 'windows-comms-backends-v1' } else { 'windows-comms-sampler-v1' })
+        complete=$success; backend_comparison_status=$backendStatus; baseline_revision=$baseline; candidate_revision=$candidate
         requested_sample_seconds=$SampleSeconds; logical_processors=$logical; gpu_counter_class=$gpuClass
         gpu_class_available=($gpuSource -eq 'cim'); gpu_counter_available=$gpuSupported; gpu_counter_source=$gpuSource
         gpu_probe_error=$gpuProbeError; failure=$failure; cases=$results.ToArray()
@@ -366,15 +440,17 @@ try {
           'Thread percentages use only observed intervals; missing/exited threads are not zero. GPU formatted engine counters are delayed estimates, not execution timestamps.',
           'GPU engine instances are separate; do not sum different engines or infer total GPU saturation from process utilization.',
           'Controls use the same launch/report polling but no in-run CPU/GPU sampling. Compare control vs sampled FPS before interpreting telemetry.',
-          'One run per mode; repeat close/anomalous results. No exclusive CPU/GPU decomposition, no ETW or function attribution.')
+          'One run per mode; repeat close/anomalous results. No exclusive CPU/GPU decomposition, no ETW or function attribution.',
+          'Backend mode probes native first and preserves automatic engine fallback; group order not counterbalanced across drivers. A fallback probe is not a complete comparison.')
     }
     $bundlePath = Join-Path $outputDir "render_sampler_$runId.json"
     $bundle | ConvertTo-Json -Depth 30 | Set-Content -LiteralPath $bundlePath -Encoding UTF8
     $textPath = [IO.Path]::ChangeExtension($bundlePath,'.txt')
-    $lines = @("Windows COMMS sampler v1 / complete=$success","Baseline $baseline","Candidate $candidate","GPU counter source: $gpuSource")
+    $lines = @("Windows COMMS sampler / complete=$success / backend status=$backendStatus","Baseline $baseline","Candidate $candidate","GPU counter source: $gpuSource")
     if ($failure) { $lines += "Failure: $failure" }
     foreach ($case in $results) {
         $lines += ('{0} {1}: {2:F2} FPS, p50 {3:F2} ms, p95 {4:F2} ms' -f $case.label,$case.mode,$case.mean_fps,($case.p50_us/1000),($case.p95_us/1000))
+        $lines += "  Requested=$($case.requested_driver), actual=$($case.environment.rendering_driver), outcome=$($case.backend_outcome)"
         if ($null -ne $case.telemetry) {
             $t = $case.telemetry
             $lines += "  CPU intervals=$($t.cpu_intervals), one-core %=$($t.process_one_core_percent), machine %=$($t.process_machine_percent); GPU available $($t.gpu_available_intervals)/$($t.gpu_query_intervals)"
@@ -383,7 +459,7 @@ try {
     }
     $lines | Set-Content -LiteralPath $textPath -Encoding UTF8
     Write-Host "Reports: $bundlePath"
-    if ($success -and @($worktrees | Where-Object { Test-Path -LiteralPath $_ }).Count -eq 0) {
+    if (($success -or $handledUnavailable) -and @($worktrees | Where-Object { Test-Path -LiteralPath $_ }).Count -eq 0) {
         Remove-Item -LiteralPath $tempRoot -Recurse -Force
     } else { Write-Warning "Local logs retained: $tempRoot" }
 }

@@ -109,17 +109,23 @@ static func faceplate_layout(extent: Vector2, rack: bool) -> Dictionary:
 	var inner := Rect2(Vector2(5,2),extent-Vector2(7,4))
 	var identity := Rect2(inner.position,Vector2(inner.size.x,13))
 	var status_face := Rect2(inner.position+Vector2(0,14),Vector2(inner.size.x,inner.size.y-14))
-	if not rack:
-		identity.size.x = 76.0
-		status_face = Rect2(inner.position+Vector2(78,0),Vector2(inner.size.x-78,15))
-	var state := status_face.grow(-1.0)
 	var context := Rect2(inner.position+Vector2(0,16),Vector2(inner.size.x,inner.size.y-16))
+	var state: Rect2
 	if rack:
-		state.size.y = 12.0
-		context = Rect2(status_face.position+Vector2(1,13),Vector2(status_face.size.x-2,status_face.size.y-14))
-	return {"identity":identity,"state":state,"context":context,"status_face":status_face,"selection":Rect2(1,2,2,extent.y-4)}
+		# One flat plate with a printed ID and a single separating rule.
+		# No second boxed module inside the already narrow rack plate.
+		state = Rect2(inner.position+Vector2(0,14),Vector2(inner.size.x,12))
+		context = Rect2(inner.position+Vector2(0,27),Vector2(inner.size.x,inner.size.y-27))
+	else:
+		# A fixed right-mounted well sized for the longest operational
+		# legend, not the whole remaining width. IDs retain the left field.
+		var well_width := minf(104.0,inner.size.x*0.5)
+		status_face = Rect2(Vector2(inner.end.x-well_width,inner.position.y),Vector2(well_width,15))
+		identity.size.x = status_face.position.x-inner.position.x-4.0
+		state = status_face.grow(-1.0)
+	return {"identity":identity,"state":state,"context":context,"status_face":status_face,"recessed":not rack,"selection":Rect2(1,2,2,extent.y-4)}
 
-static func _faceplate_text(target: CanvasItem, area: Rect2, value: String, ink: Color, fs: int) -> void:
+static func _faceplate_text(target: CanvasItem, area: Rect2, value: String, ink: Color, fs: int, align_right: bool = false) -> void:
 	if value.is_empty() or not area.has_area():
 		return
 	var font := P.technical_font()
@@ -129,7 +135,8 @@ static func _faceplate_text(target: CanvasItem, area: Rect2, value: String, ink:
 		width = font.get_string_size(value,HORIZONTAL_ALIGNMENT_LEFT,-1,fs).x
 	var fit := minf(1.0,area.size.x/maxf(1.0,width))
 	var baseline := area.position.y+(area.size.y-font.get_height(fs))*0.5+font.get_ascent(fs)
-	target.draw_set_transform_matrix(Transform2D(0.0,Vector2(fit,1),0.0,Vector2(area.position.x,baseline)))
+	var x := area.end.x-width*fit if align_right else area.position.x
+	target.draw_set_transform_matrix(Transform2D(0.0,Vector2(fit,1),0.0,Vector2(x,baseline)))
 	target.draw_string(font,Vector2.ZERO,value,HORIZONTAL_ALIGNMENT_LEFT,-1,fs,ink)
 	target.draw_set_transform_matrix(Transform2D.IDENTITY)
 
@@ -147,15 +154,20 @@ static func draw_faceplate(target: CanvasItem, extent: Vector2, rack: bool, iden
 	if selected:
 		target.draw_rect(layout.selection,accent)
 	var well: Rect2 = layout.status_face
-	target.draw_rect(well,P.color(palette_id,"background").lerp(panel,0.2))
-	target.draw_rect(well,edge,false)
+	if layout.recessed:
+		target.draw_rect(well,P.color(palette_id,"background").lerp(panel,0.2))
+		target.draw_rect(well,edge,false)
+	else:
+		# Quiet rule only: selection perimeter, ID and legends share one plate.
+		target.draw_line(Vector2(well.position.x,well.position.y-0.5),Vector2(well.end.x,well.position.y-0.5),edge.lerp(panel,0.3))
 	_faceplate_text(target,layout.identity,identity,P.color(palette_id,"text_bright"),11)
 	var state_area: Rect2 = layout.state
 	state_area.size.x -= 5.0
 	var state_ink := P.color(palette_id,state_role)
-	_faceplate_text(target,state_area,"["+state+"]",state_ink,10 if rack else 11)
+	_faceplate_text(target,state_area,"["+state+"]",state_ink,10 if rack else 11,not rack)
 	target.draw_rect(Rect2(state_area.end.x+1,state_area.get_center().y-2,3,4),state_ink)
-	_faceplate_text(target,layout.context,context,context_ink,10 if rack else 11)
+	var secondary_ink := P.color(palette_id,"muted") if rack and context in ["FREE","UNAVAILABLE"] else context_ink
+	_faceplate_text(target,layout.context,context,secondary_ink,10 if rack else 11)
 
 # Shallow recess preserves a readable single-line legend in dense matrices.
 static func compact_annunciator_layout(rect: Rect2) -> Dictionary:

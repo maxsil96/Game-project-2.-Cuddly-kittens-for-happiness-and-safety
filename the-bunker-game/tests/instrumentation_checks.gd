@@ -25,6 +25,10 @@ static func run(tree: SceneTree, check: Callable) -> void:
 		for field in ["identity","state","context","status_face","selection"]:
 			check.call(Rect2(Vector2.ZERO,extent).encloses(plate[field]) and plate[field].has_area(),"Compact faceplate keeps "+field+" inside native hit rectangle")
 		check.call(not plate.identity.intersects(plate.state) and not plate.identity.intersects(plate.context) and not plate.state.intersects(plate.context),"Faceplate separates printed identity, state and context")
+		if rack:
+			check.call(not plate.recessed and plate.identity.position.x == plate.state.position.x and plate.state.position.x == plate.context.position.x,"Rack uses one flat plate with aligned lettering")
+		else:
+			check.call(plate.recessed and plate.status_face.size.x == 104.0 and plate.status_face.end.x == extent.x-2.0 and plate.identity.end.x <= plate.status_face.position.x-4.0,"Antenna status well is compact and fixed to the right edge")
 	var pair := Typography.layout_readout("080 / 100", 11, "text", 77.0)
 	var digits := 0
 	for run in pair.runs:

@@ -136,6 +136,7 @@ func _run() -> void:
 	await _test_logistics_preview()
 	await _test_logistics_live_traffic()
 	await _test_logistics_stock_transfer()
+	await _test_logistics_material_routes()
 	await _test_service_center()
 	await _test_warehouse()
 	await _test_logistics_debug()
@@ -3240,6 +3241,54 @@ func _test_logistics_stock_transfer() -> void:
 		view.refresh_traffic(observation)
 		check(not view._overview_stock_layer.visible and not view.is_processing(), "Receipt completion retires stock glyph")
 	view.queue_free()
+	await process_frame
+
+# Isolate transport observation/rendering contracts from independently
+# tested mission and material owners. Two carrier lanes can coexist.
+func _test_logistics_material_routes() -> void:
+	var mission := {"kind": Logistics.REPAIR, "remaining": Logistics.SCRAP_MISSION_SECONDS, "scrap_return": true}
+	check(Logistics.mission_traffic_leg(mission).route == "OUT" and Logistics.mission_traffic_leg(mission).progress == 0.0, "Scrap-capable repair starts at actual departure rather than legacy 70 second offset")
+	mission.remaining = Logistics.SCRAP_RETURN_SECONDS
+	check(Logistics.mission_traffic_leg(mission).route == "SCRAP" and Logistics.mission_traffic_leg(mission).progress == 0.0, "Scrap travel begins at physical pickup boundary")
+	mission.remaining = 40
+	check(Logistics.mission_traffic_leg(mission).is_empty(), "Hopper work is not airborne travel")
+	mission.remaining = 30
+	check(Logistics.mission_traffic_leg(mission).route == "RETURN", "Final return follows actual unloading")
+	mission = {"kind": Logistics.REPAIR, "delivery": true, "emergency": true, "supply_source": Logistics.SOURCE_DEPOT, "remaining": Logistics.DEPOT_MISSION_SECONDS}
+	check(Logistics.mission_traffic_leg(mission).route == "DEPOT_OUT", "Depot mission uses depot departure path")
+	mission.remaining -= Logistics.DISPATCH_SECONDS
+	check(Logistics.mission_traffic_leg(mission).is_empty(), "Depot extraction is stationary")
+	mission.remaining = Logistics.DEPOT_MISSION_SECONDS - Logistics.DEPOT_PICKUP_AT
+	check(Logistics.mission_traffic_leg(mission).route == "DEPOT_RETURN", "Depot source-facing delivery leg starts at actual extraction boundary")
+	mission.remaining = Logistics.DEPOT_RETURN_SECONDS
+	check(Logistics.mission_traffic_leg(mission).requires_failed_return, "Unresolved emergency post-handoff travel requires actual failure evidence")
+	var view := LogisticsPage.new("amber")
+	root.add_child(view)
+	view.size = Vector2(960, 440)
+	await process_frame
+	var reading := {"supply_transfer": {"reporting": true, "phase": "IN TRANSIT", "progress": 0.25},
+		"return_transfer": {"reporting": true, "phase": "IN TRANSIT", "progress": 0.75},
+		"flows": {"SCRAP_DIVERSION": true}, "flow_stamp": 2,
+		"travel": [{"slot": 0, "route": "SCRAP", "progress": 0.5, "recovery": false, "cargo": true}]}
+	view.refresh_traffic(reading)
+	var supply: Dictionary = view._extra_effects[LogisticsPage.MAT_SUPPLY_ROUTE]
+	var returning: Dictionary = view._extra_effects[LogisticsPage.MAT_RETURN_ROUTE]
+	var diversion: Dictionary = view._extra_effects[LogisticsPage.SCRAP_DIVERSION_ROUTE]
+	check(supply.root.visible and returning.root.visible and diversion.root.visible and diversion.glyph.kind == 3, "Simultaneous ordinary carriers and symbolic diversion use independent effects")
+	check(view._live_glyphs[0].visible and view._live_glyphs[0].cargo and view._live_highlights[2].visible, "Reported scrap cargo uses direct station-to-reclamation route")
+	var before: Vector2 = returning.glyph.position
+	reading.return_transfer.progress = 1.0
+	reading.return_transfer.phase = "WAIT RECEIPT"
+	reading.supply_transfer = {"reporting": false}
+	reading.flows = {}
+	reading.travel = []
+	view.refresh_traffic(reading)
+	check(not supply.root.visible and returning.root.visible and returning.glyph.position.x < before.x and not returning.highlight.visible and not diversion.root.visible and not view._live_layer.visible, "Unknown supply and expired diversion retire independently; return holds at receiving boundary")
+	view.set_preview_activity(true)
+	check(not view._extra_effect_layer.visible, "Preview hides all observed material effects")
+	view.set_preview_activity(false)
+	check(view._extra_effect_layer.visible and returning.root.visible and view._extra_effects.size() == 3 and not view.is_processing(), "Leaving preview retains bounded observed carrier pool without independent clock")
+	view.free()
 	await process_frame
 
 # Inspect actual retained draw commands; no dependency on GPU readback.

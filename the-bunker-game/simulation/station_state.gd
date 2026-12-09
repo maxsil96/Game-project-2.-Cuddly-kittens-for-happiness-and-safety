@@ -1323,14 +1323,15 @@ func logistics_traffic_readings() -> Dictionary:
 	# Only endpoints and bounded carrier records, no full warehouse or
 	# service-center instrument snapshot on overview publications.
 	var mat_available := logistics.material_pickup_available(electrical.consumer_delivered_kw(Logistics.MATERIAL_PICKUP))
-	var dispatch_supplied := _endpoint_supplied(Warehouse.DISPATCH, warehouse.requested_kw(Warehouse.DISPATCH), warehouse_allocation())
-	var receiver_supplied := _endpoint_supplied(Warehouse.RECEIVING, warehouse.requested_kw(Warehouse.RECEIVING), warehouse_allocation())
+	var warehouse_power := warehouse_allocation()
+	var dispatch_supplied := _endpoint_supplied(Warehouse.DISPATCH, warehouse.requested_kw(Warehouse.DISPATCH), warehouse_power)
+	var receiver_supplied := _endpoint_supplied(Warehouse.RECEIVING, warehouse.requested_kw(Warehouse.RECEIVING), warehouse_power)
 	var supply := material_order.reading()
 	var returns := return_material.reading()
 	if returns.is_empty() and not material_order.is_repair_order() and supply.get("phase") in [MaterialOrder.RETURN_PREPARE, MaterialOrder.RETURN_TRANSIT, MaterialOrder.RETURN_RECEIVE]:
 		returns = supply
 	result["supply_transfer"] = _overview_carrier(supply, false, dispatch_supplied or mat_available, mat_available)
-	result["return_transfer"] = _overview_carrier(returns, true, mat_available or receiver_supplied, receiver_supplied and (return_material.matching_receipt(warehouse) or material_order.matching_receipt(warehouse)))
+	result["return_transfer"] = _overview_carrier(returns, true, mat_available or receiver_supplied, warehouse.receiving_work_active(warehouse_power) and (return_material.matching_receipt(warehouse) or material_order.matching_receipt(warehouse)))
 	var scrap := reclamation_drone_return_reading()
 	result["scrap_returns"] = scrap
 	# Only physical custody observations authorize the scrap glyph.
@@ -1340,8 +1341,13 @@ func logistics_traffic_readings() -> Dictionary:
 			carried[row.drone] = true
 	var visible_travel: Array[Dictionary] = []
 	for leg in result.travel:
+		var cargo: MaterialOrder = material_for_target(str(leg.get("target", ""))) if leg.has("target") else null
+		var loaded := cargo != null and cargo.cargo_drone() == leg.get("drone") and cargo.live_order_status() in [MaterialOrder.CARRIED, MaterialOrder.FAILED_RETURN]
+		if leg.get("requires_failed_return", false) and (not loaded or cargo.live_order_status() != MaterialOrder.FAILED_RETURN):
+			continue
 		if leg.route == "SCRAP" and not carried.has(leg.get("drone")):
 			continue
+		leg["cargo"] = loaded or leg.route == "SCRAP"
 		visible_travel.append(leg)
 	result.travel = visible_travel
 	var flows := {}

@@ -983,6 +983,7 @@ func traffic_readings(allocation: Dictionary) -> Dictionary:
 					if not leg.is_empty():
 						leg["slot"] = slot
 						leg["drone"] = id
+						leg["target"] = mission.target
 						travel.append(leg)
 			elif _retrievals.has(id):
 				remaining = _retrievals[id].remaining
@@ -1011,6 +1012,7 @@ static func mission_traffic_leg(mission: Dictionary) -> Dictionary:
 	var source: String = mission.get("supply_source", SOURCE_ORDINARY)
 	var route := ""
 	var progress := 0.0
+	var requires_failed_return := false
 	if remaining <= 0:
 		return {}
 	if remaining <= RETURN_SECONDS:
@@ -1028,13 +1030,14 @@ static func mission_traffic_leg(mission: Dictionary) -> Dictionary:
 		if remaining <= SCRAP_RETURN_SECONDS and remaining > RETURN_SECONDS + SERVICE_SECONDS:
 			route = "SCRAP"
 			progress = float(SCRAP_RETURN_SECONDS - remaining) / DISPATCH_SECONDS
-	elif pickup > 0 and not mission.has("delivery_route") and elapsed >= handoff + DELIVERY_WAIT_SECONDS and remaining > RETURN_SECONDS + SERVICE_SECONDS:
-		# The unresolved installation window must not invent a return leg.
+	elif pickup > 0 and not mission.has("delivery_route") and elapsed >= handoff and remaining > RETURN_SECONDS + SERVICE_SECONDS:
+		# A candidate leg only: station must confirm actual failed cargo.
+		requires_failed_return = true
 		route = "DEPOT_OUT" if source == SOURCE_DEPOT else "RACK_OUT"
 		progress = float(RACK_RETURN_SECONDS - remaining) / DISPATCH_SECONDS
 	if route.is_empty():
 		return {}
-	return {"route": route, "progress": clampf(progress, 0.0, 1.0), "recovery": false}
+	return {"route": route, "progress": clampf(progress, 0.0, 1.0), "recovery": false, "requires_failed_return": requires_failed_return}
 
 # Retrieval uses the same provisional 30/10/30 presentation split as repair.
 # Its authoritative completion remains the existing single 70-second timer.

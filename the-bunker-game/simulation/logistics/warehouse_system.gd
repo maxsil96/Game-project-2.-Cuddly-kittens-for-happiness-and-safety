@@ -470,6 +470,10 @@ func reclamation_capacity_inputs() -> Dictionary:
 func receiving_handoff() -> Dictionary:
 	return _inventory.handoff_job(true)
 
+# Narrow receipt activity for overview carrier endpoint indication.
+func receiving_work_active(allocation: Dictionary) -> bool:
+	return _phase_supplied(RECEIVING, allocation)
+
 func bind_receipt_guard(guard: Callable) -> void:
 	assert(not _receipt_guard.is_valid() and guard.is_valid())
 	_receipt_guard = guard

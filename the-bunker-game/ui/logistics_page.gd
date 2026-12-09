@@ -594,7 +594,7 @@ func _sync_live_traffic() -> void:
 		var slot := int(record.slot)
 		var path := _paths[LIVE_DRONE_ROUTES[lane]]
 		var glyph := _live_glyphs[slot]
-		glyph.set_cargo(record.route == "SCRAP")
+		glyph.set_cargo(bool(record.get("cargo", false)))
 		glyph.set_recovery(bool(record.recovery))
 		var margin := 12.0 if glyph.recovery else GLYPH_MARGIN
 		path.place(glyph, lerpf(margin, path.length - margin, float(record.progress)))

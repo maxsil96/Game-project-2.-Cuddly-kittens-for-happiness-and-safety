@@ -326,12 +326,17 @@ static func _check_failed_material_repair(check: Callable) -> void:
 	check.call(return_lanes.get("inbound", {}).get("phase") == "IDLE" and return_lanes.get("return", {}).get("units", -1) == cargo.units and return_lanes.get("return", {}).get("counts", {}).get(cargo.category, 0) == cargo.units, "Unused returned cargo appears on return lane only at actual admission")
 	var observed_return := false
 	var observed_receipt := false
+	var observed_overview_transit := false
 	for second in range(100):
 		if not state.return_material.has_order():
 			break
 		var before := state.export_state()
 		var reading := state.warehouse_readings()
 		var lane: Dictionary = reading.transfers.returns
+		var carrier: Dictionary = state.logistics_traffic_readings().return_transfer
+		if lane.get("phase") == "IN TRANSIT" and lane.reporting:
+			observed_overview_transit = true
+			check.call(carrier.phase == "IN TRANSIT" and carrier.units == cargo.units and carrier.progress == 1.0 - float(lane.remaining) / State.MaterialOrder.TRANSIT_SECONDS, "Overview return carrier follows actual mixed shipment transit")
 		if lane.reporting and lane.get("counts", {}).get(cargo.category, 0) == cargo.units:
 			for rack in reading.racks:
 				if rack.category == cargo.category and rack.get("inbound_known", false):
@@ -340,7 +345,7 @@ static func _check_failed_material_repair(check: Callable) -> void:
 					observed_receipt = observed_receipt or lane.get("receipt_claimed", false)
 		check.call(state.export_state() == before, "Warehouse projection is read-only across return custody")
 		session.advance(1.0)
-	check.call(observed_return and observed_receipt, "Warehouse return observation covers external and accepted receipt boundaries")
+	check.call(observed_return and observed_receipt and observed_overview_transit, "Warehouse and overview observations cover actual return custody boundaries")
 	check.call(not state.return_material.has_order(), "Failed repair supplies return through real receiving")
 	session.free()
 
@@ -1183,6 +1188,8 @@ static func _check_combined_delivery_scrap(check: Callable, snapshot: Dictionary
 	check.call(picked.delivery_scrap.phase == "CARRIED" and picked.warehouse.replacement_scrap == 0 and picked.logistics.missions[drone].remaining == Logistics.SCRAP_RETURN_SECONDS, "Delivery drone physically collects removed module")
 	var inbound := state.reclamation_drone_return_reading()
 	check.call(inbound.get("rows", []).size() == 1 and inbound.rows[0].drone == drone and inbound.rows[0].carried == units and inbound.rows[0].remaining == 40, "Combined delivery scrap route reports actual cargo and deposition countdown")
+	var travel: Array = state.logistics_traffic_readings().travel
+	check.call(travel.any(func(leg: Dictionary) -> bool: return leg.get("drone") == drone and leg.route == "SCRAP" and leg.get("cargo", false) and leg.progress == 0.0), "Combined scrap pickup activates actual loaded overview route")
 	if problem.is_empty():
 		copy.advance(10.0)
 		check.call(copy.export_state() == picked, "Combined pickup deterministic across restore")

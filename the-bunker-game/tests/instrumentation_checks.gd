@@ -143,8 +143,8 @@ static func run(tree: SceneTree, check: Callable) -> void:
 								var ha := original.get_pixelv(halo.position+pos).a
 								var pixel := fused.get_pixelv(region.position+pos)
 								for bg in [Color.BLACK,Color.WHITE,P.color(palette,"background")]:
-									var reference := bg.blend(Color(halo_ink,ha*halo_ink.a)).blend(Color(ink,ca*ink.a))
-									var candidate := bg.blend(pixel)
+									var reference: Color = Color(bg).blend(Color(halo_ink,ha*halo_ink.a)).blend(Color(ink,ca*ink.a))
+									var candidate: Color = Color(bg).blend(pixel)
 									max_error = maxf(max_error,maxf(absf(reference.r-candidate.r),maxf(absf(reference.g-candidate.g),absf(reference.b-candidate.b))))
 			check.call(max_error <= 2.0/255.0,"G9 composed RGBA8 glyphs within two channel levels of mathematical reference")
 	check.call(Typography.fused_role_index("text") == Typography.fused_role_index("text_bright") and Typography.fused_role_index("muted") == -1,"G9 role mapping preserves original muted path")

@@ -145,6 +145,7 @@ func _run() -> void:
 	await _test_graphics_isolation()
 	await _test_graphics_isolation_uncapped_completion()
 	await _test_logistics_benchmark()
+	await _test_logistics_focused_isolation()
 	await _test_shared_softkey_holds()
 	await _test_auxiliary_apply_hold()
 	await _test_alert_inspection_hold()
@@ -4927,6 +4928,49 @@ func _test_logistics_benchmark() -> void:
 			app._dispatch(7)
 		check(app._profile_result.mode == "logistics_benchmark" and app._profile_result.interrupted and app._profile_result.original_station_restored and app.station_session.state == original and original.export_state() == initial and Engine.max_fps == cap, "Bench cancellation restores exact original station and cap")
 		check(ProfileReport.summary(app._profile_result).contains("LOGISTICS BENCHMARK"), "Bench export has distinct report heading")
+	app.queue_free()
+	await process_frame
+
+func _test_logistics_focused_isolation() -> void:
+	var runner := GraphicsIsolation.new(false, true)
+	var plan := GraphicsIsolation.focused_cases()
+	check(plan.size() == 16 and runner.case_count() == 16 and runner.warmup_us() == 2000000 and runner.sample_us() == 10000000, "Focused isolation uses sixteen ten-second cases")
+	var pairs := {}
+	for i in range(8):
+		var first: Dictionary = plan[i]
+		var second: Dictionary = plan[15 - i]
+		var key := str(first.page) + ":" + str(first.frozen)
+		pairs[key] = true
+		check(first.repeat == 1 and second.repeat == 2 and first.page == second.page and first.frozen == second.frozen and first.omit == "none" and second.omit == "none", "Focused isolation reverses identical production page/mode pairs")
+	check(pairs.size() == 8, "Focused isolation covers four pages normal and frozen")
+	for i in range(runner.case_count()):
+		var spec := runner.current()
+		runner.begin(0)
+		check(not runner.tick(runner.warmup_us(), 0), "Focused isolation starts after warmup")
+		for frame in range(1, 21):
+			check(runner.tick(runner.warmup_us() + frame * 500000, 0 if spec.frozen else floori(float(frame) / 2.0)) == (frame == 20), "Focused isolation sample duration")
+	check(runner.complete(), "Focused isolation validates advancement and freeze")
+	var app = Scene.instantiate()
+	app.station_session = Session.new(TimingFixture.new())
+	root.add_child(app)
+	await process_frame
+	app.station_session.set_physics_process(false)
+	var original: State = app.station_session.state
+	var initial := original.export_state()
+	var cap := Engine.max_fps
+	app._dispatch(6)
+	app._open_debug_view()
+	check(app._start_graphics_isolation(true, false, true), "Focused isolation opens detached fixture")
+	if app._graphics_isolation != null:
+		check(Engine.max_fps == 0 and app.page == "logistics" and not app.station_session.is_config_paused(), "Focused isolation uncaps normal overview")
+		app._graphics_isolation.index = 1
+		app._begin_graphics_isolation_case()
+		check(app.station_session.is_config_paused() and app.station_session.state.export_state() == app._graphics_isolation_baseline, "Focused isolation freezes exact restored snapshot")
+		app.station_session.advance(5.0)
+		check(app.station_session.state.export_state() == app._graphics_isolation_baseline, "Focused frozen fixture never advances")
+		app._dispatch(7)
+		check(app._profile_result.mode == "logistics_isolation" and app._profile_result.interrupted and app._profile_result.original_station_restored and app.station_session.state == original and original.export_state() == initial and Engine.max_fps == cap, "Focused cancellation restores exact original station and cap")
+		check(ProfileReport.summary(app._profile_result).contains("LOGISTICS ISOLATION"), "Focused isolation distinct report")
 	app.queue_free()
 	await process_frame
 

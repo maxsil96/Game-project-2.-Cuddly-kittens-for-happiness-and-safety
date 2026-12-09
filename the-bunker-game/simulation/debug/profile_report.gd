@@ -65,7 +65,7 @@ static func metadata() -> Dictionary:
 static func summary(result: Dictionary) -> String:
 	if result.get("mode") == "shared_graphics_compare":
 		return _shared_graphics_summary(result)
-	if result.get("mode") in ["graphical_isolation", "logistics_benchmark"]:
+	if result.get("mode") in ["graphical_isolation", "logistics_benchmark", "logistics_isolation"]:
 		return _isolation_summary(result)
 	var lines: Array[String] = ["MERIDIAN // SIMULATION PROFILE",
 		"Mode: %s / workload: %s / instrumented: %s" % [result.get("mode", ""), result.get("case", ""), result.get("instrumented", false)],
@@ -171,8 +171,9 @@ static func summary(result: Dictionary) -> String:
 
 static func _isolation_summary(result: Dictionary) -> String:
 	var benchmark: bool = result.get("mode") == "logistics_benchmark"
+	var focused: bool = result.get("mode") == "logistics_isolation"
 	var fixture: Dictionary = result.get("fixture", {})
-	var lines: Array[String] = ["MERIDIAN // LOGISTICS BENCHMARK" if benchmark else "MERIDIAN // GRAPHICAL ISOLATION",
+	var lines: Array[String] = ["MERIDIAN // LOGISTICS BENCHMARK" if benchmark else ("MERIDIAN // LOGISTICS ISOLATION" if focused else "MERIDIAN // GRAPHICAL ISOLATION"),
 		"Engine: %s / %s / %s / rev %s" % [result.get("engine", ""), result.get("os", ""), result.get("cpu", ""), result.get("revision", "unknown")],
 		"GPU: %s / %s / %s / window %s / cap %s / VSync %s" % [result.get("gpu", ""), result.get("rendering_method", ""), result.get("rendering_driver", ""), result.get("window_size", ""), result.get("max_fps", ""), result.get("vsync_reported", "")],
 		"Interrupted: %s / original station restored: %s / %s" % [result.get("interrupted", true), result.get("original_station_restored", false), result.get("error", "")],
@@ -189,6 +190,8 @@ static func _isolation_summary(result: Dictionary) -> String:
 			"%.1f / %.1f" % [graph.get("canvas_draw_calls_mean", 0.0), graph.get("canvas_primitives_mean", 0.0)] if graph.get("canvas_samples", 0) > 0 else "unavailable"])
 	if benchmark:
 		lines.append("Case IDs identify page, nominal/active and time rate. Current VSync and cap retained; capped samples cannot establish headroom. JSON includes workload observations before warmup and at sample end.")
+	elif focused:
+		lines.append("Two reversed-order passes; compare both normal/frozen pairs and repeat spread. Frozen stops simulation/publications, not rendering; no layer omissions or alternate renderers.")
 	else:
 		lines.append("Omissions are independent comparisons; differences are not additive. Capped samples cannot establish headroom.")
 	return "\n".join(lines) + "\n"

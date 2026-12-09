@@ -23,6 +23,7 @@ const CASES := [
 	{"id": "warehouse_frozen_repeat", "page": "logistics_warehouse", "bucket": "warehouse.native", "frozen": true, "omit": "none"},
 ]
 var logistics_benchmark := false
+var logistics_isolation := false
 var _cases: Array = []
 var index := 0
 var rows: Array[Dictionary] = []
@@ -38,9 +39,29 @@ var _lettering_backend := ""
 var _mimic_backend := ""
 var _register_backend := ""
 
-func _init(benchmark: bool = false) -> void:
+func _init(benchmark: bool = false, focused: bool = false) -> void:
 	logistics_benchmark = benchmark
-	_cases = logistics_cases() if benchmark else CASES
+	logistics_isolation = focused and not benchmark
+	_cases = logistics_cases() if benchmark else (focused_cases() if logistics_isolation else CASES)
+
+# Both complete passes use identical fresh station snapshots. Reverse the
+# entire page/mode order to make time-dependent host drift visible.
+static func focused_cases() -> Array:
+	var result := []
+	var forward := []
+	for spec in [["logistics", "logistics.native"], ["logistics_reclamation", "reclamation.native"], ["logistics_warehouse", "warehouse.native"], ["logistics_service", "service.regional"]]:
+		for frozen in [false, true]:
+			forward.append({"page": spec[0], "bucket": spec[1], "frozen": frozen, "omit": "none", "rate": 1})
+	var reverse := forward.duplicate()
+	reverse.reverse()
+	for repeat in [1, 2]:
+		var ordered: Array = forward if repeat == 1 else reverse
+		for spec in ordered:
+			var row: Dictionary = spec.duplicate()
+			row["repeat"] = repeat
+			row["id"] = "%s_%s_p%d" % [row.page, "frozen" if row.frozen else "normal", repeat]
+			result.append(row)
+	return result
 
 static func logistics_cases() -> Array:
 	var result := []
@@ -58,10 +79,10 @@ static func logistics_cases() -> Array:
 	return result
 
 func warmup_us() -> int:
-	return BENCH_WARMUP_US if logistics_benchmark else WARMUP_US
+	return BENCH_WARMUP_US if logistics_benchmark or logistics_isolation else WARMUP_US
 
 func sample_us() -> int:
-	return BENCH_SAMPLE_US if logistics_benchmark else SAMPLE_US
+	return BENCH_SAMPLE_US if logistics_benchmark or logistics_isolation else SAMPLE_US
 
 func case_count() -> int:
 	return _cases.size()

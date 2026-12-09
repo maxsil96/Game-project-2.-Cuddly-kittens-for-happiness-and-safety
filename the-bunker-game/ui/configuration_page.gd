@@ -127,8 +127,9 @@ func _build_debug() -> void:
 	var frame_row := _row("PERFORMANCE")
 	_setting(frame_row, "CAP: OFF" if _graphics_uncapped else "CAP: ON", "graphics_uncapped", not _graphics_uncapped, _graphics_uncapped)
 	_action(frame_row, "LOGISTICS BENCH", "logistics_benchmark", _logistics_debug_preset.is_empty())
-	_action(frame_row, "GRAPHICS ISOLATION", "graphics_isolation", _logistics_debug_preset.is_empty())
-	_label("Bench: current cap, nominal/active at 1×/5×. Isolation: uncapped idle. Both export; ESC / right click cancels.", 12, "muted")
+	_action(frame_row, "LOGISTICS ISOL.", "logistics_isolation", _logistics_debug_preset.is_empty())
+	_action(frame_row, "GRAPHICS ISOL.", "graphics_isolation", _logistics_debug_preset.is_empty())
+	_label("Bench: 1×/5× at current cap. Isolation: uncapped idle. Auto-export; ESC / right click cancels.", 12, "muted")
 
 	var logistics_row := _row("LOGISTICS ACTIVITY")
 	_setting(logistics_row, "PREVIEW OFF", "logistics_activity_preview", false, not _logistics_activity_preview)

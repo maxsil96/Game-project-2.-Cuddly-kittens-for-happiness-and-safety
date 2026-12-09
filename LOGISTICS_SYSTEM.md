@@ -420,10 +420,10 @@ Station smoke covers owner capacity, planning, real simultaneous BT/HND custody,
 
 #### Remaining PR #82 work (ordered checkpoint)
 
-A–G material servicing and H instrument refinements are installed and CI-verified on the unmerged draft branch. Owner accepted the functional and graphical scope, including the targeted optimization. The [technical checkpoint](TECHNICAL_BASELINE.md#material-servicing-checkpoint--pr-82) owns revision-specific evidence, performance measurements and limitations. Save format remains 55; review runtime `8fd890d` awaits final CI.
+A–G material servicing and H instrument refinements are installed and CI-verified on the unmerged draft branch. Owner accepted the functional and graphical scope, including the targeted optimization. The [technical checkpoint](TECHNICAL_BASELINE.md#material-servicing-checkpoint--pr-82) owns revision-specific evidence, performance measurements and limitations. Save format remains 55; review runtime `8fd890d` passed [smoke CI 48222083849](https://github.com/maxsil96/Game-project-2.-Cuddly-kittens-for-happiness-and-safety/actions/runs/48222083849) and [material benchmark CI 48222083864](https://github.com/maxsil96/Game-project-2.-Cuddly-kittens-for-happiness-and-safety/actions/runs/48222083864).
 
 - **I:** complete. Laptop workload, paired isolation/timing and headless 2 h/10 h endurance completed; matched optimization improved update costs and frame tails at broadly unchanged mean FPS. Owner accepted optimized desktop presentation and waived controlled cyberdeck benchmarking after strong qualitative exported-build tests. No further targeted optimization indicated.
-- **J:** review and bounded corrections completed: failed return cargo/evidence reciprocity, mixed-manifest bounds, ordinary rejection feedback, profiler counter export and obsolete return API removal. Latest full smoke/endurance verification and explicit owner merge approval remain outstanding.
+- **J:** review and bounded corrections completed: failed return cargo/evidence reciprocity, mixed-manifest bounds, ordinary rejection feedback, profiler counter export and obsolete return API removal. Latest full smoke and endurance verification passed, including 100 ten-hour checkpoints and exact final state/forecast equivalence. Explicit owner merge approval remains outstanding.
 
 Unresolved feature decisions are collected under [deferred decisions](#deferred-decisions), not a parallel implementation plan.
 

@@ -383,6 +383,20 @@ func _run() -> void:
 	var blank: Vector2 = comms._canvas.get_global_transform_with_canvas() * Vector2(475, 80)
 	_comms_click(blank)
 	check(comms.selected_id.is_empty() and comms._detail_title.text == "NO EQUIPMENT SELECTED" and not comms._hf_detail.visible and not comms._sat_detail.visible, "Blank workspace clears selection and contextual telemetry")
+	check(comms._status.text == "SYSTEM SUMMARY" and comms._rack_detail.text.contains("SAT MODE: STANDARD") and comms._rack_detail.text.contains("ROUTES:") and comms._rack_detail.text.contains("HEAT:"), "Unselected equipment register exposes operational summary without implying diagnostic health")
+	var detail_frame: Rect2 = comms.DETAIL_FRAME
+	var annunciator_frame: Rect2 = comms.ANNUNCIATOR_FRAME
+	var activity_frame: Rect2 = comms.ACTIVITY_FRAME
+	check(second_rack_bay.end.x < detail_frame.position.x and detail_frame.end.x < annunciator_frame.position.x and annunciator_frame.end.x < activity_frame.position.x, "Lower row reserves independent central annunciator space")
+	for key in ["register/inspect","register/detail","register/equip","choice/row0","choice/row1","choice/prev","choice/next"]:
+		var control: Button = comms._controls[key]
+		check(detail_frame.encloses(Rect2(control.position,control.size)), "Detail and preview controls remain inside selected equipment frame " + key)
+	for i in range(comms.ACTIVITY_ROWS):
+		var heading: Label = comms._exchange_rows[i]
+		var phase: Label = comms._exchange_phases[i]
+		check(activity_frame.encloses(Rect2(heading.position,heading.size)) and activity_frame.encloses(Rect2(phase.position,phase.size)), "Activity rows stay inside independent activity frame")
+	var result_rect := Rect2(comms._result.position, comms._result.size)
+	check(comms.FEEDBACK_FRAME.encloses(result_rect) and comms.FEEDBACK_FRAME.position.x == detail_frame.position.x and comms.FEEDBACK_FRAME.end.x == activity_frame.end.x, "Command feedback spans all three lower registers")
 	app._refresh_overview()
 	check(comms.selected_id.is_empty() and app.shell.buttons[2].disabled and not app.shell.buttons[1].disabled and not app.shell.buttons[8].disabled, "Deselect survives refresh, native selection and NETWORK remain available")
 	app._dispatch(1)
@@ -7154,7 +7168,7 @@ func _test_comms_operator_interaction() -> void:
 			check(points[1].y == lane and points[2].y == lane and corridor.has_point(points[1]) and corridor.has_point(points[2]) and maxf(points[1].x,points[2].x) < comms.ROUTE_FIELD_RIGHT and points[-1] == comms._routing_port(rack), "Terminal-specific route lane remains inside corridor, clear of legend and register")
 	comms.select_device("HF-01")
 	await process_frame
-	check(comms._hf_detail.position.x+comms._hf_detail.size.x <= comms._exchange_label.position.x and comms._hf_detail.position.y+comms._hf_detail.size.y <= comms._controls["register/inspect"].position.y, "Equipment detail stays outside exchange and inspection controls")
+	check(comms.DETAIL_FRAME.encloses(Rect2(comms._hf_detail.position,comms._hf_detail.size)) and comms._hf_detail.position.y+comms._hf_detail.size.y <= comms._controls["register/inspect"].position.y, "Equipment detail stays inside its frame, clear of central annunciators and inspection controls")
 	_comms_button(comms._controls["register/inspect"])
 	check(app.page == "hf_link", "Direct HF inspection from register")
 	_right_click()

@@ -40,6 +40,18 @@ const RACK_ART_SIZE := 110.0
 const RACK_ART_WELL_WIDTH := 88.0
 const RACK_INDICATOR_TOP := 79.0
 const RACK_POWER_Y := 113.0
+# Lower instrument row: leave a dedicated central bay for the next
+# communications-owned annunciator pass. No simulated diagnostic states yet.
+const DETAIL_FRAME := Rect2(372, 305, 264, 131)
+const ANNUNCIATOR_FRAME := Rect2(640, 305, 108, 131)
+const ACTIVITY_FRAME := Rect2(752, 305, 204, 131)
+const FEEDBACK_FRAME := Rect2(372, 437, 584, 13)
+const DETAIL_LEFT := 380.0
+const DETAIL_WIDTH := 248.0
+const ACTIVITY_LEFT := 758.0
+const ACTIVITY_WIDTH := 192.0
+const ACTIVITY_ROW_TOP := 324.0
+const ACTIVITY_ROW_PITCH := 30.0
 var _holder: Control
 var _canvas: Control
 var _header_canvas: Control
@@ -158,9 +170,9 @@ func _ready() -> void:
 	_summary.hide()
 	# Global navigation occupies the right end of the routing corridor.
 	_make_button("catalogue", "open", Rect2(845, 266, 107, 28))
-	_detail_title = _placed_label(Rect2(494, 319, 256, 14), 12, "text_bright")
-	_status = _placed_label(Rect2(494, 333, 256, 13), 10, "accent")
-	_power = _placed_label(Rect2(494, 346, 256, 13), 10, "text")
+	_detail_title = _placed_label(Rect2(DETAIL_LEFT, 320, DETAIL_WIDTH, 14), 12, "text_bright")
+	_status = _placed_label(Rect2(DETAIL_LEFT, 334, DETAIL_WIDTH, 13), 10, "accent")
+	_power = _placed_label(Rect2(DETAIL_LEFT, 347, DETAIL_WIDTH, 13), 10, "text")
 	# EQUIP owns the full POST widgets. COMMS only draws the local POST bar.
 	_hf_detail = _detail_group()
 	_hf_status = _label(_hf_detail, "", 10, "text_bright")
@@ -177,29 +189,30 @@ func _ready() -> void:
 		for child in group.get_children():
 			if child is Label:
 				child.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
-	_rack_detail = _placed_label(Rect2(494, 359, 256, 38), 10, "text")
-	_hint = _placed_label(Rect2(494, 397, 256, 13), 10, "muted")
-	_exchange_label = _placed_label(Rect2(764, 307, 186, 15), 11, "text_bright")
+	_rack_detail = _placed_label(Rect2(DETAIL_LEFT, 360, DETAIL_WIDTH, 42), 10, "text")
+	_hint = _placed_label(Rect2(DETAIL_LEFT, 403, DETAIL_WIDTH, 13), 10, "muted")
+	_exchange_label = _placed_label(Rect2(ACTIVITY_LEFT, 307, ACTIVITY_WIDTH, 15), 11, "text_bright")
 	_activity_canvas = _new_body_layer(_canvas, "ActivityProgress")
 	_activity_canvas.draw.connect(_draw_activity_progress)
 	for i in range(ACTIVITY_ROWS):
-		_exchange_rows.append(_placed_label(Rect2(764, 325+i*30, 186, 13), 10, "text_bright"))
-		_exchange_phases.append(_placed_label(Rect2(764, 337+i*30, 186, 13), 10, "text"))
-	_make_button("activity", "network", Rect2(764, 416, 186, 19))
+		var y := ACTIVITY_ROW_TOP + float(i)*ACTIVITY_ROW_PITCH
+		_exchange_rows.append(_placed_label(Rect2(ACTIVITY_LEFT, y, ACTIVITY_WIDTH, 13), 10, "text_bright"))
+		_exchange_phases.append(_placed_label(Rect2(ACTIVITY_LEFT, y+12, ACTIVITY_WIDTH, 13), 10, "text"))
+	_make_button("activity", "network", Rect2(ACTIVITY_LEFT, 416, ACTIVITY_WIDTH, 19))
 	_set_control(_controls["activity/network"], "NETWORK / ACTIVITY", {"domain":"navigation", "action":"network", "target":"", "value":""}, true)
-	_result = _placed_label(Rect2(494, 438, 452, 12), 10, "muted")
+	_result = _placed_label(Rect2(DETAIL_LEFT, 438, FEEDBACK_FRAME.size.x-16, 12), 10, "muted")
 	for i in range(CHOICES_PER_PAGE):
-		_make_button("choice","row"+str(i),Rect2(494,359+i*22,256,20))
+		_make_button("choice","row"+str(i),Rect2(DETAIL_LEFT,360+i*22,DETAIL_WIDTH,20))
 		_controls["choice/row"+str(i)].hide()
-	_make_button("choice","prev",Rect2(494,403,52,15))
-	_make_button("choice","next",Rect2(698,403,52,15))
+	_make_button("choice","prev",Rect2(DETAIL_LEFT,403,52,15))
+	_make_button("choice","next",Rect2(DETAIL_LEFT+DETAIL_WIDTH-52,403,52,15))
 	_controls["choice/prev"].hide()
 	_controls["choice/next"].hide()
-	_choice_page_label = _placed_label(Rect2(550,403,144,15),10,"muted")
+	_choice_page_label = _placed_label(Rect2(DETAIL_LEFT+56,403,DETAIL_WIDTH-112,15),10,"muted")
 	_choice_page_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	_choice_page_label.hide()
 	for i in range(3):
-		_make_button("register", ["inspect", "detail", "equip"][i], Rect2(494+i*85, 419, 81, 18))
+		_make_button("register", ["inspect", "detail", "equip"][i], Rect2(DETAIL_LEFT+i*84, 418, 80, 17))
 		_controls["register/"+["inspect","detail","equip"][i]].hide()
 	for id in UPLINKS + RACKS:
 		var at := _routing_port(id)
@@ -299,8 +312,8 @@ func _placed_label(rect: Rect2, font_size: int, role: String) -> Label:
 
 func _detail_group() -> VBoxContainer:
 	var group := VBoxContainer.new()
-	group.position = Vector2(494, 359)
-	group.size = Vector2(256, 60)
+	group.position = Vector2(DETAIL_LEFT, 360)
+	group.size = Vector2(DETAIL_WIDTH, 58)
 	group.clip_contents = true
 	group.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	group.add_theme_constant_override("separation", 0)
@@ -613,7 +626,7 @@ func _draw_activity_progress() -> void:
 		var fraction := _activity_progress[i]
 		if fraction < 0.0:
 			continue
-		var rect := Rect2(764, 350+i*30, 186, 4)
+		var rect := Rect2(ACTIVITY_LEFT, ACTIVITY_ROW_TOP+25+float(i)*ACTIVITY_ROW_PITCH, ACTIVITY_WIDTH, 4)
 		_activity_canvas.draw_rect(rect, _ink("panel_alt"))
 		if fraction > 0.0:
 			_activity_canvas.draw_rect(Rect2(rect.position, Vector2(rect.size.x * fraction, rect.size.y)), _ink("accent"))
@@ -737,6 +750,30 @@ func _register_button(key: String, caption: String, action: String, enabled: boo
 	b.visible = not caption.is_empty()
 	_set_control(b,caption,{"domain":domain,"action":action,"target":selected_id,"value":value},enabled)
 
+func _update_unselected_register() -> void:
+	_detail_title.text = "NO EQUIPMENT SELECTED"
+	_status.text = "SYSTEM SUMMARY"
+	_set_label_ink(_status, _ink("muted"))
+	_power.text = "VHF: LOCAL CONTROL ONLY"
+	_hf_detail.hide()
+	_sat_detail.hide()
+	# Count logical uplinks once, including a coupled SAT-LR session.
+	var configured := 0
+	var reserved := 0
+	var sources: Array = ["SAT-LR", "HF-01"] if _coupled() else UPLINKS
+	for source in sources:
+		var data := _uplink_data(str(source))
+		if not String(data.get("rack", "")).is_empty():
+			configured += 1
+		if data.get("active", false):
+			reserved += 1
+	var heat_1: String = _sat_snapshot.get("SAT-01", {}).get("heater_mode", "--")
+	var heat_2: String = _sat_snapshot.get("SAT-02", {}).get("heater_mode", "--")
+	_rack_detail.text = "SAT MODE: %s\nROUTES: %d CONFIG / %d RESERVED\nHEAT: %s / %s" % [
+		"LONG RANGE" if _coupled() else "STANDARD", configured, reserved, heat_1, heat_2]
+	_hint.text = "SELECT ARTWORK FOR DETAIL"
+	_hint.show()
+
 func _update_detail() -> void:
 	# Activity remains independent of selection and configuration previews.
 	# Its navigation obeys the same preview lock as CATALOGUE.
@@ -752,11 +789,7 @@ func _update_detail() -> void:
 	if selected_id.is_empty():
 		for key in ["inspect","detail","equip"]:
 			_register_button(key,"","",false)
-		_detail_title.text = "NO EQUIPMENT SELECTED"
-		_status.text = ""
-		_power.text = ""
-		_hf_detail.hide()
-		_sat_detail.hide()
+		_update_unselected_register()
 		return
 	super._update_detail()
 	var unit := _device()
@@ -770,6 +803,7 @@ func _update_detail() -> void:
 		_sat_detail.hide()
 		_detail_title.text = "ROUTE / "+("SAT-LR" if _coupled() and _assignment.begins_with("SAT") else _assignment)
 		_status.text = "CURRENT: "+(_assignment_original if not _assignment_original.is_empty() else "UNASSIGNED")
+		_set_label_ink(_status, _ink("accent"))
 		_power.text = "SELECT PROCESSOR PORT OR ROW"
 		_rack_detail.text = "NET-01 / "+_rack_condition("NET-01")+"\nNET-02 / "+_rack_condition("NET-02")
 		_hint.text = "CONFIGURATION ONLY / NO RESERVATION"
@@ -844,10 +878,11 @@ func _update_detail() -> void:
 	if _coupled() and _sat_snapshot.has(selected_id):
 		var shared: Dictionary = _shared_sat.data
 		var sat: Dictionary = _sat_snapshot[selected_id]
-		_sat_status.text = "LONG RANGE / " + String(sat.role) + " / " + String(sat.contact)
+		# Keep both physical roles in the detail group, rather than overlaying
+		# a separate pair hint on the final observation line.
+		_detail_title.text = selected_id + " / SAT-LR / " + String(sat.role)
+		_sat_status.text = "TX " + String(_shared_sat.tx) + " / RX " + String(_shared_sat.rx) + " / " + String(sat.contact)
 		_sat_pass.text = "SAT-LR / " + (shared.rack if not shared.rack.is_empty() else "NO NET") + " / " + String(shared.state)
-		_hint.text = "PAIR / TX " + String(_shared_sat.tx) + " · RX " + String(_shared_sat.rx)
-		_hint.show()
 	_register_button("equip","EQUIP","equipment",true)
 
 func _update_buttons() -> void:
@@ -1768,7 +1803,8 @@ func _pair_signature() -> Array:
 	return [_coupled(), _shared_sat.get("data", {}).get("active", false) if _coupled() else false]
 
 func _register_signature() -> Array:
-	return [_assignment, _coupled() and _assignment.begins_with("SAT")]
+	# The lower frames are independent of selection and preview state.
+	return ["lower_registers"]
 
 # Only data consumed by the corresponding device's draw callback. Keep exact
 # command/observation inputs in the control path rather than visual rounding.
@@ -1888,15 +1924,16 @@ func _draw_equipment(target: Control, unit: Dictionary) -> void:
 
 func _draw_information_frame(target: Control) -> void:
 	var frame := _ink("border")
-	target.draw_rect(Rect2(486,305,268,131),frame,false)
-	target.draw_rect(Rect2(758,305,198,131),frame,false)
-	target.draw_rect(Rect2(486,437,470,13),frame,false)
-	_text_at(target, Vector2(494,316),"SELECTED EQUIPMENT",10,"muted")
-	if not _assignment.is_empty():
-		# This temporary gap is reserved for the lower-register expansion.
-		# Keep preview feedback out of the compact processor bays.
-		_text_at(target, Vector2(372,320),"ROUTE "+("SAT-LR" if _coupled() and _assignment.begins_with("SAT") else _assignment),10,"accent")
-		_text_at(target, Vector2(372,333),"SELECT RACK",10,"accent")
+	for rect in [DETAIL_FRAME, ANNUNCIATOR_FRAME, ACTIVITY_FRAME, FEEDBACK_FRAME]:
+		target.draw_rect(rect, frame, false)
+	_text_at(target, Vector2(DETAIL_LEFT,316),"SELECTED EQUIPMENT",10,"muted")
+	_text_at(target, ANNUNCIATOR_FRAME.position+Vector2(6,11),"ANNUNCIATORS",10,"muted")
+	target.draw_line(Vector2(DETAIL_FRAME.position.x,319), Vector2(DETAIL_FRAME.end.x,319), frame)
+	target.draw_line(Vector2(ANNUNCIATOR_FRAME.position.x,319), Vector2(ANNUNCIATOR_FRAME.end.x,319), frame)
+	target.draw_line(Vector2(ACTIVITY_FRAME.position.x,322), Vector2(ACTIVITY_FRAME.end.x,322), frame)
+	for i in range(1, ACTIVITY_ROWS):
+		var y := ACTIVITY_ROW_TOP+float(i)*ACTIVITY_ROW_PITCH
+		target.draw_line(Vector2(ACTIVITY_LEFT,y-1), Vector2(ACTIVITY_LEFT+ACTIVITY_WIDTH,y-1), frame)
 
 # Small bounded pool; fixed link arrows never regenerate their geometry.
 class TrafficGlyph:

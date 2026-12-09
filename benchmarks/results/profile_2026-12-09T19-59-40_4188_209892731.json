@@ -1,0 +1,1703 @@
+{
+	"case": "comms_panel_grouping",
+	"comparisons": [
+		{
+			"advanced_seconds": 10,
+			"canvas_draw_calls_max": 372,
+			"canvas_draw_calls_mean": 372.0,
+			"canvas_objects_mean": 1993.0,
+			"canvas_primitives_mean": 5764.0,
+			"canvas_samples": 29,
+			"digit_resources": {
+				"detail": [
+					{
+						"metric": "(7, 11, 1)",
+						"surface": "/root/CommsPanelCompare/BunkerInterface/@Control@3/@VBoxContainer@5/@VBoxContainer@94/@Control@95/CommsHeader",
+						"texture_id": "-9223371937298774135"
+					},
+					{
+						"metric": "(7, 12, 1)",
+						"surface": "/root/CommsPanelCompare/BunkerInterface/@Control@3/@VBoxContainer@5/@VBoxContainer@94/@Control@95/CommsHeader",
+						"texture_id": "-9223371937198110838"
+					},
+					{
+						"metric": "(5, 9, 1)",
+						"surface": "/root/CommsPanelCompare/BunkerInterface/@Control@3/@VBoxContainer@5/@VBoxContainer@94/@Control@95/@Control@96/@Label@184/ElectronicReadout",
+						"texture_id": "-9223371936845789298"
+					},
+					{
+						"metric": "(5, 9, 1)",
+						"surface": "/root/CommsPanelCompare/BunkerInterface/@Control@3/@VBoxContainer@5/@VBoxContainer@94/@Control@95/@Control@96/@Label@186/ElectronicReadout",
+						"texture_id": "-9223371936795457649"
+					},
+					{
+						"metric": "(5, 9, 1)",
+						"surface": "/root/CommsPanelCompare/BunkerInterface/@Control@3/@VBoxContainer@5/@VBoxContainer@94/@Control@95/@Control@96/@Label@160/ElectronicReadout",
+						"texture_id": "-9223371936728348784"
+					},
+					{
+						"metric": "(5, 9, 1)",
+						"surface": "/root/CommsPanelCompare/BunkerInterface/@Control@3/@VBoxContainer@5/@VBoxContainer@94/@Control@95/@Control@96/@Label@170/ElectronicReadout",
+						"texture_id": "-9223371936678017135"
+					},
+					{
+						"metric": "(5, 9, 1)",
+						"surface": "/root/CommsPanelCompare/BunkerInterface/@Control@3/@VBoxContainer@5/@VBoxContainer@94/@Control@95/@Control@96/@Label@183/ElectronicReadout",
+						"texture_id": "-9223371936627685486"
+					}
+				],
+				"pool_entries": 0,
+				"punctuation": false,
+				"references": 7,
+				"shared": false,
+				"surfaces": 6,
+				"unique_metrics": 3,
+				"unique_textures": 7
+			},
+			"frames": 449,
+			"frozen": false,
+			"max_gap_us": 41477,
+			"mean_fps": 44.8150664859957,
+			"p50_us": 22101,
+			"p95_us": 23623,
+			"p99_us": 39586,
+			"page": "communications",
+			"panel": "displays",
+			"panel_cap_count": 26,
+			"panel_cap_grouped": true,
+			"panel_face_count": 6,
+			"panel_face_grouped": true,
+			"panel_header_grouped": true,
+			"panel_header_windows": 4,
+			"panel_paint_entry_and_warmup": {
+				"cap_calls": 5,
+				"cap_us": 27554,
+				"face_calls": 2,
+				"face_us": 10762,
+				"header_calls": 3,
+				"header_skin_calls": 2,
+				"header_skin_us": 4439,
+				"header_us": 49791,
+				"supply_calls": 6,
+				"supply_us": 32519
+			},
+			"panel_paint_sample": {
+				"cap_calls": 0,
+				"cap_us": 0,
+				"face_calls": 0,
+				"face_us": 0,
+				"header_calls": 10,
+				"header_skin_calls": 0,
+				"header_skin_us": 0,
+				"header_us": 19461,
+				"supply_calls": 0,
+				"supply_us": 0
+			},
+			"panel_supply_grouped": true,
+			"panel_supply_windows": 5,
+			"publications": 10,
+			"repeat": 1,
+			"wall_us": 10018952
+		},
+		{
+			"advanced_seconds": 0,
+			"canvas_draw_calls_max": 369,
+			"canvas_draw_calls_mean": 369.0,
+			"canvas_objects_mean": 1993.0,
+			"canvas_primitives_mean": 5666.0,
+			"canvas_samples": 30,
+			"digit_resources": {
+				"detail": [
+					{
+						"metric": "(7, 11, 1)",
+						"surface": "/root/CommsPanelCompare/BunkerInterface/@Control@3/@VBoxContainer@5/@VBoxContainer@194/@Control@195/CommsHeader",
+						"texture_id": "-9223371928004195757"
+					},
+					{
+						"metric": "(7, 12, 1)",
+						"surface": "/root/CommsPanelCompare/BunkerInterface/@Control@3/@VBoxContainer@5/@VBoxContainer@194/@Control@195/CommsHeader",
+						"texture_id": "-9223371927903532460"
+					},
+					{
+						"metric": "(5, 9, 1)",
+						"surface": "/root/CommsPanelCompare/BunkerInterface/@Control@3/@VBoxContainer@5/@VBoxContainer@194/@Control@195/@Control@196/@Label@284/ElectronicReadout",
+						"texture_id": "-9223371927584765355"
+					},
+					{
+						"metric": "(5, 9, 1)",
+						"surface": "/root/CommsPanelCompare/BunkerInterface/@Control@3/@VBoxContainer@5/@VBoxContainer@194/@Control@195/@Control@196/@Label@286/ElectronicReadout",
+						"texture_id": "-9223371927534433706"
+					},
+					{
+						"metric": "(5, 9, 1)",
+						"surface": "/root/CommsPanelCompare/BunkerInterface/@Control@3/@VBoxContainer@5/@VBoxContainer@194/@Control@195/@Control@196/@Label@260/ElectronicReadout",
+						"texture_id": "-9223371927467324841"
+					},
+					{
+						"metric": "(5, 9, 1)",
+						"surface": "/root/CommsPanelCompare/BunkerInterface/@Control@3/@VBoxContainer@5/@VBoxContainer@194/@Control@195/@Control@196/@Label@270/ElectronicReadout",
+						"texture_id": "-9223371927416993192"
+					},
+					{
+						"metric": "(5, 9, 1)",
+						"surface": "/root/CommsPanelCompare/BunkerInterface/@Control@3/@VBoxContainer@5/@VBoxContainer@194/@Control@195/@Control@196/@Label@283/ElectronicReadout",
+						"texture_id": "-9223371927366661543"
+					}
+				],
+				"pool_entries": 0,
+				"punctuation": false,
+				"references": 7,
+				"shared": false,
+				"surfaces": 6,
+				"unique_metrics": 3,
+				"unique_textures": 7
+			},
+			"frames": 453,
+			"frozen": true,
+			"max_gap_us": 25372,
+			"mean_fps": 45.2732208898437,
+			"p50_us": 22041,
+			"p95_us": 24308,
+			"p99_us": 25052,
+			"page": "communications",
+			"panel": "displays",
+			"panel_cap_count": 26,
+			"panel_cap_grouped": true,
+			"panel_face_count": 6,
+			"panel_face_grouped": true,
+			"panel_header_grouped": true,
+			"panel_header_windows": 4,
+			"panel_paint_entry_and_warmup": {
+				"cap_calls": 8,
+				"cap_us": 29388,
+				"face_calls": 2,
+				"face_us": 12361,
+				"header_calls": 2,
+				"header_skin_calls": 2,
+				"header_skin_us": 5425,
+				"header_us": 23037,
+				"supply_calls": 11,
+				"supply_us": 34705
+			},
+			"panel_paint_sample": {
+				"cap_calls": 0,
+				"cap_us": 0,
+				"face_calls": 0,
+				"face_us": 0,
+				"header_calls": 0,
+				"header_skin_calls": 0,
+				"header_skin_us": 0,
+				"header_us": 0,
+				"supply_calls": 0,
+				"supply_us": 0
+			},
+			"panel_supply_grouped": true,
+			"panel_supply_windows": 5,
+			"publications": 0,
+			"repeat": 1,
+			"wall_us": 10005915
+		},
+		{
+			"advanced_seconds": 10,
+			"canvas_draw_calls_max": 372,
+			"canvas_draw_calls_mean": 372.0,
+			"canvas_objects_mean": 1993.0,
+			"canvas_primitives_mean": 5764.0,
+			"canvas_samples": 28,
+			"digit_resources": {
+				"detail": [
+					{
+						"metric": "(7, 11, 1)",
+						"surface": "/root/CommsPanelCompare/BunkerInterface/@Control@3/@VBoxContainer@5/@VBoxContainer@294/@Control@295/CommsHeader",
+						"texture_id": "-9223371919078717521"
+					},
+					{
+						"metric": "(7, 12, 1)",
+						"surface": "/root/CommsPanelCompare/BunkerInterface/@Control@3/@VBoxContainer@5/@VBoxContainer@294/@Control@295/CommsHeader",
+						"texture_id": "-9223371918978054222"
+					},
+					{
+						"metric": "(5, 9, 1)",
+						"surface": "/root/CommsPanelCompare/BunkerInterface/@Control@3/@VBoxContainer@5/@VBoxContainer@294/@Control@295/@Control@296/@Label@384/ElectronicReadout",
+						"texture_id": "-9223371918659287122"
+					},
+					{
+						"metric": "(5, 9, 1)",
+						"surface": "/root/CommsPanelCompare/BunkerInterface/@Control@3/@VBoxContainer@5/@VBoxContainer@294/@Control@295/@Control@296/@Label@386/ElectronicReadout",
+						"texture_id": "-9223371918659287122"
+					},
+					{
+						"metric": "(5, 9, 1)",
+						"surface": "/root/CommsPanelCompare/BunkerInterface/@Control@3/@VBoxContainer@5/@VBoxContainer@294/@Control@295/@Control@296/@Label@360/ElectronicReadout",
+						"texture_id": "-9223371918659287122"
+					},
+					{
+						"metric": "(5, 9, 1)",
+						"surface": "/root/CommsPanelCompare/BunkerInterface/@Control@3/@VBoxContainer@5/@VBoxContainer@294/@Control@295/@Control@296/@Label@370/ElectronicReadout",
+						"texture_id": "-9223371918659287122"
+					},
+					{
+						"metric": "(5, 9, 1)",
+						"surface": "/root/CommsPanelCompare/BunkerInterface/@Control@3/@VBoxContainer@5/@VBoxContainer@294/@Control@295/@Control@296/@Label@383/ElectronicReadout",
+						"texture_id": "-9223371918659287122"
+					}
+				],
+				"pool_entries": 3,
+				"punctuation": false,
+				"references": 7,
+				"shared": true,
+				"surfaces": 6,
+				"unique_metrics": 3,
+				"unique_textures": 3
+			},
+			"frames": 427,
+			"frozen": false,
+			"max_gap_us": 44411,
+			"mean_fps": 42.6974253452517,
+			"p50_us": 22889,
+			"p95_us": 25128,
+			"p99_us": 41866,
+			"page": "communications",
+			"panel": "shared_atlas",
+			"panel_cap_count": 26,
+			"panel_cap_grouped": true,
+			"panel_face_count": 6,
+			"panel_face_grouped": true,
+			"panel_header_grouped": true,
+			"panel_header_windows": 4,
+			"panel_paint_entry_and_warmup": {
+				"cap_calls": 8,
+				"cap_us": 28514,
+				"face_calls": 2,
+				"face_us": 11849,
+				"header_calls": 3,
+				"header_skin_calls": 2,
+				"header_skin_us": 5231,
+				"header_us": 25111,
+				"supply_calls": 11,
+				"supply_us": 11932
+			},
+			"panel_paint_sample": {
+				"cap_calls": 0,
+				"cap_us": 0,
+				"face_calls": 0,
+				"face_us": 0,
+				"header_calls": 10,
+				"header_skin_calls": 0,
+				"header_skin_us": 0,
+				"header_us": 20641,
+				"supply_calls": 0,
+				"supply_us": 0
+			},
+			"panel_supply_grouped": true,
+			"panel_supply_windows": 5,
+			"publications": 10,
+			"repeat": 1,
+			"wall_us": 10000603
+		},
+		{
+			"advanced_seconds": 0,
+			"canvas_draw_calls_max": 369,
+			"canvas_draw_calls_mean": 369.0,
+			"canvas_objects_mean": 1993.0,
+			"canvas_primitives_mean": 5666.0,
+			"canvas_samples": 29,
+			"digit_resources": {
+				"detail": [
+					{
+						"metric": "(7, 11, 1)",
+						"surface": "/root/CommsPanelCompare/BunkerInterface/@Control@3/@VBoxContainer@5/@VBoxContainer@394/@Control@395/CommsHeader",
+						"texture_id": "-9223371910102906284"
+					},
+					{
+						"metric": "(7, 12, 1)",
+						"surface": "/root/CommsPanelCompare/BunkerInterface/@Control@3/@VBoxContainer@5/@VBoxContainer@394/@Control@395/CommsHeader",
+						"texture_id": "-9223371910002243523"
+					},
+					{
+						"metric": "(5, 9, 1)",
+						"surface": "/root/CommsPanelCompare/BunkerInterface/@Control@3/@VBoxContainer@5/@VBoxContainer@394/@Control@395/@Control@396/@Label@484/ElectronicReadout",
+						"texture_id": "-9223371909683476420"
+					},
+					{
+						"metric": "(5, 9, 1)",
+						"surface": "/root/CommsPanelCompare/BunkerInterface/@Control@3/@VBoxContainer@5/@VBoxContainer@394/@Control@395/@Control@396/@Label@486/ElectronicReadout",
+						"texture_id": "-9223371909683476420"
+					},
+					{
+						"metric": "(5, 9, 1)",
+						"surface": "/root/CommsPanelCompare/BunkerInterface/@Control@3/@VBoxContainer@5/@VBoxContainer@394/@Control@395/@Control@396/@Label@460/ElectronicReadout",
+						"texture_id": "-9223371909683476420"
+					},
+					{
+						"metric": "(5, 9, 1)",
+						"surface": "/root/CommsPanelCompare/BunkerInterface/@Control@3/@VBoxContainer@5/@VBoxContainer@394/@Control@395/@Control@396/@Label@470/ElectronicReadout",
+						"texture_id": "-9223371909683476420"
+					},
+					{
+						"metric": "(5, 9, 1)",
+						"surface": "/root/CommsPanelCompare/BunkerInterface/@Control@3/@VBoxContainer@5/@VBoxContainer@394/@Control@395/@Control@396/@Label@483/ElectronicReadout",
+						"texture_id": "-9223371909683476420"
+					}
+				],
+				"pool_entries": 3,
+				"punctuation": false,
+				"references": 7,
+				"shared": true,
+				"surfaces": 6,
+				"unique_metrics": 3,
+				"unique_textures": 3
+			},
+			"frames": 438,
+			"frozen": true,
+			"max_gap_us": 25966,
+			"mean_fps": 43.7782553405723,
+			"p50_us": 22595,
+			"p95_us": 24745,
+			"p99_us": 25227,
+			"page": "communications",
+			"panel": "shared_atlas",
+			"panel_cap_count": 26,
+			"panel_cap_grouped": true,
+			"panel_face_count": 6,
+			"panel_face_grouped": true,
+			"panel_header_grouped": true,
+			"panel_header_windows": 4,
+			"panel_paint_entry_and_warmup": {
+				"cap_calls": 8,
+				"cap_us": 28304,
+				"face_calls": 2,
+				"face_us": 11529,
+				"header_calls": 2,
+				"header_skin_calls": 2,
+				"header_skin_us": 5023,
+				"header_us": 23118,
+				"supply_calls": 11,
+				"supply_us": 11945
+			},
+			"panel_paint_sample": {
+				"cap_calls": 0,
+				"cap_us": 0,
+				"face_calls": 0,
+				"face_us": 0,
+				"header_calls": 0,
+				"header_skin_calls": 0,
+				"header_skin_us": 0,
+				"header_us": 0,
+				"supply_calls": 0,
+				"supply_us": 0
+			},
+			"panel_supply_grouped": true,
+			"panel_supply_windows": 5,
+			"publications": 0,
+			"repeat": 1,
+			"wall_us": 10004967
+		},
+		{
+			"advanced_seconds": 10,
+			"canvas_draw_calls_max": 342,
+			"canvas_draw_calls_mean": 342.0,
+			"canvas_objects_mean": 1993.0,
+			"canvas_primitives_mean": 5764.0,
+			"canvas_samples": 29,
+			"digit_resources": {
+				"detail": [
+					{
+						"metric": "(7, 11, 1)",
+						"surface": "/root/CommsPanelCompare/BunkerInterface/@Control@3/@VBoxContainer@5/@VBoxContainer@494/@Control@495/CommsHeader",
+						"texture_id": "-9223371901328422854"
+					},
+					{
+						"metric": "(7, 12, 1)",
+						"surface": "/root/CommsPanelCompare/BunkerInterface/@Control@3/@VBoxContainer@5/@VBoxContainer@494/@Control@495/CommsHeader",
+						"texture_id": "-9223371901227759552"
+					},
+					{
+						"metric": "(5, 9, 1)",
+						"surface": "/root/CommsPanelCompare/BunkerInterface/@Control@3/@VBoxContainer@5/@VBoxContainer@494/@Control@495/@Control@496/@Label@584/ElectronicReadout",
+						"texture_id": "-9223371900908992453"
+					},
+					{
+						"metric": "(5, 9, 1)",
+						"surface": "/root/CommsPanelCompare/BunkerInterface/@Control@3/@VBoxContainer@5/@VBoxContainer@494/@Control@495/@Control@496/@Label@586/ElectronicReadout",
+						"texture_id": "-9223371900858660802"
+					},
+					{
+						"metric": "(5, 9, 1)",
+						"surface": "/root/CommsPanelCompare/BunkerInterface/@Control@3/@VBoxContainer@5/@VBoxContainer@494/@Control@495/@Control@496/@Label@560/ElectronicReadout",
+						"texture_id": "-9223371900791551427"
+					},
+					{
+						"metric": "(5, 9, 1)",
+						"surface": "/root/CommsPanelCompare/BunkerInterface/@Control@3/@VBoxContainer@5/@VBoxContainer@494/@Control@495/@Control@496/@Label@570/ElectronicReadout",
+						"texture_id": "-9223371900741219781"
+					},
+					{
+						"metric": "(5, 9, 1)",
+						"surface": "/root/CommsPanelCompare/BunkerInterface/@Control@3/@VBoxContainer@5/@VBoxContainer@494/@Control@495/@Control@496/@Label@583/ElectronicReadout",
+						"texture_id": "-9223371900690888654"
+					}
+				],
+				"pool_entries": 0,
+				"punctuation": true,
+				"references": 7,
+				"shared": false,
+				"surfaces": 6,
+				"unique_metrics": 3,
+				"unique_textures": 7
+			},
+			"frames": 447,
+			"frozen": false,
+			"max_gap_us": 43985,
+			"mean_fps": 44.6500945892776,
+			"p50_us": 21864,
+			"p95_us": 24023,
+			"p99_us": 42085,
+			"page": "communications",
+			"panel": "punctuation",
+			"panel_cap_count": 26,
+			"panel_cap_grouped": true,
+			"panel_face_count": 6,
+			"panel_face_grouped": true,
+			"panel_header_grouped": true,
+			"panel_header_windows": 4,
+			"panel_paint_entry_and_warmup": {
+				"cap_calls": 8,
+				"cap_us": 29549,
+				"face_calls": 2,
+				"face_us": 12811,
+				"header_calls": 3,
+				"header_skin_calls": 2,
+				"header_skin_us": 5721,
+				"header_us": 25659,
+				"supply_calls": 11,
+				"supply_us": 34849
+			},
+			"panel_paint_sample": {
+				"cap_calls": 0,
+				"cap_us": 0,
+				"face_calls": 0,
+				"face_us": 0,
+				"header_calls": 10,
+				"header_skin_calls": 0,
+				"header_skin_us": 0,
+				"header_us": 21324,
+				"supply_calls": 0,
+				"supply_us": 0
+			},
+			"panel_supply_grouped": true,
+			"panel_supply_windows": 5,
+			"publications": 10,
+			"repeat": 1,
+			"wall_us": 10011177
+		},
+		{
+			"advanced_seconds": 0,
+			"canvas_draw_calls_max": 339,
+			"canvas_draw_calls_mean": 339.0,
+			"canvas_objects_mean": 1993.0,
+			"canvas_primitives_mean": 5666.0,
+			"canvas_samples": 30,
+			"digit_resources": {
+				"detail": [
+					{
+						"metric": "(7, 11, 1)",
+						"surface": "/root/CommsPanelCompare/BunkerInterface/@Control@3/@VBoxContainer@5/@VBoxContainer@594/@Control@595/CommsHeader",
+						"texture_id": "-9223371892235171504"
+					},
+					{
+						"metric": "(7, 12, 1)",
+						"surface": "/root/CommsPanelCompare/BunkerInterface/@Control@3/@VBoxContainer@5/@VBoxContainer@594/@Control@595/CommsHeader",
+						"texture_id": "-9223371892134507956"
+					},
+					{
+						"metric": "(5, 9, 1)",
+						"surface": "/root/CommsPanelCompare/BunkerInterface/@Control@3/@VBoxContainer@5/@VBoxContainer@594/@Control@595/@Control@596/@Label@684/ElectronicReadout",
+						"texture_id": "-9223371891815740851"
+					},
+					{
+						"metric": "(5, 9, 1)",
+						"surface": "/root/CommsPanelCompare/BunkerInterface/@Control@3/@VBoxContainer@5/@VBoxContainer@594/@Control@595/@Control@596/@Label@686/ElectronicReadout",
+						"texture_id": "-9223371891765409916"
+					},
+					{
+						"metric": "(5, 9, 1)",
+						"surface": "/root/CommsPanelCompare/BunkerInterface/@Control@3/@VBoxContainer@5/@VBoxContainer@594/@Control@595/@Control@596/@Label@660/ElectronicReadout",
+						"texture_id": "-9223371891698300352"
+					},
+					{
+						"metric": "(5, 9, 1)",
+						"surface": "/root/CommsPanelCompare/BunkerInterface/@Control@3/@VBoxContainer@5/@VBoxContainer@594/@Control@595/@Control@596/@Label@670/ElectronicReadout",
+						"texture_id": "-9223371891647968706"
+					},
+					{
+						"metric": "(5, 9, 1)",
+						"surface": "/root/CommsPanelCompare/BunkerInterface/@Control@3/@VBoxContainer@5/@VBoxContainer@594/@Control@595/@Control@596/@Label@683/ElectronicReadout",
+						"texture_id": "-9223371891597637559"
+					}
+				],
+				"pool_entries": 0,
+				"punctuation": true,
+				"references": 7,
+				"shared": false,
+				"surfaces": 6,
+				"unique_metrics": 3,
+				"unique_textures": 7
+			},
+			"frames": 456,
+			"frozen": true,
+			"max_gap_us": 27913,
+			"mean_fps": 45.5135606456218,
+			"p50_us": 21859,
+			"p95_us": 23756,
+			"p99_us": 24406,
+			"page": "communications",
+			"panel": "punctuation",
+			"panel_cap_count": 26,
+			"panel_cap_grouped": true,
+			"panel_face_count": 6,
+			"panel_face_grouped": true,
+			"panel_header_grouped": true,
+			"panel_header_windows": 4,
+			"panel_paint_entry_and_warmup": {
+				"cap_calls": 8,
+				"cap_us": 29204,
+				"face_calls": 2,
+				"face_us": 11952,
+				"header_calls": 2,
+				"header_skin_calls": 2,
+				"header_skin_us": 4737,
+				"header_us": 23310,
+				"supply_calls": 11,
+				"supply_us": 34437
+			},
+			"panel_paint_sample": {
+				"cap_calls": 0,
+				"cap_us": 0,
+				"face_calls": 0,
+				"face_us": 0,
+				"header_calls": 0,
+				"header_skin_calls": 0,
+				"header_skin_us": 0,
+				"header_us": 0,
+				"supply_calls": 0,
+				"supply_us": 0
+			},
+			"panel_supply_grouped": true,
+			"panel_supply_windows": 5,
+			"publications": 0,
+			"repeat": 1,
+			"wall_us": 10018992
+		},
+		{
+			"advanced_seconds": 10,
+			"canvas_draw_calls_max": 342,
+			"canvas_draw_calls_mean": 342.0,
+			"canvas_objects_mean": 1993.0,
+			"canvas_primitives_mean": 5764.0,
+			"canvas_samples": 29,
+			"digit_resources": {
+				"detail": [
+					{
+						"metric": "(7, 11, 1)",
+						"surface": "/root/CommsPanelCompare/BunkerInterface/@Control@3/@VBoxContainer@5/@VBoxContainer@694/@Control@695/CommsHeader",
+						"texture_id": "-9223371883309692378"
+					},
+					{
+						"metric": "(7, 12, 1)",
+						"surface": "/root/CommsPanelCompare/BunkerInterface/@Control@3/@VBoxContainer@5/@VBoxContainer@694/@Control@695/CommsHeader",
+						"texture_id": "-9223371883209030068"
+					},
+					{
+						"metric": "(5, 9, 1)",
+						"surface": "/root/CommsPanelCompare/BunkerInterface/@Control@3/@VBoxContainer@5/@VBoxContainer@694/@Control@695/@Control@696/@Label@784/ElectronicReadout",
+						"texture_id": "-9223371882890261991"
+					},
+					{
+						"metric": "(5, 9, 1)",
+						"surface": "/root/CommsPanelCompare/BunkerInterface/@Control@3/@VBoxContainer@5/@VBoxContainer@694/@Control@695/@Control@696/@Label@786/ElectronicReadout",
+						"texture_id": "-9223371882890261991"
+					},
+					{
+						"metric": "(5, 9, 1)",
+						"surface": "/root/CommsPanelCompare/BunkerInterface/@Control@3/@VBoxContainer@5/@VBoxContainer@694/@Control@695/@Control@696/@Label@760/ElectronicReadout",
+						"texture_id": "-9223371882890261991"
+					},
+					{
+						"metric": "(5, 9, 1)",
+						"surface": "/root/CommsPanelCompare/BunkerInterface/@Control@3/@VBoxContainer@5/@VBoxContainer@694/@Control@695/@Control@696/@Label@770/ElectronicReadout",
+						"texture_id": "-9223371882890261991"
+					},
+					{
+						"metric": "(5, 9, 1)",
+						"surface": "/root/CommsPanelCompare/BunkerInterface/@Control@3/@VBoxContainer@5/@VBoxContainer@694/@Control@695/@Control@696/@Label@783/ElectronicReadout",
+						"texture_id": "-9223371882890261991"
+					}
+				],
+				"pool_entries": 3,
+				"punctuation": true,
+				"references": 7,
+				"shared": true,
+				"surfaces": 6,
+				"unique_metrics": 3,
+				"unique_textures": 3
+			},
+			"frames": 447,
+			"frozen": false,
+			"max_gap_us": 42747,
+			"mean_fps": 44.6755267464483,
+			"p50_us": 21898,
+			"p95_us": 23920,
+			"p99_us": 41011,
+			"page": "communications",
+			"panel": "atlas_both",
+			"panel_cap_count": 26,
+			"panel_cap_grouped": true,
+			"panel_face_count": 6,
+			"panel_face_grouped": true,
+			"panel_header_grouped": true,
+			"panel_header_windows": 4,
+			"panel_paint_entry_and_warmup": {
+				"cap_calls": 8,
+				"cap_us": 29113,
+				"face_calls": 2,
+				"face_us": 12690,
+				"header_calls": 3,
+				"header_skin_calls": 2,
+				"header_skin_us": 5491,
+				"header_us": 25953,
+				"supply_calls": 11,
+				"supply_us": 12405
+			},
+			"panel_paint_sample": {
+				"cap_calls": 0,
+				"cap_us": 0,
+				"face_calls": 0,
+				"face_us": 0,
+				"header_calls": 10,
+				"header_skin_calls": 0,
+				"header_skin_us": 0,
+				"header_us": 20578,
+				"supply_calls": 0,
+				"supply_us": 0
+			},
+			"panel_supply_grouped": true,
+			"panel_supply_windows": 5,
+			"publications": 10,
+			"repeat": 1,
+			"wall_us": 10005478
+		},
+		{
+			"advanced_seconds": 0,
+			"canvas_draw_calls_max": 339,
+			"canvas_draw_calls_mean": 339.0,
+			"canvas_objects_mean": 1993.0,
+			"canvas_primitives_mean": 5666.0,
+			"canvas_samples": 30,
+			"digit_resources": {
+				"detail": [
+					{
+						"metric": "(7, 11, 1)",
+						"surface": "/root/CommsPanelCompare/BunkerInterface/@Control@3/@VBoxContainer@5/@VBoxContainer@794/@Control@795/CommsHeader",
+						"texture_id": "-9223371874333881780"
+					},
+					{
+						"metric": "(7, 12, 1)",
+						"surface": "/root/CommsPanelCompare/BunkerInterface/@Control@3/@VBoxContainer@5/@VBoxContainer@794/@Control@795/CommsHeader",
+						"texture_id": "-9223371874233219001"
+					},
+					{
+						"metric": "(5, 9, 1)",
+						"surface": "/root/CommsPanelCompare/BunkerInterface/@Control@3/@VBoxContainer@5/@VBoxContainer@794/@Control@795/@Control@796/@Label@884/ElectronicReadout",
+						"texture_id": "-9223371873914451892"
+					},
+					{
+						"metric": "(5, 9, 1)",
+						"surface": "/root/CommsPanelCompare/BunkerInterface/@Control@3/@VBoxContainer@5/@VBoxContainer@794/@Control@795/@Control@796/@Label@886/ElectronicReadout",
+						"texture_id": "-9223371873914451892"
+					},
+					{
+						"metric": "(5, 9, 1)",
+						"surface": "/root/CommsPanelCompare/BunkerInterface/@Control@3/@VBoxContainer@5/@VBoxContainer@794/@Control@795/@Control@796/@Label@860/ElectronicReadout",
+						"texture_id": "-9223371873914451892"
+					},
+					{
+						"metric": "(5, 9, 1)",
+						"surface": "/root/CommsPanelCompare/BunkerInterface/@Control@3/@VBoxContainer@5/@VBoxContainer@794/@Control@795/@Control@796/@Label@870/ElectronicReadout",
+						"texture_id": "-9223371873914451892"
+					},
+					{
+						"metric": "(5, 9, 1)",
+						"surface": "/root/CommsPanelCompare/BunkerInterface/@Control@3/@VBoxContainer@5/@VBoxContainer@794/@Control@795/@Control@796/@Label@883/ElectronicReadout",
+						"texture_id": "-9223371873914451892"
+					}
+				],
+				"pool_entries": 3,
+				"punctuation": true,
+				"references": 7,
+				"shared": true,
+				"surfaces": 6,
+				"unique_metrics": 3,
+				"unique_textures": 3
+			},
+			"frames": 454,
+			"frozen": true,
+			"max_gap_us": 29600,
+			"mean_fps": 45.3621770168034,
+			"p50_us": 21947,
+			"p95_us": 23883,
+			"p99_us": 24641,
+			"page": "communications",
+			"panel": "atlas_both",
+			"panel_cap_count": 26,
+			"panel_cap_grouped": true,
+			"panel_face_count": 6,
+			"panel_face_grouped": true,
+			"panel_header_grouped": true,
+			"panel_header_windows": 4,
+			"panel_paint_entry_and_warmup": {
+				"cap_calls": 8,
+				"cap_us": 28954,
+				"face_calls": 2,
+				"face_us": 12282,
+				"header_calls": 2,
+				"header_skin_calls": 2,
+				"header_skin_us": 5341,
+				"header_us": 23679,
+				"supply_calls": 11,
+				"supply_us": 12207
+			},
+			"panel_paint_sample": {
+				"cap_calls": 0,
+				"cap_us": 0,
+				"face_calls": 0,
+				"face_us": 0,
+				"header_calls": 0,
+				"header_skin_calls": 0,
+				"header_skin_us": 0,
+				"header_us": 0,
+				"supply_calls": 0,
+				"supply_us": 0
+			},
+			"panel_supply_grouped": true,
+			"panel_supply_windows": 5,
+			"publications": 0,
+			"repeat": 1,
+			"wall_us": 10008338
+		},
+		{
+			"advanced_seconds": 0,
+			"canvas_draw_calls_max": 339,
+			"canvas_draw_calls_mean": 339.0,
+			"canvas_objects_mean": 1993.0,
+			"canvas_primitives_mean": 5666.0,
+			"canvas_samples": 30,
+			"digit_resources": {
+				"detail": [
+					{
+						"metric": "(7, 11, 1)",
+						"surface": "/root/CommsPanelCompare/BunkerInterface/@Control@3/@VBoxContainer@5/@VBoxContainer@894/@Control@895/CommsHeader",
+						"texture_id": "-9223371865542621723"
+					},
+					{
+						"metric": "(7, 12, 1)",
+						"surface": "/root/CommsPanelCompare/BunkerInterface/@Control@3/@VBoxContainer@5/@VBoxContainer@894/@Control@895/CommsHeader",
+						"texture_id": "-9223371865441958287"
+					},
+					{
+						"metric": "(5, 9, 1)",
+						"surface": "/root/CommsPanelCompare/BunkerInterface/@Control@3/@VBoxContainer@5/@VBoxContainer@894/@Control@895/@Control@896/@Label@984/ElectronicReadout",
+						"texture_id": "-9223371865123191325"
+					},
+					{
+						"metric": "(5, 9, 1)",
+						"surface": "/root/CommsPanelCompare/BunkerInterface/@Control@3/@VBoxContainer@5/@VBoxContainer@894/@Control@895/@Control@896/@Label@986/ElectronicReadout",
+						"texture_id": "-9223371865123191325"
+					},
+					{
+						"metric": "(5, 9, 1)",
+						"surface": "/root/CommsPanelCompare/BunkerInterface/@Control@3/@VBoxContainer@5/@VBoxContainer@894/@Control@895/@Control@896/@Label@960/ElectronicReadout",
+						"texture_id": "-9223371865123191325"
+					},
+					{
+						"metric": "(5, 9, 1)",
+						"surface": "/root/CommsPanelCompare/BunkerInterface/@Control@3/@VBoxContainer@5/@VBoxContainer@894/@Control@895/@Control@896/@Label@970/ElectronicReadout",
+						"texture_id": "-9223371865123191325"
+					},
+					{
+						"metric": "(5, 9, 1)",
+						"surface": "/root/CommsPanelCompare/BunkerInterface/@Control@3/@VBoxContainer@5/@VBoxContainer@894/@Control@895/@Control@896/@Label@983/ElectronicReadout",
+						"texture_id": "-9223371865123191325"
+					}
+				],
+				"pool_entries": 3,
+				"punctuation": true,
+				"references": 7,
+				"shared": true,
+				"surfaces": 6,
+				"unique_metrics": 3,
+				"unique_textures": 3
+			},
+			"frames": 458,
+			"frozen": true,
+			"max_gap_us": 25700,
+			"mean_fps": 45.7365770885513,
+			"p50_us": 21614,
+			"p95_us": 23793,
+			"p99_us": 24451,
+			"page": "communications",
+			"panel": "atlas_both",
+			"panel_cap_count": 26,
+			"panel_cap_grouped": true,
+			"panel_face_count": 6,
+			"panel_face_grouped": true,
+			"panel_header_grouped": true,
+			"panel_header_windows": 4,
+			"panel_paint_entry_and_warmup": {
+				"cap_calls": 8,
+				"cap_us": 28471,
+				"face_calls": 2,
+				"face_us": 11017,
+				"header_calls": 2,
+				"header_skin_calls": 2,
+				"header_skin_us": 4807,
+				"header_us": 23472,
+				"supply_calls": 11,
+				"supply_us": 11954
+			},
+			"panel_paint_sample": {
+				"cap_calls": 0,
+				"cap_us": 0,
+				"face_calls": 0,
+				"face_us": 0,
+				"header_calls": 0,
+				"header_skin_calls": 0,
+				"header_skin_us": 0,
+				"header_us": 0,
+				"supply_calls": 0,
+				"supply_us": 0
+			},
+			"panel_supply_grouped": true,
+			"panel_supply_windows": 5,
+			"publications": 0,
+			"repeat": 2,
+			"wall_us": 10013867
+		},
+		{
+			"advanced_seconds": 10,
+			"canvas_draw_calls_max": 342,
+			"canvas_draw_calls_mean": 342.0,
+			"canvas_objects_mean": 1993.0,
+			"canvas_primitives_mean": 5764.0,
+			"canvas_samples": 29,
+			"digit_resources": {
+				"detail": [
+					{
+						"metric": "(7, 11, 1)",
+						"surface": "/root/CommsPanelCompare/BunkerInterface/@Control@3/@VBoxContainer@5/@VBoxContainer@994/@Control@995/CommsHeader",
+						"texture_id": "-9223371856751359937"
+					},
+					{
+						"metric": "(7, 12, 1)",
+						"surface": "/root/CommsPanelCompare/BunkerInterface/@Control@3/@VBoxContainer@5/@VBoxContainer@994/@Control@995/CommsHeader",
+						"texture_id": "-9223371856650696586"
+					},
+					{
+						"metric": "(5, 9, 1)",
+						"surface": "/root/CommsPanelCompare/BunkerInterface/@Control@3/@VBoxContainer@5/@VBoxContainer@994/@Control@995/@Control@996/@Label@1084/ElectronicReadout",
+						"texture_id": "-9223371856331929229"
+					},
+					{
+						"metric": "(5, 9, 1)",
+						"surface": "/root/CommsPanelCompare/BunkerInterface/@Control@3/@VBoxContainer@5/@VBoxContainer@994/@Control@995/@Control@996/@Label@1086/ElectronicReadout",
+						"texture_id": "-9223371856331929229"
+					},
+					{
+						"metric": "(5, 9, 1)",
+						"surface": "/root/CommsPanelCompare/BunkerInterface/@Control@3/@VBoxContainer@5/@VBoxContainer@994/@Control@995/@Control@996/@Label@1060/ElectronicReadout",
+						"texture_id": "-9223371856331929229"
+					},
+					{
+						"metric": "(5, 9, 1)",
+						"surface": "/root/CommsPanelCompare/BunkerInterface/@Control@3/@VBoxContainer@5/@VBoxContainer@994/@Control@995/@Control@996/@Label@1070/ElectronicReadout",
+						"texture_id": "-9223371856331929229"
+					},
+					{
+						"metric": "(5, 9, 1)",
+						"surface": "/root/CommsPanelCompare/BunkerInterface/@Control@3/@VBoxContainer@5/@VBoxContainer@994/@Control@995/@Control@996/@Label@1083/ElectronicReadout",
+						"texture_id": "-9223371856331929229"
+					}
+				],
+				"pool_entries": 3,
+				"punctuation": true,
+				"references": 7,
+				"shared": true,
+				"surfaces": 6,
+				"unique_metrics": 3,
+				"unique_textures": 3
+			},
+			"frames": 449,
+			"frozen": false,
+			"max_gap_us": 42355,
+			"mean_fps": 44.8223721337016,
+			"p50_us": 21832,
+			"p95_us": 23977,
+			"p99_us": 40260,
+			"page": "communications",
+			"panel": "atlas_both",
+			"panel_cap_count": 26,
+			"panel_cap_grouped": true,
+			"panel_face_count": 6,
+			"panel_face_grouped": true,
+			"panel_header_grouped": true,
+			"panel_header_windows": 4,
+			"panel_paint_entry_and_warmup": {
+				"cap_calls": 8,
+				"cap_us": 28272,
+				"face_calls": 2,
+				"face_us": 11086,
+				"header_calls": 3,
+				"header_skin_calls": 2,
+				"header_skin_us": 4871,
+				"header_us": 25420,
+				"supply_calls": 11,
+				"supply_us": 11898
+			},
+			"panel_paint_sample": {
+				"cap_calls": 0,
+				"cap_us": 0,
+				"face_calls": 0,
+				"face_us": 0,
+				"header_calls": 10,
+				"header_skin_calls": 0,
+				"header_skin_us": 0,
+				"header_us": 20626,
+				"supply_calls": 0,
+				"supply_us": 0
+			},
+			"panel_supply_grouped": true,
+			"panel_supply_windows": 5,
+			"publications": 10,
+			"repeat": 2,
+			"wall_us": 10017319
+		},
+		{
+			"advanced_seconds": 0,
+			"canvas_draw_calls_max": 339,
+			"canvas_draw_calls_mean": 339.0,
+			"canvas_objects_mean": 1993.0,
+			"canvas_primitives_mean": 5666.0,
+			"canvas_samples": 30,
+			"digit_resources": {
+				"detail": [
+					{
+						"metric": "(7, 11, 1)",
+						"surface": "/root/CommsPanelCompare/BunkerInterface/@Control@3/@VBoxContainer@5/@VBoxContainer@1094/@Control@1095/CommsHeader",
+						"texture_id": "-9223371847792326529"
+					},
+					{
+						"metric": "(7, 12, 1)",
+						"surface": "/root/CommsPanelCompare/BunkerInterface/@Control@3/@VBoxContainer@5/@VBoxContainer@1094/@Control@1095/CommsHeader",
+						"texture_id": "-9223371847691662813"
+					},
+					{
+						"metric": "(5, 9, 1)",
+						"surface": "/root/CommsPanelCompare/BunkerInterface/@Control@3/@VBoxContainer@5/@VBoxContainer@1094/@Control@1095/@Control@1096/@Label@1184/ElectronicReadout",
+						"texture_id": "-9223371847372896690"
+					},
+					{
+						"metric": "(5, 9, 1)",
+						"surface": "/root/CommsPanelCompare/BunkerInterface/@Control@3/@VBoxContainer@5/@VBoxContainer@1094/@Control@1095/@Control@1096/@Label@1186/ElectronicReadout",
+						"texture_id": "-9223371847322564580"
+					},
+					{
+						"metric": "(5, 9, 1)",
+						"surface": "/root/CommsPanelCompare/BunkerInterface/@Control@3/@VBoxContainer@5/@VBoxContainer@1094/@Control@1095/@Control@1096/@Label@1160/ElectronicReadout",
+						"texture_id": "-9223371847255455177"
+					},
+					{
+						"metric": "(5, 9, 1)",
+						"surface": "/root/CommsPanelCompare/BunkerInterface/@Control@3/@VBoxContainer@5/@VBoxContainer@1094/@Control@1095/@Control@1096/@Label@1170/ElectronicReadout",
+						"texture_id": "-9223371847205124064"
+					},
+					{
+						"metric": "(5, 9, 1)",
+						"surface": "/root/CommsPanelCompare/BunkerInterface/@Control@3/@VBoxContainer@5/@VBoxContainer@1094/@Control@1095/@Control@1096/@Label@1183/ElectronicReadout",
+						"texture_id": "-9223371847154792551"
+					}
+				],
+				"pool_entries": 0,
+				"punctuation": true,
+				"references": 7,
+				"shared": false,
+				"surfaces": 6,
+				"unique_metrics": 3,
+				"unique_textures": 7
+			},
+			"frames": 451,
+			"frozen": true,
+			"max_gap_us": 31274,
+			"mean_fps": 45.0866904089913,
+			"p50_us": 22050,
+			"p95_us": 24383,
+			"p99_us": 29413,
+			"page": "communications",
+			"panel": "punctuation",
+			"panel_cap_count": 26,
+			"panel_cap_grouped": true,
+			"panel_face_count": 6,
+			"panel_face_grouped": true,
+			"panel_header_grouped": true,
+			"panel_header_windows": 4,
+			"panel_paint_entry_and_warmup": {
+				"cap_calls": 8,
+				"cap_us": 28764,
+				"face_calls": 2,
+				"face_us": 12350,
+				"header_calls": 2,
+				"header_skin_calls": 2,
+				"header_skin_us": 5519,
+				"header_us": 23734,
+				"supply_calls": 11,
+				"supply_us": 34771
+			},
+			"panel_paint_sample": {
+				"cap_calls": 0,
+				"cap_us": 0,
+				"face_calls": 0,
+				"face_us": 0,
+				"header_calls": 0,
+				"header_skin_calls": 0,
+				"header_skin_us": 0,
+				"header_us": 0,
+				"supply_calls": 0,
+				"supply_us": 0
+			},
+			"panel_supply_grouped": true,
+			"panel_supply_windows": 5,
+			"publications": 0,
+			"repeat": 2,
+			"wall_us": 10002952
+		},
+		{
+			"advanced_seconds": 10,
+			"canvas_draw_calls_max": 342,
+			"canvas_draw_calls_mean": 342.0,
+			"canvas_objects_mean": 1993.0,
+			"canvas_primitives_mean": 5764.0,
+			"canvas_samples": 29,
+			"digit_resources": {
+				"detail": [
+					{
+						"metric": "(7, 11, 1)",
+						"surface": "/root/CommsPanelCompare/BunkerInterface/@Control@3/@VBoxContainer@5/@VBoxContainer@1194/@Control@1195/CommsHeader",
+						"texture_id": "-9223371838883625481"
+					},
+					{
+						"metric": "(7, 12, 1)",
+						"surface": "/root/CommsPanelCompare/BunkerInterface/@Control@3/@VBoxContainer@5/@VBoxContainer@1194/@Control@1195/CommsHeader",
+						"texture_id": "-9223371838782961536"
+					},
+					{
+						"metric": "(5, 9, 1)",
+						"surface": "/root/CommsPanelCompare/BunkerInterface/@Control@3/@VBoxContainer@5/@VBoxContainer@1194/@Control@1195/@Control@1196/@Label@1284/ElectronicReadout",
+						"texture_id": "-9223371838464194499"
+					},
+					{
+						"metric": "(5, 9, 1)",
+						"surface": "/root/CommsPanelCompare/BunkerInterface/@Control@3/@VBoxContainer@5/@VBoxContainer@1194/@Control@1195/@Control@1196/@Label@1286/ElectronicReadout",
+						"texture_id": "-9223371838413862379"
+					},
+					{
+						"metric": "(5, 9, 1)",
+						"surface": "/root/CommsPanelCompare/BunkerInterface/@Control@3/@VBoxContainer@5/@VBoxContainer@1194/@Control@1195/@Control@1196/@Label@1260/ElectronicReadout",
+						"texture_id": "-9223371838346753678"
+					},
+					{
+						"metric": "(5, 9, 1)",
+						"surface": "/root/CommsPanelCompare/BunkerInterface/@Control@3/@VBoxContainer@5/@VBoxContainer@1194/@Control@1195/@Control@1196/@Label@1270/ElectronicReadout",
+						"texture_id": "-9223371838296422361"
+					},
+					{
+						"metric": "(5, 9, 1)",
+						"surface": "/root/CommsPanelCompare/BunkerInterface/@Control@3/@VBoxContainer@5/@VBoxContainer@1194/@Control@1195/@Control@1196/@Label@1283/ElectronicReadout",
+						"texture_id": "-9223371838246090393"
+					}
+				],
+				"pool_entries": 0,
+				"punctuation": true,
+				"references": 7,
+				"shared": false,
+				"surfaces": 6,
+				"unique_metrics": 3,
+				"unique_textures": 7
+			},
+			"frames": 446,
+			"frozen": false,
+			"max_gap_us": 42692,
+			"mean_fps": 44.5961067598799,
+			"p50_us": 21859,
+			"p95_us": 24030,
+			"p99_us": 41453,
+			"page": "communications",
+			"panel": "punctuation",
+			"panel_cap_count": 26,
+			"panel_cap_grouped": true,
+			"panel_face_count": 6,
+			"panel_face_grouped": true,
+			"panel_header_grouped": true,
+			"panel_header_windows": 4,
+			"panel_paint_entry_and_warmup": {
+				"cap_calls": 8,
+				"cap_us": 28783,
+				"face_calls": 2,
+				"face_us": 11788,
+				"header_calls": 3,
+				"header_skin_calls": 2,
+				"header_skin_us": 4590,
+				"header_us": 25437,
+				"supply_calls": 11,
+				"supply_us": 34361
+			},
+			"panel_paint_sample": {
+				"cap_calls": 0,
+				"cap_us": 0,
+				"face_calls": 0,
+				"face_us": 0,
+				"header_calls": 10,
+				"header_skin_calls": 0,
+				"header_skin_us": 0,
+				"header_us": 21071,
+				"supply_calls": 0,
+				"supply_us": 0
+			},
+			"panel_supply_grouped": true,
+			"panel_supply_windows": 5,
+			"publications": 10,
+			"repeat": 2,
+			"wall_us": 10000873
+		},
+		{
+			"advanced_seconds": 0,
+			"canvas_draw_calls_max": 369,
+			"canvas_draw_calls_mean": 369.0,
+			"canvas_objects_mean": 1993.0,
+			"canvas_primitives_mean": 5666.0,
+			"canvas_samples": 29,
+			"digit_resources": {
+				"detail": [
+					{
+						"metric": "(7, 11, 1)",
+						"surface": "/root/CommsPanelCompare/BunkerInterface/@Control@3/@VBoxContainer@5/@VBoxContainer@1294/@Control@1295/CommsHeader",
+						"texture_id": "-9223371829773596125"
+					},
+					{
+						"metric": "(7, 12, 1)",
+						"surface": "/root/CommsPanelCompare/BunkerInterface/@Control@3/@VBoxContainer@5/@VBoxContainer@1294/@Control@1295/CommsHeader",
+						"texture_id": "-9223371829672933270"
+					},
+					{
+						"metric": "(5, 9, 1)",
+						"surface": "/root/CommsPanelCompare/BunkerInterface/@Control@3/@VBoxContainer@5/@VBoxContainer@1294/@Control@1295/@Control@1296/@Label@1384/ElectronicReadout",
+						"texture_id": "-9223371829354166182"
+					},
+					{
+						"metric": "(5, 9, 1)",
+						"surface": "/root/CommsPanelCompare/BunkerInterface/@Control@3/@VBoxContainer@5/@VBoxContainer@1294/@Control@1295/@Control@1296/@Label@1386/ElectronicReadout",
+						"texture_id": "-9223371829354166182"
+					},
+					{
+						"metric": "(5, 9, 1)",
+						"surface": "/root/CommsPanelCompare/BunkerInterface/@Control@3/@VBoxContainer@5/@VBoxContainer@1294/@Control@1295/@Control@1296/@Label@1360/ElectronicReadout",
+						"texture_id": "-9223371829354166182"
+					},
+					{
+						"metric": "(5, 9, 1)",
+						"surface": "/root/CommsPanelCompare/BunkerInterface/@Control@3/@VBoxContainer@5/@VBoxContainer@1294/@Control@1295/@Control@1296/@Label@1370/ElectronicReadout",
+						"texture_id": "-9223371829354166182"
+					},
+					{
+						"metric": "(5, 9, 1)",
+						"surface": "/root/CommsPanelCompare/BunkerInterface/@Control@3/@VBoxContainer@5/@VBoxContainer@1294/@Control@1295/@Control@1296/@Label@1383/ElectronicReadout",
+						"texture_id": "-9223371829354166182"
+					}
+				],
+				"pool_entries": 3,
+				"punctuation": false,
+				"references": 7,
+				"shared": true,
+				"surfaces": 6,
+				"unique_metrics": 3,
+				"unique_textures": 3
+			},
+			"frames": 436,
+			"frozen": true,
+			"max_gap_us": 28697,
+			"mean_fps": 43.521300432428,
+			"p50_us": 22769,
+			"p95_us": 24918,
+			"p99_us": 25656,
+			"page": "communications",
+			"panel": "shared_atlas",
+			"panel_cap_count": 26,
+			"panel_cap_grouped": true,
+			"panel_face_count": 6,
+			"panel_face_grouped": true,
+			"panel_header_grouped": true,
+			"panel_header_windows": 4,
+			"panel_paint_entry_and_warmup": {
+				"cap_calls": 8,
+				"cap_us": 28686,
+				"face_calls": 2,
+				"face_us": 11883,
+				"header_calls": 2,
+				"header_skin_calls": 2,
+				"header_skin_us": 5260,
+				"header_us": 23687,
+				"supply_calls": 11,
+				"supply_us": 12152
+			},
+			"panel_paint_sample": {
+				"cap_calls": 0,
+				"cap_us": 0,
+				"face_calls": 0,
+				"face_us": 0,
+				"header_calls": 0,
+				"header_skin_calls": 0,
+				"header_skin_us": 0,
+				"header_us": 0,
+				"supply_calls": 0,
+				"supply_us": 0
+			},
+			"panel_supply_grouped": true,
+			"panel_supply_windows": 5,
+			"publications": 0,
+			"repeat": 2,
+			"wall_us": 10018083
+		},
+		{
+			"advanced_seconds": 10,
+			"canvas_draw_calls_max": 372,
+			"canvas_draw_calls_mean": 372.0,
+			"canvas_objects_mean": 1993.0,
+			"canvas_primitives_mean": 5764.0,
+			"canvas_samples": 28,
+			"digit_resources": {
+				"detail": [
+					{
+						"metric": "(7, 11, 1)",
+						"surface": "/root/CommsPanelCompare/BunkerInterface/@Control@3/@VBoxContainer@5/@VBoxContainer@1394/@Control@1395/CommsHeader",
+						"texture_id": "-9223371820982335594"
+					},
+					{
+						"metric": "(7, 12, 1)",
+						"surface": "/root/CommsPanelCompare/BunkerInterface/@Control@3/@VBoxContainer@5/@VBoxContainer@1394/@Control@1395/CommsHeader",
+						"texture_id": "-9223371820881671711"
+					},
+					{
+						"metric": "(5, 9, 1)",
+						"surface": "/root/CommsPanelCompare/BunkerInterface/@Control@3/@VBoxContainer@5/@VBoxContainer@1394/@Control@1395/@Control@1396/@Label@1484/ElectronicReadout",
+						"texture_id": "-9223371820562905174"
+					},
+					{
+						"metric": "(5, 9, 1)",
+						"surface": "/root/CommsPanelCompare/BunkerInterface/@Control@3/@VBoxContainer@5/@VBoxContainer@1394/@Control@1395/@Control@1396/@Label@1486/ElectronicReadout",
+						"texture_id": "-9223371820562905174"
+					},
+					{
+						"metric": "(5, 9, 1)",
+						"surface": "/root/CommsPanelCompare/BunkerInterface/@Control@3/@VBoxContainer@5/@VBoxContainer@1394/@Control@1395/@Control@1396/@Label@1460/ElectronicReadout",
+						"texture_id": "-9223371820562905174"
+					},
+					{
+						"metric": "(5, 9, 1)",
+						"surface": "/root/CommsPanelCompare/BunkerInterface/@Control@3/@VBoxContainer@5/@VBoxContainer@1394/@Control@1395/@Control@1396/@Label@1470/ElectronicReadout",
+						"texture_id": "-9223371820562905174"
+					},
+					{
+						"metric": "(5, 9, 1)",
+						"surface": "/root/CommsPanelCompare/BunkerInterface/@Control@3/@VBoxContainer@5/@VBoxContainer@1394/@Control@1395/@Control@1396/@Label@1483/ElectronicReadout",
+						"texture_id": "-9223371820562905174"
+					}
+				],
+				"pool_entries": 3,
+				"punctuation": false,
+				"references": 7,
+				"shared": true,
+				"surfaces": 6,
+				"unique_metrics": 3,
+				"unique_textures": 3
+			},
+			"frames": 427,
+			"frozen": false,
+			"max_gap_us": 43593,
+			"mean_fps": 42.6613019330166,
+			"p50_us": 22926,
+			"p95_us": 25243,
+			"p99_us": 42328,
+			"page": "communications",
+			"panel": "shared_atlas",
+			"panel_cap_count": 26,
+			"panel_cap_grouped": true,
+			"panel_face_count": 6,
+			"panel_face_grouped": true,
+			"panel_header_grouped": true,
+			"panel_header_windows": 4,
+			"panel_paint_entry_and_warmup": {
+				"cap_calls": 8,
+				"cap_us": 29493,
+				"face_calls": 2,
+				"face_us": 12733,
+				"header_calls": 3,
+				"header_skin_calls": 2,
+				"header_skin_us": 5397,
+				"header_us": 25238,
+				"supply_calls": 11,
+				"supply_us": 12013
+			},
+			"panel_paint_sample": {
+				"cap_calls": 0,
+				"cap_us": 0,
+				"face_calls": 0,
+				"face_us": 0,
+				"header_calls": 10,
+				"header_skin_calls": 0,
+				"header_skin_us": 0,
+				"header_us": 20654,
+				"supply_calls": 0,
+				"supply_us": 0
+			},
+			"panel_supply_grouped": true,
+			"panel_supply_windows": 5,
+			"publications": 10,
+			"repeat": 2,
+			"wall_us": 10009071
+		},
+		{
+			"advanced_seconds": 0,
+			"canvas_draw_calls_max": 369,
+			"canvas_draw_calls_mean": 369.0,
+			"canvas_objects_mean": 1993.0,
+			"canvas_primitives_mean": 5666.0,
+			"canvas_samples": 29,
+			"digit_resources": {
+				"detail": [
+					{
+						"metric": "(7, 11, 1)",
+						"surface": "/root/CommsPanelCompare/BunkerInterface/@Control@3/@VBoxContainer@5/@VBoxContainer@1494/@Control@1495/CommsHeader",
+						"texture_id": "-9223371812023302055"
+					},
+					{
+						"metric": "(7, 12, 1)",
+						"surface": "/root/CommsPanelCompare/BunkerInterface/@Control@3/@VBoxContainer@5/@VBoxContainer@1494/@Control@1495/CommsHeader",
+						"texture_id": "-9223371811922639365"
+					},
+					{
+						"metric": "(5, 9, 1)",
+						"surface": "/root/CommsPanelCompare/BunkerInterface/@Control@3/@VBoxContainer@5/@VBoxContainer@1494/@Control@1495/@Control@1496/@Label@1584/ElectronicReadout",
+						"texture_id": "-9223371811603871213"
+					},
+					{
+						"metric": "(5, 9, 1)",
+						"surface": "/root/CommsPanelCompare/BunkerInterface/@Control@3/@VBoxContainer@5/@VBoxContainer@1494/@Control@1495/@Control@1496/@Label@1586/ElectronicReadout",
+						"texture_id": "-9223371811553539514"
+					},
+					{
+						"metric": "(5, 9, 1)",
+						"surface": "/root/CommsPanelCompare/BunkerInterface/@Control@3/@VBoxContainer@5/@VBoxContainer@1494/@Control@1495/@Control@1496/@Label@1560/ElectronicReadout",
+						"texture_id": "-9223371811486431134"
+					},
+					{
+						"metric": "(5, 9, 1)",
+						"surface": "/root/CommsPanelCompare/BunkerInterface/@Control@3/@VBoxContainer@5/@VBoxContainer@1494/@Control@1495/@Control@1496/@Label@1570/ElectronicReadout",
+						"texture_id": "-9223371811436099294"
+					},
+					{
+						"metric": "(5, 9, 1)",
+						"surface": "/root/CommsPanelCompare/BunkerInterface/@Control@3/@VBoxContainer@5/@VBoxContainer@1494/@Control@1495/@Control@1496/@Label@1583/ElectronicReadout",
+						"texture_id": "-9223371811385767628"
+					}
+				],
+				"pool_entries": 0,
+				"punctuation": false,
+				"references": 7,
+				"shared": false,
+				"surfaces": 6,
+				"unique_metrics": 3,
+				"unique_textures": 7
+			},
+			"frames": 435,
+			"frozen": true,
+			"max_gap_us": 27854,
+			"mean_fps": 43.4348043586577,
+			"p50_us": 22945,
+			"p95_us": 24903,
+			"p99_us": 25224,
+			"page": "communications",
+			"panel": "displays",
+			"panel_cap_count": 26,
+			"panel_cap_grouped": true,
+			"panel_face_count": 6,
+			"panel_face_grouped": true,
+			"panel_header_grouped": true,
+			"panel_header_windows": 4,
+			"panel_paint_entry_and_warmup": {
+				"cap_calls": 8,
+				"cap_us": 28686,
+				"face_calls": 2,
+				"face_us": 11521,
+				"header_calls": 2,
+				"header_skin_calls": 2,
+				"header_skin_us": 5570,
+				"header_us": 23222,
+				"supply_calls": 11,
+				"supply_us": 34434
+			},
+			"panel_paint_sample": {
+				"cap_calls": 0,
+				"cap_us": 0,
+				"face_calls": 0,
+				"face_us": 0,
+				"header_calls": 0,
+				"header_skin_calls": 0,
+				"header_skin_us": 0,
+				"header_us": 0,
+				"supply_calls": 0,
+				"supply_us": 0
+			},
+			"panel_supply_grouped": true,
+			"panel_supply_windows": 5,
+			"publications": 0,
+			"repeat": 2,
+			"wall_us": 10015010
+		},
+		{
+			"advanced_seconds": 10,
+			"canvas_draw_calls_max": 372,
+			"canvas_draw_calls_mean": 372.0,
+			"canvas_objects_mean": 1993.0,
+			"canvas_primitives_mean": 5764.0,
+			"canvas_samples": 28,
+			"digit_resources": {
+				"detail": [
+					{
+						"metric": "(7, 11, 1)",
+						"surface": "/root/CommsPanelCompare/BunkerInterface/@Control@3/@VBoxContainer@5/@VBoxContainer@1594/@Control@1595/CommsHeader",
+						"texture_id": "-9223371803114600125"
+					},
+					{
+						"metric": "(7, 12, 1)",
+						"surface": "/root/CommsPanelCompare/BunkerInterface/@Control@3/@VBoxContainer@5/@VBoxContainer@1594/@Control@1595/CommsHeader",
+						"texture_id": "-9223371803013937061"
+					},
+					{
+						"metric": "(5, 9, 1)",
+						"surface": "/root/CommsPanelCompare/BunkerInterface/@Control@3/@VBoxContainer@5/@VBoxContainer@1594/@Control@1595/@Control@1596/@Label@1684/ElectronicReadout",
+						"texture_id": "-9223371802695170125"
+					},
+					{
+						"metric": "(5, 9, 1)",
+						"surface": "/root/CommsPanelCompare/BunkerInterface/@Control@3/@VBoxContainer@5/@VBoxContainer@1594/@Control@1595/@Control@1596/@Label@1686/ElectronicReadout",
+						"texture_id": "-9223371802644838507"
+					},
+					{
+						"metric": "(5, 9, 1)",
+						"surface": "/root/CommsPanelCompare/BunkerInterface/@Control@3/@VBoxContainer@5/@VBoxContainer@1594/@Control@1595/@Control@1596/@Label@1660/ElectronicReadout",
+						"texture_id": "-9223371802577729262"
+					},
+					{
+						"metric": "(5, 9, 1)",
+						"surface": "/root/CommsPanelCompare/BunkerInterface/@Control@3/@VBoxContainer@5/@VBoxContainer@1594/@Control@1595/@Control@1596/@Label@1670/ElectronicReadout",
+						"texture_id": "-9223371802527397980"
+					},
+					{
+						"metric": "(5, 9, 1)",
+						"surface": "/root/CommsPanelCompare/BunkerInterface/@Control@3/@VBoxContainer@5/@VBoxContainer@1594/@Control@1595/@Control@1596/@Label@1683/ElectronicReadout",
+						"texture_id": "-9223371802477066163"
+					}
+				],
+				"pool_entries": 0,
+				"punctuation": false,
+				"references": 7,
+				"shared": false,
+				"surfaces": 6,
+				"unique_metrics": 3,
+				"unique_textures": 7
+			},
+			"frames": 429,
+			"frozen": false,
+			"max_gap_us": 45032,
+			"mean_fps": 42.8307940030499,
+			"p50_us": 22798,
+			"p95_us": 25032,
+			"p99_us": 42623,
+			"page": "communications",
+			"panel": "displays",
+			"panel_cap_count": 26,
+			"panel_cap_grouped": true,
+			"panel_face_count": 6,
+			"panel_face_grouped": true,
+			"panel_header_grouped": true,
+			"panel_header_windows": 4,
+			"panel_paint_entry_and_warmup": {
+				"cap_calls": 8,
+				"cap_us": 28545,
+				"face_calls": 2,
+				"face_us": 13288,
+				"header_calls": 3,
+				"header_skin_calls": 2,
+				"header_skin_us": 5289,
+				"header_us": 25486,
+				"supply_calls": 11,
+				"supply_us": 34534
+			},
+			"panel_paint_sample": {
+				"cap_calls": 0,
+				"cap_us": 0,
+				"face_calls": 0,
+				"face_us": 0,
+				"header_calls": 10,
+				"header_skin_calls": 0,
+				"header_skin_us": 0,
+				"header_us": 20107,
+				"supply_calls": 0,
+				"supply_us": 0
+			},
+			"panel_supply_grouped": true,
+			"panel_supply_windows": 5,
+			"publications": 10,
+			"repeat": 2,
+			"wall_us": 10016158
+		}
+	],
+	"cpu": "Intel(R) Pentium(R) CPU N4200 @ 1.10GHz",
+	"display_driver": "Windows",
+	"embedded": false,
+	"engine": "4.7.2-stable (official)",
+	"error": "",
+	"fixture": {
+		"case_count": 16,
+		"catalogue": {
+			"actual_ids": [
+				"orbital-001",
+				"orbital-002",
+				"orbital-003",
+				"orbital-004",
+				"orbital-005",
+				"orbital-006",
+				"orbital-007",
+				"orbital-008",
+				"orbital-009",
+				"orbital-010",
+				"orbital-011",
+				"orbital-012",
+				"orbital-013",
+				"orbital-014",
+				"orbital-015",
+				"orbital-016",
+				"orbital-017",
+				"orbital-018",
+				"orbital-019",
+				"orbital-020",
+				"orbital-021",
+				"orbital-022"
+			],
+			"known_ids": [
+				"orbital-001",
+				"orbital-002",
+				"orbital-003",
+				"orbital-004",
+				"orbital-005",
+				"orbital-006",
+				"orbital-007",
+				"orbital-008",
+				"orbital-009",
+				"orbital-010",
+				"orbital-011",
+				"orbital-012",
+				"orbital-013",
+				"orbital-014",
+				"orbital-015",
+				"orbital-016",
+				"orbital-017",
+				"orbital-018",
+				"orbital-019",
+				"orbital-020",
+				"orbital-021",
+				"orbital-022"
+			],
+			"revision": 0
+		},
+		"initial_scenario_second": 259200,
+		"sample_us": 10000000,
+		"scenario": "fresh production station, baked orbital catalogue",
+		"warmup_us": 2000000
+	},
+	"fps_limit": 60,
+	"fps_overlay": true,
+	"geometry_mode": "shapes",
+	"gpu": "ANGLE (Intel, Intel(R) HD Graphics 505 (0x00005A84) Direct3D11 vs_5_0 ps_5_0, D3D11-30.0.101.1003)",
+	"gpu_api": "OpenGL ES 3.0 (ANGLE 2.1.1 git hash: aaebda1c5a40)",
+	"gpu_driver_info": [
+		"",
+		""
+	],
+	"instrumented": false,
+	"interrupted": false,
+	"logical_cpus": 4,
+	"logistics_activity_preview": false,
+	"max_fps": 0,
+	"mesh_backend": "triangle_array",
+	"mode": "shared_graphics_compare",
+	"narrow_invalidation": false,
+	"os": "Windows",
+	"palette": "amber",
+	"power_static_cache": false,
+	"prepared_reuse": true,
+	"production_renderers": {
+		"comms": "native_ordered_equipment_regions",
+		"distribution": "cached",
+		"electrical": "native_prepared_shapes_regions",
+		"logistics": "native_retained_logical_infrastructure",
+		"network": "native_retained_backdrop_map",
+		"reclamation": "native_grouped_mimic_grouped_lamps",
+		"remote_node": "native_retained_backdrop_context_map",
+		"service": "native_batched_regions"
+	},
+	"protocol": "comms-atlas-compatibility-v4",
+	"regional_geometry": true,
+	"render_omit": "none",
+	"rendering_driver": "opengl3_angle",
+	"rendering_method": "gl_compatibility",
+	"resolution": "(1067.0, 600.0)",
+	"resolution_audit": {
+		"content_scale_aspect": 4,
+		"content_scale_factor": 1.0,
+		"content_scale_mode": 1,
+		"content_scale_size": "(1024, 600)",
+		"requested": "(1366, 768)",
+		"root_final": "[X: (1.280225, 0.0), Y: (0.0, 1.28), O: (0.0, 0.0)]",
+		"root_screen": "[X: (1.280225, 0.0), Y: (0.0, 1.28), O: (0.0, 0.0)]",
+		"root_stretch": "[X: (1.280225, 0.0), Y: (0.0, 1.28), O: (0.0, 0.0)]",
+		"root_visible_rect": "[P: (0.0, 0.0), S: (1067.0, 600.0)]",
+		"screen_dpi": 96,
+		"screen_scale": 1.0,
+		"screen_size": "(1366, 768)",
+		"window_mode": 3
+	},
+	"retained_mesh_resources": false,
+	"revision": "4e9f5c8da66ee295c015bbfff1f809b8c8f77d06",
+	"root_texture_size": "(1749.0, 984.0)",
+	"root_texture_size_note": "ViewportTexture.get_size() reported value; not physical framebuffer proof (Godot #110922)",
+	"schema": 1,
+	"section_invalidation": true,
+	"service_geometry_mode": "regional",
+	"shape_factor": "shapes",
+	"time_rate": 1,
+	"utc": "2026-12-09T19:56:21",
+	"vsync": false,
+	"vsync_actual": 0,
+	"vsync_reported": "0",
+	"wall_us": 196251819,
+	"window_size": "(1366, 768)"
+}

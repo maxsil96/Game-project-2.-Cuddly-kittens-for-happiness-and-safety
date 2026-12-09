@@ -22,7 +22,11 @@ const HEADER_HEIGHT := 38.0
 const ANTENNAS := ["SAT-01", "SAT-02", "HF-01", "VHF-01"]
 const RACKS := ["NET-01", "NET-02"]
 const COLUMN_WIDTH := 240.0
-const ANTENNA_STATUS_WIDTH := 196.0
+const ANTENNA_STATUS_WIDTH := 220.0
+const ANTENNA_BAY_TOP := 44.0
+const ANTENNA_BAY_BOTTOM := 256.0
+const ROUTE_LANE_TOP := 284.0
+const ROUTE_LANE_PITCH := 6.0
 const RACK_STACK_WIDTH := 86.0
 var _holder: Control
 var _canvas: Control
@@ -138,7 +142,8 @@ func _ready() -> void:
 	# independent header presents it on COMMS.
 	_summary = _placed_label(Rect2(), 11, "muted")
 	_summary.hide()
-	_make_button("catalogue", "open", Rect2(845, 40, 108, 23))
+	# Global navigation remains outside the physical VHF instrument.
+	_make_button("catalogue", "open", Rect2(845, 268, 108, 23))
 	_detail_title = _placed_label(Rect2(494, 319, 256, 14), 12, "text_bright")
 	_status = _placed_label(Rect2(494, 333, 256, 13), 10, "accent")
 	_power = _placed_label(Rect2(494, 346, 256, 13), 10, "text")
@@ -189,16 +194,14 @@ func _ready() -> void:
 	for id in ANTENNAS:
 		var x := float(ANTENNAS.find(id)) * 240.0
 		if id.begins_with("SAT"):
-			_make_button_row(id, ["off", "anti", "deice"], 43, 64)
-			_heat_labels[id] = _placed_label(Rect2(x+16, 67, 208, 14), 11, "text")
+			_make_button_row(id, ["off", "anti", "deice"], 82, 70)
+			_heat_labels[id] = _placed_label(Rect2(x+10, 106, 144, 14), 10, "text")
 			_heat_labels[id].horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-			_make_button_row(id, ["target", "track", "connect", "power"], 253, 50)
-			_make_button_row(id, ["assign", "upload"], 278, 62)
+			_make_antenna_bank(id, ["target", "track", "connect", "assign", "upload", "power"])
 		elif id == "HF-01":
-			_make_button_row(id, ["channel", "connect", "power", "assign"], 253, 50)
-			_make_button_row(id, ["query"], 278, 80)
+			_make_antenna_bank(id, ["channel", "connect", "assign", "query", "", "power"])
 		else:
-			_make_button_row(id, ["power"], 253, 80)
+			_make_antenna_bank(id, ["", "", "", "", "", "power"])
 	for id in RACKS:
 		var x := float(RACKS.find(id))*COLUMN_WIDTH
 		_make_button(id, "power", Rect2(x+8, 395, RACK_STACK_WIDTH, 23))
@@ -208,7 +211,18 @@ func _make_button_row(id: String, keys: Array, y: float, button_width: float) ->
 	var width := keys.size()*button_width + (keys.size()-1)*gap
 	var left := ANTENNAS.find(id)*COLUMN_WIDTH + (COLUMN_WIDTH-width)*0.5
 	for i in range(keys.size()):
-		_make_button(id, keys[i], Rect2(left+i*(button_width+gap), y, button_width, 23))
+		_make_button(id, keys[i], Rect2(left+i*(button_width+gap), y, button_width, 20))
+
+func _make_antenna_bank(id: String, keys: Array) -> void:
+	var x := float(ANTENNAS.find(id)) * COLUMN_WIDTH
+	for i in range(keys.size()):
+		# Deliberate empty slots retain a common power-control location.
+		if not String(keys[i]).is_empty():
+			_make_button(id, keys[i], Rect2(x+160, 104+i*25, 70, 23))
+
+func _antenna_bay_rect(id: String) -> Rect2:
+	return Rect2(float(ANTENNAS.find(id))*COLUMN_WIDTH+4, ANTENNA_BAY_TOP,
+		COLUMN_WIDTH-8, ANTENNA_BAY_BOTTOM-ANTENNA_BAY_TOP)
 
 func _fit_canvas() -> void:
 	# Match Electrical and Logistics: width-limited chrome, independent
@@ -619,8 +633,8 @@ func _sync_rows() -> void:
 			row.custom_minimum_size = Vector2.ZERO
 			_compact_button(row)
 			if id in ANTENNAS:
-				row.position = Vector2(ANTENNAS.find(id)*COLUMN_WIDTH+(COLUMN_WIDTH-ANTENNA_STATUS_WIDTH)*0.5, 216)
-				row.size = Vector2(ANTENNA_STATUS_WIDTH, 35)
+				row.position = Vector2(ANTENNAS.find(id)*COLUMN_WIDTH+(COLUMN_WIDTH-ANTENNA_STATUS_WIDTH)*0.5, 47)
+				row.size = Vector2(ANTENNA_STATUS_WIDTH, 33)
 			else:
 				row.position = Vector2(8+RACKS.find(id)*COLUMN_WIDTH, 340)
 				row.size = Vector2(RACK_STACK_WIDTH, 52)
@@ -869,7 +883,8 @@ func _kind(id: String) -> String:
 func _art_rect(id: String) -> Rect2:
 	if id in RACKS:
 		return Rect2(76+240*RACKS.find(id), 322, 128, 128)
-	return Rect2(52+240*ANTENNAS.find(id), 77, 136, 136)
+	# Retain the full 136-unit artwork and all metadata-derived overlays.
+	return Rect2(10+240*ANTENNAS.find(id), 115, 136, 136)
 
 func _fitted_art(id: String) -> Rect2:
 	if not _fitted_art_cache.has(id):
@@ -1217,11 +1232,11 @@ func _logical_path(id: String, rack: String) -> Dictionary:
 		var a := _anchor(id, "data_port")
 		var b := _anchor(rack, "data_port")
 		var column := ANTENNAS.find(id)
-		var gutter := float(column)*COLUMN_WIDTH + 7.0
-		if id == "HF-01":
-			gutter = 477.0
-		var lane := 307.0+float(column)*6.0
-		var points := PackedVector2Array([a, Vector2(a.x,205), Vector2(gutter,205), Vector2(gutter,lane), Vector2(b.x,lane), b])
+		# The compact banks free a direct downward escape from each artwork
+		# port. Keep the temporary rack ingress in the existing coordinates;
+		# the later processor pass can refine the shared routing corridor.
+		var lane := ROUTE_LANE_TOP + float(column)*ROUTE_LANE_PITCH
+		var points := PackedVector2Array([a, Vector2(a.x,lane), Vector2(b.x,lane), b])
 		var length := 0.0
 		var spans := PackedFloat32Array()
 		for i in range(points.size()-1):
@@ -1693,13 +1708,13 @@ func _draw_pair(target: Control) -> void:
 	var accent := _ink("accent")
 	var muted := _ink("muted")
 	if _coupled():
-		# Pair bracket lives in the free gutter between the two antenna assets.
+		# Pair indication in the cleared strip below the bays and above
+		# the logical routes, between the two metadata-derived port drops.
 		var pair_ink := accent if _shared_sat.data.active else muted
 		var pair_role := "accent" if _shared_sat.data.active else "text"
-		target.draw_polyline(PackedVector2Array([Vector2(196,133),Vector2(196,141),Vector2(284,141),Vector2(284,133)]),pair_ink,1.3,true)
-		_text_at(target, Vector2(203,112),"LONG RANGE",10,pair_role)
-		_text_at(target, Vector2(218,125),"SAT-LR",10,pair_role)
-		_text_at(target, Vector2(268,291),"PAIR CONTROL: SAT-01",10,"muted")
+		target.draw_polyline(PackedVector2Array([Vector2(182,258),Vector2(182,264),Vector2(298,264),Vector2(298,258)]),pair_ink,1.3,true)
+		_text_at(target, Vector2(193,276),"SAT-LR / PAIRED",10,pair_role)
+		_text_at(target, Vector2(332,276),"PAIR CONTROL: SAT-01",10,"muted")
 
 func _draw_equipment(target: Control, unit: Dictionary) -> void:
 	var bright := _ink("text_bright")
@@ -1707,6 +1722,14 @@ func _draw_equipment(target: Control, unit: Dictionary) -> void:
 	var accent := _ink("accent")
 	var id: String = unit.id
 	var kind := _kind(id)
+	if id in ANTENNAS:
+		var bay := _antenna_bay_rect(id)
+		var frame := _ink("border")
+		target.draw_rect(bay, frame, false)
+		target.draw_line(Vector2(bay.position.x, 81), Vector2(bay.end.x, 81), frame)
+		target.draw_line(Vector2(bay.position.x+152, 103), Vector2(bay.position.x+152, bay.end.y), frame)
+		if id.begins_with("SAT"):
+			target.draw_line(Vector2(bay.position.x, 103), Vector2(bay.end.x, 103), frame)
 	var tint := bright
 	if unit.operation_state in ["OFF","UNPOWERED","NEED START"]:
 		tint = Color(muted,0.55)

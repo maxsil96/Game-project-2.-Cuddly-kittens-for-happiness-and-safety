@@ -332,6 +332,19 @@ func _run() -> void:
 	for id in comms.ANTENNAS:
 		var row: Button = comms._rows[id]
 		check(is_equal_approx(row.size.x, comms.ANTENNA_STATUS_WIDTH), "Consistent antenna status width")
+		var bay: Rect2 = comms._antenna_bay_rect(id)
+		var antenna_art: Rect2 = comms._fitted_art(id)
+		check(bay.encloses(Rect2(row.position,row.size)) and bay.encloses(antenna_art) and antenna_art.size == Vector2(136,136), "Framed antenna preserves full artwork and identification strip " + id)
+		for key in comms._controls:
+			if not String(key).begins_with(id+"/"):
+				continue
+			var control: Button = comms._controls[key]
+			var bounds := Rect2(control.position, control.size)
+			check(bay.encloses(bounds), "Antenna control inside equipment bay " + key)
+			if not String(key).ends_with("/port"):
+				check(not bounds.intersects(antenna_art), "Antenna command clears artwork " + key)
+		var power_control: Button = comms._controls[id+"/power"]
+		check(is_equal_approx(power_control.position.y,229.0), "Common antenna power-control height " + id)
 	for id in comms.RACKS:
 		var row: Button = comms._rows[id]
 		var power: Button = comms._controls[id+"/power"]
@@ -7109,8 +7122,9 @@ func _test_comms_operator_interaction() -> void:
 		for rack in comms.RACKS:
 			var path: Dictionary = comms._logical_path(terminal,rack)
 			var points: PackedVector2Array = path.points
-			var row: Button = comms._rows[terminal]
-			check(row.position.y-points[1].y >= 8.0, "Upper route clears antenna status panel")
+			var bay: Rect2 = comms._antenna_bay_rect(terminal)
+			check(points[0] == comms._anchor(terminal,"data_port") and points[1].x == points[0].x and points[1].y >= bay.end.y + 8.0, "Route exits compact antenna bay directly below its port")
+			check(points[1].y == points[2].y and points[2].y < 305.0 and points[-1] == comms._anchor(rack,"data_port"), "Route crossover clears lower register and preserves rack port")
 	comms.select_device("HF-01")
 	await process_frame
 	check(comms._hf_detail.position.x+comms._hf_detail.size.x <= comms._exchange_label.position.x and comms._hf_detail.position.y+comms._hf_detail.size.y <= comms._controls["register/inspect"].position.y, "Equipment detail stays outside exchange and inspection controls")

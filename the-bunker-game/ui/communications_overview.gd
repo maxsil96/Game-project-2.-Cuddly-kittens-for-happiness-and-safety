@@ -22,7 +22,10 @@ const HEADER_HEIGHT := 38.0
 const ANTENNAS := ["SAT-01", "SAT-02", "HF-01", "VHF-01"]
 const RACKS := ["NET-01", "NET-02"]
 const COLUMN_WIDTH := 240.0
-const ANTENNA_STATUS_WIDTH := 220.0
+const ANTENNA_STATUS_WIDTH := 230.0
+const ANTENNA_ART_SIZE := 148.0
+const ANTENNA_BANK_X := 162.0
+const ANTENNA_BANK_Y := [106.0, 130.0, 156.0, 180.0, 204.0, 230.0]
 const ANTENNA_BAY_TOP := 44.0
 const ANTENNA_BAY_BOTTOM := 256.0
 const ROUTE_LANE_TOP := 284.0
@@ -50,6 +53,7 @@ var _path_glyphs: Array[Node2D] = []
 var _traffic_visual_key: Array = []
 var _controls: Dictionary = {}
 var _heat_labels: Dictionary = {}
+var _vhf_supply: Label
 var _predictions: Array = []
 var _shared_sat: Dictionary = {}
 var _assignment := ""
@@ -194,14 +198,16 @@ func _ready() -> void:
 	for id in ANTENNAS:
 		var x := float(ANTENNAS.find(id)) * 240.0
 		if id.begins_with("SAT"):
-			_make_button_row(id, ["off", "anti", "deice"], 82, 70)
-			_heat_labels[id] = _placed_label(Rect2(x+10, 106, 144, 14), 10, "text")
-			_heat_labels[id].horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+			_make_button_row(id, ["off", "anti", "deice"], 81, 72)
+			_heat_labels[id] = _placed_label(Rect2(x+10, 104, 144, 14), 10, "text")
+			_heat_labels[id].horizontal_alignment = HORIZONTAL_ALIGNMENT_LEFT
 			_make_antenna_bank(id, ["target", "track", "connect", "assign", "upload", "power"])
 		elif id == "HF-01":
 			_make_antenna_bank(id, ["channel", "connect", "assign", "query", "", "power"])
 		else:
 			_make_antenna_bank(id, ["", "", "", "", "", "power"])
+			# Only actual local supply is available for this receiver.
+			_vhf_supply = _placed_label(Rect2(x+ANTENNA_BANK_X, 121, 68, 34), 10, "text")
 	for id in RACKS:
 		var x := float(RACKS.find(id))*COLUMN_WIDTH
 		_make_button(id, "power", Rect2(x+8, 395, RACK_STACK_WIDTH, 23))
@@ -218,7 +224,7 @@ func _make_antenna_bank(id: String, keys: Array) -> void:
 	for i in range(keys.size()):
 		# Deliberate empty slots retain a common power-control location.
 		if not String(keys[i]).is_empty():
-			_make_button(id, keys[i], Rect2(x+160, 104+i*25, 70, 23))
+			_make_button(id, keys[i], Rect2(x+ANTENNA_BANK_X, ANTENNA_BANK_Y[i], 68, 22))
 
 func _antenna_bay_rect(id: String) -> Rect2:
 	return Rect2(float(ANTENNAS.find(id))*COLUMN_WIDTH+4, ANTENNA_BAY_TOP,
@@ -633,8 +639,11 @@ func _sync_rows() -> void:
 			row.custom_minimum_size = Vector2.ZERO
 			_compact_button(row)
 			if id in ANTENNAS:
-				row.position = Vector2(ANTENNAS.find(id)*COLUMN_WIDTH+(COLUMN_WIDTH-ANTENNA_STATUS_WIDTH)*0.5, 47)
-				row.size = Vector2(ANTENNA_STATUS_WIDTH, 33)
+				# The status/navigation surface is the bay's inset faceplate,
+				# not an additional floating frame above the instrument.
+				row.position = Vector2(ANTENNAS.find(id)*COLUMN_WIDTH+(COLUMN_WIDTH-ANTENNA_STATUS_WIDTH)*0.5, 45)
+				row.size = Vector2(ANTENNA_STATUS_WIDTH, 34)
+				row.alignment = HORIZONTAL_ALIGNMENT_LEFT
 			else:
 				row.position = Vector2(8+RACKS.find(id)*COLUMN_WIDTH, 340)
 				row.size = Vector2(RACK_STACK_WIDTH, 52)
@@ -856,6 +865,11 @@ func _update_buttons() -> void:
 			var routing := not _assignment.is_empty()
 			_set_control(port,"+" if routing and id != _assignment_original else "o",{"domain":"local","action":"assign_to" if routing else "select","target":id,"value":id},_choice_source.is_empty() and (not routing or id != _assignment_original))
 			_set_compact_style(port, "normal", "active_bg" if routing and id != _assignment_original else "panel", "accent" if routing and id != _assignment_original else "border")
+		if id == "VHF-01":
+			var supply: Dictionary = _consumers.get(id, {})
+			var caption: String = "%.2f DEL\n%.2f REQ" % [float(supply.delivered_kw), float(supply.requested_kw)] if supply.has("delivered_kw") and supply.has("requested_kw") else "-- DEL\n-- REQ"
+			if _vhf_supply.text != caption:
+				_vhf_supply.text = caption
 		if _sat_snapshot.has(id):
 			for i in range(3):
 				var heater: Button = _controls[id+"/"+["off","anti","deice"][i]]
@@ -883,8 +897,9 @@ func _kind(id: String) -> String:
 func _art_rect(id: String) -> Rect2:
 	if id in RACKS:
 		return Rect2(76+240*RACKS.find(id), 322, 128, 128)
-	# Retain the full 136-unit artwork and all metadata-derived overlays.
-	return Rect2(10+240*ANTENNAS.find(id), 115, 136, 136)
+	# Use the full left artwork well. The original source geometry,
+	# hit polygon and RF/ice anchors all follow this fitted rectangle.
+	return Rect2(6+240*ANTENNAS.find(id), 104, ANTENNA_ART_SIZE, ANTENNA_ART_SIZE)
 
 func _fitted_art(id: String) -> Rect2:
 	if not _fitted_art_cache.has(id):
@@ -1352,7 +1367,11 @@ func _outline(target: Control, poly: PackedVector2Array, ink: Color, dashed: boo
 
 func _status_point(id: String) -> Vector2:
 	var anchors: Dictionary = ArtGeometry.GEOMETRY[_kind(id)].anchors
-	return _anchor(id,"status_anchor") if anchors.has("status_anchor") else _fitted_art(id).position + Vector2(_fitted_art(id).size.x*0.75,16)
+	var at := _anchor(id,"status_anchor") if anchors.has("status_anchor") else _fitted_art(id).position + Vector2(_fitted_art(id).size.x*0.75,16)
+	if id in ANTENNAS:
+		# Keep the widest status/POST/drive legend clear of the control bank.
+		at.x = minf(at.x, float(ANTENNAS.find(id))*COLUMN_WIDTH + 120.0)
+	return at
 
 func _ice_hatch_color() -> Color:
 	return Color.html("#69b9ec") if palette_id == "amber" else _ink("warning")
@@ -1725,11 +1744,16 @@ func _draw_equipment(target: Control, unit: Dictionary) -> void:
 	if id in ANTENNAS:
 		var bay := _antenna_bay_rect(id)
 		var frame := _ink("border")
+		# Single outer frame; use a subdued divider only where it
+		# separates actual controls from the equipment illustration.
 		target.draw_rect(bay, frame, false)
-		target.draw_line(Vector2(bay.position.x, 81), Vector2(bay.end.x, 81), frame)
-		target.draw_line(Vector2(bay.position.x+152, 103), Vector2(bay.position.x+152, bay.end.y), frame)
-		if id.begins_with("SAT"):
-			target.draw_line(Vector2(bay.position.x, 103), Vector2(bay.end.x, 103), frame)
+		var x := bay.position.x - 4.0
+		target.draw_line(Vector2(x+158, 103), Vector2(x+158, 252), frame)
+		target.draw_line(Vector2(x+ANTENNA_BANK_X, 227), Vector2(x+230, 227), frame)
+		if not id.begins_with("SAT"):
+			_text_at(target, Vector2(x+10, 94), "HF / LONG RANGE" if id == "HF-01" else "VHF / LOCAL CONTROL", 10, "muted")
+		if id == "VHF-01":
+			_text_at(target, Vector2(x+ANTENNA_BANK_X, 117), "SUPPLY kW", 10, "muted")
 	var tint := bright
 	if unit.operation_state in ["OFF","UNPOWERED","NEED START"]:
 		tint = Color(muted,0.55)

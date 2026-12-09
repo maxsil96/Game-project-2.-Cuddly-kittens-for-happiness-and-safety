@@ -334,7 +334,11 @@ func _run() -> void:
 		check(is_equal_approx(row.size.x, comms.ANTENNA_STATUS_WIDTH), "Consistent antenna status width")
 		var bay: Rect2 = comms._antenna_bay_rect(id)
 		var antenna_art: Rect2 = comms._fitted_art(id)
-		check(bay.encloses(Rect2(row.position,row.size)) and bay.encloses(antenna_art) and antenna_art.size == Vector2(136,136), "Framed antenna preserves full artwork and identification strip " + id)
+		check(bay.encloses(Rect2(row.position,row.size)) and bay.encloses(antenna_art) and antenna_art.size == Vector2(comms.ANTENNA_ART_SIZE,comms.ANTENNA_ART_SIZE), "Framed antenna uses expanded artwork well and identification strip " + id)
+		check(row.alignment == HORIZONTAL_ALIGNMENT_LEFT and is_equal_approx(row.position.x, bay.position.x + 1.0), "Antenna status strip is integrated into frame " + id)
+		var status_at: Vector2 = comms._status_point(id)
+		var status_width: float = comms.get_theme_default_font().get_string_size(">> MOV", HORIZONTAL_ALIGNMENT_LEFT, -1, 10).x
+		check(status_at.x + maxf(status_width,32.0) <= bay.position.x + 154.0, "Antenna drive and POST legend clears command-bank divider " + id)
 		for key in comms._controls:
 			if not String(key).begins_with(id+"/"):
 				continue
@@ -344,7 +348,8 @@ func _run() -> void:
 			if not String(key).ends_with("/port"):
 				check(not bounds.intersects(antenna_art), "Antenna command clears artwork " + key)
 		var power_control: Button = comms._controls[id+"/power"]
-		check(is_equal_approx(power_control.position.y,229.0), "Common antenna power-control height " + id)
+		check(is_equal_approx(power_control.position.y,230.0), "Common antenna power-control height " + id)
+	check(comms._vhf_supply.text.contains("DEL") and comms._vhf_supply.text.contains("REQ"), "VHF local supply shows reported delivery and demand")
 	for id in comms.RACKS:
 		var row: Button = comms._rows[id]
 		var power: Button = comms._controls[id+"/power"]

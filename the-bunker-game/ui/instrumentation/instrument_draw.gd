@@ -6,6 +6,11 @@ const P = preload("res://ui/palettes.gd")
 # The caller owns hit geometry, state and redraw scheduling.
 # Compact profile shares the same housing/cap/depression treatment, with
 # reduced fixed insets and an actual separate two-pixel lamp gutter.
+# Temporary COMMS constituent diagnostic. Only explicitly marked active
+# surfaces suppress submissions; no global setting or altered layout.
+static func diagnostic_omits(target: CanvasItem, layer: String) -> bool:
+	return target.get_meta("comms_instrument_isolation","") == layer
+
 static func compact_button_layout(extent: Vector2, lamp: bool, depressed: bool) -> Dictionary:
 	var outer := Rect2(Vector2(0.5, 0.5), extent - Vector2.ONE)
 	var recess := outer.grow(-1.0)
@@ -96,6 +101,8 @@ static func _native_cap_command(target: CanvasItem, command: Array) -> void:
 		"hairline": target.draw_line(command[1],command[2],command[3])
 
 static func draw_compact_geometry(target: CanvasItem, plan: Dictionary) -> void:
+	if diagnostic_omits(target,"without_skins"):
+		return
 	for command in compact_geometry_source(plan):
 		_native_cap_command(target,command)
 
@@ -172,6 +179,8 @@ static func compact_geometry_supported(target: CanvasItem) -> bool:
 	return screen.x.is_finite() and screen.y.is_finite() and screen.origin.is_finite() and screen.x.x > 0.0 and screen.y.y > 0.0 and is_zero_approx(screen.x.y) and is_zero_approx(screen.y.x)
 
 static func replay_compact_geometry(target: CanvasItem, commands: Array) -> void:
+	if diagnostic_omits(target,"without_skins"):
+		return
 	for command in commands:
 		if command[0] == "triangles":
 			RenderingServer.canvas_item_add_triangle_array(target.get_canvas_item(),command[1],command[2],command[3])
@@ -183,6 +192,8 @@ static func replay_compact_geometry(target: CanvasItem, commands: Array) -> void
 # opaque negative-width lines retain their endpoints/ink in a native
 # PRIMITIVE_LINES list; they never become logical-width quads.
 static func draw_ordered_skin(target: CanvasItem, source: Array, prepared: bool = false) -> void:
+	if diagnostic_omits(target,"without_skins"):
+		return
 	if not prepared or not compact_geometry_supported(target):
 		for command in source:
 			_native_cap_command(target,command)
@@ -218,8 +229,9 @@ static func _draw_skin_hairlines(target: CanvasItem, points: PackedVector2Array,
 
 static func draw_compact_caption(target: CanvasItem, plan: Dictionary, font: Font) -> void:
 	var label_area: Rect2 = plan.layout.label
-	target.draw_string(font,Vector2(label_area.position.x+1.0,plan.baseline),plan.caption,HORIZONTAL_ALIGNMENT_CENTER,label_area.size.x-2.0,plan.pixels,plan.inks.ink)
-	if plan.focused:
+	if not diagnostic_omits(target,"without_conventional_text"):
+		target.draw_string(font,Vector2(label_area.position.x+1.0,plan.baseline),plan.caption,HORIZONTAL_ALIGNMENT_CENTER,label_area.size.x-2.0,plan.pixels,plan.inks.ink)
+	if plan.focused and not diagnostic_omits(target,"without_skins"):
 		var outer: Rect2 = plan.layout.outer
 		target.draw_rect(outer.grow(-2.0),plan.focus_ink,false,1.0)
 
@@ -323,6 +335,8 @@ static func draw_button(target: CanvasItem, rect: Rect2, caption: String, palett
 	target.draw_set_transform_matrix(base_transform)
 
 static func draw_centered_label(target: CanvasItem, rect: Rect2, legend: String, ink: Color, fs: int = 14) -> void:
+	if diagnostic_omits(target,"without_conventional_text"):
+		return
 	var font := P.technical_font()
 	var baseline := rect.position.y + (rect.size.y - font.get_height(fs)) * 0.5 + font.get_ascent(fs)
 	target.draw_string(font, Vector2(rect.position.x, baseline), legend, HORIZONTAL_ALIGNMENT_CENTER, rect.size.x, fs, ink)
@@ -365,6 +379,8 @@ static func faceplate_text_x(area: Rect2, fitted_width: float, alignment: Horizo
 	return area.position.x
 
 static func _faceplate_text(target: CanvasItem, area: Rect2, value: String, ink: Color, fs: int, alignment: HorizontalAlignment = HORIZONTAL_ALIGNMENT_LEFT, direct: bool = false) -> void:
+	if diagnostic_omits(target,"without_conventional_text"):
+		return
 	if value.is_empty() or not area.has_area():
 		return
 	var font := P.technical_font()
@@ -407,7 +423,8 @@ static func draw_faceplate(target: CanvasItem, extent: Vector2, rack: bool, iden
 	_faceplate_text(target,layout.identity,identity,P.color(palette_id,"text_bright"),11,HORIZONTAL_ALIGNMENT_LEFT,use_prepared)
 	var state_ink := P.color(palette_id,state_role)
 	_faceplate_text(target,layout.state_text,"["+state+"]",state_ink,10 if rack else 11,layout.state_alignment,use_prepared)
-	target.draw_rect(layout.state_marker,state_ink)
+	if not diagnostic_omits(target,"without_skins"):
+		target.draw_rect(layout.state_marker,state_ink)
 	var secondary_ink := P.color(palette_id,"muted") if rack and context in ["FREE","UNAVAILABLE"] else context_ink
 	_faceplate_text(target,layout.context,context,secondary_ink,10 if rack else 11,HORIZONTAL_ALIGNMENT_LEFT,use_prepared)
 

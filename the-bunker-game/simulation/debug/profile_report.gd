@@ -191,7 +191,8 @@ static func _isolation_summary(result: Dictionary) -> String:
 			float(graph.get("p99_us", 0)) / 1000.0, float(graph.get("max_gap_us", 0)) / 1000.0, row.advanced_seconds,
 			"%.1f / %.1f" % [graph.get("canvas_draw_calls_mean", 0.0), graph.get("canvas_primitives_mean", 0.0)] if graph.get("canvas_samples", 0) > 0 else "unavailable"])
 	if comms:
-		lines.append("COMMS only: two reversed frozen passes; independent omissions are not additive or GPU timings. Shell-only retains the common interface and COMMS layout allocation. Idle fixture does not establish active traffic cost.")
+		lines.append("Protocol: %s" % result.get("protocol", ""))
+		lines.append("COMMS only: two reversed frozen passes; independent omissions are not additive or GPU timings. Native digits retains all visuals. Skins/text/cores/halos affect modernized surfaces only; shell, underlying body and native controls remain. Idle fixture does not establish active traffic cost.")
 	elif timing:
 		lines.append("Adjacent identical fixture pairs alternate instrumentation order. Only timed cases attach scopes during sampling. Full scope/step/graphics profiles in JSON; exclusive sums do not represent total CPU/GPU work.")
 		for row in result.get("isolation", []):

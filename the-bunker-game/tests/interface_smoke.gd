@@ -4996,9 +4996,10 @@ func _test_graphics_isolation() -> void:
 
 func _test_comms_broad_isolation() -> void:
 	var plan := GraphicsIsolation.comms_cases()
-	check(plan.size() == 20 and plan[0].omit == "none" and plan[-1].omit == "none","COMMS-only isolation has reversed full references")
-	for i in range(10):
-		check(plan[i].omit == plan[19-i].omit and plan[i].page == "communications" and plan[i].frozen,"COMMS omission cases are paired and frozen")
+	check(plan.size() == 14 and plan[0].omit == "none" and plan[-1].omit == "none","COMMS-only isolation has reversed full references")
+	var expected := ["none","native_digits","without_skins","without_conventional_text","without_segmented_cores","without_led_halos","without_instrumentation"]
+	for i in range(7):
+		check(plan[i].omit == expected[i] and plan[i].omit == plan[13-i].omit and plan[i].page == "communications" and plan[i].frozen,"COMMS omission cases are paired and frozen")
 	var app = Scene.instantiate()
 	app.station_session = Session.new(TimingFixture.new())
 	root.add_child(app)
@@ -5011,7 +5012,7 @@ func _test_comms_broad_isolation() -> void:
 	var cap := Engine.max_fps
 	check(app._start_graphics_isolation(true,false,false,false,true),"COMMS isolation opens detached fixture")
 	if app._graphics_isolation != null:
-		for i in range(10):
+		for i in range(7):
 			app._graphics_isolation.index = i
 			app._begin_graphics_isolation_case()
 			if app._graphics_isolation == null:
@@ -5020,7 +5021,15 @@ func _test_comms_broad_isolation() -> void:
 			var instrument = app._communications
 			var omit: String = plan[i].omit
 			check(instrument.debug_isolation == omit and app.page == "communications" and app.station_session.is_config_paused() and Engine.max_fps == 0,"COMMS case selects expected frozen instrument "+omit)
-			check(instrument._holder.visible == (omit != "shell_only") and instrument._body_canvas.visible == (omit != "without_body") and instrument._routes_canvas.visible == (omit != "without_routes") and instrument._header_canvas.visible == (omit != "without_instrumentation"),"COMMS omission uses the authored region only "+omit)
+			check(instrument._holder.visible and instrument._body_canvas.visible and instrument._routes_canvas.visible and instrument._header_canvas.visible == (omit != "without_instrumentation"),"COMMS omission retains underlying regions "+omit)
+			var marked: String = omit if omit in ["without_skins","without_conventional_text","without_segmented_cores","without_led_halos"] else ""
+			var surfaces: Array = [instrument._header_canvas,instrument._annunciator_canvas]
+			surfaces.append_array(instrument._cap_banks.values())
+			surfaces.append_array(instrument._faceplates.values())
+			surfaces.append_array(instrument._reading_faces.values())
+			for surface in surfaces:
+				check(surface.get_meta("comms_instrument_isolation","") == marked,"COMMS constituent case marks only current instrument surfaces "+omit)
+			check(not instrument._body_canvas.has_meta("comms_instrument_isolation") and not instrument._routes_canvas.has_meta("comms_instrument_isolation") and instrument._prepared_digits == (omit != "native_digits") and instrument._prepared_skins,"COMMS preserves native skin path and isolates digit reference "+omit)
 			check(app.station_session.state.export_state() == app._graphics_isolation_baseline,"COMMS presentation omission preserves fixture state")
 			await process_frame
 		if app._graphics_isolation != null:

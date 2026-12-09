@@ -168,18 +168,22 @@ static func _compact_glyph(target: CanvasItem, at: Vector2, ch: String, pixels: 
 	if _numeric_char(ch):
 		var region := compact_atlas_region(int(ch),metrics,ghosts)
 		var atlas := _compact_atlas(target,metrics)
-		if halo_ink.a > 0.0:
+		if halo_ink.a > 0.0 and not Draw.diagnostic_omits(target,"without_led_halos"):
 			var halo := compact_halo_region(int(ch),metrics)
 			var halo_dest := Rect2(origin-Vector2.ONE/scale,Vector2(halo.size)/scale)
 			if batch:
 				pending.append([atlas,halo_dest,Rect2(halo),halo_ink])
 			else:
 				target.draw_texture_rect_region(atlas,halo_dest,Rect2(halo),halo_ink)
+		if Draw.diagnostic_omits(target,"without_segmented_cores"):
+			return
 		var core_dest := Rect2(origin,Vector2(metrics.x,metrics.y)/scale)
 		if batch:
 			pending.append([atlas,core_dest,Rect2(region),ink])
 		else:
 			target.draw_texture_rect_region(atlas,core_dest,Rect2(region),ink)
+	elif Draw.diagnostic_omits(target,"without_segmented_cores"):
+		return
 	elif ch == "." or ch == ":":
 		var dot := Vector2.ONE*metrics.z
 		if ch == ".":
@@ -196,6 +200,8 @@ static func _compact_glyph(target: CanvasItem, at: Vector2, ch: String, pixels: 
 			target.draw_rect(Rect2(origin+Vector2(floorf(float(metrics.x-metrics.z)*0.5),maxf(0.0,float(bar.position.y-2)))/scale,Vector2(metrics.z,minf(5.0,float(metrics.y)))/scale),ink)
 
 static func _glyph(target: CanvasItem, at: Vector2, ch: String, pixels: int, ink: Color) -> void:
+	if Draw.diagnostic_omits(target,"without_segmented_cores"):
+		return
 	var pitch := _segment_width(ch, pixels)
 	var h := maxf(7.0, float(pixels - 1))
 	var w := pitch - 1.0
@@ -266,6 +272,8 @@ static func _run_width(run: Dictionary) -> float:
 	return P.technical_font().get_string_size(run.text, HORIZONTAL_ALIGNMENT_LEFT, -1, run.pixels).x
 
 static func draw_label(target: CanvasItem, at: Vector2, value: String, palette_id: String, pixels: int = 11, role: String = "text", alignment: HorizontalAlignment = HORIZONTAL_ALIGNMENT_LEFT) -> void:
+	if Draw.diagnostic_omits(target,"without_conventional_text"):
+		return
 	var font := P.technical_font()
 	var width := 0.0 if alignment == HORIZONTAL_ALIGNMENT_LEFT else font.get_string_size(value, HORIZONTAL_ALIGNMENT_LEFT, -1, pixels).x
 	target.draw_string(font, at - Vector2(_offset(width, alignment), 0), value, HORIZONTAL_ALIGNMENT_LEFT, -1, pixels, P.color(palette_id, role))
@@ -479,7 +487,8 @@ static func draw_prepared_readout(target: CanvasItem, at: Vector2, layout: Dicti
 			last_role = next_role
 		if run.get("marker", false):
 			compact_run = false
-			target.draw_rect(Rect2(x+4.0,-6,4,5),ink)
+			if not Draw.diagnostic_omits(target,"without_skins"):
+				target.draw_rect(Rect2(x+4.0,-6,4,5),ink)
 		elif run.segment:
 			if snap_compact and int(run.pixels) < 14 and compact_pixel_advance("0",run.pixels,screen.x.x) >= 4:
 				if not compact_run:
@@ -492,7 +501,8 @@ static func draw_prepared_readout(target: CanvasItem, at: Vector2, layout: Dicti
 				_glyph(target, Vector2(x, 0), run.text, run.pixels, ink)
 		else:
 			compact_run = false
-			target.draw_string(font, Vector2(x, 0), run.text, HORIZONTAL_ALIGNMENT_LEFT, -1, run.pixels, ink)
+			if not Draw.diagnostic_omits(target,"without_conventional_text"):
+				target.draw_string(font, Vector2(x, 0), run.text, HORIZONTAL_ALIGNMENT_LEFT, -1, run.pixels, ink)
 		x += float(run.advance)
 	if not pending.is_empty():
 		_flush_compact_regions(target,pending)

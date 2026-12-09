@@ -1920,6 +1920,8 @@ func _draw_traffic() -> void:
 
 # Keep changing countdowns and exchange counts out of the equipment canvas.
 func _header_text(pos: Vector2, value: String, font_size: int, role: String) -> void:
+	if InstrumentDraw.diagnostic_omits(_header_canvas,"without_conventional_text"):
+		return
 	_header_canvas.draw_string(get_theme_default_font(), pos, value, HORIZONTAL_ALIGNMENT_LEFT, -1, font_size, _ink(role))
 
 func _header_right(pos: Vector2, value: String, font_size: int, role: String) -> void:
@@ -2054,7 +2056,8 @@ func _draw_header() -> void:
 	# Operational counts, not diagnostic health assessments.
 	for i in range(3):
 		var x := 190.0 + i * 88.0 + shift
-		_header_canvas.draw_rect(Rect2(x, 1, 84, 34), frame, false)
+		if not InstrumentDraw.diagnostic_omits(_header_canvas,"without_skins"):
+			_header_canvas.draw_rect(Rect2(x, 1, 84, 34), frame, false)
 		_header_text(Vector2(x + 5, 12), ["EQUIPMENT", "LINK", "PROCESSING"][i], 10, "muted")
 		_header_readout(i,Vector2(x+5,28),values[i],12,"text_bright",74.0,HORIZONTAL_ALIGNMENT_LEFT)
 	# Contact forecasts and live exchange count retain their original meanings.
@@ -2064,7 +2067,8 @@ func _draw_header() -> void:
 	for i in range(starts.size()):
 		var x: float = starts[i] + shift
 		var right: float = ends[i] + shift
-		_header_canvas.draw_line(Vector2(x, 3), Vector2(x, 34), frame)
+		if not InstrumentDraw.diagnostic_omits(_header_canvas,"without_skins"):
+			_header_canvas.draw_line(Vector2(x, 3), Vector2(x, 34), frame)
 		_header_right(Vector2(right, 12), captions[i], 10, "muted")
 		var value: String = values[3 + i]
 		var role := _header_value_role(i+3,value,bool(values[8]))
@@ -2072,7 +2076,8 @@ func _draw_header() -> void:
 			_header_readout(i+3,Vector2(right,30),value,15,role,right-x-4.0,HORIZONTAL_ALIGNMENT_RIGHT)
 		else:
 			_draw_header_display(i+3,Vector2(x+4.0,16),value,role,right-x-4.0)
-	_header_canvas.draw_line(Vector2(0, HEADER_HEIGHT - 1), Vector2(CANVAS.x + shift, HEADER_HEIGHT - 1), frame)
+	if not InstrumentDraw.diagnostic_omits(_header_canvas,"without_skins"):
+		_header_canvas.draw_line(Vector2(0, HEADER_HEIGHT - 1), Vector2(CANVAS.x + shift, HEADER_HEIGHT - 1), frame)
 	if capture != null:
 		capture.end_scope()
 
@@ -2197,9 +2202,24 @@ func _draw_pair(target: Control) -> void:
 # Called after the detached fixture has published its initial view. A new
 # overview is constructed for every case; no hidden nodes survive a case.
 func apply_debug_isolation(omit: String) -> bool:
-	if omit != debug_isolation or omit not in ["none","without_instrumentation","without_antenna_art","without_net_art","without_structure","without_fixed_legends","without_routes","without_observed_overlays","without_body","shell_only"]:
+	if omit != debug_isolation or omit not in ["none","native_digits","without_skins","without_conventional_text","without_segmented_cores","without_led_halos","without_instrumentation","without_antenna_art","without_net_art","without_structure","without_fixed_legends","without_routes","without_observed_overlays","without_body","shell_only"]:
 		return false
 	match omit:
+		"native_digits":
+			set_prepared_instrumentation(true,false)
+		"without_skins", "without_conventional_text", "without_segmented_cores", "without_led_halos":
+			# Every case owns a fresh instrument. Never mark the shared shell,
+			# ordinary controls, or underlying body and traffic surfaces.
+			var surfaces: Array = [_header_canvas,_annunciator_canvas]
+			for cap in _controls.values():
+				if cap is CompactCap:
+					surfaces.append(cap)
+			surfaces.append_array(_cap_banks.values())
+			surfaces.append_array(_faceplates.values())
+			surfaces.append_array(_reading_faces.values())
+			for surface in surfaces:
+				surface.set_meta("comms_instrument_isolation",omit)
+				surface.queue_redraw()
 		"without_instrumentation":
 			_header_canvas.hide()
 			_annunciator_canvas.hide()

@@ -12,6 +12,7 @@ var latch: Specimen
 var feedback: Label
 var presses := 0
 var mfd_keys: Array[SoftkeyStudy] = []
+var mfd_end_light_keys: Array[SoftkeyStudy] = []
 var mfd_side_keys: Array = []
 var mfd_feedback: Label
 var mfd_selected := 1
@@ -179,6 +180,7 @@ class PanelSample:
 ## Workshop-only derivatives; the production softkey remains unchanged.
 class SoftkeyStudy:
 	extends "res://ui/mfd_softkey.gd"
+	var centered_end_lights := false
 
 	func _draw() -> void:
 		var extent := size
@@ -253,10 +255,14 @@ class SoftkeyStudy:
 				var baseline := extent.y - 7.0 - font.get_descent(14) + y_shift
 				draw_string(font, Vector2(5, baseline), command, HORIZONTAL_ALIGNMENT_CENTER, extent.x - 10, 14, ink)
 				if subsystem_active:
-					# Selected subsystem retains the illuminated side brackets.
 					for x in [2.0, extent.x - 2.0]:
-						draw_line(Vector2(x, 6), Vector2(x, 13), accent, 2.0)
-						draw_line(Vector2(x, extent.y - 13), Vector2(x, extent.y - 6), accent, 2.0)
+						if centered_end_lights:
+							# One centered light per end, same thickness as the brackets.
+							var cy := extent.y * 0.5
+							draw_line(Vector2(x, cy - 3.5), Vector2(x, cy + 3.5), accent, 2.0)
+						else:
+							draw_line(Vector2(x, 6), Vector2(x, 13), accent, 2.0)
+							draw_line(Vector2(x, extent.y - 13), Vector2(x, extent.y - 6), accent, 2.0)
 			else:
 				var cy := extent.y - 6.0 - font.get_height(14) * 0.5
 				draw_line(Vector2(extent.x * 0.5 - 8, cy), Vector2(extent.x * 0.5 + 8, cy), border)
@@ -455,13 +461,13 @@ func _show_workshop_page(index: int, pages: Array[Control], tabs: Array[Button],
 
 func _build_register_studies(parent: Control) -> void:
 	_heading(parent, "07 / PRODUCTION REGISTER STUDIES", 17)
-	_heading(parent, "Same production frames / synthetic readings / compare typography at native scale", 12)
+	_heading(parent, "Same production frames / B-D: segmented live readings, normal static numbers", 12)
 	var controls := HBoxContainer.new()
 	parent.add_child(controls)
 	var groups: Array[VBoxContainer] = []
 	var tabs: Array[Button] = []
 	var names := ["WAREHOUSE", "LOGISTICS", "ELECTRICAL"]
-	var variants := ["A / PRODUCTION REFERENCE", "B / TYPOGRAPHIC HIERARCHY", "C / ALL NUMERIC TELEMETRY SEGMENTED", "D / HYBRID INSTRUMENTATION"]
+	var variants := ["A / PRODUCTION REFERENCE", "B / BASELINE: BRACKETS + MARKER", "C / BRACKETS ONLY", "D / MARKER ONLY"]
 	for kind in range(names.size()):
 		var button := Button.new()
 		button.text = names[kind]
@@ -502,6 +508,16 @@ func _build_mfd_studies(parent: Control) -> void:
 		key.subsystem_active = slot == mfd_selected
 		key.command_pressed.connect(_select_mfd.bind(slot))
 		mfd_keys.append(key)
+	_heading(parent, "HORIZONTAL / CENTERED END LIGHTS", 13)
+	var end_row := HBoxContainer.new()
+	end_row.add_theme_constant_override("separation", 5)
+	parent.add_child(end_row)
+	for slot in range(captions.size()):
+		var key := _study_key(end_row, captions[slot], "F%d" % (slot + 15), false)
+		key.centered_end_lights = true
+		key.subsystem_active = slot == mfd_selected
+		key.command_pressed.connect(_select_mfd.bind(slot))
+		mfd_end_light_keys.append(key)
 	_heading(parent, "SIDE RAIL / 23 × 69 / APPROVED LIGHT CHANNEL BASELINE", 13)
 	var side := HBoxContainer.new()
 	side.add_theme_constant_override("separation", 5)
@@ -554,6 +570,8 @@ func _select_mfd(slot: int) -> void:
 	for i in range(mfd_keys.size()):
 		mfd_keys[i].subsystem_active = i == slot
 		mfd_keys[i].queue_redraw()
+		mfd_end_light_keys[i].subsystem_active = i == slot
+		mfd_end_light_keys[i].queue_redraw()
 	mfd_feedback.text = "NAVIGATION TEST / " + mfd_keys[slot].command
 
 func _side_feedback(caption: String) -> void:
@@ -594,6 +612,9 @@ func _apply_palette(id: String) -> void:
 		specimen.palette_id = id
 		specimen.queue_redraw()
 	for key in mfd_keys:
+		key.palette_id = id
+		key.queue_redraw()
+	for key in mfd_end_light_keys:
 		key.palette_id = id
 		key.queue_redraw()
 	for key in mfd_side_keys:

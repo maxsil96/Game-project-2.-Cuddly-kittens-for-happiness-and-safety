@@ -2477,6 +2477,55 @@ func _check_reclamation_mimic_plan(plant: ReclamationInstrument) -> void:
 					break
 			check(found, "Reclamation moved caption has authored safe area and fitting font bounds")
 
+func _test_reclamation_register_retention(plant: ReclamationInstrument) -> void:
+	var initial: Dictionary = plant._readings.duplicate(true)
+	var counts: Array[int] = []
+	for index in range(plant._register_layers.size()):
+		counts.append(0)
+		plant._register_layers[index].draw.connect(func(): counts[index] += 1)
+	await process_frame
+	await process_frame
+	check(plant._register_layers.size() == 11 and plant._registers.get_child_count() == 11, "Reclamation keeps bounded ordered native register sections")
+	var before := counts.duplicate()
+	var unrelated := initial.duplicate(true)
+	unrelated["test_irrelevant_metadata"] = 1
+	plant.refresh(unrelated)
+	await process_frame
+	await process_frame
+	check(counts == before, "Unrelated observation retains all reclamation register sections")
+	var changed := unrelated.duplicate(true)
+	changed.drone_returns = {"reporting": true, "rows": [{"drone": "RD-01", "category": "MECHANICAL", "units": 5, "phase": "IN TRANSIT", "remaining": 30}]}
+	plant.refresh(changed)
+	await process_frame
+	await process_frame
+	for i in range(counts.size()):
+		check(counts[i] == before[i] + int(i == 2), "Scrap return observation updates only custody register")
+	before = counts.duplicate()
+	changed = changed.duplicate(true)
+	changed.drone_returns.rows[0].remaining = 29
+	plant.refresh(changed)
+	await process_frame
+	await process_frame
+	for i in range(counts.size()):
+		check(counts[i] == before[i] + int(i == 2), "Scrap countdown retains gauges and grouped annunciator bank")
+	before = counts.duplicate()
+	changed = changed.duplicate(true)
+	changed.drone_returns = {"reporting": false}
+	plant.refresh(changed)
+	await process_frame
+	await process_frame
+	check(counts[2] == before[2] + 1 and plant._register_keys[2][2] == [false, []], "Unavailable scrap observation clears retained displayed custody")
+	before = counts.duplicate()
+	plant._select_equipment("RCL-01")
+	await process_frame
+	await process_frame
+	for i in range(counts.size()):
+		check(counts[i] == before[i] + int(i in [0, 10]), "Selection changes only outline and feedback sections")
+	plant._select_equipment("RCL-01")
+	plant.refresh(initial)
+	await process_frame
+	await process_frame
+
 func _test_logistics_navigation() -> void:
 	var app = Scene.instantiate()
 	app.station_session = Session.new(TimingFixture.new())
@@ -2510,6 +2559,7 @@ func _test_logistics_navigation() -> void:
 			check(plant.mimic_backend() == "native_grouped" and plant._mimic.get_parent() == plant and plant._mimic.get_child_count() == 0, "Reclamation uses native schematic without an offscreen viewport")
 			_check_reclamation_mimic_plan(plant)
 			_check_reclamation_lamp_plan(plant)
+			await _test_reclamation_register_retention(plant)
 			await process_frame
 			check(plant._chrome.position == Vector2.ZERO and is_equal_approx(plant._chrome.scale.x, ElectricalOverview.header_scale(plant.size.x))
 				and plant._offset.y + 38.0 * plant._scale >= 38.0 * plant._chrome.scale.x - 0.01
@@ -3407,9 +3457,11 @@ func _test_service_regions(readings: Dictionary, palette: String, extent: Vector
 	await process_frame
 	check(view._draw_regions.size() == 5 and view._regions_coherent(), "Service initial regional coherence")
 	_check_service_regions(view, reference, "initial")
+	check(view._fragment_cache.size() == 19, "Service owns bounded authored fragment cache")
 	var capture := Profiler.new()
 	view.presentation_profiler = func(): return capture
 	view._rebuild_render_cache()
+	check(view._fragment_composed == 0 and view._fragment_reused == 19, "Equivalent Service composition reuses every authored fragment")
 	var layout: Dictionary = capture.report().frames.graphics["service.regional"].layout
 	var entries := 0
 	for region in view._draw_regions:
@@ -3435,6 +3487,7 @@ func _test_service_regions(readings: Dictionary, palette: String, extent: Vector
 	await process_frame
 	await process_frame
 	_check_service_regions(view, reference, "gauge only")
+	check(view._fragment_composed == 1 and view._fragment_reused == 18, "Single exact card gauge change composes only affected fragment")
 	for id in range(view._draw_regions.size()):
 		check(view._draw_regions[id].draws == before[id][0] and view._draw_regions[id].text_draws == int(before[id][1]) + (1 if id == 1 else 0), "Service gauge-only overlay locality")
 	for candidate in [view, reference]:

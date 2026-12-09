@@ -132,16 +132,12 @@ static func _compact_glyph(target: CanvasItem, at: Vector2, ch: String, pixels: 
 	if _numeric_char(ch):
 		var region := compact_atlas_region(int(ch),metrics,ghosts)
 		var atlas := _compact_atlas(target,metrics)
-		if halo_ink.a > 0.0 and not Draw.diagnostic_omits(target,"without_led_halos"):
+		if halo_ink.a > 0.0:
 			var halo := compact_halo_region(int(ch),metrics)
 			var halo_dest := Rect2(origin-Vector2.ONE/scale,Vector2(halo.size)/scale)
 			target.draw_texture_rect_region(atlas,halo_dest,Rect2(halo),halo_ink)
-		if Draw.diagnostic_omits(target,"without_segmented_cores"):
-			return
 		var core_dest := Rect2(origin,Vector2(metrics.x,metrics.y)/scale)
 		target.draw_texture_rect_region(atlas,core_dest,Rect2(region),ink)
-	elif Draw.diagnostic_omits(target,"without_segmented_cores"):
-		return
 	elif ch == "." or ch == ":":
 		var dot := Vector2.ONE*metrics.z
 		if ch == ".":
@@ -158,8 +154,6 @@ static func _compact_glyph(target: CanvasItem, at: Vector2, ch: String, pixels: 
 			target.draw_rect(Rect2(origin+Vector2(floorf(float(metrics.x-metrics.z)*0.5),maxf(0.0,float(bar.position.y-2)))/scale,Vector2(metrics.z,minf(5.0,float(metrics.y)))/scale),ink)
 
 static func _glyph(target: CanvasItem, at: Vector2, ch: String, pixels: int, ink: Color) -> void:
-	if Draw.diagnostic_omits(target,"without_segmented_cores"):
-		return
 	var pitch := _segment_width(ch, pixels)
 	var h := maxf(7.0, float(pixels - 1))
 	var w := pitch - 1.0
@@ -230,8 +224,6 @@ static func _run_width(run: Dictionary) -> float:
 	return P.technical_font().get_string_size(run.text, HORIZONTAL_ALIGNMENT_LEFT, -1, run.pixels).x
 
 static func draw_label(target: CanvasItem, at: Vector2, value: String, palette_id: String, pixels: int = 11, role: String = "text", alignment: HorizontalAlignment = HORIZONTAL_ALIGNMENT_LEFT) -> void:
-	if Draw.diagnostic_omits(target,"without_conventional_text"):
-		return
 	var font := P.technical_font()
 	var width := 0.0 if alignment == HORIZONTAL_ALIGNMENT_LEFT else font.get_string_size(value, HORIZONTAL_ALIGNMENT_LEFT, -1, pixels).x
 	target.draw_string(font, at - Vector2(_offset(width, alignment), 0), value, HORIZONTAL_ALIGNMENT_LEFT, -1, pixels, P.color(palette_id, role))
@@ -410,35 +402,11 @@ static func draw_readout(target: CanvasItem, at: Vector2, value: String, palette
 # Optional caller-owned current layout. Replace when formatted value, font
 # size, role, available width or fallback choice changes. No shared cache.
 # Retaining layout avoids repeated shaping/measurement, not draw submission.
-# Candidate: only unfitted conventional runs on an identity parent draw
-# transform. Never reshape/merge text, move a marker, or change numeric snapping.
-static func direct_readout_eligible(layout: Dictionary, base_transform: Transform2D) -> bool:
-	if float(layout.fit) != 1.0 or base_transform != Transform2D.IDENTITY:
-		return false
-	for run in layout.runs:
-		if run.segment:
-			return false
-	return true
-
-static func _draw_direct_readout(target: CanvasItem, origin: Vector2, layout: Dictionary, palette_id: String) -> void:
-	var x := 0.0
-	var font := P.technical_font()
-	for run in layout.runs:
-		var ink := P.color(palette_id,run.role)
-		if run.get("marker",false):
-			target.draw_rect(Rect2(origin+Vector2(x+4.0,-6),Vector2(4,5)),ink)
-		else:
-			target.draw_string(font,origin+Vector2(x,0),run.text,HORIZONTAL_ALIGNMENT_LEFT,-1,run.pixels,ink)
-		x += float(run.advance)
-
 static func draw_prepared_readout(target: CanvasItem, at: Vector2, layout: Dictionary, palette_id: String, alignment: HorizontalAlignment = HORIZONTAL_ALIGNMENT_RIGHT, base_transform: Transform2D = Transform2D.IDENTITY, ghost_segments: bool = false) -> void:
 	var fit: float = layout.fit
 	if fit <= 0.0:
 		return
 	var origin := at - Vector2(_offset(float(layout.width) * fit, alignment), 0.0)
-	if target.get_meta("comms_text_candidate",false) and direct_readout_eligible(layout,base_transform) and Draw.compact_geometry_supported(target):
-		_draw_direct_readout(target,origin,layout,palette_id)
-		return
 	var draw_transform := base_transform * Transform2D(0.0, Vector2(fit, 1.0), 0.0, origin)
 	target.draw_set_transform_matrix(draw_transform)
 	# Screen transform includes the viewport's presentation scaling. Only
@@ -462,8 +430,7 @@ static func draw_prepared_readout(target: CanvasItem, at: Vector2, layout: Dicti
 			last_role = next_role
 		if run.get("marker", false):
 			compact_run = false
-			if not Draw.diagnostic_omits(target,"without_skins"):
-				target.draw_rect(Rect2(x+4.0,-6,4,5),ink)
+			target.draw_rect(Rect2(x+4.0,-6,4,5),ink)
 		elif run.segment:
 			if snap_compact and int(run.pixels) < 14 and compact_pixel_advance("0",run.pixels,screen.x.x) >= 4:
 				if not compact_run:
@@ -476,8 +443,7 @@ static func draw_prepared_readout(target: CanvasItem, at: Vector2, layout: Dicti
 				_glyph(target, Vector2(x, 0), run.text, run.pixels, ink)
 		else:
 			compact_run = false
-			if not Draw.diagnostic_omits(target,"without_conventional_text"):
-				target.draw_string(font, Vector2(x, 0), run.text, HORIZONTAL_ALIGNMENT_LEFT, -1, run.pixels, ink)
+			target.draw_string(font, Vector2(x, 0), run.text, HORIZONTAL_ALIGNMENT_LEFT, -1, run.pixels, ink)
 		x += float(run.advance)
 	target.draw_set_transform_matrix(base_transform)
 

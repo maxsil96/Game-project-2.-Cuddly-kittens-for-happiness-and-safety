@@ -6,11 +6,6 @@ const P = preload("res://ui/palettes.gd")
 # The caller owns hit geometry, state and redraw scheduling.
 # Compact profile shares the same housing/cap/depression treatment, with
 # reduced fixed insets and an actual separate two-pixel lamp gutter.
-# Temporary COMMS constituent diagnostic. Only explicitly marked active
-# surfaces suppress submissions; no global setting or altered layout.
-static func diagnostic_omits(target: CanvasItem, layer: String) -> bool:
-	return target.get_meta("comms_instrument_isolation","") == layer
-
 static func compact_button_layout(extent: Vector2, lamp: bool, depressed: bool) -> Dictionary:
 	var outer := Rect2(Vector2(0.5, 0.5), extent - Vector2.ONE)
 	var recess := outer.grow(-1.0)
@@ -101,8 +96,6 @@ static func _native_cap_command(target: CanvasItem, command: Array) -> void:
 		"hairline": target.draw_line(command[1],command[2],command[3])
 
 static func draw_compact_geometry(target: CanvasItem, plan: Dictionary) -> void:
-	if diagnostic_omits(target,"without_skins"):
-		return
 	for command in compact_geometry_source(plan):
 		_native_cap_command(target,command)
 
@@ -142,96 +135,6 @@ static func _cap_eligible(command: Array) -> bool:
 		return a.is_finite() and b.is_finite() and a != b and (a.x == b.x or a.y == b.y) and ink.a == 1.0
 	return false
 
-# Expand supported opaque, non-AA width-one primitives into equivalent
-# rectangular coverage. The mitered ring has no holes at its corners.
-static func opaque_skin_rects(source: Array) -> Array:
-	var rects: Array = []
-	for command in source:
-		if not _cap_eligible(command):
-			return []
-		if command[0] == "fill":
-			rects.append([command[1],command[2]])
-		elif command[0] == "outline":
-			var rect: Rect2 = command[1]
-			var outer := rect.grow(0.5)
-			var inner := rect.grow(-0.5)
-			for part in subtract_skin_rect(outer,inner):
-				rects.append([part,command[2]])
-		else:
-			var a: Vector2 = command[1]
-			var b: Vector2 = command[2]
-			var start := a.min(b)
-			var end := a.max(b)
-			var edge := Vector2(0,0.5) if a.y == b.y else Vector2(0.5,0)
-			rects.append([Rect2(start-edge,end-start+edge*2.0),command[3]])
-	return rects
-
-# Four disjoint strips cover the difference; empty intersections are no-ops.
-static func subtract_skin_rect(rect: Rect2, cover: Rect2) -> Array[Rect2]:
-	var result: Array[Rect2] = []
-	if not cover.has_area() or not rect.intersects(cover):
-		result.append(rect)
-		return result
-	var cut := rect.intersection(cover)
-	var pieces := [
-		Rect2(rect.position,Vector2(rect.size.x,cut.position.y-rect.position.y)),
-		Rect2(Vector2(rect.position.x,cut.end.y),Vector2(rect.size.x,rect.end.y-cut.end.y)),
-		Rect2(Vector2(rect.position.x,cut.position.y),Vector2(cut.position.x-rect.position.x,cut.size.y)),
-		Rect2(Vector2(cut.end.x,cut.position.y),Vector2(rect.end.x-cut.end.x,cut.size.y))]
-	for piece in pieces:
-		if piece.has_area():
-			result.append(piece)
-	return result
-
-# Do not cross native barriers, translucent paint or neighboring caps.
-# Keep the original primitive when clipping would require extra quads.
-# Fully covered commands can be skipped; a fill may retain a single
-# visible rectangle. All surviving outlines/lines retain their source.
-static func reduced_skin_source(source: Array) -> Array:
-	if source.size() > 13:
-		return source
-	var prefix: Array = []
-	var suffix: Array = []
-	for command in source:
-		if command[0] == "hairline":
-			suffix.append(command)
-		elif not suffix.is_empty() or not _cap_eligible(command):
-			return source
-		else:
-			prefix.append(command)
-	var coverage: Array = []
-	for command in prefix:
-		coverage.append(opaque_skin_rects([command]))
-	var output: Array = []
-	for i in range(prefix.size()):
-		var pieces: Array[Rect2] = []
-		for entry in coverage[i]:
-			pieces.append(entry[0])
-		var bounded := true
-		for j in range(i+1,prefix.size()):
-			for entry in coverage[j]:
-				var next: Array[Rect2] = []
-				for piece in pieces:
-					next.append_array(subtract_skin_rect(piece,entry[0]))
-				pieces = next
-				if pieces.size() > 32:
-					bounded = false
-					break
-				if pieces.is_empty():
-					break
-			if not bounded or pieces.is_empty():
-				break
-		if not bounded:
-			output.append(prefix[i])
-		elif pieces.is_empty():
-			continue
-		elif prefix[i][0] == "fill" and pieces.size() == 1:
-			output.append(["fill",pieces[0],prefix[i][2]])
-		else:
-			output.append(prefix[i])
-	output.append_array(suffix)
-	return output
-
 static func prepare_compact_geometry(source: Array) -> Array:
 	var output: Array = []
 	var points := PackedVector2Array()
@@ -269,8 +172,6 @@ static func compact_geometry_supported(target: CanvasItem) -> bool:
 	return screen.x.is_finite() and screen.y.is_finite() and screen.origin.is_finite() and screen.x.x > 0.0 and screen.y.y > 0.0 and is_zero_approx(screen.x.y) and is_zero_approx(screen.y.x)
 
 static func replay_compact_geometry(target: CanvasItem, commands: Array) -> void:
-	if diagnostic_omits(target,"without_skins"):
-		return
 	for command in commands:
 		if command[0] == "triangles":
 			RenderingServer.canvas_item_add_triangle_array(target.get_canvas_item(),command[1],command[2],command[3])
@@ -282,8 +183,6 @@ static func replay_compact_geometry(target: CanvasItem, commands: Array) -> void
 # opaque negative-width lines retain their endpoints/ink in a native
 # PRIMITIVE_LINES list; they never become logical-width quads.
 static func draw_ordered_skin(target: CanvasItem, source: Array, prepared: bool = false) -> void:
-	if diagnostic_omits(target,"without_skins"):
-		return
 	if not prepared or not compact_geometry_supported(target):
 		for command in source:
 			_native_cap_command(target,command)
@@ -319,9 +218,8 @@ static func _draw_skin_hairlines(target: CanvasItem, points: PackedVector2Array,
 
 static func draw_compact_caption(target: CanvasItem, plan: Dictionary, font: Font) -> void:
 	var label_area: Rect2 = plan.layout.label
-	if not diagnostic_omits(target,"without_conventional_text"):
-		target.draw_string(font,Vector2(label_area.position.x+1.0,plan.baseline),plan.caption,HORIZONTAL_ALIGNMENT_CENTER,label_area.size.x-2.0,plan.pixels,plan.inks.ink)
-	if plan.focused and not diagnostic_omits(target,"without_skins"):
+	target.draw_string(font,Vector2(label_area.position.x+1.0,plan.baseline),plan.caption,HORIZONTAL_ALIGNMENT_CENTER,label_area.size.x-2.0,plan.pixels,plan.inks.ink)
+	if plan.focused:
 		var outer: Rect2 = plan.layout.outer
 		target.draw_rect(outer.grow(-2.0),plan.focus_ink,false,1.0)
 
@@ -349,8 +247,7 @@ static func draw_compact_bank(target: CanvasItem, plans: Array, font: Font, prep
 	var use_prepared := prepared and compact_geometry_supported(target)
 	for plan in plans:
 		if use_prepared:
-			var cap_source := compact_geometry_source(plan)
-			source.append_array(reduced_skin_source(cap_source) if target.get_meta("comms_skin_candidate",false) else cap_source)
+			source.append_array(compact_geometry_source(plan))
 		else:
 			draw_compact_geometry(target,plan)
 		var pixels: int = plan.pixels
@@ -426,8 +323,6 @@ static func draw_button(target: CanvasItem, rect: Rect2, caption: String, palett
 	target.draw_set_transform_matrix(base_transform)
 
 static func draw_centered_label(target: CanvasItem, rect: Rect2, legend: String, ink: Color, fs: int = 14) -> void:
-	if diagnostic_omits(target,"without_conventional_text"):
-		return
 	var font := P.technical_font()
 	var baseline := rect.position.y + (rect.size.y - font.get_height(fs)) * 0.5 + font.get_ascent(fs)
 	target.draw_string(font, Vector2(rect.position.x, baseline), legend, HORIZONTAL_ALIGNMENT_CENTER, rect.size.x, fs, ink)
@@ -470,8 +365,6 @@ static func faceplate_text_x(area: Rect2, fitted_width: float, alignment: Horizo
 	return area.position.x
 
 static func _faceplate_text(target: CanvasItem, area: Rect2, value: String, ink: Color, fs: int, alignment: HorizontalAlignment = HORIZONTAL_ALIGNMENT_LEFT, direct: bool = false) -> void:
-	if diagnostic_omits(target,"without_conventional_text"):
-		return
 	if value.is_empty() or not area.has_area():
 		return
 	var font := P.technical_font()
@@ -514,22 +407,19 @@ static func draw_faceplate(target: CanvasItem, extent: Vector2, rack: bool, iden
 	_faceplate_text(target,layout.identity,identity,P.color(palette_id,"text_bright"),11,HORIZONTAL_ALIGNMENT_LEFT,use_prepared)
 	var state_ink := P.color(palette_id,state_role)
 	_faceplate_text(target,layout.state_text,"["+state+"]",state_ink,10 if rack else 11,layout.state_alignment,use_prepared)
-	if not diagnostic_omits(target,"without_skins"):
-		target.draw_rect(layout.state_marker,state_ink)
+	target.draw_rect(layout.state_marker,state_ink)
 	var secondary_ink := P.color(palette_id,"muted") if rack and context in ["FREE","UNAVAILABLE"] else context_ink
 	_faceplate_text(target,layout.context,context,secondary_ink,10 if rack else 11,HORIZONTAL_ALIGNMENT_LEFT,use_prepared)
 
 # Printed equipment designation, not another command or status display.
-static func draw_equipment_designation(target: CanvasItem, area: Rect2, kind: String, description: String, palette_id: String, show_legend: bool = true) -> void:
+static func draw_equipment_designation(target: CanvasItem, area: Rect2, kind: String, description: String, palette_id: String) -> void:
 	var badge := Rect2(area.position,Vector2(27,area.size.y))
 	var edge := P.color(palette_id,"border")
 	target.draw_rect(badge,P.color(palette_id,"panel"))
 	target.draw_rect(badge,edge,false,1.0)
-	if show_legend:
-		_faceplate_text(target,badge.grow(-1),kind,P.color(palette_id,"text"),10,HORIZONTAL_ALIGNMENT_CENTER)
+	_faceplate_text(target,badge.grow(-1),kind,P.color(palette_id,"text"),10,HORIZONTAL_ALIGNMENT_CENTER)
 	var legend := Rect2(area.position+Vector2(32,0),Vector2(area.size.x-32,area.size.y))
-	if show_legend:
-		_faceplate_text(target,legend,description,P.color(palette_id,"muted"),10)
+	_faceplate_text(target,legend,description,P.color(palette_id,"muted"),10)
 	var width := P.technical_font().get_string_size(description,HORIZONTAL_ALIGNMENT_LEFT,-1,10).x
 	var start := legend.position.x+width+5.0
 	if start < area.end.x-3.0:
@@ -676,10 +566,7 @@ static func display_housing_source(rect: Rect2, palette_id: String) -> Array:
 		["hairline",rect.position+Vector2(1,rect.size.y-2),rect.end-Vector2(2,2),lip]]
 
 static func draw_display_housing(target: CanvasItem, rect: Rect2, palette_id: String, prepared: bool = false) -> void:
-	var source := display_housing_source(rect,palette_id)
-	if prepared and target.get_meta("comms_skin_candidate",false) and compact_geometry_supported(target):
-		source = reduced_skin_source(source)
-	draw_ordered_skin(target,source,prepared)
+	draw_ordered_skin(target,display_housing_source(rect,palette_id),prepared)
 
 # value is normalized 0..1; unknown telemetry leaves all segments unlit.
 static func draw_capacity(target: CanvasItem, track: Rect2, fraction: float, palette_id: String, known: bool = true, count: int = 20) -> void:

@@ -8,12 +8,6 @@ const PAGES := ["home", "data", "electrical", "communications", "logistics", "lo
 const WARMUP_US := 2000000
 const SAMPLE_US := 10000000
 const PROTOCOL := "shared-graphics-v1"
-const COMPONENT_PROTOCOL := "comms-components-v4"
-const COMPONENTS := ["full","cap_only_prepared","without_caps","without_header","without_supply_displays","without_faceplates","without_annunciators","without_inline_registers"]
-const CompactCap = preload("res://ui/instrumentation/compact_instrument_button.gd")
-const InstrumentDraw = preload("res://ui/instrumentation/instrument_draw.gd")
-@export var comms_components := false
-var _component_hidden: Array[CanvasItem] = []
 var test_mode := false
 var app
 var baseline: Dictionary = {}
@@ -48,55 +42,6 @@ static func case_plan() -> Array[Dictionary]:
 				result.append({"page": page, "frozen": mode == 1 if repeat == 0 else mode == 0, "repeat": repeat + 1})
 	return result
 
-# Optional standalone diagnostic, not a production renderer selector.
-# All component cases are independent frozen comparisons of the real page.
-static func component_plan() -> Array[Dictionary]:
-	var result: Array[Dictionary] = []
-	for repeat in range(2):
-		for step in range(COMPONENTS.size()):
-			var component: String = COMPONENTS[step if repeat == 0 else COMPONENTS.size()-1-step]
-			result.append({"page":"communications","frozen":true,"repeat":repeat+1,"component":component})
-	return result
-
-func _restore_components() -> void:
-	for node in _component_hidden:
-		if is_instance_valid(node):
-			node.show()
-	_component_hidden.clear()
-	if is_instance_valid(app) and is_instance_valid(app._communications):
-		app._communications.set_prepared_instrumentation(true)
-
-func _omit_component(node: CanvasItem) -> void:
-	if is_instance_valid(node) and node.visible:
-		_component_hidden.append(node)
-		node.hide()
-
-func _apply_component(component: String) -> String:
-	var comms = app._communications
-	if not is_instance_valid(comms) or component not in COMPONENTS:
-		return "invalid COMMS component fixture"
-	match component:
-		"cap_only_prepared":
-			comms.set_prepared_instrumentation(false)
-		"without_caps":
-			for cap in comms._controls.values():
-				if cap is CompactCap:
-					_omit_component(cap)
-			for bank in comms._cap_banks.values():
-				_omit_component(bank)
-		"without_header":
-			_omit_component(comms._header_canvas)
-		"without_supply_displays","without_inline_registers":
-			for face in comms._reading_faces.values():
-				if (face._display_width > 0.0) == (component == "without_supply_displays"):
-					_omit_component(face)
-		"without_faceplates":
-			for face in comms._faceplates.values():
-				_omit_component(face)
-		"without_annunciators":
-			_omit_component(comms._annunciator_canvas)
-	return ""
-
 func _ready() -> void:
 	set_process(false)
 	app = AppScene.instantiate()
@@ -107,7 +52,7 @@ func _ready() -> void:
 	app.station_session.readings_changed.connect(_published)
 	app.station_session.set_time_rate(1)
 	baseline = app.station_session.state.export_state()
-	_cases = component_plan() if comms_components else case_plan()
+	_cases = case_plan()
 	if test_mode:
 		app.station_session.set_physics_process(false)
 		return
@@ -127,13 +72,11 @@ func _ready() -> void:
 		return
 	environment = Report.metadata()
 	environment.merge(app._profile_environment(), true)
-	environment["protocol"] = COMPONENT_PROTOCOL if comms_components else PROTOCOL
+	environment["protocol"] = PROTOCOL
 	environment["fixture"] = {"scenario": "fresh production station, baked orbital catalogue",
 		"initial_scenario_second": app.station_session.state.scenario_seconds(),
 		"catalogue": baseline.catalogue.duplicate(true), "warmup_us": WARMUP_US,
 		"sample_us": SAMPLE_US, "case_count": _cases.size()}
-	if comms_components:
-		environment.fixture["component_study"] = "Independent frozen omissions plus full prepared instrumentation, cap-only prepared reference and native-digit reference; not additive"
 	environment["fps_overlay"] = app.preferences.show_fps
 	environment["embedded"] = Engine.is_embedded_in_editor()
 	environment["vsync_actual"] = int(DisplayServer.window_get_vsync_mode())
@@ -151,7 +94,6 @@ func _published() -> void:
 # Normal and frozen tests differ only in whether station advancement and
 # its consequent publications occur. The real instrument remains rendered.
 func prepare_case(spec: Dictionary) -> String:
-	_restore_components()
 	app.station_session.set_config_paused(true)
 	var candidate := State.new()
 	var problem := candidate.restore_candidate(baseline)
@@ -166,11 +108,7 @@ func prepare_case(spec: Dictionary) -> String:
 	app._render()
 	app.station_session.set_config_paused(spec.frozen)
 	app._update_status()
-	if app._rendered_page != spec.page:
-		return "incorrect instrument"
-	if spec.has("component"):
-		return _apply_component(spec.component)
-	return ""
+	return "" if app._rendered_page == spec.page else "incorrect instrument"
 
 func _start_case() -> void:
 	var problem := prepare_case(_cases[index])
@@ -236,20 +174,6 @@ func _process(_delta: float) -> void:
 	if duration < SAMPLE_US:
 		return
 	var row := _cases[index].duplicate()
-	if comms_components:
-		var prepared_banks := 0
-		for bank in app._communications._cap_banks.values():
-			if bank.visible and bank.grouped and bank.prepared and InstrumentDraw.compact_geometry_supported(bank):
-				prepared_banks += 1
-		row["prepared_cap_banks"] = prepared_banks
-		var comms = app._communications
-		row["prepared_skin_mode"] = comms._prepared_skins
-		row["prepared_matrix_eligible"] = comms._prepared_skins and comms._annunciator_canvas.visible and InstrumentDraw.compact_matrix_supported(comms._annunciator_canvas)
-		var individual_caps := 0
-		for cap in comms._controls.values():
-			if cap is CompactCap and cap.visible and cap.prepared_individual and not cap.external_paint and InstrumentDraw.compact_geometry_supported(cap):
-				individual_caps += 1
-		row["prepared_individual_caps_eligible"] = individual_caps
 	row["wall_us"] = duration
 	row["frames"] = _gaps.size()
 	row["mean_fps"] = float(_gaps.size()) * 1000000.0 / float(duration)
@@ -290,10 +214,9 @@ func _finish(reason: String) -> void:
 	set_process(false)
 	app.station_session.set_config_paused(true)
 	var result := environment.duplicate(true)
-	result.merge({"mode": "shared_graphics_compare", "case": "comms_components" if comms_components else "shared_instruments",
+	result.merge({"mode": "shared_graphics_compare", "case": "shared_instruments",
 		"instrumented": false, "interrupted": not reason.is_empty(), "error": reason,
 		"wall_us": Time.get_ticks_usec() - _start_us, "comparisons": rows.duplicate(true)}, true)
-	_restore_components()
 	var written := Report.write(result)
 	var status := "COMPLETE" if reason.is_empty() else "INTERRUPTED: " + reason
 	if written.ok:

@@ -148,7 +148,6 @@ func _run() -> void:
 	await _test_shared_graphics_comparison()
 	await _test_graphics_isolation()
 	await _test_graphics_isolation_uncapped_completion()
-	await _test_comms_broad_isolation()
 	await _test_logistics_benchmark()
 	await _test_logistics_focused_isolation()
 	await _test_logistics_timing()
@@ -4994,50 +4993,6 @@ func _test_graphics_isolation() -> void:
 	app.queue_free()
 	await process_frame
 
-func _test_comms_broad_isolation() -> void:
-	var plan := GraphicsIsolation.comms_cases()
-	check(plan.size() == 8 and plan[0].omit == "none" and plan[-1].omit == "none","COMMS-only isolation has reversed full references")
-	var expected := ["none","skin_candidate","text_candidate","combined_candidate"]
-	for i in range(4):
-		check(plan[i].omit == expected[i] and plan[i].omit == plan[7-i].omit and plan[i].page == "communications" and plan[i].frozen,"COMMS omission cases are paired and frozen")
-	var app = Scene.instantiate()
-	app.station_session = Session.new(TimingFixture.new())
-	root.add_child(app)
-	await process_frame
-	app.station_session.set_physics_process(false)
-	var original: State = app.station_session.state
-	var initial := original.export_state()
-	app._dispatch(6)
-	app._open_debug_view()
-	var cap := Engine.max_fps
-	check(app._start_graphics_isolation(true,false,false,false,true),"COMMS isolation opens detached fixture")
-	if app._graphics_isolation != null:
-		for i in range(4):
-			app._graphics_isolation.index = i
-			app._begin_graphics_isolation_case()
-			if app._graphics_isolation == null:
-				check(false,"COMMS fixture setup succeeds")
-				break
-			var instrument = app._communications
-			var omit: String = plan[i].omit
-			check(instrument.debug_isolation == omit and app.page == "communications" and app.station_session.is_config_paused() and Engine.max_fps == 0,"COMMS case selects expected frozen instrument "+omit)
-			check(instrument._holder.visible and instrument._body_canvas.visible and instrument._routes_canvas.visible and instrument._header_canvas.visible and instrument._annunciator_canvas.visible,"COMMS candidate retains all authored regions "+omit)
-			var skin: bool = omit in ["skin_candidate","combined_candidate"]
-			var lettering: bool = omit in ["text_candidate","combined_candidate"]
-			var surfaces: Array = [instrument._header_canvas]
-			surfaces.append_array(instrument._cap_banks.values())
-			surfaces.append_array(instrument._reading_faces.values())
-			for surface in surfaces:
-				check(surface.get_meta("comms_skin_candidate",false) == skin and surface.get_meta("comms_text_candidate",false) == lettering,"COMMS full-fidelity case selects local candidate "+omit)
-			check(not instrument._body_canvas.has_meta("comms_skin_candidate") and not instrument._routes_canvas.has_meta("comms_text_candidate") and instrument._prepared_skins,"COMMS preserves underlying native skin path "+omit)
-			check(app.station_session.state.export_state() == app._graphics_isolation_baseline,"COMMS presentation omission preserves fixture state")
-			await process_frame
-		if app._graphics_isolation != null:
-			app._finish_graphics_isolation("CANCELLED")
-			check(app._profile_result.mode == "comms_isolation" and app._profile_result.original_station_restored and app._profile_result.original_max_fps_restored and Engine.max_fps == cap and app.station_session.state == original and original.export_state() == initial,"COMMS isolation restores original station/cap on cancellation")
-	app.queue_free()
-	await process_frame
-
 func _test_graphics_isolation_uncapped_completion() -> void:
 	var app = Scene.instantiate()
 	app.station_session = Session.new(TimingFixture.new())
@@ -5230,25 +5185,6 @@ func _test_shared_graphics_comparison() -> void:
 			and runner.publications - before == (0 if spec.frozen else 1),
 			"Shared graphics benchmark freezes both simulation and publication only in frozen mode")
 		await process_frame
-	var component_cases := SharedGraphicsCompare.component_plan()
-	check(component_cases.size() == 16 and component_cases[0].component == "full" and component_cases[-1].component == "full","Component diagnostic reverses independent frozen cases")
-	for spec in component_cases.slice(0,8):
-		var problem := runner.prepare_case(spec)
-		check(problem.is_empty(),"COMMS component fixture prepares "+str(spec.component)+": "+problem)
-		if not problem.is_empty():
-			break
-		check(runner.app.station_session.state.export_state() == runner.baseline,"Component diagnostic does not alter station state")
-		var instrument = runner.app._communications
-		check(instrument._prepared_skins == (spec.component != "cap_only_prepared"),"Full-fidelity component reference selects only its intended appearance path")
-		for face in instrument._reading_faces.values():
-			check(face.prepared_skin == instrument._prepared_skins,"Display reference flags propagate without altering fields")
-		for bank in instrument._cap_banks.values():
-			check(bank.prepared and bank.grouped,"Previously measured antenna bank path remains active in new reference cases")
-		await process_frame
-	var full_problem := runner.prepare_case(component_cases[0])
-	check(full_problem.is_empty() and runner._component_hidden.is_empty() and runner.app._communications._prepared_skins,"Full component case clears previous omissions")
-	for bank in runner.app._communications._cap_banks.values():
-		check(bank.grouped and bank.prepared and bank.visible,"Full component case restores prepared cap visibility")
 	runner.queue_free()
 	await process_frame
 

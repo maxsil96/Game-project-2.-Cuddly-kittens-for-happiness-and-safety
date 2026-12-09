@@ -83,10 +83,6 @@ var _path_glyphs: Array[Node2D] = []
 var _traffic_visual_key: Array = []
 var _controls: Dictionary = {}
 var _cap_banks: Dictionary = {}
-var _prepared_skins := true
-# Developer-only, fixed before a disposable isolation instrument is built.
-# Never a gameplay preference or persisted renderer option.
-var debug_isolation := "none"
 var _heat_labels: Dictionary = {}
 var _vhf_supply: Label
 var _rack_supply: Dictionary = {}
@@ -279,25 +275,6 @@ func _create_antenna_cap_banks() -> void:
 		bank.set_grouped(true)
 		_cap_banks[id] = bank
 
-# Diagnostic-only reference selection; no saved setting or gameplay menu.
-# The three already-proven antenna banks retain their independent reference.
-func set_prepared_instrumentation(skins: bool) -> void:
-	if _prepared_skins == skins:
-		return
-	_prepared_skins = skins
-	for key in _controls:
-		var cap = _controls[key]
-		if cap is CompactCap and String(key).get_slice("/",0) not in UPLINKS:
-			cap.set_prepared_individual(skins)
-	for face in _faceplates.values():
-		face.set_prepared_skin(skins)
-	for face in _reading_faces.values():
-		face.set_prepared_display(skins)
-	if is_instance_valid(_header_canvas):
-		_header_canvas.queue_redraw()
-	if is_instance_valid(_annunciator_canvas):
-		_annunciator_canvas.queue_redraw()
-
 func _make_button_row(id: String, keys: Array, y: float, button_width: float) -> void:
 	var gap := 4.0
 	var width := keys.size()*button_width + (keys.size()-1)*gap
@@ -428,7 +405,7 @@ func _make_button(id: String, key: String, rect: Rect2) -> void:
 	b.add_theme_font_size_override("font_size", 9 if rect.size.y < 20.0 or (b is CompactCap and b.lamp) else 10)
 	_canvas.add_child(b)
 	if b is CompactCap and id not in UPLINKS:
-		b.set_prepared_individual(_prepared_skins)
+		b.set_prepared_individual(true)
 	if not tactile:
 		_compact_button(b)
 	b.position = rect.position
@@ -801,7 +778,6 @@ func _sync_rows() -> void:
 			row.add_child(face)
 			face.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 			_faceplates[id] = face
-			face.set_prepared_skin(_prepared_skins)
 			row.self_modulate = Color(1,1,1,0)
 		var lines := row.text.split("\n")
 		var identity := lines[0].trim_suffix(" / "+str(unit.operation_state)) if id in ANTENNAS else lines[0]
@@ -1017,7 +993,6 @@ func _reading(label: Label, lines: Array, display_width: float = 0.0, prefix_res
 		label.add_child(face)
 		face.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 		_reading_faces[label] = face
-		face.set_prepared_display(_prepared_skins)
 	label.self_modulate = Color(1,1,1,0)
 	face.show()
 	face.publish(lines,palette_id,label.get_theme_font_size("font_size"),display_width,prefix_reserve)
@@ -1918,8 +1893,6 @@ func _draw_traffic() -> void:
 
 # Keep changing countdowns and exchange counts out of the equipment canvas.
 func _header_text(pos: Vector2, value: String, font_size: int, role: String) -> void:
-	if InstrumentDraw.diagnostic_omits(_header_canvas,"without_conventional_text"):
-		return
 	_header_canvas.draw_string(get_theme_default_font(), pos, value, HORIZONTAL_ALIGNMENT_LEFT, -1, font_size, _ink(role))
 
 func _header_right(pos: Vector2, value: String, font_size: int, role: String) -> void:
@@ -2030,7 +2003,7 @@ func _draw_header_display(index: int, at: Vector2, value: String, role: String, 
 		return
 	if index in [3,4]:
 		Typography.draw_prepared_readout(_header_canvas,at+Vector2(float(retained.offset_x)-3.0,float(retained.display.baseline)),retained.identity_layout,palette_id,HORIZONTAL_ALIGNMENT_RIGHT)
-	Typography.draw_recessed_display(_header_canvas,retained.display,palette_id,at+Vector2(float(retained.offset_x),0),_prepared_skins)
+	Typography.draw_recessed_display(_header_canvas,retained.display,palette_id,at+Vector2(float(retained.offset_x),0),true)
 
 func _header_value_role(index: int, value: String, shortfall: bool) -> String:
 	if value == "--":
@@ -2054,8 +2027,7 @@ func _draw_header() -> void:
 	# Operational counts, not diagnostic health assessments.
 	for i in range(3):
 		var x := 190.0 + i * 88.0 + shift
-		if not InstrumentDraw.diagnostic_omits(_header_canvas,"without_skins"):
-			_header_canvas.draw_rect(Rect2(x, 1, 84, 34), frame, false)
+		_header_canvas.draw_rect(Rect2(x, 1, 84, 34), frame, false)
 		_header_text(Vector2(x + 5, 12), ["EQUIPMENT", "LINK", "PROCESSING"][i], 10, "muted")
 		_header_readout(i,Vector2(x+5,28),values[i],12,"text_bright",74.0,HORIZONTAL_ALIGNMENT_LEFT)
 	# Contact forecasts and live exchange count retain their original meanings.
@@ -2065,8 +2037,7 @@ func _draw_header() -> void:
 	for i in range(starts.size()):
 		var x: float = starts[i] + shift
 		var right: float = ends[i] + shift
-		if not InstrumentDraw.diagnostic_omits(_header_canvas,"without_skins"):
-			_header_canvas.draw_line(Vector2(x, 3), Vector2(x, 34), frame)
+		_header_canvas.draw_line(Vector2(x, 3), Vector2(x, 34), frame)
 		_header_right(Vector2(right, 12), captions[i], 10, "muted")
 		var value: String = values[3 + i]
 		var role := _header_value_role(i+3,value,bool(values[8]))
@@ -2074,8 +2045,7 @@ func _draw_header() -> void:
 			_header_readout(i+3,Vector2(right,30),value,15,role,right-x-4.0,HORIZONTAL_ALIGNMENT_RIGHT)
 		else:
 			_draw_header_display(i+3,Vector2(x+4.0,16),value,role,right-x-4.0)
-	if not InstrumentDraw.diagnostic_omits(_header_canvas,"without_skins"):
-		_header_canvas.draw_line(Vector2(0, HEADER_HEIGHT - 1), Vector2(CANVAS.x + shift, HEADER_HEIGHT - 1), frame)
+	_header_canvas.draw_line(Vector2(0, HEADER_HEIGHT - 1), Vector2(CANVAS.x + shift, HEADER_HEIGHT - 1), frame)
 	if capture != null:
 		capture.end_scope()
 
@@ -2197,60 +2167,6 @@ func _draw_pair(target: Control) -> void:
 		_text_at(target, Vector2(728,269),"SAT-LR PAIRED",10,pair_role)
 		_text_at(target, Vector2(728,298),"CTRL SAT-01",10,"muted")
 
-# Called after the detached fixture has published its initial view. A new
-# overview is constructed for every case; no hidden nodes survive a case.
-func apply_debug_isolation(omit: String) -> bool:
-	if omit != debug_isolation or omit not in ["none","skin_candidate","text_candidate","combined_candidate","without_skins","without_conventional_text","without_segmented_cores","without_led_halos","without_instrumentation","without_antenna_art","without_net_art","without_structure","without_fixed_legends","without_routes","without_observed_overlays","without_body","shell_only"]:
-		return false
-	match omit:
-		"skin_candidate", "text_candidate", "combined_candidate":
-			var surfaces: Array = [_header_canvas]
-			surfaces.append_array(_cap_banks.values())
-			surfaces.append_array(_reading_faces.values())
-			for cap in _controls.values():
-				if cap is CompactCap:
-					surfaces.append(cap)
-			for surface in surfaces:
-				surface.set_meta("comms_skin_candidate",omit != "text_candidate")
-				surface.set_meta("comms_text_candidate",omit != "skin_candidate")
-				surface.queue_redraw()
-		"without_skins", "without_conventional_text", "without_segmented_cores", "without_led_halos":
-			# Every case owns a fresh instrument. Never mark the shared shell,
-			# ordinary controls, or underlying body and traffic surfaces.
-			var surfaces: Array = [_header_canvas,_annunciator_canvas]
-			for cap in _controls.values():
-				if cap is CompactCap:
-					surfaces.append(cap)
-			surfaces.append_array(_cap_banks.values())
-			surfaces.append_array(_faceplates.values())
-			surfaces.append_array(_reading_faces.values())
-			for surface in surfaces:
-				surface.set_meta("comms_instrument_isolation",omit)
-				surface.queue_redraw()
-		"without_instrumentation":
-			_header_canvas.hide()
-			_annunciator_canvas.hide()
-			for cap in _controls.values():
-				if cap is CompactCap:
-					cap.hide()
-			for bank in _cap_banks.values():
-				bank.hide()
-			for face in _faceplates.values():
-				face.hide()
-			for face in _reading_faces.values():
-				face.hide()
-		"without_routes":
-			_routes_canvas.hide()
-			_pair_canvas.hide()
-		"without_observed_overlays":
-			_traffic_canvas.hide()
-			_activity_canvas.hide()
-		"without_body":
-			_body_canvas.hide()
-		"shell_only":
-			_holder.hide()
-	return true
-
 func _draw_equipment(target: Control, unit: Dictionary) -> void:
 	var bright := _ink("text_bright")
 	var muted := _ink("muted")
@@ -2262,26 +2178,26 @@ func _draw_equipment(target: Control, unit: Dictionary) -> void:
 		var frame := _ink("border")
 		# Single outer frame; use a subdued divider only where it
 		# separates actual controls from the equipment illustration.
+		target.draw_rect(bay, frame, false)
 		var x := bay.position.x - 4.0
-		if debug_isolation != "without_structure":
-			target.draw_rect(bay, frame, false)
-			target.draw_line(Vector2(x+158, 103), Vector2(x+158, 252), frame)
-			target.draw_line(Vector2(x+ANTENNA_BANK_X, 227), Vector2(x+230, 227), frame)
+		target.draw_line(Vector2(x+158, 103), Vector2(x+158, 252), frame)
+		target.draw_line(Vector2(x+ANTENNA_BANK_X, 227), Vector2(x+230, 227), frame)
 		if not id.begins_with("SAT"):
-			InstrumentDraw.draw_equipment_designation(target,Rect2(x+10,81,144,16),"HF" if id == "HF-01" else "VHF","LONG RANGE" if id == "HF-01" else "LOCAL CONTROL",palette_id,debug_isolation != "without_fixed_legends")
-		if id == "VHF-01" and debug_isolation != "without_fixed_legends":
+			InstrumentDraw.draw_equipment_designation(target,Rect2(x+10,81,144,16),"HF" if id == "HF-01" else "VHF","LONG RANGE" if id == "HF-01" else "LOCAL CONTROL",palette_id)
+		if id == "VHF-01":
 			_text_at(target, Vector2(x+ANTENNA_BANK_X, 117), "SUPPLY kW", 10, "muted")
-		if id in UPLINKS and debug_isolation != "without_structure":
+		if id in UPLINKS:
 			target.draw_line(_anchor(id, "data_port"), _routing_port(id), frame, 1.0, true)
 	elif id in RACKS:
 		var bay := _rack_bay_rect(id)
 		var frame := _ink("border")
-		if debug_isolation != "without_structure":
-			target.draw_rect(bay, frame, false)
-			target.draw_line(bay.position + Vector2(RACK_ART_WELL_WIDTH, 4), bay.position + Vector2(RACK_ART_WELL_WIDTH, bay.size.y-4), frame)
-			var indicators := _rack_indicator_rect(id)
-			target.draw_line(indicators.position, Vector2(indicators.end.x, indicators.position.y), frame)
-			target.draw_line(_routing_port(id), _anchor(id, "data_port"), frame, 1.0, true)
+		target.draw_rect(bay, frame, false)
+		target.draw_line(bay.position + Vector2(RACK_ART_WELL_WIDTH, 4), bay.position + Vector2(RACK_ART_WELL_WIDTH, bay.size.y-4), frame)
+		var indicators := _rack_indicator_rect(id)
+		target.draw_line(indicators.position, Vector2(indicators.end.x, indicators.position.y), frame)
+		# No extra PROCESSOR caption or glyph in the artwork well.
+		# The faceplate already reports identity and operational state.
+		target.draw_line(_routing_port(id), _anchor(id, "data_port"), frame, 1.0, true)
 	var tint := bright
 	if unit.operation_state in ["OFF","UNPOWERED","NEED START"]:
 		tint = Color(muted,0.55)
@@ -2289,19 +2205,17 @@ func _draw_equipment(target: Control, unit: Dictionary) -> void:
 		tint = Color(bright,0.72)
 	elif unit.operation_state == "FAULT":
 		tint = Color(muted,0.8)
-	if not ((debug_isolation == "without_antenna_art" and id in ANTENNAS) or (debug_isolation == "without_net_art" and id in RACKS)):
-		target.draw_texture_rect(ART[kind], _fitted_art(id), false, tint)
-	if debug_isolation != "without_observed_overlays":
-		if id in RACKS:
-			_draw_rack_indicators(target, unit)
-		else:
-			_draw_equipment_state(target, unit)
-		if _sat_snapshot.has(id):
-			var s: Dictionary = _sat_snapshot[id]
-			_draw_mechanical(target, id,s)
-			_draw_rf(target, id,s.measurement)
-		elif id == "HF-01":
-			_draw_rf(target, id,_hf_snapshot.get("measurement",{}))
+	target.draw_texture_rect(ART[kind], _fitted_art(id), false, tint)
+	if id in RACKS:
+		_draw_rack_indicators(target, unit)
+	else:
+		_draw_equipment_state(target, unit)
+	if _sat_snapshot.has(id):
+		var s: Dictionary = _sat_snapshot[id]
+		_draw_mechanical(target, id,s)
+		_draw_rf(target, id,s.measurement)
+	elif id == "HF-01":
+		_draw_rf(target, id,_hf_snapshot.get("measurement",{}))
 	if id == selected_id or (not _assignment.is_empty() and id in RACKS and id != _assignment_original):
 		var poly := _region(id,"selection_region")
 		if not poly.is_empty():
@@ -2339,19 +2253,15 @@ func _draw_annunciators() -> void:
 		var role := "" if state == Conditions.State.INACTIVE else "alert_caution"
 		# Spare positions never receive a state or backlighting.
 		plans.append(InstrumentDraw.compact_annunciator_plan(rect,caption,palette_id,role,9,state == Conditions.State.STALE,not defined))
-	InstrumentDraw.draw_compact_annunciator_bank(_annunciator_canvas,plans,_prepared_skins)
+	InstrumentDraw.draw_compact_annunciator_bank(_annunciator_canvas,plans,true)
 	InstrumentDraw.draw_centered_label(_annunciator_canvas, _annunciator_legend_rect(), "! ACTIVE / ? STALE", _ink("muted"), 9)
 
 func _draw_information_frame(target: Control) -> void:
 	var frame := _ink("border")
-	if debug_isolation != "without_structure":
-		for rect in [DETAIL_FRAME, ANNUNCIATOR_FRAME, ACTIVITY_FRAME, FEEDBACK_FRAME]:
-			target.draw_rect(rect, frame, false)
-	if debug_isolation != "without_fixed_legends":
-		_text_at(target, Vector2(DETAIL_LEFT,316),"SELECTED EQUIPMENT",10,"muted")
-		_text_at(target, ANNUNCIATOR_FRAME.position+Vector2(6,11),"ANNUNCIATORS",10,"muted")
-	if debug_isolation == "without_structure":
-		return
+	for rect in [DETAIL_FRAME, ANNUNCIATOR_FRAME, ACTIVITY_FRAME, FEEDBACK_FRAME]:
+		target.draw_rect(rect, frame, false)
+	_text_at(target, Vector2(DETAIL_LEFT,316),"SELECTED EQUIPMENT",10,"muted")
+	_text_at(target, ANNUNCIATOR_FRAME.position+Vector2(6,11),"ANNUNCIATORS",10,"muted")
 	target.draw_line(Vector2(DETAIL_FRAME.position.x,319), Vector2(DETAIL_FRAME.end.x,319), frame)
 	target.draw_line(Vector2(ANNUNCIATOR_FRAME.position.x,319), Vector2(ANNUNCIATOR_FRAME.end.x,319), frame)
 	target.draw_line(Vector2(ACTIVITY_FRAME.position.x,322), Vector2(ACTIVITY_FRAME.end.x,322), frame)
@@ -2422,12 +2332,6 @@ class EquipmentFace:
 	extends Control
 	const Draw = preload("res://ui/instrumentation/instrument_draw.gd")
 	var _key: Array = []
-	var prepared_skin := true
-
-	func set_prepared_skin(enabled: bool) -> void:
-		if prepared_skin != enabled:
-			prepared_skin = enabled
-			queue_redraw()
 
 	func _notification(what: int) -> void:
 		if what == NOTIFICATION_TRANSFORM_CHANGED and is_inside_tree():
@@ -2452,7 +2356,7 @@ class EquipmentFace:
 		if _key.is_empty():
 			return
 		var row := get_parent() as Button
-		Draw.draw_faceplate(self,size,_key[0],_key[1],_key[2],_key[3],_key[4],_key[5],_key[6],_key[7],row.get_draw_mode(),prepared_skin)
+		Draw.draw_faceplate(self,size,_key[0],_key[1],_key[2],_key[3],_key[4],_key[5],_key[6],_key[7],row.get_draw_mode(),true)
 
 class HeaderFace:
 	extends Control
@@ -2477,14 +2381,6 @@ class ReadingFace:
 	var display: Dictionary = {}
 	var _display_width := 0.0
 	var _prefix_reserve := ""
-	var prepared_skin := true
-
-	func set_prepared_display(skins: bool) -> void:
-		if prepared_skin != skins:
-			prepared_skin = skins
-			if _display_width > 0.0:
-				queue_redraw()
-
 	func _ready() -> void:
 		texture_filter = CanvasItem.TEXTURE_FILTER_NEAREST
 		resized.connect(_prepare)
@@ -2521,7 +2417,7 @@ class ReadingFace:
 
 	func _draw() -> void:
 		if not display.is_empty():
-			T.draw_recessed_display(self,display,_palette,Vector2.ZERO,prepared_skin)
+			T.draw_recessed_display(self,display,_palette,Vector2.ZERO,true)
 			return
 		var font := P.technical_font()
 		var pitch := ceilf(font.get_height(_pixels))

@@ -65,7 +65,7 @@ static func metadata() -> Dictionary:
 static func summary(result: Dictionary) -> String:
 	if result.get("mode") == "shared_graphics_compare":
 		return _shared_graphics_summary(result)
-	if result.get("mode") in ["graphical_isolation", "logistics_benchmark", "logistics_isolation", "logistics_timing", "comms_isolation"]:
+	if result.get("mode") in ["graphical_isolation", "logistics_benchmark", "logistics_isolation", "logistics_timing"]:
 		return _isolation_summary(result)
 	var lines: Array[String] = ["MERIDIAN // SIMULATION PROFILE",
 		"Mode: %s / workload: %s / instrumented: %s" % [result.get("mode", ""), result.get("case", ""), result.get("instrumented", false)],
@@ -173,9 +173,8 @@ static func _isolation_summary(result: Dictionary) -> String:
 	var benchmark: bool = result.get("mode") == "logistics_benchmark"
 	var focused: bool = result.get("mode") == "logistics_isolation"
 	var timing: bool = result.get("mode") == "logistics_timing"
-	var comms: bool = result.get("mode") == "comms_isolation"
 	var fixture: Dictionary = result.get("fixture", {})
-	var lines: Array[String] = ["MERIDIAN // COMMS ISOLATION" if comms else ("MERIDIAN // LOGISTICS TIMING" if timing else ("MERIDIAN // LOGISTICS BENCHMARK" if benchmark else ("MERIDIAN // LOGISTICS ISOLATION" if focused else "MERIDIAN // GRAPHICAL ISOLATION"))),
+	var lines: Array[String] = ["MERIDIAN // LOGISTICS TIMING" if timing else ("MERIDIAN // LOGISTICS BENCHMARK" if benchmark else ("MERIDIAN // LOGISTICS ISOLATION" if focused else "MERIDIAN // GRAPHICAL ISOLATION")),
 		"Engine: %s / %s / %s / rev %s" % [result.get("engine", ""), result.get("os", ""), result.get("cpu", ""), result.get("revision", "unknown")],
 		"GPU: %s / %s / %s / window %s / cap %s / VSync %s" % [result.get("gpu", ""), result.get("rendering_method", ""), result.get("rendering_driver", ""), result.get("window_size", ""), result.get("max_fps", ""), result.get("vsync_reported", "")],
 		"Interrupted: %s / original station restored: %s / %s" % [result.get("interrupted", true), result.get("original_station_restored", false), result.get("error", "")],
@@ -190,10 +189,7 @@ static func _isolation_summary(result: Dictionary) -> String:
 			row.id, row.mean_fps, float(graph.get("p50_us", 0)) / 1000.0, float(graph.get("p95_us", 0)) / 1000.0,
 			float(graph.get("p99_us", 0)) / 1000.0, float(graph.get("max_gap_us", 0)) / 1000.0, row.advanced_seconds,
 			"%.1f / %.1f" % [graph.get("canvas_draw_calls_mean", 0.0), graph.get("canvas_primitives_mean", 0.0)] if graph.get("canvas_samples", 0) > 0 else "unavailable"])
-	if comms:
-		lines.append("Protocol: %s" % result.get("protocol", ""))
-		lines.append("COMMS only: two reversed frozen passes; all cases retain complete intended visuals and native digits. Compare reference, reduced opaque skin coverage, direct conventional lettering and combined candidate. Canvas counters are not GPU timings; graphical parity still requires owner verification.")
-	elif timing:
+	if timing:
 		lines.append("Adjacent identical fixture pairs alternate instrumentation order. Only timed cases attach scopes during sampling. Full scope/step/graphics profiles in JSON; exclusive sums do not represent total CPU/GPU work.")
 		for row in result.get("isolation", []):
 			if not row.has("profile"):
@@ -219,12 +215,9 @@ static func _shared_graphics_summary(result: Dictionary) -> String:
 		"PAGE | PASS | FROZEN | FPS | p50/p95/p99/max ms | simulated s / publications | draws / primitives"]
 	for row in result.get("comparisons", []):
 		lines.append("%s | %d | %s | %.2f | %.2f / %.2f / %.2f / %.2f | %d / %d | %s" % [
-			str(row.page)+("/"+str(row.component) if row.has("component") else ""), row.repeat, row.frozen, row.mean_fps, row.p50_us / 1000.0, row.p95_us / 1000.0, row.p99_us / 1000.0, row.max_gap_us / 1000.0,
+			row.page, row.repeat, row.frozen, row.mean_fps, row.p50_us / 1000.0, row.p95_us / 1000.0, row.p99_us / 1000.0, row.max_gap_us / 1000.0,
 			row.advanced_seconds, row.publications, "%.1f / %.1f" % [row.get("canvas_draw_calls_mean", 0.0), row.get("canvas_primitives_mean", 0.0)] if row.canvas_samples > 0 else "unavailable"])
-	if result.get("case","") == "comms_components":
-		lines.append("Independent frozen component omissions can alter batching and overdraw; differences are not additive or production performance. Full/cap_only_prepared retain all visible components. JSON records prepared mode flags and eligible surfaces; eligibility does not guarantee every primitive was batched.")
-	else:
-		lines.append("Viewport counters are not GPU timings. Compare same page/mode and both repetitions across branches; branch-local installed equipment differs.")
+	lines.append("Viewport counters are not GPU timings. Compare same page/mode and both repetitions across branches; branch-local installed equipment differs.")
 	return "\n".join(lines) + "\n"
 
 static func write(result: Dictionary, override_directory: String = "") -> Dictionary:

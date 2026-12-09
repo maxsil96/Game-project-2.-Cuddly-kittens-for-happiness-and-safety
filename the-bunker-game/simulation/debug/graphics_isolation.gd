@@ -25,7 +25,6 @@ const CASES := [
 var logistics_benchmark := false
 var logistics_isolation := false
 var logistics_timing := false
-var comms_isolation := false
 var _cases: Array = []
 var index := 0
 var rows: Array[Dictionary] = []
@@ -41,25 +40,11 @@ var _lettering_backend := ""
 var _mimic_backend := ""
 var _register_backend := ""
 
-func _init(benchmark: bool = false, focused: bool = false, timing: bool = false, comms: bool = false) -> void:
-	comms_isolation = comms and not benchmark and not timing and not focused
+func _init(benchmark: bool = false, focused: bool = false, timing: bool = false) -> void:
 	logistics_timing = timing
 	logistics_benchmark = benchmark or timing
 	logistics_isolation = focused and not logistics_benchmark
-	_cases = comms_cases() if comms_isolation else (timing_cases() if timing else (logistics_cases() if benchmark else (focused_cases() if logistics_isolation else CASES)))
-
-# Only the COMMS overview. Reverse order for drift control. Compare
-# full-fidelity skin and lettering candidates against the retained reference.
-static func comms_cases() -> Array:
-	var result := []
-	var modes := ["none","skin_candidate","text_candidate","combined_candidate"]
-	for repeat in [1,2]:
-		var ordered := modes.duplicate()
-		if repeat == 2:
-			ordered.reverse()
-		for omit in ordered:
-			result.append({"id":"comms_%s_p%d" % ["full" if omit == "none" else omit,repeat],"page":"communications","bucket":"comms.native","frozen":true,"omit":omit,"rate":1,"repeat":repeat})
-	return result
+	_cases = timing_cases() if timing else (logistics_cases() if benchmark else (focused_cases() if logistics_isolation else CASES))
 
 # Identical fixtures in adjacent pairs; alternate OFF/ON order to reduce
 # systematic instrumentation and host-order bias. No timing in warmup.

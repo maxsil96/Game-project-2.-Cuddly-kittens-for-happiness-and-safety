@@ -2,7 +2,7 @@
 
 ## Intent and authority
 
-This is the working guide to the game's interface and graphic language. It complements [DESIGN_PRINCIPLES.md](DESIGN_PRINCIPLES.md), [SETTING_BRIEF.md](SETTING_BRIEF.md) and the hardware contract in [MFD_INTERFACE.md](MFD_INTERFACE.md). It records shared visual guidance and implemented artwork integration contracts; it is not a finalized art specification. Instrument-specific behavior belongs to the system documents.
+This is the working guide to the game's interface and graphic language. It complements [DESIGN_PRINCIPLES.md](DESIGN_PRINCIPLES.md), [SETTING_BRIEF.md](SETTING_BRIEF.md) and the hardware contract in [MFD_INTERFACE.md](MFD_INTERFACE.md). It records shared visual guidance and implemented artwork integration contracts; it is not a finalized art specification. Instrument-specific behavior belongs to the system documents. The owner selected the [COMMS overview](COMMUNICATIONS_SYSTEM.md#remaining-development) as the first integration pilot for the forthcoming workshop-approved visual-language iteration. Preserve its operational composition and state/interaction contracts while evaluating approved component treatments; the pilot does not by itself approve a new shared theme or authorize migration of other instruments.
 
 The UI is the game's graphical world: a diegetic, purpose-built technical workstation for a hardened scientific station, with a technological lineage rooted in Cold War cassette futurism. It should feel practical, austere and physically grounded, not like a conventional game HUD wearing a retro skin. The visual interest comes from the equipment, its behavior and the information it presents.
 

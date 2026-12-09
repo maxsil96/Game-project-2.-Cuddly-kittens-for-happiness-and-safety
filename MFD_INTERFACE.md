@@ -125,7 +125,7 @@ When running embedded in the Godot editor, the editor owns window geometry. Reso
 
 ## Communications navigation
 
-[COMMUNICATIONS_SYSTEM.md](COMMUNICATIONS_SYSTEM.md#operator-instruments) owns the instrument content, pointer workflows, previews, observations and detailed controls. These are the retained contextual mappings (bottom positions are one-based; side positions retain their normal aliases). Unavailable actions are inactive. Shared navigation and held-command rules apply throughout.
+[COMMUNICATIONS_SYSTEM.md](COMMUNICATIONS_SYSTEM.md#operator-instruments) owns the instrument content, pointer workflows, previews, observations and detailed controls. COMMS has the independent shared-height header, framed equipment bays, socket-based routing corridor and three lower registers. The [condition matrix](COMMUNICATIONS_SYSTEM.md#comms-condition-matrix) is read-only and does not open a diagnostic page or replace the station alert bar; activity has explicit NETWORK access. These are the retained contextual mappings (bottom positions are one-based; side positions retain their normal aliases). Unavailable actions are inactive. Shared navigation and held-command rules apply throughout.
 
 | Instrument / context | Bottom positions | Side controls / return |
 | --- | --- | --- |

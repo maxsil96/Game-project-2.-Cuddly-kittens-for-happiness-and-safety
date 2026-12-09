@@ -354,12 +354,22 @@ func _run() -> void:
 		var row: Button = comms._rows[id]
 		var power: Button = comms._controls[id+"/power"]
 		check(is_equal_approx(row.position.x, power.position.x) and is_equal_approx(row.size.x, power.size.x), "Rack controls form an aligned stack")
+		var bay: Rect2 = comms._rack_bay_rect(id)
 		var art: Rect2 = comms._fitted_art(id)
 		var body: PackedVector2Array = comms._region(id, "selection_region")
-		var body_left := art.end.x
+		var body_right := art.position.x
 		for point in body:
-			body_left = minf(body_left, point.x)
-		check(row.position.x+row.size.x < body_left and power.position.x+power.size.x < body_left, "Rack stack clears its artwork")
+			body_right = maxf(body_right, point.x)
+		check(row.position.x > body_right and power.position.x > body_right, "Rack right-side control stack clears physical artwork")
+		var supply: Label = comms._rack_supply[id]
+		var port: Button = comms._controls[id+"/port"]
+		check(bay.encloses(Rect2(row.position,row.size)) and bay.encloses(Rect2(power.position,power.size)) and bay.encloses(art) and bay.encloses(Rect2(port.position,port.size)), "Framed processor contains artwork and controls " + id)
+		check(bay.encloses(Rect2(supply.position,supply.size)) and supply.text.contains("DEL") and supply.text.contains("REQ"), "Processor exposes reported supply in its readout column " + id)
+		check(not Rect2(port.position,port.size).intersects(Rect2(row.position,row.size)) and not Rect2(port.position,port.size).intersects(Rect2(power.position,power.size)), "Processor port remains independently actionable " + id)
+		check(comms._status_point(id).x > body_right and comms._status_point(id).y+29 < power.position.y, "Processor POST, stale record and I/O indications clear artwork and power control " + id)
+	var first_rack_bay: Rect2 = comms._rack_bay_rect("NET-01")
+	var second_rack_bay: Rect2 = comms._rack_bay_rect("NET-02")
+	check(first_rack_bay.end.x < second_rack_bay.position.x and second_rack_bay.end.x < 370.0, "Compact processor bays free lower register width")
 	var blank: Vector2 = comms._canvas.get_global_transform_with_canvas() * Vector2(475, 80)
 	_comms_click(blank)
 	check(comms.selected_id.is_empty() and comms._detail_title.text == "NO EQUIPMENT SELECTED" and not comms._hf_detail.visible and not comms._sat_detail.visible, "Blank workspace clears selection and contextual telemetry")

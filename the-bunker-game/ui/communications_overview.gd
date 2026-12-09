@@ -30,7 +30,11 @@ const ANTENNA_BAY_TOP := 44.0
 const ANTENNA_BAY_BOTTOM := 256.0
 const ROUTE_LANE_TOP := 284.0
 const ROUTE_LANE_PITCH := 6.0
-const RACK_STACK_WIDTH := 86.0
+const RACK_BAY_ORIGIN := Vector2(4, 305)
+const RACK_BAY_SIZE := Vector2(178, 139)
+const RACK_BAY_PITCH := 184.0
+const RACK_STACK_WIDTH := 84.0
+const RACK_ART_SIZE := 110.0
 var _holder: Control
 var _canvas: Control
 var _header_canvas: Control
@@ -54,6 +58,7 @@ var _traffic_visual_key: Array = []
 var _controls: Dictionary = {}
 var _heat_labels: Dictionary = {}
 var _vhf_supply: Label
+var _rack_supply: Dictionary = {}
 var _predictions: Array = []
 var _shared_sat: Dictionary = {}
 var _assignment := ""
@@ -209,8 +214,10 @@ func _ready() -> void:
 			# Only actual local supply is available for this receiver.
 			_vhf_supply = _placed_label(Rect2(x+ANTENNA_BANK_X, 121, 68, 34), 10, "text")
 	for id in RACKS:
-		var x := float(RACKS.find(id))*COLUMN_WIDTH
-		_make_button(id, "power", Rect2(x+8, 395, RACK_STACK_WIDTH, 23))
+		var bay := _rack_bay_rect(id)
+		var x := bay.position.x + 90.0
+		_rack_supply[id] = _placed_label(Rect2(x+4, 353, 80, 28), 10, "text")
+		_make_button(id, "power", Rect2(x, 418, RACK_STACK_WIDTH, 22))
 
 func _make_button_row(id: String, keys: Array, y: float, button_width: float) -> void:
 	var gap := 4.0
@@ -229,6 +236,9 @@ func _make_antenna_bank(id: String, keys: Array) -> void:
 func _antenna_bay_rect(id: String) -> Rect2:
 	return Rect2(float(ANTENNAS.find(id))*COLUMN_WIDTH+4, ANTENNA_BAY_TOP,
 		COLUMN_WIDTH-8, ANTENNA_BAY_BOTTOM-ANTENNA_BAY_TOP)
+
+func _rack_bay_rect(id: String) -> Rect2:
+	return Rect2(RACK_BAY_ORIGIN + Vector2(float(RACKS.find(id))*RACK_BAY_PITCH, 0), RACK_BAY_SIZE)
 
 func _fit_canvas() -> void:
 	# Match Electrical and Logistics: width-limited chrome, independent
@@ -645,8 +655,10 @@ func _sync_rows() -> void:
 				row.size = Vector2(ANTENNA_STATUS_WIDTH, 34)
 				row.alignment = HORIZONTAL_ALIGNMENT_LEFT
 			else:
-				row.position = Vector2(8+RACKS.find(id)*COLUMN_WIDTH, 340)
-				row.size = Vector2(RACK_STACK_WIDTH, 52)
+				var bay := _rack_bay_rect(id)
+				row.position = bay.position + Vector2(90, 4)
+				row.size = Vector2(RACK_STACK_WIDTH, 43)
+				row.alignment = HORIZONTAL_ALIGNMENT_LEFT
 		# Parent selection styling is replaced with its final compact form.
 		_set_compact_style(row, "normal", "active_bg" if id == selected_id else "panel", "accent" if id == selected_id else "border")
 		row.disabled = not _choice_source.is_empty() or (not _assignment.is_empty() and (id not in RACKS or id == _assignment_original))
@@ -861,6 +873,12 @@ func _update_buttons() -> void:
 			_set_control(port,"+" if data.get("rack","").is_empty() else "o",{"domain":"local","action":"assign","target":id,"value":data.get("rack",""),"binding":binding},not _preview_active() and not data.get("active",false))
 			_set_compact_style(port, "disabled", "active_bg" if id == _assignment else "background", "accent" if id == _assignment else "border")
 		elif id in RACKS:
+			var supply: Dictionary = _consumers.get(id, {})
+			var caption: String = "%.2f kW DEL\n%.2f kW REQ" % [float(supply.delivered_kw), float(supply.requested_kw)] if supply.has("delivered_kw") and supply.has("requested_kw") else "-- kW DEL\n-- kW REQ"
+			var reading: Label = _rack_supply[id]
+			if reading.text != caption:
+				reading.text = caption
+			_set_label_ink(reading, _ink("warning" if supply.has("delivered_kw") and supply.has("requested_kw") and float(supply.delivered_kw) + 0.000001 < float(supply.requested_kw) else "text"))
 			var port: Button = _controls[id+"/port"]
 			var routing := not _assignment.is_empty()
 			_set_control(port,"+" if routing and id != _assignment_original else "o",{"domain":"local","action":"assign_to" if routing else "select","target":id,"value":id},_choice_source.is_empty() and (not routing or id != _assignment_original))
@@ -896,7 +914,8 @@ func _kind(id: String) -> String:
 
 func _art_rect(id: String) -> Rect2:
 	if id in RACKS:
-		return Rect2(76+240*RACKS.find(id), 322, 128, 128)
+		var bay := _rack_bay_rect(id)
+		return Rect2(bay.position + Vector2(2, 17), Vector2.ONE * RACK_ART_SIZE)
 	# Use the full left artwork well. The original source geometry,
 	# hit polygon and RF/ice anchors all follow this fitted rectangle.
 	return Rect2(6+240*ANTENNAS.find(id), 104, ANTENNA_ART_SIZE, ANTENNA_ART_SIZE)
@@ -1248,8 +1267,8 @@ func _logical_path(id: String, rack: String) -> Dictionary:
 		var b := _anchor(rack, "data_port")
 		var column := ANTENNAS.find(id)
 		# The compact banks free a direct downward escape from each artwork
-		# port. Keep the temporary rack ingress in the existing coordinates;
-		# the later processor pass can refine the shared routing corridor.
+		# port. Rack ingress follows the relocated artwork metadata; final
+		# corridor framing and boundary sockets are a separate pass.
 		var lane := ROUTE_LANE_TOP + float(column)*ROUTE_LANE_PITCH
 		var points := PackedVector2Array([a, Vector2(a.x,lane), Vector2(b.x,lane), b])
 		var length := 0.0
@@ -1366,6 +1385,10 @@ func _outline(target: Control, poly: PackedVector2Array, ink: Color, dashed: boo
 		target.draw_polyline(poly,ink,1.4,true)
 
 func _status_point(id: String) -> Vector2:
+	if id in RACKS:
+		# The narrow readout column owns the POST glyph/bar and real I/O
+		# indication; the rack drawing and port stay free of captions.
+		return _rack_bay_rect(id).position + Vector2(94, 81)
 	var anchors: Dictionary = ArtGeometry.GEOMETRY[_kind(id)].anchors
 	var at := _anchor(id,"status_anchor") if anchors.has("status_anchor") else _fitted_art(id).position + Vector2(_fitted_art(id).size.x*0.75,16)
 	if id in ANTENNAS:
@@ -1754,6 +1777,14 @@ func _draw_equipment(target: Control, unit: Dictionary) -> void:
 			_text_at(target, Vector2(x+10, 94), "HF / LONG RANGE" if id == "HF-01" else "VHF / LOCAL CONTROL", 10, "muted")
 		if id == "VHF-01":
 			_text_at(target, Vector2(x+ANTENNA_BANK_X, 117), "SUPPLY kW", 10, "muted")
+	elif id in RACKS:
+		var bay := _rack_bay_rect(id)
+		var frame := _ink("border")
+		target.draw_rect(bay, frame, false)
+		target.draw_line(bay.position + Vector2(88, 4), bay.position + Vector2(88, bay.size.y-4), frame)
+		# The identity/condition/actual owner remain on the existing
+		# navigation surface. Power and I/O use the adjacent readout column.
+		_text_at(target, bay.position + Vector2(8, 12), "PROCESSOR", 10, "muted")
 	var tint := bright
 	if unit.operation_state in ["OFF","UNPOWERED","NEED START"]:
 		tint = Color(muted,0.55)
@@ -1782,7 +1813,10 @@ func _draw_information_frame(target: Control) -> void:
 	target.draw_rect(Rect2(486,437,470,13),frame,false)
 	_text_at(target, Vector2(494,316),"SELECTED EQUIPMENT",10,"muted")
 	if not _assignment.is_empty():
-		_text_at(target, Vector2(8,335),"ROUTE "+("SAT-LR" if _coupled() and _assignment.begins_with("SAT") else _assignment)+" / SELECT RACK",11,"accent")
+		# This temporary gap is reserved for the lower-register expansion.
+		# Keep preview feedback out of the compact processor bays.
+		_text_at(target, Vector2(372,320),"ROUTE "+("SAT-LR" if _coupled() and _assignment.begins_with("SAT") else _assignment),10,"accent")
+		_text_at(target, Vector2(372,333),"SELECT RACK",10,"accent")
 
 # Small bounded pool; fixed link arrows never regenerate their geometry.
 class TrafficGlyph:

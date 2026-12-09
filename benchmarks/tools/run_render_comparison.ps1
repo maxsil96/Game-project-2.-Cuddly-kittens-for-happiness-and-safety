@@ -370,10 +370,9 @@ try {
         $b = (Get-FileHash -LiteralPath (Join-Path $candidateTree "the-bunker-game/$relative")).Hash
         if ($a -ne $b) { throw "Diagnostic differs between revisions: $relative" }
     }
-    Write-Host 'Importing both detached projects (first import can take a while).'
-    Import-Project (Join-Path $baseTree 'the-bunker-game') 'baseline'
-    Import-Project (Join-Path $candidateTree 'the-bunker-game') 'candidate'
     if ($CompareBackends) {
+        Write-Host 'Importing candidate for native backend probe.'
+        Import-Project (Join-Path $candidateTree 'the-bunker-game') 'candidate'
         # Native first: the pinned engine may intentionally select ANGLE for
         # low-quality Intel OpenGL drivers. Do not bypass that policy.
         Run-Case 'candidate' $candidateTree $candidate $false 'opengl3'
@@ -382,6 +381,8 @@ try {
             $handledUnavailable = $true
             Write-Warning 'Native backend did not initialize as requested. Retaining the probe only; no native-vs-ANGLE performance comparison.'
         } else {
+            Write-Host 'Native backend confirmed; importing baseline for full comparison.'
+            Import-Project (Join-Path $baseTree 'the-bunker-game') 'baseline'
             Run-Case 'baseline' $baseTree $baseline $true 'opengl3'
             Run-Case 'baseline' $baseTree $baseline $false 'opengl3'
             Run-Case 'candidate' $candidateTree $candidate $true 'opengl3'
@@ -396,6 +397,9 @@ try {
         }
     } else {
         # Original validated ABBA workflow remains unchanged.
+        Write-Host 'Importing both detached projects (first import can take a while).'
+        Import-Project (Join-Path $baseTree 'the-bunker-game') 'baseline'
+        Import-Project (Join-Path $candidateTree 'the-bunker-game') 'candidate'
         Run-Case 'baseline' $baseTree $baseline $false
         Run-Case 'candidate' $candidateTree $candidate $true
         Run-Case 'candidate' $candidateTree $candidate $false

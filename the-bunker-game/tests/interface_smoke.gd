@@ -3339,6 +3339,10 @@ func _test_service_regions(readings: Dictionary, palette: String, extent: Vector
 		candidate.queue_free()
 
 func _test_service_center() -> void:
+	check(ServiceCenterPage.diagnostic_status({"available": false, "delivered_kw": 0.0, "requested_kw": 4.0}) == "LOW PWR", "Service annunciator reports measured supply deficit")
+	check(ServiceCenterPage.diagnostic_status({"available": true, "condition": Logistics.MINIMUM, "delivered_kw": 4.0, "requested_kw": 4.0}) == "MINIMUM", "Service annunciator distinguishes minimum bay operation")
+	check(ServiceCenterPage.diagnostic_status({"available": true, "operational": false, "delivered_kw": 4.0, "requested_kw": 4.0}, true) == "FAULT", "Service annunciator reports actual MAT fault")
+	check(ServiceCenterPage.diagnostic_status({"available": false, "delivered_kw": 4.0, "requested_kw": 4.0}) == "NO DATA", "Service annunciator does not diagnose hidden bay fault")
 	var card := ServiceCenterPage.drone_card_reading({"state": "BAY_REPAIR", "charge_remaining": 72, "repair_remaining": 8}, Logistics.REPAIR_BAY)
 	check(card == {"activity": "REPAIRING", "destination": "CHG 01:12", "timer": "FIX 00:08"}, "Drone card distinguishes concurrent charge and repair")
 	card = ServiceCenterPage.drone_card_reading({"state": "BAY_REPAIR", "charge_remaining": 72}, Logistics.REPAIR_BAY)
@@ -3608,7 +3612,9 @@ func _test_service_center() -> void:
 				check(header_hit.position.is_equal_approx(expected_rect.position * header_factor) and header_hit.size.is_equal_approx(expected_rect.size * header_factor), "Service center header hit follows width-anchored drawing")
 			check(panel._offset.y + ServiceCenterPage.BAY_RECTS[0].position.y * panel._scale >= ServiceCenterPage.HEADER_HEIGHT * header_factor, "Service center height-fitted body clears anchored header")
 			check(ServiceCenterPage.HEADER_KEYS.size() == 2 and not diagnostic_rect.intersects(ServiceCenterPage.HEADER_RECTS[1]), "Service center retains only diagnostic and schedule header keys")
-			check(ServiceCenterPage.DIAGNOSTIC_NAMES.size() == 3 and ServiceCenterPage.DIAGNOSTIC_PLACEHOLDER == "NO DATA", "Service center diagnostics explicitly unassessed")
+			check(ServiceCenterPage.DIAGNOSTIC_NAMES.size() == 3 and ServiceCenterPage.diagnostic_status({}) == "NO DATA", "Service center diagnostics distinguish unavailable observations")
+			check(_service_has_caption(panel, "DEL / DEMAND") and _service_has_caption(panel, "UNSERVED"), "Service header includes aggregate supplied and unserved power")
+			check(not ServiceCenterPage.HEADER_RECTS[1].intersects(LogisticsPage.SUMMARY_RECTS[1]), "Service schedule leaves room for power fields")
 			for cell_index in range(ServiceCenterPage.DIAGNOSTIC_NAMES.size()):
 				var cell := ServiceCenterPage.diagnostic_cell_rect(cell_index)
 				check(diagnostic_rect.grow(0.01).encloses(cell), "Service center diagnostic cell inside register")

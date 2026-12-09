@@ -24,7 +24,7 @@ const HEADER_KEYS := ["logistics_diagnostics", "logistics_schedule"]
 const HEADER_CAPTIONS := ["DIAGNOSTICS", "SCHEDULE"]
 # Same 960-wide, 38-high independently anchored strip as ELECTRICAL.
 const HEADER_HEIGHT := 38.0
-const HEADER_RECTS := [Rect2(244, 1, 270, 34), Rect2(522, 1, 210, 34)]
+const HEADER_RECTS := [Rect2(244, 1, 270, 34), Rect2(522, 1, 150, 34)]
 const CHARGE_SEGMENTS := 10
 const GAUGE_PITCH := 8
 const GAUGE_FILL_WIDTH := GAUGE_PITCH - 1
@@ -754,11 +754,43 @@ func _draw_header() -> void:
 		_draw_diagnostic_annunciator()
 		for i in range(1, HEADER_KEYS.size()):
 			_draw_key(header_rect(i, size.x), HEADER_CAPTIONS[i], true)
+		_draw_power_header()
 	_shape_line(Vector2(0, HEADER_HEIGHT - 1), Vector2(CANVAS.x + header_right_shift(size.x), HEADER_HEIGHT - 1), _color("border"))
 	_render_transform(Vector2.ZERO)
 
+# The annunciator reports operational availability only; the detailed
+# diagnostic instrument remains unimplemented.
+func _service_power() -> Vector2:
+	var totals := Vector2.ZERO
+	for entry in [_bay(Model.INSPECTION_BAY), _bay(Model.REPAIR_BAY), _readings.get("material", {})]:
+		totals.x += float(entry.get("delivered_kw", 0.0))
+		totals.y += float(entry.get("requested_kw", 0.0))
+	return totals
+
+func _draw_power_header() -> void:
+	var power := _service_power()
+	var limited := power.x + Model.SUPPLY_EPS < power.y
+	var known := not _readings.is_empty()
+	var labels := ["DEL / DEMAND", "UNSERVED"]
+	var values := ["%.1f / %.1f kW" % [power.x, power.y], "%.1f kW" % maxf(0.0, power.y - power.x)]
+	for i in range(2):
+		var rect := overview_summary_rect(i + 1, size.x)
+		_shape_line(Vector2(rect.position.x, 3), Vector2(rect.position.x, 34), _color("border"))
+		_right(Vector2(rect.end.x, 12), labels[i], 10, "muted")
+		_right(Vector2(rect.end.x, 30), values[i] if known else UNKNOWN, 15, "warning" if limited else ("accent" if i == 0 else "muted"))
+
+static func diagnostic_status(entry: Dictionary, material: bool = false) -> String:
+	if entry.is_empty():
+		return DIAGNOSTIC_PLACEHOLDER
+	if float(entry.get("delivered_kw", 0.0)) + Model.SUPPLY_EPS < float(entry.get("requested_kw", 0.0)):
+		return "LOW PWR"
+	if not entry.get("available", false):
+		return DIAGNOSTIC_PLACEHOLDER
+	if material:
+		return "ONLINE" if entry.get("operational", false) else "FAULT"
+	return "MINIMUM" if entry.get("condition") == Model.MINIMUM else "ONLINE"
+
 # A single clickable register, analogous to ELECTRICAL's diagnostic header.
-# No assessment or severity is fabricated until diagnostics are implemented.
 static func diagnostic_cell_rect(index: int) -> Rect2:
 	var rect: Rect2 = HEADER_RECTS[0]
 	var cell_width := rect.size.x / DIAGNOSTIC_NAMES.size()
@@ -774,9 +806,12 @@ func _draw_diagnostic_annunciator() -> void:
 		if index > 0:
 			_shape_line(Vector2(x, rect.position.y), Vector2(x, rect.end.y), _color("border"))
 		_caption(Vector2(x + 5, 13), DIAGNOSTIC_NAMES[index], 10, "muted")
-		_shape_rect(Rect2(x + 5, 17, 13, 13), _color("muted"), false)
-		_center(Vector2(x + 11.5, 28), "-", 11, "muted")
-		_caption(Vector2(x + 23, 28), DIAGNOSTIC_PLACEHOLDER, 12, "muted")
+		var entry: Dictionary = _bay(Model.BAY_IDS[index]) if index < 2 else _readings.get("material", {})
+		var status := diagnostic_status(entry, index == 2)
+		var role := "accent" if status == "ONLINE" else ("alert_warning" if status == "FAULT" else ("alert_caution" if status in ["LOW PWR", "MINIMUM"] else "muted"))
+		_shape_rect(Rect2(x + 5, 17, 13, 13), _color(role), false)
+		_center(Vector2(x + 11.5, 28), "+" if status == "ONLINE" else ("-" if status == DIAGNOSTIC_PLACEHOLDER else "!"), 11, role)
+		_fit_text(Vector2(x + 23, 28), status, cell.size.x - 26, 11, role)
 
 func _draw_key(rect: Rect2, caption: String, enabled: bool) -> void:
 	_shape_rect(rect, _color("panel" if enabled else "background"))

@@ -9,8 +9,6 @@ var meters: PanelSample
 var latch: Specimen
 var feedback: Label
 var presses := 0
-var style_buttons: Array[Button] = []
-var style_caption: Label
 
 class Specimen:
 	extends Button
@@ -18,7 +16,6 @@ class Specimen:
 	var palette_id := "phosphor"
 	var forced_mode := -1
 	var lamp := false
-	var variant := 0
 
 	func _ready() -> void:
 		for state in ["normal", "hover", "pressed", "hover_pressed", "disabled", "focus"]:
@@ -48,17 +45,14 @@ class Specimen:
 			face = bg.lerp(face, 0.4)
 			light = rim
 		var outer := Rect2(Vector2(0.5, 0.5), size - Vector2.ONE)
-		var recess := outer.grow(-4.0)
+		# Owner-selected refined button geometry (former B).
+		var recess := outer.grow(-3.0)
 		var cap := recess.grow(-3.0)
 		var bevel := 2.0
-		if variant == 1:
-			# Same recessed construction; refine the socket and cap proportions.
-			recess = outer.grow(-3.0)
-			cap = recess.grow(-3.0)
-			if depressed:
-				cap.position.y += 1.0
-				cap.size.y -= 1.0
-			face = face.lerp(bg, 0.12 if depressed else 0.04)
+		if depressed:
+			cap.position.y += 1.0
+			cap.size.y -= 1.0
+		face = face.lerp(bg, 0.12 if depressed else 0.04)
 		draw_rect(outer, bg)
 		draw_rect(outer, rim, false, 1.0)
 		draw_rect(recess, dark)
@@ -70,32 +64,30 @@ class Specimen:
 		draw_line(cap.position, Vector2(cap.position.x, cap.end.y), hi, bevel)
 		draw_line(Vector2(cap.position.x, cap.end.y), cap.end, lo, bevel)
 		draw_line(Vector2(cap.end.x, cap.position.y), cap.end, lo, bevel)
-		if variant == 1:
-			var inner := cap.grow(-2.0)
-			draw_rect(inner, face.lerp(rim, 0.35), false, 1.0)
+		var inner := cap.grow(-2.0)
+		draw_rect(inner, face.lerp(rim, 0.35), false, 1.0)
 		var font := P.technical_font()
 		var fs := get_theme_font_size("font_size")
 		var ink := P.color(palette_id, "muted" if unavailable else "text_bright")
-		var offset := 1.0 if depressed and variant == 0 else 0.0
 		var label_area := cap
 		if lamp:
 			# Dedicated top lamp gutter; text is centered in the remaining area.
-			var lamp_width := 32.0 if variant == 0 else 38.0
+			var lamp_width := 38.0
 			var lamp_rect := Rect2(Vector2(cap.get_center().x - lamp_width * 0.5, cap.position.y + 4.0), Vector2(lamp_width, 4.0))
 			var lamp_color := P.color(palette_id, "accent") if button_pressed else face.lerp(rim, 0.23)
-			if variant == 1:
-				draw_rect(lamp_rect.grow(2.0), dark)
-				draw_rect(lamp_rect.grow(1.0), rim, false, 1.0)
+			draw_rect(lamp_rect.grow(2.0), dark)
+			draw_rect(lamp_rect.grow(1.0), rim, false, 1.0)
 			draw_rect(lamp_rect, lamp_color)
-			if variant == 1 and button_pressed:
+			if button_pressed:
 				draw_line(lamp_rect.position + Vector2(1, 0), Vector2(lamp_rect.end.x - 1, lamp_rect.position.y), lamp_color.lightened(0.35))
 			label_area.position.y += 13.0
 			label_area.size.y -= 15.0
-		var baseline := label_area.position.y + (label_area.size.y - font.get_height(fs)) * 0.5 + font.get_ascent(fs) + offset
+		var baseline := label_area.position.y + (label_area.size.y - font.get_height(fs)) * 0.5 + font.get_ascent(fs)
 		draw_string(font, Vector2(0, baseline), text, HORIZONTAL_ALIGNMENT_CENTER, size.x, fs, ink)
 		if has_focus() and forced_mode < 0:
 			draw_rect(outer.grow(-2.0), P.color(palette_id, "accent"), false, 1.0)
 
+## Owner-selected reference lenses and meters (former A).
 class PanelSample:
 	extends Control
 	const P = preload("res://ui/palettes.gd")
@@ -106,7 +98,6 @@ class PanelSample:
 	var lamp_test := false
 	var value := 65.0
 	var telemetry := true
-	var variant := 0
 
 	func _ink(role: String) -> Color:
 		return P.color(palette_id, role)
@@ -128,15 +119,7 @@ class PanelSample:
 		if on:
 			ink = Color("#101810") if face.get_luminance() > 0.35 else Color("#fff9eb")
 		draw_rect(lens_rect, face)
-		if variant == 1:
-			draw_rect(socket, _ink("border"), false, 1.0)
-			draw_rect(lens_rect, face.darkened(0.28) if on else _ink("border"), false, 1.0)
-			draw_line(Vector2(lens_rect.position.x + 2, lens_rect.end.y - 2), lens_rect.end - Vector2(2, 2), face.darkened(0.22))
-			if on:
-				# Keep dark text on bright lenses and light text on darker ones.
-				var lum := face.get_luminance()
-				ink = Color("#101810") if lum > 0.179 else Color("#fff9eb")
-		draw_line(lens_rect.position + Vector2(2, 2), Vector2(lens_rect.end.x - 2, lens_rect.position.y + 2), face.lightened(0.35) if on else _ink("border").lerp(face, 0.65), 1.0 if variant == 1 else 2.0)
+		draw_line(lens_rect.position + Vector2(2, 2), Vector2(lens_rect.end.x - 2, lens_rect.position.y + 2), face.lightened(0.35) if on else _ink("border").lerp(face, 0.65), 2.0)
 		_label(lens_rect, legend, ink)
 
 	func _draw() -> void:
@@ -162,11 +145,6 @@ class PanelSample:
 			var r := Rect2(8 + i * (w + 8), 8, w, size.y - 16)
 			draw_rect(r, _ink("background"))
 			draw_rect(r, _ink("border"), false, 1.0)
-			if variant == 1:
-				draw_rect(r, _ink("panel"))
-				draw_rect(r.grow(-3.0), _ink("background"))
-				draw_rect(r.grow(-3.0), _ink("border"), false)
-				draw_line(r.position + Vector2(5, 22), Vector2(r.end.x - 5, r.position.y + 22), _ink("border"))
 			var title: String = ["SEGMENTED CAPACITY", "DIGITAL READOUT", "BIPOLAR TRANSFER"][i]
 			_label(Rect2(r.position, Vector2(w, 22)), title, _ink("muted"), 12)
 			var reading := "-- / NO DATA"
@@ -180,8 +158,6 @@ class PanelSample:
 					var segment := Rect2(track.position + Vector2(j * pitch, 0), Vector2(pitch - 2, 16))
 					draw_rect(segment, _ink("accent") if telemetry and j < roundi(value / 5.0) else _ink("panel_alt"))
 					draw_rect(segment, _ink("border"), false, 1.0)
-					if variant == 1 and telemetry and j < roundi(value / 5.0):
-						draw_line(segment.position + Vector2(1, 1), Vector2(segment.end.x - 1, segment.position.y + 1), _ink("accent").lightened(0.3))
 			elif i == 2:
 				draw_rect(track, _ink("panel_alt"))
 				draw_rect(track, _ink("border"), false, 1.0)
@@ -190,10 +166,7 @@ class PanelSample:
 				if telemetry:
 					draw_rect(Rect2(minf(mid, mid + delta), track.position.y + 2, absf(delta), 12), _ink("accent"))
 				draw_line(Vector2(mid, track.position.y - 4), Vector2(mid, track.end.y + 4), _ink("text_bright"))
-			if variant == 1 and i != 1:
-				for tick in range(5):
-					var x := track.position.x + track.size.x * tick / 4.0
-					draw_line(Vector2(x, track.end.y + 2), Vector2(x, track.end.y + (6 if tick % 2 == 0 else 4)), _ink("muted"))
+
 
 func _ready() -> void:
 	var margin := MarginContainer.new()
@@ -216,7 +189,7 @@ func _ready() -> void:
 		chooser.add_item(name_text)
 	toolbar.add_child(chooser)
 	chooser.item_selected.connect(func(index: int) -> void: _apply_palette(P.IDS[index]))
-	_heading(toolbar, "  A / B REFERENCE REFINEMENT", 14)
+	_heading(toolbar, "  APPROVED WORKSHOP BASELINE", 14)
 	var columns := HBoxContainer.new()
 	columns.add_theme_constant_override("separation", 12)
 	body.add_child(columns)
@@ -312,35 +285,9 @@ func _ready() -> void:
 	telemetry.toggled.connect(func(on: bool) -> void:
 		meters.telemetry = on
 		meters.queue_redraw())
-	var quick := HBoxContainer.new()
-	quick.add_theme_constant_override("separation", 8)
-	body.add_child(quick)
-	_heading(quick, "COMPONENT SET", 13)
-	for index in range(2):
-		var button := Button.new()
-		button.text = ["A / REFERENCE", "B / REFINED"][index]
-		button.toggle_mode = true
-		button.custom_minimum_size = Vector2(0, 30)
-		quick.add_child(button)
-		button.set_pressed_no_signal(index == 0)
-		button.pressed.connect(_set_style.bind(index))
-		style_buttons.append(button)
-	style_caption = _heading(quick, "Lamp spacing corrected", 12)
 	_heading(body, "EXPLORATORY / NO LIVE STATION COMMANDS OR TELEMETRY", 12)
 	_apply_palette(palette_id)
 	_update_feedback()
-
-func _set_style(index: int) -> void:
-	for i in range(style_buttons.size()):
-		style_buttons[i].set_pressed_no_signal(i == index)
-	for specimen in specimens:
-		specimen.variant = index
-		specimen.queue_redraw()
-	matrix.variant = index
-	matrix.queue_redraw()
-	meters.variant = index
-	meters.queue_redraw()
-	style_caption.text = "Lamp spacing corrected" if index == 0 else "Refined cap, lens and meter details"
 
 func _heading(parent: Control, title: String, fs: int) -> Label:
 	var label := Label.new()

@@ -623,7 +623,26 @@ func reclamation_drone_return_reading() -> Dictionary:
 	rows.sort_custom(func(a: Dictionary, b: Dictionary) -> bool:
 		return int(a.remaining) < int(b.remaining) if a.remaining != b.remaining else String(a.drone) < String(b.drone))
 	result["rows"] = rows
+	# Derive recent overflow from the three retained physical receipts.
+	# Simulation age, not UI entry or refresh, determines the short pulse.
+	var diverted := 0
+	var now := scenario_seconds()
+	if _recovered_contact.get("phase") == RECOVERED_ACCEPTED and received.get("order") == _recovered_contact.order and received.get("success", false):
+		diverted += _recent_scrap_diversion(_recovered_contact, int(_recovered_contact.completed_at) + Logistics.SCRAP_HANDOFF_SECONDS, now)
+	for record in [_delivery_scrap, _dock_scrap]:
+		if record.get("phase") != "UNLOADED":
+			continue
+		var pickup_seconds := Logistics.SERVICE_SECONDS if record == _delivery_scrap else Logistics.DISPATCH_SECONDS + Logistics.SERVICE_SECONDS
+		diverted += _recent_scrap_diversion(record, int(record.started_at) + pickup_seconds + Logistics.SCRAP_HANDOFF_SECONDS, now)
+	if diverted > 0:
+		result["recent_diverted"] = diverted
 	return result
+
+# Twelve simulated seconds are sufficient for multiple passes through
+# the existing route renderer even at accelerated simulation rates.
+static func _recent_scrap_diversion(record: Dictionary, deposited_at: int, now: int) -> int:
+	var age := now - deposited_at
+	return int(record.get("diverted", 0)) if age >= 0 and age < 12 else 0
 
 func _append_drone_return(rows: Array[Dictionary], record: Dictionary, category: String, units: int, awaiting_pickup: bool, allocation: Dictionary) -> void:
 	var remaining := logistics.scrap_route_remaining(record.drone, record.order, allocation)

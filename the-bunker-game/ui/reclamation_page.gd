@@ -397,6 +397,13 @@ func _prepared_route(category: int, line: int) -> PackedVector2Array:
 func _strategic_start() -> Vector2:
 	return Vector2(DEPOT_TERMINAL.end.x, DEPOT_TERMINAL.get_center().y)
 
+# Overflow enters the left depot port. The central crossing with the
+# solid intake pipe is not a junction; the dashed underpass is interrupted.
+static func _overflow_route() -> PackedVector2Array:
+	var x := (HOPPER.end.x + RECLAIM.position.x) * 0.5
+	var y := DEPOT_TERMINAL.get_center().y
+	return PackedVector2Array([Vector2(x, RETURN_LABEL.position.y), Vector2(x, y), Vector2(DEPOT_TERMINAL.position.x, y)])
+
 func _strategic_route(line: int) -> PackedVector2Array:
 	var finish := _strategic_inlet(line)
 	var start := _strategic_start()
@@ -696,6 +703,11 @@ func _authored_mimic() -> Array:
 	_mimic_caption(source, RETURN_LABEL.position + Vector2(8, 13), "DRONE RETURNS", 11, "text_bright", RETURN_LABEL.grow(-2.0), false)
 	source.append(["line", RETURN_LABEL.position + Vector2(5, 18), Vector2(RETURN_LABEL.end.x - 5, RETURN_LABEL.position.y + 18), _color("border"), -1.0])
 	_mimic_pipe(source, [Vector2(HOPPER.get_center().x, RETURN_LABEL.position.y), Vector2(HOPPER.get_center().x, HOPPER.end.y)])
+	var overflow := _overflow_route()
+	var crossing_y := HOPPER.get_center().y
+	var crossing_x := overflow[0].x
+	_mimic_pipe(source, [overflow[0], Vector2(crossing_x, crossing_y + 4.0)], true)
+	_mimic_pipe(source, [Vector2(crossing_x, crossing_y - 4.0), overflow[1], overflow[2]], true)
 	var strategic_start := _strategic_start()
 	_mimic_pipe(source, [strategic_start, Vector2(STRATEGIC_BUS_X, strategic_start.y)], true)
 	# Break the dashed vertical route at solid prepared-feed crossings.
@@ -1067,6 +1079,8 @@ func _active(id: String) -> bool:
 
 func _rebuild_flows() -> void:
 	_flow_routes.clear()
+	if int(_readings.get("drone_returns", {}).get("recent_diverted", 0)) > 0:
+		_flow_routes.append(_overflow_route())
 	if _active(Plant.RCL):
 		var job: Dictionary = _entry(Plant.RCL).work
 		var index := Plant.CATEGORIES.find(job.category)
@@ -1105,6 +1119,8 @@ func _draw_motion() -> void:
 					continue
 				if offset <= length:
 					var at := route[i].lerp(route[i + 1], offset / length)
-					_motion.draw_rect(Rect2(at - Vector2(2, 1), Vector2(4, 2)), _color("accent"))
+					# Preserve the nonjoining intake crossing for overflow particles.
+					if route[0].y != RETURN_LABEL.position.y or absf(at.y - HOPPER.get_center().y) > 4.0:
+						_motion.draw_rect(Rect2(at - Vector2(2, 1), Vector2(4, 2)), _color("accent"))
 					break
 				offset -= length

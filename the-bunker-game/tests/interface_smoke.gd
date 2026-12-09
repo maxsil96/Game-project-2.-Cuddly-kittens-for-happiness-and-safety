@@ -2537,6 +2537,17 @@ func _test_logistics_navigation() -> void:
 				and plant._enable_button.position.y + plant._enable_button.size.y <= plant._plant_lamp_rect(0).position.y
 				and plant._enable_button.position.x < plant._line_lamp_rect(0, 0).position.x, "Reclamation annunciators share bottom edge and plant command is above its matrix")
 			check(ReclamationInstrument.RETURN_LABEL.position.y > ReclamationInstrument.HOPPER.end.y and not ReclamationInstrument.RETURN_LABEL.intersects(ReclamationInstrument.EQUIPMENT_PANEL), "Reclamation return and equipment registers fit below preparation equipment")
+			var overflow_route := ReclamationInstrument._overflow_route()
+			check(overflow_route.size() == 3 and overflow_route[0].y == ReclamationInstrument.RETURN_LABEL.position.y
+				and overflow_route[0].x > ReclamationInstrument.HOPPER.end.x and overflow_route[0].x < ReclamationInstrument.RECLAIM.position.x
+				and overflow_route[0].x == overflow_route[1].x and overflow_route[2] == Vector2(ReclamationInstrument.DEPOT_TERMINAL.position.x, plant._strategic_start().y), "Overflow route runs between assemblies to opposite depot port")
+			var prior_readings: Dictionary = plant._readings
+			var motion_fixture := {"drone_returns": {"reporting": true, "rows": [], "recent_diverted": 3}}
+			plant.refresh(motion_fixture, 1)
+			check(plant._flow_routes == [overflow_route], "Confirmed diversion alone activates native overflow particles")
+			plant.refresh({"drone_returns": {"reporting": true, "rows": []}}, 1)
+			check(plant._flow_routes.is_empty(), "Idle returns do not activate overflow motion")
+			plant.refresh(prior_readings, 0)
 			check(ReclamationInstrument.DEPOT_TERMINAL.position.x == ReclamationInstrument.RECLAIM.position.x and ReclamationInstrument.RAW_CONTENTS.end.y < ReclamationInstrument.HOPPER.position.y, "Raw register and depot aligned above respective assemblies")
 			check(ReclamationInstrument.EQUIPMENT_PANEL.end.x == ReclamationInstrument.RECLAIM.end.x and ReclamationInstrument.EQUIPMENT_PANEL.encloses(ReclamationInstrument.EQUIPMENT_CONTROL), "Equipment control panel aligns with reclaimator right edge")
 			check(ReclamationInstrument.drone_return_rows({"reporting": true, "rows": [{"drone": "RD-01", "category": "ELECTRICAL", "units": 5, "phase": "IN TRANSIT", "remaining": 24}, {"drone": "RD-02", "category": "MECHANICAL", "units": 5, "phase": "AWAIT PICKUP", "remaining": 41}]}) == [["RD-01", "05 ELEC", "IN TRANSIT", "00:24"], ["RD-02", "05 MECH", "AWAIT PICKUP", "00:41"]], "Reclamation drone register distinguishes committed pickup and carried cargo")

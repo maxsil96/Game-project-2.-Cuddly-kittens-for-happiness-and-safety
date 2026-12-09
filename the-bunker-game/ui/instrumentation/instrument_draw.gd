@@ -58,7 +58,10 @@ static func compact_button_plan(rect: Rect2, caption: String, palette_id: String
 	var baseline := label_area.position.y+(label_area.size.y-font.get_height(fs))*0.5+font.get_ascent(fs)
 	return {"rect":rect,"layout":layout,"inks":compact_cap_inks(palette_id,mode,lamp,indicator_on),"bg":P.color(palette_id,"background"),"focus_ink":P.color(palette_id,"accent"),"depressed":depressed,"lamp":lamp,"indicator_on":indicator_on,"focused":focused,"caption":caption,"pixels":fs,"baseline":baseline}
 
-static func draw_compact_geometry(target: CanvasItem, plan: Dictionary) -> void:
+# Single ordered source for the native and prepared compact cap paths.
+# Filled rects and width-one non-AA outlines/lines only. The selected
+# lamp's native negative-width hairline is a deliberate batch barrier.
+static func compact_geometry_source(plan: Dictionary) -> Array:
 	var layout: Dictionary = plan.layout
 	var inks: Dictionary = plan.inks
 	var outer: Rect2 = layout.outer
@@ -66,23 +69,113 @@ static func draw_compact_geometry(target: CanvasItem, plan: Dictionary) -> void:
 	var cap: Rect2 = layout.cap
 	var hi: Color = inks.shadow if plan.depressed else inks.highlight
 	var lo: Color = inks.highlight if plan.depressed else inks.shadow
-	target.draw_rect(outer,plan.bg)
-	target.draw_rect(outer,inks.rim,false,1.0)
-	target.draw_rect(recess,inks.shadow)
-	target.draw_rect(recess,inks.recess_edge,false,1.0)
-	target.draw_rect(cap,inks.face)
-	target.draw_line(cap.position,Vector2(cap.end.x,cap.position.y),hi,1.0)
-	target.draw_line(cap.position,Vector2(cap.position.x,cap.end.y),hi,1.0)
-	target.draw_line(Vector2(cap.position.x,cap.end.y),cap.end,lo,1.0)
-	target.draw_line(Vector2(cap.end.x,cap.position.y),cap.end,lo,1.0)
+	var source: Array = [
+		["fill",outer,plan.bg],
+		["outline",outer,inks.rim],
+		["fill",recess,inks.shadow],
+		["outline",recess,inks.recess_edge],
+		["fill",cap,inks.face],
+		["line",cap.position,Vector2(cap.end.x,cap.position.y),hi],
+		["line",cap.position,Vector2(cap.position.x,cap.end.y),hi],
+		["line",Vector2(cap.position.x,cap.end.y),cap.end,lo],
+		["line",Vector2(cap.end.x,cap.position.y),cap.end,lo]]
 	if plan.lamp:
 		var lamp_rect: Rect2 = layout.lamp
 		var lamp_ink: Color = inks.lamp
-		target.draw_rect(lamp_rect.grow(1.0),inks.shadow)
-		target.draw_rect(lamp_rect.grow(0.5),inks.rim,false,1.0)
-		target.draw_rect(lamp_rect,lamp_ink)
+		source.append_array([["fill",lamp_rect.grow(1.0),inks.shadow],["outline",lamp_rect.grow(0.5),inks.rim],["fill",lamp_rect,lamp_ink]])
 		if plan.indicator_on:
-			target.draw_line(lamp_rect.position+Vector2(1,0),Vector2(lamp_rect.end.x-1,lamp_rect.position.y),lamp_ink.lightened(0.35))
+			source.append(["hairline",lamp_rect.position+Vector2(1,0),Vector2(lamp_rect.end.x-1,lamp_rect.position.y),lamp_ink.lightened(0.35)])
+	return source
+
+static func _native_cap_command(target: CanvasItem, command: Array) -> void:
+	match command[0]:
+		"fill": target.draw_rect(command[1],command[2])
+		"outline": target.draw_rect(command[1],command[2],false,1.0)
+		"line": target.draw_line(command[1],command[2],command[3],1.0)
+		"hairline": target.draw_line(command[1],command[2],command[3])
+
+static func draw_compact_geometry(target: CanvasItem, plan: Dictionary) -> void:
+	for command in compact_geometry_source(plan):
+		_native_cap_command(target,command)
+
+# Narrow non-AA opaque geometry, not a general tessellator. The rectangle
+# ring has the same half-width mitered coverage as the pinned engine's
+# closed rectangular polyline. Axis-aligned lines have butt ends.
+static func _cap_quad(points: PackedVector2Array, colors: PackedColorArray, indices: PackedInt32Array, a: Vector2, b: Vector2, c: Vector2, d: Vector2, ink: Color) -> void:
+	var base := points.size()
+	points.append_array(PackedVector2Array([a,b,c,d]))
+	colors.append_array(PackedColorArray([ink,ink,ink,ink]))
+	indices.append_array(PackedInt32Array([base,base+1,base+2,base+3,base,base+2]))
+
+static func _cap_fill(points: PackedVector2Array, colors: PackedColorArray, indices: PackedInt32Array, rect: Rect2, ink: Color) -> void:
+	_cap_quad(points,colors,indices,rect.position,Vector2(rect.position.x,rect.end.y),rect.end,Vector2(rect.end.x,rect.position.y),ink)
+
+static func _cap_outline(points: PackedVector2Array, colors: PackedColorArray, indices: PackedInt32Array, rect: Rect2, ink: Color) -> void:
+	var outer := rect.grow(0.5)
+	var inner := rect.grow(-0.5)
+	if not inner.has_area():
+		_cap_fill(points,colors,indices,outer,ink)
+		return
+	var corners := [outer.position,Vector2(outer.end.x,outer.position.y),outer.end,Vector2(outer.position.x,outer.end.y)]
+	var inset := [inner.position,Vector2(inner.end.x,inner.position.y),inner.end,Vector2(inner.position.x,inner.end.y)]
+	for edge in range(4):
+		var next := (edge+1)%4
+		_cap_quad(points,colors,indices,corners[edge],inset[edge],inset[next],corners[next],ink)
+
+static func _cap_eligible(command: Array) -> bool:
+	if command[0] in ["fill","outline"]:
+		var rect: Rect2 = command[1]
+		var ink: Color = command[2]
+		return rect.position.is_finite() and rect.size.is_finite() and rect.has_area() and ink.a == 1.0
+	if command[0] == "line":
+		var a: Vector2 = command[1]
+		var b: Vector2 = command[2]
+		var ink: Color = command[3]
+		return a.is_finite() and b.is_finite() and a != b and (a.x == b.x or a.y == b.y) and ink.a == 1.0
+	return false
+
+static func prepare_compact_geometry(source: Array) -> Array:
+	var output: Array = []
+	var points := PackedVector2Array()
+	var colors := PackedColorArray()
+	var indices := PackedInt32Array()
+	for command in source:
+		if not _cap_eligible(command):
+			if not indices.is_empty():
+				output.append(["triangles",indices,points,colors])
+				points = PackedVector2Array()
+				colors = PackedColorArray()
+				indices = PackedInt32Array()
+			output.append(command)
+			continue
+		match command[0]:
+			"fill": _cap_fill(points,colors,indices,command[1],command[2])
+			"outline": _cap_outline(points,colors,indices,command[1],command[2])
+			"line":
+				var a: Vector2 = command[1]
+				var b: Vector2 = command[2]
+				var edge := (a-b).orthogonal().normalized()*0.5
+				_cap_quad(points,colors,indices,a+edge,a-edge,b-edge,b+edge,command[3])
+	if not indices.is_empty():
+		output.append(["triangles",indices,points,colors])
+	return output
+
+# Same guarded Compatibility projection as the earlier rendering research.
+# Native geometry is available under every unsupported environment.
+static func compact_geometry_supported(target: CanvasItem) -> bool:
+	var viewport := target.get_viewport()
+	var window := viewport as Window
+	if window == null or window != target.get_tree().root or DisplayServer.get_name() == "headless" or Engine.is_embedded_in_editor() or window.is_embedded() or window.content_scale_mode != Window.CONTENT_SCALE_MODE_CANVAS_ITEMS or viewport.msaa_2d != Viewport.MSAA_DISABLED or viewport.is_snap_2d_transforms_to_pixel_enabled() or viewport.is_snap_2d_vertices_to_pixel_enabled() or RenderingServer.get_current_rendering_method() != "gl_compatibility":
+		return false
+	var screen := viewport.get_final_transform()*target.get_global_transform_with_canvas()
+	return screen.x.is_finite() and screen.y.is_finite() and screen.origin.is_finite() and screen.x.x > 0.0 and screen.y.y > 0.0 and is_zero_approx(screen.x.y) and is_zero_approx(screen.y.x)
+
+static func replay_compact_geometry(target: CanvasItem, commands: Array) -> void:
+	for command in commands:
+		if command[0] == "triangles":
+			RenderingServer.canvas_item_add_triangle_array(target.get_canvas_item(),command[1],command[2],command[3])
+		else:
+			_native_cap_command(target,command)
 
 static func draw_compact_caption(target: CanvasItem, plan: Dictionary, font: Font) -> void:
 	var label_area: Rect2 = plan.layout.label
@@ -104,18 +197,25 @@ static func compact_bank_disjoint(plans: Array) -> bool:
 				return false
 	return true
 
-static func draw_compact_bank(target: CanvasItem, plans: Array, font: Font) -> void:
+static func draw_compact_bank(target: CanvasItem, plans: Array, font: Font, prepared: bool = false) -> void:
 	if not compact_bank_disjoint(plans):
 		for plan in plans:
 			draw_compact_geometry(target,plan)
 			draw_compact_caption(target,plan,font)
 		return
 	var sizes: Array[int] = []
+	var source: Array = []
+	var use_prepared := prepared and compact_geometry_supported(target)
 	for plan in plans:
-		draw_compact_geometry(target,plan)
+		if use_prepared:
+			source.append_array(compact_geometry_source(plan))
+		else:
+			draw_compact_geometry(target,plan)
 		var pixels: int = plan.pixels
 		if pixels not in sizes:
 			sizes.append(pixels)
+	if use_prepared:
+		replay_compact_geometry(target,prepare_compact_geometry(source))
 	for pixels in sizes:
 		for plan in plans:
 			if plan.pixels == pixels:

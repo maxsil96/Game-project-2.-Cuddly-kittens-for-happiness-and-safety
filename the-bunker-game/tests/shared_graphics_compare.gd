@@ -8,9 +8,10 @@ const PAGES := ["home", "data", "electrical", "communications", "logistics", "lo
 const WARMUP_US := 2000000
 const SAMPLE_US := 10000000
 const PROTOCOL := "shared-graphics-v1"
-const COMPONENT_PROTOCOL := "comms-components-v1"
-const COMPONENTS := ["full","native_caps","without_caps","without_header","without_supply_displays","without_faceplates","without_annunciators","without_inline_registers"]
+const COMPONENT_PROTOCOL := "comms-components-v2"
+const COMPONENTS := ["full","native_grouped_caps","native_caps","without_caps","without_header","without_supply_displays","without_faceplates","without_annunciators","without_inline_registers"]
 const CompactCap = preload("res://ui/instrumentation/compact_instrument_button.gd")
+const InstrumentDraw = preload("res://ui/instrumentation/instrument_draw.gd")
 @export var comms_components := false
 var _component_hidden: Array[CanvasItem] = []
 var _reference_banks: Array[Control] = []
@@ -66,6 +67,7 @@ func _restore_components() -> void:
 	for bank in _reference_banks:
 		if is_instance_valid(bank):
 			bank.call("set_grouped",true)
+			bank.call("set_prepared",true)
 	_reference_banks.clear()
 
 func _omit_component(node: CanvasItem) -> void:
@@ -78,6 +80,10 @@ func _apply_component(component: String) -> String:
 	if not is_instance_valid(comms) or component not in COMPONENTS:
 		return "invalid COMMS component fixture"
 	match component:
+		"native_grouped_caps":
+			for bank in comms._cap_banks.values():
+				_reference_banks.append(bank)
+				bank.set_prepared(false)
 		"native_caps":
 			for bank in comms._cap_banks.values():
 				_reference_banks.append(bank)
@@ -137,7 +143,7 @@ func _ready() -> void:
 		"catalogue": baseline.catalogue.duplicate(true), "warmup_us": WARMUP_US,
 		"sample_us": SAMPLE_US, "case_count": _cases.size()}
 	if comms_components:
-		environment.fixture["component_study"] = "Independent frozen native component omissions and complete native-cap reference; not additive"
+		environment.fixture["component_study"] = "Independent frozen component omissions plus complete prepared, native-grouped and individual cap paths; not additive"
 	environment["fps_overlay"] = app.preferences.show_fps
 	environment["embedded"] = Engine.is_embedded_in_editor()
 	environment["vsync_actual"] = int(DisplayServer.window_get_vsync_mode())
@@ -240,6 +246,12 @@ func _process(_delta: float) -> void:
 	if duration < SAMPLE_US:
 		return
 	var row := _cases[index].duplicate()
+	if comms_components:
+		var prepared_banks := 0
+		for bank in app._communications._cap_banks.values():
+			if bank.visible and bank.grouped and bank.prepared and InstrumentDraw.compact_geometry_supported(bank):
+				prepared_banks += 1
+		row["prepared_cap_banks"] = prepared_banks
 	row["wall_us"] = duration
 	row["frames"] = _gaps.size()
 	row["mean_fps"] = float(_gaps.size()) * 1000000.0 / float(duration)

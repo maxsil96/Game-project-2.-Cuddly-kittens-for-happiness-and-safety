@@ -2271,6 +2271,19 @@ class AntennaCapBank:
 	const P = preload("res://ui/palettes.gd")
 	var caps: Array[Cap] = []
 	var grouped := false
+	var prepared := true
+
+	func _ready() -> void:
+		set_notify_transform(true)
+
+	func _notification(what: int) -> void:
+		if what == NOTIFICATION_TRANSFORM_CHANGED and is_inside_tree():
+			queue_redraw()
+
+	func set_prepared(enabled: bool) -> void:
+		if prepared != enabled:
+			prepared = enabled
+			queue_redraw()
 
 	func add_cap(cap: Cap) -> void:
 		caps.append(cap)
@@ -2294,7 +2307,7 @@ class AntennaCapBank:
 
 	func _draw() -> void:
 		if grouped:
-			D.draw_compact_bank(self,plans(),P.technical_font())
+			D.draw_compact_bank(self,plans(),P.technical_font(),prepared)
 
 class EquipmentFace:
 	extends Control

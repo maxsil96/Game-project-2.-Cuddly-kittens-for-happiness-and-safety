@@ -779,7 +779,7 @@ func overview_reading(allocation: Dictionary) -> Dictionary:
 	var process_reported := 0
 	var processing := 0
 	for id in IDS:
-		var reporting := _supplied(id, allocation) and (id != RCL or rcl_reporting)
+		var reporting: bool = _supplied(id, allocation) and (id != RCL or rcl_reporting)
 		if not reporting:
 			continue
 		reported += 1

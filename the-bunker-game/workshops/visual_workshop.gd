@@ -455,13 +455,13 @@ func _show_workshop_page(index: int, pages: Array[Control], tabs: Array[Button],
 
 func _build_register_studies(parent: Control) -> void:
 	_heading(parent, "07 / PRODUCTION REGISTER STUDIES", 17)
-	_heading(parent, "Fixed logical dimensions / identical synthetic readings / no live equipment", 12)
+	_heading(parent, "Same production frames / synthetic readings / compare typography at native scale", 12)
 	var controls := HBoxContainer.new()
 	parent.add_child(controls)
 	var groups: Array[VBoxContainer] = []
 	var tabs: Array[Button] = []
 	var names := ["WAREHOUSE", "LOGISTICS", "ELECTRICAL"]
-	var variants := ["A / PRODUCTION REFERENCE", "B / RECESSED INSTRUMENT", "C / HEADER FACEPLATE", "D / INSET READOUT FIELDS"]
+	var variants := ["A / PRODUCTION REFERENCE", "B / TYPOGRAPHIC HIERARCHY", "C / ALL NUMERIC TELEMETRY SEGMENTED", "D / HYBRID INSTRUMENTATION"]
 	for kind in range(names.size()):
 		var button := Button.new()
 		button.text = names[kind]

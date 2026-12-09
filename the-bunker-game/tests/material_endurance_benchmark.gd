@@ -38,7 +38,7 @@ func _check_boundary(state: State, saved: Dictionary) -> bool:
 		return false
 	if saved.logistics.drones.size() > Logistics.SLOT_COUNT * Logistics.BAY_IDS.size() or saved.repair_jobs.jobs.size() > State.RepairJobs.MAX_JOBS + 1:
 		return false
-	if saved.warehouse.local_inspections.size() != Warehouse.LOCAL_TARGETS.size():
+	if saved.warehouse.local_inspections.size() != Warehouse.Inventory.HANDLERS.size():
 		return false
 	if saved.reclamation.machines.size() != State.Reclamation.IDS.size():
 		return false
@@ -58,12 +58,36 @@ func _check_restore(session: Session, saved: Dictionary, adopt: bool, metrics: D
 		_fail("checkpoint restore at %d: %s" % [session.state.elapsed_seconds(), problem])
 		return false
 	if adopt:
+		var capture := session.state.profiler
+		session.state.set_profiler(null)
 		session.state = copy
+		session.state.set_profiler(capture)
 		metrics.restores += 1
 	metrics.validation_us += Time.get_ticks_usec() - start
 	return true
 
-func _repair_cycle(session: Session, hour: int, reference: bool, metrics: Dictionary) -> bool:
+# Compare identical command boundaries, including active cargo/mission phases,
+# not only the quiet state after work has retired.
+func _checkpoint(session: Session, reference: bool, metrics: Dictionary, expected: Array, checkpoints: Array) -> bool:
+	var saved := session.state.export_state()
+	var index: int = metrics.checkpoints
+	if not _check_boundary(session.state, saved):
+		_fail("capacity/evidence boundary at %d" % session.state.elapsed_seconds())
+		return false
+	if reference and (index >= expected.size() or saved != expected[index]):
+		var different := []
+		if index < expected.size():
+			for key in saved:
+				if saved[key] != expected[index].get(key):
+					different.append(key)
+		_fail("partition/restore mismatch at %d: %s" % [session.state.elapsed_seconds(), str(different)])
+		return false
+	if not reference:
+		checkpoints.append(saved)
+	metrics.checkpoints += 1
+	return _check_restore(session, saved, reference, metrics)
+
+func _repair_cycle(session: Session, hour: int, reference: bool, metrics: Dictionary, expected: Array, checkpoints: Array) -> bool:
 	var state := session.state
 	var initial := state.export_state()
 	var emergency := hour % 2 == 1
@@ -84,6 +108,10 @@ func _repair_cycle(session: Session, hour: int, reference: bool, metrics: Dictio
 			command = session.equipment_service_command("EMERGENCY" if emergency else Logistics.REPAIR, TARGET)
 			accepted = command.accepted
 		_advance(session, 10, reference, metrics)
+		if offset + 10 in [30, 90, 150, 300]:
+			if not _checkpoint(session, reference, metrics, expected, checkpoints):
+				return false
+			state = session.state
 	var settled := state.export_state()
 	var repair: Dictionary = settled.warehouse.local_inspections[TARGET].repair
 	if not accepted or settled.warehouse.faults[TARGET] or not repair.get("success", false) or repair == initial.warehouse.local_inspections[TARGET].repair:
@@ -133,12 +161,12 @@ func _measure(baseline: Dictionary, hours: int, reference: bool, instrumented: b
 		return {}
 	var capture: Profiler = Profiler.new() if instrumented else null
 	session.state.set_profiler(capture)
-	var metrics := {"seconds": 0, "work_us": 0, "validation_us": 0, "restores": 0, "ordinary": 0, "emergency": 0, "depot": 0,
+	var metrics := {"seconds": 0, "work_us": 0, "validation_us": 0, "restores": 0, "checkpoints": 0, "ordinary": 0, "emergency": 0, "depot": 0,
 		"installed_units": 0, "scrap_accepted": 0, "scrap_diverted": 0, "last_delivery": {}, "last_dock": {}}
 	var checkpoints := []
 	var start := Time.get_ticks_usec()
 	for hour in range(hours):
-		if not _repair_cycle(session, hour, reference, metrics):
+		if not _repair_cycle(session, hour, reference, metrics, expected, checkpoints):
 			session.free()
 			return {}
 		for offset in range(REPAIR_WINDOW, HOUR + 1, CHECKPOINT):
@@ -147,26 +175,13 @@ func _measure(baseline: Dictionary, hours: int, reference: bool, instrumented: b
 			if offset > REPAIR_WINDOW:
 				_advance(session, CHECKPOINT, reference, metrics)
 			var saved := session.state.export_state()
-			if not _check_boundary(session.state, saved) or saved.delivery_scrap != metrics.last_delivery or saved.dock_scrap != metrics.last_dock or session.state.repair_jobs.has_jobs() or session.state.material_order.has_order() or session.state.emergency_material.has_order() or session.state.warehouse.replacement_scrap_units() != 0:
+			if saved.delivery_scrap != metrics.last_delivery or saved.dock_scrap != metrics.last_dock or session.state.repair_jobs.has_jobs() or session.state.material_order.has_order() or session.state.emergency_material.has_order() or session.state.warehouse.replacement_scrap_units() != 0:
 				_fail("custody/evidence boundary or duplicate scrap at hour %d offset %d" % [hour, offset])
 				session.free()
 				return {}
-			var index := hour * 6 + int(float(offset) / float(CHECKPOINT)) - 1
-			if reference and (index >= expected.size() or saved != expected[index]):
-				var different := []
-				if index < expected.size():
-					for key in saved:
-						if saved[key] != expected[index].get(key):
-							different.append(key)
-				_fail("partition/restore mismatch at hour %d offset %d: %s" % [hour, offset, str(different)])
+			if not _checkpoint(session, reference, metrics, expected, checkpoints):
 				session.free()
 				return {}
-			if not reference:
-				checkpoints.append(saved)
-			if not _check_restore(session, saved, reference, metrics):
-				session.free()
-				return {}
-			session.state.set_profiler(capture)
 	var final := session.state.export_state()
 	var forecast := session.state.electrical.readings()
 	var initial_handoff: int = baseline.reclamation.next_handoff

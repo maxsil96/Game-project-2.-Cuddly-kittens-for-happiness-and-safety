@@ -8,6 +8,9 @@ signal appearance_changed
 var external_paint := false
 var prepared_individual := false
 var _last_external_mode := -1
+var paint_probe := false
+var paint_calls := 0
+var paint_us := 0
 
 var palette_id := "phosphor":
 	set(value):
@@ -75,7 +78,11 @@ func _draw() -> void:
 			_last_external_mode = mode
 			appearance_changed.emit()
 		return
+	var started := Time.get_ticks_usec() if paint_probe else 0
 	_paint(mode)
+	if paint_probe:
+		paint_calls += 1
+		paint_us += Time.get_ticks_usec()-started
 
 func _paint(mode: int) -> void:
 	if prepared_individual:

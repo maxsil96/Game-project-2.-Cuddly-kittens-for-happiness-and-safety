@@ -6,6 +6,7 @@ const Alerts = preload("res://simulation/station_alerts.gd")
 const Conditions = preload("res://simulation/communications/communications_conditions.gd")
 const CompactCap = preload("res://ui/instrumentation/compact_instrument_button.gd")
 const InstrumentDraw = preload("res://ui/instrumentation/instrument_draw.gd")
+const PanelPalette = preload("res://ui/palettes.gd")
 const Typography = preload("res://ui/instrumentation/instrument_typography.gd")
 const Profiler = preload("res://simulation/debug/simulation_profiler.gd")
 const PresentationResources = preload("res://ui/presentation_resources.gd")
@@ -83,6 +84,10 @@ var _path_glyphs: Array[Node2D] = []
 var _traffic_visual_key: Array = []
 var _controls: Dictionary = {}
 var _cap_banks: Dictionary = {}
+var _panel_cap_bank: AntennaCapBank
+var _panel_face_bank: EquipmentFaceBank
+var _panel_comparison := ""
+var _panel_cap_ids: Array[String] = []
 var _heat_labels: Dictionary = {}
 var _vhf_supply: Label
 var _rack_supply: Dictionary = {}
@@ -274,6 +279,109 @@ func _create_antenna_cap_banks() -> void:
 				bank.add_cap(_controls[key])
 		bank.set_grouped(true)
 		_cap_banks[id] = bank
+
+# Standalone comparison only. The production/default path retains its
+# original regions. The fresh benchmark fixture never switches ownership
+# while a command is held; ordinary gameplay does not call this method.
+func configure_panel_comparison(mode: String, allow_headless_for_test: bool = false) -> String:
+	if not _panel_comparison.is_empty() or mode not in ["reference","caps","faceplates","combined"]:
+		return "invalid or repeated panel comparison"
+	var cap_plans: Array = []
+	var candidate_caps: Array[CompactCap] = []
+	for id in ANTENNAS + RACKS:
+		for key in _controls:
+			var cap = _controls[key]
+			if String(key).begins_with(id+"/") and cap is CompactCap:
+				if cap.get_parent() != _canvas or cap.rotation != 0.0 or cap.scale != Vector2.ONE:
+					return "unsupported authored cap placement"
+				var plan := InstrumentDraw.compact_button_plan(Rect2(cap.position,cap.size),cap.text,palette_id,PanelPalette.technical_font(),cap.get_theme_font_size("font_size"),cap.get_draw_mode(),cap.lamp,cap.indicator_on,cap.has_focus())
+				if plan.is_empty():
+					return "empty authored cap plan"
+				# Hidden coupled-mode controls still reserve authored footprints;
+				# the bank skips their paint until they become visible again.
+				cap_plans.append(plan)
+				candidate_caps.append(cap)
+				_panel_cap_ids.append(String(key))
+	var face_plans: Array = []
+	for id in ANTENNAS + RACKS:
+		var face: EquipmentFace = _faceplates.get(id)
+		if not is_instance_valid(face):
+			return "missing authored faceplate "+id
+		var row := face.get_parent() as Button
+		if row == null or row.get_parent() != _canvas or not row.visible or row.rotation != 0.0 or row.scale != Vector2.ONE or face.position != Vector2.ZERO or face.size != row.size or face.rotation != 0.0 or face.scale != Vector2.ONE:
+			return "unsupported authored faceplate placement "+id
+		var plan := face.plan(row.position)
+		if plan.is_empty():
+			return "empty authored faceplate plan "+id
+		face_plans.append(plan)
+	if candidate_caps.is_empty() or face_plans.size() != ANTENNAS.size()+RACKS.size() or not InstrumentDraw.compact_bank_disjoint(cap_plans+face_plans):
+		return "panel paint footprints overlap or unsupported source"
+	if not allow_headless_for_test:
+		if mode in ["caps","combined"] and InstrumentDraw.panel_cap_phases(cap_plans).is_empty():
+			return "unsupported panel cap paint source or font envelope"
+		if mode in ["faceplates","combined"] and InstrumentDraw.faceplate_bank_phases(face_plans).is_empty():
+			return "unsupported panel faceplate paint source or font envelope"
+	# Native physical hairlines need at least one projected pixel per
+	# logical unit for the existing one-unit disjoint footprint guard.
+	if mode != "reference" and not allow_headless_for_test and not InstrumentDraw.compact_matrix_supported(_canvas):
+		return "panel comparison requires supported unit-or-larger Compatibility projection"
+	_panel_comparison = mode
+	for bank in _cap_banks.values():
+		bank.paint_probe = true
+	for cap in _controls.values():
+		if cap is CompactCap:
+			cap.paint_probe = true
+	for face in _faceplates.values():
+		face.paint_probe = true
+	if mode in ["caps","combined"]:
+		_panel_cap_bank = AntennaCapBank.new()
+		_panel_cap_bank.name = "PanelCapPilot"
+		_panel_cap_bank.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		_panel_cap_bank.size = CANVAS
+		_panel_cap_bank.panel_grouping = true
+		_panel_cap_bank.paint_probe = true
+		_canvas.add_child(_panel_cap_bank)
+		# The old banks stay available as reference owners but submit no
+		# paint in this detached case. Native controls are never reparented.
+		for bank in _cap_banks.values():
+			bank.hide()
+		for cap in candidate_caps:
+			_panel_cap_bank.add_cap(cap)
+		_panel_cap_bank.set_grouped(true)
+	if mode in ["faceplates","combined"]:
+		_panel_face_bank = EquipmentFaceBank.new()
+		_panel_face_bank.name = "PanelFaceplatePilot"
+		_panel_face_bank.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		_panel_face_bank.size = CANVAS
+		_canvas.add_child(_panel_face_bank)
+		for id in ANTENNAS + RACKS:
+			_panel_face_bank.add_face(_faceplates[id])
+	return ""
+
+# Snapshot only at benchmark boundaries. Counts/times include actual
+# painted cap/face callbacks (preparation + submission, not GPU timing).
+func panel_comparison_metrics() -> Dictionary:
+	var cap_calls := 0
+	var cap_us := 0
+	var face_calls := 0
+	var face_us := 0
+	for bank in _cap_banks.values():
+		cap_calls += int(bank.paint_calls)
+		cap_us += int(bank.paint_us)
+	for cap in _controls.values():
+		if cap is CompactCap:
+			cap_calls += cap.paint_calls
+			cap_us += cap.paint_us
+	for face in _faceplates.values():
+		face_calls += int(face.paint_calls)
+		face_us += int(face.paint_us)
+	if is_instance_valid(_panel_cap_bank):
+		cap_calls += _panel_cap_bank.paint_calls
+		cap_us += _panel_cap_bank.paint_us
+	if is_instance_valid(_panel_face_bank):
+		face_calls += _panel_face_bank.paint_calls
+		face_us += _panel_face_bank.paint_us
+	return {"cap_calls":cap_calls,"cap_us":cap_us,"face_calls":face_calls,"face_us":face_us}
 
 func _make_button_row(id: String, keys: Array, y: float, button_width: float) -> void:
 	var gap := 4.0
@@ -2280,6 +2388,10 @@ class AntennaCapBank:
 	var caps: Array[Cap] = []
 	var grouped := false
 	var prepared := true
+	var panel_grouping := false
+	var paint_probe := false
+	var paint_calls := 0
+	var paint_us := 0
 
 	func _ready() -> void:
 		set_notify_transform(true)
@@ -2315,7 +2427,14 @@ class AntennaCapBank:
 
 	func _draw() -> void:
 		if grouped:
-			D.draw_compact_bank(self,plans(),P.technical_font(),prepared)
+			var started := Time.get_ticks_usec() if paint_probe else 0
+			if panel_grouping:
+				D.draw_panel_cap_bank(self,plans(),P.technical_font())
+			else:
+				D.draw_compact_bank(self,plans(),P.technical_font(),prepared)
+			if paint_probe:
+				paint_calls += 1
+				paint_us += Time.get_ticks_usec()-started
 
 # Transform-dependent native/prepared choice without frame polling.
 class SkinRegion:
@@ -2331,32 +2450,104 @@ class SkinRegion:
 class EquipmentFace:
 	extends Control
 	const Draw = preload("res://ui/instrumentation/instrument_draw.gd")
+	signal appearance_changed
 	var _key: Array = []
+	var external_paint := false
+	var _last_external_mode := -1
+	var paint_probe := false
+	var paint_calls := 0
+	var paint_us := 0
 
 	func _notification(what: int) -> void:
 		if what == NOTIFICATION_TRANSFORM_CHANGED and is_inside_tree():
-			queue_redraw()
+			refresh_appearance()
 
 	func _ready() -> void:
 		var row := get_parent() as Button
 		set_notify_transform(true)
-		resized.connect(queue_redraw)
-		row.mouse_entered.connect(queue_redraw)
-		row.mouse_exited.connect(queue_redraw)
-		row.button_down.connect(queue_redraw)
-		row.button_up.connect(queue_redraw)
+		resized.connect(refresh_appearance)
+		visibility_changed.connect(refresh_appearance)
+		row.mouse_entered.connect(refresh_appearance)
+		row.mouse_exited.connect(refresh_appearance)
+		row.button_down.connect(refresh_appearance)
+		row.button_up.connect(refresh_appearance)
+		row.focus_entered.connect(refresh_appearance)
+		row.focus_exited.connect(refresh_appearance)
+
+	func refresh_appearance() -> void:
+		queue_redraw()
+		if external_paint:
+			appearance_changed.emit()
+
+	func set_external_paint(enabled: bool) -> void:
+		external_paint = enabled
+		_last_external_mode = -1
+		refresh_appearance()
 
 	func publish(rack: bool, identity: String, state: String, context: String, palette: String, state_role: String, context_ink: Color, selected: bool, disabled: bool) -> void:
 		var key := [rack,identity,state,context,palette,state_role,context_ink,selected,disabled]
 		if key != _key:
 			_key = key
-			queue_redraw()
+			refresh_appearance()
+
+	func plan(offset: Vector2) -> Dictionary:
+		if _key.is_empty():
+			return {}
+		var row := get_parent() as Button
+		return Draw.faceplate_plan(Rect2(offset,size),_key[0],_key[1],_key[2],_key[3],_key[4],_key[5],_key[6],_key[7],row.get_draw_mode())
 
 	func _draw() -> void:
 		if _key.is_empty():
 			return
 		var row := get_parent() as Button
+		if external_paint:
+			var mode := int(row.get_draw_mode())
+			if mode != _last_external_mode:
+				_last_external_mode = mode
+				appearance_changed.emit()
+			return
+		var started := Time.get_ticks_usec() if paint_probe else 0
 		Draw.draw_faceplate(self,size,_key[0],_key[1],_key[2],_key[3],_key[4],_key[5],_key[6],_key[7],row.get_draw_mode(),true)
+		if paint_probe:
+			paint_calls += 1
+			paint_us += Time.get_ticks_usec()-started
+
+class EquipmentFaceBank:
+	extends Control
+	const Draw = preload("res://ui/instrumentation/instrument_draw.gd")
+	var faces: Array[EquipmentFace] = []
+	var paint_calls := 0
+	var paint_us := 0
+
+	func _ready() -> void:
+		set_notify_transform(true)
+
+	func _notification(what: int) -> void:
+		if what == NOTIFICATION_TRANSFORM_CHANGED and is_inside_tree():
+			queue_redraw()
+
+	func add_face(face: EquipmentFace) -> void:
+		faces.append(face)
+		face.appearance_changed.connect(queue_redraw)
+		face.set_external_paint(true)
+		queue_redraw()
+
+	func plans() -> Array:
+		var result: Array = []
+		for face in faces:
+			if not is_instance_valid(face) or not face.is_visible_in_tree():
+				continue
+			var row := face.get_parent() as Button
+			var plan := face.plan(row.position)
+			if not plan.is_empty():
+				result.append(plan)
+		return result
+
+	func _draw() -> void:
+		var started := Time.get_ticks_usec()
+		Draw.draw_faceplate_bank(self,plans())
+		paint_calls += 1
+		paint_us += Time.get_ticks_usec()-started
 
 class HeaderFace:
 	extends Control

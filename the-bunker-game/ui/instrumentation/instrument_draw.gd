@@ -260,6 +260,46 @@ static func draw_compact_bank(target: CanvasItem, plans: Array, font: Font, prep
 			if plan.pixels == pixels:
 				draw_compact_caption(target,plan,font)
 
+# Panel cap pilot: consolidate all compatible opaque runs before the
+# native suffix hairlines, but only across disjoint unit-scale footprints.
+# Preserve each cap's original ordered geometry and native caption painter.
+static func panel_cap_phases(plans: Array) -> Array:
+	if not compact_bank_disjoint(plans):
+		return []
+	var phases: Array = [[],[]]
+	var font := P.technical_font()
+	for plan in plans:
+		var rect: Rect2 = plan.rect
+		var pixels: int = plan.pixels
+		if float(plan.baseline)-font.get_ascent(pixels) < rect.position.y or float(plan.baseline)+font.get_descent(pixels) > rect.end.y:
+			return []
+		var suffix := false
+		for command in compact_geometry_source(plan):
+			if command[0] == "hairline":
+				suffix = true
+				phases[1].append(command)
+			elif suffix or not _cap_eligible(command):
+				return []
+			else:
+				phases[0].append(command)
+	return phases
+
+static func draw_panel_cap_bank(target: CanvasItem, plans: Array, font: Font) -> void:
+	var phases := panel_cap_phases(plans) if compact_matrix_supported(target) else []
+	if phases.is_empty():
+		draw_compact_bank(target,plans,font,true)
+		return
+	for phase in phases:
+		draw_ordered_skin(target,phase,true)
+	var sizes: Array[int] = []
+	for plan in plans:
+		if int(plan.pixels) not in sizes:
+			sizes.append(int(plan.pixels))
+	for pixels in sizes:
+		for plan in plans:
+			if int(plan.pixels) == pixels:
+				draw_compact_caption(target,plan,font)
+
 static func draw_button(target: CanvasItem, rect: Rect2, caption: String, palette_id: String, font: Font, fs: int, mode: int, lamp: bool = false, indicator_on: bool = false, focused: bool = false, base_transform: Transform2D = Transform2D.IDENTITY, compact: bool = false) -> void:
 	var extent := rect.size
 	if extent.x < 16.0 or extent.y < 16.0:
@@ -382,9 +422,15 @@ static func _faceplate_text(target: CanvasItem, area: Rect2, value: String, ink:
 	target.draw_string(font,Vector2.ZERO,value,HORIZONTAL_ALIGNMENT_LEFT,-1,fs,ink)
 	target.draw_set_transform_matrix(Transform2D.IDENTITY)
 
-static func draw_faceplate(target: CanvasItem, extent: Vector2, rack: bool, identity: String, state: String, context: String, palette_id: String, state_role: String, context_ink: Color, selected: bool, mode: int, prepared: bool = false) -> void:
-	var layout := faceplate_layout(extent,rack)
-	var frame := Rect2(Vector2.ZERO,extent)
+# Plans preserve the single-component source, including physical-pixel
+# outline strips and exact native text fit. Translation is caller-owned.
+static func faceplate_plan(rect: Rect2, rack: bool, identity: String, state: String, context: String, palette_id: String, state_role: String, context_ink: Color, selected: bool, mode: int) -> Dictionary:
+	var layout := faceplate_layout(rect.size,rack)
+	var frame := rect
+	for field in ["identity","state","state_text","state_marker","context","status_face","selection"]:
+		var area: Rect2 = layout[field]
+		area.position += rect.position
+		layout[field] = area
 	var edge := P.color(palette_id,"border")
 	var panel := P.color(palette_id,"panel")
 	var accent := P.color(palette_id,"accent")
@@ -402,14 +448,86 @@ static func draw_faceplate(target: CanvasItem, extent: Vector2, rack: bool, iden
 	else:
 		# Quiet rule only: selection perimeter, ID and legends share one plate.
 		source.append(["hairline",Vector2(well.position.x,well.position.y-0.5),Vector2(well.end.x,well.position.y-0.5),edge.lerp(panel,0.3)])
-	var use_prepared := prepared and compact_geometry_supported(target)
-	draw_ordered_skin(target,source,use_prepared)
-	_faceplate_text(target,layout.identity,identity,P.color(palette_id,"text_bright"),11,HORIZONTAL_ALIGNMENT_LEFT,use_prepared)
 	var state_ink := P.color(palette_id,state_role)
-	_faceplate_text(target,layout.state_text,"["+state+"]",state_ink,10 if rack else 11,layout.state_alignment,use_prepared)
-	target.draw_rect(layout.state_marker,state_ink)
 	var secondary_ink := P.color(palette_id,"muted") if rack and context in ["FREE","UNAVAILABLE"] else context_ink
-	_faceplate_text(target,layout.context,context,secondary_ink,10 if rack else 11,HORIZONTAL_ALIGNMENT_LEFT,use_prepared)
+	return {"rect":rect,"layout":layout,"source":source,"rack":rack,"identity":identity,"state":"["+state+"]","context":context,"identity_ink":P.color(palette_id,"text_bright"),"state_ink":state_ink,"context_ink":secondary_ink}
+
+static func _faceplate_identity(target: CanvasItem, plan: Dictionary, direct: bool) -> void:
+	_faceplate_text(target,plan.layout.identity,plan.identity,plan.identity_ink,11,HORIZONTAL_ALIGNMENT_LEFT,direct)
+
+static func _faceplate_state(target: CanvasItem, plan: Dictionary, direct: bool) -> void:
+	_faceplate_text(target,plan.layout.state_text,plan.state,plan.state_ink,10 if plan.rack else 11,plan.layout.state_alignment,direct)
+
+static func _faceplate_context(target: CanvasItem, plan: Dictionary, direct: bool) -> void:
+	_faceplate_text(target,plan.layout.context,plan.context,plan.context_ink,10 if plan.rack else 11,HORIZONTAL_ALIGNMENT_LEFT,direct)
+
+static func _draw_faceplate_plan(target: CanvasItem, plan: Dictionary, prepared: bool) -> void:
+	draw_ordered_skin(target,plan.source,prepared)
+	_faceplate_identity(target,plan,prepared)
+	_faceplate_state(target,plan,prepared)
+	target.draw_rect(plan.layout.state_marker,plan.state_ink)
+	_faceplate_context(target,plan,prepared)
+
+static func draw_faceplate(target: CanvasItem, extent: Vector2, rack: bool, identity: String, state: String, context: String, palette_id: String, state_role: String, context_ink: Color, selected: bool, mode: int, prepared: bool = false) -> void:
+	var plan := faceplate_plan(Rect2(Vector2.ZERO,extent),rack,identity,state,context,palette_id,state_role,context_ink,selected,mode)
+	_draw_faceplate_plan(target,plan,prepared and compact_geometry_supported(target))
+
+# Cross-component reordering is restricted to disjoint authored plates.
+# Preserve each plate's source order: face, perimeter, inset fills, lip.
+static func faceplate_bank_phases(plans: Array) -> Array:
+	if not compact_bank_disjoint(plans):
+		return []
+	var phases: Array = [[],[],[],[]]
+	var font := P.technical_font()
+	for plan in plans:
+		var rect: Rect2 = plan.rect
+		for field in ["identity","state_text","context"]:
+			var area: Rect2 = plan.layout[field]
+			var value: String = plan.state if field == "state_text" else plan[field]
+			if value.is_empty():
+				continue
+			var fs := 11 if field == "identity" or not plan.rack else 10
+			while fs > 9 and (font.get_string_size(value,HORIZONTAL_ALIGNMENT_LEFT,-1,fs).x > area.size.x or font.get_height(fs) > area.size.y):
+				fs -= 1
+			# The original painter may vertically overhang a small field;
+			# only group if the font metric envelope stays in its plate.
+			var half_height := font.get_height(fs)*0.5
+			if area.get_center().y-half_height < rect.position.y or area.get_center().y+half_height > rect.end.y:
+				return []
+		var source: Array = plan.source
+		if source.size() < 3 or source[0][0] != "fill" or source[1][0] != "hairline_outline" or source[-1][0] not in ["hairline_outline","hairline"]:
+			return []
+		phases[0].append(source[0])
+		phases[1].append(source[1])
+		for i in range(2,source.size()-1):
+			if source[i][0] != "fill":
+				return []
+			phases[2].append(source[i])
+		phases[3].append(source[-1])
+	return phases
+
+static func draw_faceplate_bank(target: CanvasItem, plans: Array) -> void:
+	var phases := faceplate_bank_phases(plans) if compact_matrix_supported(target) else []
+	if phases.is_empty():
+		var prepared := compact_geometry_supported(target)
+		for plan in plans:
+			_draw_faceplate_plan(target,plan,prepared)
+		return
+	# Keep all native outline strips. Compatible opaque fills are grouped
+	# by authored phase; glyphs retain native draw_string and exact fit.
+	for phase in phases:
+		draw_ordered_skin(target,phase,true)
+	for plan in plans:
+		_faceplate_identity(target,plan,true)
+	for plan in plans:
+		_faceplate_state(target,plan,true)
+	# Preserve marker-after-state and context-after-marker for each plate.
+	var markers: Array = []
+	for plan in plans:
+		markers.append(["fill",plan.layout.state_marker,plan.state_ink])
+	draw_ordered_skin(target,markers,true)
+	for plan in plans:
+		_faceplate_context(target,plan,true)
 
 # Printed equipment designation, not another command or status display.
 static func draw_equipment_designation(target: CanvasItem, area: Rect2, kind: String, description: String, palette_id: String) -> void:

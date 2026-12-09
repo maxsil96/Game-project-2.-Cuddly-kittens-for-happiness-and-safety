@@ -57,6 +57,30 @@ static func run(tree: SceneTree, check: Callable) -> void:
 			var lens_source: Array = lens_plans[index].source
 			check.call([phases[0][index],phases[1][index],phases[2][index*2],phases[2][index*2+1],phases[3][index]] == lens_source and lens_source[1][0] == "hairline_outline","Prepared phases preserve per-lens painter order and native border")
 		check.call(Draw.compact_annunciator_phases([lens_plans[0],lens_plans[0]]).is_empty(),"Overlapping cells reject stage reordering")
+	# Panel grouping uses the same authored source, never drops paint, and
+	# refuses overlap. Physical hairlines remain a suffix / native strip.
+	for palette in P.IDS:
+		var caps: Array = []
+		for i in range(3):
+			caps.append(Draw.compact_button_plan(Rect2(i*80,0,72,20),"ANTI-ICE",palette,P.technical_font(),9,BaseButton.DRAW_NORMAL,true,true,false))
+		var cap_phases := Draw.panel_cap_phases(caps)
+		check.call(cap_phases.size() == 2 and cap_phases[0].size() == 36 and cap_phases[1].size() == 3,"Panel cap phases retain all opaque commands and native lamp suffixes")
+		if cap_phases.size() == 2:
+			for i in range(3):
+				check.call(cap_phases[0].slice(i*12,i*12+12)+[cap_phases[1][i]] == Draw.compact_geometry_source(caps[i]),"Panel cap phases preserve per-cap order")
+		check.call(Draw.panel_cap_phases([caps[0],caps[0]]).is_empty(),"Overlapping panel caps reject reordering")
+		var plates: Array = []
+		for i in range(3):
+			plates.append(Draw.faceplate_plan(Rect2(i*240,45,230,34),false,"SAT-01","READY","TRACK",palette,"accent",Color.WHITE,i==1,BaseButton.DRAW_NORMAL))
+		var plate_phases := Draw.faceplate_bank_phases(plates)
+		check.call(plate_phases.size() == 4 and plate_phases[0].size() == 3 and plate_phases[1].size() == 3 and plate_phases[2].size() == 4 and plate_phases[3].size() == 3,"Faceplate stages preserve frames, wells, selection and native outlines")
+		for i in range(3):
+			var local := Draw.faceplate_plan(Rect2(0,0,230,34),false,"SAT-01","READY","TRACK",palette,"accent",Color.WHITE,i==1,BaseButton.DRAW_NORMAL)
+			for field in ["identity","state","state_text","state_marker","context","status_face","selection"]:
+				var translated: Rect2 = local.layout[field]
+				translated.position += Vector2(i*240,45)
+				check.call(translated == plates[i].layout[field],"Faceplate translation retains authored field "+field)
+		check.call(Draw.faceplate_bank_phases([plates[0],plates[0]]).is_empty(),"Overlapping faceplates reject reordering")
 	# Actual completion must not round up to a fully lit track.
 	for count in [6,8,24]:
 		check.call(Draw.progress_segment_count(-1.0,count) == -1 and Draw.progress_segment_count(0.0,count) == 0,"Unknown progress and known zero remain distinct")

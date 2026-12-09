@@ -146,6 +146,7 @@ func _run() -> void:
 	await _test_warehouse()
 	await _test_logistics_debug()
 	await _test_shared_graphics_comparison()
+	await _test_comms_panel_comparison()
 	await _test_graphics_isolation()
 	await _test_graphics_isolation_uncapped_completion()
 	await _test_logistics_benchmark()
@@ -5184,6 +5185,42 @@ func _test_shared_graphics_comparison() -> void:
 		check(runner.app.station_session.state.elapsed_seconds() == (0 if spec.frozen else 1)
 			and runner.publications - before == (0 if spec.frozen else 1),
 			"Shared graphics benchmark freezes both simulation and publication only in frozen mode")
+		await process_frame
+	runner.queue_free()
+	await process_frame
+
+func _test_comms_panel_comparison() -> void:
+	var cases := SharedGraphicsCompare.panel_case_plan()
+	check(cases.size() == 16 and cases[0].panel == "reference" and cases[-1].panel == "reference","Panel comparison has two reversed complete normal/frozen passes")
+	for i in range(8):
+		check(cases[i].panel == cases[15-i].panel and cases[i].frozen == cases[15-i].frozen,"Panel comparison reverses each mode")
+	var runner := SharedGraphicsCompare.new()
+	runner.test_mode = true
+	runner.panel_comparison = true
+	root.add_child(runner)
+	await process_frame
+	for i in [0,2,4,6]:
+		var spec: Dictionary = cases[i]
+		runner.index = i
+		var problem := runner.prepare_case(spec)
+		check(problem.is_empty(),"Panel comparison prepares "+str(spec.panel)+": "+problem)
+		if not problem.is_empty():
+			break
+		var comms = runner.app._communications
+		var caps: bool = spec.panel in ["caps","combined"]
+		var faces: bool = spec.panel in ["faceplates","combined"]
+		check(is_instance_valid(comms._panel_cap_bank) == caps and is_instance_valid(comms._panel_face_bank) == faces,"Only requested panel owner is enabled")
+		check(runner.app.station_session.state.export_state() == runner.baseline,"Panel grouping preserves authoritative station")
+		for key in comms._panel_cap_ids:
+			var cap: CompactCap = comms._controls[key]
+			check(cap.get_parent() == comms._canvas and cap.external_paint == (caps or String(key).get_slice("/",0) in comms.UPLINKS) and cap.pressed.is_connected(comms._pointer_command.bind(cap)),"Panel cap preserves native command ownership "+key)
+		for id in comms.ANTENNAS + comms.RACKS:
+			var face = comms._faceplates[id]
+			check(face.get_parent() == comms._rows[id] and face.external_paint == faces and face.mouse_filter == Control.MOUSE_FILTER_IGNORE,"Panel face retains original row and hit geometry "+id)
+		if caps:
+			check(comms._panel_cap_bank.mouse_filter == Control.MOUSE_FILTER_IGNORE and InstrumentDraw.compact_bank_disjoint(comms._panel_cap_bank.plans()),"Panel caps are disjoint and input transparent")
+		if faces:
+			check(comms._panel_face_bank.mouse_filter == Control.MOUSE_FILTER_IGNORE and InstrumentDraw.compact_bank_disjoint(comms._panel_face_bank.plans()),"Panel faceplates are disjoint and input transparent")
 		await process_frame
 	runner.queue_free()
 	await process_frame

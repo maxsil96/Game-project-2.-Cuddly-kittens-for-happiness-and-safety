@@ -218,7 +218,7 @@ static func _shared_graphics_summary(result: Dictionary) -> String:
 			str(row.page)+("/"+str(row.component) if row.has("component") else ""), row.repeat, row.frozen, row.mean_fps, row.p50_us / 1000.0, row.p95_us / 1000.0, row.p99_us / 1000.0, row.max_gap_us / 1000.0,
 			row.advanced_seconds, row.publications, "%.1f / %.1f" % [row.get("canvas_draw_calls_mean", 0.0), row.get("canvas_primitives_mean", 0.0)] if row.canvas_samples > 0 else "unavailable"])
 	if result.get("case","") == "comms_components":
-		lines.append("Independent frozen component omissions can alter batching and overdraw; differences are not additive or production performance. Full/native_caps retain all visible components.")
+		lines.append("Independent frozen component omissions can alter batching and overdraw; differences are not additive or production performance. Full/native_grouped_caps/native_caps retain all visible components. JSON records the number of eligible prepared cap banks.")
 	else:
 		lines.append("Viewport counters are not GPU timings. Compare same page/mode and both repetitions across branches; branch-local installed equipment differs.")
 	return "\n".join(lines) + "\n"

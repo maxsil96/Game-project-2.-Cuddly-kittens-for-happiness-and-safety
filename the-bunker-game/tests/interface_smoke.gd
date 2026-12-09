@@ -5186,8 +5186,8 @@ func _test_shared_graphics_comparison() -> void:
 			"Shared graphics benchmark freezes both simulation and publication only in frozen mode")
 		await process_frame
 	var component_cases := SharedGraphicsCompare.component_plan()
-	check(component_cases.size() == 16 and component_cases[0].component == "full" and component_cases[-1].component == "full","Component diagnostic reverses independent frozen cases")
-	for spec in component_cases.slice(0,8):
+	check(component_cases.size() == 18 and component_cases[0].component == "full" and component_cases[-1].component == "full","Component diagnostic reverses independent frozen cases")
+	for spec in component_cases.slice(0,9):
 		var problem := runner.prepare_case(spec)
 		check(problem.is_empty(),"COMMS component fixture prepares "+str(spec.component)+": "+problem)
 		if not problem.is_empty():
@@ -5197,7 +5197,7 @@ func _test_shared_graphics_comparison() -> void:
 	var full_problem := runner.prepare_case(component_cases[0])
 	check(full_problem.is_empty() and runner._component_hidden.is_empty() and runner._reference_banks.is_empty(),"Full component case clears previous omissions")
 	for bank in runner.app._communications._cap_banks.values():
-		check(bank.grouped and bank.visible,"Full component case restores native grouped cap visibility")
+		check(bank.grouped and bank.prepared and bank.visible,"Full component case restores prepared cap visibility")
 	runner.queue_free()
 	await process_frame
 

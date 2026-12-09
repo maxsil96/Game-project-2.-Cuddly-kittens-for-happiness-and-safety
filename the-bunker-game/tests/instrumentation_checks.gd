@@ -20,6 +20,28 @@ static func run(tree: SceneTree, check: Callable) -> void:
 				expected.position += Vector2(80,24)
 				check.call(expected == moved.layout[field],"Bank geometry is the exact translated native cap "+field)
 			check.call(Draw.compact_bank_disjoint([local,moved]) and not Draw.compact_bank_disjoint([local,local]),"Only disjoint caps can reorder lettering past geometry")
+	# Prepared cap geometry preserves source order, native hairlines and
+	# the mitered ring/butt-ended line coverage for width-one primitives.
+	var source: Array = [["fill",Rect2(0,0,10,8),Color.RED],
+		["outline",Rect2(0,0,10,8),Color.GREEN],
+		["line",Vector2(2,2),Vector2(8,2),Color.BLUE],
+		["hairline",Vector2(3,3),Vector2(7,3),Color.WHITE],
+		["fill",Rect2(2,2,4,4),Color.BLACK]]
+	var prepared := Draw.prepare_compact_geometry(source)
+	check.call(prepared.size() == 3 and prepared[0][0] == "triangles" and prepared[1] == source[3] and prepared[2][0] == "triangles","Hairline remains an ordered native barrier")
+	var vertices: PackedVector2Array = prepared[0][2]
+	var indices: PackedInt32Array = prepared[0][1]
+	var colors: PackedColorArray = prepared[0][3]
+	var coverage := {}
+	for index in range(0,indices.size(),3):
+		var a := vertices[indices[index]]
+		var b := vertices[indices[index+1]]
+		var c := vertices[indices[index+2]]
+		var ink := colors[indices[index]]
+		coverage[ink] = float(coverage.get(ink,0.0))+absf((b-a).cross(c-a))*0.5
+	check.call(is_equal_approx(float(coverage.get(Color.RED,0.0)),80.0) and is_equal_approx(float(coverage.get(Color.GREEN,0.0)),36.0) and is_equal_approx(float(coverage.get(Color.BLUE,0.0)),6.0),"Prepared rectangle, mitered outline and butt-ended line preserve expected area")
+	var translucent := ["fill",Rect2(0,0,8,8),Color(1,1,1,0.5)]
+	check.call(Draw.prepare_compact_geometry([translucent]) == [translucent],"Unsupported alpha falls back to native")
 	# Actual completion must not round up to a fully lit track.
 	for count in [6,8,24]:
 		check.call(Draw.progress_segment_count(-1.0,count) == -1 and Draw.progress_segment_count(0.0,count) == 0,"Unknown progress and known zero remain distinct")

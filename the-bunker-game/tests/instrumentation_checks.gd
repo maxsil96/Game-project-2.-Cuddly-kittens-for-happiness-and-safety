@@ -2,6 +2,8 @@ extends RefCounted
 ## Headless integration checks for the shared native instrumentation library.
 const Typography = preload("res://ui/instrumentation/instrument_typography.gd")
 const InstrumentButton = preload("res://ui/instrumentation/instrument_button.gd")
+const CompactCap = preload("res://ui/instrumentation/compact_instrument_button.gd")
+const Draw = preload("res://ui/instrumentation/instrument_draw.gd")
 const Softkey = preload("res://ui/instrumentation/instrument_softkey.gd")
 const Workshop = preload("res://workshops/visual_workshop.tscn")
 const P = preload("res://ui/palettes.gd")
@@ -42,6 +44,23 @@ static func run(tree: SceneTree, check: Callable) -> void:
 	button.indicator_on = true
 	check.call(button.indicator_on, "Equivalent observed state remains valid")
 	button.free()
+	# Compact fit uses the same geometry function as the live painter.
+	for extent in [Vector2(68,22), Vector2(72,20), Vector2(64,17)]:
+		for depressed in [false,true]:
+			var lamp: bool = extent == Vector2(72,20)
+			var geometry := Draw.compact_button_layout(extent, lamp, depressed)
+			check.call(Rect2(Vector2.ZERO,extent).encloses(geometry.cap) and geometry.cap.encloses(geometry.label), "Compact cap retains label inside mounted face")
+			if lamp:
+				check.call(geometry.cap.encloses(geometry.lamp) and not geometry.lamp.intersects(geometry.label), "Compact lamp and label occupy separate gutters")
+	var compact := CompactCap.new()
+	compact.text = "ANTI-ICE"
+	compact.lamp = true
+	compact.size = Vector2(72,20)
+	tree.root.add_child(compact)
+	compact.disabled = true
+	compact.indicator_on = true
+	check.call(compact.indicator_on and compact.disabled and not compact.has_signal("command_pressed"), "Compact cap retains independent lamp and native dispatch ownership")
+	compact.free()
 	var workshop = Workshop.instantiate()
 	tree.root.add_child(workshop)
 	await tree.process_frame
@@ -49,6 +68,7 @@ static func run(tree: SceneTree, check: Callable) -> void:
 	check.call(workshop.mfd_keys.size() == 7 and workshop.mfd_side_keys.size() == 3, "Workshop retains all ten MFD specimens")
 	check.call(workshop.mfd_keys[0] is Softkey and workshop.latch is InstrumentButton, "Workshop uses the shared native controls")
 	check.call(workshop.register_samples.size() == 12, "All three register groups retain four comparisons")
+	check.call(workshop.compact_specimens.size() == 10 and workshop.compact_specimens[0] is CompactCap, "Workshop exercises the same compact caps as COMMS")
 	var tabs := {}
 	for node in workshop.find_children("*", "Button", true, false):
 		var control := node as Button
@@ -66,6 +86,6 @@ static func run(tree: SceneTree, check: Callable) -> void:
 			for group in ["WAREHOUSE", "LOGISTICS", "ELECTRICAL"]:
 				tabs[group].pressed.emit()
 				await tree.process_frame
-			check.call(workshop.latch.palette_id == id and workshop.mfd_keys[0].palette_id == id and workshop.register_samples[0].palette_id == id, "Shared specimens follow palette " + id)
+			check.call(workshop.latch.palette_id == id and workshop.mfd_keys[0].palette_id == id and workshop.register_samples[0].palette_id == id and workshop.compact_specimens[0].palette_id == id, "Shared specimens follow palette " + id)
 	workshop.free()
 	await tree.process_frame

@@ -4,6 +4,7 @@ signal command_requested(command: Dictionary)
 const ArtGeometry = preload("res://ui/comms_asset_geometry.gd")
 const Alerts = preload("res://simulation/station_alerts.gd")
 const Conditions = preload("res://simulation/communications/communications_conditions.gd")
+const CompactCap = preload("res://ui/instrumentation/compact_instrument_button.gd")
 const Profiler = preload("res://simulation/debug/simulation_profiler.gd")
 const PresentationResources = preload("res://ui/presentation_resources.gd")
 var shared_resources: PresentationResources
@@ -366,11 +367,18 @@ func _set_compact_style(b: Button, state: String, fill: String, border: String) 
 		b.add_theme_stylebox_override(state, retained)
 
 func _make_button(id: String, key: String, rect: Rect2) -> void:
-	var b := Button.new()
+	# Sockets and preview rows/paging are specialized interaction surfaces.
+	# Caps deliberately retain this instrument's single existing dispatcher.
+	var tactile := key != "port" and id != "choice"
+	var b: Button = CompactCap.new() if tactile else Button.new()
+	if b is CompactCap:
+		b.palette_id = palette_id
+		b.lamp = id.begins_with("SAT") and key in ["off", "anti", "deice"]
 	b.focus_mode = Control.FOCUS_NONE
-	b.add_theme_font_size_override("font_size", 10)
+	b.add_theme_font_size_override("font_size", 9 if rect.size.y < 20.0 or (b is CompactCap and b.lamp) else 10)
 	_canvas.add_child(b)
-	_compact_button(b)
+	if not tactile:
+		_compact_button(b)
 	b.position = rect.position
 	b.size = rect.size
 	b.button_down.connect(_capture_command.bind(b))
@@ -394,10 +402,13 @@ func _pointer_command(b: Button) -> void:
 func _set_control(b: Button, caption: String, cmd: Dictionary, enabled: bool) -> void:
 	if b.has_meta("held_command") and (not enabled or b.get_meta("held_command") != cmd):
 		b.remove_meta("held_command")
+	var visual_changed := b.text != caption or b.disabled == enabled
 	if b.text != caption:
 		b.text = caption
 	if b.disabled == enabled:
 		b.disabled = not enabled
+	if visual_changed and b is CompactCap:
+		b.queue_redraw()
 	if not b.has_meta("command") or b.get_meta("command") != cmd:
 		b.set_meta("command",cmd)
 
@@ -964,9 +975,8 @@ func _update_buttons() -> void:
 				_vhf_supply.text = caption
 		if _sat_snapshot.has(id):
 			for i in range(3):
-				var heater: Button = _controls[id+"/"+["off","anti","deice"][i]]
-				var chosen: bool = _sat_snapshot[id].heater_mode == ["OFF","ANTI-ICE","DE-ICE"][i]
-				_set_compact_style(heater, "disabled", "active_bg" if chosen else "background", "accent" if chosen else "border")
+				var heater: CompactCap = _controls[id+"/"+["off","anti","deice"][i]]
+				heater.indicator_on = _sat_snapshot[id].heater_mode == ["OFF","ANTI-ICE","DE-ICE"][i]
 
 func _rack_owner(id: String) -> String:
 	if _coupled() and _shared_sat.data.active and _shared_sat.data.rack == id:

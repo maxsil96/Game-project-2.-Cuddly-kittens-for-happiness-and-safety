@@ -7,6 +7,7 @@ const SoftkeyStudy = preload("res://ui/instrumentation/instrument_softkey.gd")
 var register_samples: Array[RegisterStudy] = []
 var palette_id := "phosphor"
 var specimens: Array = []
+var compact_specimens: Array = []
 var matrix: PanelSample
 var meters: PanelSample
 var latch: Specimen
@@ -18,6 +19,14 @@ var mfd_feedback: Label
 var mfd_selected := 1
 var mfd_selector_buttons: Array[Button] = []
 var frame_samples: Array[FrameStudy] = []
+
+# Compact controls share the production painter, not station commands.
+class CompactSpecimen:
+	extends "res://ui/instrumentation/compact_instrument_button.gd"
+	var forced_mode := -1
+
+	func _draw() -> void:
+		_paint(get_draw_mode() if forced_mode < 0 else forced_mode)
 
 # Forced states are workshop-only; live controls share production-capable code.
 class Specimen:
@@ -223,6 +232,46 @@ func _ready() -> void:
 		matrix.queue_redraw()
 		_update_feedback())
 	feedback = _heading(left, "", 13)
+	_heading(left, "COMMS / COMPACT CAP FIT", 12)
+	var compact_row := HBoxContainer.new()
+	left.add_child(compact_row)
+	for mode in [BaseButton.DRAW_NORMAL, BaseButton.DRAW_HOVER, BaseButton.DRAW_PRESSED, BaseButton.DRAW_DISABLED]:
+		var sample := CompactSpecimen.new()
+		sample.text = "SEND DIAG"
+		sample.forced_mode = mode
+		sample.custom_minimum_size = Vector2(68, 22)
+		sample.add_theme_font_size_override("font_size", 10)
+		sample.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		sample.focus_mode = Control.FOCUS_NONE
+		compact_row.add_child(sample)
+		compact_specimens.append(sample)
+	var thermal := HBoxContainer.new()
+	left.add_child(thermal)
+	for mode in ["OFF", "ANTI-ICE", "DE-ICE"]:
+		var sample := CompactSpecimen.new()
+		sample.text = mode
+		sample.lamp = true
+		sample.indicator_on = mode == "ANTI-ICE"
+		sample.disabled = sample.indicator_on
+		sample.custom_minimum_size = Vector2(72, 20)
+		sample.add_theme_font_size_override("font_size", 9)
+		thermal.add_child(sample)
+		compact_specimens.append(sample)
+		sample.pressed.connect(func() -> void:
+			for other in thermal.get_children():
+				other.indicator_on = other == sample
+				other.disabled = other.indicator_on
+				other.queue_redraw())
+	var small := HBoxContainer.new()
+	left.add_child(small)
+	for legend in ["SAT CTRL", "SAT DATA", "EQUIP"]:
+		var sample := CompactSpecimen.new()
+		sample.text = legend
+		sample.custom_minimum_size = Vector2(64, 17)
+		sample.add_theme_font_size_override("font_size", 9)
+		small.add_child(sample)
+		compact_specimens.append(sample)
+		sample.pressed.connect(_count_press)
 	_heading(right, "02 / ANNUNCIATORS", 17)
 	matrix = PanelSample.new()
 	matrix.custom_minimum_size = Vector2(420, 190)
@@ -420,7 +469,7 @@ func _apply_palette(id: String) -> void:
 		return
 	palette_id = id
 	theme = P.make_theme(id)
-	for specimen in specimens:
+	for specimen in specimens + compact_specimens:
 		specimen.palette_id = id
 	for key in mfd_keys:
 		key.palette_id = id

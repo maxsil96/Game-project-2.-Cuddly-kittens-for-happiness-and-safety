@@ -9,6 +9,7 @@ const Shell = preload("res://ui/mfd_shell.gd")
 const ConfigurationPage = preload("res://ui/configuration_page.gd")
 const Alerts = preload("res://simulation/station_alerts.gd")
 const CommsConditions = preload("res://simulation/communications/communications_conditions.gd")
+const CompactCap = preload("res://ui/instrumentation/compact_instrument_button.gd")
 const State = preload("res://simulation/station_state.gd")
 const Session = preload("res://simulation/station_session.gd")
 const SaveStore = preload("res://persistence/save_store.gd")
@@ -6552,7 +6553,7 @@ func _test_comms_live_indications() -> void:
 		check(not expected.is_empty() and comms._consumers.get(unit.id, {}) == expected, "Narrow COMMS supply record parity " + unit.id)
 	check(comms._consumers.size() == state.communications.readings().size(), "COMMS receives only equipment supply records")
 	var retained_styles := {}
-	for key in ["HF-01/port", "SAT-01/port", "SAT-02/port", "NET-01/port", "NET-02/port", "SAT-01/off", "SAT-01/anti", "SAT-01/deice"]:
+	for key in ["HF-01/port", "SAT-01/port", "SAT-02/port", "NET-01/port", "NET-02/port"]:
 		var button: Button = comms._controls[key]
 		var slot := "normal" if key.begins_with("NET") else "disabled"
 		var style := button.get_theme_stylebox(slot) as StyleBoxFlat
@@ -6576,15 +6577,21 @@ func _test_comms_live_indications() -> void:
 	comms._sat_snapshot = saved_sat.duplicate(true)
 	var old_mode: String = saved_sat["SAT-01"].heater_mode
 	var next_mode := "OFF" if old_mode != "OFF" else "ANTI-ICE"
-	var heater: Button = comms._controls["SAT-01/off" if next_mode == "OFF" else "SAT-01/anti"]
+	var heater: CompactCap = comms._controls["SAT-01/off" if next_mode == "OFF" else "SAT-01/anti"]
 	var previous_style := heater.get_theme_stylebox("disabled")
+	check(not heater.indicator_on and heater.lamp, "Unselected heater cap is unlit")
 	comms._sat_snapshot["SAT-01"].heater_mode = next_mode
 	comms._update_buttons()
-	var changed_style := heater.get_theme_stylebox("disabled") as StyleBoxFlat
-	check(not is_same(previous_style, changed_style) and changed_style.bg_color == Palettes.color(comms.palette_id, "active_bg") and heater.disabled, "Changed heater mode updates retained style and eligibility")
+	check(heater.indicator_on and heater.disabled and is_same(previous_style, heater.get_theme_stylebox("disabled")), "Observed heater mode updates independent lamp and eligibility without replacing style")
 	comms._sat_snapshot = saved_sat
 	comms._update_buttons()
-	check(is_same(previous_style, heater.get_theme_stylebox("disabled")), "Returned heater state reuses original compact resource")
+	check(not heater.indicator_on and is_same(previous_style, heater.get_theme_stylebox("disabled")), "Returned heater state extinguishes lamp and retains resource")
+	for key in comms._controls:
+		var control: Button = comms._controls[key]
+		var specialized: bool = String(key).ends_with("/port") or String(key).begins_with("choice/")
+		check((control is CompactCap) != specialized, "Only command caps receive compact tactile rendering " + key)
+		if control is CompactCap:
+			check(control.palette_id == comms.palette_id and not control.has_signal("command_pressed") and control.pressed.is_connected(comms._pointer_command.bind(control)), "Compact cap preserves single COMMS command dispatcher " + key)
 	var previous_predictions: Array = comms._predictions
 	comms._predictions = [{"id": "ORB-01", "visible": false, "seconds_to_start": 123, "seconds_remaining": 0}]
 	comms._invalidate_header_if_changed()

@@ -4,7 +4,25 @@ const P = preload("res://ui/palettes.gd")
 
 # Full-size workshop cap: reference specimens 44 px (momentary), 56 px (lamp).
 # The caller owns hit geometry, state and redraw scheduling.
-static func draw_button(target: CanvasItem, rect: Rect2, caption: String, palette_id: String, font: Font, fs: int, mode: int, lamp: bool = false, indicator_on: bool = false, focused: bool = false, base_transform: Transform2D = Transform2D.IDENTITY) -> void:
+# Compact profile shares the same housing/cap/depression treatment, with
+# reduced fixed insets and an actual separate two-pixel lamp gutter.
+static func compact_button_layout(extent: Vector2, lamp: bool, depressed: bool) -> Dictionary:
+	var outer := Rect2(Vector2(0.5, 0.5), extent - Vector2.ONE)
+	var recess := outer.grow(-1.0)
+	var cap := recess.grow(-1.0)
+	if depressed:
+		cap.position.y += 1.0
+		cap.size.y -= 1.0
+	var label_area := cap
+	var lamp_rect := Rect2()
+	if lamp:
+		var lamp_width := minf(24.0, cap.size.x - 6.0)
+		lamp_rect = Rect2(Vector2(cap.get_center().x - lamp_width * 0.5, cap.position.y + 1.0), Vector2(lamp_width, 2.0))
+		label_area.position.y += 4.0
+		label_area.size.y -= 4.0
+	return {"outer":outer, "recess":recess, "cap":cap, "label":label_area, "lamp":lamp_rect}
+
+static func draw_button(target: CanvasItem, rect: Rect2, caption: String, palette_id: String, font: Font, fs: int, mode: int, lamp: bool = false, indicator_on: bool = false, focused: bool = false, base_transform: Transform2D = Transform2D.IDENTITY, compact: bool = false) -> void:
 	var extent := rect.size
 	if extent.x < 16.0 or extent.y < 16.0:
 		return
@@ -29,6 +47,13 @@ static func draw_button(target: CanvasItem, rect: Rect2, caption: String, palett
 	if depressed:
 		cap.position.y += 1.0
 		cap.size.y -= 1.0
+	var layout := {}
+	if compact:
+		layout = compact_button_layout(extent, lamp, depressed)
+		outer = layout.outer
+		recess = layout.recess
+		cap = layout.cap
+		bevel = 1.0
 	face = face.lerp(bg, 0.12 if depressed else 0.04)
 	target.draw_rect(outer, bg)
 	target.draw_rect(outer, rim, false, 1.0)
@@ -41,7 +66,7 @@ static func draw_button(target: CanvasItem, rect: Rect2, caption: String, palett
 	target.draw_line(cap.position, Vector2(cap.position.x, cap.end.y), hi, bevel)
 	target.draw_line(Vector2(cap.position.x, cap.end.y), cap.end, lo, bevel)
 	target.draw_line(Vector2(cap.end.x, cap.position.y), cap.end, lo, bevel)
-	var inner := cap.grow(-2.0)
+	var inner := cap.grow(-1.0 if compact else -2.0)
 	target.draw_rect(inner, face.lerp(rim, 0.35), false, 1.0)
 	var ink := P.color(palette_id, "muted" if unavailable else "text_bright")
 	var label_area := cap
@@ -50,15 +75,25 @@ static func draw_button(target: CanvasItem, rect: Rect2, caption: String, palett
 		var lamp_width := 38.0
 		var lamp_rect := Rect2(Vector2(cap.get_center().x - lamp_width * 0.5, cap.position.y + 4.0), Vector2(lamp_width, 4.0))
 		var lamp_color := P.color(palette_id, "accent") if indicator_on else face.lerp(rim, 0.23)
-		target.draw_rect(lamp_rect.grow(2.0), dark)
-		target.draw_rect(lamp_rect.grow(1.0), rim, false, 1.0)
+		if compact:
+			lamp_rect = layout.lamp
+		target.draw_rect(lamp_rect.grow(1.0 if compact else 2.0), dark)
+		target.draw_rect(lamp_rect.grow(0.5 if compact else 1.0), rim, false, 1.0)
 		target.draw_rect(lamp_rect, lamp_color)
 		if indicator_on:
 			target.draw_line(lamp_rect.position + Vector2(1, 0), Vector2(lamp_rect.end.x - 1, lamp_rect.position.y), lamp_color.lightened(0.35))
 		label_area.position.y += 13.0
 		label_area.size.y -= 15.0
+	if compact:
+		label_area = layout.label
+		# A selected heater remains visibly selected even when its no-op
+		# command is disabled; the lamp is the observed mode, not a press.
+		if lamp and indicator_on:
+			ink = P.color(palette_id, "text_bright")
+		while fs > 9 and (font.get_height(fs) > label_area.size.y or font.get_string_size(caption, HORIZONTAL_ALIGNMENT_LEFT, -1, fs).x > label_area.size.x - 2.0):
+			fs -= 1
 	var baseline := label_area.position.y + (label_area.size.y - font.get_height(fs)) * 0.5 + font.get_ascent(fs)
-	target.draw_string(font, Vector2(0, baseline), caption, HORIZONTAL_ALIGNMENT_CENTER, extent.x, fs, ink)
+	target.draw_string(font, Vector2(label_area.position.x + 1.0 if compact else 0.0, baseline), caption, HORIZONTAL_ALIGNMENT_CENTER, label_area.size.x - 2.0 if compact else extent.x, fs, ink)
 	if focused:
 		target.draw_rect(outer.grow(-2.0), P.color(palette_id, "accent"), false, 1.0)
 	target.draw_set_transform_matrix(base_transform)

@@ -929,7 +929,7 @@ func _update_detail_content() -> void:
 # Keep native Label text/layout and accessibility, but draw explicit
 # semantic fields on its noninteractive child. Self-modulate hides only
 # the parent's native glyphs, not the child's prepared drawing.
-func _reading(label: Label, lines: Array) -> void:
+func _reading(label: Label, lines: Array, display_width: float = 0.0, prefix_reserve: String = "") -> void:
 	var face: ReadingFace = _reading_faces.get(label)
 	if lines.is_empty():
 		if face != null:
@@ -945,7 +945,7 @@ func _reading(label: Label, lines: Array) -> void:
 		_reading_faces[label] = face
 	label.self_modulate = Color(1,1,1,0)
 	face.show()
-	face.publish(lines,palette_id,label.get_theme_font_size("font_size"))
+	face.publish(lines,palette_id,label.get_theme_font_size("font_size"),display_width,prefix_reserve)
 
 func _power_fields(supply: Dictionary, suffix: String, role: String = "text") -> Array:
 	var known := supply.has("delivered_kw") and supply.has("requested_kw")
@@ -1013,7 +1013,7 @@ func _update_buttons() -> void:
 				var mode: String = ["OFF", "ANTI-ICE", "DE-ICE"][i]
 				_button(id, ["off", "anti", "deice"][i], mode, "satellite", "heater", mode, mode != s.heater_mode)
 			_heat_labels[id].text = "%s %.1f / %.1f kW" % [s.heater_mode, s.heater_kw, s.heater_requested_kw]
-			_reading(_heat_labels[id],[[[str(s.heater_mode)+" ","text","muted"],["%.1f / %.1f" % [s.heater_kw,s.heater_requested_kw],"number","warning" if float(s.heater_kw)+0.000001 < float(s.heater_requested_kw) else "text"],[" kW","text","muted"]]])
+			_reading(_heat_labels[id],[[[str(s.heater_mode)+" ","text","muted"],["%.1f / %.1f" % [s.heater_kw,s.heater_requested_kw],"number","warning" if float(s.heater_kw)+0.000001 < float(s.heater_requested_kw) else "text"],[" kW","text","muted"]]],68.0,"ANTI-ICE")
 			# Retain the timing fixture's compact target selector until test migration.
 			var expanded: bool = not _predictions.is_empty() and _predictions[0].has("orbital_id")
 			_button(id,"target","CAT" if expanded else (s.target if not s.target.is_empty() else "ORB --"),"navigation" if expanded else "local","catalogue" if expanded else "choose_target",s.target,expanded or (not s.track_requested and not data.active and not _predictions.is_empty()))
@@ -1057,7 +1057,7 @@ func _update_buttons() -> void:
 				reading.text = caption
 			var role := "warning" if supply.has("delivered_kw") and supply.has("requested_kw") and float(supply.delivered_kw) + 0.000001 < float(supply.requested_kw) else "text"
 			_set_label_ink(reading, _ink(role))
-			_reading(reading,_power_fields(supply," kW",role))
+			_reading(reading,_power_fields(supply," kW",role),40.0)
 			var port: Button = _controls[id+"/port"]
 			var routing := not _assignment.is_empty()
 			_set_control(port,"+" if routing and id != _assignment_original else "o",{"domain":"local","action":"assign_to" if routing else "select","target":id,"value":id},_choice_source.is_empty() and (not routing or id != _assignment_original))
@@ -1067,7 +1067,7 @@ func _update_buttons() -> void:
 			var caption: String = "%.2f DEL\n%.2f REQ" % [float(supply.delivered_kw), float(supply.requested_kw)] if supply.has("delivered_kw") and supply.has("requested_kw") else "-- DEL\n-- REQ"
 			if _vhf_supply.text != caption:
 				_vhf_supply.text = caption
-			_reading(_vhf_supply,_power_fields(supply,""))
+			_reading(_vhf_supply,_power_fields(supply,""),40.0)
 		if _sat_snapshot.has(id):
 			for i in range(3):
 				var heater: CompactCap = _controls[id+"/"+["off","anti","deice"][i]]
@@ -2116,8 +2116,12 @@ class ReadingFace:
 	var _pixels := 10
 	var _key: Array = []
 	var layouts: Array = []
+	var display: Dictionary = {}
+	var _display_width := 0.0
+	var _prefix_reserve := ""
 
 	func _ready() -> void:
+		texture_filter = CanvasItem.TEXTURE_FILTER_NEAREST
 		resized.connect(_prepare)
 		set_notify_transform(true)
 
@@ -2127,17 +2131,20 @@ class ReadingFace:
 		if what == NOTIFICATION_TRANSFORM_CHANGED and is_inside_tree():
 			queue_redraw()
 
-	func publish(lines: Array, palette: String, pixels: int) -> void:
+	func publish(lines: Array, palette: String, pixels: int, display_width: float, prefix_reserve: String) -> void:
 		_lines = lines
 		_palette = palette
 		_pixels = pixels
+		_display_width = display_width
+		_prefix_reserve = prefix_reserve
 		_prepare()
 
 	func _prepare() -> void:
-		var key := [_lines,_pixels,size.x]
+		var key := [_lines,_pixels,size.x,_display_width,_prefix_reserve,size.y if _display_width > 0.0 else 0.0]
 		if key != _key:
 			_key = key
-			layouts = T.layout_field_lines(_lines,_pixels,size.x)
+			display = T.layout_recessed_display(_lines,_pixels,size,_display_width,_prefix_reserve) if _display_width > 0.0 else {}
+			layouts = display.layouts if not display.is_empty() else T.layout_field_lines(_lines,_pixels,size.x)
 		queue_redraw_if_changed()
 
 	var _draw_key: Array = []
@@ -2148,6 +2155,9 @@ class ReadingFace:
 			queue_redraw()
 
 	func _draw() -> void:
+		if not display.is_empty():
+			T.draw_recessed_display(self,display,_palette)
+			return
 		var font := P.technical_font()
 		var pitch := ceilf(font.get_height(_pixels))
 		var y := roundf(maxf(0.0,(size.y-pitch*layouts.size())*0.5)+font.get_ascent(_pixels))

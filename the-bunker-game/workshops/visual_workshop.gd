@@ -130,18 +130,41 @@ class CompactDigitStudy:
 	const T = preload("res://ui/instrumentation/instrument_typography.gd")
 	var palette_id := "phosphor"
 
+	func _ready() -> void:
+		texture_filter = CanvasItem.TEXTURE_FILTER_NEAREST
+		resized.connect(queue_redraw)
+		set_notify_transform(true)
+
+	func _notification(what: int) -> void:
+		if what == NOTIFICATION_TRANSFORM_CHANGED and is_inside_tree():
+			queue_redraw()
+
 	func _draw() -> void:
-		var at := Vector2(4,12)
-		T.draw_label(self,at,"COMPACT DIGIT / SUPPLY FIT",palette_id,10,"muted")
+		T.draw_label(self,Vector2(4,12),"COMPACT DIGIT / SUPPLY FIT",palette_id,10,"muted")
 		for index in range(2):
 			var x := 4.0+index*94.0
 			var suffix := " kW" if index == 0 else ""
 			var width := 80.0 if index == 0 else 68.0
-			var rows := [[["2.02","number","text"],[suffix+" DEL","text","muted"]],[["2.02","number","text"],[suffix+" REQ","text","muted"]]]
+			var rows := [[["0.08","number","text"],[suffix+" DEL","text","muted"]],[["0.08","number","text"],[suffix+" REQ","text","muted"]]]
 			var layouts := T.layout_field_lines(rows,10,width)
 			for line in range(2):
 				T.draw_prepared_readout(self,Vector2(x,27+line*13),layouts[line],palette_id,HORIZONTAL_ALIGNMENT_LEFT)
-		T.draw_readout(self,Vector2(4,59),"0123456789",palette_id,10,"text",180,HORIZONTAL_ALIGNMENT_LEFT)
+			var recessed := T.layout_recessed_display(rows,10,Vector2(width,30),40)
+			# Shared renderer uses local coordinates. Translate via child-like
+			# origin fields instead of leaving a transform active in replay.
+			if not recessed.is_empty():
+				var offset := Vector2(x,46)
+				recessed.window.position += offset
+				recessed.inner.position += offset
+				recessed.baseline += offset.y
+				T.draw_recessed_display(self,recessed,palette_id)
+		var heat := T.layout_recessed_display([[["ANTI-ICE","text","muted"],["1.0 / 1.0","number","text"],["kW","text","muted"]]],10,Vector2(144,14),68,"ANTI-ICE")
+		if not heat.is_empty():
+			heat.window.position.y += 80
+			heat.inner.position.y += 80
+			heat.baseline += 80
+			T.draw_recessed_display(self,heat,palette_id)
+		T.draw_readout(self,Vector2(4,110),"0123456789",palette_id,10,"text",180,HORIZONTAL_ALIGNMENT_LEFT)
 
 ## Non-interactive register framing specimens, drawn at logical resolution.
 class FrameStudy:
@@ -353,7 +376,7 @@ func _ready() -> void:
 			compact_matrix.queue_redraw())
 	_heading(body, "03 / METER STUDIES", 17)
 	digit_study = CompactDigitStudy.new()
-	digit_study.custom_minimum_size = Vector2(190,64)
+	digit_study.custom_minimum_size = Vector2(190,116)
 	body.add_child(digit_study)
 	meters = PanelSample.new()
 	meters.is_meter = true

@@ -3,6 +3,8 @@ extends RefCounted
 ## coordinates are baseline anchors. Callers with custom draw transforms
 ## must pass their current base_transform, which is restored before return.
 const P = preload("res://ui/palettes.gd")
+const Draw = preload("res://ui/instrumentation/instrument_draw.gd")
+const COMPACT_ATLAS_LIMIT := 8
 
 # Seven-segment masks: top, upper right, lower right, bottom,
 # lower left, upper left, middle. No font or texture dependency.
@@ -19,12 +21,15 @@ static func _segment_width(ch: String, pixels: int) -> float:
 		return maxf(2.0, roundf(pixels * 0.25))
 	return maxf(5.0, roundf(pixels * 0.64))
 
-# Compact glyphs are authored in integer screen-pixel geometry rather than
-# independently rounded logical edges. Equal-sized digits therefore have
-# equal bar dimensions even at different fractional canvas origins.
+# Fixed physical digit cell and integer advances at suitable canvas scales.
+# A digit is emitted as ONE texture region, not independently rasterized
+# thin rectangles. Transparent gutters protect adjacent atlas cells.
+static func compact_pixel_advance(ch: String, pixels: int, scale_x: float) -> int:
+	return maxi(1,floori(_segment_width(ch,pixels)*scale_x+0.0001))
+
 static func compact_digit_metrics(pixels: int, scale: Vector2) -> Vector3i:
-	var pitch := maxi(4, roundi(_segment_width("0",pixels)*scale.x))
-	var width := clampi(roundi((_segment_width("0",pixels)-1.0)*scale.x),3,pitch-1)
+	var pitch := maxi(4,compact_pixel_advance("0",pixels,scale.x))
+	var width := pitch-1
 	var height := maxi(5,roundi(maxf(7.0,float(pixels-1))*scale.y))
 	return Vector3i(width,height,clampi(roundi(minf(scale.x,scale.y)),1,mini(width-2,floori(float(height-1)/3.0))))
 
@@ -33,27 +38,60 @@ static func compact_digit_bar(index: int, metrics: Vector3i) -> Rect2i:
 	var h := metrics.y
 	var t := metrics.z
 	var mid := floori(float(h-t)*0.5)
+	# Vertical bars meet the horizontal joins, including the top and bottom.
+	# In particular, 1 has the same full height and stroke weight as 0.
 	match index:
 		0: return Rect2i(0,0,w,t)
-		1: return Rect2i(w-t,t,t,mid-t)
-		2: return Rect2i(w-t,mid+t,t,h-mid-2*t)
+		1: return Rect2i(w-t,0,t,mid+t)
+		2: return Rect2i(w-t,mid,t,h-mid)
 		3: return Rect2i(0,h-t,w,t)
-		4: return Rect2i(0,mid+t,t,h-mid-2*t)
-		5: return Rect2i(0,t,t,mid-t)
+		4: return Rect2i(0,mid,t,h-mid)
+		5: return Rect2i(0,0,t,mid+t)
 		_: return Rect2i(0,mid,w,t)
 
-static func _compact_glyph(target: CanvasItem, at: Vector2, ch: String, pixels: int, ink: Color, screen: Transform2D) -> void:
+static func compact_atlas_region(digit: int, metrics: Vector3i, ghosts: bool) -> Rect2i:
+	return Rect2i(1+digit*(metrics.x+2),1+(metrics.y+2 if ghosts else 0),metrics.x,metrics.y)
+
+# CPU-authored alpha mask; both rows contain the same lit geometry.
+# Row two adds only very faint unlit segments for installed displays.
+static func compact_digit_bitmap(metrics: Vector3i) -> Image:
+	var bitmap := Image.create_empty(10*(metrics.x+2),2*(metrics.y+2),false,Image.FORMAT_RGBA8)
+	bitmap.fill(Color(1,1,1,0))
+	for digit in range(10):
+		var mask: int = DIGIT_MASKS[digit]
+		for ghost_row in [false,true]:
+			var cell := compact_atlas_region(digit,metrics,ghost_row)
+			if ghost_row:
+				for index in range(7):
+					var bar := compact_digit_bar(index,metrics)
+					bar.position += cell.position
+					bitmap.fill_rect(bar,Color(1,1,1,0.07))
+			for index in range(7):
+				if mask & (1 << index):
+					var bar := compact_digit_bar(index,metrics)
+					bar.position += cell.position
+					bitmap.fill_rect(bar,Color.WHITE)
+	return bitmap
+
+# CanvasItem-local, bounded immutable texture resources, independent of
+# palette/value. No global mutable cache or per-frame texture generation.
+static func _compact_atlas(target: CanvasItem, metrics: Vector3i) -> ImageTexture:
+	var atlases: Dictionary = target.get_meta("_instrument_digit_atlases",{})
+	if not atlases.has(metrics):
+		if atlases.size() >= COMPACT_ATLAS_LIMIT:
+			atlases.erase(atlases.keys()[0])
+		atlases[metrics] = ImageTexture.create_from_image(compact_digit_bitmap(metrics))
+		target.set_meta("_instrument_digit_atlases",atlases)
+	return atlases[metrics]
+
+static func _compact_glyph(target: CanvasItem, at: Vector2, ch: String, pixels: int, ink: Color, screen: Transform2D, ghosts: bool) -> void:
 	var scale := Vector2(screen.x.x,screen.y.y)
 	var metrics := compact_digit_metrics(pixels,scale)
-	# Snap the origin once; all bars use the same integer relative geometry.
 	var pixel_origin := (screen * at).round() - Vector2(0,metrics.y)
 	var origin := (pixel_origin-screen.origin)/scale
 	if _numeric_char(ch):
-		var mask: int = DIGIT_MASKS[int(ch)]
-		for index in range(7):
-			if mask & (1 << index):
-				var bar := compact_digit_bar(index,metrics)
-				target.draw_rect(Rect2(origin+Vector2(bar.position)/scale,Vector2(bar.size)/scale),ink)
+		var region := compact_atlas_region(int(ch),metrics,ghosts)
+		target.draw_texture_rect_region(_compact_atlas(target,metrics),Rect2(origin,Vector2(metrics.x,metrics.y)/scale),Rect2(region),ink)
 	elif ch == "." or ch == ":":
 		var dot := Vector2.ONE*metrics.z
 		if ch == ".":
@@ -229,6 +267,71 @@ static func layout_field_lines(lines: Array, pixels: int, width: float) -> Array
 		layout.fit = fit
 	return layouts
 
+# Dedicated installed display: exactly one numerical field per row.
+# Printed legends stay outside a single recessed window; a stable prefix
+# reservation prevents mode changes from shifting the display horizontally.
+static func layout_recessed_display(lines: Array, pixels: int, extent: Vector2, max_width: float, prefix_reserve: String = "") -> Dictionary:
+	if lines.is_empty() or extent.x <= 0.0 or extent.y < 12.0:
+		return {}
+	var font := P.technical_font()
+	var prefix_width := font.get_string_size(prefix_reserve,HORIZONTAL_ALIGNMENT_LEFT,-1,pixels).x
+	var suffix_width := 0.0
+	var numeric_lines: Array = []
+	var captions: Array = []
+	for fields in lines:
+		var number: Array = []
+		var prefix := ""
+		var suffix := ""
+		for field in fields:
+			if field[1] == "number":
+				if not number.is_empty():
+					return {}
+				number = field
+			elif field[1] == "text":
+				if number.is_empty():
+					prefix += str(field[0])
+				else:
+					suffix += str(field[0])
+			else:
+				return {}
+		if number.is_empty():
+			return {}
+		prefix = prefix.strip_edges()
+		suffix = suffix.strip_edges()
+		prefix_width = maxf(prefix_width,font.get_string_size(prefix,HORIZONTAL_ALIGNMENT_LEFT,-1,pixels).x)
+		suffix_width = maxf(suffix_width,font.get_string_size(suffix,HORIZONTAL_ALIGNMENT_LEFT,-1,pixels).x)
+		numeric_lines.append([number])
+		captions.append([prefix,suffix])
+	var left := ceilf(prefix_width)+2.0 if prefix_width > 0.0 else 0.0
+	var right := ceilf(suffix_width)+2.0 if suffix_width > 0.0 else 0.0
+	var width := minf(max_width,extent.x-left-right)
+	if width < 18.0:
+		return {}
+	var window := Rect2(left,0,width,extent.y)
+	var inner := window.grow(-2.0)
+	var layouts := layout_field_lines(numeric_lines,pixels,inner.size.x)
+	var pitch := minf(ceilf(font.get_height(pixels)),inner.size.y/float(lines.size()))
+	var baseline := roundf(inner.position.y+maxf(0.0,(inner.size.y-pitch*lines.size())*0.5)+(pitch+maxf(7.0,float(pixels-1)))*0.5)
+	return {"window":window,"inner":inner,"layouts":layouts,"captions":captions,"pixels":pixels,"pitch":pitch,"baseline":baseline}
+
+static func draw_recessed_display(target: CanvasItem, display: Dictionary, palette_id: String) -> void:
+	if display.is_empty():
+		return
+	var window: Rect2 = display.window
+	var inner: Rect2 = display.inner
+	var layouts: Array = display.layouts
+	Draw.draw_display_housing(target,window,palette_id)
+	var y: float = display.baseline
+	for index in range(layouts.size()):
+		var pair: Array = display.captions[index]
+		if not str(pair[0]).is_empty():
+			draw_label(target,Vector2(0,y),pair[0],palette_id,display.pixels,"muted")
+		if not str(pair[1]).is_empty():
+			draw_label(target,Vector2(window.end.x+2.0,y),pair[1],palette_id,display.pixels,"muted")
+		var at := Vector2(inner.end.x if layouts.size()>1 else inner.get_center().x,y)
+		draw_prepared_readout(target,at,layouts[index],palette_id,HORIZONTAL_ALIGNMENT_RIGHT if layouts.size()>1 else HORIZONTAL_ALIGNMENT_CENTER,Transform2D.IDENTITY,true)
+		y += float(display.pitch)
+
 # conventional is an explicit field-level legibility exception.
 static func draw_readout(target: CanvasItem, at: Vector2, value: String, palette_id: String, pixels: int = 11, role: String = "text", width: float = 100.0, alignment: HorizontalAlignment = HORIZONTAL_ALIGNMENT_RIGHT, conventional: bool = false, base_transform: Transform2D = Transform2D.IDENTITY) -> void:
 	if width <= 0.0:
@@ -238,7 +341,7 @@ static func draw_readout(target: CanvasItem, at: Vector2, value: String, palette
 # Optional caller-owned current layout. Replace when formatted value, font
 # size, role, available width or fallback choice changes. No shared cache.
 # Retaining layout avoids repeated shaping/measurement, not draw submission.
-static func draw_prepared_readout(target: CanvasItem, at: Vector2, layout: Dictionary, palette_id: String, alignment: HorizontalAlignment = HORIZONTAL_ALIGNMENT_RIGHT, base_transform: Transform2D = Transform2D.IDENTITY) -> void:
+static func draw_prepared_readout(target: CanvasItem, at: Vector2, layout: Dictionary, palette_id: String, alignment: HorizontalAlignment = HORIZONTAL_ALIGNMENT_RIGHT, base_transform: Transform2D = Transform2D.IDENTITY, ghost_segments: bool = false) -> void:
 	var fit: float = layout.fit
 	if fit <= 0.0:
 		return
@@ -250,6 +353,8 @@ static func draw_prepared_readout(target: CanvasItem, at: Vector2, layout: Dicti
 	var screen := target.get_screen_transform() * draw_transform
 	var snap_compact := absf(screen.x.y) < 0.00001 and absf(screen.y.x) < 0.00001 and screen.x.x >= 0.65 and screen.y.y >= 0.65
 	var x := 0.0
+	var compact_run := false
+	var next_pixel_x := 0.0
 	var font := P.technical_font()
 	var last_role := ""
 	var ink := Color.TRANSPARENT
@@ -259,13 +364,20 @@ static func draw_prepared_readout(target: CanvasItem, at: Vector2, layout: Dicti
 			ink = P.color(palette_id, next_role)
 			last_role = next_role
 		if run.get("marker", false):
+			compact_run = false
 			target.draw_rect(Rect2(x+4.0,-6,4,5),ink)
 		elif run.segment:
-			if snap_compact and int(run.pixels) < 14:
-				_compact_glyph(target, Vector2(x,0),run.text,run.pixels,ink,screen)
+			if snap_compact and int(run.pixels) < 14 and compact_pixel_advance("0",run.pixels,screen.x.x) >= 4:
+				if not compact_run:
+					next_pixel_x = roundf((screen*Vector2(x,0)).x)
+				_compact_glyph(target,Vector2((next_pixel_x-screen.origin.x)/screen.x.x,0),run.text,run.pixels,ink,screen,ghost_segments)
+				next_pixel_x += compact_pixel_advance(run.text,run.pixels,screen.x.x)
+				compact_run = true
 			else:
+				compact_run = false
 				_glyph(target, Vector2(x, 0), run.text, run.pixels, ink)
 		else:
+			compact_run = false
 			target.draw_string(font, Vector2(x, 0), run.text, HORIZONTAL_ALIGNMENT_LEFT, -1, run.pixels, ink)
 		x += float(run.advance)
 	target.draw_set_transform_matrix(base_transform)

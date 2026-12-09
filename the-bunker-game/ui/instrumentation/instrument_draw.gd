@@ -155,6 +155,15 @@ static func _draw_compact_annunciator(target: CanvasItem, rect: Rect2, legend: S
 	if on or unresolved:
 		draw_centered_label(target, marker, "?" if unresolved else "!", ink, fs)
 
+# Quiet, recessed numeric window; no command affordance or illuminated rim.
+static func draw_display_housing(target: CanvasItem, rect: Rect2, palette_id: String) -> void:
+	var background := P.color(palette_id,"background")
+	var edge := P.color(palette_id,"border")
+	var face := background.darkened(0.05 if background.get_luminance()>0.5 else 0.4)
+	target.draw_rect(rect,face)
+	target.draw_rect(rect,edge,false,1.0)
+	target.draw_line(rect.position+Vector2(1,rect.size.y-1),rect.end-Vector2(1,1),edge.lerp(P.color(palette_id,"border_bright"),0.35))
+	
 # value is normalized 0..1; unknown telemetry leaves all segments unlit.
 static func draw_capacity(target: CanvasItem, track: Rect2, fraction: float, palette_id: String, known: bool = true, count: int = 20) -> void:
 	if count <= 0 or track.size.x <= 0.0 or track.size.y <= 0.0:

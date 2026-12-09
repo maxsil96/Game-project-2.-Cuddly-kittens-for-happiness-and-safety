@@ -54,3 +54,5 @@ See [measured evidence and interpretation](../../TECHNICAL_BASELINE.md#comms-mod
 | Automated consolidated (complete) | [report](render_sampler_20261209T213712256Z-14188.json) | [report](render_sampler_20261209T213712256Z-14188.txt) |
 
 The automated raw scene protocol retains its historical ETW name; no ETW trace was started. Baseline 1c5f23d / candidate d45e4e1. All four complete, exact frozen workloads; 40 CPU intervals and GPU queries, no sampling errors. Preserve the failed attempt as tooling evidence only, not a hardware result. Push selected raw pairs and consolidated summaries, not temporary worktrees, local import logs or raw ETL. Do not rewrite raw files or treat hosted CI as target performance evidence.
+
+G6 native-driver probe: [JSON](profile_2026-12-09T21-57-32_15600_47263813.json) / [TXT](profile_2026-12-09T21-57-32_15600_47263813.txt), 08ba01b. Confirmed engine fallback to ANGLE; not native performance. Consolidated bundle missing because the runner did not finish cleanup; raw pair is valid. Do not rerun G6 simply to recreate a missing summary.

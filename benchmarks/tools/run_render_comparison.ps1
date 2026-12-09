@@ -134,6 +134,28 @@ function Stop-OwnedProcess($Process) {
         } finally { $Process.Dispose() }
     }
 }
+# Worktree removal can be slow or block on locked files / AV / Git helpers.
+# Save evidence before cleanup; do not invoke unbounded Git in finally.
+function Remove-OwnedWorktree([string]$Tree) {
+    $child = $null
+    Write-Host "Cleaning temporary worktree: $Tree"
+    try {
+        $argsLine = '-C "' + $repoRoot + '" worktree remove --force "' + $Tree + '"'
+        $child = Start-OwnedProcess $GitExe $argsLine $repoRoot
+        if (-not $child.WaitForExit(20000)) {
+            Write-Warning "Cleanup timed out; temporary worktree retained: $Tree"
+            return $false
+        }
+        if ($child.ExitCode -ne 0) {
+            Write-Warning "Cleanup failed (exit $($child.ExitCode)): $Tree"
+            return $false
+        }
+        return $true
+    } catch {
+        Write-Warning "Cleanup failed: $Tree ($($_.Exception.Message))"
+        return $false
+    } finally { Stop-OwnedProcess $child }
+}
 function Import-Project([string]$Project,[string]$Label) {
     $process = $null
     try {
@@ -431,9 +453,7 @@ try {
     if ($CompareBackends) { $backendStatus = 'failed' }
     throw
 } finally {
-    foreach ($tree in $worktrees) {
-        try { $null = Invoke-Git @('worktree','remove','--force',$tree) } catch { Write-Warning "Cleanup failed: $tree" }
-    }
+    # Export first: cancellation during cleanup must not lose the summary.
     $bundle = @{
         schema=1; protocol=$(if ($CompareBackends) { 'windows-comms-backends-v1' } else { 'windows-comms-sampler-v1' })
         complete=$success; backend_comparison_status=$backendStatus; baseline_revision=$baseline; candidate_revision=$candidate
@@ -463,7 +483,14 @@ try {
     }
     $lines | Set-Content -LiteralPath $textPath -Encoding UTF8
     Write-Host "Reports: $bundlePath"
-    if (($success -or $handledUnavailable) -and @($worktrees | Where-Object { Test-Path -LiteralPath $_ }).Count -eq 0) {
-        Remove-Item -LiteralPath $tempRoot -Recurse -Force
-    } else { Write-Warning "Local logs retained: $tempRoot" }
+    $cleanupOk = $true
+    foreach ($tree in $worktrees) {
+        if (-not (Remove-OwnedWorktree $tree)) { $cleanupOk = $false }
+    }
+    # Keep small diagnostic logs; avoid a second unbounded recursive deletion.
+    # No automatic broad prune or deletion of worktrees from other invocations.
+    if (-not $cleanupOk -or -not ($success -or $handledUnavailable)) {
+        Write-Warning "Local diagnostic files retained: $tempRoot"
+    }
+    Write-Host "Benchmark finished; cleanup successful: $cleanupOk. Reports are ready."
 }

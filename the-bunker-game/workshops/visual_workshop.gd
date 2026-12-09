@@ -163,7 +163,8 @@ class CompactDigitStudy:
 			var width := 80.0 if index == 0 else 68.0
 			var value := "2.00" if index == 0 else "0.08"
 			var rows := [[[value,"number","text"],[suffix+" DEL","text","muted"]],[[value,"number","text"],[suffix+" REQ","text","muted"]]]
-			var layouts := T.layout_field_lines(rows,10,width)
+			var inline_rows := [[[value,"text","text"],[suffix+" DEL","text","muted"]],[[value,"text","text"],[suffix+" REQ","text","muted"]]]
+			var layouts := T.layout_field_lines(inline_rows,10,width)
 			for line in range(2):
 				T.draw_prepared_readout(self,Vector2(x,27+line*13),layouts[line],palette_id,HORIZONTAL_ALIGNMENT_LEFT)
 			var recessed := T.layout_recessed_display(rows,10,Vector2(width,30 if index == 0 else 34),40)
@@ -200,14 +201,14 @@ class CompactDigitStudy:
 		var selected_rows := [
 			[["NET-01 / PROCESSOR","text","text_bright"]],
 			[["READY","status","accent"],["   //   POWERED","text","text"]],
-			[["FDR-01 ","text","muted"],["2.00/2.00","number","text"],[" kW / ","text","muted"],["AUTO","text","text"]],
+			[["FDR-01 ","text","muted"],["2.00/2.00","text","text"],[" kW / ","text","muted"],["AUTO","text","text"]],
 			[["OWNER: ","text","muted"],["NONE","text","text"]],
 			[["CONFIG: ","text","muted"],["SAT-LR, HF-01","text","text"]],
-			[["ROUTES: ","text","muted"],["2","number","text"],[" CONFIG / ","text","muted"],["0","number","text"],[" RESERVED","text","muted"]]]
+			[["ROUTES: ","text","muted"],["2","text","text"],[" CONFIG / ","text","muted"],["0","text","text"],[" RESERVED","text","muted"]]]
 		for index in range(selected_rows.size()):
 			T.draw_prepared_readout(self,Vector2(4,300+index*13),T.layout_fields(selected_rows[index],10,200),palette_id,HORIZONTAL_ALIGNMENT_LEFT)
 		T.draw_prepared_readout(self,Vector2(4,389),T.layout_fields([["HF-01","text","text_bright"],[" / ","text","muted"],["RLY-01 STATUS","text","text"]],10,192),palette_id,HORIZONTAL_ALIGNMENT_LEFT)
-		T.draw_prepared_readout(self,Vector2(4,402),T.layout_fields([["RX RESPONSE ","text","text"],["65/100","number","text"],[" B","text","muted"]],10,192),palette_id,HORIZONTAL_ALIGNMENT_LEFT)
+		T.draw_prepared_readout(self,Vector2(4,402),T.layout_fields([["RX RESPONSE ","text","text"],["65/100","text","text"],[" B","text","muted"]],10,192),palette_id,HORIZONTAL_ALIGNMENT_LEFT)
 		Draw.draw_progress(self,Rect2(4,406,192,4),0.65,palette_id,24)
 
 ## Non-interactive register framing specimens, drawn at logical resolution.

@@ -637,10 +637,10 @@ func refresh_network(snapshot: Dictionary) -> void:
 		caption += " (+%d)" % (_active_exchanges - ACTIVITY_ROWS)
 	if _exchange_label.text != caption:
 		_exchange_label.text = caption
-	var count_fields: Array = [["ACTIVITY / ","text","text_bright"],["%02d" % _active_exchanges,"number","text_bright"]]
+	var count_fields: Array = [["ACTIVITY / ","text","text_bright"],["%02d" % _active_exchanges,"text","text_bright"]]
 	if _active_exchanges > ACTIVITY_ROWS:
 		count_fields.append([" (","text","muted"])
-		count_fields.append(["+%d" % (_active_exchanges-ACTIVITY_ROWS),"number","text"])
+		count_fields.append(["+%d" % (_active_exchanges-ACTIVITY_ROWS),"text","text"])
 		count_fields.append([")","text","muted"])
 	_reading(_exchange_label,[count_fields])
 	var progress: Array[float] = []
@@ -656,7 +656,7 @@ func refresh_network(snapshot: Dictionary) -> void:
 		var byte_value: String = entry.get("byte_value","")
 		var phase_fields: Array = []
 		if not entry.is_empty() and not phase.is_empty():
-			phase_fields = [[phase,"text","muted"]] if byte_value.is_empty() else [[str(entry.phase_name)+" ","text","text"],[byte_value,"number","text"],[entry.byte_unit,"text","muted"]]
+			phase_fields = [[phase,"text","muted"]] if byte_value.is_empty() else [[str(entry.phase_name)+" ","text","text"],[byte_value,"text","text"],[entry.byte_unit,"text","muted"]]
 		_reading(_exchange_phases[i],[] if phase_fields.is_empty() else [phase_fields])
 		progress.append(float(entry.get("fraction", -1.0)))
 	if _activity_progress != progress:
@@ -833,7 +833,7 @@ func _update_unselected_register() -> void:
 		"LONG RANGE" if _coupled() else "STANDARD", configured, reserved, heat_1, heat_2]
 	_reading(_rack_detail,[
 		[["SAT MODE: ","text","muted"],["LONG RANGE" if _coupled() else "STANDARD","text","text"]],
-		[["ROUTES: ","text","muted"],[str(configured),"number","text"],[" CONFIG / ","text","muted"],[str(reserved),"number","text"],[" RESERVED","text","muted"]],
+		[["ROUTES: ","text","muted"],[str(configured),"text","text"],[" CONFIG / ","text","muted"],[str(reserved),"text","text"],[" RESERVED","text","muted"]],
 		[["HEAT: ","text","muted"],[heat_1+" / "+heat_2,"text","text"]]])
 	_hint.text = "SELECT ARTWORK FOR DETAIL"
 	_hint.show()
@@ -1000,9 +1000,9 @@ func _update_detail_typography() -> void:
 		return
 	var supply: Dictionary = _consumers.get(selected_id,{})
 	var known := supply.has("requested_kw") and supply.has("delivered_kw")
-	var power_role := "warning" if known and float(supply.delivered_kw)+0.000001 < float(supply.requested_kw) else "text"
+	var power_role := "muted" if not known else ("warning" if float(supply.delivered_kw)+0.000001 < float(supply.requested_kw) else "text")
 	_reading(_power,[[[str(supply.get("feeder_id","--"))+" ","text","muted"],
-		["%.2f/%.2f" % [unit.delivered_kw,supply.requested_kw] if known else "--","number",power_role],
+		["%.2f/%.2f" % [unit.delivered_kw,supply.requested_kw] if known else "--","text",power_role],
 		[" kW / ","text","muted"],["AUTO" if unit.auto_restart else "MANUAL","text","text"]]])
 	var state: String = unit.operation_state
 	var state_role := _role(state)
@@ -1020,28 +1020,28 @@ func _update_detail_typography() -> void:
 		var h := _hf_snapshot
 		var obs: Dictionary = h.measurement
 		if obs.get("carrier",false):
-			_reading(_hf_signal,[[["RX ","text","muted"],["%.1f" % obs.signal_dbm,"number","text"],[" dBm / ","text","muted"],["%.1f" % obs.snr_db,"number","text"],[" dB","text","muted"]]])
+			_reading(_hf_signal,[[["RX ","text","muted"],["%.1f" % obs.signal_dbm,"text","text"],[" dBm / ","text","muted"],["%.1f" % obs.snr_db,"text","text"],[" dB","text","muted"]]])
 		elif not obs.is_empty() and obs.has("noise_dbm"):
-			_reading(_hf_signal,[[["RX: NO CARRIER / NOISE ","text","muted"],["%.1f" % obs.noise_dbm,"number","text"],[" dBm","text","muted"]]])
+			_reading(_hf_signal,[[["RX: NO CARRIER / NOISE ","text","muted"],["%.1f" % obs.noise_dbm,"text","text"],[" dBm","text","muted"]]])
 		else:
 			_reading(_hf_signal,[])
 		if h.state == "ACQUIRING":
-			_reading(_hf_activity,[[["ACQ ","text","muted"],["%d/%d" % [h.acquire_elapsed,h.acquire_timeout],"number","text"],[" s / VERIFY ","text","muted"],["%d/%d" % [h.handshake_seconds,h.handshake_required],"number","text"],[" s","text","muted"]]])
+			_reading(_hf_activity,[[["ACQ ","text","muted"],["%d/%d" % [h.acquire_elapsed,h.acquire_timeout],"text","text"],[" s / VERIFY ","text","muted"],["%d/%d" % [h.handshake_seconds,h.handshake_required],"text","text"],[" s","text","muted"]]])
 		elif h.state == "LINKED" and h.transfer in ["TX REQUEST","RX RESPONSE"]:
 			var pair := "%d/%d" % [h.sent_bytes,h.request_bytes] if h.transfer == "TX REQUEST" else "%d/%d" % [h.received_bytes,h.response_bytes]
-			_reading(_hf_activity,[[[str(h.transfer)+" ","text","text"],[pair,"number","text"],[" B","text","muted"]]])
+			_reading(_hf_activity,[[[str(h.transfer)+" ","text","text"],[pair,"text","text"],[" B","text","muted"]]])
 		else:
 			_reading(_hf_activity,[])
 	elif _sat_snapshot.has(selected_id):
 		var sat: Dictionary = _sat_snapshot[selected_id]
-		_reading(_sat_heat,[[["HEAT ","text","muted"],["%.2f/%.2f" % [sat.heater_kw,sat.heater_requested_kw],"number","text"],[" kW / ICE ","text","muted"],["--" if sat.ice == null else "%.1f%%" % (float(sat.ice)*100.0),"number","text"]]])
+		_reading(_sat_heat,[[["HEAT ","text","muted"],["%.2f/%.2f" % [sat.heater_kw,sat.heater_requested_kw],"text","text"],[" kW / ICE ","text","muted"],["--" if sat.ice == null else "%.1f%%" % (float(sat.ice)*100.0),"text","muted" if sat.ice == null else "text"]]])
 		var obs: Dictionary = sat.measurement
 		var prediction: Dictionary = sat.prediction
 		if obs.get("carrier",false):
-			_reading(_sat_observation,[[["RX ","text","muted"],["%.1f" % obs.signal_dbm,"number","text"],[" dBm / SNR ","text","muted"],["%.1f" % obs.snr_db,"number","text"],[" dB","text","muted"]]])
+			_reading(_sat_observation,[[["RX ","text","muted"],["%.1f" % obs.signal_dbm,"text","text"],[" dBm / SNR ","text","muted"],["%.1f" % obs.snr_db,"text","text"],[" dB","text","muted"]]])
 		elif not prediction.is_empty():
 			var visible_pass: bool = prediction.visible
-			_reading(_sat_observation,[[["PREDICTED LOS IN " if visible_pass else "PREDICTED AOS IN ","text","muted"],[str(prediction.seconds_remaining if visible_pass else prediction.seconds_to_start),"number","text"],[" s / NO LOCK" if visible_pass else " s","text","muted"]]])
+			_reading(_sat_observation,[[["PREDICTED LOS IN " if visible_pass else "PREDICTED AOS IN ","text","muted"],[str(prediction.seconds_remaining if visible_pass else prediction.seconds_to_start),"text","text"],[" s / NO LOCK" if visible_pass else " s","text","muted"]]])
 		else:
 			_reading(_sat_observation,[])
 
@@ -1880,18 +1880,20 @@ func _invalidate_header_if_changed() -> void:
 		_header_key = key
 		_header_canvas.queue_redraw()
 
+# Inline header counts and display fallbacks use conventional lettering.
+# Only _header_display creates segmented numeric fields.
 func _header_fields(index: int, value: String, role: String) -> Array:
 	if value == "--":
 		return [[value,"text","muted"]]
 	if index < 3:
 		var split := value.find(" ")
 		if split >= 0:
-			return [[value.left(split),"number",role],[value.substr(split),"text","muted"]]
+			return [[value.left(split),"text",role],[value.substr(split),"text","muted"]]
 	elif index < 5:
 		var split := value.rfind(" ")
 		if split >= 0:
-			return [[value.left(split+1),"text","muted"],[value.substr(split+1),"number",role]]
-	return [[value,"number",role]]
+			return [[value.left(split+1),"text","muted"],[value.substr(split+1),"text",role]]
+	return [[value,"text",role]]
 
 func _header_readout(index: int, at: Vector2, value: String, fs: int, role: String, width: float, align: HorizontalAlignment) -> void:
 	var fields := _header_fields(index,value,role)

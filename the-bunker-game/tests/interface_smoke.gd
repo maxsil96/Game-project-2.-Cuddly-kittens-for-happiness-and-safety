@@ -6594,6 +6594,11 @@ func _test_comms_live_indications() -> void:
 		check((control is CompactCap) != specialized, "Only command caps receive compact tactile rendering " + key)
 		if control is CompactCap:
 			check(control.palette_id == comms.palette_id and not control.has_signal("command_pressed") and control.pressed.is_connected(comms._pointer_command.bind(control)), "Compact cap preserves single COMMS command dispatcher " + key)
+	for id in comms.ANTENNAS + comms.RACKS:
+		var row: Button = comms._rows[id]
+		var face = comms._faceplates[id]
+		check(face.get_parent() == row and face.mouse_filter == Control.MOUSE_FILTER_IGNORE and row.self_modulate.a == 0.0 and face.size == row.size,"Equipment face preserves native button hit surface "+id)
+		check(face._key[1].begins_with(id) and row.text.contains(face._key[2]) and row.text.contains(face._key[3]),"Equipment face retains identity, state and context "+id)
 	var previous_predictions: Array = comms._predictions
 	comms._predictions = [{"id": "ORB-01", "visible": false, "seconds_to_start": 123, "seconds_remaining": 0}]
 	comms._invalidate_header_if_changed()

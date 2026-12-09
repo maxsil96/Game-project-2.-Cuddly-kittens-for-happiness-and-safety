@@ -11,6 +11,7 @@ var compact_specimens: Array = []
 var matrix: PanelSample
 var compact_matrix: CompactLensStudy
 var digit_study: CompactDigitStudy
+var faceplate_samples: Array[FaceplateStudy] = []
 var meters: PanelSample
 var latch: Specimen
 var feedback: Label
@@ -124,6 +125,20 @@ class CompactLensStudy:
 		Draw.draw_centered_label(self,Rect2(0,121,156,10),"! ACTIVE / ? STALE",P.color(palette_id,"muted"),9)
 
 ## Repeated small digits at the actual supply-readout dimensions.
+class FaceplateStudy:
+	extends Control
+	const P = preload("res://ui/palettes.gd")
+	const D = preload("res://ui/instrumentation/instrument_draw.gd")
+	var palette_id := "phosphor"
+	var rack := false
+	var identity := "SAT-01 TX"
+	var state := "INITIALIZING"
+	var context := "HEO-001 / UNCONFIGURED"
+	var selected := true
+
+	func _draw() -> void:
+		D.draw_faceplate(self,size,rack,identity,state,context,palette_id,"accent",P.color(palette_id,"muted"),selected,BaseButton.DRAW_NORMAL)
+
 class CompactDigitStudy:
 	extends Control
 	const P = preload("res://ui/palettes.gd")
@@ -394,6 +409,22 @@ func _ready() -> void:
 	digit_study = CompactDigitStudy.new()
 	digit_study.custom_minimum_size = Vector2(306,272)
 	body.add_child(digit_study)
+	_heading(body,"COMPACT EQUIPMENT FACEPLATES",13)
+	var face_row := HBoxContainer.new()
+	body.add_child(face_row)
+	for rack in [false,true,true]:
+		var sample := FaceplateStudy.new()
+		sample.rack = rack
+		sample.custom_minimum_size = Vector2(84,43) if rack else Vector2(230,34)
+		sample.identity = "NET-01" if rack else "SAT-01 TX"
+		sample.context = "UNAVAILABLE" if rack else "HEO-001 / UNCONFIGURED"
+		sample.selected = faceplate_samples.size() != 2
+		if not sample.selected:
+			sample.identity = "NET-02"
+			sample.state = "READY"
+			sample.context = "FREE"
+		face_row.add_child(sample)
+		faceplate_samples.append(sample)
 	meters = PanelSample.new()
 	meters.is_meter = true
 	meters.custom_minimum_size = Vector2(0, 100)
@@ -585,6 +616,9 @@ func _apply_palette(id: String) -> void:
 	for specimen in register_samples:
 		specimen.palette_id = id
 		specimen.queue_redraw()
+	for panel in faceplate_samples:
+		panel.palette_id = id
+		panel.queue_redraw()
 	for panel in [matrix, meters, compact_matrix, digit_study]:
 		panel.palette_id = id
 		panel.queue_redraw()

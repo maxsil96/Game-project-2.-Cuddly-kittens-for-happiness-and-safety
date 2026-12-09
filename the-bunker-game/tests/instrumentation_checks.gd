@@ -19,6 +19,12 @@ static func run(tree: SceneTree, check: Callable) -> void:
 			var segment := Draw.progress_segment_rect(track,index,count)
 			check.call(track.grow(-1.0).encloses(segment) and segment.has_area() and segment.position.x >= previous_end+1.0,"Compact progress segments fit the common inset with clear gaps")
 			previous_end = segment.end.x
+	for rack in [false,true]:
+		var extent := Vector2(84,43) if rack else Vector2(230,34)
+		var plate := Draw.faceplate_layout(extent,rack)
+		for field in ["identity","state","context","status_face","selection"]:
+			check.call(Rect2(Vector2.ZERO,extent).encloses(plate[field]) and plate[field].has_area(),"Compact faceplate keeps "+field+" inside native hit rectangle")
+		check.call(not plate.identity.intersects(plate.state) and not plate.identity.intersects(plate.context) and not plate.state.intersects(plate.context),"Faceplate separates printed identity, state and context")
 	var pair := Typography.layout_readout("080 / 100", 11, "text", 77.0)
 	var digits := 0
 	for run in pair.runs:

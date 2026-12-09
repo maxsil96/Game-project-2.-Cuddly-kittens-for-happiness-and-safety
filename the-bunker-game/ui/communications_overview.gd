@@ -74,6 +74,7 @@ var _header_key: Array = []
 var _header_power: Array = ["--", "--", false]
 var _header_readouts: Dictionary = {}
 var _reading_faces: Dictionary = {}
+var _faceplates: Dictionary = {}
 # Shared immutable styles; controls and command bindings remain instance-local.
 var _compact_styles: Dictionary = {}
 var _traffic_canvas: Control
@@ -731,9 +732,22 @@ func _sync_rows() -> void:
 				row.position = bay.position + Vector2(90, 4)
 				row.size = Vector2(RACK_STACK_WIDTH, 43)
 				row.alignment = HORIZONTAL_ALIGNMENT_LEFT
-		# Parent selection styling is replaced with its final compact form.
-		_set_compact_style(row, "normal", "active_bg" if id == selected_id else "panel", "accent" if id == selected_id else "border")
+		# Native text, style and input remain available to the existing
+		# dispatcher; the child owns only the visible instrument face.
 		row.disabled = not _choice_source.is_empty() or (not _assignment.is_empty() and (id not in RACKS or id == _assignment_original))
+		var face: EquipmentFace = _faceplates.get(id)
+		if face == null:
+			face = EquipmentFace.new()
+			face.name = "EquipmentFace"
+			face.mouse_filter = Control.MOUSE_FILTER_IGNORE
+			row.add_child(face)
+			face.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+			_faceplates[id] = face
+			row.self_modulate = Color(1,1,1,0)
+		var lines := row.text.split("\n")
+		var identity := lines[0].trim_suffix(" / "+str(unit.operation_state)) if id in ANTENNAS else lines[0]
+		var context: String = lines[1] if id in ANTENNAS else lines[2]
+		face.publish(id in RACKS,identity,str(unit.operation_state),context,palette_id,_role(unit.operation_state),row.get_theme_color("font_color"),id == selected_id,row.disabled)
 	_update_buttons()
 	_invalidate_diagram_if_changed()
 
@@ -2153,6 +2167,31 @@ func _draw_information_frame(target: Control) -> void:
 # Small bounded pool; fixed link arrows never regenerate their geometry.
 # Instance-local current layouts; no per-frame preparation or mutable
 # cross-instrument cache. Native Label retains its ordinary text.
+class EquipmentFace:
+	extends Control
+	const Draw = preload("res://ui/instrumentation/instrument_draw.gd")
+	var _key: Array = []
+
+	func _ready() -> void:
+		var row := get_parent() as Button
+		resized.connect(queue_redraw)
+		row.mouse_entered.connect(queue_redraw)
+		row.mouse_exited.connect(queue_redraw)
+		row.button_down.connect(queue_redraw)
+		row.button_up.connect(queue_redraw)
+
+	func publish(rack: bool, identity: String, state: String, context: String, palette: String, state_role: String, context_ink: Color, selected: bool, disabled: bool) -> void:
+		var key := [rack,identity,state,context,palette,state_role,context_ink,selected,disabled]
+		if key != _key:
+			_key = key
+			queue_redraw()
+
+	func _draw() -> void:
+		if _key.is_empty():
+			return
+		var row := get_parent() as Button
+		Draw.draw_faceplate(self,size,_key[0],_key[1],_key[2],_key[3],_key[4],_key[5],_key[6],_key[7],row.get_draw_mode())
+
 class HeaderFace:
 	extends Control
 

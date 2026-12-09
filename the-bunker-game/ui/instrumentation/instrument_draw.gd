@@ -103,6 +103,60 @@ static func draw_centered_label(target: CanvasItem, rect: Rect2, legend: String,
 	var baseline := rect.position.y + (rect.size.y - font.get_height(fs)) * 0.5 + font.get_ascent(fs)
 	target.draw_string(font, Vector2(rect.position.x, baseline), legend, HORIZONTAL_ALIGNMENT_CENTER, rect.size.x, fs, ink)
 
+# Identification is printed; state/context are observed, not command lamps.
+# The same native selection surface owns all hit testing.
+static func faceplate_layout(extent: Vector2, rack: bool) -> Dictionary:
+	var inner := Rect2(Vector2(5,2),extent-Vector2(7,4))
+	var identity := Rect2(inner.position,Vector2(inner.size.x,13))
+	var status_face := Rect2(inner.position+Vector2(0,14),Vector2(inner.size.x,inner.size.y-14))
+	if not rack:
+		identity.size.x = 76.0
+		status_face = Rect2(inner.position+Vector2(78,0),Vector2(inner.size.x-78,15))
+	var state := status_face.grow(-1.0)
+	var context := Rect2(inner.position+Vector2(0,16),Vector2(inner.size.x,inner.size.y-16))
+	if rack:
+		state.size.y = 12.0
+		context = Rect2(status_face.position+Vector2(1,13),Vector2(status_face.size.x-2,status_face.size.y-14))
+	return {"identity":identity,"state":state,"context":context,"status_face":status_face,"selection":Rect2(1,2,2,extent.y-4)}
+
+static func _faceplate_text(target: CanvasItem, area: Rect2, value: String, ink: Color, fs: int) -> void:
+	if value.is_empty() or not area.has_area():
+		return
+	var font := P.technical_font()
+	var width := font.get_string_size(value,HORIZONTAL_ALIGNMENT_LEFT,-1,fs).x
+	while fs > 9 and (width > area.size.x or font.get_height(fs) > area.size.y):
+		fs -= 1
+		width = font.get_string_size(value,HORIZONTAL_ALIGNMENT_LEFT,-1,fs).x
+	var fit := minf(1.0,area.size.x/maxf(1.0,width))
+	var baseline := area.position.y+(area.size.y-font.get_height(fs))*0.5+font.get_ascent(fs)
+	target.draw_set_transform_matrix(Transform2D(0.0,Vector2(fit,1),0.0,Vector2(area.position.x,baseline)))
+	target.draw_string(font,Vector2.ZERO,value,HORIZONTAL_ALIGNMENT_LEFT,-1,fs,ink)
+	target.draw_set_transform_matrix(Transform2D.IDENTITY)
+
+static func draw_faceplate(target: CanvasItem, extent: Vector2, rack: bool, identity: String, state: String, context: String, palette_id: String, state_role: String, context_ink: Color, selected: bool, mode: int) -> void:
+	var layout := faceplate_layout(extent,rack)
+	var frame := Rect2(Vector2.ZERO,extent)
+	var edge := P.color(palette_id,"border")
+	var panel := P.color(palette_id,"panel")
+	var accent := P.color(palette_id,"accent")
+	var active := mode == BaseButton.DRAW_PRESSED or mode == BaseButton.DRAW_HOVER_PRESSED
+	var hover := mode == BaseButton.DRAW_HOVER or active
+	var disabled := mode == BaseButton.DRAW_DISABLED
+	target.draw_rect(frame,panel.lerp(P.color(palette_id,"panel_alt"),0.55 if active else (0.25 if hover else 0.0)))
+	target.draw_rect(frame,accent if selected else (P.color(palette_id,"border_bright") if hover and not disabled else edge),false)
+	if selected:
+		target.draw_rect(layout.selection,accent)
+	var well: Rect2 = layout.status_face
+	target.draw_rect(well,P.color(palette_id,"background").lerp(panel,0.2))
+	target.draw_rect(well,edge,false)
+	_faceplate_text(target,layout.identity,identity,P.color(palette_id,"text_bright"),11)
+	var state_area: Rect2 = layout.state
+	state_area.size.x -= 5.0
+	var state_ink := P.color(palette_id,state_role)
+	_faceplate_text(target,state_area,"["+state+"]",state_ink,10 if rack else 11)
+	target.draw_rect(Rect2(state_area.end.x+1,state_area.get_center().y-2,3,4),state_ink)
+	_faceplate_text(target,layout.context,context,context_ink,10 if rack else 11)
+
 # Shallow recess preserves a readable single-line legend in dense matrices.
 static func compact_annunciator_layout(rect: Rect2) -> Dictionary:
 	var socket := rect.grow(-1.0)

@@ -156,7 +156,8 @@ COMMS is the first production pilot of the merged visual workshop; see [shared v
 | Area | Implemented treatment |
 | --- | --- |
 | Routine command banks, heater selectors, catalogue/activity and register commands | Shared compact mounted caps; heater lamps follow the configured mode independently of availability. Existing native COMMS held-command dispatcher remains authoritative. |
-| Routing sockets, equipment identification faceplates, preview selection/paging | Specialized native controls, not generic tactile caps. |
+| Routing sockets and preview selection/paging | Specialized native controls, not generic tactile caps. |
+| Equipment identification faceplates | Native selection/navigation buttons retain hit regions and captions; a noninteractive child draws printed identity, separate bracketed operational state and context, with a narrow accent stripe for selection. NET keeps three lines; antenna context retains the full second row. |
 | Central condition matrix | Compact recessed lenses with centered legends; see [condition matrix](#comms-condition-matrix). |
 | Header, selected-equipment readings and activity | Inline segmented numerical fields for operational counts, measured signals, observed ice, acquisition/transfer and byte quantities; dedicated recessed header windows for predicted AOS/LOS countdowns, DEL/DEMAND and UNSERVED power. Orbital IDs and kW legends remain outside windows; primary selected-equipment state uses brackets and marker. IDs, units, ordinary records, dense secondary captions and preview instructions retain conventional lettering. |
 | NET-01/02 and VHF supply | One recessed numerical window per equipment bay for both DEL/REQ rows, with conventional legends outside. Both rows share digit size and fit. |

@@ -58,3 +58,14 @@ The automated raw scene protocol retains its historical ETW name; no ETW trace w
 G6 native-driver probe: [JSON](profile_2026-12-09T21-57-32_15600_47263813.json) / [TXT](profile_2026-12-09T21-57-32_15600_47263813.txt), 08ba01b. Confirmed engine fallback to ANGLE; not native performance. Consolidated bundle missing because the runner did not finish cleanup; raw pair is valid. Do not rerun G6 simply to recreate a missing summary.
 
 G7 caption/value ordering (retired): [consolidated JSON](render_sampler_20261209T220736194Z-2960.json) / [TXT](render_sampler_20261209T220736194Z-2960.txt), 08ba01b vs 2c1aa28. [Baseline control](profile_2026-12-09T22-09-26_1812_47378407.json), [candidate sampled](profile_2026-12-09T22-10-14_10160_46792159.json), [candidate control](profile_2026-12-09T22-11-02_15980_46803078.json), [baseline sampled](profile_2026-12-09T22-11-50_4532_47076100.json), corresponding TXT pairs retained. Four valid cases; 10 fewer draws but no robust FPS gain. Do not revive the candidate by default.
+
+G9 composed glyphs (retired): [consolidated JSON](render_sampler_20261209T222920343Z-2684.json) / [TXT](render_sampler_20261209T222920343Z-2684.txt), 08ba01b vs 7bb94d4. Four complete cases, unchanged 340 draws, 44 fewer instances and 88 fewer primitives, contradictory control/sample FPS deltas. Raw pairs:
+
+| G9 case | JSON | TXT |
+| --- | --- | --- |
+| Baseline control | [report](profile_2026-12-09T22-31-17_276_47271071.json) | [report](profile_2026-12-09T22-31-17_276_47271071.txt) |
+| Candidate sampled | [report](profile_2026-12-09T22-32-05_15368_47078337.json) | [report](profile_2026-12-09T22-32-05_15368_47078337.txt) |
+| Candidate control | [report](profile_2026-12-09T22-32-53_15500_46886686.json) | [report](profile_2026-12-09T22-32-53_15500_46886686.txt) |
+| Baseline sampled | [report](profile_2026-12-09T22-33-41_10572_46945065.json) | [report](profile_2026-12-09T22-33-41_10572_46945065.txt) |
+
+Retain all raw pairs unchanged. See [interpretation and recovery checkpoint](../../TECHNICAL_BASELINE.md#comms-modernization--paired-rendering-and-hardware-attribution-pr-83-2026-12-09). G8 diagnostic authorized but not implemented at this checkpoint.

@@ -196,6 +196,19 @@ class CompactDigitStudy:
 		T.draw_label(self,Vector2(4,246),"RX 99/100 B",palette_id,9,"muted")
 		Draw.draw_progress(self,Rect2(4,250,192,4),0.99,palette_id,24)
 		T.draw_label(self,Vector2(4,267),"WAIT ACK / NO BYTE FRACTION",palette_id,9,"muted")
+		T.draw_label(self,Vector2(4,285),"COMMS / SECONDARY REGISTER LETTERING",palette_id,10,"muted")
+		var selected_rows := [
+			[["NET-01 / PROCESSOR","text","text_bright"]],
+			[["READY","status","accent"],["   //   POWERED","text","text"]],
+			[["FDR-01 ","text","muted"],["2.00/2.00","number","text"],[" kW / ","text","muted"],["AUTO","text","text"]],
+			[["OWNER: ","text","muted"],["NONE","text","text"]],
+			[["CONFIG: ","text","muted"],["SAT-LR, HF-01","text","text"]],
+			[["ROUTES: ","text","muted"],["2","number","text"],[" CONFIG / ","text","muted"],["0","number","text"],[" RESERVED","text","muted"]]]
+		for index in range(selected_rows.size()):
+			T.draw_prepared_readout(self,Vector2(4,300+index*13),T.layout_fields(selected_rows[index],10,200),palette_id,HORIZONTAL_ALIGNMENT_LEFT)
+		T.draw_prepared_readout(self,Vector2(4,389),T.layout_fields([["HF-01","text","text_bright"],[" / ","text","muted"],["RLY-01 STATUS","text","text"]],10,192),palette_id,HORIZONTAL_ALIGNMENT_LEFT)
+		T.draw_prepared_readout(self,Vector2(4,402),T.layout_fields([["RX RESPONSE ","text","text"],["65/100","number","text"],[" B","text","muted"]],10,192),palette_id,HORIZONTAL_ALIGNMENT_LEFT)
+		Draw.draw_progress(self,Rect2(4,406,192,4),0.65,palette_id,24)
 
 ## Non-interactive register framing specimens, drawn at logical resolution.
 class FrameStudy:
@@ -407,7 +420,7 @@ func _ready() -> void:
 			compact_matrix.queue_redraw())
 	_heading(body, "03 / METER STUDIES", 17)
 	digit_study = CompactDigitStudy.new()
-	digit_study.custom_minimum_size = Vector2(306,272)
+	digit_study.custom_minimum_size = Vector2(306,414)
 	body.add_child(digit_study)
 	_heading(body,"COMPACT EQUIPMENT FACEPLATES",13)
 	var face_row := HBoxContainer.new()

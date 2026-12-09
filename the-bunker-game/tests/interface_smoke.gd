@@ -388,6 +388,9 @@ func _run() -> void:
 	_comms_click(blank)
 	check(comms.selected_id.is_empty() and comms._detail_title.text == "NO EQUIPMENT SELECTED" and not comms._hf_detail.visible and not comms._sat_detail.visible, "Blank workspace clears selection and contextual telemetry")
 	check(comms._status.text == "SYSTEM SUMMARY" and comms._rack_detail.text.contains("SAT MODE: STANDARD") and comms._rack_detail.text.contains("ROUTES:") and comms._rack_detail.text.contains("HEAT:"), "Unselected equipment register exposes operational summary without implying diagnostic health")
+	var summary_face = comms._reading_faces[comms._rack_detail]
+	check(summary_face.visible and summary_face._lines[1][1][1] == "number" and summary_face._lines[1][3][1] == "number","Unselected summary renders only actual route counts as numerical fields")
+	check(comms._register_caption_fields("CONFIG: SAT-LR, HF-01") == [["CONFIG: ","text","muted"],["SAT-LR, HF-01","text","text"]],"Configuration IDs remain conventional and separate from printed key")
 	var detail_frame: Rect2 = comms.DETAIL_FRAME
 	var annunciator_frame: Rect2 = comms.ANNUNCIATOR_FRAME
 	var activity_frame: Rect2 = comms.ACTIVITY_FRAME
@@ -6689,6 +6692,10 @@ func _test_comms_live_indications() -> void:
 	comms.refresh_network(activity_fixture)
 	check(comms._activity_progress == [0.5, -1.0, -1.0] and comms._exchange_label.text == "ACTIVITY / 04 (+1)", "Activity register reports only known byte progress and explicit overflow")
 	check(comms._exchange_phases[0].text == "TX 20/40B" and comms._exchange_phases[1].text == "WAIT", "Activity register distinguishes transfer and waiting phases")
+	var heading_face = comms._reading_faces[comms._exchange_rows[0]]
+	check(heading_face._lines[0] == [["HF-01","text","text_bright"],[" / ","text","muted"],["RLY-01 VERIFY","text","text"]],"Activity origin and target retain conventional distinct lettering")
+	var waiting_face = comms._reading_faces[comms._exchange_phases[1]]
+	check(waiting_face._lines[0] == [["WAIT","text","muted"]],"Waiting phase remains explicit without fabricated progress")
 	var phase_face = comms._reading_faces[comms._exchange_phases[0]]
 	check(phase_face.visible and phase_face._lines[0][1] == ["20/40","number","text"],"Activity segments byte quantities but not phase legends")
 	var activity_key: Array = comms._activity_progress
@@ -6701,6 +6708,7 @@ func _test_comms_live_indications() -> void:
 	comms.refresh_network({"pending": app.station_session.state.network.pending_exchange_readings()})
 	check(comms._active_exchanges == 0 and comms._exchange_rows[0].text == "NO ACTIVE EXCHANGES" and comms._activity_progress == [-1.0,-1.0,-1.0], "Idle activity clears prior progress and displays explicit empty state")
 	check(not phase_face.visible and comms._exchange_phases[0].self_modulate == Color.WHITE, "Idle activity clears electronic byte field without leaving stale glyphs")
+	check(not heading_face.visible and not waiting_face.visible and comms._exchange_rows[0].self_modulate == Color.WHITE,"Idle activity restores native empty-state caption and clears styled rows")
 	check(state.export_state() == before, "Activity presentation fixture does not change station state")
 	check(comms._path_glyphs.size() == 18 and comms._rf_wave_canvas.get_parent() == comms._traffic_canvas, "COMMS retained effects use bounded pools")
 	# Detached presentation fixture: ice density must invalidate the body,

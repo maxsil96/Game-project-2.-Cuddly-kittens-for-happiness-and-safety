@@ -652,12 +652,24 @@ func refresh_network(snapshot: Dictionary) -> void:
 			_exchange_rows[i].text = heading
 		if _exchange_phases[i].text != phase:
 			_exchange_phases[i].text = phase
+		_reading(_exchange_rows[i],[] if entry.is_empty() else [_activity_heading_fields(heading)])
 		var byte_value: String = entry.get("byte_value","")
-		_reading(_exchange_phases[i],[] if byte_value.is_empty() else [[[str(entry.phase_name)+" ","text","text"],[byte_value,"number","text"],[entry.byte_unit,"text","muted"]]])
+		var phase_fields: Array = []
+		if not entry.is_empty() and not phase.is_empty():
+			phase_fields = [[phase,"text","muted"]] if byte_value.is_empty() else [[str(entry.phase_name)+" ","text","text"],[byte_value,"number","text"],[entry.byte_unit,"text","muted"]]
+		_reading(_exchange_phases[i],[] if phase_fields.is_empty() else [phase_fields])
 		progress.append(float(entry.get("fraction", -1.0)))
 	if _activity_progress != progress:
 		_activity_progress = progress
 		_activity_canvas.queue_redraw()
+
+# Keep identifiers and exchange kinds conventional; distinguish origin
+# from the remaining context without interpreting numbers in identifiers.
+func _activity_heading_fields(heading: String) -> Array:
+	var split := heading.find(" / ")
+	if split < 0:
+		return [[heading,"text","text_bright"]]
+	return [[heading.left(split),"text","text_bright"],[" / ","text","muted"],[heading.substr(split+3),"text","text"]]
 
 func _draw_activity_progress() -> void:
 	for i in range(ACTIVITY_ROWS):
@@ -819,6 +831,10 @@ func _update_unselected_register() -> void:
 	var heat_2: String = _sat_snapshot.get("SAT-02", {}).get("heater_mode", "--")
 	_rack_detail.text = "SAT MODE: %s\nROUTES: %d CONFIG / %d RESERVED\nHEAT: %s / %s" % [
 		"LONG RANGE" if _coupled() else "STANDARD", configured, reserved, heat_1, heat_2]
+	_reading(_rack_detail,[
+		[["SAT MODE: ","text","muted"],["LONG RANGE" if _coupled() else "STANDARD","text","text"]],
+		[["ROUTES: ","text","muted"],[str(configured),"number","text"],[" CONFIG / ","text","muted"],[str(reserved),"number","text"],[" RESERVED","text","muted"]],
+		[["HEAT: ","text","muted"],[heat_1+" / "+heat_2,"text","text"]]])
 	_hint.text = "SELECT ARTWORK FOR DETAIL"
 	_hint.show()
 
@@ -964,6 +980,14 @@ func _power_fields(supply: Dictionary, suffix: String, role: String = "text") ->
 		[["%.2f" % float(supply.delivered_kw) if known else "--","number",role],[suffix+" DEL","text","muted"]],
 		[["%.2f" % float(supply.requested_kw) if known else "--","number",role],[suffix+" REQ","text","muted"]]]
 
+# Explicit printed key/value rows; IDs, ownership and configuration
+# are never passed to the numeric renderer.
+func _register_caption_fields(line: String) -> Array:
+	var split := line.find(": ")
+	if split < 0:
+		return [[line,"text","text"]]
+	return [[line.left(split+2),"text","muted"],[line.substr(split+2),"text","text"]]
+
 func _update_detail_typography() -> void:
 	# Hidden groups retain their layouts. Configuration/empty selections
 	# return to their ordinary instructional lettering, not stale telemetry.
@@ -971,15 +995,25 @@ func _update_detail_typography() -> void:
 	if _preview_active() or unit.is_empty() or selected_id.is_empty():
 		_reading(_power,[])
 		_reading(_status,[])
+		if _preview_active() or not selected_id.is_empty():
+			_reading(_rack_detail,[])
 		return
 	var supply: Dictionary = _consumers.get(selected_id,{})
 	var known := supply.has("requested_kw") and supply.has("delivered_kw")
 	var power_role := "warning" if known and float(supply.delivered_kw)+0.000001 < float(supply.requested_kw) else "text"
 	_reading(_power,[[[str(supply.get("feeder_id","--"))+" ","text","muted"],
 		["%.2f/%.2f" % [unit.delivered_kw,supply.requested_kw] if known else "--","number",power_role],
-		[" kW / "+("AUTO" if unit.auto_restart else "MANUAL"),"text","text"]]])
+		[" kW / ","text","muted"],["AUTO" if unit.auto_restart else "MANUAL","text","text"]]])
 	var state: String = unit.operation_state
-	_reading(_status,[[[state,"status",_role(state)],[_status.text.trim_prefix(state),"text",_role(state)]]])
+	var context_role := "warning" if unit.power_state != "POWERED" else "text"
+	_reading(_status,[[[state,"status",_role(state)],[_status.text.trim_prefix(state),"text",context_role]]])
+	if selected_id in RACKS:
+		var rows: Array = []
+		for line in _rack_detail.text.split("\n",false):
+			rows.append(_register_caption_fields(line))
+		_reading(_rack_detail,rows)
+	else:
+		_reading(_rack_detail,[])
 	if selected_id == "HF-01":
 		var h := _hf_snapshot
 		var obs: Dictionary = h.measurement

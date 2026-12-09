@@ -215,9 +215,12 @@ static func _shared_graphics_summary(result: Dictionary) -> String:
 		"PAGE | PASS | FROZEN | FPS | p50/p95/p99/max ms | simulated s / publications | draws / primitives"]
 	for row in result.get("comparisons", []):
 		lines.append("%s | %d | %s | %.2f | %.2f / %.2f / %.2f / %.2f | %d / %d | %s" % [
-			row.page, row.repeat, row.frozen, row.mean_fps, row.p50_us / 1000.0, row.p95_us / 1000.0, row.p99_us / 1000.0, row.max_gap_us / 1000.0,
+			str(row.page)+("/"+str(row.component) if row.has("component") else ""), row.repeat, row.frozen, row.mean_fps, row.p50_us / 1000.0, row.p95_us / 1000.0, row.p99_us / 1000.0, row.max_gap_us / 1000.0,
 			row.advanced_seconds, row.publications, "%.1f / %.1f" % [row.get("canvas_draw_calls_mean", 0.0), row.get("canvas_primitives_mean", 0.0)] if row.canvas_samples > 0 else "unavailable"])
-	lines.append("Viewport counters are not GPU timings. Compare same page/mode and both repetitions across branches; branch-local installed equipment differs.")
+	if result.get("case","") == "comms_components":
+		lines.append("Independent frozen component omissions can alter batching and overdraw; differences are not additive or production performance. Full/native_caps retain all visible components.")
+	else:
+		lines.append("Viewport counters are not GPU timings. Compare same page/mode and both repetitions across branches; branch-local installed equipment differs.")
 	return "\n".join(lines) + "\n"
 
 static func write(result: Dictionary, override_directory: String = "") -> Dictionary:

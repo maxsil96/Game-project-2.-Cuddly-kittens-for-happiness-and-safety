@@ -82,6 +82,7 @@ var _rf_wave_canvas: Control
 var _path_glyphs: Array[Node2D] = []
 var _traffic_visual_key: Array = []
 var _controls: Dictionary = {}
+var _cap_banks: Dictionary = {}
 var _heat_labels: Dictionary = {}
 var _vhf_supply: Label
 var _rack_supply: Dictionary = {}
@@ -253,6 +254,22 @@ func _ready() -> void:
 		var x := bay.position.x + 90.0
 		_rack_supply[id] = _placed_label(Rect2(bay.position + Vector2(94, 48), Vector2(80, 30)), 10, "text")
 		_make_button(id, "power", Rect2(Vector2(x, bay.position.y + RACK_POWER_Y), Vector2(RACK_STACK_WIDTH, 22)))
+	_create_antenna_cap_banks()
+
+# Group only the dense, nonoverlapping antenna command banks. Other controls,
+# the socket/preview surfaces and all existing hit ownership stay native.
+func _create_antenna_cap_banks() -> void:
+	for id in UPLINKS:
+		var bank := AntennaCapBank.new()
+		bank.name = "CapBank_"+id.replace("-","_")
+		bank.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		bank.size = CANVAS
+		_canvas.add_child(bank)
+		for key in _controls:
+			if String(key).begins_with(id+"/") and _controls[key] is CompactCap:
+				bank.add_cap(_controls[key])
+		bank.set_grouped(true)
+		_cap_banks[id] = bank
 
 func _make_button_row(id: String, keys: Array, y: float, button_width: float) -> void:
 	var gap := 4.0
@@ -414,7 +431,7 @@ func _set_control(b: Button, caption: String, cmd: Dictionary, enabled: bool) ->
 	if b.disabled == enabled:
 		b.disabled = not enabled
 	if visual_changed and b is CompactCap:
-		b.queue_redraw()
+		b.refresh_appearance()
 	if not b.has_meta("command") or b.get_meta("command") != cmd:
 		b.set_meta("command",cmd)
 
@@ -2247,6 +2264,38 @@ func _draw_information_frame(target: Control) -> void:
 # Small bounded pool; fixed link arrows never regenerate their geometry.
 # Instance-local current layouts; no per-frame preparation or mutable
 # cross-instrument cache. Native Label retains its ordinary text.
+class AntennaCapBank:
+	extends Control
+	const Cap = preload("res://ui/instrumentation/compact_instrument_button.gd")
+	const D = preload("res://ui/instrumentation/instrument_draw.gd")
+	const P = preload("res://ui/palettes.gd")
+	var caps: Array[Cap] = []
+	var grouped := false
+
+	func add_cap(cap: Cap) -> void:
+		caps.append(cap)
+		cap.appearance_changed.connect(queue_redraw)
+
+	func set_grouped(enabled: bool) -> void:
+		grouped = enabled
+		for cap in caps:
+			cap.set_external_paint(enabled)
+		queue_redraw()
+
+	func plans() -> Array:
+		var result: Array = []
+		for cap in caps:
+			if not is_instance_valid(cap) or not cap.visible:
+				continue
+			var plan := D.compact_button_plan(Rect2(cap.position,cap.size),cap.text,cap.palette_id,P.technical_font(),cap.get_theme_font_size("font_size"),cap.get_draw_mode(),cap.lamp,cap.indicator_on,cap.has_focus())
+			if not plan.is_empty():
+				result.append(plan)
+		return result
+
+	func _draw() -> void:
+		if grouped:
+			D.draw_compact_bank(self,plans(),P.technical_font())
+
 class EquipmentFace:
 	extends Control
 	const Draw = preload("res://ui/instrumentation/instrument_draw.gd")

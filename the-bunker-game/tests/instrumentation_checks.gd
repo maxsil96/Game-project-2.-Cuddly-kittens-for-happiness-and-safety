@@ -9,6 +9,17 @@ const Workshop = preload("res://workshops/visual_workshop.tscn")
 const P = preload("res://ui/palettes.gd")
 
 static func run(tree: SceneTree, check: Callable) -> void:
+	# Native compact plans retain exact translated geometry and all state inks.
+	for palette in P.IDS:
+		for mode in [BaseButton.DRAW_NORMAL,BaseButton.DRAW_HOVER,BaseButton.DRAW_PRESSED,BaseButton.DRAW_DISABLED]:
+			var local := Draw.compact_button_plan(Rect2(0,0,72,20),"ANTI-ICE",palette,P.technical_font(),9,mode,true,true,false)
+			var moved := Draw.compact_button_plan(Rect2(80,24,72,20),"ANTI-ICE",palette,P.technical_font(),9,mode,true,true,false)
+			check.call(local.inks == moved.inks and local.pixels == moved.pixels and is_equal_approx(float(moved.baseline)-float(local.baseline),24.0),"Bank plan retains the native compact cap style and baseline")
+			for field in ["outer","recess","cap","label","lamp"]:
+				var expected: Rect2 = local.layout[field]
+				expected.position += Vector2(80,24)
+				check.call(expected == moved.layout[field],"Bank geometry is the exact translated native cap "+field)
+			check.call(Draw.compact_bank_disjoint([local,moved]) and not Draw.compact_bank_disjoint([local,local]),"Only disjoint caps can reorder lettering past geometry")
 	# Actual completion must not round up to a fully lit track.
 	for count in [6,8,24]:
 		check.call(Draw.progress_segment_count(-1.0,count) == -1 and Draw.progress_segment_count(0.0,count) == 0,"Unknown progress and known zero remain distinct")

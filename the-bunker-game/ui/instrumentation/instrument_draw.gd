@@ -41,11 +41,97 @@ static func compact_cap_inks(palette_id: String, mode: int, lamp: bool, indicato
 	var lamp_ink := P.color(palette_id,"accent") if indicator_on else face.lerp(border,0.23)
 	return {"rim":rim,"recess_edge":recess_edge,"highlight":highlight,"shadow":shadow,"face":face,"ink":ink,"lamp":lamp_ink}
 
+# The same compact native painter serves an individual cap and a disjoint
+# authored bank. Plans carry positions in the caller's coordinate space.
+static func compact_button_plan(rect: Rect2, caption: String, palette_id: String, font: Font, fs: int, mode: int, lamp: bool, indicator_on: bool, focused: bool) -> Dictionary:
+	if rect.size.x < 16.0 or rect.size.y < 16.0:
+		return {}
+	var depressed := mode == BaseButton.DRAW_PRESSED or mode == BaseButton.DRAW_HOVER_PRESSED
+	var layout := compact_button_layout(rect.size,lamp,depressed)
+	for field in ["outer","recess","cap","label","lamp"]:
+		var part: Rect2 = layout[field]
+		part.position += rect.position
+		layout[field] = part
+	var label_area: Rect2 = layout.label
+	while fs > 9 and (font.get_height(fs) > label_area.size.y or font.get_string_size(caption,HORIZONTAL_ALIGNMENT_LEFT,-1,fs).x > label_area.size.x-2.0):
+		fs -= 1
+	var baseline := label_area.position.y+(label_area.size.y-font.get_height(fs))*0.5+font.get_ascent(fs)
+	return {"rect":rect,"layout":layout,"inks":compact_cap_inks(palette_id,mode,lamp,indicator_on),"bg":P.color(palette_id,"background"),"focus_ink":P.color(palette_id,"accent"),"depressed":depressed,"lamp":lamp,"indicator_on":indicator_on,"focused":focused,"caption":caption,"pixels":fs,"baseline":baseline}
+
+static func draw_compact_geometry(target: CanvasItem, plan: Dictionary) -> void:
+	var layout: Dictionary = plan.layout
+	var inks: Dictionary = plan.inks
+	var outer: Rect2 = layout.outer
+	var recess: Rect2 = layout.recess
+	var cap: Rect2 = layout.cap
+	var hi: Color = inks.shadow if plan.depressed else inks.highlight
+	var lo: Color = inks.highlight if plan.depressed else inks.shadow
+	target.draw_rect(outer,plan.bg)
+	target.draw_rect(outer,inks.rim,false,1.0)
+	target.draw_rect(recess,inks.shadow)
+	target.draw_rect(recess,inks.recess_edge,false,1.0)
+	target.draw_rect(cap,inks.face)
+	target.draw_line(cap.position,Vector2(cap.end.x,cap.position.y),hi,1.0)
+	target.draw_line(cap.position,Vector2(cap.position.x,cap.end.y),hi,1.0)
+	target.draw_line(Vector2(cap.position.x,cap.end.y),cap.end,lo,1.0)
+	target.draw_line(Vector2(cap.end.x,cap.position.y),cap.end,lo,1.0)
+	if plan.lamp:
+		var lamp_rect: Rect2 = layout.lamp
+		var lamp_ink: Color = inks.lamp
+		target.draw_rect(lamp_rect.grow(1.0),inks.shadow)
+		target.draw_rect(lamp_rect.grow(0.5),inks.rim,false,1.0)
+		target.draw_rect(lamp_rect,lamp_ink)
+		if plan.indicator_on:
+			target.draw_line(lamp_rect.position+Vector2(1,0),Vector2(lamp_rect.end.x-1,lamp_rect.position.y),lamp_ink.lightened(0.35))
+
+static func draw_compact_caption(target: CanvasItem, plan: Dictionary, font: Font) -> void:
+	var label_area: Rect2 = plan.layout.label
+	target.draw_string(font,Vector2(label_area.position.x+1.0,plan.baseline),plan.caption,HORIZONTAL_ALIGNMENT_CENTER,label_area.size.x-2.0,plan.pixels,plan.inks.ink)
+	if plan.focused:
+		var outer: Rect2 = plan.layout.outer
+		target.draw_rect(outer.grow(-2.0),plan.focus_ink,false,1.0)
+
+# The antenna banks have authored, separated rectangles. Keep every cap's
+# native primitive order; only move its lettering past disjoint caps.
+# A one-unit guard covers native hairlines and the clipped text allocation.
+# If geometry overlaps, replay each cap in its original local order.
+static func compact_bank_disjoint(plans: Array) -> bool:
+	for i in range(plans.size()):
+		var first: Rect2 = plans[i].rect
+		for j in range(i+1,plans.size()):
+			var second: Rect2 = plans[j].rect
+			if first.grow(1.0).intersects(second.grow(1.0)):
+				return false
+	return true
+
+static func draw_compact_bank(target: CanvasItem, plans: Array, font: Font) -> void:
+	if not compact_bank_disjoint(plans):
+		for plan in plans:
+			draw_compact_geometry(target,plan)
+			draw_compact_caption(target,plan,font)
+		return
+	var sizes: Array[int] = []
+	for plan in plans:
+		draw_compact_geometry(target,plan)
+		var pixels: int = plan.pixels
+		if pixels not in sizes:
+			sizes.append(pixels)
+	for pixels in sizes:
+		for plan in plans:
+			if plan.pixels == pixels:
+				draw_compact_caption(target,plan,font)
+
 static func draw_button(target: CanvasItem, rect: Rect2, caption: String, palette_id: String, font: Font, fs: int, mode: int, lamp: bool = false, indicator_on: bool = false, focused: bool = false, base_transform: Transform2D = Transform2D.IDENTITY, compact: bool = false) -> void:
 	var extent := rect.size
 	if extent.x < 16.0 or extent.y < 16.0:
 		return
 	target.draw_set_transform_matrix(base_transform * Transform2D(0.0, rect.position))
+	if compact:
+		var plan := compact_button_plan(Rect2(Vector2.ZERO,extent),caption,palette_id,font,fs,mode,lamp,indicator_on,focused)
+		draw_compact_geometry(target,plan)
+		draw_compact_caption(target,plan,font)
+		target.draw_set_transform_matrix(base_transform)
+		return
 	var depressed := mode == BaseButton.DRAW_PRESSED or mode == BaseButton.DRAW_HOVER_PRESSED
 	var unavailable := mode == BaseButton.DRAW_DISABLED
 	var bg := P.color(palette_id, "background")
@@ -59,34 +145,17 @@ static func draw_button(target: CanvasItem, rect: Rect2, caption: String, palett
 		face = bg.lerp(face, 0.4)
 		light = rim
 	var outer := Rect2(Vector2(0.5, 0.5), extent - Vector2.ONE)
-	# Owner-selected refined button geometry (former B).
 	var recess := outer.grow(-3.0)
 	var cap := recess.grow(-3.0)
 	var bevel := 2.0
 	if depressed:
 		cap.position.y += 1.0
 		cap.size.y -= 1.0
-	var layout := {}
-	if compact:
-		layout = compact_button_layout(extent, lamp, depressed)
-		outer = layout.outer
-		recess = layout.recess
-		cap = layout.cap
-		bevel = 1.0
 	face = face.lerp(bg, 0.12 if depressed else 0.04)
-	var compact_inks := {}
-	var recess_edge := rim
-	if compact:
-		compact_inks = compact_cap_inks(palette_id,mode,lamp,indicator_on)
-		rim = compact_inks.rim
-		recess_edge = compact_inks.recess_edge
-		light = compact_inks.highlight
-		dark = compact_inks.shadow
-		face = compact_inks.face
 	target.draw_rect(outer, bg)
 	target.draw_rect(outer, rim, false, 1.0)
 	target.draw_rect(recess, dark)
-	target.draw_rect(recess, recess_edge, false, 1.0)
+	target.draw_rect(recess, rim, false, 1.0)
 	target.draw_rect(cap, face)
 	var hi := dark if depressed else light
 	var lo := light if depressed else dark
@@ -94,36 +163,22 @@ static func draw_button(target: CanvasItem, rect: Rect2, caption: String, palett
 	target.draw_line(cap.position, Vector2(cap.position.x, cap.end.y), hi, bevel)
 	target.draw_line(Vector2(cap.position.x, cap.end.y), cap.end, lo, bevel)
 	target.draw_line(Vector2(cap.end.x, cap.position.y), cap.end, lo, bevel)
-	# Avoid a third nested outline in a dense compact command bank.
-	if not compact:
-		target.draw_rect(cap.grow(-2.0), face.lerp(rim, 0.35), false, 1.0)
-	var ink: Color = compact_inks.ink if compact else P.color(palette_id, "muted" if unavailable else "text_bright")
+	target.draw_rect(cap.grow(-2.0), face.lerp(rim, 0.35), false, 1.0)
+	var ink := P.color(palette_id, "muted" if unavailable else "text_bright")
 	var label_area := cap
 	if lamp:
-		# Dedicated top lamp gutter; text is centered in the remaining area.
 		var lamp_width := 38.0
 		var lamp_rect := Rect2(Vector2(cap.get_center().x - lamp_width * 0.5, cap.position.y + 4.0), Vector2(lamp_width, 4.0))
 		var lamp_color := P.color(palette_id, "accent") if indicator_on else face.lerp(rim, 0.23)
-		if compact:
-			lamp_rect = layout.lamp
-			lamp_color = compact_inks.lamp
-		target.draw_rect(lamp_rect.grow(1.0 if compact else 2.0), dark)
-		target.draw_rect(lamp_rect.grow(0.5 if compact else 1.0), rim, false, 1.0)
+		target.draw_rect(lamp_rect.grow(2.0), dark)
+		target.draw_rect(lamp_rect.grow(1.0), rim, false, 1.0)
 		target.draw_rect(lamp_rect, lamp_color)
 		if indicator_on:
 			target.draw_line(lamp_rect.position + Vector2(1, 0), Vector2(lamp_rect.end.x - 1, lamp_rect.position.y), lamp_color.lightened(0.35))
 		label_area.position.y += 13.0
 		label_area.size.y -= 15.0
-	if compact:
-		label_area = layout.label
-		# A selected heater remains visibly selected even when its no-op
-		# command is disabled; the lamp is the observed mode, not a press.
-		if lamp and indicator_on:
-			ink = P.color(palette_id, "text_bright")
-		while fs > 9 and (font.get_height(fs) > label_area.size.y or font.get_string_size(caption, HORIZONTAL_ALIGNMENT_LEFT, -1, fs).x > label_area.size.x - 2.0):
-			fs -= 1
 	var baseline := label_area.position.y + (label_area.size.y - font.get_height(fs)) * 0.5 + font.get_ascent(fs)
-	target.draw_string(font, Vector2(label_area.position.x + 1.0 if compact else 0.0, baseline), caption, HORIZONTAL_ALIGNMENT_CENTER, label_area.size.x - 2.0 if compact else extent.x, fs, ink)
+	target.draw_string(font, Vector2(0.0, baseline), caption, HORIZONTAL_ALIGNMENT_CENTER, extent.x, fs, ink)
 	if focused:
 		target.draw_rect(outer.grow(-2.0), P.color(palette_id, "accent"), false, 1.0)
 	target.draw_set_transform_matrix(base_transform)

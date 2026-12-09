@@ -5185,6 +5185,19 @@ func _test_shared_graphics_comparison() -> void:
 			and runner.publications - before == (0 if spec.frozen else 1),
 			"Shared graphics benchmark freezes both simulation and publication only in frozen mode")
 		await process_frame
+	var component_cases := SharedGraphicsCompare.component_plan()
+	check(component_cases.size() == 16 and component_cases[0].component == "full" and component_cases[-1].component == "full","Component diagnostic reverses independent frozen cases")
+	for spec in component_cases.slice(0,8):
+		var problem := runner.prepare_case(spec)
+		check(problem.is_empty(),"COMMS component fixture prepares "+str(spec.component)+": "+problem)
+		if not problem.is_empty():
+			break
+		check(runner.app.station_session.state.export_state() == runner.baseline,"Component diagnostic does not alter station state")
+		await process_frame
+	var full_problem := runner.prepare_case(component_cases[0])
+	check(full_problem.is_empty() and runner._component_hidden.is_empty() and runner._reference_banks.is_empty(),"Full component case clears previous omissions")
+	for bank in runner.app._communications._cap_banks.values():
+		check(bank.grouped and bank.visible,"Full component case restores native grouped cap visibility")
 	runner.queue_free()
 	await process_frame
 
@@ -6600,6 +6613,12 @@ func _test_comms_live_indications() -> void:
 		check((control is CompactCap) != specialized, "Only command caps receive compact tactile rendering " + key)
 		if control is CompactCap:
 			check(control.palette_id == comms.palette_id and not control.has_signal("command_pressed") and control.pressed.is_connected(comms._pointer_command.bind(control)), "Compact cap preserves single COMMS command dispatcher " + key)
+	check(comms._cap_banks.size() == 3,"Only the three dense antenna banks group caps")
+	for id in comms.UPLINKS:
+		var bank = comms._cap_banks[id]
+		check(bank.grouped and bank.mouse_filter == Control.MOUSE_FILTER_IGNORE and bank.caps.size() > 1 and InstrumentDraw.compact_bank_disjoint(bank.plans()),"Authored cap bank is disjoint and input transparent "+id)
+		for cap in bank.caps:
+			check(cap.external_paint and cap.self_modulate.a == 0.0 and cap.get_parent() == comms._canvas,"Grouped cap retains original native input surface "+id)
 	for id in comms.ANTENNAS + comms.RACKS:
 		var row: Button = comms._rows[id]
 		var face = comms._faceplates[id]

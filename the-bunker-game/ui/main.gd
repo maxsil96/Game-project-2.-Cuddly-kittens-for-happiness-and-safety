@@ -153,6 +153,7 @@ var _graphics_isolation_baseline: Dictionary = {}
 var _graphics_isolation_environment: Dictionary = {}
 var _graphics_isolation_original: Dictionary = {}
 var _graphics_isolation_start_us := 0
+var _logistics_bench_start_observation: Dictionary = {}
 var _presentation_resources := PresentationResources.new()
 var _logistics_activity_preview := false
 var _save_store := SaveStore.new()
@@ -1957,7 +1958,7 @@ func _configuration_setting(kind: String, value: Variant) -> void:
 				_render()
 
 func _configuration_action(action: String) -> void:
-	if _debug_view_open and action not in ["close_debug", "test_power", "profiler", "graphics_isolation", "test_data", "test_data_narrative", "test_logistics_mixed", "test_logistics_fleet_loss", "test_warehouse", "test_warehouse_loop", "test_warehouse_recovery", "test_warehouse_escalation", "test_warehouse_reroute", "test_warehouse_cutoff", "test_warehouse_dual_recovery", "test_reclamation", "test_reclamation_recovery", "test_reclamation_telemetry", "test_material_fulfillment", "test_handler_material_recovery", "test_handler_depot_recovery", "end_logistics_test", "test_weld_tie"]:
+	if _debug_view_open and action not in ["close_debug", "profiler", "graphics_isolation", "logistics_benchmark", "test_data", "test_data_narrative", "test_logistics_mixed", "test_logistics_fleet_loss", "test_warehouse", "test_warehouse_loop", "test_warehouse_recovery", "test_warehouse_escalation", "test_warehouse_reroute", "test_warehouse_cutoff", "test_warehouse_dual_recovery", "test_reclamation", "test_reclamation_recovery", "test_reclamation_telemetry", "test_material_fulfillment", "test_handler_material_recovery", "test_handler_depot_recovery", "end_logistics_test", "test_weld_tie"]:
 		return
 	match action:
 		"debug":
@@ -1970,6 +1971,8 @@ func _configuration_action(action: String) -> void:
 				_render()
 		"graphics_isolation":
 			_start_graphics_isolation()
+		"logistics_benchmark":
+			_start_graphics_isolation(false, true)
 		"test_data", "test_data_narrative":
 			if page == "settings" and _debug_view_open:
 				if action == "test_data":
@@ -2017,10 +2020,6 @@ func _configuration_action(action: String) -> void:
 				_render()
 		"test_weld_tie":
 			if page == "settings" and _debug_view_open and not _profiler_open and station_session.debug_weld_tie():
-				page = "electrical"
-				_render()
-		"test_power":
-			if page == "settings" and _debug_view_open:
 				page = "electrical"
 				_render()
 		"exit":
@@ -2137,9 +2136,9 @@ func _finish_live_profile() -> void:
 	_profile_feedback = "LIVE CAPTURE STOPPED / EXPORT FROM PROFILER"
 	set_process(false)
 
-# A single unattended sequence on an isolated fresh station. Preserve
-# host rendering settings; only the disposable fixture runs at fixed 1x.
-func _start_graphics_isolation(allow_headless_for_test: bool = false) -> bool:
+# Shared unattended runner. Isolation uncaps; the logistics workload
+# benchmark preserves the effective host frame cap and VSync.
+func _start_graphics_isolation(allow_headless_for_test: bool = false, logistics_benchmark: bool = false) -> bool:
 	if page != "settings" or not _debug_view_open or _profiler_open or _graphics_isolation != null or _profile_capture != null or _profile_benchmark.running or not station_session.logistics_debug_preset().is_empty():
 		return false
 	if DisplayServer.get_name() == "headless" and not allow_headless_for_test:
@@ -2154,30 +2153,59 @@ func _start_graphics_isolation(allow_headless_for_test: bool = false) -> bool:
 		return false
 	_graphics_isolation_baseline = station_session.state.export_state()
 	station_session.set_time_rate(1)
-	# Temporary process-global override, not a saved rendering preference.
-	_graphics_uncapped = true
-	Engine.max_fps = 0
+	# Temporary process-global override for isolation only.
+	if not logistics_benchmark:
+		_graphics_uncapped = true
+		Engine.max_fps = 0
 	_graphics_isolation_environment = ProfileReport.metadata()
 	_graphics_isolation_environment.merge(_profile_environment())
 	_graphics_isolation_environment["original_max_fps"] = _graphics_isolation_original.max_fps
-	_graphics_isolation = GraphicsIsolation.new()
-	_graphics_isolation_environment["fixture"] = {"scenario": "fresh idle station", "initial_second": station_session.state.elapsed_seconds(),
-		"epoch_unix": _graphics_isolation_baseline.get("epoch_unix", 0), "warmup_us": GraphicsIsolation.WARMUP_US,
-		"sample_us": GraphicsIsolation.SAMPLE_US, "case_count": _graphics_isolation.case_count()}
+	_graphics_isolation = GraphicsIsolation.new(logistics_benchmark)
+	_graphics_isolation_environment["fixture"] = {"scenario": "fresh station / per-case debug preset" if logistics_benchmark else "fresh idle station", "initial_second": station_session.state.elapsed_seconds(),
+		"epoch_unix": _graphics_isolation_baseline.get("epoch_unix", 0), "warmup_us": _graphics_isolation.warmup_us(),
+		"sample_us": _graphics_isolation.sample_us(), "case_count": _graphics_isolation.case_count()}
 	_graphics_isolation_start_us = Time.get_ticks_usec()
 	_reset_loaded_workspaces()
 	_begin_graphics_isolation_case()
 	return _graphics_isolation != null
 
+# Workload fixtures are disposable and rebuilt through the existing
+# scenario transaction. Actual retrievals use the owner, not preview glyphs.
+func _prepare_logistics_bench_case(current: Dictionary) -> bool:
+	var preset: String = current.preset
+	if station_session.logistics_debug_preset() != "graphics_isolation" or preset != "graphics_isolation":
+		if not station_session.start_logistics_debug(preset):
+			return false
+	if preset == "graphics_isolation":
+		return station_session.restore_graphics_isolation_fixture(_graphics_isolation_baseline)
+	if preset in ["mixed", "material_fulfillment"]:
+		var state := station_session.state
+		if not state.electrical.set_generator_running_for_scenario("GT-03", true) or not state.electrical.set_connected("GT-03", true) or not state.electrical.set_feeder_priority("FDR-03", 1):
+			return false
+		if preset == "material_fulfillment":
+			if not state.logistics.strand_drone_for_scenario("ID-01") or not state.logistics.strand_drone_for_scenario("ID-02"):
+				return false
+		state.refresh_communications_power()
+		for target in ["ID-01", "ID-02"]:
+			if state.logistics.request_retrieval(target, state.scenario_seconds(), state.logistics_allocation()).is_empty():
+				return false
+			state.refresh_communications_power()
+	return true
+
 func _begin_graphics_isolation_case() -> void:
 	station_session.set_config_paused(true)
-	if not station_session.restore_graphics_isolation_fixture(_graphics_isolation_baseline):
-		_finish_graphics_isolation("FIXTURE RESTORE FAILED")
-		return
 	var current: Dictionary = _graphics_isolation.current()
+	var benchmark := _graphics_isolation.logistics_benchmark
+	var restored := _prepare_logistics_bench_case(current) if benchmark else station_session.restore_graphics_isolation_fixture(_graphics_isolation_baseline)
+	if not restored:
+		_finish_graphics_isolation("FIXTURE SETUP FAILED: " + str(current.id))
+		return
+	if benchmark:
+		_reset_loaded_workspaces()
+		_logistics_bench_start_observation = station_session.state.logistics_traffic_readings()
 	page = current.page
-	station_session.set_time_rate(1)
-	_notice = "GRAPHICS TEST %02d/%02d // ESC / RIGHT CLICK CANCEL" % [_graphics_isolation.index + 1, _graphics_isolation.case_count()]
+	station_session.set_time_rate(int(current.get("rate", 1)))
+	_notice = "%s %02d/%02d // ESC / RIGHT CLICK CANCEL" % ["LOGISTICS BENCH" if benchmark else "GRAPHICS TEST", _graphics_isolation.index + 1, _graphics_isolation.case_count()]
 	_render()
 	station_session.set_config_paused(current.frozen)
 	_update_status()
@@ -2203,6 +2231,10 @@ func _tick_graphics_isolation() -> void:
 		return
 	if not _graphics_isolation.tick(Time.get_ticks_usec(), station_session.state.elapsed_seconds(), get_viewport()):
 		return
+	if _graphics_isolation.logistics_benchmark and not _graphics_isolation.rows.is_empty():
+		var row: Dictionary = _graphics_isolation.rows[-1]
+		row["fixture_start_observation"] = _logistics_bench_start_observation
+		row["fixture_end_observation"] = station_session.state.logistics_traffic_readings()
 	if not _graphics_isolation.error.is_empty():
 		_finish_graphics_isolation(_graphics_isolation.error)
 	elif _graphics_isolation.complete():
@@ -2215,7 +2247,8 @@ func _finish_graphics_isolation(reason: String) -> void:
 		return
 	var original := _graphics_isolation_original
 	var result := _graphics_isolation_environment.duplicate(true)
-	result.merge({"mode": "graphical_isolation", "case": "logistics_presentation", "instrumented": false,
+	var benchmark := _graphics_isolation.logistics_benchmark
+	result.merge({"mode": "logistics_benchmark" if benchmark else "graphical_isolation", "case": "logistics_nominal_active" if benchmark else "logistics_presentation", "instrumented": false,
 		"interrupted": not reason.is_empty(), "error": reason,
 		"wall_us": Time.get_ticks_usec() - _graphics_isolation_start_us,
 		"isolation": _graphics_isolation.rows.duplicate(true)})
@@ -2223,6 +2256,7 @@ func _finish_graphics_isolation(reason: String) -> void:
 	_graphics_isolation_baseline = {}
 	_graphics_isolation_environment = {}
 	_graphics_isolation_original = {}
+	_logistics_bench_start_observation = {}
 	_graphics_uncapped = original.graphics_uncapped
 	Engine.max_fps = original.max_fps
 	result["original_max_fps_restored"] = Engine.max_fps == int(original.max_fps)
@@ -2242,7 +2276,7 @@ func _finish_graphics_isolation(reason: String) -> void:
 		result["interrupted"] = true
 		result["error"] = "ORIGINAL STATION RESTORE FAILED"
 	_profile_result = result
-	_profile_feedback = "GRAPHICAL ISOLATION " + ("COMPLETE" if not result.interrupted else "INTERRUPTED")
+	_profile_feedback = ("LOGISTICS BENCHMARK " if benchmark else "GRAPHICAL ISOLATION ") + ("COMPLETE" if not result.interrupted else "INTERRUPTED")
 	# Headless smoke checks lifecycle only, not host rendering evidence.
 	if DisplayServer.get_name() != "headless":
 		var written := ProfileReport.write(result)

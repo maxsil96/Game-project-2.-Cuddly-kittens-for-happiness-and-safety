@@ -144,6 +144,7 @@ func _run() -> void:
 	await _test_shared_graphics_comparison()
 	await _test_graphics_isolation()
 	await _test_graphics_isolation_uncapped_completion()
+	await _test_logistics_benchmark()
 	await _test_shared_softkey_holds()
 	await _test_auxiliary_apply_hold()
 	await _test_alert_inspection_hold()
@@ -4880,6 +4881,52 @@ func _test_graphics_isolation_uncapped_completion() -> void:
 		app._finish_graphics_isolation("")
 		check(app.station_session.state == original and original.export_state() == initial and app._profile_result.case == "logistics_presentation" and not app._profile_result.interrupted, "Isolation completion restores original station")
 		check(Engine.max_fps == 0 and app._graphics_uncapped and app.preferences.fps_limit == saved_limit and app._profile_result.original_max_fps_restored, "Isolation completion preserves preexisting uncapped override")
+	app.queue_free()
+	await process_frame
+
+func _test_logistics_benchmark() -> void:
+	var runner := GraphicsIsolation.new(true)
+	check(runner.case_count() == 16 and runner.warmup_us() == 2000000 and runner.sample_us() == 10000000, "Logistics bench covers nominal and active workloads at both rates")
+	var unique := {}
+	for i in range(runner.case_count()):
+		var spec := runner.current()
+		unique[spec.id] = true
+		runner.begin(0)
+		check(not runner.tick(runner.warmup_us(), 0), "Bench starts sample after warmup")
+		for frame in range(1, 21):
+			check(runner.tick(runner.warmup_us() + frame * 500000, floori(float(frame * int(spec.rate)) / 2.0)) == (frame == 20), "Bench sample duration")
+	check(runner.complete() and unique.size() == 16 and runner.rows[-1].advanced_seconds == 50, "Bench records unique cases and measured simulation advancement")
+	var app = Scene.instantiate()
+	app.station_session = Session.new(TimingFixture.new())
+	root.add_child(app)
+	await process_frame
+	app.station_session.set_physics_process(false)
+	var original: State = app.station_session.state
+	var initial := original.export_state()
+	var cap := Engine.max_fps
+	app._dispatch(6)
+	app._open_debug_view()
+	check(app._start_graphics_isolation(true, true), "Logistics bench opens detached station")
+	if app._graphics_isolation != null:
+		check(Engine.max_fps == cap and app.page == "logistics" and app.station_session.time_rate() == 1, "Bench retains host cap and starts nominal overview")
+		# Exercise each active fixture and its 5x counterpart without a wall
+		# clock wait; failure must stop rather than silently sample idle.
+		for index in [1, 3, 5, 7, 9, 11, 13, 15]:
+			if app._graphics_isolation == null:
+				break
+			app._graphics_isolation.index = index
+			app._begin_graphics_isolation_case()
+			check(app._graphics_isolation != null, "Bench active fixture accepted: " + str(index))
+			if app._graphics_isolation == null:
+				break
+			var spec: Dictionary = app._graphics_isolation.current()
+			check(app.page == spec.page and app.station_session.logistics_debug_preset() == spec.preset and app.station_session.time_rate() == spec.rate, "Bench selects exact active preset and rate")
+			if spec.preset in ["mixed", "material_fulfillment"]:
+				check(app._logistics_bench_start_observation.travel.size() >= 2, "Bench dispatches real observed retrieval missions")
+		if app._graphics_isolation != null:
+			app._dispatch(7)
+		check(app._profile_result.mode == "logistics_benchmark" and app._profile_result.interrupted and app._profile_result.original_station_restored and app.station_session.state == original and original.export_state() == initial and Engine.max_fps == cap, "Bench cancellation restores exact original station and cap")
+		check(ProfileReport.summary(app._profile_result).contains("LOGISTICS BENCHMARK"), "Bench export has distinct report heading")
 	app.queue_free()
 	await process_frame
 

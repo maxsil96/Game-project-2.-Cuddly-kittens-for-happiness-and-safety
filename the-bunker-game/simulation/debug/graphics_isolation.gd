@@ -1,9 +1,11 @@
 extends RefCounted
-## Developer-only frame sampling. Each case uses the same restored station,
-## ordinary renderer and temporary uncapped FPS. No profiler attachment to model owners.
+## Developer-only frame sampling for restored idle isolation and logistics
+## workload sequences. No profiler attachment to model owners.
 const Profiler = preload("res://simulation/debug/simulation_profiler.gd")
 const WARMUP_US := 1500000
 const SAMPLE_US := 5000000
+const BENCH_WARMUP_US := 2000000
+const BENCH_SAMPLE_US := 10000000
 const CASES := [
 	{"id": "warehouse_normal", "page": "logistics_warehouse", "bucket": "warehouse.native", "frozen": false, "omit": "none"},
 	{"id": "warehouse_frozen", "page": "logistics_warehouse", "bucket": "warehouse.native", "frozen": true, "omit": "none"},
@@ -20,6 +22,8 @@ const CASES := [
 	{"id": "warehouse_native_rails", "page": "logistics_warehouse", "bucket": "warehouse.native", "frozen": true, "omit": "native_rails"},
 	{"id": "warehouse_frozen_repeat", "page": "logistics_warehouse", "bucket": "warehouse.native", "frozen": true, "omit": "none"},
 ]
+var logistics_benchmark := false
+var _cases: Array = []
 var index := 0
 var rows: Array[Dictionary] = []
 var error := ""
@@ -34,11 +38,36 @@ var _lettering_backend := ""
 var _mimic_backend := ""
 var _register_backend := ""
 
+func _init(benchmark: bool = false) -> void:
+	logistics_benchmark = benchmark
+	_cases = logistics_cases() if benchmark else CASES
+
+static func logistics_cases() -> Array:
+	var result := []
+	var pages := [["logistics", "logistics.native", "material_fulfillment"],
+		["logistics_reclamation", "reclamation.native", "reclamation"],
+		["logistics_warehouse", "warehouse.native", "warehouse_loop"],
+		["logistics_service", "service.regional", "mixed"]]
+	for rate in [1, 5]:
+		for spec in pages:
+			for active in [false, true]:
+				var preset: String = spec[2] if active else "graphics_isolation"
+				result.append({"id": "%s_%s_%dx" % [spec[0], "active" if active else "nominal", rate],
+					"page": spec[0], "bucket": spec[1], "frozen": false, "omit": "none",
+					"preset": preset, "rate": rate, "active": active})
+	return result
+
+func warmup_us() -> int:
+	return BENCH_WARMUP_US if logistics_benchmark else WARMUP_US
+
+func sample_us() -> int:
+	return BENCH_SAMPLE_US if logistics_benchmark else SAMPLE_US
+
 func case_count() -> int:
-	return CASES.size()
+	return _cases.size()
 
 func current() -> Dictionary:
-	return CASES[index] if index < CASES.size() else {}
+	return _cases[index] if index < _cases.size() else {}
 
 func begin(now: int, rail_backend: String = "", lettering_backend: String = "", mimic_backend: String = "", register_backend: String = "") -> void:
 	_rail_backend = rail_backend
@@ -46,7 +75,7 @@ func begin(now: int, rail_backend: String = "", lettering_backend: String = "", 
 	_mimic_backend = mimic_backend
 	_register_backend = register_backend
 	_capture = Profiler.new()
-	_warmup_until = now + WARMUP_US
+	_warmup_until = now + warmup_us()
 	_sample_start = -1
 	_frames = 0
 
@@ -73,7 +102,7 @@ func tick(now: int, station_second: int, viewport: Viewport = null) -> bool:
 			viewport.get_render_info(Viewport.RENDER_INFO_TYPE_CANVAS, Viewport.RENDER_INFO_OBJECTS_IN_FRAME),
 			viewport.get_render_info(Viewport.RENDER_INFO_TYPE_CANVAS, Viewport.RENDER_INFO_PRIMITIVES_IN_FRAME))
 	var duration := now - _sample_start
-	if duration < SAMPLE_US:
+	if duration < sample_us():
 		return false
 	var row := current().duplicate()
 	var report := _capture.report()
@@ -82,6 +111,8 @@ func tick(now: int, station_second: int, viewport: Viewport = null) -> bool:
 	row["frames"] = _frames
 	row["mean_fps"] = float(_frames) * 1000000.0 / float(duration)
 	row["advanced_seconds"] = station_second - _sample_second
+	row["sample_start_second"] = _sample_second
+	row["sample_end_second"] = station_second
 	if not _rail_backend.is_empty():
 		row["rail_backend"] = _rail_backend
 	if not _lettering_backend.is_empty():
@@ -101,4 +132,4 @@ func tick(now: int, station_second: int, viewport: Viewport = null) -> bool:
 	return true
 
 func complete() -> bool:
-	return index == CASES.size() and error.is_empty()
+	return index == _cases.size() and error.is_empty()

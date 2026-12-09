@@ -185,6 +185,35 @@ static func draw_capacity(target: CanvasItem, track: Rect2, fraction: float, pal
 		target.draw_rect(segment, on if j < filled else off)
 		target.draw_rect(segment, edge, false, 1.0)
 
+# Completion is conservative, unlike the rounded capacity gauge above.
+# A negative fraction is unavailable; a known zero is an unlit track.
+static func progress_segment_count(fraction: float, count: int) -> int:
+	if count <= 0 or fraction < 0.0:
+		return -1
+	if fraction >= 1.0:
+		return count
+	return mini(count-1,floori(fraction*float(count)))
+
+# Integer logical boundaries, one-unit gaps and a shared one-unit rim.
+# These compact tracks deliberately avoid individually outlined segments.
+static func progress_segment_rect(track: Rect2, index: int, count: int) -> Rect2:
+	var inner := track.grow(-1.0)
+	var left := floorf(inner.size.x*float(index)/float(count))
+	var right := floorf(inner.size.x*float(index+1)/float(count))
+	return Rect2(inner.position+Vector2(left,0),Vector2(maxf(0.0,right-left-(1.0 if index<count-1 else 0.0)),inner.size.y))
+
+static func draw_progress(target: CanvasItem, track: Rect2, fraction: float, palette_id: String, count: int) -> void:
+	var filled := progress_segment_count(fraction,count)
+	if filled < 0 or track.size.y <= 2.0 or track.size.x < float(count)*2.0+2.0:
+		return
+	var edge := P.color(palette_id,"border")
+	var on := P.color(palette_id,"accent")
+	var off := P.color(palette_id,"panel_alt")
+	target.draw_rect(track,P.color(palette_id,"background"))
+	for index in range(count):
+		target.draw_rect(progress_segment_rect(track,index,count),on if index<filled else off)
+	target.draw_rect(track,edge,false,1.0)
+
 # Signed fraction -1..1, centered zero. Unknown telemetry leaves track empty.
 static func draw_bipolar(target: CanvasItem, track: Rect2, fraction: float, palette_id: String, known: bool = true) -> void:
 	target.draw_rect(track, P.color(palette_id, "panel_alt"))

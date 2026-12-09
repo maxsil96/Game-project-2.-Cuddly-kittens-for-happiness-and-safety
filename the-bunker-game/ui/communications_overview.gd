@@ -664,10 +664,7 @@ func _draw_activity_progress() -> void:
 		if fraction < 0.0:
 			continue
 		var rect := Rect2(ACTIVITY_LEFT, ACTIVITY_ROW_TOP+25+float(i)*ACTIVITY_ROW_PITCH, ACTIVITY_WIDTH, 4)
-		_activity_canvas.draw_rect(rect, _ink("panel_alt"))
-		if fraction > 0.0:
-			_activity_canvas.draw_rect(Rect2(rect.position, Vector2(rect.size.x * fraction, rect.size.y)), _ink("accent"))
-		_activity_canvas.draw_rect(rect, _ink("border"), false)
+		InstrumentDraw.draw_progress(_activity_canvas,rect,fraction,palette_id,24)
 
 func _byte_progress(bytes: int, total: int) -> String:
 	if total <= 0:
@@ -1633,6 +1630,13 @@ func _draw_mechanical(target: Control, id: String, s: Dictionary) -> void:
 		elif s.motion == "HOLD":
 			_text_at(target, at+Vector2(0,16),"HOLD",10,"muted")
 
+# POST completion uses the published sequence only; no inferred total.
+func _post_fraction(unit: Dictionary) -> float:
+	var total := float(unit.get("sequence_total",0))
+	if unit.operation_state != "INITIALIZING" or total <= 0.0:
+		return -1.0
+	return clampf(float(unit.get("sequence_elapsed",0))/total,0.0,1.0)
+
 func _draw_rack_indicators(target: Control, unit: Dictionary) -> void:
 	var id: String = unit.id
 	var band := _rack_indicator_rect(id)
@@ -1641,11 +1645,8 @@ func _draw_rack_indicators(target: Control, unit: Dictionary) -> void:
 	# Reserve this band for transient information, not a second state glyph.
 	if unit.operation_state == "INITIALIZING":
 		_text_at(target, at, "POST", 10, "accent")
-		var fraction := clampf(float(unit.sequence_elapsed)/maxf(1.0,float(unit.sequence_total)),0.0,1.0)
 		var bar := Rect2(band.position + Vector2(35, 7), Vector2(45, 5))
-		if fraction > 0.0:
-			target.draw_rect(Rect2(bar.position, Vector2(bar.size.x * fraction, bar.size.y)), _ink("accent"))
-		target.draw_rect(bar, _ink("border"), false)
+		InstrumentDraw.draw_progress(target,bar,_post_fraction(unit),palette_id,8)
 	if _stale_faults.has(id):
 		_text_at(target, band.position + Vector2(4, 28), "POST?", 10, "muted")
 	# Idle is visibly subdued. The existing traffic surface highlights
@@ -1664,9 +1665,7 @@ func _draw_equipment_state(target: Control, unit: Dictionary) -> void:
 		"INITIALIZING":
 			label = "POST"
 			role = "accent"
-			var fraction := clampf(float(unit.sequence_elapsed)/maxf(1.0,float(unit.sequence_total)),0.0,1.0)
-			target.draw_rect(Rect2(at+Vector2(0,4),Vector2(32,4)),_ink("border"),false)
-			target.draw_rect(Rect2(at+Vector2(0,4),Vector2(32*fraction,4)),_ink(role))
+			InstrumentDraw.draw_progress(target,Rect2(at+Vector2(0,4),Vector2(32,4)),_post_fraction(unit),palette_id,6)
 		"READY":
 			label = "+"
 			role = "accent"

@@ -6671,6 +6671,9 @@ func _test_comms_live_indications() -> void:
 	for id in body_keys:
 		check(is_same(body_keys[id], comms._body_keys[id]), "Exchange register refresh retains body region " + id)
 	check(app.station_session.state.network.pending_exchange_readings() == app.station_session.state.network.readings().pending, "Narrow exchange projection matches full network reading")
+	check(comms._post_fraction({"operation_state":"INITIALIZING","sequence_elapsed":3,"sequence_total":8}) == 0.375 and comms._post_fraction({"operation_state":"INITIALIZING","sequence_elapsed":0,"sequence_total":8}) == 0.0,"POST uses actual published completion")
+	check(comms._post_fraction({"operation_state":"INITIALIZING","sequence_elapsed":3,"sequence_total":0}) < 0.0 and comms._post_fraction({"operation_state":"READY","sequence_elapsed":8,"sequence_total":8}) < 0.0,"POST has no progress when total is unknown or sequence inactive")
+	check(comms._activity_entry("TEST","TX",0,100).fraction == 0.0 and comms._activity_entry("TEST","RX",99,100).fraction == 0.99 and comms._activity_entry("TEST","WAIT ACK",100,100,false).fraction < 0.0,"Activity preserves exact byte fraction and suppresses acknowledgment bar")
 	# Presentation-only fixture: phase-local fractions, unknown totals, waiting,
 	# overflow and selection independence without introducing model traffic.
 	var activity_fixture := {"pending": [

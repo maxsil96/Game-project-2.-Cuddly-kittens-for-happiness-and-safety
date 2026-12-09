@@ -9,6 +9,16 @@ const Workshop = preload("res://workshops/visual_workshop.tscn")
 const P = preload("res://ui/palettes.gd")
 
 static func run(tree: SceneTree, check: Callable) -> void:
+	# Actual completion must not round up to a fully lit track.
+	for count in [6,8,24]:
+		check.call(Draw.progress_segment_count(-1.0,count) == -1 and Draw.progress_segment_count(0.0,count) == 0,"Unknown progress and known zero remain distinct")
+		check.call(Draw.progress_segment_count(0.5,count) == count/2.0 and Draw.progress_segment_count(0.999999,count) == count-1 and Draw.progress_segment_count(1.0,count) == count,"Segmented progress never rounds incomplete work up to completion")
+		var track := Rect2(4,7,32 if count==6 else (45 if count==8 else 192),5 if count==8 else 4)
+		var previous_end := track.position.x
+		for index in range(count):
+			var segment := Draw.progress_segment_rect(track,index,count)
+			check.call(track.grow(-1.0).encloses(segment) and segment.has_area() and segment.position.x >= previous_end+1.0,"Compact progress segments fit the common inset with clear gaps")
+			previous_end = segment.end.x
 	var pair := Typography.layout_readout("080 / 100", 11, "text", 77.0)
 	var digits := 0
 	for run in pair.runs:

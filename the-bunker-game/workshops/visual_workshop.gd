@@ -128,6 +128,7 @@ class CompactDigitStudy:
 	extends Control
 	const P = preload("res://ui/palettes.gd")
 	const T = preload("res://ui/instrumentation/instrument_typography.gd")
+	const Draw = preload("res://ui/instrumentation/instrument_draw.gd")
 	var palette_id := "phosphor"
 
 	func _ready() -> void:
@@ -168,6 +169,18 @@ class CompactDigitStudy:
 		T.draw_recessed_display(self,power,palette_id,Vector2(119,138))
 		var unserved := T.layout_recessed_display([[["0.00","number","text_bright"],["kW","text","muted"]]],13,Vector2(62,18),62)
 		T.draw_recessed_display(self,unserved,palette_id,Vector2(240,138))
+		T.draw_label(self,Vector2(4,174),"COMPACT POST / BYTE PROGRESS",palette_id,10,"muted")
+		T.draw_label(self,Vector2(4,189),"ANT POST",palette_id,9,"muted")
+		Draw.draw_progress(self,Rect2(56,184,32,4),0.5,palette_id,6)
+		T.draw_label(self,Vector2(100,189),"NET POST",palette_id,9,"muted")
+		Draw.draw_progress(self,Rect2(154,183,45,5),0.625,palette_id,8)
+		T.draw_label(self,Vector2(4,204),"TX 65/100 B",palette_id,9,"muted")
+		Draw.draw_progress(self,Rect2(4,208,192,4),0.65,palette_id,24)
+		T.draw_label(self,Vector2(4,225),"TX 0/100 B",palette_id,9,"muted")
+		Draw.draw_progress(self,Rect2(4,229,192,4),0.0,palette_id,24)
+		T.draw_label(self,Vector2(4,246),"RX 99/100 B",palette_id,9,"muted")
+		Draw.draw_progress(self,Rect2(4,250,192,4),0.99,palette_id,24)
+		T.draw_label(self,Vector2(4,267),"WAIT ACK / NO BYTE FRACTION",palette_id,9,"muted")
 
 ## Non-interactive register framing specimens, drawn at logical resolution.
 class FrameStudy:
@@ -379,7 +392,7 @@ func _ready() -> void:
 			compact_matrix.queue_redraw())
 	_heading(body, "03 / METER STUDIES", 17)
 	digit_study = CompactDigitStudy.new()
-	digit_study.custom_minimum_size = Vector2(306,160)
+	digit_study.custom_minimum_size = Vector2(306,272)
 	body.add_child(digit_study)
 	meters = PanelSample.new()
 	meters.is_meter = true

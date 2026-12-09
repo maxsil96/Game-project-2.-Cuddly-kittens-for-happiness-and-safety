@@ -6,7 +6,7 @@ $tokens = $null; $errors = $null
 $ast = [System.Management.Automation.Language.Parser]::ParseFile($scriptPath,[ref]$tokens,[ref]$errors)
 if ($errors.Count -ne 0) { throw ($errors | Out-String) }
 # Load only pure functions, without executing the runner's desktop startup.
-foreach ($name in @('Assert-Report','Summarize-Samples','Read-Interval','Find-Report')) {
+foreach ($name in @('Assert-Report','Summarize-Samples','Read-Interval','Find-Report','Start-OwnedProcess','Stop-OwnedProcess')) {
     $def = $ast.Find({param($node) $node -is [System.Management.Automation.Language.FunctionDefinitionAst] -and $node.Name -eq $name},$true)
     if ($null -eq $def) { throw "Missing helper: $name" }
     . ([scriptblock]::Create($def.Extent.Text))
@@ -73,4 +73,16 @@ try {
     Assert-Equal (Find-Report $folder 123 $launched).data.revision 'abc' 'matching PID report'
     Assert-Equal (Find-Report $folder 124 $launched) $null 'wrong PID rejected'
 } finally { Remove-Item -LiteralPath $folder -Recurse -Force }
+# Exercise actual Windows process lifecycle, not just synthetic inputs.
+# A missing or lost exit status must never be treated as success.
+foreach ($expected in @(0,7)) {
+    $child = $null
+    try {
+        $child = Start-OwnedProcess $env:ComSpec "/d /c exit $expected" $PSScriptRoot
+        if (-not $child.WaitForExit(10000)) { throw 'Child process exit timed out.' }
+        $child.WaitForExit()
+        if ($null -eq $child.ExitCode) { throw 'Child exit status is missing.' }
+        Assert-Equal $child.ExitCode $expected 'owned process exit code'
+    } finally { Stop-OwnedProcess $child }
+}
 Write-Host 'Windows render sampler tooling checks passed.'

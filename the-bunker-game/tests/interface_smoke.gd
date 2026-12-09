@@ -6459,7 +6459,11 @@ func _test_comms_live_indications() -> void:
 	app.station_session.set_physics_process(false)
 	app._set_contextual_mode(false)
 	app._dispatch(2)
+	# VBoxContainer sorts its new workspace after navigation.
+	await process_frame
+	await process_frame
 	var comms = app._communications
+	check(comms._holder.size.x > 0.0 and comms._holder.size.y > 0.0, "COMMS workspace layout settles before chrome assertions")
 	var state: State = app.station_session.state
 	var before := state.export_state()
 	var capture := Profiler.new()
@@ -6543,6 +6547,26 @@ func _test_comms_live_indications() -> void:
 	for id in body_keys:
 		check(is_same(body_keys[id], comms._body_keys[id]), "Exchange register refresh retains body region " + id)
 	check(app.station_session.state.network.pending_exchange_readings() == app.station_session.state.network.readings().pending, "Narrow exchange projection matches full network reading")
+	# Presentation-only fixture: phase-local fractions, unknown totals, waiting,
+	# overflow and selection independence without introducing model traffic.
+	var activity_fixture := {"pending": [
+		{"uplink":"HF-01", "target":"RLY-01", "kind":"VERIFY", "phase":"TX", "bytes":20, "total":40},
+		{"uplink":"SAT-01", "target":"WX-01", "kind":"STATUS", "phase":"WAIT", "bytes":0, "total":0},
+		{"uplink":"SAT-02", "target":"RLY-02", "kind":"VERIFY", "phase":"RX", "bytes":0, "total":0},
+		{"uplink":"SAT-01", "target":"RLY-03", "kind":"VERIFY", "phase":"TX", "bytes":0, "total":40}]}
+	comms.refresh_network(activity_fixture)
+	check(comms._activity_progress == [0.5, -1.0, -1.0] and comms._exchange_label.text == "ACTIVITY / 04 (+1)", "Activity register reports only known byte progress and explicit overflow")
+	check(comms._exchange_phases[0].text == "TX 20/40B" and comms._exchange_phases[1].text == "WAIT", "Activity register distinguishes transfer and waiting phases")
+	var activity_key: Array = comms._activity_progress
+	var activity_selection: String = comms.selected_id
+	comms.select_device("HF-01")
+	check(is_same(activity_key, comms._activity_progress) and comms._exchange_rows[0].text.contains("RLY-01"), "Equipment selection retains independent activity register")
+	comms.refresh_network(activity_fixture)
+	check(is_same(activity_key, comms._activity_progress), "Unchanged activity retains progress draw list")
+	comms.select_device(activity_selection)
+	comms.refresh_network({"pending": app.station_session.state.network.pending_exchange_readings()})
+	check(comms._active_exchanges == 0 and comms._exchange_rows[0].text == "NO ACTIVE EXCHANGES" and comms._activity_progress == [-1.0,-1.0,-1.0], "Idle activity clears prior progress and displays explicit empty state")
+	check(state.export_state() == before, "Activity presentation fixture does not change station state")
 	check(comms._path_glyphs.size() == 18 and comms._rf_wave_canvas.get_parent() == comms._traffic_canvas, "COMMS retained effects use bounded pools")
 	# Detached presentation fixture: ice density must invalidate the body,
 	# while changes within the same hatch band must not.

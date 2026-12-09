@@ -61,6 +61,10 @@ var _choice_page := 0
 var _choice_page_label: Label
 var _exchange_rows: Array[Label] = []
 var _exchange_phases: Array[Label] = []
+const ACTIVITY_ROWS := 3
+var _activity_canvas: Control
+# Negative means no observable byte fraction; zero is real zero progress.
+var _activity_progress: Array[float] = [-1.0, -1.0, -1.0]
 var _sat_observation: Label
 var _rack_detail: Label
 var _hint: Label
@@ -156,10 +160,14 @@ func _ready() -> void:
 				child.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
 	_rack_detail = _placed_label(Rect2(494, 359, 256, 38), 10, "text")
 	_hint = _placed_label(Rect2(494, 397, 256, 13), 10, "muted")
-	_exchange_label = _placed_label(Rect2(760, 317, 190, 13), 10, "accent")
-	for i in range(4):
-		_exchange_rows.append(_placed_label(Rect2(760, 331+i*26, 190, 13), 10, "text_bright"))
-		_exchange_phases.append(_placed_label(Rect2(760, 344+i*26, 190, 13), 10, "text"))
+	_exchange_label = _placed_label(Rect2(764, 307, 186, 15), 11, "text_bright")
+	_activity_canvas = _new_body_layer(_canvas, "ActivityProgress")
+	_activity_canvas.draw.connect(_draw_activity_progress)
+	for i in range(ACTIVITY_ROWS):
+		_exchange_rows.append(_placed_label(Rect2(764, 325+i*30, 186, 13), 10, "text_bright"))
+		_exchange_phases.append(_placed_label(Rect2(764, 337+i*30, 186, 13), 10, "text"))
+	_make_button("activity", "network", Rect2(764, 416, 186, 19))
+	_set_control(_controls["activity/network"], "NETWORK / ACTIVITY", {"domain":"navigation", "action":"network", "target":"", "value":""}, true)
 	_result = _placed_label(Rect2(494, 438, 452, 12), 10, "muted")
 	for i in range(CHOICES_PER_PAGE):
 		_make_button("choice","row"+str(i),Rect2(494,359+i*22,256,20))
@@ -489,44 +497,72 @@ func refresh(devices: Array[Dictionary], electrical: Dictionary, hf: Dictionary,
 func _coupled() -> bool:
 	return _shared_sat.get("mode", "STANDARD") == "LONG RANGE"
 
+# These are phase-local observations, not end-to-end completion estimates.
+# Waiting/handshake phases deliberately have no bar.
+func _activity_entry(heading: String, phase: String, bytes: int = 0, total: int = 0, show_bar: bool = true) -> Dictionary:
+	return {"heading":heading, "phase":phase + _byte_progress(bytes, total),
+		"fraction":clampf(float(bytes) / float(total), 0.0, 1.0) if show_bar and total > 0 else -1.0}
+
 func refresh_network(snapshot: Dictionary) -> void:
-	var active: Array[String] = []
+	var active: Array[Dictionary] = []
 	if _hf_snapshot.get("transfer", "") in ["TX REQUEST", "WAIT REPLY", "RX RESPONSE"]:
 		var h := _hf_snapshot
-		var progress := ""
+		var heading := "HF-01 / "+str(h.relay_id)+" STATUS"
 		if h.transfer == "TX REQUEST":
-			progress = " %d/%dB" % [h.sent_bytes,h.request_bytes]
+			active.append(_activity_entry(heading, h.transfer, h.sent_bytes, h.request_bytes))
 		elif h.transfer == "RX RESPONSE":
-			progress = " %d/%dB" % [h.received_bytes,h.response_bytes]
-		active.append("HF-01 / "+str(h.relay_id)+" STATUS\n"+str(h.transfer)+progress)
+			active.append(_activity_entry(heading, h.transfer, h.received_bytes, h.response_bytes))
+		else:
+			active.append(_activity_entry(heading, h.transfer))
 	for id in UPLINKS:
 		if not _sat_snapshot.has(id):
 			continue
-		var data: Dictionary = _sat_snapshot[id].data
+		var sat: Dictionary = _sat_snapshot[id]
+		var data: Dictionary = sat.data
 		if data.transfer in ["REQUEST", "TRANSFER", "WAIT ACK"]:
-			var progress := _byte_progress(data.bytes,data.total)
-			active.append(id+" / "+str(data.direction)+"\n"+str(data.transfer)+progress)
+			var heading := id+" / "+str(sat.target)+" "+str(data.direction)
+			active.append(_activity_entry(heading, data.transfer, data.bytes, data.total, data.transfer == "TRANSFER"))
 	if _coupled():
 		var shared: Dictionary = _shared_sat.data
 		if shared.transfer in ["REQUEST", "TRANSFER", "WAIT ACK"]:
-			active.append("SAT-LR / "+str(shared.direction)+"\n"+str(shared.transfer)+_byte_progress(shared.bytes,shared.total))
+			active.append(_activity_entry("SAT-LR / "+str(shared.direction), shared.transfer,
+				shared.bytes, shared.total, shared.transfer == "TRANSFER"))
 	for txn in snapshot.get("pending", []):
-		var progress := _byte_progress(txn.bytes,txn.total) if txn.phase in ["TX","RX"] else ""
-		active.append(str(txn.uplink)+" / "+str(txn.target)+" "+str(txn.kind)+"\n"+str(txn.phase)+progress)
+		active.append(_activity_entry(str(txn.uplink)+" / "+str(txn.target)+" "+str(txn.kind),
+			str(txn.phase), txn.bytes if txn.phase in ["TX","RX"] else 0,
+			txn.total if txn.phase in ["TX","RX"] else 0))
 	if _active_exchanges != active.size():
 		_active_exchanges = active.size()
 		_invalidate_header_if_changed()
-	var caption := "EXCHANGES / %02d" % _active_exchanges
+	var caption := "ACTIVITY / %02d" % _active_exchanges
+	if _active_exchanges > ACTIVITY_ROWS:
+		caption += " (+%d)" % (_active_exchanges - ACTIVITY_ROWS)
 	if _exchange_label.text != caption:
 		_exchange_label.text = caption
-	for i in range(_exchange_rows.size()):
-		var entry: String = active[i] if i < active.size() else ("NONE" if i == 0 else "")
-		var heading := entry.get_slice("\n",0)
-		var phase := entry.get_slice("\n",1) if entry.contains("\n") else ""
+	var progress: Array[float] = []
+	for i in range(ACTIVITY_ROWS):
+		var entry: Dictionary = active[i] if i < active.size() else {}
+		var heading: String = entry.get("heading", "NO ACTIVE EXCHANGES" if i == 0 else "")
+		var phase: String = entry.get("phase", "")
 		if _exchange_rows[i].text != heading:
 			_exchange_rows[i].text = heading
 		if _exchange_phases[i].text != phase:
 			_exchange_phases[i].text = phase
+		progress.append(float(entry.get("fraction", -1.0)))
+	if _activity_progress != progress:
+		_activity_progress = progress
+		_activity_canvas.queue_redraw()
+
+func _draw_activity_progress() -> void:
+	for i in range(ACTIVITY_ROWS):
+		var fraction := _activity_progress[i]
+		if fraction < 0.0:
+			continue
+		var rect := Rect2(764, 350+i*30, 186, 4)
+		_activity_canvas.draw_rect(rect, _ink("panel_alt"))
+		if fraction > 0.0:
+			_activity_canvas.draw_rect(Rect2(rect.position, Vector2(rect.size.x * fraction, rect.size.y)), _ink("accent"))
+		_activity_canvas.draw_rect(rect, _ink("border"), false)
 
 func _byte_progress(bytes: int, total: int) -> String:
 	if total <= 0:
@@ -642,6 +678,10 @@ func _register_button(key: String, caption: String, action: String, enabled: boo
 	_set_control(b,caption,{"domain":domain,"action":action,"target":selected_id,"value":value},enabled)
 
 func _update_detail() -> void:
+	# Activity remains independent of selection and configuration previews.
+	# Its navigation obeys the same preview lock as CATALOGUE.
+	_set_control(_controls["activity/network"], "NETWORK / ACTIVITY",
+		{"domain":"navigation", "action":"network", "target":"", "value":""}, not _preview_active())
 	_rack_detail.text = ""
 	_hint.text = ""
 	_hint.hide()
@@ -1690,10 +1730,10 @@ func _draw_equipment(target: Control, unit: Dictionary) -> void:
 
 func _draw_information_frame(target: Control) -> void:
 	var frame := _ink("border")
-	target.draw_rect(Rect2(486,305,470,145),frame,false)
-	target.draw_line(Vector2(754,318),Vector2(754,435),frame)
-	target.draw_line(Vector2(486,437),Vector2(956,437),frame)
-	_text_at(target, Vector2(494,316),"INFORMATION REGISTER",10,"muted")
+	target.draw_rect(Rect2(486,305,268,131),frame,false)
+	target.draw_rect(Rect2(758,305,198,131),frame,false)
+	target.draw_rect(Rect2(486,437,470,13),frame,false)
+	_text_at(target, Vector2(494,316),"SELECTED EQUIPMENT",10,"muted")
 	if not _assignment.is_empty():
 		_text_at(target, Vector2(8,335),"ROUTE "+("SAT-LR" if _coupled() and _assignment.begins_with("SAT") else _assignment)+" / SELECT RACK",11,"accent")
 

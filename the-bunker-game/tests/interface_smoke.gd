@@ -398,11 +398,16 @@ func _run() -> void:
 		check(activity_frame.encloses(Rect2(heading.position,heading.size)) and activity_frame.encloses(Rect2(phase.position,phase.size)), "Activity rows stay inside independent activity frame")
 	var result_rect := Rect2(comms._result.position, comms._result.size)
 	check(comms.FEEDBACK_FRAME.encloses(result_rect) and comms.FEEDBACK_FRAME.position.x == detail_frame.position.x and comms.FEEDBACK_FRAME.end.x == activity_frame.end.x, "Command feedback spans all three lower registers")
-	for i in range(6):
+	check(comms.ANNUNCIATOR_COLUMNS == 5 and comms.ANNUNCIATOR_ROWS == 2 and CommsConditions.CATEGORIES.size() == 5, "Matrix reserves five defined and five spare positions in two rows of five")
+	for i in range(10):
 		var cell: Rect2 = comms._annunciator_cell(i)
 		check(annunciator_frame.encloses(cell), "Annunciator matrix cell stays inside center frame")
+		check(is_equal_approx(cell.position.y, comms._annunciator_cell(0 if i < 5 else 5).position.y), "Annunciators align in two horizontal rows")
 		for j in range(i):
 			check(not cell.intersects(comms._annunciator_cell(j)), "Two-row annunciator cells do not overlap")
+		if i < CommsConditions.CATEGORIES.size():
+			for caption in comms.ANNUNCIATOR_CAPTIONS[i]:
+				check(comms.get_theme_default_font().get_string_size(caption, HORIZONTAL_ALIGNMENT_LEFT, -1, 9).x <= cell.size.x, "Abbreviated annunciator caption fits cell")
 	app._refresh_overview()
 	check(comms.selected_id.is_empty() and app.shell.buttons[2].disabled and not app.shell.buttons[1].disabled and not app.shell.buttons[8].disabled, "Deselect survives refresh, native selection and NETWORK remain available")
 	app._dispatch(1)

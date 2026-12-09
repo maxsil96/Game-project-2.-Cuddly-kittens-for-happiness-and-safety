@@ -133,6 +133,7 @@ static func run(check: Callable) -> void:
 	check.call(not state.electrical.service_evidence("BT-01").outcomes.has("REPAIR") and state.equipment_service_reading("BT-01").missions.is_empty(), "Repair outcome and live mission remain unreported during bay outage")
 	check.call(state.material_status_for("BT-01") == State.MaterialOrder.CONSUMED and state.material_for_target("BT-01").return_claim().is_empty(), "Successful physical work consumes supplies before outcome receipt")
 	check.call(state.export_state().recovered_contact.phase == State.RECOVERED_DRONE and not state.logistics_material_reading().has("recovered"), "Recovered cargo exists physically before outcome receipt but is not revealed")
+	check.call(state.reclamation_drone_return_reading() == {"reporting": false}, "Reclamation return observation hides unreported cargo during bay outage")
 	var material_reading := state.logistics_material_reading()
 	if material_reading.has("lanes"):
 		check.call(material_reading.order.is_empty() and material_reading.lanes.inbound.phase == "IDLE" and material_reading.lanes["return"].phase == "IDLE", "Assigned repair never substitutes for empty physical material lanes")
@@ -354,6 +355,9 @@ static func _check_recovered_contact(check: Callable, snapshot: Dictionary) -> v
 	check.call(recovered.get("phase") == State.RECOVERED_DRONE and recovered.get("remaining") == units and returned.logistics.missions[recovered.drone].remaining == Logistics.SCRAP_RETURN_SECONDS, "Successful replacement generates exactly one damaged lot aboard assigned drone")
 	if recovered.is_empty():
 		return
+	var inbound := state.reclamation_drone_return_reading()
+	check.call(inbound.reporting and inbound.rows.size() == 1 and inbound.rows[0] == {"drone": recovered.drone, "category": category, "units": units, "carried": units, "phase": "IN TRANSIT", "remaining": 40}, "Reported contact recovery is actual airborne cargo independent of IMP/MAT")
+	check.call(state.export_state() == returned, "Return projection does not mutate custody")
 	var bad := returned.duplicate(true)
 	bad.recovered_contact = {}
 	check.call(State.new(Fixture.new()).restore_candidate(bad) == "INCONSISTENT RECOVERED CONTACT CUSTODY", "Reject missing recovered lot for successful work")
@@ -366,6 +370,8 @@ static func _check_recovered_contact(check: Callable, snapshot: Dictionary) -> v
 	state.advance(float(Logistics.SCRAP_HANDOFF_SECONDS - 1))
 	var prior := state.export_state()
 	check.call(prior.recovered_contact.phase == State.RECOVERED_DRONE and prior.reclamation.raw[category] == 0 and prior.reclamation_return == returned.reclamation_return, "No damaged material enters hopper before actual unload")
+	var unloading := state.reclamation_drone_return_reading()
+	check.call(unloading.get("rows", []).size() == 1 and unloading.rows[0].phase == "UNLOADING" and unloading.rows[0].remaining == 1, "Contact countdown ends at actual hopper handoff")
 	bad = prior.duplicate(true)
 	bad.recovered_contact.phase = State.RECOVERED_ACCEPTED
 	bad.recovered_contact.remaining = 0
@@ -388,6 +394,7 @@ static func _check_recovered_contact(check: Callable, snapshot: Dictionary) -> v
 	state.advance(1.0)
 	var deposited := state.export_state()
 	check.call(deposited.recovered_contact.phase == State.RECOVERED_ACCEPTED and deposited.recovered_contact.remaining == 0 and deposited.recovered_contact.accepted == units and deposited.recovered_contact.diverted == 0 and deposited.reclamation.raw[category] == units and deposited.reclamation.credit[category] == 0 and deposited.reclamation_return == prior.reclamation_return and state.logistics.has_mission(recovered.drone), "Passive hopper accepts damaged lot despite disabled import and occupied terminal; drone still returning")
+	check.call(state.reclamation_drone_return_reading().get("rows", []).is_empty(), "Delivered contact disappears while drone returns to bay")
 	if problem.is_empty():
 		copy.advance(float(Logistics.SCRAP_HANDOFF_SECONDS))
 		check.call(copy.export_state() == deposited, "Direct hopper handoff deterministic after restore")
@@ -1156,6 +1163,8 @@ static func _check_combined_delivery_scrap(check: Callable, snapshot: Dictionary
 	state.advance(1.0)
 	var picked := state.export_state()
 	check.call(picked.delivery_scrap.phase == "CARRIED" and picked.warehouse.replacement_scrap == 0 and picked.logistics.missions[drone].remaining == Logistics.SCRAP_RETURN_SECONDS, "Delivery drone physically collects removed module")
+	var inbound := state.reclamation_drone_return_reading()
+	check.call(inbound.get("rows", []).size() == 1 and inbound.rows[0].drone == drone and inbound.rows[0].carried == units and inbound.rows[0].remaining == 40, "Combined delivery scrap route reports actual cargo and deposition countdown")
 	if problem.is_empty():
 		copy.advance(10.0)
 		check.call(copy.export_state() == picked, "Combined pickup deterministic across restore")
@@ -1193,6 +1202,8 @@ static func _check_dock_scrap(check: Callable, state: State) -> void:
 	state.advance(float(before_pickup))
 	var prior := state.export_state()
 	check.call(prior.warehouse.replacement_scrap == units and prior.dock_scrap.phase == "PICKUP", "Dock scrap remains until real pickup")
+	var waiting := state.reclamation_drone_return_reading()
+	check.call(waiting.get("rows", []).size() == 1 and waiting.rows[0].phase == "AWAIT PICKUP" and waiting.rows[0].carried == 0 and waiting.rows[0].remaining == 41, "Committed scrap pickup is not counted as cargo")
 	var copy := State.new(Fixture.new())
 	var problem := copy.restore_candidate(prior)
 	check.call(problem.is_empty(), "Dock pickup snapshot restores: " + problem)
@@ -1202,6 +1213,8 @@ static func _check_dock_scrap(check: Callable, state: State) -> void:
 	state.advance(1.0)
 	var picked := state.export_state()
 	check.call(picked.warehouse.replacement_scrap == 0 and picked.dock_scrap.phase == "CARRIED" and picked.logistics.missions[drone].remaining == Logistics.SCRAP_RETURN_SECONDS, "Physical pickup transfers dock scrap into real drone custody")
+	var inbound := state.reclamation_drone_return_reading()
+	check.call(inbound.get("rows", []).size() == 1 and inbound.rows[0].carried == units and inbound.rows[0].remaining == 40 and inbound.rows[0].phase == "IN TRANSIT", "Actual autonomous pickup appears as inbound material")
 	if problem.is_empty():
 		copy.advance(1.0)
 		check.call(copy.export_state() == picked, "Pickup deterministic across restore")

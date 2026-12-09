@@ -602,7 +602,37 @@ func reclamation_readings() -> Dictionary:
 		if not observation.is_empty():
 			result.equipment[id]["admission"] = observation
 	result["transfer"] = reclamation_transfer_reading()
+	result["drone_returns"] = reclamation_drone_return_reading()
 	return result
+
+# A maximum of three existing custody records, independent of IMP-01,
+# MAT-01 and warehouse transport. No future load or completed delivery is
+# presented as airborne stock. Repair bay reporting gates live routes.
+func reclamation_drone_return_reading() -> Dictionary:
+	var allocation := logistics_allocation()
+	var result := {"reporting": logistics.service_reporting(Logistics.REPAIR_BAY, allocation)}
+	if not result.reporting:
+		return result
+	var rows: Array[Dictionary] = []
+	var received: Dictionary = electrical.service_evidence(Electrical.TIE_SERVICE_TARGET).outcomes.get(Logistics.REPAIR, {})
+	if not _recovered_contact.is_empty() and _recovered_contact.phase == RECOVERED_DRONE and received.get("order") == _recovered_contact.order and received.get("success", false):
+		_append_drone_return(rows, _recovered_contact, Electrical.TIE_REPAIR_CATEGORY, int(_recovered_contact.remaining), false, allocation)
+	for record in [_delivery_scrap, _dock_scrap]:
+		if record.get("phase") in ["PICKUP", "CARRIED"]:
+			_append_drone_return(rows, record, Warehouse.REPLACEMENT_CATEGORY, int(record.units), record.phase == "PICKUP", allocation)
+	rows.sort_custom(func(a: Dictionary, b: Dictionary) -> bool:
+		return int(a.remaining) < int(b.remaining) if a.remaining != b.remaining else String(a.drone) < String(b.drone))
+	result["rows"] = rows
+	return result
+
+func _append_drone_return(rows: Array[Dictionary], record: Dictionary, category: String, units: int, awaiting_pickup: bool, allocation: Dictionary) -> void:
+	var remaining := logistics.scrap_route_remaining(record.drone, record.order, allocation)
+	if remaining <= Logistics.RETURN_SECONDS:
+		return
+	var until_deposit := remaining - Logistics.RETURN_SECONDS
+	var phase := "AWAIT PICKUP" if awaiting_pickup else ("UNLOADING" if until_deposit <= Logistics.SERVICE_SECONDS else "IN TRANSIT")
+	rows.append({"drone": record.drone, "category": category, "units": units,
+		"carried": 0 if awaiting_pickup else units, "phase": phase, "remaining": until_deposit})
 
 # Narrow shared endpoint-gated observation: no full plant/rack snapshots,
 # no latent cargo when neither endpoint reports, no presentation clock.

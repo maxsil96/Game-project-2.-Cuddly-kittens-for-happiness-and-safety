@@ -18,6 +18,7 @@ const ART := {
 	"processor": preload("res://assets/illustrations/comms_processor.svg"),
 }
 const CANVAS := Vector2(960, 450)
+const HEADER_HEIGHT := 38.0
 const ANTENNAS := ["SAT-01", "SAT-02", "HF-01", "VHF-01"]
 const RACKS := ["NET-01", "NET-02"]
 const COLUMN_WIDTH := 240.0
@@ -36,6 +37,7 @@ var _equipment_canvases: Dictionary = {}
 var _equipment_order: Array[String] = []
 var _body_keys: Dictionary = {}
 var _header_key: Array = []
+var _header_power: Array = ["--", "--", false]
 # Shared immutable styles; controls and command bindings remain instance-local.
 var _compact_styles: Dictionary = {}
 var _traffic_canvas: Control
@@ -99,8 +101,8 @@ func _ready() -> void:
 	_header_canvas = Control.new()
 	_header_canvas.name = "CommsHeader"
 	_header_canvas.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	_header_canvas.size = Vector2(CANVAS.x, 38)
-	_canvas.add_child(_header_canvas)
+	_header_canvas.size = Vector2(CANVAS.x, HEADER_HEIGHT)
+	_holder.add_child(_header_canvas)
 	_header_canvas.draw.connect(_draw_header)
 	# Only the small live effects rebuild their draw commands each frame.
 	# Inherit the diagram's logical coordinates and scaling; stay below controls.
@@ -128,7 +130,10 @@ func _ready() -> void:
 	_register = VBoxContainer.new()
 	_register.hide()
 	_canvas.add_child(_register)
-	_summary = _placed_label(Rect2(8, 19, 230, 17), 11, "muted")
+	# EQUIP's shared row refresh owns the supply aggregation; only the
+	# independent header presents it on COMMS.
+	_summary = _placed_label(Rect2(), 11, "muted")
+	_summary.hide()
 	_make_button("catalogue", "open", Rect2(845, 40, 108, 23))
 	_detail_title = _placed_label(Rect2(494, 319, 256, 14), 12, "text_bright")
 	_status = _placed_label(Rect2(494, 333, 256, 13), 10, "accent")
@@ -198,15 +203,28 @@ func _make_button_row(id: String, keys: Array, y: float, button_width: float) ->
 		_make_button(id, keys[i], Rect2(left+i*(button_width+gap), y, button_width, 23))
 
 func _fit_canvas() -> void:
-	var factor := minf(_holder.size.x / CANVAS.x, _holder.size.y / CANVAS.y)
-	if factor <= 0.0:
+	# Match Electrical and Logistics: width-limited chrome, independent
+	# of the height-fitted schematic and its local hit geometry.
+	var chrome := minf(1.0, _holder.size.x / CANVAS.x)
+	if chrome <= 0.0:
 		return
+	var header_pixels := HEADER_HEIGHT * chrome
+	var body_height := CANVAS.y - HEADER_HEIGHT
+	var available := maxf(0.0, _holder.size.y - header_pixels)
+	var factor := maxf(0.001, minf(_holder.size.x / CANVAS.x, available / body_height))
 	var next_scale := Vector2.ONE * factor
-	var next_position := (_holder.size - CANVAS * factor) * 0.5
+	var next_position := Vector2((_holder.size.x - CANVAS.x * factor) * 0.5,
+		header_pixels + (available - body_height * factor) * 0.5 - HEADER_HEIGHT * factor)
 	if _canvas.scale != next_scale:
 		_canvas.scale = next_scale
 	if _canvas.position != next_position:
 		_canvas.position = next_position
+	var header_size := Vector2(_holder.size.x / chrome, HEADER_HEIGHT)
+	if _header_canvas.size != header_size:
+		_header_canvas.size = header_size
+	if _header_canvas.scale != Vector2.ONE * chrome:
+		_header_canvas.scale = Vector2.ONE * chrome
+	_invalidate_header_if_changed()
 
 func _placed_label(rect: Rect2, font_size: int, role: String) -> Label:
 	var label := _label(_canvas, "", font_size, role)
@@ -577,6 +595,9 @@ func _sync_rows() -> void:
 	_invalidate_diagram_if_changed()
 
 func _summary_caption(_ready: int, _degraded: int, _powered: int, delivered: float, demand: float) -> String:
+	var unserved := maxf(0.0, demand - delivered)
+	_header_power = ["%.2f / %.2f kW" % [delivered, demand],
+		"%.2f kW" % unserved, unserved > 0.000001]
 	return "SUPPLY %.2f / %.2f kW" % [delivered, demand]
 
 func _apply_row_style(row: Button, selected: bool) -> void:
@@ -1440,6 +1461,10 @@ func _draw_traffic() -> void:
 func _header_text(pos: Vector2, value: String, font_size: int, role: String) -> void:
 	_header_canvas.draw_string(get_theme_default_font(), pos, value, HORIZONTAL_ALIGNMENT_LEFT, -1, font_size, _ink(role))
 
+func _header_right(pos: Vector2, value: String, font_size: int, role: String) -> void:
+	var width := get_theme_default_font().get_string_size(value, HORIZONTAL_ALIGNMENT_LEFT, -1, font_size).x
+	_header_text(pos - Vector2(width, 0), value, font_size, role)
+
 # One exact rendered-value signature supplies the draw callback. No redraw
 # for unchanged countdowns/counts, even on repeated command publications.
 func _header_values() -> Array:
@@ -1474,6 +1499,8 @@ func _header_values() -> Array:
 		var seconds: int = p.get("seconds_to_start" if i==0 else "seconds_remaining",0)
 		values.append("--" if p.is_empty() else "%s %02d:%02d" % [p.id, seconds/60, seconds%60])
 	values.append("%02d" % _active_exchanges)
+	values.append_array(_header_power)
+	values.append(maxf(0.0, _holder.size.x - CANVAS.x))
 	return values
 
 func _invalidate_header_if_changed() -> void:
@@ -1487,20 +1514,33 @@ func _draw_header() -> void:
 	if capture != null:
 		capture.begin_scope("ui.comms_draw_header")
 	var frame := _ink("border")
-	_header_text(Vector2(8, 17), "COMMUNICATIONS", 19, "text_bright")
-	_header_canvas.draw_line(Vector2(0,38), Vector2(960,38), frame)
+	_header_text(Vector2(0, 17), "COMMUNICATIONS", 20, "text_bright")
+	_header_text(Vector2(0, 32), "SYSTEM OPERATIONS", 11, "muted")
 	var values := _header_key if not _header_key.is_empty() else _header_values()
+	var shift: float = values[9]
+	# Operational counts, not diagnostic health assessments.
 	for i in range(3):
-		var x := 240.0+i*96
-		_header_canvas.draw_rect(Rect2(x,2,96,33), frame, false)
-		_header_text(Vector2(x+5,13), ["EQUIPMENT","LINK","PROCESSING"][i], 10, "muted")
-		_header_text(Vector2(x+5,29), values[i], 12, "text")
-	for i in range(2):
-		var x := 536.0+i*138
-		_header_text(Vector2(x,13), "NEXT AOS / PRED" if i==0 else "NEXT LOS / PRED", 10, "muted")
-		_header_text(Vector2(x,29), values[3+i], 13, "text_bright")
-	_header_text(Vector2(816,13), "ACTIVE EXCHANGES", 10, "muted")
-	_header_text(Vector2(816,29), values[5], 15, "text_bright")
+		var x := 190.0 + i * 88.0 + shift
+		_header_canvas.draw_rect(Rect2(x, 1, 84, 34), frame, false)
+		_header_text(Vector2(x + 5, 12), ["EQUIPMENT", "LINK", "PROCESSING"][i], 10, "muted")
+		_header_text(Vector2(x + 5, 28), values[i], 12, "text_bright")
+	# Contact forecasts and live exchange count retain their original meanings.
+	var starts := [458.0, 572.0, 686.0, 758.0, 884.0]
+	var ends := [565.0, 679.0, 751.0, 877.0, 950.0]
+	var captions := ["NEXT AOS / PRED", "NEXT LOS / PRED", "EXCHANGES", "DEL / DEMAND", "UNSERVED"]
+	for i in range(starts.size()):
+		var x: float = starts[i] + shift
+		var right: float = ends[i] + shift
+		_header_canvas.draw_line(Vector2(x, 3), Vector2(x, 34), frame)
+		_header_right(Vector2(right, 12), captions[i], 10, "muted")
+		var value: String = values[3 + i]
+		var role := "text_bright"
+		if i >= 3:
+			role = "warning" if values[8] else ("accent" if i == 3 else "muted")
+		if value == "--":
+			role = "muted"
+		_header_right(Vector2(right, 30), value, 12 if i < 2 else (13 if i == 3 else 15), role)
+	_header_canvas.draw_line(Vector2(0, HEADER_HEIGHT - 1), Vector2(CANVAS.x + shift, HEADER_HEIGHT - 1), frame)
 	if capture != null:
 		capture.end_scope()
 

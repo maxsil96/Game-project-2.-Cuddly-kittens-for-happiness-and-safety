@@ -6355,7 +6355,7 @@ func _test_comms_ordered_regions() -> void:
 	var old_page_id: int = comms.get_instance_id()
 	var old_port_style: StyleBox = comms._controls["HF-01/port"].get_theme_stylebox("disabled")
 	check(comms._controls["SAT-01/power"].get_theme_stylebox("hover") == old_style, "Equivalent compact inherited styles are shared within page")
-	check(comms._canvas.get_child(0) == comms._body_canvas and comms._canvas.get_child(1) == comms._header_canvas and comms._canvas.get_child(2) == comms._traffic_canvas, "COMMS ordered body before header and traffic")
+	check(comms._canvas.get_child(0) == comms._body_canvas and comms._canvas.get_child(1) == comms._traffic_canvas and comms._header_canvas.get_parent() == comms._holder, "COMMS retains body before traffic with independent header chrome")
 	check(comms._body_canvas.get_children() == [comms._routes_canvas, comms._pair_canvas, comms._equipment_root, comms._register_canvas], "COMMS preserves route/pair/equipment/register painter order")
 	var counts: Dictionary = {}
 	for id in comms._body_keys:
@@ -6533,6 +6533,11 @@ func _test_comms_live_indications() -> void:
 	check(comms._traffic_canvas.get_parent() == comms._canvas and comms._traffic_canvas.mouse_filter == Control.MOUSE_FILTER_IGNORE and comms._traffic_canvas.size == comms.CANVAS, "Traffic layer inherits diagram transform without intercepting input")
 	check(comms._traffic_canvas.draw.is_connected(comms._draw_traffic) and comms._routes_canvas.draw.is_connected(comms._draw_body_region.bind("routes", comms._routes_canvas)), "Static and traffic drawings have separate CanvasItems")
 	check(comms._header_canvas.draw.is_connected(comms._draw_header) and comms._header_canvas.mouse_filter == Control.MOUSE_FILTER_IGNORE, "COMMS countdown header has its own noninteractive canvas")
+	check(comms._header_canvas.position == Vector2.ZERO and is_equal_approx(comms._header_canvas.scale.x, ElectricalOverview.header_scale(comms._holder.size.x)), "COMMS header matches Electrical width-limited top-left transform")
+	check(is_equal_approx(comms._header_canvas.size.x * comms._header_canvas.scale.x, comms._holder.size.x) and not comms._summary.visible, "COMMS chrome spans workspace with no duplicate supply caption")
+	check(comms._canvas.position.y + comms.HEADER_HEIGHT * comms._canvas.scale.y >= comms.HEADER_HEIGHT * comms._header_canvas.scale.y - 0.01, "COMMS body starts below independent chrome")
+	var supply_header: Array = comms._header_key
+	check(supply_header[6] == original_summary.trim_prefix("SUPPLY ") and supply_header[7] == "0.00 kW" and not supply_header[8], "COMMS header uses shared installed electronics and heater supply totals")
 	var body_keys: Dictionary = comms._body_keys.duplicate()
 	comms.refresh_network({"pending": app.station_session.state.network.pending_exchange_readings()})
 	for id in body_keys:

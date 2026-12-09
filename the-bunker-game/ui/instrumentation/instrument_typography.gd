@@ -96,16 +96,30 @@ static func compact_digit_bitmap(metrics: Vector3i) -> Image:
 					bitmap.set_pixelv(halo.position+p+Vector2i.ONE,Color(1,1,1,alpha))
 	return bitmap
 
-# CanvasItem-local, bounded immutable texture resources, independent of
-# palette/value. No global mutable cache or per-frame texture generation.
+# Bounded immutable texture resources, independent of palette/value.
+# Local references retain command-list lifetime. The opt-in shared owner
+# uses identical CPU-authored masks and never mutates a resident texture.
 static func _compact_atlas(target: CanvasItem, metrics: Vector3i) -> ImageTexture:
 	var atlases: Dictionary = target.get_meta("_instrument_digit_atlases",{})
 	if not atlases.has(metrics):
 		if atlases.size() >= COMPACT_ATLAS_LIMIT:
 			atlases.erase(atlases.keys()[0])
-		atlases[metrics] = ImageTexture.create_from_image(compact_digit_bitmap(metrics))
+		var owner = target.get_meta("_instrument_digit_pool") if target.has_meta("_instrument_digit_pool") else null
+		atlases[metrics] = owner.compact_digit_atlas(metrics,compact_digit_bitmap) if owner != null else ImageTexture.create_from_image(compact_digit_bitmap(metrics))
 		target.set_meta("_instrument_digit_atlases",atlases)
 	return atlases[metrics]
+
+# Same destination rectangle and color; a constant white texel of the
+# existing mask removes an intervening default-white texture switch.
+# Nearest filtering and original pixel projection are prerequisites.
+static func compact_solid_region(metrics: Vector3i) -> Rect2i:
+	return Rect2i(compact_atlas_region(8,metrics,false).position,Vector2i.ONE)
+
+static func _compact_fill(target: CanvasItem, rect: Rect2, ink: Color, metrics: Vector3i) -> void:
+	if target.get_meta("_instrument_atlas_punctuation",false) and target.texture_filter == CanvasItem.TEXTURE_FILTER_NEAREST:
+		target.draw_texture_rect_region(_compact_atlas(target,metrics),rect,Rect2(compact_solid_region(metrics)),ink)
+	else:
+		target.draw_rect(rect,ink)
 
 static func compact_led_core(palette_id: String, role: String) -> Color:
 	var ink := P.color(palette_id,role)
@@ -141,17 +155,17 @@ static func _compact_glyph(target: CanvasItem, at: Vector2, ch: String, pixels: 
 	elif ch == "." or ch == ":":
 		var dot := Vector2.ONE*metrics.z
 		if ch == ".":
-			target.draw_rect(Rect2(origin+Vector2(0,metrics.y-metrics.z)/scale,dot/scale),ink)
+			_compact_fill(target,Rect2(origin+Vector2(0,metrics.y-metrics.z)/scale,dot/scale),ink,metrics)
 		else:
 			for y in [0.3,0.7]:
-				target.draw_rect(Rect2(origin+Vector2(0,floorf(metrics.y*y))/scale,dot/scale),ink)
+				_compact_fill(target,Rect2(origin+Vector2(0,floorf(metrics.y*y))/scale,dot/scale),ink,metrics)
 	elif ch == "/":
 		target.draw_line(origin+Vector2(metrics.x-1,1)/scale,origin+Vector2(0,metrics.y-1)/scale,ink,1.0/minf(scale.x,scale.y))
 	else:
 		var bar := compact_digit_bar(6,metrics)
-		target.draw_rect(Rect2(origin+Vector2(bar.position)/scale,Vector2(bar.size)/scale),ink)
+		_compact_fill(target,Rect2(origin+Vector2(bar.position)/scale,Vector2(bar.size)/scale),ink,metrics)
 		if ch == "+":
-			target.draw_rect(Rect2(origin+Vector2(floorf(float(metrics.x-metrics.z)*0.5),maxf(0.0,float(bar.position.y-2)))/scale,Vector2(metrics.z,minf(5.0,float(metrics.y)))/scale),ink)
+			_compact_fill(target,Rect2(origin+Vector2(floorf(float(metrics.x-metrics.z)*0.5),maxf(0.0,float(bar.position.y-2)))/scale,Vector2(metrics.z,minf(5.0,float(metrics.y)))/scale),ink,metrics)
 
 static func _glyph(target: CanvasItem, at: Vector2, ch: String, pixels: int, ink: Color) -> void:
 	var pitch := _segment_width(ch, pixels)

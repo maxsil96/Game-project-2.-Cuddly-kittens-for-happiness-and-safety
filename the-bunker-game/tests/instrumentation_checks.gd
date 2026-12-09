@@ -7,6 +7,7 @@ const Draw = preload("res://ui/instrumentation/instrument_draw.gd")
 const Softkey = preload("res://ui/instrumentation/instrument_softkey.gd")
 const Workshop = preload("res://workshops/visual_workshop.tscn")
 const P = preload("res://ui/palettes.gd")
+const Resources = preload("res://ui/presentation_resources.gd")
 
 static func run(tree: SceneTree, check: Callable) -> void:
 	# Native compact plans retain exact translated geometry and all state inks.
@@ -91,6 +92,30 @@ static func run(tree: SceneTree, check: Callable) -> void:
 			for i in range(windows.size()):
 				check.call(phases[0].slice(i*3,i*3+3)+phases[1].slice(i*3,i*3+3) == Draw.display_housing_source(windows[i].rect,palette),"Housing phases preserve native source order")
 		check.call(Draw.display_housing_phases([windows[0],windows[0]]).is_empty(),"Overlapping display housings reject grouping")
+	# Native punctuation may sample one fully opaque white texel of the
+	# unchanged digit mask, but must not use a ghost or halo texel.
+	for metric in [Vector3i(3,5,1),Vector3i(6,10,1),Vector3i(8,14,2)]:
+		var mask := Typography.compact_digit_bitmap(metric)
+		var solid := Typography.compact_solid_region(metric)
+		check.call(solid.size == Vector2i.ONE and mask.get_pixelv(solid.position) == Color.WHITE,"Atlas punctuation samples exact constant white")
+	var pool := Resources.new()
+	var pool_metric := Vector3i(6,10,1)
+	var first := pool.compact_digit_atlas(pool_metric,Typography.compact_digit_bitmap)
+	var second := pool.compact_digit_atlas(pool_metric,Typography.compact_digit_bitmap)
+	var other := pool.compact_digit_atlas(Vector3i(7,10,1),Typography.compact_digit_bitmap)
+	check.call(first == second and first != other and pool.comms_digit_atlases.size() == 2,"Immutable pool reuses identical metrics only")
+	var isolated := Resources.new()
+	check.call(isolated.compact_digit_atlas(pool_metric,Typography.compact_digit_bitmap) != first,"Independent resource owners do not share mutable global state")
+	var atlas_face_a := Control.new()
+	var atlas_face_b := Control.new()
+	atlas_face_a.set_meta("_instrument_digit_pool",pool)
+	atlas_face_b.set_meta("_instrument_digit_pool",pool)
+	check.call(Typography._compact_atlas(atlas_face_a,pool_metric) == first and Typography._compact_atlas(atlas_face_b,pool_metric) == first,"Distinct surfaces retain same shared metric texture")
+	atlas_face_b.remove_meta("_instrument_digit_atlases")
+	atlas_face_b.remove_meta("_instrument_digit_pool")
+	check.call(Typography._compact_atlas(atlas_face_b,pool_metric) != first,"Unpooled surface keeps independent native atlas")
+	atlas_face_a.free()
+	atlas_face_b.free()
 	# Actual completion must not round up to a fully lit track.
 	for count in [6,8,24]:
 		check.call(Draw.progress_segment_count(-1.0,count) == -1 and Draw.progress_segment_count(0.0,count) == 0,"Unknown progress and known zero remain distinct")

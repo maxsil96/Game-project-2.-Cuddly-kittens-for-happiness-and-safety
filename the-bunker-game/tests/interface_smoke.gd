@@ -5211,15 +5211,13 @@ func _test_comms_panel_comparison() -> void:
 		var faces := true
 		var header := true
 		var supply := true
-		var bays: bool = spec.panel in ["bays","body"]
-		var registers: bool = spec.panel in ["registers","body"]
-		check(comms._panel_body_active == bays and comms._panel_register_grouped == registers,"Only requested G4 grouping enabled")
-		if bays:
-			check(comms._panel_body_skin.get_parent() == comms._equipment_root and comms._panel_body_skin.get_index() == 0 and comms._panel_body_skin.mouse_filter == Control.MOUSE_FILTER_IGNORE,"Fixed bay paint stays before original equipment surfaces")
-			check(comms._panel_body_plan.size() == 6 and InstrumentDraw.compact_bank_disjoint(comms._panel_body_plan),"Six disjoint authored fixed bays")
-			for plan in comms._panel_body_plan:
-				check(plan == comms._fixed_bay_plan(plan.id) and plan.dividers.size() == 2,"Bay bank retains exact original outline/dividers/printed caption source "+plan.id)
-		check(comms._information_frame_rules().size() == 5,"Register grouping preserves three header and two activity rules")
+		var shared: bool = spec.panel in ["shared_atlas","atlas_both"]
+		var punctuation: bool = spec.panel in ["punctuation","atlas_both"]
+		check(is_instance_valid(comms._panel_digit_pool) == shared and comms._panel_atlas_punctuation == punctuation,"Only requested G5 atlas features enabled")
+		var surfaces: Array = [comms._header_canvas]
+		surfaces.append_array(comms._reading_faces.values())
+		for surface in surfaces:
+			check(surface.has_meta("_instrument_digit_pool") == shared and bool(surface.get_meta("_instrument_atlas_punctuation",false)) == punctuation,"Digit surface shares only requested resource/punctuation mode")
 		check(is_instance_valid(comms._panel_header_skin) == header and is_instance_valid(comms._panel_supply_bank) == supply,"Only requested G3 owners are enabled")
 		check(is_instance_valid(comms._panel_cap_bank) == caps and is_instance_valid(comms._panel_face_bank) == faces,"Only requested panel owner is enabled")
 		check(runner.app.station_session.state.export_state() == runner.baseline,"Panel grouping preserves authoritative station")

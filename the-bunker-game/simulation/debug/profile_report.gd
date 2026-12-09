@@ -219,7 +219,10 @@ static func _shared_graphics_summary(result: Dictionary) -> String:
 			str(row.page)+"/"+str(row.get("panel","")) if panel else row.page, row.repeat, row.frozen, row.mean_fps, row.p50_us / 1000.0, row.p95_us / 1000.0, row.p99_us / 1000.0, row.max_gap_us / 1000.0,
 			row.advanced_seconds, row.publications, "%.1f / %.1f" % [row.get("canvas_draw_calls_mean", 0.0), row.get("canvas_primitives_mean", 0.0)] if row.canvas_samples > 0 else "unavailable"])
 		if panel:
-			lines.append("  cap/face owners: %s/%s; header/supply owners: %s/%s (%d/%d windows); bay/register owners: %s/%s (%d bays); CPU paint entry+warmup %s; sample %s" % [row.get("panel_cap_grouped",false),row.get("panel_face_grouped",false),row.get("panel_header_grouped",false),row.get("panel_supply_grouped",false),row.get("panel_header_windows",0),row.get("panel_supply_windows",0),row.get("panel_bays_grouped",false),row.get("panel_registers_grouped",false),row.get("panel_bay_count",0),str(row.get("panel_paint_entry_and_warmup",{})),str(row.get("panel_paint_sample",{}))])
+			lines.append("  cap/face owners: %s/%s; header/supply owners: %s/%s (%d/%d windows); CPU paint entry+warmup %s; sample %s" % [row.get("panel_cap_grouped",false),row.get("panel_face_grouped",false),row.get("panel_header_grouped",false),row.get("panel_supply_grouped",false),row.get("panel_header_windows",0),row.get("panel_supply_windows",0),str(row.get("panel_paint_entry_and_warmup",{})),str(row.get("panel_paint_sample",{}))])
+			var digits: Dictionary = row.get("digit_resources",{})
+			if not digits.is_empty():
+				lines.append("  digit pool/punctuation %s/%s; %d surfaces, %d references, %d metrics, %d unique textures, %d pool entries" % [digits.shared,digits.punctuation,digits.surfaces,digits.references,digits.unique_metrics,digits.unique_textures,digits.pool_entries])
 	if panel:
 		lines.append("All cases retain complete intended visuals. Paint callback timings include CPU preparation/submission, not GPU timings or full entry latency. Compare both repeats and actual canvas counters; parity requires graphical verification.")
 	else:

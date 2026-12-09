@@ -82,20 +82,20 @@ func _glyph(at: Vector2, ch: String, pixels: int, ink: Color) -> void:
 
 # Each run is measured with the same renderer used to paint it. Only numeric
 # telemetry is segmented; letters, identifiers, units and unknowns stay text.
-func _runs(value: String, pixels: int, role: String, electronic: bool, ratio: bool) -> Array:
+func _runs(value: String, pixels: int, role: String, static_capacity: bool) -> Array:
 	var result: Array = []
-	var suffix := false
+	# Only explicitly authored fixed capacity denominators are static.
+	# Delivered/demand and other observed pairs are both live telemetry.
 	var unit_start := value.find(" kW")
-	var split := value.find("/") if ratio else -1
-	var segment := variant == 2 or (variant == 3 and electronic)
+	var split := value.find("/") if static_capacity else -1
 	var value_role := "text_bright" if role == "text" else role
 	for index in range(value.length()):
 		var ch := value.substr(index, 1)
-		suffix = (split >= 0 and index >= split) or (unit_start >= 0 and index >= unit_start)
-		var is_glyph := segment and _segment_char(ch) and not (variant == 3 and suffix)
+		var suffix := (split >= 0 and index >= split) or (unit_start >= 0 and index >= unit_start)
+		var is_glyph := _segment_char(ch) and not suffix
 		var fs := pixels
 		var ink_role := value_role
-		if suffix and variant != 2:
+		if suffix:
 			fs = maxi(9, pixels - 1)
 			if role in ["text", "text_bright", "muted"]:
 				ink_role = "muted"
@@ -115,7 +115,7 @@ func _run_width(run: Dictionary) -> float:
 		return _segment_width(run.text, run.pixels)
 	return P.technical_font().get_string_size(run.text, HORIZONTAL_ALIGNMENT_LEFT, -1, run.pixels).x
 
-func _reading(at: Vector2, value: String, pixels: int = 11, role: String = "text", width: float = 100.0, right: bool = true, electronic: bool = true, ratio: bool = false) -> void:
+func _reading(at: Vector2, value: String, pixels: int = 11, role: String = "text", width: float = 100.0, right: bool = true, static_capacity: bool = false) -> void:
 	if variant == 0:
 		if right:
 			_right(at, value, pixels, role)
@@ -130,7 +130,7 @@ func _reading(at: Vector2, value: String, pixels: int = 11, role: String = "text
 			_text(at, value, pixels, "muted")
 		return
 	var fs := pixels
-	var runs := _runs(value, fs, role, electronic, ratio)
+	var runs := _runs(value, fs, role, static_capacity)
 	var measured := 0.0
 	while true:
 		measured = 0.0
@@ -139,7 +139,7 @@ func _reading(at: Vector2, value: String, pixels: int = 11, role: String = "text
 		if measured <= width or fs <= 9:
 			break
 		fs -= 1
-		runs = _runs(value, fs, role, electronic, ratio)
+		runs = _runs(value, fs, role, static_capacity)
 	# If exceptionally tight, keep the full content and use a local x scale.
 	var fit := minf(1.0, width / maxf(1.0, measured))
 	var origin := at - Vector2(measured * fit if right else 0.0, 0.0)
@@ -161,17 +161,20 @@ func _status(at: Vector2, value: String, pixels: int = 10, role: String = "muted
 		else:
 			_text(at, value, pixels, role)
 		return
-	var legend := "[" + value + "]"
+	# B: approved bracket + marker. C: brackets only. D: marker only.
+	var legend := value if variant == 3 else "[" + value + "]"
+	var marker_width := 0.0 if variant == 2 else 8.0
 	var fs := pixels
 	var length := P.technical_font().get_string_size(legend, HORIZONTAL_ALIGNMENT_LEFT, -1, fs).x
-	while length + 8.0 > width and fs > 9:
+	while length + marker_width > width and fs > 9:
 		fs -= 1
 		length = P.technical_font().get_string_size(legend, HORIZONTAL_ALIGNMENT_LEFT, -1, fs).x
-	var fit := minf(1.0, width / maxf(1.0, length + 8.0))
-	var origin := at - Vector2((length + 8.0) * fit if right else 0.0, 0)
+	var fit := minf(1.0, width / maxf(1.0, length + marker_width))
+	var origin := at - Vector2((length + marker_width) * fit if right else 0.0, 0)
 	draw_set_transform(origin, 0.0, Vector2(fit, 1.0))
-	draw_rect(Rect2(0, -6, 4, 5), _ink(role))
-	draw_string(P.technical_font(), Vector2(8, 0), legend, HORIZONTAL_ALIGNMENT_LEFT, -1, fs, _ink(role))
+	if marker_width > 0.0:
+		draw_rect(Rect2(0, -6, 4, 5), _ink(role))
+	draw_string(P.technical_font(), Vector2(marker_width, 0), legend, HORIZONTAL_ALIGNMENT_LEFT, -1, fs, _ink(role))
 	draw_set_transform(Vector2.ZERO)
 
 func _draw() -> void:
@@ -211,11 +214,11 @@ func _inventory(o: Vector2) -> void:
 				role = "accent"
 			elif col == 3 and value != "00":
 				role = "warning"
-			_reading(o + Vector2(ends[col], y), value, 11, role, widths[col], true, false, col == 0)
+			_reading(o + Vector2(ends[col], y), value, 11, role, widths[col], true, col == 0)
 	_text(o + Vector2(9, 89), "TOTAL", 10, "muted")
 	var totals := ["307 / 400", "12", "10", "3"]
 	for col in range(4):
-		_reading(o + Vector2(ends[col], 89), totals[col], 11, "text_bright" if col == 0 else "muted", widths[col], true, col == 0, col == 0)
+		_reading(o + Vector2(ends[col], 89), totals[col], 11, "text_bright" if col == 0 else "muted", widths[col], true, col == 0)
 
 func _transfer(o: Vector2, inbound: bool) -> void:
 	_housing(Rect2(o, Vector2(136, 113)))
@@ -252,11 +255,11 @@ func _handler(o: Vector2) -> void:
 		_text(o + Vector2(8, 57), "CARRYING / 00:04", 10, "muted")
 	else:
 		_label(o + Vector2(8, 44), "CARGO")
-		_reading(o + Vector2(140, 44), "02 / 20", 11, "text", 75, true, true, true)
+		_reading(o + Vector2(140, 44), "02 / 20", 11, "text", 75, true, true)
 		_status(o + Vector2(8, 57), "CARRYING", 10, "muted", 87)
 		_reading(o + Vector2(140, 57), "00:04", 10, "text_bright", 38)
-	_reading(o + Vector2(282, 30), "HND 0.4/0.4 kW", 11, "text", 133, true, true, true)
-	_reading(o + Vector2(282, 44), "DCK 0.1/0.1 kW", 11, "text", 133, true, true, true)
+	_reading(o + Vector2(282, 30), "HND 0.4/0.4 kW", 11, "text", 133)
+	_reading(o + Vector2(282, 44), "DCK 0.1/0.1 kW", 11, "text", 133)
 	_status(o + Vector2(282, 57), "LOCAL / STANDBY", 10, "muted", 133, true)
 	draw_rect(Rect2(o + Vector2(8, 61), Vector2(132, 5)), _ink("border"), false)
 	draw_rect(Rect2(o + Vector2(9, 62), Vector2(74, 3)), _ink("accent"))
@@ -308,4 +311,4 @@ func _bus(o: Vector2, bus: String, compact: bool, limited: bool) -> void:
 	for row in range(4):
 		var y: int = ys[row]
 		_text(o + Vector2(0, y), labels[row], 11, "muted")
-		_reading(o + Vector2(195, y), readings[row], 13 if row == 1 else 14, roles[row], 90, true, true, row == 1)
+		_reading(o + Vector2(195, y), readings[row], 13 if row == 1 else 14, roles[row], 90)

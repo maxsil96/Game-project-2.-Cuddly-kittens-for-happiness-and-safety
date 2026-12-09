@@ -48,9 +48,9 @@ const ACTIVITY_FRAME := Rect2(752, 305, 204, 131)
 const FEEDBACK_FRAME := Rect2(372, 436, 584, 14)
 const DETAIL_LEFT := 380.0
 const DETAIL_WIDTH := 200.0
-const ANNUNCIATOR_COLUMNS := 5
-const ANNUNCIATOR_ROWS := 2
-const ANNUNCIATOR_CAPTIONS := [["ELEC","PWR"], ["HEAT","PWR"], ["POST","FAIL"], ["ICE","LOCK"], ["DRV","FAIL"]]
+const ANNUNCIATOR_COLUMNS := 2
+const ANNUNCIATOR_ROWS := 5
+const ANNUNCIATOR_CAPTIONS := ["ELEC PWR", "HEAT PWR", "POST FAIL", "ICE LOCK", "DRV FAIL"]
 const ACTIVITY_LEFT := 758.0
 const ACTIVITY_WIDTH := 192.0
 const ACTIVITY_ROW_TOP := 324.0
@@ -1945,9 +1945,10 @@ func _refresh_annunciators(active_alerts: Array[Dictionary]) -> void:
 		_annunciator_canvas.queue_redraw()
 
 func _annunciator_cell(index: int) -> Rect2:
-	var column := index % ANNUNCIATOR_COLUMNS
-	var row := floori(float(index)/float(ANNUNCIATOR_COLUMNS))
-	return Rect2(ANNUNCIATOR_FRAME.position + Vector2(4+column*30, 22+row*46), Vector2(28, 42))
+	# Fill down the left column first; the right column remains reserved.
+	var column := floori(float(index)/float(ANNUNCIATOR_ROWS))
+	var row := index % ANNUNCIATOR_ROWS
+	return Rect2(ANNUNCIATOR_FRAME.position + Vector2(4+column*75, 17+row*21), Vector2(73, 19))
 
 func _annunciator_text(target: Control, at: Vector2, width: float, caption: String, role: String) -> void:
 	target.draw_string(get_theme_default_font(), at, caption, HORIZONTAL_ALIGNMENT_CENTER, width, 9, _ink(role))
@@ -1970,16 +1971,14 @@ func _draw_annunciators() -> void:
 		_annunciator_canvas.draw_rect(rect, _ink(fill))
 		_annunciator_canvas.draw_rect(rect, _ink(border), false)
 		if defined:
-			_annunciator_text(_annunciator_canvas, rect.position+Vector2(0,13), rect.size.x, ANNUNCIATOR_CAPTIONS[i][0], role)
-			_annunciator_text(_annunciator_canvas, rect.position+Vector2(0,25), rect.size.x, ANNUNCIATOR_CAPTIONS[i][1], role)
+			_annunciator_text(_annunciator_canvas, rect.position+Vector2(2,13), rect.size.x-15, ANNUNCIATOR_CAPTIONS[i], role)
 			if state != Conditions.State.INACTIVE:
-				_annunciator_text(_annunciator_canvas, rect.position+Vector2(0,37), rect.size.x, "!" if state == Conditions.State.CONFIRMED else "?", role)
+				_annunciator_text(_annunciator_canvas, rect.position+Vector2(rect.size.x-12,13), 10, "!" if state == Conditions.State.CONFIRMED else "?", role)
 		else:
 			# Reserved hardware positions have no assessment, binding or
 			# invented condition. They stay unlit until a category is defined.
-			_annunciator_text(_annunciator_canvas, rect.position+Vector2(0,16), rect.size.x, "RSVD", "muted")
-			_annunciator_text(_annunciator_canvas, rect.position+Vector2(0,29), rect.size.x, "%02d" % (i+1), "muted")
-	_annunciator_text(_annunciator_canvas, ANNUNCIATOR_FRAME.position+Vector2(0,123), ANNUNCIATOR_FRAME.size.x, "! ACTIVE / ? STALE", "muted")
+			_annunciator_text(_annunciator_canvas, rect.position+Vector2(0,13), rect.size.x, "RSVD %02d" % (i+1), "muted")
+	_annunciator_text(_annunciator_canvas, ANNUNCIATOR_FRAME.position+Vector2(0,129), ANNUNCIATOR_FRAME.size.x, "! ACTIVE / ? STALE", "muted")
 
 func _draw_information_frame(target: Control) -> void:
 	var frame := _ink("border")

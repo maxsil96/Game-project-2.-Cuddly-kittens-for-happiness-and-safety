@@ -2088,15 +2088,14 @@ func _header_display(index: int, value: String, role: String, width: float) -> D
 	_header_readouts[index] = retained
 	return retained
 
-func _draw_header_display(index: int, at: Vector2, value: String, role: String, width: float, paint_housing: bool = true, phase: int = Typography.RecessedPhase.ALL) -> void:
+func _draw_header_display(index: int, at: Vector2, value: String, role: String, width: float, paint_housing: bool = true) -> void:
 	var retained := _header_display(index,value,role,width)
 	if retained.display.is_empty():
-		if phase != Typography.RecessedPhase.VALUES:
-			_header_readout(index,at+Vector2(width,14),value,12,role,width,HORIZONTAL_ALIGNMENT_RIGHT)
+		_header_readout(index,at+Vector2(width,14),value,12,role,width,HORIZONTAL_ALIGNMENT_RIGHT)
 		return
-	if index in [3,4] and phase != Typography.RecessedPhase.VALUES:
+	if index in [3,4]:
 		Typography.draw_prepared_readout(_header_canvas,at+Vector2(float(retained.offset_x)-3.0,float(retained.display.baseline)),retained.identity_layout,palette_id,HORIZONTAL_ALIGNMENT_RIGHT)
-	Typography.draw_recessed_display(_header_canvas,retained.display,palette_id,at+Vector2(float(retained.offset_x),0),true,paint_housing,phase)
+	Typography.draw_recessed_display(_header_canvas,retained.display,palette_id,at+Vector2(float(retained.offset_x),0),true,paint_housing)
 
 func _header_value_role(index: int, value: String, shortfall: bool) -> String:
 	if value == "--":
@@ -2157,34 +2156,6 @@ func _draw_header_skin() -> void:
 	InstrumentDraw.draw_ordered_skin(_header_skin,_header_skin_plan_current.source,true)
 	InstrumentDraw.draw_display_housing_bank(_header_skin,_header_skin_plan_current.windows)
 
-# Only the five right-hand authored compartments participate. Preserve the
-# first three count fields, all within-field paint order, and the original
-# last divider. Existing housing ownership must already be valid.
-func _header_value_phases_supported(values: Array, starts: Array, ends: Array, captions: Array) -> bool:
-	if not _header_skin_active or not InstrumentDraw.compact_matrix_supported(_header_canvas):
-		return false
-	var font := get_theme_default_font()
-	if font != PanelPalette.technical_font():
-		return false
-	for i in range(starts.size()):
-		var width: float = ends[i]-starts[i]-4.0
-		if i > 0 and starts[i]-ends[i-1] < 3.0:
-			return false
-		if font.get_string_size(captions[i],HORIZONTAL_ALIGNMENT_LEFT,-1,10).x > width+2.0:
-			return false
-		if i == 2:
-			# Conventional exchange count remains in the first phase.
-			continue
-		var value: String = values[i+3]
-		var retained := _header_display(i+3,value,_header_value_role(i+3,value,bool(values[8])),width)
-		if retained.display.is_empty() or not Typography.recessed_phase_clearance(retained.display,Vector2(width-float(retained.offset_x),18)):
-			return false
-		if i < 2:
-			var identity: Dictionary = retained.identity_layout
-			if float(identity.width)*float(identity.fit) > float(retained.offset_x)-3.0+0.001:
-				return false
-	return true
-
 func _draw_header() -> void:
 	var capture: Profiler = draw_profiler_source.call() if draw_profiler_source.is_valid() else null
 	if capture != null:
@@ -2205,7 +2176,6 @@ func _draw_header() -> void:
 	var starts := [458.0, 572.0, 686.0, 758.0, 884.0]
 	var ends := [565.0, 679.0, 751.0, 877.0, 950.0]
 	var captions := ["NEXT AOS / PRED", "NEXT LOS / PRED", "EXCHANGES", "DEL / DEMAND", "UNSERVED"]
-	var phased := _header_value_phases_supported(values,starts,ends,captions)
 	for i in range(starts.size()):
 		var x: float = starts[i] + shift
 		var right: float = ends[i] + shift
@@ -2217,13 +2187,7 @@ func _draw_header() -> void:
 		if i == 2:
 			_header_readout(i+3,Vector2(right,30),value,15,role,right-x-4.0,HORIZONTAL_ALIGNMENT_RIGHT)
 		else:
-			_draw_header_display(i+3,Vector2(x+4.0,16),value,role,right-x-4.0,not _header_skin_active,Typography.RecessedPhase.CAPTIONS if phased else Typography.RecessedPhase.ALL)
-	if phased:
-		for i in [0,1,3,4]:
-			var x: float = starts[i]+shift
-			var right: float = ends[i]+shift
-			var value: String = values[3+i]
-			_draw_header_display(i+3,Vector2(x+4.0,16),value,_header_value_role(i+3,value,bool(values[8])),right-x-4.0,false,Typography.RecessedPhase.VALUES)
+			_draw_header_display(i+3,Vector2(x+4.0,16),value,role,right-x-4.0,not _header_skin_active)
 	_header_canvas.draw_line(Vector2(0, HEADER_HEIGHT - 1), Vector2(CANVAS.x + shift, HEADER_HEIGHT - 1), frame)
 	if capture != null:
 		capture.end_scope()
@@ -2756,11 +2720,7 @@ class ReadingFace:
 
 	func _draw() -> void:
 		if not display.is_empty():
-			if external_housing and display.layouts.size()>1 and InstrumentDraw.compact_matrix_supported(self) and T.recessed_phase_clearance(display,size):
-				T.draw_recessed_display(self,display,_palette,Vector2.ZERO,true,false,T.RecessedPhase.CAPTIONS)
-				T.draw_recessed_display(self,display,_palette,Vector2.ZERO,true,false,T.RecessedPhase.VALUES)
-			else:
-				T.draw_recessed_display(self,display,_palette,Vector2.ZERO,true,not external_housing)
+			T.draw_recessed_display(self,display,_palette,Vector2.ZERO,true,not external_housing)
 			return
 		var font := P.technical_font()
 		var pitch := ceilf(font.get_height(_pixels))

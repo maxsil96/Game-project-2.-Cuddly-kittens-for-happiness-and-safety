@@ -389,44 +389,7 @@ static func layout_recessed_display(lines: Array, pixels: int, extent: Vector2, 
 	var anchor_x := inner.get_center().x + (widest*0.5 if layouts.size()>1 else 0.0)
 	return {"window":window,"inner":inner,"layouts":layouts,"captions":captions,"pixels":pixels,"pitch":pitch,"baseline":baseline,"digit_height":digit_height,"anchor_x":anchor_x}
 
-# G7 pilot: only reorder captions which are outside a numerical window.
-# Keep the entire value replay (including halo/core order and punctuation)
-# unchanged. Require an authored two-unit caption gap and inset numeric
-# layout. Unknown text outside the supported numeric/empty forms falls back.
-enum RecessedPhase { ALL, CAPTIONS, VALUES }
-
-static func recessed_phase_clearance(display: Dictionary, extent: Vector2) -> bool:
-	if display.is_empty() or extent.x <= 0.0 or extent.y <= 0.0:
-		return false
-	var window: Rect2 = display.window
-	var inner: Rect2 = display.inner
-	var layouts: Array = display.layouts
-	var captions: Array = display.captions
-	if layouts.is_empty() or captions.size() != layouts.size() or not Rect2(Vector2.ZERO,extent).encloses(window):
-		return false
-	if inner != window.grow(-2.0) or inner.size.x <= 0.0 or inner.size.y <= 0.0:
-		return false
-	var font := P.technical_font()
-	for index in range(layouts.size()):
-		var pair: Array = captions[index]
-		if not str(pair[0]).is_empty() and font.get_string_size(pair[0],HORIZONTAL_ALIGNMENT_LEFT,-1,display.pixels).x > window.position.x-2.0+0.001:
-			return false
-		if not str(pair[1]).is_empty() and window.end.x+2.0+font.get_string_size(pair[1],HORIZONTAL_ALIGNMENT_LEFT,-1,display.pixels).x > extent.x+0.001:
-			return false
-		var layout: Dictionary = layouts[index]
-		var fit: float = layout.fit
-		if fit <= 0.0 or fit > 1.0:
-			return false
-		var width: float = float(layout.width)*fit
-		var left: float = float(display.anchor_x)-width*(1.0 if layouts.size()>1 else 0.5)
-		if left < inner.position.x-0.001 or left+width > inner.end.x+0.001:
-			return false
-		for run in layout.runs:
-			if run.get("marker",false) or (not run.segment and not str(run.text).strip_edges().is_empty() and str(run.text) != "--"):
-				return false
-	return true
-
-static func draw_recessed_display(target: CanvasItem, display: Dictionary, palette_id: String, offset: Vector2 = Vector2.ZERO, prepared_skin: bool = false, paint_housing: bool = true, phase: int = RecessedPhase.ALL) -> void:
+static func draw_recessed_display(target: CanvasItem, display: Dictionary, palette_id: String, offset: Vector2 = Vector2.ZERO, prepared_skin: bool = false, paint_housing: bool = true) -> void:
 	if display.is_empty():
 		return
 	var window: Rect2 = display.window
@@ -437,14 +400,12 @@ static func draw_recessed_display(target: CanvasItem, display: Dictionary, palet
 	var y: float = display.baseline + offset.y
 	for index in range(layouts.size()):
 		var pair: Array = display.captions[index]
-		if phase != RecessedPhase.VALUES:
-			if not str(pair[0]).is_empty():
-				draw_label(target,Vector2(offset.x,y),pair[0],palette_id,display.pixels,"muted")
-			if not str(pair[1]).is_empty():
-				draw_label(target,Vector2(window.end.x+2.0,y),pair[1],palette_id,display.pixels,"muted")
-		if phase != RecessedPhase.CAPTIONS:
-			var at := Vector2(float(display.anchor_x)+offset.x,y)
-			draw_prepared_readout(target,at,layouts[index],palette_id,HORIZONTAL_ALIGNMENT_RIGHT if layouts.size()>1 else HORIZONTAL_ALIGNMENT_CENTER,Transform2D.IDENTITY,true)
+		if not str(pair[0]).is_empty():
+			draw_label(target,Vector2(offset.x,y),pair[0],palette_id,display.pixels,"muted")
+		if not str(pair[1]).is_empty():
+			draw_label(target,Vector2(window.end.x+2.0,y),pair[1],palette_id,display.pixels,"muted")
+		var at := Vector2(float(display.anchor_x)+offset.x,y)
+		draw_prepared_readout(target,at,layouts[index],palette_id,HORIZONTAL_ALIGNMENT_RIGHT if layouts.size()>1 else HORIZONTAL_ALIGNMENT_CENTER,Transform2D.IDENTITY,true)
 		y += float(display.pitch)
 
 # conventional is an explicit field-level legibility exception.

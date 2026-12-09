@@ -345,6 +345,8 @@ func _configure_digit_surface(target: CanvasItem) -> void:
 	# textures retained in this surface's draw commands.
 	target.set_meta("_instrument_digit_pool",shared_resources)
 	target.set_meta("_instrument_atlas_punctuation",true)
+	# G9 pilot; only these native COMMS readouts opt in.
+	target.set_meta("_instrument_fused_digits",true)
 
 func _make_button_row(id: String, keys: Array, y: float, button_width: float) -> void:
 	var gap := 4.0

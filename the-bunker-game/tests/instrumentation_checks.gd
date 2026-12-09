@@ -116,6 +116,49 @@ static func run(tree: SceneTree, check: Callable) -> void:
 	check.call(Typography._compact_atlas(atlas_face_b,pool_metric) != first,"Unpooled surface keeps independent native atlas")
 	atlas_face_a.free()
 	atlas_face_b.free()
+	# G9: original masks unchanged; source-over equivalence across all
+	# four palettes, five emissive roles, digits and both ghost modes.
+	# This is a CPU pixel arithmetic check, not a rendered parity test.
+	for palette in P.IDS:
+		for fused_metric in [Vector3i(5,9,1),Vector3i(8,13,1),Vector3i(11,19,2)]:
+			var original := Typography.compact_digit_bitmap(fused_metric)
+			var fused := Typography.compact_fused_digit_bitmap(fused_metric,palette)
+			var preserved := fused.get_region(Rect2i(Vector2i.ZERO,original.get_size()))
+			check.call(preserved.get_data() == original.get_data(),"G9 retains every white-mask texel")
+			var max_error := 0.0
+			for ri in range(Typography.FUSED_ROLES.size()):
+				var role: String = Typography.FUSED_ROLES[ri]
+				var ink := Typography.compact_led_core(palette,role)
+				var halo_ink := Typography.compact_led_halo(palette,role)
+				for ghosts in [false,true]:
+					for digit in range(10):
+						var core := Typography.compact_atlas_region(digit,fused_metric,ghosts)
+						var halo := Typography.compact_halo_region(digit,fused_metric)
+						var region := Typography.compact_fused_region(digit,fused_metric,ri,ghosts)
+						for y in range(region.size.y):
+							for x in range(region.size.x):
+								var pos := Vector2i(x,y)
+								var cp := pos-Vector2i.ONE
+								var ca := original.get_pixelv(core.position+cp).a if Rect2i(Vector2i.ZERO,core.size).has_point(cp) else 0.0
+								var ha := original.get_pixelv(halo.position+pos).a
+								var pixel := fused.get_pixelv(region.position+pos)
+								for bg in [Color.BLACK,Color.WHITE,P.color(palette,"background")]:
+									var reference := bg.blend(Color(halo_ink,ha*halo_ink.a)).blend(Color(ink,ca*ink.a))
+									var candidate := bg.blend(pixel)
+									max_error = maxf(max_error,maxf(absf(reference.r-candidate.r),maxf(absf(reference.g-candidate.g),absf(reference.b-candidate.b))))
+			check.call(max_error <= 2.0/255.0,"G9 composed RGBA8 glyphs within two channel levels of mathematical reference")
+	check.call(Typography.fused_role_index("text") == Typography.fused_role_index("text_bright") and Typography.fused_role_index("muted") == -1,"G9 role mapping preserves original muted path")
+	var fused_pool := Resources.new()
+	var fused_face := Control.new()
+	fused_face.set_meta("_instrument_digit_pool",fused_pool)
+	fused_face.set_meta("_instrument_fused_digits",true)
+	var fused_a := Typography._compact_atlas(fused_face,pool_metric,"amber")
+	var fused_b := Typography._compact_atlas(fused_face,pool_metric,"amber")
+	var fused_c := Typography._compact_atlas(fused_face,pool_metric,"phosphor")
+	var original_a := Typography._compact_atlas(fused_face,pool_metric)
+	check.call(fused_a == fused_b and fused_a != fused_c and fused_a != original_a and fused_pool.comms_digit_atlases.size() == 3,"G9 variants have bounded independent palette/metric identity")
+	check.call(Typography.compact_fusion_palette(fused_face,"amber").is_empty(),"G9 unsupported surface keeps original atlas")
+	fused_face.free()
 	# Actual completion must not round up to a fully lit track.
 	for count in [6,8,24]:
 		check.call(Draw.progress_segment_count(-1.0,count) == -1 and Draw.progress_segment_count(0.0,count) == 0,"Unknown progress and known zero remain distinct")

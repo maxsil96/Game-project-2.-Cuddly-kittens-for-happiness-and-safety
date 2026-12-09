@@ -8,6 +8,8 @@ const COMPACT_ATLAS_LIMIT := 8
 const COMPACT_GHOST_ALPHA := 0.15
 const COMPACT_HALO_EDGE_ALPHA := 0.16
 const COMPACT_HALO_CORNER_ALPHA := 0.07
+# G9 pilot: the text and text_bright roles have identical LED colors.
+const FUSED_ROLES := ["text_bright", "accent", "warning", "alert_warning", "alert_caution"]
 
 # Seven-segment masks: top, upper right, lower right, bottom,
 # lower left, upper left, middle. No font or texture dependency.
@@ -96,18 +98,88 @@ static func compact_digit_bitmap(metrics: Vector3i) -> Image:
 					bitmap.set_pixelv(halo.position+p+Vector2i.ONE,Color(1,1,1,alpha))
 	return bitmap
 
-# Bounded immutable texture resources, independent of palette/value.
-# Local references retain command-list lifetime. An explicit shared owner
-# uses identical CPU-authored masks and never mutates a resident texture.
-static func _compact_atlas(target: CanvasItem, metrics: Vector3i) -> ImageTexture:
+# Palette-specific immutable glyph resource; not a cached readout or panel.
+# Preserve the original three mask rows and their exact coordinates so
+# punctuation and unlit roles remain on the same texture.
+static func fused_role_index(role: String) -> int:
+	return FUSED_ROLES.find("text_bright" if role == "text" else role)
+
+static func compact_fused_region(digit: int, metrics: Vector3i, role_index: int, ghosts: bool) -> Rect2i:
+	var cell := Vector2i(metrics.x+2,metrics.y+2)
+	return Rect2i(digit*cell.x,(3+2*role_index+int(ghosts))*cell.y,cell.x,cell.y)
+
+# Source-over halo then core on a transparent pixel. Both input masks
+# are the actual quantized original RGBA8 alpha values. RGB is straight
+# (not premultiplied), so the native blend mode remains unchanged.
+static func compact_composite_pixel(core_alpha: float, halo_alpha: float, ink: Color, halo_ink: Color) -> Color:
+	var core := Color(ink,ink.a*core_alpha)
+	var halo := Color(halo_ink,halo_ink.a*halo_alpha)
+	if core.a == 1.0 or halo.a == 0.0:
+		return core
+	if core.a == 0.0:
+		return halo
+	return halo.blend(core)
+
+static func compact_fused_digit_bitmap(metrics: Vector3i, palette_id: String) -> Image:
+	var masks := compact_digit_bitmap(metrics)
+	var cell := Vector2i(metrics.x+2,metrics.y+2)
+	var bitmap := Image.create_empty(masks.get_width(),(3+2*FUSED_ROLES.size())*cell.y,false,Image.FORMAT_RGBA8)
+	bitmap.fill(Color(1,1,1,0))
+	bitmap.blit_rect(masks,Rect2i(Vector2i.ZERO,masks.get_size()),Vector2i.ZERO)
+	# Nine possible alpha combinations per role; avoid repeated blending
+	# while authoring the ten digit cells. No value-dependent textures.
+	for role_index in range(FUSED_ROLES.size()):
+		var role: String = FUSED_ROLES[role_index]
+		var ink := compact_led_core(palette_id,role)
+		var halo_ink := compact_led_halo(palette_id,role)
+		var colors: Dictionary = {}
+		for ghosts in [false,true]:
+			for digit in range(10):
+				var core := compact_atlas_region(digit,metrics,ghosts)
+				var halo := compact_halo_region(digit,metrics)
+				var dest := compact_fused_region(digit,metrics,role_index,ghosts)
+				for y in range(cell.y):
+					for x in range(cell.x):
+						var pos := Vector2i(x,y)
+						var cp := pos-Vector2i.ONE
+						var ca := masks.get_pixelv(core.position+cp).a if Rect2i(Vector2i.ZERO,core.size).has_point(cp) else 0.0
+						var ha := masks.get_pixelv(halo.position+pos).a
+						var key := Vector2i(roundi(ca*255.0),roundi(ha*255.0))
+						if not colors.has(key):
+							colors[key] = compact_composite_pixel(ca,ha,ink,halo_ink)
+						bitmap.set_pixelv(dest.position+pos,colors[key])
+	return bitmap
+
+# The normal white-mask resource remains available under all conditions.
+# Only opted-in COMMS surfaces in the native Compatibility presentation
+# use composed colors. Non-white ancestor modulation changes two-pass
+# alpha semantics; custom materials are likewise outside the contract.
+static func compact_fusion_palette(target: CanvasItem, palette_id: String) -> String:
+	if not target.get_meta("_instrument_fused_digits",false) or not target.has_meta("_instrument_digit_pool") or palette_id not in P.IDS:
+		return ""
+	if target.texture_filter != CanvasItem.TEXTURE_FILTER_NEAREST or not Draw.compact_geometry_supported(target):
+		return ""
+	var item: CanvasItem = target
+	while item != null:
+		if item.modulate != Color.WHITE or item.self_modulate != Color.WHITE or item.material != null:
+			return ""
+		item = item.get_parent_item()
+	return palette_id
+
+# Bounded immutable resources. The palette variant is part of the key;
+# local refs protect textures retained in command lists. The existing
+# metric-only pool path is unchanged for nonparticipating surfaces.
+static func _compact_atlas(target: CanvasItem, metrics: Vector3i, fused_palette: String = "") -> ImageTexture:
 	var atlases: Dictionary = target.get_meta("_instrument_digit_atlases",{})
-	if not atlases.has(metrics):
+	var key: Variant = metrics if fused_palette.is_empty() else "%s:%s" % [metrics,fused_palette]
+	if not atlases.has(key):
 		if atlases.size() >= COMPACT_ATLAS_LIMIT:
 			atlases.erase(atlases.keys()[0])
 		var owner = target.get_meta("_instrument_digit_pool") if target.has_meta("_instrument_digit_pool") else null
-		atlases[metrics] = owner.compact_digit_atlas(metrics,compact_digit_bitmap) if owner != null else ImageTexture.create_from_image(compact_digit_bitmap(metrics))
+		var factory: Callable = compact_digit_bitmap if fused_palette.is_empty() else compact_fused_digit_bitmap.bind(fused_palette)
+		atlases[key] = owner.compact_digit_atlas(metrics,factory,fused_palette) if owner != null else ImageTexture.create_from_image(factory.call(metrics))
 		target.set_meta("_instrument_digit_atlases",atlases)
-	return atlases[metrics]
+	return atlases[key]
 
 # Same destination rectangle and color; a constant white texel of the
 # existing mask removes an intervening default-white texture switch.
@@ -115,9 +187,9 @@ static func _compact_atlas(target: CanvasItem, metrics: Vector3i) -> ImageTextur
 static func compact_solid_region(metrics: Vector3i) -> Rect2i:
 	return Rect2i(compact_atlas_region(8,metrics,false).position,Vector2i.ONE)
 
-static func _compact_fill(target: CanvasItem, rect: Rect2, ink: Color, metrics: Vector3i) -> void:
+static func _compact_fill(target: CanvasItem, rect: Rect2, ink: Color, metrics: Vector3i, fused_palette: String = "") -> void:
 	if target.get_meta("_instrument_atlas_punctuation",false) and target.texture_filter == CanvasItem.TEXTURE_FILTER_NEAREST:
-		target.draw_texture_rect_region(_compact_atlas(target,metrics),rect,Rect2(compact_solid_region(metrics)),ink)
+		target.draw_texture_rect_region(_compact_atlas(target,metrics,fused_palette),rect,Rect2(compact_solid_region(metrics)),ink)
 	else:
 		target.draw_rect(rect,ink)
 
@@ -138,14 +210,19 @@ static func compact_led_halo(palette_id: String, role: String) -> Color:
 		return P.color(palette_id,role)
 	return Color.TRANSPARENT
 
-static func _compact_glyph(target: CanvasItem, at: Vector2, ch: String, pixels: int, ink: Color, screen: Transform2D, ghosts: bool, halo_ink: Color) -> void:
+static func _compact_glyph(target: CanvasItem, at: Vector2, ch: String, pixels: int, ink: Color, screen: Transform2D, ghosts: bool, halo_ink: Color, fused_palette: String = "", role_index: int = -1) -> void:
 	var scale := Vector2(screen.x.x,screen.y.y)
 	var metrics := compact_digit_metrics(pixels,scale)
 	var pixel_origin := (screen * at).round() - Vector2(0,metrics.y)
 	var origin := (pixel_origin-screen.origin)/scale
 	if _numeric_char(ch):
 		var region := compact_atlas_region(int(ch),metrics,ghosts)
-		var atlas := _compact_atlas(target,metrics)
+		var atlas := _compact_atlas(target,metrics,fused_palette)
+		if not fused_palette.is_empty() and role_index >= 0 and halo_ink.a > 0.0:
+			var fused := compact_fused_region(int(ch),metrics,role_index,ghosts)
+			var dest := Rect2(origin-Vector2.ONE/scale,Vector2(fused.size)/scale)
+			target.draw_texture_rect_region(atlas,dest,Rect2(fused),Color.WHITE)
+			return
 		if halo_ink.a > 0.0:
 			var halo := compact_halo_region(int(ch),metrics)
 			var halo_dest := Rect2(origin-Vector2.ONE/scale,Vector2(halo.size)/scale)
@@ -155,17 +232,17 @@ static func _compact_glyph(target: CanvasItem, at: Vector2, ch: String, pixels: 
 	elif ch == "." or ch == ":":
 		var dot := Vector2.ONE*metrics.z
 		if ch == ".":
-			_compact_fill(target,Rect2(origin+Vector2(0,metrics.y-metrics.z)/scale,dot/scale),ink,metrics)
+			_compact_fill(target,Rect2(origin+Vector2(0,metrics.y-metrics.z)/scale,dot/scale),ink,metrics,fused_palette)
 		else:
 			for y in [0.3,0.7]:
-				_compact_fill(target,Rect2(origin+Vector2(0,floorf(metrics.y*y))/scale,dot/scale),ink,metrics)
+				_compact_fill(target,Rect2(origin+Vector2(0,floorf(metrics.y*y))/scale,dot/scale),ink,metrics,fused_palette)
 	elif ch == "/":
 		target.draw_line(origin+Vector2(metrics.x-1,1)/scale,origin+Vector2(0,metrics.y-1)/scale,ink,1.0/minf(scale.x,scale.y))
 	else:
 		var bar := compact_digit_bar(6,metrics)
-		_compact_fill(target,Rect2(origin+Vector2(bar.position)/scale,Vector2(bar.size)/scale),ink,metrics)
+		_compact_fill(target,Rect2(origin+Vector2(bar.position)/scale,Vector2(bar.size)/scale),ink,metrics,fused_palette)
 		if ch == "+":
-			_compact_fill(target,Rect2(origin+Vector2(floorf(float(metrics.x-metrics.z)*0.5),maxf(0.0,float(bar.position.y-2)))/scale,Vector2(metrics.z,minf(5.0,float(metrics.y)))/scale),ink,metrics)
+			_compact_fill(target,Rect2(origin+Vector2(floorf(float(metrics.x-metrics.z)*0.5),maxf(0.0,float(bar.position.y-2)))/scale,Vector2(metrics.z,minf(5.0,float(metrics.y)))/scale),ink,metrics,fused_palette)
 
 static func _glyph(target: CanvasItem, at: Vector2, ch: String, pixels: int, ink: Color) -> void:
 	var pitch := _segment_width(ch, pixels)
@@ -428,6 +505,7 @@ static func draw_prepared_readout(target: CanvasItem, at: Vector2, layout: Dicti
 	# use the pixel grid for positive, axis-aligned compact readouts.
 	var screen := target.get_screen_transform() * draw_transform
 	var snap_compact := absf(screen.x.y) < 0.00001 and absf(screen.y.x) < 0.00001 and screen.x.x >= 0.65 and screen.y.y >= 0.65
+	var fused_palette := compact_fusion_palette(target,palette_id) if snap_compact else ""
 	var x := 0.0
 	var compact_run := false
 	var next_pixel_x := 0.0
@@ -436,12 +514,14 @@ static func draw_prepared_readout(target: CanvasItem, at: Vector2, layout: Dicti
 	var ink := Color.TRANSPARENT
 	var led_ink := Color.TRANSPARENT
 	var halo_ink := Color.TRANSPARENT
+	var role_index := -1
 	for run in layout.runs:
 		var next_role: String = run.role
 		if next_role != last_role:
 			ink = P.color(palette_id, next_role)
 			led_ink = compact_led_core(palette_id,next_role)
 			halo_ink = compact_led_halo(palette_id,next_role)
+			role_index = fused_role_index(next_role)
 			last_role = next_role
 		if run.get("marker", false):
 			compact_run = false
@@ -450,7 +530,7 @@ static func draw_prepared_readout(target: CanvasItem, at: Vector2, layout: Dicti
 			if snap_compact and int(run.pixels) < 14 and compact_pixel_advance("0",run.pixels,screen.x.x) >= 4:
 				if not compact_run:
 					next_pixel_x = roundf((screen*Vector2(x,0)).x)
-				_compact_glyph(target,Vector2((next_pixel_x-screen.origin.x)/screen.x.x,0),run.text,run.pixels,led_ink,screen,ghost_segments,halo_ink)
+				_compact_glyph(target,Vector2((next_pixel_x-screen.origin.x)/screen.x.x,0),run.text,run.pixels,led_ink,screen,ghost_segments,halo_ink,fused_palette,role_index)
 				next_pixel_x += compact_pixel_advance(run.text,run.pixels,screen.x.x)
 				compact_run = true
 			else:

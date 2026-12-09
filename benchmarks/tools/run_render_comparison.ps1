@@ -2,6 +2,7 @@
 [CmdletBinding()]
 param(
     [string]$GodotExe,
+    [string]$GitExe,
     [string]$BaselineRef = '1c5f23d889513f783a76210a2882559661aca308',
     [string]$CandidateRef = 'HEAD',
     [ValidateRange(1,10)][int]$SampleSeconds = 1,
@@ -12,8 +13,24 @@ Set-StrictMode -Version Latest
 $ErrorActionPreference = 'Stop'
 if ($env:OS -ne 'Windows_NT') { throw 'Requires an interactive Windows desktop.' }
 $repoRoot = (Resolve-Path (Join-Path $PSScriptRoot '..\..')).Path
+# GitHub Desktop bundles Git but does not normally put it on PATH.
+if (-not $GitExe) {
+    $command = Get-Command git.exe -CommandType Application -ErrorAction SilentlyContinue | Select-Object -First 1
+    if ($command) { $GitExe = $command.Source }
+}
+if (-not $GitExe -and $env:LOCALAPPDATA) {
+    $desktopRoot = Join-Path $env:LOCALAPPDATA 'GitHubDesktop'
+    $bundled = @(Get-ChildItem -LiteralPath $desktopRoot -Directory -Filter 'app-*' -ErrorAction SilentlyContinue |
+        Sort-Object LastWriteTimeUtc -Descending |
+        ForEach-Object { Join-Path $_.FullName 'resources\app\git\cmd\git.exe' } |
+        Where-Object { Test-Path -LiteralPath $_ -PathType Leaf })
+    if ($bundled.Count) { $GitExe = $bundled[0] }
+}
+if (-not $GitExe) { throw 'Git not found on PATH or in GitHub Desktop. Specify -GitExe with the full executable path.' }
+$GitExe = (Resolve-Path -LiteralPath $GitExe).Path
+Write-Host "Using Git: $GitExe"
 function Invoke-Git([string[]]$Arguments) {
-    $out = & git -C $repoRoot @Arguments
+    $out = & $GitExe -C $repoRoot @Arguments
     if ($LASTEXITCODE -ne 0) { throw "Git failed: $($Arguments -join ' ')" }
     return $out
 }
@@ -35,6 +52,15 @@ if ($GodotExe -match '_console\.exe$') {
 }
 if (@(Invoke-Git @('status','--porcelain','--untracked-files=no')).Count) {
     Write-Warning 'Tracked local changes are NOT tested; only committed revisions are used.'
+}
+# The default diagnostic commit may not yet be present in a Desktop clone.
+# Fetch only that branch when the pinned default is missing; never checkout it.
+if ($BaselineRef -eq '1c5f23d889513f783a76210a2882559661aca308') {
+    $null = & $GitExe -C $repoRoot cat-file -e "$BaselineRef^{commit}" 2>$null
+    if ($LASTEXITCODE -ne 0) {
+        Write-Host 'Fetching the pinned main diagnostic baseline from origin.'
+        $null = Invoke-Git @('fetch','--no-tags','origin','diagnostics/comms-render-timing-main')
+    }
 }
 $baseline = [string](Invoke-Git @('rev-parse','--verify',"$BaselineRef^{commit}"))
 $candidate = [string](Invoke-Git @('rev-parse','--verify',"$CandidateRef^{commit}"))

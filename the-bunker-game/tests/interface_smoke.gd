@@ -63,6 +63,7 @@ func _check_no_hover_tooltip_sources() -> void:
 
 func _run() -> void:
 	_check_no_hover_tooltip_sources()
+	await preload("res://tests/instrumentation_checks.gd").run(self, check)
 	var native = [KEY_F15, KEY_F16, KEY_F17, KEY_F18, KEY_F19, KEY_F20, KEY_F21, KEY_F24, KEY_F23, KEY_F22]
 	var regular = [KEY_F1, KEY_F2, KEY_F3, KEY_F4, KEY_F5, KEY_F6, KEY_F7, KEY_F8, KEY_F9, KEY_F10]
 	for slot in range(10):

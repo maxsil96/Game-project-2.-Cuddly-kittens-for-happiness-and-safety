@@ -6671,6 +6671,14 @@ func _test_comms_live_indications() -> void:
 	check(not power_display.display.is_empty() and power_display.display.window == power_warning.display.window and power_warning.display.window == power_unknown.display.window and power_display.display.captions[0][1] == "kW","Power window keeps both terms together and printed unit outside")
 	check(power_warning.display.layouts[0].runs[0].role == "warning" and not power_unknown.display.layouts[0].runs[0].segment,"Power window preserves warning and unavailable semantics")
 	check(is_same(power_unknown,comms._header_display(6,"--","muted",115.0)),"Unchanged header display retains prepared layout")
+	var typography = preload("res://ui/instrumentation/instrument_typography.gd")
+	check(typography.recessed_phase_clearance(power_display.display,Vector2(115,18)), "G7 accepts a bounded power window")
+	check(typography.recessed_phase_clearance(power_unknown.display,Vector2(115,18)), "G7 preserves unavailable reading")
+	var overlap_display: Dictionary = power_display.display.duplicate(true)
+	overlap_display.anchor_x = overlap_display.window.position.x
+	check(not typography.recessed_phase_clearance(overlap_display,Vector2(115,18)), "G7 rejects value overlapping housing margin")
+	check(not typography.recessed_phase_clearance(power_display.display,Vector2(10,18)), "G7 rejects insufficient extent")
+	check(not comms._header_value_phases_supported(comms._header_key,[458.0,572.0,686.0,758.0,884.0],[565.0,679.0,751.0,877.0,950.0],["NEXT AOS / PRED","NEXT LOS / PRED","EXCHANGES","DEL / DEMAND","UNSERVED"]), "G7 headless keeps original painter")
 	var heat_face = comms._reading_faces[comms._heat_labels["SAT-01"]]
 	var heat_layouts: Array = heat_face.layouts
 	for label in [comms._vhf_supply,comms._rack_supply["NET-01"],comms._rack_supply["NET-02"]]:

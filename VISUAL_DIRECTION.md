@@ -81,6 +81,27 @@ Animate real activity where it improves comprehension or atmosphere: signal prop
 
 Subtle scanlines, phosphor glow, softness, noise or minor display imperfections may reinforce the reference aesthetic. Treat these as adjustable presentation effects, not prerequisites for the visual identity. Keep critical text and symbols sharp and usable, including with effects disabled. Profile expensive effects on target hardware before imposing them or reducing game functionality.
 
+### Station execution indicator — selected refinement direction
+
+A compact, non-interactive serial-word indicator (workshop concept R) is the owner-selected direction for further refinement, not yet a production implementation. Replace the leftmost decorative MFD workspace heading in the existing footer row between alerts and bottom softkeys, without increasing the shell height or losing meaningful context/status/command feedback. Inspect current heading uses before replacement.
+
+Use ten evenly spaced rectangular bit cells in a shallow recessed track, with palette accent for lit bits and subdued panel fill for unlit bits; no individual bright outlines, trails, reel icons, apparent progress scale or alarm colors. Aim for roughly 140 × 16 logical px including the provisional `SHIFT` legend. The indicator represents supervisory execution, not actual traffic, storage I/O, CPU load or random equipment telemetry. Its synthetic serial pattern deliberately resembles digital logic.
+
+Refined comparison pattern: a fixed circular sequence of 128 bits, shown below in 16-bit groups for readability. Concatenate the lines without spaces; at phase `p`, cell `i` displays bit `(p + i) % 128` for `i = 0..9`. Advance the phase by one to scroll left, with seamless wrap. Unequal groups of one to three lit bits and one to five dark bits give an irregular appearance without a random generator or changing duty cycle between loops.
+
+```text
+1000011001000111
+0000100101000110
+0001001110010000
+0110100001001100
+0100000111010001
+1001000011010010
+0000111000100110
+0001000110010000
+```
+
+Prototype at 350 ms per step (44.8 s per complete loop); evaluate at actual footer size and across all palettes before finalizing cadence, legend or proportions. The workshop may use one visibility-gated synthetic timer; production progression must reflect actual station execution, not merely terminal responsiveness. Bound the visible cadence at accelerated time, freeze the current phase when paused and resume without resetting it. Use a small independent retained CanvasItem and redraw only on visible state changes; no per-frame processing, shader, new texture, or shell-wide invalidation. Do not introduce model work or broaden publication for this indicator. Production integration and performance/graphical acceptance are still pending.
+
 ## Asset workflow
 
 Develop static artwork independently of live instruments. Keep production assets under `the-bunker-game/assets/`, grouped by purpose as needed; reference screenshots stay outside the Godot project. Prefer editable SVG for monochrome technical illustrations, transparent PNG for raster imagery and GLB for 3D models where useful. Use original or appropriately licensed assets, not copied reference artwork. Keep source files and necessary Godot import metadata in version control; do not commit the generated .godot cache or every artistic iteration.

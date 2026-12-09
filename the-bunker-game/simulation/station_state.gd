@@ -1466,7 +1466,7 @@ func logistics_material_reading() -> Dictionary:
 func request_repair_material_for_scenario(category: String, units: int) -> bool:
 	return _reclamation_production and not repair_jobs.has_jobs() and not return_material.has_order() and material_order.begin(Electrical.TIE_SERVICE_TARGET, category, units, warehouse)
 
-# Model cancellation boundary for the future job control. Unallocated
+# Model cancellation boundary for the installed job control. Unallocated
 # authorization can retire immediately; committed custody follows the
 # existing material return protocol. No mid-sortie cancellation.
 func cancel_repair_job(job_id: int) -> bool:
@@ -2174,6 +2174,15 @@ func _valid_repair_job_boundary(order: Dictionary) -> bool:
 			return false
 	return true
 
+# A failed field procedure retains intact cargo until actual bay unloading.
+# Find the exact outcome, never infer failure from absence of a success.
+func _tie_repair_outcome(order_id: int, saved_logistics: Dictionary) -> Dictionary:
+	for pending in saved_logistics.pending_services:
+		if pending.order == order_id and pending.kind == Logistics.REPAIR and pending.target == Electrical.TIE_SERVICE_TARGET:
+			return pending
+	var received: Dictionary = electrical.service_evidence(Electrical.TIE_SERVICE_TARGET).outcomes.get(Logistics.REPAIR, {})
+	return received if received.get("order") == order_id else {}
+
 func _valid_material_repair_boundary(saved_logistics: Dictionary, now: int) -> bool:
 	var held := {}
 	for cargo: MaterialOrder in _material_assignments.values():
@@ -2183,6 +2192,10 @@ func _valid_material_repair_boundary(saved_logistics: Dictionary, now: int) -> b
 		var drone: String = record.drone
 		if held.has(drone) or not saved_logistics.drones.has(drone) or drone not in saved_logistics.bays[Logistics.REPAIR_BAY].slots or saved_logistics.drones[drone].disabled or saved_logistics.drones[drone].routine or saved_logistics.missions.has(drone) or saved_logistics.retrievals.has(drone) or record.service_order >= saved_logistics.next_order:
 			return false
+		if record.target == Electrical.TIE_SERVICE_TARGET:
+			var outcome := _tie_repair_outcome(record.service_order, saved_logistics)
+			if outcome.get("success") != false or outcome.get("drone") != drone or now < int(outcome.get("completed_at", now)) + Logistics.SCRAP_RETURN_SECONDS:
+				return false
 		held[drone] = true
 	var local_cargo := material_for_target(Warehouse.REPLACEMENT_TARGET)
 	var local_order: Dictionary = local_cargo.export_state().order if local_cargo != null and not local_cargo.is_shared_shipment() else {}
@@ -2217,14 +2230,16 @@ func _valid_material_repair_boundary(saved_logistics: Dictionary, now: int) -> b
 			if requirement.is_empty() or requirement.diagnosis_at != order.diagnosis_at:
 				return false
 			bound = true
-		elif not order.is_empty() and order.phase == MaterialOrder.FAILED_RETURN and order.drone == id and order.service_order == mission.order:
-			var outcome: Dictionary = electrical.service_evidence(Electrical.TIE_SERVICE_TARGET).outcomes.get(Logistics.REPAIR, {})
-			for pending in saved_logistics.pending_services:
-				if pending.order == mission.order:
-					outcome = pending
-			if outcome.get("order") != mission.order or outcome.get("success") != false:
+		else:
+			var outcome := _tie_repair_outcome(mission.order, saved_logistics)
+			if outcome.is_empty():
 				return false
-			bound = true
+			if not outcome.success:
+				# The reverse direction matters: removing both the failed lot
+				# and its authorization must not make the saved mission valid.
+				if order.is_empty() or order.phase != MaterialOrder.FAILED_RETURN or order.drone != id or order.service_order != mission.order:
+					return false
+				bound = true
 	return order.is_empty() or order.phase not in [MaterialOrder.CARRIED, MaterialOrder.FAILED_RETURN] or bound
 
 # A delivery has no external repair report. Its reciprocal record stays

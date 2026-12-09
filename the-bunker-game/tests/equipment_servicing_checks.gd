@@ -267,6 +267,10 @@ static func _check_failed_material_repair(check: Callable) -> void:
 	check.call(failed.recovered_contact.is_empty() and failed.reclamation_return.is_empty(), "Failed repair produces no recovered contact")
 	restored = State.new(Fixture.new())
 	check.call(restored.restore_candidate(failed).is_empty() and restored.export_state() == failed, "Failed sortie retains matching returned-cargo identity")
+	var missing_cargo := failed.duplicate(true)
+	missing_cargo.material_assignments.erase(Electrical.TIE_SERVICE_TARGET)
+	missing_cargo.repair_jobs.jobs.clear()
+	check.call(State.new(Fixture.new()).restore_candidate(missing_cargo) == "INCONSISTENT REPAIR MATERIAL MISSION", "Reject failed returning BT-01 mission with both cargo and authorization removed")
 	session.advance(float(Logistics.SCRAP_RETURN_SECONDS - 1))
 	check.call(state.material_status_for("BT-01") == State.MaterialOrder.FAILED_RETURN, "Unused cargo cannot leave returning drone early")
 	# Counterfactual destination saturation at actual bay-arrival boundary.
@@ -313,6 +317,10 @@ static func _check_failed_material_repair(check: Callable) -> void:
 		var held_copy := State.new(Fixture.new())
 		var held_problem := held_copy.restore_candidate(held_snapshot)
 		check.call(held_problem.is_empty() and held_copy.export_state() == held_snapshot, "Held drone cargo restores: " + held_problem)
+		var foreign_order := held_snapshot.duplicate(true)
+		foreign_order.material_assignments["BT-01"].service_order = held_snapshot.logistics.next_order - 1 if held_snapshot.material_assignments["BT-01"].service_order != held_snapshot.logistics.next_order - 1 else 1
+		if foreign_order.material_assignments["BT-01"].service_order != held_snapshot.material_assignments["BT-01"].service_order:
+			check.call(not State.new(Fixture.new()).restore_candidate(foreign_order).is_empty(), "Reject parked BT-01 cargo without its exact failed outcome")
 		held_state.logistics.set_material_pickup_operational_for_scenario(true)
 		held_state.refresh_communications_power()
 		for i in range(120):
@@ -1026,6 +1034,8 @@ static func _check_handler_material_delivery(check: Callable, emergency: bool, d
 		return
 	var ordinary := session.equipment_service_command(Logistics.REPAIR, target)
 	check.call(ordinary.accepted and (not state.material_order.has_order() if emergency else state.material_order.target_id() == target), "Diagnosed local procedure authorizes ordinary fulfillment or waits unallocated behind blocked machinery")
+	var duplicate := session.equipment_service_command(Logistics.REPAIR, target)
+	check.call(not duplicate.accepted and String(duplicate.message).begins_with("HND-01 / REPAIR"), "Ordinary rejected authorization is not labelled emergency")
 	var stock: int = state.warehouse.reclamation_capacity_inputs().stored[category]
 	if emergency:
 		var result := session.equipment_service_command("EMERGENCY", target)

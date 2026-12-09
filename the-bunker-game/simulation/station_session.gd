@@ -399,12 +399,13 @@ func equipment_service_command(kind: String, target: String, expected_job_id: in
 		return {"accepted": false, "message": "EMERGENCY / LOGISTICS RECOVERY ONLY"}
 	if target == Warehouse.REPLACEMENT_TARGET and (kind == "EMERGENCY" or (kind == Logistics.REPAIR and not state.warehouse.replacement_requirement().is_empty())):
 		var emergency_requested := kind == "EMERGENCY"
+		var label := "EMERGENCY" if emergency_requested else "HND-01 / REPAIR"
 		var available := state.handler_material_availability(emergency_requested)
 		if not available.available:
-			return {"accepted": false, "message": "EMERGENCY / " + String(available.reason)}
+			return {"accepted": false, "message": label + " / " + String(available.reason)}
 		var emergency := state.request_handler_material(emergency_requested)
 		if emergency.is_empty():
-			return {"accepted": false, "message": "EMERGENCY / DISPATCH UNAVAILABLE"}
+			return {"accepted": false, "message": label + (" / DISPATCH UNAVAILABLE" if emergency_requested else " / AUTHORIZATION UNAVAILABLE")}
 		state.refresh_communications_power()
 		_publish_readings()
 		if emergency_requested:

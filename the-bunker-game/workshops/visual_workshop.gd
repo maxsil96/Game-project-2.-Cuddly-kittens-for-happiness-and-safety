@@ -2,6 +2,8 @@ extends Control
 ## Standalone presentation laboratory. No simulation or production navigation.
 
 const P = preload("res://ui/palettes.gd")
+const RegisterStudy = preload("res://workshops/register_study.gd")
+var register_samples: Array[RegisterStudy] = []
 var palette_id := "phosphor"
 var specimens: Array = []
 var matrix: PanelSample
@@ -328,28 +330,21 @@ func _ready() -> void:
 	var studies_page := VBoxContainer.new()
 	studies_page.add_theme_constant_override("separation", 7)
 	body.add_child(studies_page)
-	var components_tab := Button.new()
-	components_tab.text = "COMPONENTS"
-	toolbar.add_child(components_tab)
-	var studies_tab := Button.new()
-	studies_tab.text = "MFD + PANELS"
-	toolbar.add_child(studies_tab)
-	components_tab.toggle_mode = true
-	studies_tab.toggle_mode = true
-	components_tab.set_pressed_no_signal(true)
-	studies_page.hide()
-	components_tab.pressed.connect(func() -> void:
-		component_page.show()
-		studies_page.hide()
-		components_tab.set_pressed_no_signal(true)
-		studies_tab.set_pressed_no_signal(false)
-		scroll.scroll_vertical = 0)
-	studies_tab.pressed.connect(func() -> void:
-		component_page.hide()
-		studies_page.show()
-		components_tab.set_pressed_no_signal(false)
-		studies_tab.set_pressed_no_signal(true)
-		scroll.scroll_vertical = 0)
+	var registers_page := VBoxContainer.new()
+	registers_page.add_theme_constant_override("separation", 6)
+	body.add_child(registers_page)
+	var pages: Array[Control] = [component_page, studies_page, registers_page]
+	var tabs: Array[Button] = []
+	for tab_name in ["COMPONENTS", "MFD + PANELS", "REGISTERS"]:
+		var tab := Button.new()
+		tab.text = tab_name
+		tab.toggle_mode = true
+		toolbar.add_child(tab)
+		tabs.append(tab)
+	for index in range(tabs.size()):
+		tabs[index].pressed.connect(_show_workshop_page.bind(index, pages, tabs, scroll))
+	_show_workshop_page(0, pages, tabs, scroll)
+	_build_register_studies(registers_page)
 	body = component_page
 	_build_mfd_studies(studies_page)
 	_heading(body, "APPROVED WORKSHOP BASELINE", 14)
@@ -451,6 +446,48 @@ func _ready() -> void:
 	_heading(body, "EXPLORATORY / NO LIVE STATION COMMANDS OR TELEMETRY", 12)
 	_apply_palette(palette_id)
 	_update_feedback()
+
+func _show_workshop_page(index: int, pages: Array[Control], tabs: Array[Button], scroll: ScrollContainer) -> void:
+	for i in range(pages.size()):
+		pages[i].visible = i == index
+		tabs[i].set_pressed_no_signal(i == index)
+	scroll.scroll_vertical = 0
+
+func _build_register_studies(parent: Control) -> void:
+	_heading(parent, "07 / PRODUCTION REGISTER STUDIES", 17)
+	_heading(parent, "Fixed logical dimensions / identical synthetic readings / no live equipment", 12)
+	var controls := HBoxContainer.new()
+	parent.add_child(controls)
+	var groups: Array[VBoxContainer] = []
+	var tabs: Array[Button] = []
+	var names := ["WAREHOUSE", "LOGISTICS", "ELECTRICAL"]
+	var variants := ["A / PRODUCTION REFERENCE", "B / RECESSED INSTRUMENT", "C / HEADER FACEPLATE", "D / INSET READOUT FIELDS"]
+	for kind in range(names.size()):
+		var button := Button.new()
+		button.text = names[kind]
+		button.toggle_mode = true
+		controls.add_child(button)
+		tabs.append(button)
+		var group := VBoxContainer.new()
+		group.add_theme_constant_override("separation", 5)
+		parent.add_child(group)
+		groups.append(group)
+		for variant in range(variants.size()):
+			_heading(group, variants[variant], 13)
+			var specimen := RegisterStudy.new()
+			specimen.kind = kind
+			specimen.variant = variant
+			specimen.custom_minimum_size = Vector2(936, [113, 78, 110][kind])
+			group.add_child(specimen)
+			register_samples.append(specimen)
+	for index in range(tabs.size()):
+		tabs[index].pressed.connect(_show_register_group.bind(index, groups, tabs))
+	_show_register_group(0, groups, tabs)
+
+func _show_register_group(index: int, groups: Array[VBoxContainer], tabs: Array[Button]) -> void:
+	for i in range(groups.size()):
+		groups[i].visible = i == index
+		tabs[i].set_pressed_no_signal(i == index)
 
 func _build_mfd_studies(parent: Control) -> void:
 	_heading(parent, "04 / MFD SOFTKEY STUDIES", 17)
@@ -565,6 +602,9 @@ func _apply_palette(id: String) -> void:
 	for frame in frame_samples:
 		frame.palette_id = id
 		frame.queue_redraw()
+	for specimen in register_samples:
+		specimen.palette_id = id
+		specimen.queue_redraw()
 	for panel in [matrix, meters]:
 		panel.palette_id = id
 		panel.queue_redraw()

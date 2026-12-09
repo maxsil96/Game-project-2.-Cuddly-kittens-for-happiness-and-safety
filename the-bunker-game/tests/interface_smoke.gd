@@ -2536,7 +2536,11 @@ func _test_logistics_navigation() -> void:
 			check(plant._plant_lamp_rect(5).end.y == plant._line_lamp_rect(3, 2).end.y
 				and plant._enable_button.position.y + plant._enable_button.size.y <= plant._plant_lamp_rect(0).position.y
 				and plant._enable_button.position.x < plant._line_lamp_rect(0, 0).position.x, "Reclamation annunciators share bottom edge and plant command is above its matrix")
-			check(ReclamationInstrument.RETURN_LABEL.position.y > ReclamationInstrument.HOPPER.end.y, "Reclamation returns label below hopper")
+			check(ReclamationInstrument.RETURN_LABEL.position.y > ReclamationInstrument.HOPPER.end.y and not ReclamationInstrument.RETURN_LABEL.intersects(ReclamationInstrument.EQUIPMENT_PANEL), "Reclamation return and equipment registers fit below preparation equipment")
+			check(ReclamationInstrument.DEPOT_TERMINAL.position.x == ReclamationInstrument.RECLAIM.position.x and ReclamationInstrument.RAW_CONTENTS.end.y < ReclamationInstrument.HOPPER.position.y, "Raw register and depot aligned above respective assemblies")
+			check(ReclamationInstrument.EQUIPMENT_PANEL.end.x == ReclamationInstrument.RECLAIM.end.x and ReclamationInstrument.EQUIPMENT_PANEL.encloses(ReclamationInstrument.EQUIPMENT_CONTROL), "Equipment control panel aligns with reclaimator right edge")
+			check(ReclamationInstrument.drone_return_rows({"reporting": true, "rows": [{"drone": "RD-01", "category": "ELECTRICAL", "units": 5, "phase": "IN TRANSIT", "remaining": 24}, {"drone": "RD-02", "category": "MECHANICAL", "units": 5, "phase": "AWAIT PICKUP", "remaining": 41}]}) == [["RD-01", "05 ELEC", "IN TRANSIT", "00:24"], ["RD-02", "05 MECH", "AWAIT PICKUP", "00:41"]], "Reclamation drone register distinguishes committed pickup and carried cargo")
+			check(ReclamationInstrument.drone_return_rows({"reporting": false}).is_empty(), "Reclamation drone register suppresses unavailable rows")
 			check(plant._hopper_polygon(0).is_empty() and plant._hopper_hatch_at(0).is_empty()
 				and not plant._hopper_hatch.is_empty(), "Reclamation empty hopper has no fill, fixed hatch prepared")
 			var hatch_before: PackedVector2Array = plant._hopper_hatch.duplicate()

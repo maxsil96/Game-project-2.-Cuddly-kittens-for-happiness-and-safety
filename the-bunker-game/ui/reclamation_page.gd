@@ -10,12 +10,14 @@ const RECLAIM := Rect2(170, 121, 188, 180)
 const EXPORT := Rect2(814, 153, 134, 116)
 const EXPORT_STATUS := Rect2(814, 61, 134, 80)
 const WAREHOUSE_LINK := Rect2(814, 307, 134, 26)
-const DEPOT_TERMINAL := Rect2(12, 61, 130, 32)
+const DEPOT_TERMINAL := Rect2(170, 61, 130, 32)
+const RAW_CONTENTS := Rect2(12, 61, 130, 57)
 const BUFFERS := [Rect2(392, 93, 100, 44), Rect2(392, 157, 100, 44), Rect2(392, 221, 100, 44), Rect2(392, 285, 100, 44)]
 const LINE_RECTS := [Rect2(542, 87, 236, 56), Rect2(542, 151, 236, 56), Rect2(542, 215, 236, 56), Rect2(542, 279, 236, 56)]
 const SHORT := ["ELEC", "ELTR", "MECH", "STRC"]
-const RETURN_LABEL := Rect2(12, 307, 130, 32)
-const EQUIPMENT_CONTROL := Rect2(12, 346, 180, 24)
+const RETURN_LABEL := Rect2(12, 307, 198, 63)
+const EQUIPMENT_PANEL := Rect2(218, 307, 140, 63)
+const EQUIPMENT_CONTROL := Rect2(224, 342, 128, 22)
 const PREPARED_BUS_X := 510.0
 const STRATEGIC_BUS_X := 530.0
 const LAMP_BOTTOM := 434.0
@@ -683,12 +685,17 @@ func _authored_mimic() -> Array:
 	for section in [[12, "01 / MATERIAL INTAKE"], [170, "02 / PREPARATION"], [392, "03 / PREPARED FEED"], [542, "04 / PRODUCTION"], [814, "05 / DISPATCH"]]:
 		_mimic_caption(source, Vector2(section[0], 51), section[1], 10, "muted", Rect2(), false)
 	_mimic_box(source, DEPOT_TERMINAL)
-	_mimic_caption(source, Vector2(20, 74), "STRATEGIC DEPOT", 11, "text_bright", DEPOT_TERMINAL.grow(-2.0), false)
-	_mimic_caption(source, Vector2(20, 87), "FEED / DIVERT", 10, "muted", DEPOT_TERMINAL.grow(-2.0), false)
+	_mimic_caption(source, DEPOT_TERMINAL.position + Vector2(8, 13), "STRATEGIC DEPOT", 11, "text_bright", DEPOT_TERMINAL.grow(-2.0), false)
+	_mimic_caption(source, DEPOT_TERMINAL.position + Vector2(8, 26), "FEED / DIVERT", 10, "muted", DEPOT_TERMINAL.grow(-2.0), false)
+	_mimic_box(source, RAW_CONTENTS)
+	_mimic_caption(source, RAW_CONTENTS.position + Vector2(8, 13), "RAW CONTENTS", 11, "text_bright", RAW_CONTENTS.grow(-2.0), false)
+	source.append(["line", RAW_CONTENTS.position + Vector2(5, 18), Vector2(RAW_CONTENTS.end.x - 5, RAW_CONTENTS.position.y + 18), _color("border"), -1.0])
+	_mimic_box(source, EQUIPMENT_PANEL)
+	_mimic_caption(source, EQUIPMENT_PANEL.position + Vector2(6, 12), "EQUIPMENT CONTROL", 10, "muted", EQUIPMENT_PANEL.grow(-2.0), false)
 	_mimic_box(source, RETURN_LABEL)
 	_mimic_caption(source, RETURN_LABEL.position + Vector2(8, 13), "DRONE RETURNS", 11, "text_bright", RETURN_LABEL.grow(-2.0), false)
-	_mimic_caption(source, RETURN_LABEL.position + Vector2(8, 26), "RETURNED MATERIAL", 10, "muted", RETURN_LABEL.grow(-2.0), false)
-	_mimic_pipe(source, [Vector2(RETURN_LABEL.get_center().x, RETURN_LABEL.position.y), Vector2(HOPPER.get_center().x, HOPPER.end.y)])
+	source.append(["line", RETURN_LABEL.position + Vector2(5, 18), Vector2(RETURN_LABEL.end.x - 5, RETURN_LABEL.position.y + 18), _color("border"), -1.0])
+	_mimic_pipe(source, [Vector2(HOPPER.get_center().x, RETURN_LABEL.position.y), Vector2(HOPPER.get_center().x, HOPPER.end.y)])
 	var strategic_start := _strategic_start()
 	_mimic_pipe(source, [strategic_start, Vector2(STRATEGIC_BUS_X, strategic_start.y)], true)
 	# Break the dashed vertical route at solid prepared-feed crossings.
@@ -710,7 +717,7 @@ func _authored_mimic() -> Array:
 	# Single common output manifold, not four superimposed trunks.
 	_mimic_pipe(source, [Vector2(OUTPUT_BUS_X, LINE_RECTS[0].get_center().y), Vector2(OUTPUT_BUS_X, LINE_RECTS[3].get_center().y)])
 	_mimic_pipe(source, [Vector2(OUTPUT_BUS_X, EXPORT.get_center().y), Vector2(EXPORT.position.x, EXPORT.get_center().y)])
-	_mimic_caption(source, Vector2(190, 72), "STRATEGIC FEED BYPASS", 10, "muted", Rect2(), false)
+	_mimic_caption(source, Vector2(309, 72), "STRATEGIC FEED BYPASS", 10, "muted", Rect2(), false)
 	_mimic_pipe(source, Array(_intake_route()))
 	_mimic_pipe(source, [Vector2(RECLAIM.end.x, RECLAIM.get_center().y), Vector2(PREPARE_BUS_X, RECLAIM.get_center().y)])
 	_mimic_pipe(source, [Vector2(PREPARE_BUS_X, BUFFERS[0].get_center().y), Vector2(PREPARE_BUS_X, BUFFERS[3].get_center().y)])
@@ -939,6 +946,56 @@ func _line_annunciators(entry: Dictionary) -> Dictionary:
 	return {"flags": [entry.has("enabled") and not entry.enabled, entry.get("diagnosed_fault", false), entry.get("restoring_tooling", false)],
 		"known": [entry.has("enabled"), entry.has("diagnosed_fault"), entry.has("restoring_tooling")]}
 
+# Compact, observed registers. No scrollable cargo list is necessary:
+# the station owns at most three concurrent scrap-custody records.
+func _draw_raw_contents(raw: Dictionary) -> void:
+	var known: bool = raw.get("reporting", false)
+	var counts: Dictionary = raw.get("counts", {})
+	for i in range(4):
+		var pos := RAW_CONTENTS.position + Vector2(7 + (i % 2) * 62, 33 + floori(float(i) / 2.0) * 17)
+		_ink(_registers, pos, SHORT[i], 10, "muted")
+		_right_ink(_registers, pos + Vector2(54, 0), "%03d" % int(counts.get(Plant.CATEGORIES[i], 0)) if known else "---", 11, "text_bright" if known else "muted")
+
+static func drone_return_rows(observation: Dictionary) -> Array:
+	var result := []
+	if not observation.get("reporting", false):
+		return result
+	for record in observation.get("rows", []):
+		var index := Plant.CATEGORIES.find(record.category)
+		var category: String = SHORT[index] if index >= 0 else "?"
+		var seconds: int = record.remaining
+		var amount := "%02d %s" % [record.units, category]
+		result.append([str(record.drone), amount, str(record.phase), "%02d:%02d" % [floori(float(seconds) / 60.0), seconds % 60]])
+	return result
+
+func _draw_drone_returns() -> void:
+	var observed: Dictionary = _readings.get("drone_returns", {})
+	var rows := drone_return_rows(observed)
+	if not observed.get("reporting", false):
+		_ink(_registers, RETURN_LABEL.position + Vector2(8, 37), "NO DATA", 12, "muted")
+		return
+	if rows.is_empty():
+		_ink(_registers, RETURN_LABEL.position + Vector2(8, 37), "STANDBY", 12, "muted")
+		return
+	for i in range(rows.size()):
+		var row: Array = rows[i]
+		var y := RETURN_LABEL.position.y + 29 + i * 14
+		var role := "muted" if row[2] == "AWAIT PICKUP" else "accent"
+		_ink(_registers, Vector2(RETURN_LABEL.position.x + 6, y), row[0], 10, "text_bright")
+		_ink(_registers, Vector2(RETURN_LABEL.position.x + 43, y), row[1], 10, role)
+		_ink(_registers, Vector2(RETURN_LABEL.position.x + 96, y), row[2], 9, role)
+		_right_ink(_registers, Vector2(RETURN_LABEL.end.x - 5, y), row[3], 10, "text_bright")
+
+func _draw_equipment_feedback() -> void:
+	var message := _feedback if not _feedback.is_empty() else ("NO SELECTION" if selected_id.is_empty() else selected_id + " / " + str(_entry(selected_id).get("status", "UNAVAILABLE")))
+	var width := EQUIPMENT_PANEL.size.x - 12.0
+	var pixels := 10
+	while pixels > 9 and _font.get_string_size(message, HORIZONTAL_ALIGNMENT_LEFT, -1, pixels).x > width:
+		pixels -= 1
+	while not message.is_empty() and _font.get_string_size(message, HORIZONTAL_ALIGNMENT_LEFT, -1, pixels).x > width:
+		message = message.substr(0, message.length() - 1)
+	_ink(_registers, EQUIPMENT_PANEL.position + Vector2(6, 25), message, pixels, "muted")
+
 func _draw_registers() -> void:
 	var target := _registers
 	for id in Plant.IDS:
@@ -951,6 +1008,8 @@ func _draw_registers() -> void:
 	var raw_known: bool = raw.get("reporting", false)
 	_ink(target, HOPPER.position + Vector2(16, 155), "%03d / 200" % raw.total if raw_known else "--- / 200", 15, "accent" if raw_known else "muted")
 	_draw_hopper_fill(int(raw.get("total", 0)), raw_known)
+	_draw_raw_contents(raw)
+	_draw_drone_returns()
 	var rcl := _entry(Plant.RCL)
 	var rcl_job: Dictionary = rcl.get("work", {})
 	_ink(target, RECLAIM.position + Vector2(10, 150), "PREPARE %02d RAW" % rcl_job.units if not rcl_job.is_empty() and rcl.get("maintenance", {}).is_empty() and not rcl.has("blocked_cause") else _operation_detail(rcl), 11, "muted")
@@ -991,8 +1050,7 @@ func _draw_registers() -> void:
 		for row in range(3):
 			lens_groups.append(_lamp_commands(_line_lamp_rect(i, row), LINE_LAMPS[row], line_lamps.flags[row], "alert_warning" if row == 1 else "alert_caution", line_lamps.known[row]))
 	_draw_lamp_bank(lens_groups)
-	var message := _feedback if not _feedback.is_empty() else ("" if selected_id.is_empty() else selected_id + " / " + str(_entry(selected_id).get("status", "UNAVAILABLE")))
-	_ink(target, Vector2(202, 361), message, 11, "muted")
+	_draw_equipment_feedback()
 
 func _active(id: String) -> bool:
 	var entry := _entry(id)

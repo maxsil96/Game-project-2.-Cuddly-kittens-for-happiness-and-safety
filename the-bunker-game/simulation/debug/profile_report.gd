@@ -213,20 +213,11 @@ static func _shared_graphics_summary(result: Dictionary) -> String:
 		"Interrupted: %s / %s" % [result.get("interrupted", true), result.get("error", "")],
 		"Two reversed-order passes; 2 s warmup / 10 s measurement. Frozen suspends simulation and publications, not rendering.",
 		"PAGE | PASS | FROZEN | FPS | p50/p95/p99/max ms | simulated s / publications | draws / primitives"]
-	var panel: bool = result.get("case", "") == "comms_panel_grouping"
 	for row in result.get("comparisons", []):
 		lines.append("%s | %d | %s | %.2f | %.2f / %.2f / %.2f / %.2f | %d / %d | %s" % [
-			str(row.page)+"/"+str(row.get("panel","")) if panel else row.page, row.repeat, row.frozen, row.mean_fps, row.p50_us / 1000.0, row.p95_us / 1000.0, row.p99_us / 1000.0, row.max_gap_us / 1000.0,
+			row.page, row.repeat, row.frozen, row.mean_fps, row.p50_us / 1000.0, row.p95_us / 1000.0, row.p99_us / 1000.0, row.max_gap_us / 1000.0,
 			row.advanced_seconds, row.publications, "%.1f / %.1f" % [row.get("canvas_draw_calls_mean", 0.0), row.get("canvas_primitives_mean", 0.0)] if row.canvas_samples > 0 else "unavailable"])
-		if panel:
-			lines.append("  cap/face owners: %s/%s; header/supply owners: %s/%s (%d/%d windows); CPU paint entry+warmup %s; sample %s" % [row.get("panel_cap_grouped",false),row.get("panel_face_grouped",false),row.get("panel_header_grouped",false),row.get("panel_supply_grouped",false),row.get("panel_header_windows",0),row.get("panel_supply_windows",0),str(row.get("panel_paint_entry_and_warmup",{})),str(row.get("panel_paint_sample",{}))])
-			var digits: Dictionary = row.get("digit_resources",{})
-			if not digits.is_empty():
-				lines.append("  digit pool/punctuation %s/%s; %d surfaces, %d references, %d metrics, %d unique textures, %d pool entries" % [digits.shared,digits.punctuation,digits.surfaces,digits.references,digits.unique_metrics,digits.unique_textures,digits.pool_entries])
-	if panel:
-		lines.append("All cases retain complete intended visuals. Paint callback timings include CPU preparation/submission, not GPU timings or full entry latency. Compare both repeats and actual canvas counters; parity requires graphical verification.")
-	else:
-		lines.append("Viewport counters are not GPU timings. Compare same page/mode and both repetitions across branches; branch-local installed equipment differs.")
+	lines.append("Viewport counters are not GPU timings. Compare same page/mode and both repetitions across branches; branch-local installed equipment differs.")
 	return "\n".join(lines) + "\n"
 
 static func write(result: Dictionary, override_directory: String = "") -> Dictionary:

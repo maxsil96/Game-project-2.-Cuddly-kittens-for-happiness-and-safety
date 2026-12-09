@@ -6770,10 +6770,10 @@ func _test_comms_live_indications() -> void:
 				var fraction := float(step)/100.0
 				var direction: Vector2 = comms._path_direction(route,fraction,false)
 				check((is_zero_approx(direction.x) or is_zero_approx(direction.y)) and is_equal_approx(direction.length(),1.0) and direction == -comms._path_direction(route,fraction,true),"Route arrows remain orthogonal and reverse correctly")
-	var original_sat: Dictionary = comms._sat_snapshot
-	var original_hf: Dictionary = comms._hf_snapshot
-	comms._sat_snapshot = original_sat.duplicate(true)
-	comms._hf_snapshot = original_hf.duplicate(true)
+	var routing_sat_before: Dictionary = comms._sat_snapshot
+	var routing_hf_before: Dictionary = comms._hf_snapshot
+	comms._sat_snapshot = routing_sat_before.duplicate(true)
+	comms._hf_snapshot = routing_hf_before.duplicate(true)
 	comms._sat_snapshot["SAT-01"].data.rack = "NET-01"
 	comms._sat_snapshot["SAT-01"].data.active = true
 	comms._sat_snapshot["SAT-02"].data.rack = "NET-01"
@@ -6782,8 +6782,8 @@ func _test_comms_live_indications() -> void:
 	comms._hf_snapshot.active = true
 	var entries: Array[Dictionary] = comms._committed_route_entries()
 	check(entries == [{"source":"SAT-02","rack":"NET-01","reserved":false},{"source":"SAT-01","rack":"NET-01","reserved":true},{"source":"HF-01","rack":"NET-02","reserved":true}],"Simultaneous configured and reserved paths keep distinct sources and reservation paint priority")
-	comms._sat_snapshot = original_sat
-	comms._hf_snapshot = original_hf
+	comms._sat_snapshot = routing_sat_before
+	comms._hf_snapshot = routing_hf_before
 	var local: Dictionary = comms._mechanical_status("SAT-01",{"ice_interlock":true,"motion":"TRACK","azimuth_deg":1.0})
 	check(local == {"caption":"ICE LK","role":"warning"},"Ice interlock remains distinct from tracking")
 	for id in ["SAT-01","SAT-02"]:

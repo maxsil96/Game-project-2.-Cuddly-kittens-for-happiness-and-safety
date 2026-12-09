@@ -2789,17 +2789,16 @@ func _test_reclamation_telemetry_maintenance() -> void:
 func _test_logistics_layout() -> void:
 	var bounds := Rect2(Vector2.ZERO, LogisticsPage.CANVAS)
 	var header := Rect2(0, 0, LogisticsPage.CANVAS.x, LogisticsPage.OVERVIEW_HEADER_HEIGHT)
-	var body := Rect2(0, LogisticsPage.OVERVIEW_HEADER_HEIGHT, LogisticsPage.CANVAS.x, LogisticsPage.OVERVIEW_FOOTER_Y - LogisticsPage.OVERVIEW_HEADER_HEIGHT)
-	var footer := Rect2(0, LogisticsPage.OVERVIEW_FOOTER_Y, LogisticsPage.CANVAS.x, LogisticsPage.OVERVIEW_FOOTER_HEIGHT)
+	var body := Rect2(0, LogisticsPage.OVERVIEW_HEADER_HEIGHT, LogisticsPage.CANVAS.x, LogisticsPage.CANVAS.y - LogisticsPage.OVERVIEW_HEADER_HEIGHT)
 	check(LogisticsPage.OVERVIEW_HEADER_HEIGHT == ElectricalOverview.HEADER_SIZE.y and LogisticsPage.OVERVIEW_HEADER_HEIGHT == ServiceCenterPage.HEADER_HEIGHT, "Logistics overview uses common instrument header height")
 	for rect in LogisticsPage.SUMMARY_RECTS:
 		check(header.encloses(rect), "Supervision readout fits independent header")
-	check(body.encloses(LogisticsPage.DEPOT_RECT) and body.encloses(LogisticsPage.ACTIVITY_RECT) and bounds.encloses(footer), "Station activity and depot fit between anchored header and footer")
+	check(body.encloses(LogisticsPage.DEPOT_RECT) and body.encloses(LogisticsPage.ACTIVITY_RECT) and bounds.encloses(body), "Station activity and depot fit below anchored header")
 	for facility in LogisticsPage.FACILITY_RECTS:
 		check(not facility.intersects(LogisticsPage.ACTIVITY_RECT), "Station activity does not overlap facility target")
 	for column in LogisticsPage.ACTIVITY_COLUMNS:
 		check(LogisticsPage.ACTIVITY_RECT.encloses(column), "Activity column fits station register")
-	check(not footer.intersects(LogisticsPage.ACTIVITY_RECT), "Footer clears activity register")
+	check(is_equal_approx(LogisticsPage.CANVAS.y - LogisticsPage.ACTIVITY_RECT.end.y, 6.0), "Activity register uses reclaimed footer space with bottom margin")
 	check(LogisticsPage.FACILITY_RECTS[0].position.x == ServiceCenterPage.BAY_RECTS[0].position.x and LogisticsPage.FACILITY_RECTS[2].end.x == ServiceCenterPage.BAY_RECTS[1].end.x, "Facility panels share service-center outer margins")
 	check(LogisticsPage.ACTIVITY_RECT.position.x == LogisticsPage.FACILITY_RECTS[0].position.x and LogisticsPage.ACTIVITY_RECT.end.x == LogisticsPage.FACILITY_RECTS[2].end.x, "Activity register aligns with outer facility panels")
 	for index in range(LogisticsPage.FACILITY_RECTS.size()):
@@ -2812,7 +2811,7 @@ func _test_logistics_layout() -> void:
 		for source_size in [Vector2(320, 624), Vector2(1024, 160), Vector2(256, 256)]:
 			var alternative := LogisticsPage.facility_art_rect(facility, source_size)
 			check(available.grow(0.01).encloses(alternative) and is_equal_approx(alternative.size.aspect(), source_size.aspect()), "Alternative SVG aspect ratio remains drop-in compatible")
-		check(body.encloses(facility) and not facility.intersects(footer), "Facility target clears anchored chrome")
+		check(body.encloses(facility), "Facility target clears anchored header")
 	# Ordinary supply flows only through reclamation, warehouse and service.
 	var routes := LogisticsPage.ROUTE_POINTS
 	var facilities := LogisticsPage.FACILITY_RECTS
@@ -2829,6 +2828,7 @@ func _test_logistics_layout() -> void:
 	check(routes[LogisticsPage.SCRAP_ROUTE][0].y == LogisticsPage.ACTIVITY_RECT.position.y and routes[LogisticsPage.SCRAP_ROUTE][-1].y == facilities[0].end.y, "Scrap originates at lower station boundary, not Service Center")
 	check(routes[1][0].x == facilities[0].end.x and routes[1][1].x == facilities[1].position.x and routes[2][0].x == facilities[1].end.x and routes[2][1].x == facilities[2].position.x, "Interfacility rails retain facility attachment")
 	check(routes[3][1].y == facilities[0].end.y and routes[LogisticsPage.SERVICE_OUT_ROUTE][0].y == facilities[2].end.y and routes[LogisticsPage.SERVICE_RETURN_ROUTE][1].y == facilities[2].end.y, "Returns and service guideways retain facility attachment")
+	check(routes[LogisticsPage.SERVICE_OUT_ROUTE][-1].y == LogisticsPage.ACTIVITY_RECT.position.y and routes[LogisticsPage.SERVICE_RETURN_ROUTE][0].y == LogisticsPage.ACTIVITY_RECT.position.y, "Extended service guideways meet relocated station boundary")
 	for route in routes:
 		for point in [route[0], route[-1]]:
 			check(not (point.x > facilities[1].position.x and point.x < facilities[1].end.x and point.y in [facilities[1].position.y, facilities[1].end.y]), "No direct depot or station-facing warehouse route")
@@ -2868,14 +2868,14 @@ func _test_logistics_layout() -> void:
 			var factor := LogisticsPage.overview_chrome_scale(overview.size.x)
 			check(is_equal_approx(factor, ElectricalOverview.header_scale(overview.size.x)), "Overview header width scaling matches ELECTRICAL")
 			var upper := LogisticsPage.OVERVIEW_HEADER_HEIGHT * factor
-			var lower := overview.size.y - LogisticsPage.OVERVIEW_FOOTER_HEIGHT * factor
-			check(overview._offset.y + LogisticsPage.OVERVIEW_HEADER_HEIGHT * overview._scale >= upper - 0.01 and overview._offset.y + LogisticsPage.OVERVIEW_FOOTER_Y * overview._scale <= lower + 0.01, "Fitted overview body respects anchored chrome")
+			var lower := overview.size.y
+			check(overview._offset.y + LogisticsPage.OVERVIEW_HEADER_HEIGHT * overview._scale >= upper - 0.01 and overview._offset.y + LogisticsPage.CANVAS.y * overview._scale <= lower + 0.01, "Fitted overview body respects header and workspace bottom")
 			for index in range(LogisticsPage.ORDER.size()):
 				var rect: Rect2 = LogisticsPage.FACILITY_RECTS[index]
 				var button: Button = overview.facility_buttons[LogisticsPage.ORDER[index]]
 				check(button.position.is_equal_approx(overview._offset + rect.position * overview._scale) and button.size.is_equal_approx(rect.size * overview._scale), "Facility hit regions follow body transform")
 			check(overview._live_register.position.is_equal_approx(overview._offset) and overview._live_register.scale.is_equal_approx(Vector2.ONE * overview._scale), "Service register shares body transform")
-			check(overview.find_children("*", "Button", true, false).size() == 3, "Footer adds no unsupported interactive controls")
+			check(overview.find_children("*", "Button", true, false).size() == 3, "Only three facility navigation controls")
 			check(overview._paths.size() == LogisticsPage.ROUTE_POINTS.size() and overview._activity_layer == null and overview._glyphs.is_empty() and overview._endpoint_glows.is_empty() and overview._route_highlights.is_empty(), "Static overview allocates no preview effects")
 			check(not overview.is_processing(), "No recurring work for static logistics schematic")
 			shell.content.remove_child(overview)
@@ -2954,7 +2954,7 @@ func _test_logistics_retention() -> void:
 	var old_style := view.facility_buttons["logistics_warehouse"].get_theme_stylebox("hover") as StyleBoxFlat
 	var old_id: int = view.facility_buttons["logistics_warehouse"].get_instance_id()
 	check(resources.logistics_geometry.is_read_only() and view._tracks.is_read_only(), "Logistics retained geometry containers are read-only")
-	check(view._header_layer.get_index() < view._body_layer.get_index() and view._body_layer.get_index() < view._footer_layer.get_index() and view._footer_layer.get_index() < view.facility_buttons["logistics_warehouse"].get_index() and view.facility_buttons["logistics_warehouse"].get_index() < view._live_register.get_index(), "Logistics preserves chrome/body/control/register painter order")
+	check(view._header_layer.get_index() < view._body_layer.get_index() and view._body_layer.get_index() < view.facility_buttons["logistics_warehouse"].get_index() and view.facility_buttons["logistics_warehouse"].get_index() < view._live_register.get_index(), "Logistics preserves chrome/body/control/register painter order")
 	for index in range(view._paths.size()):
 		var path = view._paths[index]
 		var track: Dictionary = view._tracks[index]
@@ -2968,30 +2968,29 @@ func _test_logistics_retention() -> void:
 		check(edited.size() == track.left.size() + 1, "Packed geometry edits preserve shared rail source")
 	for index in range(LogisticsPage.ART.size()):
 		check(view._art_rects[index] == LogisticsPage.facility_art_rect(LogisticsPage.FACILITY_RECTS[index], LogisticsPage.ART[index].get_size()), "Retained art fit matches authored geometry")
-	var counts := {"header": 0, "body": 0, "footer": 0}
+	var counts := {"header": 0, "body": 0}
 	view._header_layer.draw.connect(func(): counts.header += 1)
 	view._body_layer.draw.connect(func(): counts.body += 1)
-	view._footer_layer.draw.connect(func(): counts.footer += 1)
 	var old_offset: Vector2 = view._offset
 	view._layout()
 	await process_frame
 	await process_frame
-	check(counts == {"header": 0, "body": 0, "footer": 0}, "Equivalent Logistics layout retains every structural layer")
+	check(counts == {"header": 0, "body": 0}, "Equivalent Logistics layout retains every structural layer")
 	view.size = Vector2(960, 380)
 	check(view._offset != old_offset and view._body_layer.position == view._offset and view._body_layer.scale == Vector2.ONE * view._scale and view._live_register.position == view._offset, "Actual height change synchronizes body and overlay transforms")
 	await process_frame
 	await process_frame
-	check(counts == {"header": 0, "body": 0, "footer": 0}, "Height-only layout retains logical schematic and chrome")
+	check(counts == {"header": 0, "body": 0}, "Height-only layout retains logical schematic and chrome")
 	view.size = Vector2(1100, 380)
 	await process_frame
 	await process_frame
-	check(counts == {"header": 1, "body": 0, "footer": 1}, "Wider chrome redraws only header and footer")
+	check(counts == {"header": 1, "body": 0}, "Wider chrome redraws only header")
 	for key in counts:
 		counts[key] = 0
 	view.set_preview_activity(true)
 	await process_frame
 	await process_frame
-	check(counts == {"header": 1, "body": 0, "footer": 0}, "Preview changes only header, not static infrastructure")
+	check(counts == {"header": 1, "body": 0}, "Preview changes only header, not static infrastructure")
 	view.set_preview_activity(false)
 	await process_frame
 	await process_frame
@@ -3001,7 +3000,7 @@ func _test_logistics_retention() -> void:
 	view.refresh_traffic(state.logistics_traffic_readings())
 	await process_frame
 	await process_frame
-	check(counts == {"header": 0, "body": 0, "footer": 0}, "Live publication retains all static layers")
+	check(counts == {"header": 0, "body": 0}, "Live publication retains all static layers")
 	view.hide()
 	view.size = Vector2.ZERO
 	view.size = Vector2(960, 440)

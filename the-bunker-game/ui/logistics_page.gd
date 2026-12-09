@@ -22,11 +22,10 @@ const DESCRIPTIONS := {
 	"logistics_service": ["Coordinates shared inspection and physical maintenance.", "Houses, maintains and dispatches service units."]
 }
 const CANVAS := Vector2(960, 440)
-# Keep overview chrome independent of the height-fitted schematic, using
-# the same header and bottom-rule language as ELECTRICAL.
+# Keep the overview header independent of the height-fitted schematic.
 const OVERVIEW_HEADER_HEIGHT := 38.0
-const OVERVIEW_FOOTER_HEIGHT := 28.0
-const OVERVIEW_FOOTER_Y := CANVAS.y - OVERVIEW_FOOTER_HEIGHT
+# Station-facing guideways and registers share a single authored boundary.
+const STATION_BOUNDARY_Y := 356.0
 const FACILITY_RECTS := [Rect2(12, 112, 280, 178), Rect2(340, 112, 280, 178), Rect2(668, 112, 280, 178)]
 const FACILITY_HEADER_HEIGHT := 24.0
 const ART_SIZE := Vector2(156, 80)
@@ -45,9 +44,9 @@ const ROUTE_POINTS := [
 	[Vector2(385, 56), Vector2(122, 56), Vector2(110, 68), Vector2(110, 112)],
 	[Vector2(292, 211), Vector2(340, 211)],
 	[Vector2(620, 211), Vector2(668, 211)],
-	[Vector2(158, 332), Vector2(158, 290)],
-	[Vector2(746, 290), Vector2(746, 332)],
-	[Vector2(854, 332), Vector2(854, 290)],
+	[Vector2(158, STATION_BOUNDARY_Y), Vector2(158, 290)],
+	[Vector2(746, 290), Vector2(746, STATION_BOUNDARY_Y)],
+	[Vector2(854, STATION_BOUNDARY_Y), Vector2(854, 290)],
 	[Vector2(668, 252), Vector2(620, 252)],
 	[Vector2(668, 164), Vector2(620, 164)],
 	[Vector2(620, 164), Vector2(668, 164)],
@@ -88,8 +87,8 @@ const HIGHLIGHT_OFFSET := 1.0
 const HIGHLIGHT_OPACITY := 0.85
 const DEPOT_RECT := Rect2(385, 48, 190, 32)
 const SUMMARY_RECTS := [Rect2(522, 1, 156, 34), Rect2(684, 1, 157, 34), Rect2(847, 1, 103, 34)]
-const ACTIVITY_RECT := Rect2(12, 332, 936, 78)
-const ACTIVITY_COLUMNS := [Rect2(12, 332, 312, 78), Rect2(324, 332, 312, 78), Rect2(636, 332, 312, 78)]
+const ACTIVITY_RECT := Rect2(12, STATION_BOUNDARY_Y, 936, 78)
+const ACTIVITY_COLUMNS := [Rect2(12, STATION_BOUNDARY_Y, 312, 78), Rect2(324, STATION_BOUNDARY_Y, 312, 78), Rect2(636, STATION_BOUNDARY_Y, 312, 78)]
 const REGISTER_FIRST_ROW := 34.0
 const REGISTER_ROW_STEP := 12.0
 const UNKNOWN := "—"
@@ -106,9 +105,7 @@ var _tracks: Array = []
 var _art_rects: Array = []
 var _header_layer: Node2D
 var _body_layer: Node2D
-var _footer_layer: Node2D
 var _header_key: Array = []
-var _footer_key: Array = []
 var _glyphs: Array[TransportGlyph] = []
 var _endpoint_glows: Array[EndpointGlow] = []
 var _route_highlights: Array[RouteHighlight] = []
@@ -140,10 +137,9 @@ func _ready() -> void:
 		if logistics_resources == null:
 			logistics_resources = LogisticsResources.new()
 		_prepare_infrastructure()
-		# Preserve header -> body -> footer -> controls -> live overlay order.
+		# Preserve header -> body -> controls -> live overlay order.
 		_header_layer = _new_overview_layer("Header", "header")
 		_body_layer = _new_overview_layer("Infrastructure", "body")
-		_footer_layer = _new_overview_layer("Footer", "footer")
 		for index in range(ORDER.size()):
 			var destination: String = ORDER[index]
 			var button := CommandButton.new()
@@ -235,8 +231,8 @@ func _layout() -> void:
 	if instrument == "logistics":
 		var chrome := overview_chrome_scale(size.x)
 		var header_pixels := OVERVIEW_HEADER_HEIGHT * chrome
-		var body_height := CANVAS.y - OVERVIEW_HEADER_HEIGHT - OVERVIEW_FOOTER_HEIGHT
-		var available := maxf(0.0, size.y - header_pixels - OVERVIEW_FOOTER_HEIGHT * chrome)
+		var body_height := CANVAS.y - OVERVIEW_HEADER_HEIGHT
+		var available := maxf(0.0, size.y - header_pixels)
 		_scale = maxf(0.001, minf(size.x / CANVAS.x, available / body_height))
 		_offset = Vector2((size.x - CANVAS.x * _scale) * 0.5,
 			header_pixels + (available - body_height * _scale) * 0.5 - OVERVIEW_HEADER_HEIGHT * _scale)
@@ -267,28 +263,22 @@ func _set_layer_transform(layer: Node2D, at: Vector2, factor: float) -> void:
 	if layer.scale != Vector2.ONE * factor:
 		layer.scale = Vector2.ONE * factor
 
-# Width determines the logical right edge; height only anchors the footer.
+# Width determines the logical right edge; height only fits the body.
 # Retain logical draw commands for equivalent layout and transform changes.
 func _sync_chrome() -> void:
-	if not is_instance_valid(_header_layer) or not is_instance_valid(_footer_layer):
+	if not is_instance_valid(_header_layer):
 		return
 	var factor := overview_chrome_scale(size.x)
 	var visible_now := factor > 0.0
 	_header_layer.visible = visible_now
-	_footer_layer.visible = visible_now
 	if not visible_now:
 		return
 	_set_layer_transform(_header_layer, Vector2.ZERO, factor)
-	_set_layer_transform(_footer_layer, Vector2(0, size.y - CANVAS.y * factor), factor)
 	var right_shift := overview_right_shift(size.x)
 	var next_header: Array = [right_shift, preview_activity]
 	if next_header != _header_key:
 		_header_key = next_header
 		_header_layer.queue_redraw()
-	var next_footer: Array = [right_shift]
-	if next_footer != _footer_key:
-		_footer_key = next_footer
-		_footer_layer.queue_redraw()
 
 func _color(role: String) -> Color:
 	return Palettes.color(palette_id, role)
@@ -789,14 +779,13 @@ func _draw_overview_region(region: String, target: Node2D) -> void:
 	match region:
 		"header": _draw_overview_header(target)
 		"body": _draw_overview_body(target)
-		"footer": _draw_overview_footer(target)
 	if capture != null:
 		capture.end_scope()
 		capture.end_scope()
 
 func _draw_overview_body(target: CanvasItem) -> void:
 	# Body uses one shared transform for schematic, native hit targets and
-	# both transport overlays. Header/footer remain anchored at the edges.
+	# both transport overlays. The header remains independently anchored.
 	_paint_frame(target, DEPOT_RECT)
 	_paint_center(target, DEPOT_RECT.get_center() + Vector2(0, 4), "STRATEGIC DEPOT", 14, "muted")
 	# Same cached centerlines drive both infrastructure and effects.
@@ -820,9 +809,9 @@ func _draw_overview_body(target: CanvasItem) -> void:
 	_paint_center(target, Vector2(644, 199), "SUPPLY", 10, "muted")
 	_paint_center(target, Vector2(644, 240), "RETURN", 10, "muted")
 	# The lower boundary represents the station, not the Service Center.
-	_paint_caption(target, Vector2(170, 315), "SCRAP RETURNS", 12, "muted")
-	_paint_right(target, Vector2(735, 315), "OUT", 12, "muted")
-	_paint_caption(target, Vector2(866, 315), "RETURN", 12, "muted")
+	_paint_caption(target, Vector2(170, 327), "SCRAP RETURNS", 12, "muted")
+	_paint_right(target, Vector2(735, 327), "OUT", 12, "muted")
+	_paint_caption(target, Vector2(866, 327), "RETURN", 12, "muted")
 	_draw_station_activity(target)
 
 func _draw_overview_header(target: CanvasItem) -> void:
@@ -859,12 +848,6 @@ func _draw_station_activity(target: CanvasItem) -> void:
 	# Values are a separate retained overlay; changing a countdown must not
 	# redraw the facility illustrations and patterned tracks.
 	_activity_column(target, 2, "FLEET OPERATIONS", ["AWAY (INSP / REP)", "DUE BACK (INSP / REP)", "KNOWN RETURN ETA", "DOCKED (INSP / REP)"])
-
-func _draw_overview_footer(target: CanvasItem) -> void:
-	var right := CANVAS.x + overview_right_shift(size.x)
-	target.draw_line(Vector2(8, OVERVIEW_FOOTER_Y), Vector2(right - 8, OVERVIEW_FOOTER_Y), _color("border"))
-	_paint_caption(target, Vector2(12, OVERVIEW_FOOTER_Y + 18), "SELECT FACILITY", 12, "muted")
-	_paint_right(target, Vector2(right - 12, OVERVIEW_FOOTER_Y + 18), "FACILITY ACCESS / SYS KEYS", 11, "muted")
 
 func _draw_detail() -> void:
 	var index := ORDER.find(instrument)

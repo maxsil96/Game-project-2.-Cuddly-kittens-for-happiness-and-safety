@@ -143,7 +143,7 @@ func _ready() -> void:
 	_holder.add_child(_canvas)
 	_canvas.gui_input.connect(_diagram_input)
 	_create_body_layers()
-	_header_canvas = Control.new()
+	_header_canvas = HeaderFace.new()
 	_header_canvas.name = "CommsHeader"
 	_header_canvas.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	_header_canvas.size = Vector2(CANVAS.x, HEADER_HEIGHT)
@@ -1853,6 +1853,44 @@ func _header_readout(index: int, at: Vector2, value: String, fs: int, role: Stri
 		_header_readouts[index] = retained
 	Typography.draw_prepared_readout(_header_canvas,at,retained.layout,palette_id,align)
 
+# Fixed installed countdown windows keep printed orbital identity outside.
+# Keep the entire power pair in one window, with the printed unit outside.
+func _header_display(index: int, value: String, role: String, width: float) -> Dictionary:
+	var key := [value,role,width]
+	var retained: Dictionary = _header_readouts.get(index,{})
+	if not retained.is_empty() and retained.key == key and retained.has("display"):
+		return retained
+	var contact := index in [3,4]
+	var identity := ""
+	var number := value
+	var display_width := width
+	if contact:
+		var split := value.rfind(" ")
+		if split >= 0:
+			identity = value.left(split)
+			number = value.substr(split+1)
+		display_width = minf(58.0,width)
+	else:
+		number = value.trim_suffix(" kW")
+	var fields: Array = [[number,"number",role]]
+	if not contact:
+		fields.append(["kW","text","muted"])
+	var display := Typography.layout_recessed_display([fields],12 if contact else 13,Vector2(display_width,18),display_width)
+	var offset_x := width-display_width
+	var identity_layout := Typography.layout_fields([[identity,"text","muted"]],10,maxf(0.0,offset_x-3.0))
+	retained = {"key":key,"display":display,"offset_x":offset_x,"identity_layout":identity_layout}
+	_header_readouts[index] = retained
+	return retained
+
+func _draw_header_display(index: int, at: Vector2, value: String, role: String, width: float) -> void:
+	var retained := _header_display(index,value,role,width)
+	if retained.display.is_empty():
+		_header_readout(index,at+Vector2(width,14),value,12,role,width,HORIZONTAL_ALIGNMENT_RIGHT)
+		return
+	if index in [3,4]:
+		Typography.draw_prepared_readout(_header_canvas,at+Vector2(float(retained.offset_x)-3.0,float(retained.display.baseline)),retained.identity_layout,palette_id,HORIZONTAL_ALIGNMENT_RIGHT)
+	Typography.draw_recessed_display(_header_canvas,retained.display,palette_id,at+Vector2(float(retained.offset_x),0))
+
 func _draw_header() -> void:
 	var capture: Profiler = draw_profiler_source.call() if draw_profiler_source.is_valid() else null
 	if capture != null:
@@ -1883,7 +1921,10 @@ func _draw_header() -> void:
 			role = "warning" if values[8] else ("accent" if i == 3 else "muted")
 		if value == "--":
 			role = "muted"
-		_header_readout(i+3,Vector2(right,30),value,12 if i < 2 else (13 if i == 3 else 15),role,right-x-4.0,HORIZONTAL_ALIGNMENT_RIGHT)
+		if i == 2:
+			_header_readout(i+3,Vector2(right,30),value,15,role,right-x-4.0,HORIZONTAL_ALIGNMENT_RIGHT)
+		else:
+			_draw_header_display(i+3,Vector2(x+4.0,16),value,role,right-x-4.0)
 	_header_canvas.draw_line(Vector2(0, HEADER_HEIGHT - 1), Vector2(CANVAS.x + shift, HEADER_HEIGHT - 1), frame)
 	if capture != null:
 		capture.end_scope()
@@ -2107,6 +2148,17 @@ func _draw_information_frame(target: Control) -> void:
 # Small bounded pool; fixed link arrows never regenerate their geometry.
 # Instance-local current layouts; no per-frame preparation or mutable
 # cross-instrument cache. Native Label retains its ordinary text.
+class HeaderFace:
+	extends Control
+
+	func _ready() -> void:
+		texture_filter = CanvasItem.TEXTURE_FILTER_NEAREST
+		set_notify_transform(true)
+
+	func _notification(what: int) -> void:
+		if what == NOTIFICATION_TRANSFORM_CHANGED and is_inside_tree():
+			queue_redraw()
+
 class ReadingFace:
 	extends Control
 	const T = preload("res://ui/instrumentation/instrument_typography.gd")

@@ -6600,6 +6600,17 @@ func _test_comms_live_indications() -> void:
 	check(comms._header_key[3] == "ORB-01 02:03" and comms._header_key[4] == "--", "Changed contact header preserves countdown rendering")
 	var header_fields: Array = comms._header_fields(3,comms._header_key[3],"text_bright")
 	check(header_fields == [["ORB-01 ","text","muted"],["02:03","number","text_bright"]], "Contact identity remains printed while countdown uses electronic digits")
+	var contact_display: Dictionary = comms._header_display(3,"ORB-01 02:03","text_bright",103.0)
+	var contact_long: Dictionary = comms._header_display(3,"HEO-001 290:21","text_bright",103.0)
+	var contact_unknown: Dictionary = comms._header_display(3,"--","muted",103.0)
+	check(not contact_display.display.is_empty() and contact_display.display.window == contact_long.display.window and contact_long.display.window == contact_unknown.display.window and contact_display.offset_x == contact_unknown.offset_x,"Contact window stays fixed across identifier, countdown and unavailable changes")
+	check(contact_long.identity_layout.runs[0].text == "HEO-001" and not contact_long.identity_layout.runs[0].segment and not contact_unknown.display.layouts[0].runs[0].segment,"Contact identifier and unknowns remain conventional")
+	var power_display: Dictionary = comms._header_display(6,"7.00 / 7.00 kW","accent",115.0)
+	var power_warning: Dictionary = comms._header_display(6,"6.00 / 7.00 kW","warning",115.0)
+	var power_unknown: Dictionary = comms._header_display(6,"--","muted",115.0)
+	check(not power_display.display.is_empty() and power_display.display.window == power_warning.display.window and power_warning.display.window == power_unknown.display.window and power_display.display.captions[0][1] == "kW","Power window keeps both terms together and printed unit outside")
+	check(power_warning.display.layouts[0].runs[0].role == "warning" and not power_unknown.display.layouts[0].runs[0].segment,"Power window preserves warning and unavailable semantics")
+	check(is_same(power_unknown,comms._header_display(6,"--","muted",115.0)),"Unchanged header display retains prepared layout")
 	var heat_face = comms._reading_faces[comms._heat_labels["SAT-01"]]
 	var heat_layouts: Array = heat_face.layouts
 	for label in [comms._vhf_supply,comms._rack_supply["NET-01"],comms._rack_supply["NET-02"]]:

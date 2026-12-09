@@ -159,6 +159,14 @@ class CompactDigitStudy:
 		var warning := T.layout_recessed_display([[["0.08","number","warning"],["kW","text","muted"]]],10,Vector2(68,18),40)
 		T.draw_recessed_display(self,warning,palette_id,Vector2(192,84))
 		T.draw_readout(self,Vector2(4,116),"0123456789",palette_id,10,"text",180,HORIZONTAL_ALIGNMENT_LEFT)
+		T.draw_label(self,Vector2(4,134),"HEADER / DEDICATED WINDOWS",palette_id,10,"muted")
+		T.draw_label(self,Vector2(4,151),"HEO-001",palette_id,10,"muted")
+		var countdown := T.layout_recessed_display([[["290:21","number","text_bright"]]],12,Vector2(58,18),58)
+		T.draw_recessed_display(self,countdown,palette_id,Vector2(49,138))
+		var power := T.layout_recessed_display([[["7.00 / 7.00","number","accent"],["kW","text","muted"]]],13,Vector2(115,18),115)
+		T.draw_recessed_display(self,power,palette_id,Vector2(119,138))
+		var unserved := T.layout_recessed_display([[["0.00","number","muted"],["kW","text","muted"]]],13,Vector2(62,18),62)
+		T.draw_recessed_display(self,unserved,palette_id,Vector2(240,138))
 
 ## Non-interactive register framing specimens, drawn at logical resolution.
 class FrameStudy:
@@ -370,7 +378,7 @@ func _ready() -> void:
 			compact_matrix.queue_redraw())
 	_heading(body, "03 / METER STUDIES", 17)
 	digit_study = CompactDigitStudy.new()
-	digit_study.custom_minimum_size = Vector2(264,122)
+	digit_study.custom_minimum_size = Vector2(306,160)
 	body.add_child(digit_study)
 	meters = PanelSample.new()
 	meters.is_meter = true

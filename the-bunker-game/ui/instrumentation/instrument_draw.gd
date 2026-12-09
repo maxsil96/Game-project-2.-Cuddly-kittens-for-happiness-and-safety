@@ -412,14 +412,16 @@ static func draw_faceplate(target: CanvasItem, extent: Vector2, rack: bool, iden
 	_faceplate_text(target,layout.context,context,secondary_ink,10 if rack else 11,HORIZONTAL_ALIGNMENT_LEFT,use_prepared)
 
 # Printed equipment designation, not another command or status display.
-static func draw_equipment_designation(target: CanvasItem, area: Rect2, kind: String, description: String, palette_id: String) -> void:
+static func draw_equipment_designation(target: CanvasItem, area: Rect2, kind: String, description: String, palette_id: String, show_legend: bool = true) -> void:
 	var badge := Rect2(area.position,Vector2(27,area.size.y))
 	var edge := P.color(palette_id,"border")
 	target.draw_rect(badge,P.color(palette_id,"panel"))
 	target.draw_rect(badge,edge,false,1.0)
-	_faceplate_text(target,badge.grow(-1),kind,P.color(palette_id,"text"),10,HORIZONTAL_ALIGNMENT_CENTER)
+	if show_legend:
+		_faceplate_text(target,badge.grow(-1),kind,P.color(palette_id,"text"),10,HORIZONTAL_ALIGNMENT_CENTER)
 	var legend := Rect2(area.position+Vector2(32,0),Vector2(area.size.x-32,area.size.y))
-	_faceplate_text(target,legend,description,P.color(palette_id,"muted"),10)
+	if show_legend:
+		_faceplate_text(target,legend,description,P.color(palette_id,"muted"),10)
 	var width := P.technical_font().get_string_size(description,HORIZONTAL_ALIGNMENT_LEFT,-1,10).x
 	var start := legend.position.x+width+5.0
 	if start < area.end.x-3.0:

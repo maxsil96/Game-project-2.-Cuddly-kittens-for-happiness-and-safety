@@ -65,7 +65,7 @@ static func metadata() -> Dictionary:
 static func summary(result: Dictionary) -> String:
 	if result.get("mode") == "shared_graphics_compare":
 		return _shared_graphics_summary(result)
-	if result.get("mode") in ["graphical_isolation", "logistics_benchmark", "logistics_isolation", "logistics_timing"]:
+	if result.get("mode") in ["graphical_isolation", "logistics_benchmark", "logistics_isolation", "logistics_timing", "comms_isolation"]:
 		return _isolation_summary(result)
 	var lines: Array[String] = ["MERIDIAN // SIMULATION PROFILE",
 		"Mode: %s / workload: %s / instrumented: %s" % [result.get("mode", ""), result.get("case", ""), result.get("instrumented", false)],
@@ -173,8 +173,9 @@ static func _isolation_summary(result: Dictionary) -> String:
 	var benchmark: bool = result.get("mode") == "logistics_benchmark"
 	var focused: bool = result.get("mode") == "logistics_isolation"
 	var timing: bool = result.get("mode") == "logistics_timing"
+	var comms: bool = result.get("mode") == "comms_isolation"
 	var fixture: Dictionary = result.get("fixture", {})
-	var lines: Array[String] = ["MERIDIAN // LOGISTICS TIMING" if timing else ("MERIDIAN // LOGISTICS BENCHMARK" if benchmark else ("MERIDIAN // LOGISTICS ISOLATION" if focused else "MERIDIAN // GRAPHICAL ISOLATION")),
+	var lines: Array[String] = ["MERIDIAN // COMMS ISOLATION" if comms else ("MERIDIAN // LOGISTICS TIMING" if timing else ("MERIDIAN // LOGISTICS BENCHMARK" if benchmark else ("MERIDIAN // LOGISTICS ISOLATION" if focused else "MERIDIAN // GRAPHICAL ISOLATION"))),
 		"Engine: %s / %s / %s / rev %s" % [result.get("engine", ""), result.get("os", ""), result.get("cpu", ""), result.get("revision", "unknown")],
 		"GPU: %s / %s / %s / window %s / cap %s / VSync %s" % [result.get("gpu", ""), result.get("rendering_method", ""), result.get("rendering_driver", ""), result.get("window_size", ""), result.get("max_fps", ""), result.get("vsync_reported", "")],
 		"Interrupted: %s / original station restored: %s / %s" % [result.get("interrupted", true), result.get("original_station_restored", false), result.get("error", "")],
@@ -189,7 +190,9 @@ static func _isolation_summary(result: Dictionary) -> String:
 			row.id, row.mean_fps, float(graph.get("p50_us", 0)) / 1000.0, float(graph.get("p95_us", 0)) / 1000.0,
 			float(graph.get("p99_us", 0)) / 1000.0, float(graph.get("max_gap_us", 0)) / 1000.0, row.advanced_seconds,
 			"%.1f / %.1f" % [graph.get("canvas_draw_calls_mean", 0.0), graph.get("canvas_primitives_mean", 0.0)] if graph.get("canvas_samples", 0) > 0 else "unavailable"])
-	if timing:
+	if comms:
+		lines.append("COMMS only: two reversed frozen passes; independent omissions are not additive or GPU timings. Shell-only retains the common interface and COMMS layout allocation. Idle fixture does not establish active traffic cost.")
+	elif timing:
 		lines.append("Adjacent identical fixture pairs alternate instrumentation order. Only timed cases attach scopes during sampling. Full scope/step/graphics profiles in JSON; exclusive sums do not represent total CPU/GPU work.")
 		for row in result.get("isolation", []):
 			if not row.has("profile"):

@@ -148,6 +148,7 @@ func _run() -> void:
 	await _test_shared_graphics_comparison()
 	await _test_graphics_isolation()
 	await _test_graphics_isolation_uncapped_completion()
+	await _test_comms_broad_isolation()
 	await _test_logistics_benchmark()
 	await _test_logistics_focused_isolation()
 	await _test_logistics_timing()
@@ -4990,6 +4991,41 @@ func _test_graphics_isolation() -> void:
 	check(app._profile_result.interrupted and app._profile_result.original_station_restored and app._profile_result.original_max_fps_restored
 		and ProfileReport.summary(app._profile_result).contains("GRAPHICAL ISOLATION"),
 		"Graphical isolation interruption remains exportable and labelled")
+	app.queue_free()
+	await process_frame
+
+func _test_comms_broad_isolation() -> void:
+	var plan := GraphicsIsolation.comms_cases()
+	check(plan.size() == 20 and plan[0].omit == "none" and plan[-1].omit == "none","COMMS-only isolation has reversed full references")
+	for i in range(10):
+		check(plan[i].omit == plan[19-i].omit and plan[i].page == "communications" and plan[i].frozen,"COMMS omission cases are paired and frozen")
+	var app = Scene.instantiate()
+	app.station_session = Session.new(TimingFixture.new())
+	root.add_child(app)
+	await process_frame
+	app.station_session.set_physics_process(false)
+	var original: State = app.station_session.state
+	var initial := original.export_state()
+	app._dispatch(6)
+	app._open_debug_view()
+	var cap := Engine.max_fps
+	check(app._start_graphics_isolation(true,false,false,false,true),"COMMS isolation opens detached fixture")
+	if app._graphics_isolation != null:
+		for i in range(10):
+			app._graphics_isolation.index = i
+			app._begin_graphics_isolation_case()
+			if app._graphics_isolation == null:
+				check(false,"COMMS fixture setup succeeds")
+				break
+			var instrument = app._communications
+			var omit: String = plan[i].omit
+			check(instrument.debug_isolation == omit and app.page == "communications" and app.station_session.is_config_paused() and Engine.max_fps == 0,"COMMS case selects expected frozen instrument "+omit)
+			check(instrument._holder.visible == (omit != "shell_only") and instrument._body_canvas.visible == (omit != "without_body") and instrument._routes_canvas.visible == (omit != "without_routes") and instrument._header_canvas.visible == (omit != "without_instrumentation"),"COMMS omission uses the authored region only "+omit)
+			check(app.station_session.state.export_state() == app._graphics_isolation_baseline,"COMMS presentation omission preserves fixture state")
+			await process_frame
+		if app._graphics_isolation != null:
+			app._finish_graphics_isolation("CANCELLED")
+			check(app._profile_result.mode == "comms_isolation" and app._profile_result.original_station_restored and app._profile_result.original_max_fps_restored and Engine.max_fps == cap and app.station_session.state == original and original.export_state() == initial,"COMMS isolation restores original station/cap on cancellation")
 	app.queue_free()
 	await process_frame
 

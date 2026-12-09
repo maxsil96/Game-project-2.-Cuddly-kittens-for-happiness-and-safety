@@ -85,6 +85,9 @@ var _controls: Dictionary = {}
 var _cap_banks: Dictionary = {}
 var _prepared_skins := true
 var _prepared_digits := true
+# Developer-only, fixed before a disposable isolation instrument is built.
+# Never a gameplay preference or persisted renderer option.
+var debug_isolation := "none"
 var _heat_labels: Dictionary = {}
 var _vhf_supply: Label
 var _rack_supply: Dictionary = {}
@@ -2191,6 +2194,36 @@ func _draw_pair(target: Control) -> void:
 		_text_at(target, Vector2(728,269),"SAT-LR PAIRED",10,pair_role)
 		_text_at(target, Vector2(728,298),"CTRL SAT-01",10,"muted")
 
+# Called after the detached fixture has published its initial view. A new
+# overview is constructed for every case; no hidden nodes survive a case.
+func apply_debug_isolation(omit: String) -> bool:
+	if omit != debug_isolation or omit not in ["none","without_instrumentation","without_antenna_art","without_net_art","without_structure","without_fixed_legends","without_routes","without_observed_overlays","without_body","shell_only"]:
+		return false
+	match omit:
+		"without_instrumentation":
+			_header_canvas.hide()
+			_annunciator_canvas.hide()
+			for cap in _controls.values():
+				if cap is CompactCap:
+					cap.hide()
+			for bank in _cap_banks.values():
+				bank.hide()
+			for face in _faceplates.values():
+				face.hide()
+			for face in _reading_faces.values():
+				face.hide()
+		"without_routes":
+			_routes_canvas.hide()
+			_pair_canvas.hide()
+		"without_observed_overlays":
+			_traffic_canvas.hide()
+			_activity_canvas.hide()
+		"without_body":
+			_body_canvas.hide()
+		"shell_only":
+			_holder.hide()
+	return true
+
 func _draw_equipment(target: Control, unit: Dictionary) -> void:
 	var bright := _ink("text_bright")
 	var muted := _ink("muted")
@@ -2202,26 +2235,26 @@ func _draw_equipment(target: Control, unit: Dictionary) -> void:
 		var frame := _ink("border")
 		# Single outer frame; use a subdued divider only where it
 		# separates actual controls from the equipment illustration.
-		target.draw_rect(bay, frame, false)
 		var x := bay.position.x - 4.0
-		target.draw_line(Vector2(x+158, 103), Vector2(x+158, 252), frame)
-		target.draw_line(Vector2(x+ANTENNA_BANK_X, 227), Vector2(x+230, 227), frame)
+		if debug_isolation != "without_structure":
+			target.draw_rect(bay, frame, false)
+			target.draw_line(Vector2(x+158, 103), Vector2(x+158, 252), frame)
+			target.draw_line(Vector2(x+ANTENNA_BANK_X, 227), Vector2(x+230, 227), frame)
 		if not id.begins_with("SAT"):
-			InstrumentDraw.draw_equipment_designation(target,Rect2(x+10,81,144,16),"HF" if id == "HF-01" else "VHF","LONG RANGE" if id == "HF-01" else "LOCAL CONTROL",palette_id)
-		if id == "VHF-01":
+			InstrumentDraw.draw_equipment_designation(target,Rect2(x+10,81,144,16),"HF" if id == "HF-01" else "VHF","LONG RANGE" if id == "HF-01" else "LOCAL CONTROL",palette_id,debug_isolation != "without_fixed_legends")
+		if id == "VHF-01" and debug_isolation != "without_fixed_legends":
 			_text_at(target, Vector2(x+ANTENNA_BANK_X, 117), "SUPPLY kW", 10, "muted")
-		if id in UPLINKS:
+		if id in UPLINKS and debug_isolation != "without_structure":
 			target.draw_line(_anchor(id, "data_port"), _routing_port(id), frame, 1.0, true)
 	elif id in RACKS:
 		var bay := _rack_bay_rect(id)
 		var frame := _ink("border")
-		target.draw_rect(bay, frame, false)
-		target.draw_line(bay.position + Vector2(RACK_ART_WELL_WIDTH, 4), bay.position + Vector2(RACK_ART_WELL_WIDTH, bay.size.y-4), frame)
-		var indicators := _rack_indicator_rect(id)
-		target.draw_line(indicators.position, Vector2(indicators.end.x, indicators.position.y), frame)
-		# No extra PROCESSOR caption or glyph in the artwork well.
-		# The faceplate already reports identity and operational state.
-		target.draw_line(_routing_port(id), _anchor(id, "data_port"), frame, 1.0, true)
+		if debug_isolation != "without_structure":
+			target.draw_rect(bay, frame, false)
+			target.draw_line(bay.position + Vector2(RACK_ART_WELL_WIDTH, 4), bay.position + Vector2(RACK_ART_WELL_WIDTH, bay.size.y-4), frame)
+			var indicators := _rack_indicator_rect(id)
+			target.draw_line(indicators.position, Vector2(indicators.end.x, indicators.position.y), frame)
+			target.draw_line(_routing_port(id), _anchor(id, "data_port"), frame, 1.0, true)
 	var tint := bright
 	if unit.operation_state in ["OFF","UNPOWERED","NEED START"]:
 		tint = Color(muted,0.55)
@@ -2229,17 +2262,19 @@ func _draw_equipment(target: Control, unit: Dictionary) -> void:
 		tint = Color(bright,0.72)
 	elif unit.operation_state == "FAULT":
 		tint = Color(muted,0.8)
-	target.draw_texture_rect(ART[kind], _fitted_art(id), false, tint)
-	if id in RACKS:
-		_draw_rack_indicators(target, unit)
-	else:
-		_draw_equipment_state(target, unit)
-	if _sat_snapshot.has(id):
-		var s: Dictionary = _sat_snapshot[id]
-		_draw_mechanical(target, id,s)
-		_draw_rf(target, id,s.measurement)
-	elif id == "HF-01":
-		_draw_rf(target, id,_hf_snapshot.get("measurement",{}))
+	if not ((debug_isolation == "without_antenna_art" and id in ANTENNAS) or (debug_isolation == "without_net_art" and id in RACKS)):
+		target.draw_texture_rect(ART[kind], _fitted_art(id), false, tint)
+	if debug_isolation != "without_observed_overlays":
+		if id in RACKS:
+			_draw_rack_indicators(target, unit)
+		else:
+			_draw_equipment_state(target, unit)
+		if _sat_snapshot.has(id):
+			var s: Dictionary = _sat_snapshot[id]
+			_draw_mechanical(target, id,s)
+			_draw_rf(target, id,s.measurement)
+		elif id == "HF-01":
+			_draw_rf(target, id,_hf_snapshot.get("measurement",{}))
 	if id == selected_id or (not _assignment.is_empty() and id in RACKS and id != _assignment_original):
 		var poly := _region(id,"selection_region")
 		if not poly.is_empty():
@@ -2282,10 +2317,14 @@ func _draw_annunciators() -> void:
 
 func _draw_information_frame(target: Control) -> void:
 	var frame := _ink("border")
-	for rect in [DETAIL_FRAME, ANNUNCIATOR_FRAME, ACTIVITY_FRAME, FEEDBACK_FRAME]:
-		target.draw_rect(rect, frame, false)
-	_text_at(target, Vector2(DETAIL_LEFT,316),"SELECTED EQUIPMENT",10,"muted")
-	_text_at(target, ANNUNCIATOR_FRAME.position+Vector2(6,11),"ANNUNCIATORS",10,"muted")
+	if debug_isolation != "without_structure":
+		for rect in [DETAIL_FRAME, ANNUNCIATOR_FRAME, ACTIVITY_FRAME, FEEDBACK_FRAME]:
+			target.draw_rect(rect, frame, false)
+	if debug_isolation != "without_fixed_legends":
+		_text_at(target, Vector2(DETAIL_LEFT,316),"SELECTED EQUIPMENT",10,"muted")
+		_text_at(target, ANNUNCIATOR_FRAME.position+Vector2(6,11),"ANNUNCIATORS",10,"muted")
+	if debug_isolation == "without_structure":
+		return
 	target.draw_line(Vector2(DETAIL_FRAME.position.x,319), Vector2(DETAIL_FRAME.end.x,319), frame)
 	target.draw_line(Vector2(ANNUNCIATOR_FRAME.position.x,319), Vector2(ANNUNCIATOR_FRAME.end.x,319), frame)
 	target.draw_line(Vector2(ACTIVITY_FRAME.position.x,322), Vector2(ACTIVITY_FRAME.end.x,322), frame)

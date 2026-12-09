@@ -3,6 +3,7 @@ extends "res://ui/communications_page.gd"
 signal command_requested(command: Dictionary)
 const ArtGeometry = preload("res://ui/comms_asset_geometry.gd")
 const Alerts = preload("res://simulation/station_alerts.gd")
+const Conditions = preload("res://simulation/communications/communications_conditions.gd")
 const Profiler = preload("res://simulation/debug/simulation_profiler.gd")
 const PresentationResources = preload("res://ui/presentation_resources.gd")
 var shared_resources: PresentationResources
@@ -40,14 +41,14 @@ const RACK_ART_SIZE := 110.0
 const RACK_ART_WELL_WIDTH := 88.0
 const RACK_INDICATOR_TOP := 79.0
 const RACK_POWER_Y := 113.0
-# Lower instrument row: leave a dedicated central bay for the next
-# communications-owned annunciator pass. No simulated diagnostic states yet.
-const DETAIL_FRAME := Rect2(372, 305, 264, 131)
-const ANNUNCIATOR_FRAME := Rect2(640, 305, 108, 131)
+# Lower instrument row: two-row condition matrix between the registers.
+const DETAIL_FRAME := Rect2(372, 305, 216, 131)
+const ANNUNCIATOR_FRAME := Rect2(592, 305, 156, 131)
 const ACTIVITY_FRAME := Rect2(752, 305, 204, 131)
-const FEEDBACK_FRAME := Rect2(372, 437, 584, 13)
+const FEEDBACK_FRAME := Rect2(372, 436, 584, 14)
 const DETAIL_LEFT := 380.0
-const DETAIL_WIDTH := 248.0
+const DETAIL_WIDTH := 200.0
+const ANNUNCIATOR_CAPTIONS := [["ELEC","SUPPLY"], ["HEAT","SUPPLY"], ["POST","FAIL"], ["ICE","LOCK"], ["DRIVE","FAULT"]]
 const ACTIVITY_LEFT := 758.0
 const ACTIVITY_WIDTH := 192.0
 const ACTIVITY_ROW_TOP := 324.0
@@ -93,6 +94,9 @@ var _exchange_rows: Array[Label] = []
 var _exchange_phases: Array[Label] = []
 const ACTIVITY_ROWS := 3
 var _activity_canvas: Control
+var _annunciator_canvas: Control
+var _annunciator_report: Dictionary = {}
+var _annunciator_key: Array = []
 # Negative means no observable byte fraction; zero is real zero progress.
 var _activity_progress: Array[float] = [-1.0, -1.0, -1.0]
 var _sat_observation: Label
@@ -194,13 +198,17 @@ func _ready() -> void:
 	_exchange_label = _placed_label(Rect2(ACTIVITY_LEFT, 307, ACTIVITY_WIDTH, 15), 11, "text_bright")
 	_activity_canvas = _new_body_layer(_canvas, "ActivityProgress")
 	_activity_canvas.draw.connect(_draw_activity_progress)
+	_annunciator_canvas = _new_body_layer(_canvas, "ConditionAnnunciators")
+	_annunciator_canvas.draw.connect(_draw_annunciators)
 	for i in range(ACTIVITY_ROWS):
 		var y := ACTIVITY_ROW_TOP + float(i)*ACTIVITY_ROW_PITCH
 		_exchange_rows.append(_placed_label(Rect2(ACTIVITY_LEFT, y, ACTIVITY_WIDTH, 13), 10, "text_bright"))
 		_exchange_phases.append(_placed_label(Rect2(ACTIVITY_LEFT, y+12, ACTIVITY_WIDTH, 13), 10, "text"))
 	_make_button("activity", "network", Rect2(ACTIVITY_LEFT, 416, ACTIVITY_WIDTH, 19))
 	_set_control(_controls["activity/network"], "NETWORK / ACTIVITY", {"domain":"navigation", "action":"network", "target":"", "value":""}, true)
-	_result = _placed_label(Rect2(DETAIL_LEFT, 438, FEEDBACK_FRAME.size.x-16, 12), 10, "muted")
+	# Use the actual line height (including font metrics), not a 12-unit
+	# nominal label inside a 13-unit strip.
+	_result = _placed_label(Rect2(DETAIL_LEFT, FEEDBACK_FRAME.position.y, FEEDBACK_FRAME.size.x-16, FEEDBACK_FRAME.size.y), 9, "muted")
 	for i in range(CHOICES_PER_PAGE):
 		_make_button("choice","row"+str(i),Rect2(DETAIL_LEFT,360+i*22,DETAIL_WIDTH,20))
 		_controls["choice/row"+str(i)].hide()
@@ -212,7 +220,8 @@ func _ready() -> void:
 	_choice_page_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	_choice_page_label.hide()
 	for i in range(3):
-		_make_button("register", ["inspect", "detail", "equip"][i], Rect2(DETAIL_LEFT+i*84, 418, 80, 17))
+		var button_width := (DETAIL_WIDTH - 8.0) / 3.0
+		_make_button("register", ["inspect", "detail", "equip"][i], Rect2(DETAIL_LEFT+float(i)*(button_width+4.0), 418, button_width, 17))
 		_controls["register/"+["inspect","detail","equip"][i]].hide()
 	for id in UPLINKS + RACKS:
 		var at := _routing_port(id)
@@ -806,7 +815,7 @@ func _update_detail() -> void:
 		_set_label_ink(_status, _ink("accent"))
 		_power.text = "SELECT PROCESSOR PORT OR ROW"
 		_rack_detail.text = "NET-01 / "+_rack_condition("NET-01")+"\nNET-02 / "+_rack_condition("NET-02")
-		_hint.text = "CONFIGURATION ONLY / NO RESERVATION"
+		_hint.text = "CONFIG ONLY / NO RESERVATION"
 		_hint.show()
 		_register_button("inspect","UNASSIGN","unassign",not _assignment_original.is_empty(),"local")
 		_register_button("detail","CANCEL","cancel",true,"local")
@@ -1274,6 +1283,7 @@ func _traffic_matches(id: String, sample: Dictionary) -> bool:
 	return data.get("state", "") == "LINKED" and data.get("rack", "") == sample.get("rack", "") and sample.get("rack", "") in RACKS
 
 func refresh_live(traffic: Dictionary, active_alerts: Array[Dictionary]) -> void:
+	_refresh_annunciators(active_alerts)
 	var faults: Dictionary = {}
 	var ice: Dictionary = {}
 	for item in active_alerts:
@@ -1921,6 +1931,48 @@ func _draw_equipment(target: Control, unit: Dictionary) -> void:
 		if not poly.is_empty():
 			poly.append(poly[0])
 			target.draw_polyline(poly,accent,1.3,true)
+
+func _refresh_annunciators(active_alerts: Array[Dictionary]) -> void:
+	var report := Conditions.assess(_devices, _consumers, _sat_snapshot, active_alerts)
+	var key: Array = []
+	for category in Conditions.CATEGORIES:
+		key.append(report[category].state)
+	_annunciator_report = report
+	if key != _annunciator_key:
+		_annunciator_key = key
+		_annunciator_canvas.queue_redraw()
+
+func _annunciator_cell(index: int) -> Rect2:
+	var column := index % 3
+	var row := floori(float(index)/3.0)
+	return Rect2(ANNUNCIATOR_FRAME.position + Vector2(6+column*49, 22+row*47), Vector2(46, 43))
+
+func _annunciator_text(target: Control, at: Vector2, width: float, caption: String, role: String) -> void:
+	target.draw_string(get_theme_default_font(), at, caption, HORIZONTAL_ALIGNMENT_CENTER, width, 10, _ink(role))
+
+func _draw_annunciators() -> void:
+	for i in range(Conditions.CATEGORIES.size()):
+		var rect := _annunciator_cell(i)
+		var state: int = _annunciator_key[i] if i < _annunciator_key.size() else Conditions.State.INACTIVE
+		var role := "muted"
+		var fill := "panel"
+		var border := "border"
+		if state == Conditions.State.CONFIRMED:
+			role = "alert_caution"
+			fill = "active_bg"
+			border = "alert_caution"
+		elif state == Conditions.State.STALE:
+			role = "alert_caution"
+			border = "border_bright"
+		_annunciator_canvas.draw_rect(rect, _ink(fill))
+		_annunciator_canvas.draw_rect(rect, _ink(border), false)
+		_annunciator_text(_annunciator_canvas, rect.position+Vector2(0,13), rect.size.x, ANNUNCIATOR_CAPTIONS[i][0], role)
+		_annunciator_text(_annunciator_canvas, rect.position+Vector2(0,25), rect.size.x, ANNUNCIATOR_CAPTIONS[i][1], role)
+		if state != Conditions.State.INACTIVE:
+			_annunciator_text(_annunciator_canvas, rect.position+Vector2(0,37), rect.size.x, "ACTIVE" if state == Conditions.State.CONFIRMED else "STALE?", role)
+	var key_rect := _annunciator_cell(5)
+	_annunciator_text(_annunciator_canvas, key_rect.position+Vector2(0,16), key_rect.size.x, "?", "muted")
+	_annunciator_text(_annunciator_canvas, key_rect.position+Vector2(0,28), key_rect.size.x, "STALE", "muted")
 
 func _draw_information_frame(target: Control) -> void:
 	var frame := _ink("border")

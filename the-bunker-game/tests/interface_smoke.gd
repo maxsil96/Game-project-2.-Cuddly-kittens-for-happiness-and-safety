@@ -8,6 +8,7 @@ const Scene = preload("res://main.tscn")
 const Shell = preload("res://ui/mfd_shell.gd")
 const ConfigurationPage = preload("res://ui/configuration_page.gd")
 const Alerts = preload("res://simulation/station_alerts.gd")
+const CommsConditions = preload("res://simulation/communications/communications_conditions.gd")
 const State = preload("res://simulation/station_state.gd")
 const Session = preload("res://simulation/station_session.gd")
 const SaveStore = preload("res://persistence/save_store.gd")
@@ -397,6 +398,11 @@ func _run() -> void:
 		check(activity_frame.encloses(Rect2(heading.position,heading.size)) and activity_frame.encloses(Rect2(phase.position,phase.size)), "Activity rows stay inside independent activity frame")
 	var result_rect := Rect2(comms._result.position, comms._result.size)
 	check(comms.FEEDBACK_FRAME.encloses(result_rect) and comms.FEEDBACK_FRAME.position.x == detail_frame.position.x and comms.FEEDBACK_FRAME.end.x == activity_frame.end.x, "Command feedback spans all three lower registers")
+	for i in range(6):
+		var cell: Rect2 = comms._annunciator_cell(i)
+		check(annunciator_frame.encloses(cell), "Annunciator matrix cell stays inside center frame")
+		for j in range(i):
+			check(not cell.intersects(comms._annunciator_cell(j)), "Two-row annunciator cells do not overlap")
 	app._refresh_overview()
 	check(comms.selected_id.is_empty() and app.shell.buttons[2].disabled and not app.shell.buttons[1].disabled and not app.shell.buttons[8].disabled, "Deselect survives refresh, native selection and NETWORK remain available")
 	app._dispatch(1)
@@ -6594,6 +6600,33 @@ func _test_comms_live_indications() -> void:
 	check(comms._canvas.position.y + comms.HEADER_HEIGHT * comms._canvas.scale.y >= comms.HEADER_HEIGHT * comms._header_canvas.scale.y - 0.01, "COMMS body starts below independent chrome")
 	var supply_header: Array = comms._header_key
 	check(supply_header[6] == original_summary.trim_prefix("SUPPLY ") and supply_header[7] == "0.00 kW" and not supply_header[8], "COMMS header uses shared installed electronics and heater supply totals")
+	# Pure assessment uses only detached published readings and evidence.
+	var condition_devices: Array[Dictionary] = [{"id":"NET-01"}, {"id":"NET-02"}]
+	var condition_supply := {"NET-01":{"delivered_kw":1.0,"requested_kw":2.0}, "NET-02":{"delivered_kw":0.0,"requested_kw":0.0}}
+	var condition_sat := {"SAT-01":{"heater_kw":0.0,"heater_requested_kw":1.0,"ice_interlock":true,"motion":"ICE LOCK"}, "SAT-02":{"heater_kw":0.0,"heater_requested_kw":0.0,"ice_interlock":null,"motion":"HOLD"}}
+	var condition_alerts: Array[Dictionary] = [
+		{"id":"SAT-02/POST/drive","source":"communications.electronics","equipment_id":"SAT-02","observation":Alerts.Observation.STALE,"caption":"DRIVE POST FAIL"},
+		{"id":"SAT-02/ICE","source":"communications.antenna","equipment_id":"SAT-02","observation":Alerts.Observation.STALE,"caption":"ICE INTERLOCK"}]
+	var assessed := CommsConditions.assess(condition_devices, condition_supply, condition_sat, condition_alerts)
+	check(assessed.electronics_supply.state == CommsConditions.State.CONFIRMED and assessed.electronics_supply.affected.size() == 1 and assessed.heater_supply.state == CommsConditions.State.CONFIRMED, "Electronics and heater shortfalls are independent; deliberate zero demand is not abnormal")
+	check(assessed.post_failure.state == CommsConditions.State.STALE and assessed.drive_fault.state == CommsConditions.State.STALE and assessed.ice_lock.state == CommsConditions.State.CONFIRMED and assessed.ice_lock.affected.size() == 2, "Confirmed evidence takes precedence while stale evidence on other equipment remains inspectable")
+	condition_supply["NET-01"].delivered_kw = 2.0
+	condition_sat["SAT-01"].heater_kw = 1.0
+	condition_sat["SAT-01"].ice_interlock = false
+	condition_sat["SAT-01"].motion = "HOLD"
+	assessed = CommsConditions.assess(condition_devices, condition_supply, condition_sat, condition_alerts)
+	check(assessed.electronics_supply.state == CommsConditions.State.INACTIVE and assessed.heater_supply.state == CommsConditions.State.INACTIVE and assessed.ice_lock.state == CommsConditions.State.STALE, "Restored supply and released interlock clear confirmed conditions; stale evidence survives")
+	condition_sat["SAT-02"].motion = "DRIVE FAULT"
+	assessed = CommsConditions.assess(condition_devices, condition_supply, condition_sat, condition_alerts)
+	check(assessed.drive_fault.state == CommsConditions.State.CONFIRMED and assessed.post_failure.state == CommsConditions.State.STALE, "Observed drive failure does not refresh stale POST evidence")
+	condition_sat["SAT-02"].motion = "HOLD"
+	var empty_evidence: Array[Dictionary] = []
+	assessed = CommsConditions.assess(condition_devices, condition_supply, condition_sat, empty_evidence)
+	for category in CommsConditions.CATEGORIES:
+		check(assessed[category].state == CommsConditions.State.INACTIVE, "Normal idle or unknown observation does not fabricate fault " + category)
+	var annunciator_key: Array = comms._annunciator_key
+	app._refresh_overview()
+	check(is_same(annunciator_key, comms._annunciator_key) and comms._annunciator_canvas.mouse_filter == Control.MOUSE_FILTER_IGNORE, "Unchanged conditions retain annunciator draw list and do not intercept input")
 	var body_keys: Dictionary = comms._body_keys.duplicate()
 	comms.refresh_network({"pending": app.station_session.state.network.pending_exchange_readings()})
 	for id in body_keys:

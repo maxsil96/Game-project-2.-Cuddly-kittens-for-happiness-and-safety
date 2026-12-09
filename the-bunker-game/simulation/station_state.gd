@@ -1315,14 +1315,12 @@ func equipment_service_reading(target: String) -> Dictionary:
 # The overview needs only service travel and fleet counts, not the full
 # supervision instrument or inspection roster.
 func logistics_traffic_readings() -> Dictionary:
-	var result := logistics.traffic_readings({
-		Logistics.INSPECTION_BAY: electrical.consumer_delivered_kw(Logistics.INSPECTION_BAY),
-		Logistics.REPAIR_BAY: electrical.consumer_delivered_kw(Logistics.REPAIR_BAY)
-	})
+	var service_power := logistics_allocation()
+	var result := logistics.traffic_readings(service_power)
 	result["stock_transfer"] = reclamation_transfer_reading()
 	# Only endpoints and bounded carrier records, no full warehouse or
 	# service-center instrument snapshot on overview publications.
-	var mat_available := logistics.material_pickup_available(electrical.consumer_delivered_kw(Logistics.MATERIAL_PICKUP))
+	var mat_available := logistics.material_pickup_available(float(service_power[Logistics.MATERIAL_PICKUP]))
 	var warehouse_power := warehouse_allocation()
 	var dispatch_supplied := _endpoint_supplied(Warehouse.DISPATCH, warehouse.requested_kw(Warehouse.DISPATCH), warehouse_power)
 	var receiver_supplied := _endpoint_supplied(Warehouse.RECEIVING, warehouse.requested_kw(Warehouse.RECEIVING), warehouse_power)
@@ -1355,6 +1353,20 @@ func logistics_traffic_readings() -> Dictionary:
 	result["recovery"] = reclamation.overview_reading(reclamation_power)
 	result["distribution"] = warehouse.overview_reading(warehouse_power)
 	result["mat_reporting"] = mat_available
+	# All installed logistics consumers exactly once, including idle demand,
+	# dock tooling and MAT-01. Electrical readings remain available when
+	# local machinery telemetry is unavailable.
+	var delivered := 0.0
+	var requested := 0.0
+	var unserved := 0.0
+	for allocation in [service_power, warehouse_power, reclamation_power]:
+		for id in allocation:
+			var supplied := float(allocation[id])
+			var demand := electrical.consumer_requested_kw(id)
+			delivered += supplied
+			requested += demand
+			unserved += maxf(0.0, demand - supplied)
+	result["power"] = {"delivered_kw": delivered, "requested_kw": requested, "unserved_kw": unserved}
 	var flows := {}
 	if _reclamation_production and reclamation.strategic_feed_activity(reclamation_power):
 		flows["FEED"] = true

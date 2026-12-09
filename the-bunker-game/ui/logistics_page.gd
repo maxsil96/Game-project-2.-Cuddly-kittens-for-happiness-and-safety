@@ -275,7 +275,7 @@ func _sync_chrome() -> void:
 		return
 	_set_layer_transform(_header_layer, Vector2.ZERO, factor)
 	var right_shift := overview_right_shift(size.x)
-	var next_header: Array = [right_shift, preview_activity]
+	var next_header: Array = [right_shift, preview_activity, _header_readings()]
 	if next_header != _header_key:
 		_header_key = next_header
 		_header_layer.queue_redraw()
@@ -519,6 +519,7 @@ func refresh_traffic(reading: Dictionary) -> void:
 		return
 	_traffic = reading.duplicate(true)
 	_sync_live_traffic()
+	_sync_chrome()
 
 func _build_live_layer() -> void:
 	_live_layer = Node2D.new()
@@ -814,19 +815,51 @@ func _draw_overview_body(target: CanvasItem) -> void:
 	_paint_caption(target, Vector2(866, 327), "RETURN", 12, "muted")
 	_draw_station_activity(target)
 
+# Physical observed travel and active receiving, not queued work, waiting
+# carriers or abstract feed/diversion pulses. Missing lanes are partial data.
+static func active_transfer_caption(reading: Dictionary) -> String:
+	var count: int = reading.get("travel", []).size()
+	var reported := 0
+	for key in ["stock_transfer", "supply_transfer", "return_transfer"]:
+		var carrier: Dictionary = reading.get(key, {})
+		if not carrier.get("reporting", false):
+			continue
+		reported += 1
+		if carrier.get("phase") in ["IN TRANSIT", "RECEIVING"]:
+			count += 1
+	var bays: Dictionary = reading.get("bays", {})
+	if bays.get(TrafficModel.REPAIR_BAY, {}).get("available", false):
+		reported += 1
+	if reported == 0:
+		return UNKNOWN
+	return "%02d" % count if reported == 4 else "%02d / PARTIAL" % count
+
+func _header_readings() -> Array:
+	if preview_activity:
+		return [UNKNOWN, UNKNOWN, UNKNOWN, false]
+	var power: Dictionary = _traffic.get("power", {})
+	var known := power.has("delivered_kw") and power.has("requested_kw") and power.has("unserved_kw")
+	var limited := known and float(power.get("unserved_kw", 0.0)) > TrafficModel.SUPPLY_EPS
+	var delivered := ("%.1f / %.1f kW" % [power.delivered_kw, power.requested_kw]) if known else UNKNOWN
+	var unserved := ("%.1f kW" % float(power.unserved_kw)) if known else UNKNOWN
+	return [active_transfer_caption(_traffic), delivered, unserved, limited]
+
 func _draw_overview_header(target: CanvasItem) -> void:
 	_paint_caption(target, Vector2(0, 17), "LOGISTICS", 20, "text_bright")
 	_paint_caption(target, Vector2(0, 32), "FACILITY SUPERVISION", 11, "muted")
 	if preview_activity:
 		_paint_caption(target, Vector2(244, 27), "DEBUG / DEMO ACTIVITY", 12, "warning")
-	# Same column starts, right alignment and lettering as ELECTRICAL.
-	# These three quantities still have no supported owner reading.
-	var captions := ["INTERNAL MOVES", "SERVICE QUEUE", "NEXT INSPECTION"]
+	# Same right-aligned power columns and warning language as the other
+	# logistics instruments. Key only the displayed values and warning state.
+	var captions := ["ACTIVE TRANSFERS", "DEL / DEMAND", "UNSERVED"]
+	var reading := _header_readings()
+	var roles := ["text_bright", "warning" if reading[3] else "accent", "warning" if reading[3] else "muted"]
 	for index in range(SUMMARY_RECTS.size()):
 		var rect := overview_summary_rect(index, size.x)
 		target.draw_line(Vector2(rect.position.x, 3), Vector2(rect.position.x, 34), _color("border"))
 		_paint_right(target, Vector2(rect.end.x, 12), captions[index], 10, "muted")
-		_paint_right(target, Vector2(rect.end.x, 30), UNKNOWN, 15, "muted")
+		var value: String = reading[index]
+		_paint_right(target, Vector2(rect.end.x, 30), value, 12 if index == 0 else 15, "muted" if value == UNKNOWN else roles[index])
 	target.draw_line(Vector2(0, OVERVIEW_HEADER_HEIGHT - 1), Vector2(CANVAS.x + overview_right_shift(size.x), OVERVIEW_HEADER_HEIGHT - 1), _color("border"))
 
 func _activity_column(target: CanvasItem, index: int, heading: String, labels: Array) -> void:

@@ -133,6 +133,7 @@ func _run() -> void:
 	await _test_reclamation_telemetry_maintenance()
 	await _test_logistics_layout()
 	await _test_logistics_retention()
+	_test_logistics_header_observation()
 	await _test_logistics_preview()
 	await _test_logistics_live_traffic()
 	await _test_logistics_stock_transfer()
@@ -2997,10 +2998,24 @@ func _test_logistics_retention() -> void:
 	for key in counts:
 		counts[key] = 0
 	var state := State.new()
+	var observation := state.logistics_traffic_readings()
+	view.refresh_traffic(observation)
+	await process_frame
+	await process_frame
+	check(counts == {"header": 1, "body": 0}, "First live publication updates only the overview header")
+	for key in counts:
+		counts[key] = 0
+	observation["next_return"] = 17
+	view.refresh_traffic(observation)
+	await process_frame
+	await process_frame
+	check(counts == {"header": 0, "body": 0}, "Unrelated countdown publication retains static body and header")
+	observation.power.unserved_kw += 1.0
+	view.refresh_traffic(observation)
+	await process_frame
+	await process_frame
+	check(counts == {"header": 1, "body": 0} and view._header_readings()[3], "Power warning updates only header")
 	view.refresh_traffic(state.logistics_traffic_readings())
-	await process_frame
-	await process_frame
-	check(counts == {"header": 0, "body": 0}, "Live publication retains all static layers")
 	view.hide()
 	view.size = Vector2.ZERO
 	view.size = Vector2(960, 440)
@@ -3099,6 +3114,39 @@ func _test_logistics_preview() -> void:
 	check(app.station_session.state.export_state() == before, "Preview and navigation do not mutate station state")
 	app.queue_free()
 	await process_frame
+
+func _test_logistics_header_observation() -> void:
+	var state := State.new()
+	var power: Dictionary = state.logistics_traffic_readings().power
+	var expected := Vector3.ZERO
+	var ids := {}
+	for allocation in [state.logistics_allocation(), state.warehouse_allocation(), state.reclamation_allocation()]:
+		for id in allocation:
+			check(not ids.has(id), "Logistics header counts installed consumer once")
+			ids[id] = true
+			var entry := state.electrical.consumer_reading(id)
+			expected += Vector3(entry.delivered_kw, entry.requested_kw, maxf(0.0, entry.requested_kw - entry.delivered_kw))
+	check(Vector3(power.delivered_kw, power.requested_kw, power.unserved_kw).is_equal_approx(expected), "Logistics power equals current solved consumer totals")
+	state.electrical.assign_consumer(Logistics.REPAIR_BAY, "FDR-02")
+	state.electrical.set_connected("FDR-02", false)
+	state.refresh_communications_power()
+	var shed := state.logistics_traffic_readings()
+	check(not shed.bays[Logistics.REPAIR_BAY].available and shed.power.unserved_kw > 0.0 and shed.power.requested_kw > shed.power.delivered_kw, "Logistics power reports shed demand independently of bay telemetry")
+	var fixture := {"stock_transfer": {"reporting": true, "phase": "IN TRANSIT"},
+		"supply_transfer": {"reporting": true, "phase": "RECEIVING"},
+		"return_transfer": {"reporting": true, "phase": "WAIT RECEIPT"},
+		"bays": {Logistics.REPAIR_BAY: {"available": true}},
+		"travel": [{"route": "OUT"}], "flows": {"FEED": true, "SCRAP_DIVERSION": true}}
+	check(LogisticsPage.active_transfer_caption(fixture) == "03", "Header counts physical travel and receiving but not waiting or abstract flows")
+	fixture.return_transfer = {"reporting": false}
+	check(LogisticsPage.active_transfer_caption(fixture) == "03 / PARTIAL", "Header identifies partial transfer visibility")
+	check(LogisticsPage.active_transfer_caption({}) == "—", "Header distinguishes unavailable data from zero transfers")
+	var view := LogisticsPage.new()
+	view.refresh_traffic(shed)
+	check(view._header_readings()[3], "Header indicates actual aggregate unmet demand")
+	view.preview_activity = true
+	check(view._header_readings() == ["—", "—", "—", false], "Demo suppresses all live header telemetry")
+	view.free()
 
 func _test_logistics_live_traffic() -> void:
 	var app = Scene.instantiate()

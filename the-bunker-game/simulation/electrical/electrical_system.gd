@@ -361,6 +361,12 @@ func consumer_delivered_kw(id: String) -> float:
 	assert(not consumer.is_empty(), "Unknown installed electrical consumer: " + id)
 	return consumer.delivered_kw
 
+# Demand actually submitted to the current solved electrical boundary.
+func consumer_requested_kw(id: String) -> float:
+	var consumer := _find_consumer(id)
+	assert(not consumer.is_empty(), "Unknown installed electrical consumer: " + id)
+	return consumer.requested_kw
+
 # Operator configuration; an installed selector moves exactly one consumer
 # atomically (break-before-make, no modeled transient or dual bus path).
 func assign_consumer(id: String, feeder: String) -> bool:

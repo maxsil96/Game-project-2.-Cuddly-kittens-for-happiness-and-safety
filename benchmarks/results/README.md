@@ -35,3 +35,22 @@ Paired laptop isolation (`682f35c`): [JSON](profile_2026-12-09T02-25-31_16084_21
 Paired laptop timing (`e4e4fbe`): [JSON](profile_2026-12-09T02-51-46_1480_281319597.json) / [TXT](profile_2026-12-09T02-51-46_1480_281319597.txt). Sixteen cases completed; instrumented/plain FPS pairs within 2%. Reclamation register draw and Service composition dominate instrument-specific measured update work. [Material servicing CI 48214619315](https://github.com/maxsil96/Game-project-2.-Cuddly-kittens-for-happiness-and-safety/actions/runs/48214619315) passed matched throughput and 2 h/10 h checkpoint/restore comparisons; see [technical evidence](../../TECHNICAL_BASELINE.md#material-servicing-checkpoint--pr-82) for preserved timings and limitations. CI raw logs/artifacts are temporary.
 
 Post-optimization timing (`8515120`): [JSON](profile_2026-12-09T03-06-42_15892_244113502.json) / [TXT](profile_2026-12-09T03-06-42_15892_244113502.txt). Matched evaluation in [technical baseline](../../TECHNICAL_BASELINE.md#material-servicing-checkpoint--pr-82): all 16 cases match workload endpoints/windows; lower target update costs and p99 frame times, broadly unchanged mean FPS. Raw reports unchanged; owner accepted optimized desktop presentation and waived controlled primary-target benchmarking based on qualitative exported-build testing. No new ARM64 performance measurement.
+
+## COMMS instrumentation modernization and Windows sampling (PR #83)
+
+See [measured evidence and interpretation](../../TECHNICAL_BASELINE.md#comms-modernization--paired-rendering-and-hardware-attribution-pr-83-2026-12-09) and [preferred automated comparison procedure](../../docs/engineering/RENDERING_GUIDE.md#automated-windows-graphical-comparison-preferred-workflow). The earlier G1–G5 individual experiments and rejected variants are linked in the technical baseline; do not revive the temporary modes. Same laptop N4200 / HD505, Godot 4.7.2 Compatibility ANGLE D3D11, 1366×768 fullscreen Amber, overlay on, uncapped VSync off.
+
+| Evidence | JSON | TXT |
+| --- | --- | --- |
+| Ordinary main 2a0e539 | [report](profile_2026-12-09T20-17-01_15724_304989319.json) | [report](profile_2026-12-09T20-17-01_15724_304989319.txt) |
+| Ordinary PR dd2ff71 | [report](profile_2026-12-09T20-23-45_12224_306026333.json) | [report](profile_2026-12-09T20-23-45_12224_306026333.txt) |
+| Viewport timing main 1c5f23d | [report](profile_2026-12-09T20-39-51_13216_111070946.json) | [report](profile_2026-12-09T20-39-51_13216_111070946.txt) |
+| Viewport timing PR d3f2c12 | [report](profile_2026-12-09T20-42-54_5828_111832553.json) | [report](profile_2026-12-09T20-42-54_5828_111832553.txt) |
+| Automated runner first attempt (failed before cases) | [report](render_sampler_20261209T213116018Z-15732.json) | [report](render_sampler_20261209T213116018Z-15732.txt) |
+| Automated main control | [report](profile_2026-12-09T21-39-03_6540_48439812.json) | [report](profile_2026-12-09T21-39-03_6540_48439812.txt) |
+| Automated PR sampled | [report](profile_2026-12-09T21-39-51_2668_47584567.json) | [report](profile_2026-12-09T21-39-51_2668_47584567.txt) |
+| Automated PR control | [report](profile_2026-12-09T21-40-39_12456_46782462.json) | [report](profile_2026-12-09T21-40-39_12456_46782462.txt) |
+| Automated main sampled | [report](profile_2026-12-09T21-41-26_6696_46517002.json) | [report](profile_2026-12-09T21-41-26_6696_46517002.txt) |
+| Automated consolidated (complete) | [report](render_sampler_20261209T213712256Z-14188.json) | [report](render_sampler_20261209T213712256Z-14188.txt) |
+
+The automated raw scene protocol retains its historical ETW name; no ETW trace was started. Baseline 1c5f23d / candidate d45e4e1. All four complete, exact frozen workloads; 40 CPU intervals and GPU queries, no sampling errors. Preserve the failed attempt as tooling evidence only, not a hardware result. Push selected raw pairs and consolidated summaries, not temporary worktrees, local import logs or raw ETL. Do not rewrite raw files or treat hosted CI as target performance evidence.

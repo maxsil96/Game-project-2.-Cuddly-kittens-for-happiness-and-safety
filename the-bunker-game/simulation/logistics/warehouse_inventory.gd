@@ -85,6 +85,11 @@ func outbound_committed(category: String) -> int:
 			result += int(job.units)
 	return result
 
+# Counts accepted rack-bound material exactly once across receipt,
+# staging and picked handler custody. Reserved source stock is not cargo.
+func inbound_committed(category: String) -> int:
+	return _inbound_commitment(_state, category) if category in CATEGORIES else 0
+
 func dispatch_space() -> int:
 	return STAGING_CAPACITY - _dispatch_charge(_state)
 

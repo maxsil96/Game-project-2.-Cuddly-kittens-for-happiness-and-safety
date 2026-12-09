@@ -1131,6 +1131,12 @@ func readings(allocation: Dictionary) -> Dictionary:
 		if reporting:
 			rack["stored"] = inventory.stored[category]
 			rack["accessible"] = _rack_accessible(category)
+			rack["inbound"] = _inventory.inbound_committed(category)
+			rack["outbound"] = outbound_demand(category)
+			rack["outbound_committed"] = _inventory.outbound_committed(category)
+			rack["available_stock"] = _inventory.available_stored(category)
+			var emergency: Dictionary = inventory.emergency
+			rack["emergency_reserved"] = int(emergency.get("units", 0)) if emergency.get("category") == category else 0
 		result.racks.append(rack)
 	for id in CONSUMERS:
 		var powered := _supplied(id, allocation)

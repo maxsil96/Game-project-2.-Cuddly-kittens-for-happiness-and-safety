@@ -681,7 +681,100 @@ func reclamation_transfer_reading() -> Dictionary:
 
 
 func warehouse_readings() -> Dictionary:
-	return warehouse.readings(warehouse_allocation())
+	var allocation := warehouse_allocation()
+	var result := warehouse.readings(allocation)
+	var receiving: Dictionary = result.equipment[Warehouse.RECEIVING]
+	var dispatch: Dictionary = result.equipment[Warehouse.DISPATCH]
+	var mat_available := logistics.material_pickup_available(electrical.consumer_delivered_kw(Logistics.MATERIAL_PICKUP))
+	var reclamation_in := reclamation_transfer_reading()
+	var returns_in := _warehouse_return_reading(mat_available, receiving)
+	var shipment := _warehouse_dispatch_reading(mat_available, dispatch, result.racks)
+	result["transfers"] = {"reclamation": reclamation_in, "returns": returns_in, "dispatch": shipment}
+	# A carrier's destination claim and its matched receipt are the same
+	# quantity. Local accepted inventory already includes the receipt.
+	# External observations remain independently gated, and an unknown
+	# lane makes the combined incoming commitment incomplete.
+	if result.reporting:
+		for rack in result.racks:
+			rack["inbound_known"] = reclamation_in.reporting and returns_in.reporting
+			if reclamation_in.reporting and reclamation_in.get("category") == rack.category and not _matching_reclamation_receipt():
+				rack.inbound += int(reclamation_in.get("units", 0))
+			if returns_in.reporting and not returns_in.get("receipt_claimed", false):
+				rack.inbound += int(returns_in.get("counts", {}).get(rack.category, 0))
+	return result
+
+func _warehouse_return_reading(mat_available: bool, receiving: Dictionary) -> Dictionary:
+	if not mat_available and not receiving.get("reporting", false):
+		return {"reporting": false}
+	var record := return_material.reading()
+	var receipt_claimed := return_material.matching_receipt(warehouse)
+	if record.is_empty() and not material_order.is_repair_order() and material_order.live_order_status() in [MaterialOrder.RETURN_PREPARE, MaterialOrder.RETURN_TRANSIT, MaterialOrder.RETURN_RECEIVE]:
+		record = material_order.reading()
+		receipt_claimed = material_order.matching_receipt(warehouse)
+	if record.is_empty():
+		return {"reporting": true, "phase": "IDLE"}
+	# Only the remote source can report preparation before carrier release.
+	if record.phase == MaterialOrder.RETURN_PREPARE and not mat_available:
+		return {"reporting": false}
+	var counts: Dictionary = record.get("counts", {record.category: record.units}).duplicate()
+	var phase: String = record.phase
+	var result := {"reporting": true, "phase": phase, "units": int(record.units), "counts": counts, "receipt_claimed": receipt_claimed}
+	if phase == MaterialOrder.RETURN_PREPARE:
+		result["remaining"] = int(record.get("remaining", 0))
+	elif phase == MaterialOrder.RETURN_TRANSIT:
+		result["phase"] = "IN TRANSIT"
+		result["remaining"] = int(record.get("remaining", 0))
+	elif receipt_claimed:
+		result["phase"] = "RECEIVING" if receiving.get("status") == "ACTIVE" else "RECEIPT PAUSED"
+		if receiving.get("status") == "ACTIVE" and receiving.has("remaining"):
+			result["remaining"] = receiving.remaining
+	else:
+		result["phase"] = "AWAIT RECEIPT"
+	return result
+
+func _warehouse_dispatch_reading(mat_available: bool, dispatch: Dictionary, racks: Array) -> Dictionary:
+	if not mat_available and not dispatch.get("reporting", false):
+		return {"reporting": false}
+	var record := material_order.reading()
+	if record.is_empty() or record.phase not in [MaterialOrder.WAIT, MaterialOrder.PREPARE, MaterialOrder.TRANSIT, MaterialOrder.RECEIVE]:
+		return {"reporting": true, "phase": "IDLE"}
+	var phase: String = record.phase
+	var result := {"reporting": true, "phase": phase, "category": record.category, "units": int(record.units)}
+	if phase in [MaterialOrder.WAIT, MaterialOrder.PREPARE]:
+		for rack in racks:
+			if rack.category != record.category or not rack.available:
+				continue
+			result["committed"] = int(rack.outbound_committed)
+			if not dispatch.get("reporting", false):
+				result.phase = "DISPATCH UNAVAIL."
+			elif phase == MaterialOrder.WAIT:
+				var outstanding := maxi(0, int(record.units) - int(rack.outbound_committed))
+				if outstanding == 0:
+					result.phase = "AWAIT RELEASE"
+				elif not rack.accessible:
+					result.phase = "ACCESS BLOCKED"
+				elif int(rack.available_stock) < outstanding:
+					result.phase = "AWAIT STOCK"
+				else:
+					result.phase = "AWAIT HANDLER"
+		if phase == MaterialOrder.PREPARE:
+			if dispatch.get("status") == "BLOCKED":
+				result.phase = "TRANSFER PAUSED"
+			elif not mat_available and int(dispatch.get("remaining", -1)) == 0:
+				result.phase = "AWAIT MAT-01"
+			elif dispatch.get("status") == "ACTIVE" and dispatch.has("remaining") and int(dispatch.remaining) > 0:
+				result["remaining"] = dispatch.remaining
+			elif int(dispatch.get("remaining", -1)) == 0:
+				result.phase = "AWAIT RELEASE"
+	elif phase == MaterialOrder.TRANSIT:
+		result["committed"] = int(record.units)
+		result["remaining"] = int(record.remaining)
+	else:
+		result["committed"] = int(record.units)
+		result.phase = "RECEIVING" if mat_available else "AWAIT RECEIPT"
+		if mat_available and record.has("remaining"):
+			result["remaining"] = record.remaining
+	return result
 
 func logistics_readings() -> Dictionary:
 	var result := logistics.service_readings(logistics_allocation(), scenario_seconds(), routine_service_targets())

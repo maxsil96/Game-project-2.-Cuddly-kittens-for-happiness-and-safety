@@ -1,6 +1,6 @@
 # Simulation profiler results
 
-The in-game CONFIG → DEBUG → PROFILER instrument exports timestamped JSON and TXT reports here when running from a repository checkout. Exported games use a writable user-data directory instead. Use OPEN FOLDER to find the actual destination. Commit only captures relevant to the investigation; the game does not perform Git operations.
+The in-game CONFIG → DEBUG → PROFILER instrument exports timestamped JSON and TXT reports here when running from a repository checkout. LOGISTICS BENCH and GRAPHICS ISOLATION automatically export on completion or interruption and return to PROFILER. Exported games use a writable user-data directory instead. Use OPEN FOLDER to find the actual destination. Commit only captures relevant to the investigation; the game does not perform Git operations.
 
 Report files contain timing aggregates and hardware/engine/build metadata, not gameplay saves. A Git revision may be unknown outside a readable checkout (for example exported builds); loose/packed refs and linked worktrees are supported. Note the exact tested commit and any local changes in the PR when contributing measurements. Compare like-for-like workloads, profiling settings and execution modes. Graphical sliced runs include frame scheduling; headless bulk runs are the raw-throughput baseline. See [TECHNICAL_BASELINE.md](../../TECHNICAL_BASELINE.md).
 
@@ -25,3 +25,7 @@ Windows N4200 / HD505, Godot 4.7.2. See [interpretation and CI simulation eviden
 | Matched candidate (`2595c96`, Dec 7) | [JSON](profile_2026-12-07T15-39-44_12620_306197784.json) | [TXT](profile_2026-12-07T15-39-44_12620_306197784.txt) |
 
 The second exports at 04:05:34, 04:16:47 and 04:36:28 contain identical parsed measurements to their respective first exports, not independent runs. Retain existing raw files unchanged. December 7 captures are the matched comparison; December 5 candidate illustrates host drift, not an additional baseline. No current ARM64 measurement or active-operation FPS guarantee.
+
+## Material servicing (PR #82)
+
+Use CONFIG → DEBUG → LOGISTICS BENCH for the 16-case nominal/active 1×/5× baseline. See [protocol and interpretation](../../TECHNICAL_BASELINE.md#graphical-performance-comparisons). Compare the same host/settings and inspect the JSON workload observations; preserve raw reports and add links once results have been evaluated. No host results evaluated at the `4886d8e` CI checkpoint.

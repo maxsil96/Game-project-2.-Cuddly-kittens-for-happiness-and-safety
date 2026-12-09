@@ -159,12 +159,22 @@ static func compact_fusion_palette(target: CanvasItem, palette_id: String) -> St
 		return ""
 	if target.texture_filter != CanvasItem.TEXTURE_FILTER_NEAREST or not Draw.compact_geometry_supported(target):
 		return ""
+	if not compact_fusion_modulation_supported(target):
+		return ""
+	return palette_id
+
+# self_modulate affects only the item itself, never children. COMMS
+# keeps accessible native Labels transparent this way; their readout
+# child must remain eligible. Ancestor modulate, in contrast, propagates.
+static func compact_fusion_modulation_supported(target: CanvasItem) -> bool:
+	if target.self_modulate != Color.WHITE:
+		return false
 	var item: CanvasItem = target
 	while item != null:
-		if item.modulate != Color.WHITE or item.self_modulate != Color.WHITE or item.material != null:
-			return ""
+		if item.modulate != Color.WHITE or item.material != null:
+			return false
 		item = item.get_parent_item()
-	return palette_id
+	return true
 
 # Bounded immutable resources. The palette variant is part of the key;
 # local refs protect textures retained in command lists. The existing

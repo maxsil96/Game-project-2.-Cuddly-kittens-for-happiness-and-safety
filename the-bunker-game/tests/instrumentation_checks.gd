@@ -158,7 +158,17 @@ static func run(tree: SceneTree, check: Callable) -> void:
 	var original_a := Typography._compact_atlas(fused_face,pool_metric)
 	check.call(fused_a == fused_b and fused_a != fused_c and fused_a != original_a and fused_pool.comms_digit_atlases.size() == 3,"G9 variants have bounded independent palette/metric identity")
 	check.call(Typography.compact_fusion_palette(fused_face,"amber").is_empty(),"G9 unsupported surface keeps original atlas")
-	fused_face.free()
+	var native_label := Label.new()
+	native_label.self_modulate = Color(1,1,1,0)
+	native_label.add_child(fused_face)
+	tree.root.add_child(native_label)
+	check.call(Typography.compact_fusion_modulation_supported(fused_face),"G9 transparent native label does not modulate its child")
+	native_label.modulate = Color(1,1,1,0.5)
+	check.call(not Typography.compact_fusion_modulation_supported(fused_face),"G9 rejects inherited alpha")
+	native_label.modulate = Color.WHITE
+	fused_face.self_modulate = Color(0.5,1,1,1)
+	check.call(not Typography.compact_fusion_modulation_supported(fused_face),"G9 rejects target tint")
+	native_label.free()
 	# Actual completion must not round up to a fully lit track.
 	for count in [6,8,24]:
 		check.call(Draw.progress_segment_count(-1.0,count) == -1 and Draw.progress_segment_count(0.0,count) == 0,"Unknown progress and known zero remain distinct")

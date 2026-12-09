@@ -9,7 +9,7 @@ var meters: PanelSample
 var latch: Specimen
 var feedback: Label
 var presses := 0
-var mfd_rows: Array = []
+var mfd_keys: Array[SoftkeyStudy] = []
 var mfd_side_keys: Array = []
 var mfd_feedback: Label
 var mfd_selected := 1
@@ -177,7 +177,6 @@ class PanelSample:
 ## Workshop-only derivatives; the production softkey remains unchanged.
 class SoftkeyStudy:
 	extends "res://ui/mfd_softkey.gd"
-	var study := 0
 
 	func _draw() -> void:
 		var extent := size
@@ -219,7 +218,7 @@ class SoftkeyStudy:
 			draw_rect(Rect2(cap.position, Vector2(2, cap.size.y)), border)
 			draw_rect(Rect2(Vector2(cap.end.x - 2, cap.position.y), Vector2(2, cap.size.y)), border)
 		else:
-			# Approved horizontal key: former C, mounted cartridge with finer molding.
+			# Approved horizontal key: cartridge with inset indicator, no lower light channel.
 			draw_rect(cap, border)
 			cap = cap.grow(-2.0)
 			draw_rect(cap, face)
@@ -242,9 +241,7 @@ class SoftkeyStudy:
 			draw_string(font, Vector2(7, hint_baseline + y_shift), key_hint, HORIZONTAL_ALIGNMENT_LEFT, -1, 10, muted)
 			if active:
 				if detail.is_empty():
-					var lamp := Rect2(extent.x - 19, 5 + y_shift, 12, 4)
-					if study == 1:
-						lamp.position += Vector2(-2, 2)
+					var lamp := Rect2(extent.x - 21, 7 + y_shift, 12, 4)
 					draw_rect(lamp.grow(1.0), dark)
 					draw_rect(lamp, accent if subsystem_active or down else border)
 					if subsystem_active or down:
@@ -253,13 +250,8 @@ class SoftkeyStudy:
 					draw_string(font, Vector2(32, hint_baseline + y_shift), detail, HORIZONTAL_ALIGNMENT_RIGHT, maxf(0, extent.x - 41), 10, accent)
 				var baseline := extent.y - 7.0 - font.get_descent(14) + y_shift
 				draw_string(font, Vector2(5, baseline), command, HORIZONTAL_ALIGNMENT_CENTER, extent.x - 10, 14, ink)
-				if study == 0:
-					var rail_color := accent if subsystem_active or down else light
-					var channel := Rect2(6, extent.y - 5, extent.x - 12, 4)
-					draw_rect(channel, dark)
-					draw_line(Vector2(8, extent.y - 3), Vector2(extent.x - 8, extent.y - 3), rail_color, 2.0 if subsystem_active else 1.0)
 				if subsystem_active:
-					# Both horizontal studies retain the original selection brackets.
+					# Selected subsystem retains the illuminated side brackets.
 					for x in [2.0, extent.x - 2.0]:
 						draw_line(Vector2(x, 6), Vector2(x, 13), accent, 2.0)
 						draw_line(Vector2(x, extent.y - 13), Vector2(x, extent.y - 6), accent, 2.0)
@@ -462,28 +454,24 @@ func _ready() -> void:
 
 func _build_mfd_studies(parent: Control) -> void:
 	_heading(parent, "04 / MFD SOFTKEY STUDIES", 17)
-	_heading(parent, "Click any command to compare navigation selection; hold to inspect the pressed state.", 12)
-	var names := ["A / LIGHT CHANNEL BASELINE (FORMER C)", "B / NO LOWER CHANNEL + INSET INDICATOR"]
+	_heading(parent, "Click any command to test navigation selection; hold to inspect the pressed state.", 12)
+	_heading(parent, "HORIZONTAL / APPROVED CARTRIDGE BASELINE", 13)
 	var captions := ["MAIN", "ELECTRICAL", "COMMS", "", "LOGISTICS", "DATA", "CONFIG"]
-	for study in range(names.size()):
-		_heading(parent, names[study], 13)
-		var row := HBoxContainer.new()
-		row.add_theme_constant_override("separation", 5)
-		parent.add_child(row)
-		var keys: Array[SoftkeyStudy] = []
-		for slot in range(captions.size()):
-			var key := _study_key(row, study, captions[slot], "F%d" % (slot + 15), false)
-			key.subsystem_active = slot == mfd_selected
-			key.command_pressed.connect(_select_mfd.bind(slot))
-			keys.append(key)
-		mfd_rows.append(keys)
-	_heading(parent, "SIDE RAIL / 23 × 69 / APPROVED BASELINE (FORMER C)", 13)
+	var row := HBoxContainer.new()
+	row.add_theme_constant_override("separation", 5)
+	parent.add_child(row)
+	for slot in range(captions.size()):
+		var key := _study_key(row, captions[slot], "F%d" % (slot + 15), false)
+		key.subsystem_active = slot == mfd_selected
+		key.command_pressed.connect(_select_mfd.bind(slot))
+		mfd_keys.append(key)
+	_heading(parent, "SIDE RAIL / 23 × 69 / APPROVED LIGHT CHANNEL BASELINE", 13)
 	var side := HBoxContainer.new()
 	side.add_theme_constant_override("separation", 5)
 	parent.add_child(side)
 	for slot in range(3):
 		var caption: String = ["BACK", "MODE", ""][slot]
-		var key := _study_key(side, 0, caption, "F%d" % (24 - slot), true)
+		var key := _study_key(side, caption, "F%d" % (24 - slot), true)
 		key.command_pressed.connect(_side_feedback.bind(caption))
 		mfd_side_keys.append(key)
 	mfd_feedback = _heading(parent, "NAVIGATION TEST / ELECTRICAL", 12)
@@ -513,9 +501,8 @@ func _build_mfd_studies(parent: Control) -> void:
 		mfd_selector_buttons.append(key)
 	_heading(parent, "WORKSHOP ONLY / NO LIVE COMMANDS", 12)
 
-func _study_key(parent: Control, study: int, caption: String, hint: String, vertical: bool) -> SoftkeyStudy:
+func _study_key(parent: Control, caption: String, hint: String, vertical: bool) -> SoftkeyStudy:
 	var key := SoftkeyStudy.new()
-	key.study = study
 	key.vertical = vertical
 	key.custom_minimum_size = Vector2(23, 69) if vertical else Vector2(0, 38)
 	if not vertical:
@@ -527,11 +514,10 @@ func _study_key(parent: Control, study: int, caption: String, hint: String, vert
 
 func _select_mfd(slot: int) -> void:
 	mfd_selected = slot
-	for keys in mfd_rows:
-		for i in range(keys.size()):
-			keys[i].subsystem_active = i == slot
-			keys[i].queue_redraw()
-	mfd_feedback.text = "NAVIGATION TEST / " + mfd_rows[0][slot].command
+	for i in range(mfd_keys.size()):
+		mfd_keys[i].subsystem_active = i == slot
+		mfd_keys[i].queue_redraw()
+	mfd_feedback.text = "NAVIGATION TEST / " + mfd_keys[slot].command
 
 func _side_feedback(caption: String) -> void:
 	mfd_feedback.text = "CONTEXT TEST / " + caption
@@ -570,10 +556,9 @@ func _apply_palette(id: String) -> void:
 	for specimen in specimens:
 		specimen.palette_id = id
 		specimen.queue_redraw()
-	for keys in mfd_rows:
-		for key in keys:
-			key.palette_id = id
-			key.queue_redraw()
+	for key in mfd_keys:
+		key.palette_id = id
+		key.queue_redraw()
 	for key in mfd_side_keys:
 		key.palette_id = id
 		key.queue_redraw()

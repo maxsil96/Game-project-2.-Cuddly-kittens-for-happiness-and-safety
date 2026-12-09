@@ -97,7 +97,7 @@ static func draw_button(target: CanvasItem, rect: Rect2, caption: String, palett
 	# Avoid a third nested outline in a dense compact command bank.
 	if not compact:
 		target.draw_rect(cap.grow(-2.0), face.lerp(rim, 0.35), false, 1.0)
-	var ink := compact_inks.ink if compact else P.color(palette_id, "muted" if unavailable else "text_bright")
+	var ink: Color = compact_inks.ink if compact else P.color(palette_id, "muted" if unavailable else "text_bright")
 	var label_area := cap
 	if lamp:
 		# Dedicated top lamp gutter; text is centered in the remaining area.

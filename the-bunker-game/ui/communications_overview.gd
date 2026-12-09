@@ -1529,6 +1529,19 @@ func _path_position(path: Dictionary, fraction: float) -> Vector2:
 		remaining -= span
 	return points[points.size()-1]
 
+# Use the tangent of the current span rather than a chord across an
+# orthogonal corner. TX and RX remain opposite along the same path.
+func _path_direction(path: Dictionary, fraction: float, tx: bool) -> Vector2:
+	var remaining: float = clampf(fraction,0.0,1.0)*float(path.length)
+	var points: PackedVector2Array = path.points
+	for i in range(points.size()-1):
+		var span: float = path.spans[i]
+		if span > 0.0 and (remaining <= span or i == points.size()-2):
+			var direction := (points[i+1]-points[i]).normalized()
+			return -direction if tx else direction
+		remaining -= span
+	return Vector2.ZERO
+
 func _pulse_count(bytes: int) -> int:
 	if bytes <= 0:
 		return 0
@@ -1548,8 +1561,7 @@ func _animate_path_pulses(path: Dictionary, bytes: int, tx: bool, index: int) ->
 		# Paths are stored antenna -> rack. TX travels the reverse direction.
 		var fraction := 1.0-t if tx else t
 		var tip := _path_position(path,fraction)
-		var tail := _path_position(path,fraction+(0.025 if tx else -0.025))
-		var forward := (tip-tail).normalized()
+		var forward := _path_direction(path,fraction,tx)
 		if forward.is_zero_approx():
 			continue
 		var glyph := _path_glyphs[index]
@@ -1570,7 +1582,7 @@ func _draw_route_legend(target: Control) -> void:
 	target.draw_line(Vector2(728, 280), Vector2(752, 280), _ink("accent"), 1.5)
 	_text_at(target, Vector2(757, 284), "RESERVED", 10, "text")
 	target.draw_line(Vector2(598, 294), Vector2(622, 294), _ink("border"), 1.0)
-	target.draw_polyline(PackedVector2Array([Vector2(607,291), Vector2(612,294), Vector2(607,297)]), _ink("text_bright"), 1.3, true)
+	InstrumentDraw.draw_route_arrow(target,Vector2(612,294),_ink("text_bright"))
 	_text_at(target, Vector2(627, 298), "ACTUAL DATA", 10, "muted")
 
 func _draw_route_line(target: Control, points: PackedVector2Array, ink: Color, reserved: bool, dash: float) -> void:
@@ -1579,6 +1591,18 @@ func _draw_route_line(target: Control, points: PackedVector2Array, ink: Color, r
 	else:
 		for i in range(points.size()-1):
 			target.draw_dashed_line(points[i], points[i+1], ink, 1.0, dash)
+
+# Draw order expresses priority, not a joined data bus. Shared destination
+# stems may overlap, but crossings never imply a new junction.
+func _committed_route_entries() -> Array[Dictionary]:
+	var entries: Array[Dictionary] = []
+	for reserved in [false,true]:
+		for id in UPLINKS:
+			var data := _uplink_data(id)
+			var rack: String = data.get("rack","")
+			if rack in RACKS and bool(data.get("active",false)) == reserved:
+				entries.append({"source":id,"rack":rack,"reserved":reserved})
+	return entries
 
 func _draw_logical_paths(target: Control) -> void:
 	_draw_route_legend(target)
@@ -1592,16 +1616,12 @@ func _draw_logical_paths(target: Control) -> void:
 			for source in sources:
 				var preview: PackedVector2Array = _logical_path(source,rack).points
 				_draw_route_line(target, preview, Color(_ink("accent"),0.3), false, 3.0)
-	for reserved in [false, true]:
-		for id in UPLINKS:
-			var data := _uplink_data(id)
-			var rack: String = data.get("rack", "")
-			if rack not in RACKS or bool(data.get("active", false)) != reserved:
-				continue
-			var path := _logical_path(id,rack)
-			var points: PackedVector2Array = path.points
-			var ink := _ink("accent") if reserved else _ink("muted")
-			_draw_route_line(target, points, ink, reserved, 5.0)
+	for entry in _committed_route_entries():
+		var path := _logical_path(entry.source,entry.rack)
+		var points: PackedVector2Array = path.points
+		var reserved: bool = entry.reserved
+		var ink := _ink("accent") if reserved else _ink("muted")
+		_draw_route_line(target, points, ink, reserved, 5.0)
 
 # Five cached hatch densities; even the first observed 5% is visible.
 func _ice_band(ice: Variant) -> int:
@@ -1652,33 +1672,50 @@ func _status_point(id: String) -> Vector2:
 func _ice_hatch_color() -> Color:
 	return Color.html("#69b9ec") if palette_id == "amber" else _ink("warning")
 
+# Preserve precedence and observed-only semantics of the original mechanical
+# overlays. ICE LK is an ice interlock, not an acquired RF tracking lock.
+func _mechanical_status(id: String, s: Dictionary) -> Dictionary:
+	if s.ice_interlock == true:
+		return {"caption":"ICE LK","role":"warning"}
+	if _stale_ice.has(id):
+		return {"caption":"ICE LK?","role":"muted"}
+	if s.motion == "DRIVE FAULT":
+		return {"caption":"DRV X","role":"alert_warning"}
+	if s.get("azimuth_deg") != null:
+		if s.motion in ["SLEW","PREPOSITION"]:
+			return {"caption":"MOV","role":"accent"}
+		if s.motion == "TRACK":
+			return {"caption":"TRK","role":"accent"}
+		if s.motion == "HOLD":
+			return {"caption":"HOLD","role":"muted"}
+	return {}
+
+func _local_status_area(id: String, baseline: Vector2) -> Rect2:
+	var boundary := float(ANTENNAS.find(id))*COLUMN_WIDTH+158.0
+	return Rect2(baseline-Vector2(0,10),Vector2(minf(48.0,boundary-baseline.x-2.0),12))
+
 func _draw_mechanical(target: Control, id: String, s: Dictionary) -> void:
 	var band := _ice_band(s.get("ice"))
 	for segment in _hatches(id,band):
 		target.draw_polyline(segment,Color(_ice_hatch_color(),0.8),1.0,true)
 	var drive := _region(id,"drive_region")
 	var at := _status_point(id)
+	var status := _mechanical_status(id,s)
+	if status.is_empty():
+		return
 	if s.ice_interlock == true:
 		_outline(target, drive,_ink("warning"),true)
-		_text_at(target, at+Vector2(0,16),"LOCK",10,"warning")
 	elif _stale_ice.has(id):
 		_outline(target, drive,_ink("muted"),true)
-		_text_at(target, at+Vector2(0,16),"LOCK?",10,"muted")
 	elif s.motion == "DRIVE FAULT":
 		_outline(target, drive,_ink("alert_warning"))
-		_text_at(target, at+Vector2(0,16),"DRV X",10,"alert_warning")
-	elif s.get("azimuth_deg") != null:
-		if s.motion in ["SLEW","PREPOSITION"]:
-			_text_at(target, at+Vector2(0,16),">> MOV",10,"accent")
-			# Symbolic activity advances with observed whole-second motion, not a fake pointing angle.
-			var phase := posmod(_scenario_now,3)
-			for i in range(3):
-				var mark := at + Vector2(i*7,21)
-				target.draw_line(mark,mark+Vector2(4,0),_ink("accent" if i == phase else "border"),1.5)
-		elif s.motion == "TRACK":
-			_text_at(target, at+Vector2(0,16),"TRK",10,"accent")
-		elif s.motion == "HOLD":
-			_text_at(target, at+Vector2(0,16),"HOLD",10,"muted")
+	InstrumentDraw.draw_local_status(target,_local_status_area(id,at+Vector2(0,16)),status.caption,palette_id,status.role)
+	if status.caption == "MOV":
+		# Symbolic activity advances with observed whole-second motion, not a fake pointing angle.
+		var phase := posmod(_scenario_now,3)
+		for i in range(3):
+			var mark := at + Vector2(i*7,21)
+			target.draw_line(mark,mark+Vector2(4,0),_ink("accent" if i == phase else "border"),1.5)
 
 # POST completion uses the published sequence only; no inferred total.
 func _post_fraction(unit: Dictionary) -> float:
@@ -1725,7 +1762,10 @@ func _draw_equipment_state(target: Control, unit: Dictionary) -> void:
 		"FAULT":
 			label = "X"
 			role = "alert_warning"
-	_text_at(target, at,label,11,role)
+	if label == "POST":
+		InstrumentDraw.draw_local_status(target,_local_status_area(id,at),label,palette_id,role)
+	else:
+		_text_at(target, at,label,11,role)
 	if _stale_faults.has(id):
 		_text_at(target, at+Vector2(0,29),"POST?",10,"muted")
 
@@ -2120,7 +2160,7 @@ func _draw_equipment(target: Control, unit: Dictionary) -> void:
 		target.draw_line(Vector2(x+158, 103), Vector2(x+158, 252), frame)
 		target.draw_line(Vector2(x+ANTENNA_BANK_X, 227), Vector2(x+230, 227), frame)
 		if not id.begins_with("SAT"):
-			_text_at(target, Vector2(x+10, 94), "HF / LONG RANGE" if id == "HF-01" else "VHF / LOCAL CONTROL", 10, "muted")
+			InstrumentDraw.draw_equipment_designation(target,Rect2(x+10,81,144,16),"HF" if id == "HF-01" else "VHF","LONG RANGE" if id == "HF-01" else "LOCAL CONTROL",palette_id)
 		if id == "VHF-01":
 			_text_at(target, Vector2(x+ANTENNA_BANK_X, 117), "SUPPLY kW", 10, "muted")
 		if id in UPLINKS:
@@ -2305,4 +2345,4 @@ class TrafficGlyph:
 	extends Node2D
 	var ink := Color.WHITE
 	func _draw() -> void:
-		draw_polyline(PackedVector2Array([Vector2(-5.0,2.6),Vector2.ZERO,Vector2(-5.0,-2.6)]),ink,1.7,true)
+		InstrumentDraw.draw_route_arrow(self,Vector2.ZERO,ink)

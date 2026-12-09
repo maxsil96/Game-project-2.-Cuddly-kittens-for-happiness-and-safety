@@ -6761,6 +6761,35 @@ func _test_comms_live_indications() -> void:
 	check(row.text == row_caption and is_same(row_style, row.get_theme_stylebox("normal")), "Unchanged COMMS register preserves caption and style")
 	var path: Dictionary = comms._logical_path("HF-01","NET-01")
 	check(comms._path_position(path,0.0).is_equal_approx(comms._routing_port("HF-01")) and comms._path_position(path,1.0).is_equal_approx(comms._routing_port("NET-01")), "Traffic route is antenna to rack; TX reverses it")
+	# All six fixed paths retain orthogonal forward/reverse arrow tangents,
+	# including immediately around bends.
+	for terminal in comms.UPLINKS:
+		for rack in comms.RACKS:
+			var route: Dictionary = comms._logical_path(terminal,rack)
+			for step in range(101):
+				var fraction := float(step)/100.0
+				var direction: Vector2 = comms._path_direction(route,fraction,false)
+				check((is_zero_approx(direction.x) or is_zero_approx(direction.y)) and is_equal_approx(direction.length(),1.0) and direction == -comms._path_direction(route,fraction,true),"Route arrows remain orthogonal and reverse correctly")
+	var original_sat: Dictionary = comms._sat_snapshot
+	var original_hf: Dictionary = comms._hf_snapshot
+	comms._sat_snapshot = original_sat.duplicate(true)
+	comms._hf_snapshot = original_hf.duplicate(true)
+	comms._sat_snapshot["SAT-01"].data.rack = "NET-01"
+	comms._sat_snapshot["SAT-01"].data.active = true
+	comms._sat_snapshot["SAT-02"].data.rack = "NET-01"
+	comms._sat_snapshot["SAT-02"].data.active = false
+	comms._hf_snapshot.rack = "NET-02"
+	comms._hf_snapshot.active = true
+	var entries: Array[Dictionary] = comms._committed_route_entries()
+	check(entries == [{"source":"SAT-02","rack":"NET-01","reserved":false},{"source":"SAT-01","rack":"NET-01","reserved":true},{"source":"HF-01","rack":"NET-02","reserved":true}],"Simultaneous configured and reserved paths keep distinct sources and reservation paint priority")
+	comms._sat_snapshot = original_sat
+	comms._hf_snapshot = original_hf
+	var local: Dictionary = comms._mechanical_status("SAT-01",{"ice_interlock":true,"motion":"TRACK","azimuth_deg":1.0})
+	check(local == {"caption":"ICE LK","role":"warning"},"Ice interlock remains distinct from tracking")
+	for id in ["SAT-01","SAT-02"]:
+		var at: Vector2 = comms._status_point(id)
+		var area: Rect2 = comms._local_status_area(id,at+Vector2(0,16))
+		check(area.end.x < float(comms.ANTENNAS.find(id))*comms.COLUMN_WIDTH+158.0 and area.size.x >= 36.0,"Mechanical marker clears antenna control divider")
 	check(app.station_session.state.hf_link.readings().channel == "A", "Native traffic fixture starts on channel A")
 	# The preset is already configured. Reapplying it would be disabled
 	# and leave a selection preview open, blocking assignment.

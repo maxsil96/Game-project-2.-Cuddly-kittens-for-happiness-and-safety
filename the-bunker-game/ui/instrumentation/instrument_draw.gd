@@ -212,6 +212,34 @@ static func draw_faceplate(target: CanvasItem, extent: Vector2, rack: bool, iden
 	var secondary_ink := P.color(palette_id,"muted") if rack and context in ["FREE","UNAVAILABLE"] else context_ink
 	_faceplate_text(target,layout.context,context,secondary_ink,10 if rack else 11)
 
+# Printed equipment designation, not another command or status display.
+static func draw_equipment_designation(target: CanvasItem, area: Rect2, kind: String, description: String, palette_id: String) -> void:
+	var badge := Rect2(area.position,Vector2(27,area.size.y))
+	var edge := P.color(palette_id,"border")
+	target.draw_rect(badge,P.color(palette_id,"panel"))
+	target.draw_rect(badge,edge,false,1.0)
+	_faceplate_text(target,badge.grow(-1),kind,P.color(palette_id,"text"),10,HORIZONTAL_ALIGNMENT_CENTER)
+	var legend := Rect2(area.position+Vector2(32,0),Vector2(area.size.x-32,area.size.y))
+	_faceplate_text(target,legend,description,P.color(palette_id,"muted"),10)
+	var width := P.technical_font().get_string_size(description,HORIZONTAL_ALIGNMENT_LEFT,-1,10).x
+	var start := legend.position.x+width+5.0
+	if start < area.end.x-3.0:
+		target.draw_line(Vector2(start,area.get_center().y),Vector2(area.end.x,area.get_center().y),edge.lerp(P.color(palette_id,"background"),0.35))
+
+# A compact unframed marker and legend share the same semantic ink.
+static func local_status_layout(area: Rect2) -> Dictionary:
+	return {"marker":Rect2(area.position+Vector2(0,area.size.y*0.5-2),Vector2(3,4)),"text":Rect2(area.position+Vector2(5,0),Vector2(area.size.x-5,area.size.y))}
+
+static func draw_local_status(target: CanvasItem, area: Rect2, caption: String, palette_id: String, role: String) -> void:
+	var layout := local_status_layout(area)
+	var ink := P.color(palette_id,role)
+	target.draw_rect(layout.marker,ink)
+	_faceplate_text(target,layout.text,caption,ink,10)
+
+# A single arrow geometry for both the live retained glyph and its key.
+static func draw_route_arrow(target: CanvasItem, tip: Vector2, ink: Color) -> void:
+	target.draw_polyline(PackedVector2Array([tip+Vector2(-5.0,2.6),tip,tip+Vector2(-5.0,-2.6)]),ink,1.7,true)
+
 # Shallow recess preserves a readable single-line legend in dense matrices.
 static func compact_annunciator_layout(rect: Rect2) -> Dictionary:
 	var socket := rect.grow(-1.0)

@@ -210,6 +210,14 @@ class CompactDigitStudy:
 		T.draw_prepared_readout(self,Vector2(4,389),T.layout_fields([["HF-01","text","text_bright"],[" / ","text","muted"],["RLY-01 STATUS","text","text"]],10,192),palette_id,HORIZONTAL_ALIGNMENT_LEFT)
 		T.draw_prepared_readout(self,Vector2(4,402),T.layout_fields([["RX RESPONSE ","text","text"],["65/100","text","text"],[" B","text","muted"]],10,192),palette_id,HORIZONTAL_ALIGNMENT_LEFT)
 		Draw.draw_progress(self,Rect2(4,406,192,4),0.65,palette_id,24)
+		T.draw_label(self,Vector2(4,430),"EQUIPMENT / LOCAL LEGENDS",palette_id,10,"muted")
+		Draw.draw_equipment_designation(self,Rect2(4,437,144,16),"HF","LONG RANGE",palette_id)
+		Draw.draw_equipment_designation(self,Rect2(155,437,144,16),"VHF","LOCAL CONTROL",palette_id)
+		Draw.draw_local_status(self,Rect2(4,460,36,12),"ICE LK",palette_id,"warning")
+		Draw.draw_local_status(self,Rect2(48,460,36,12),"ICE LK?",palette_id,"muted")
+		Draw.draw_local_status(self,Rect2(92,460,36,12),"HOLD",palette_id,"muted")
+		Draw.draw_local_status(self,Rect2(136,460,36,12),"TRK",palette_id,"accent")
+		Draw.draw_route_arrow(self,Vector2(195,466),P.color(palette_id,"text_bright"))
 
 ## Non-interactive register framing specimens, drawn at logical resolution.
 class FrameStudy:
@@ -421,7 +429,7 @@ func _ready() -> void:
 			compact_matrix.queue_redraw())
 	_heading(body, "03 / METER STUDIES", 17)
 	digit_study = CompactDigitStudy.new()
-	digit_study.custom_minimum_size = Vector2(306,414)
+	digit_study.custom_minimum_size = Vector2(306,478)
 	body.add_child(digit_study)
 	_heading(body,"COMPACT EQUIPMENT FACEPLATES",13)
 	var face_row := HBoxContainer.new()

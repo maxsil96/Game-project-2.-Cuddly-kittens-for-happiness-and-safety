@@ -169,6 +169,9 @@ static func run(tree: SceneTree, check: Callable) -> void:
 		check.call(not functional.on and not reserved.on and not reserved.unresolved and reserved == invalid_reserved,"Reserved lens never illuminates even if a role is supplied")
 		check.call(functional.ink == P.color(palette,"muted").lerp(P.color(palette,"text"),0.45) and absf(reserved.rim.get_luminance()-bg.get_luminance()) < absf(functional.rim.get_luminance()-bg.get_luminance()),"Functional unlit legend and reserved rim have distinct hierarchy")
 		check.call(confirmed.on and confirmed.face == P.color(palette,"alert_caution") and stale.unresolved and not stale.on and stale.rim == P.color(palette,"alert_caution") and stale.ink == stale.rim,"Confirmed and stale semantic treatments remain distinct")
+	var status_area := Rect2(120,100,36,12)
+	var status_layout := Draw.local_status_layout(status_area)
+	check.call(status_area.encloses(status_layout.marker) and status_area.encloses(status_layout.text) and not status_layout.marker.intersects(status_layout.text),"Local status legend fits independently of its marker")
 	var footer := Draw.compact_matrix_legend_rect()
 	check.call(Rect2(0,0,156,131).encloses(footer) and P.technical_font().get_height(9) <= footer.size.y,"Matrix footer provides full legend height")
 	for index in range(10):

@@ -6,6 +6,7 @@ const Draw = preload("res://ui/instrumentation/instrument_draw.gd")
 static var _empty_style := StyleBoxEmpty.new()
 signal appearance_changed
 var external_paint := false
+var prepared_individual := false
 var _last_external_mode := -1
 
 var palette_id := "phosphor":
@@ -54,6 +55,17 @@ func set_external_paint(enabled: bool) -> void:
 	self_modulate = Color(1,1,1,0) if enabled else Color.WHITE
 	refresh_appearance()
 
+func set_prepared_individual(enabled: bool) -> void:
+	if prepared_individual == enabled:
+		return
+	prepared_individual = enabled
+	set_notify_transform(enabled)
+	queue_redraw()
+
+func _notification(what: int) -> void:
+	if what == NOTIFICATION_TRANSFORM_CHANGED and prepared_individual and is_inside_tree():
+		queue_redraw()
+
 func _draw() -> void:
 	var mode := int(get_draw_mode())
 	if external_paint:
@@ -66,4 +78,9 @@ func _draw() -> void:
 	_paint(mode)
 
 func _paint(mode: int) -> void:
+	if prepared_individual:
+		var plan := Draw.compact_button_plan(Rect2(Vector2.ZERO,size),text,palette_id,P.technical_font(),get_theme_font_size("font_size"),mode,lamp,indicator_on,has_focus())
+		if not plan.is_empty():
+			Draw.draw_compact_bank(self,[plan],P.technical_font(),true)
+		return
 	Draw.draw_button(self, Rect2(Vector2.ZERO, size), text, palette_id, P.technical_font(), get_theme_font_size("font_size"), mode, lamp, indicator_on, has_focus(), Transform2D.IDENTITY, true)

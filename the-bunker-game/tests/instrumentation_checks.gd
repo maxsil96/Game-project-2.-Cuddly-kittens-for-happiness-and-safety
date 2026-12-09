@@ -42,6 +42,29 @@ static func run(tree: SceneTree, check: Callable) -> void:
 	check.call(is_equal_approx(float(coverage.get(Color.RED,0.0)),80.0) and is_equal_approx(float(coverage.get(Color.GREEN,0.0)),36.0) and is_equal_approx(float(coverage.get(Color.BLUE,0.0)),6.0),"Prepared rectangle, mitered outline and butt-ended line preserve expected area")
 	var translucent := ["fill",Rect2(0,0,8,8),Color(1,1,1,0.5)]
 	check.call(Draw.prepare_compact_geometry([translucent]) == [translucent],"Unsupported alpha falls back to native")
+	# Skin source uses the exact native hairline borders rather than
+	# silently replacing them with logical width-one outlines.
+	for palette in P.IDS:
+		var housing_source := Draw.display_housing_source(Rect2(10,20,64,18),palette)
+		var housing_prepared := Draw.prepare_compact_geometry(housing_source)
+		check.call(housing_source.size() == 6 and housing_prepared.size() == 4 and housing_prepared[0][0] == "triangles" and housing_prepared.slice(1) == housing_source.slice(3),"Housing preserves the ordered shadow/lip hairlines after its prepared face")
+		var lens_plans: Array = []
+		for index in range(10):
+			lens_plans.append(Draw.compact_annunciator_plan(Draw.compact_matrix_cell(index),"TEST",palette,"alert_caution" if index == 1 or index == 2 else "",9,index == 2,index >= 5))
+		var phases := Draw.compact_annunciator_phases(lens_plans)
+		check.call(phases.size() == 4 and phases[0].size() == 10 and phases[1].size() == 10 and phases[2].size() == 20 and phases[3].size() == 10,"Disjoint matrix groups matching stages without dropping lenses")
+		for index in range(10):
+			var lens_source: Array = lens_plans[index].source
+			check.call([phases[0][index],phases[1][index],phases[2][index*2],phases[2][index*2+1],phases[3][index]] == lens_source and lens_source[1][0] == "hairline_outline","Prepared phases preserve per-lens painter order and native border")
+		check.call(Draw.compact_annunciator_phases([lens_plans[0],lens_plans[0]]).is_empty(),"Overlapping cells reject stage reordering")
+	# Texture quads retain exact source/destination regions and halo-before-core
+	# order even where the translucent regions overlap. No mask changes.
+	var texture_regions: Array = [[null,Rect2(3,4,8,12),Rect2(16,24,8,12),Color(1,0.5,0,1)],
+		[null,Rect2(4,5,6,10),Rect2(17,1,6,10),Color.WHITE]]
+	var texture_geometry := Typography.compact_texture_geometry(texture_regions,Vector2(80,36))
+	check.call(texture_geometry.points.size() == 8 and texture_geometry.indices == PackedInt32Array([0,1,2,0,2,3,4,5,6,4,6,7]),"Prepared digit regions keep original compositing order")
+	check.call(texture_geometry.points[0] == Vector2(3,4) and texture_geometry.points[2] == Vector2(11,16) and texture_geometry.points[4] == Vector2(4,5),"Prepared digit regions keep snapped destination geometry")
+	check.call(texture_geometry.uvs[0].is_equal_approx(Vector2(16,24)/Vector2(80,36)) and texture_geometry.uvs[6].is_equal_approx(Vector2(23,11)/Vector2(80,36)) and texture_geometry.colors[0] == texture_regions[0][3] and texture_geometry.colors[4] == Color.WHITE,"Prepared digit UV and tint remain exact")
 	# Actual completion must not round up to a fully lit track.
 	for count in [6,8,24]:
 		check.call(Draw.progress_segment_count(-1.0,count) == -1 and Draw.progress_segment_count(0.0,count) == 0,"Unknown progress and known zero remain distinct")

@@ -5193,9 +5193,15 @@ func _test_shared_graphics_comparison() -> void:
 		if not problem.is_empty():
 			break
 		check(runner.app.station_session.state.export_state() == runner.baseline,"Component diagnostic does not alter station state")
+		var instrument = runner.app._communications
+		check(instrument._prepared_skins == (spec.component != "cap_only_prepared") and instrument._prepared_digits == (spec.component not in ["cap_only_prepared","native_digits"]),"Full-fidelity component reference selects only its intended appearance path")
+		for face in instrument._reading_faces.values():
+			check(face.prepared_skin == instrument._prepared_skins and face.prepared_digits == instrument._prepared_digits,"Display reference flags propagate without altering fields")
+		for bank in instrument._cap_banks.values():
+			check(bank.prepared and bank.grouped,"Previously measured antenna bank path remains active in new reference cases")
 		await process_frame
 	var full_problem := runner.prepare_case(component_cases[0])
-	check(full_problem.is_empty() and runner._component_hidden.is_empty() and runner._reference_banks.is_empty(),"Full component case clears previous omissions")
+	check(full_problem.is_empty() and runner._component_hidden.is_empty() and runner.app._communications._prepared_skins and runner.app._communications._prepared_digits,"Full component case clears previous omissions")
 	for bank in runner.app._communications._cap_banks.values():
 		check(bank.grouped and bank.prepared and bank.visible,"Full component case restores prepared cap visibility")
 	runner.queue_free()
@@ -6614,6 +6620,10 @@ func _test_comms_live_indications() -> void:
 		if control is CompactCap:
 			check(control.palette_id == comms.palette_id and not control.has_signal("command_pressed") and control.pressed.is_connected(comms._pointer_command.bind(control)), "Compact cap preserves single COMMS command dispatcher " + key)
 	check(comms._cap_banks.size() == 3,"Only the three dense antenna banks group caps")
+	for key in comms._controls:
+		var cap = comms._controls[key]
+		if cap is CompactCap:
+			check(cap.prepared_individual == (String(key).get_slice("/",0) not in comms.UPLINKS),"Remaining caps opt into local prepared skin without changing hit ownership "+key)
 	for id in comms.UPLINKS:
 		var bank = comms._cap_banks[id]
 		check(bank.grouped and bank.mouse_filter == Control.MOUSE_FILTER_IGNORE and bank.caps.size() > 1 and InstrumentDraw.compact_bank_disjoint(bank.plans()),"Authored cap bank is disjoint and input transparent "+id)

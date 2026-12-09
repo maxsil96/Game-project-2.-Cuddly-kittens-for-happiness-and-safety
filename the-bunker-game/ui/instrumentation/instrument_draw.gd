@@ -91,6 +91,7 @@ static func _native_cap_command(target: CanvasItem, command: Array) -> void:
 	match command[0]:
 		"fill": target.draw_rect(command[1],command[2])
 		"outline": target.draw_rect(command[1],command[2],false,1.0)
+		"hairline_outline": target.draw_rect(command[1],command[2],false)
 		"line": target.draw_line(command[1],command[2],command[3],1.0)
 		"hairline": target.draw_line(command[1],command[2],command[3])
 
@@ -176,6 +177,44 @@ static func replay_compact_geometry(target: CanvasItem, commands: Array) -> void
 			RenderingServer.canvas_item_add_triangle_array(target.get_canvas_item(),command[1],command[2],command[3])
 		else:
 			_native_cap_command(target,command)
+
+# A narrow skin replay over the same ordered source as native painting.
+# Negative-width closed borders remain native line strips. Consecutive
+# opaque negative-width lines retain their endpoints/ink in a native
+# PRIMITIVE_LINES list; they never become logical-width quads.
+static func draw_ordered_skin(target: CanvasItem, source: Array, prepared: bool = false) -> void:
+	if not prepared or not compact_geometry_supported(target):
+		for command in source:
+			_native_cap_command(target,command)
+		return
+	var points := PackedVector2Array()
+	var colors := PackedColorArray()
+	for command in prepare_compact_geometry(source):
+		if command[0] == "hairline":
+			var ink: Color = command[3]
+			var start_point: Vector2 = command[1]
+			var end_point: Vector2 = command[2]
+			if ink.a == 1.0 and start_point.is_finite() and end_point.is_finite():
+				points.append(start_point)
+				points.append(end_point)
+				colors.append(ink)
+				continue
+		if not points.is_empty():
+			_draw_skin_hairlines(target,points,colors)
+			points.clear()
+			colors.clear()
+		if command[0] == "triangles":
+			RenderingServer.canvas_item_add_triangle_array(target.get_canvas_item(),command[1],command[2],command[3])
+		else:
+			_native_cap_command(target,command)
+	if not points.is_empty():
+		_draw_skin_hairlines(target,points,colors)
+
+static func _draw_skin_hairlines(target: CanvasItem, points: PackedVector2Array, colors: PackedColorArray) -> void:
+	if colors.size() == 1:
+		target.draw_line(points[0],points[1],colors[0])
+	else:
+		target.draw_multiline_colors(points,colors,-1.0,false)
 
 static func draw_compact_caption(target: CanvasItem, plan: Dictionary, font: Font) -> void:
 	var label_area: Rect2 = plan.layout.label
@@ -325,7 +364,7 @@ static func faceplate_text_x(area: Rect2, fitted_width: float, alignment: Horizo
 		return area.end.x-fitted_width
 	return area.position.x
 
-static func _faceplate_text(target: CanvasItem, area: Rect2, value: String, ink: Color, fs: int, alignment: HorizontalAlignment = HORIZONTAL_ALIGNMENT_LEFT) -> void:
+static func _faceplate_text(target: CanvasItem, area: Rect2, value: String, ink: Color, fs: int, alignment: HorizontalAlignment = HORIZONTAL_ALIGNMENT_LEFT, direct: bool = false) -> void:
 	if value.is_empty() or not area.has_area():
 		return
 	var font := P.technical_font()
@@ -336,11 +375,14 @@ static func _faceplate_text(target: CanvasItem, area: Rect2, value: String, ink:
 	var fit := minf(1.0,area.size.x/maxf(1.0,width))
 	var baseline := area.position.y+(area.size.y-font.get_height(fs))*0.5+font.get_ascent(fs)
 	var x := faceplate_text_x(area,width*fit,alignment)
+	if direct and fit == 1.0:
+		target.draw_string(font,Vector2(x,baseline),value,HORIZONTAL_ALIGNMENT_LEFT,-1,fs,ink)
+		return
 	target.draw_set_transform_matrix(Transform2D(0.0,Vector2(fit,1),0.0,Vector2(x,baseline)))
 	target.draw_string(font,Vector2.ZERO,value,HORIZONTAL_ALIGNMENT_LEFT,-1,fs,ink)
 	target.draw_set_transform_matrix(Transform2D.IDENTITY)
 
-static func draw_faceplate(target: CanvasItem, extent: Vector2, rack: bool, identity: String, state: String, context: String, palette_id: String, state_role: String, context_ink: Color, selected: bool, mode: int) -> void:
+static func draw_faceplate(target: CanvasItem, extent: Vector2, rack: bool, identity: String, state: String, context: String, palette_id: String, state_role: String, context_ink: Color, selected: bool, mode: int, prepared: bool = false) -> void:
 	var layout := faceplate_layout(extent,rack)
 	var frame := Rect2(Vector2.ZERO,extent)
 	var edge := P.color(palette_id,"border")
@@ -349,23 +391,25 @@ static func draw_faceplate(target: CanvasItem, extent: Vector2, rack: bool, iden
 	var active := mode == BaseButton.DRAW_PRESSED or mode == BaseButton.DRAW_HOVER_PRESSED
 	var hover := mode == BaseButton.DRAW_HOVER or active
 	var disabled := mode == BaseButton.DRAW_DISABLED
-	target.draw_rect(frame,panel.lerp(P.color(palette_id,"panel_alt"),0.55 if active else (0.25 if hover else 0.0)))
-	target.draw_rect(frame,accent if selected else (P.color(palette_id,"border_bright") if hover and not disabled else edge),false)
+	var source: Array = [["fill",frame,panel.lerp(P.color(palette_id,"panel_alt"),0.55 if active else (0.25 if hover else 0.0))],
+		["hairline_outline",frame,accent if selected else (P.color(palette_id,"border_bright") if hover and not disabled else edge)]]
 	if selected:
-		target.draw_rect(layout.selection,accent)
+		source.append(["fill",layout.selection,accent])
 	var well: Rect2 = layout.status_face
 	if layout.recessed:
-		target.draw_rect(well,P.color(palette_id,"background").lerp(panel,0.2))
-		target.draw_rect(well,edge,false)
+		source.append(["fill",well,P.color(palette_id,"background").lerp(panel,0.2)])
+		source.append(["hairline_outline",well,edge])
 	else:
 		# Quiet rule only: selection perimeter, ID and legends share one plate.
-		target.draw_line(Vector2(well.position.x,well.position.y-0.5),Vector2(well.end.x,well.position.y-0.5),edge.lerp(panel,0.3))
-	_faceplate_text(target,layout.identity,identity,P.color(palette_id,"text_bright"),11)
+		source.append(["hairline",Vector2(well.position.x,well.position.y-0.5),Vector2(well.end.x,well.position.y-0.5),edge.lerp(panel,0.3)])
+	var use_prepared := prepared and compact_geometry_supported(target)
+	draw_ordered_skin(target,source,use_prepared)
+	_faceplate_text(target,layout.identity,identity,P.color(palette_id,"text_bright"),11,HORIZONTAL_ALIGNMENT_LEFT,use_prepared)
 	var state_ink := P.color(palette_id,state_role)
-	_faceplate_text(target,layout.state_text,"["+state+"]",state_ink,10 if rack else 11,layout.state_alignment)
+	_faceplate_text(target,layout.state_text,"["+state+"]",state_ink,10 if rack else 11,layout.state_alignment,use_prepared)
 	target.draw_rect(layout.state_marker,state_ink)
 	var secondary_ink := P.color(palette_id,"muted") if rack and context in ["FREE","UNAVAILABLE"] else context_ink
-	_faceplate_text(target,layout.context,context,secondary_ink,10 if rack else 11)
+	_faceplate_text(target,layout.context,context,secondary_ink,10 if rack else 11,HORIZONTAL_ALIGNMENT_LEFT,use_prepared)
 
 # Printed equipment designation, not another command or status display.
 static func draw_equipment_designation(target: CanvasItem, area: Rect2, kind: String, description: String, palette_id: String) -> void:
@@ -449,44 +493,81 @@ static func draw_annunciator(target: CanvasItem, rect: Rect2, legend: String, pa
 	target.draw_line(lens_rect.position + Vector2(2, 2), Vector2(lens_rect.end.x - 2, lens_rect.position.y + 2), face.lightened(0.35) if on else P.color(palette_id, "border").lerp(face, 0.65), 2.0)
 	draw_centered_label(target, lens_rect, legend, ink, fs)
 
-static func _draw_compact_annunciator(target: CanvasItem, rect: Rect2, legend: String, palette_id: String, role: String, fs: int, stale: bool, reserved: bool) -> void:
+# One plan for both the production matrix and the individual workshop lens.
+static func compact_annunciator_plan(rect: Rect2, legend: String, palette_id: String, role: String, fs: int, stale: bool, reserved: bool) -> Dictionary:
 	var layout := compact_annunciator_layout(rect)
-	var socket: Rect2 = layout.socket
 	var lens: Rect2 = layout.lens
-	var label: Rect2 = layout.label
-	var marker: Rect2 = layout.marker
 	var inks := compact_annunciator_inks(palette_id,role,stale,reserved)
-	var on: bool = inks.on
-	var unresolved: bool = inks.unresolved
-	var face: Color = inks.face
-	var rim: Color = inks.rim
-	var ink: Color = inks.ink
-	target.draw_rect(rect, P.color(palette_id, "background"))
-	target.draw_rect(rect, rim, false)
-	target.draw_rect(socket, P.color(palette_id, "background").darkened(0.4))
-	target.draw_rect(lens, face)
-	# A single shallow highlight avoids a busy second bevel at this scale.
-	target.draw_line(lens.position + Vector2(1,0.5), Vector2(lens.end.x-1,lens.position.y+0.5), inks.highlight)
-	draw_centered_label(target, label, legend, ink, fs)
-	if on or unresolved:
-		draw_centered_label(target, marker, "?" if unresolved else "!", ink, fs)
+	var bg := P.color(palette_id,"background")
+	var source: Array = [["fill",rect,bg],
+		["hairline_outline",rect,inks.rim],
+		["fill",layout.socket,bg.darkened(0.4)],
+		["fill",lens,inks.face],
+		["hairline",lens.position+Vector2(1,0.5),Vector2(lens.end.x-1,lens.position.y+0.5),inks.highlight]]
+	return {"rect":rect,"source":source,"layout":layout,"inks":inks,"legend":legend,"pixels":fs}
+
+static func _draw_annunciator_caption(target: CanvasItem, plan: Dictionary) -> void:
+	var inks: Dictionary = plan.inks
+	draw_centered_label(target,plan.layout.label,plan.legend,inks.ink,plan.pixels)
+	if inks.on or inks.unresolved:
+		draw_centered_label(target,plan.layout.marker,"?" if inks.unresolved else "!",inks.ink,plan.pixels)
+
+static func _draw_compact_annunciator(target: CanvasItem, rect: Rect2, legend: String, palette_id: String, role: String, fs: int, stale: bool, reserved: bool) -> void:
+	var plan := compact_annunciator_plan(rect,legend,palette_id,role,fs,stale,reserved)
+	draw_ordered_skin(target,plan.source)
+	_draw_annunciator_caption(target,plan)
+
+# Move corresponding paint stages across disjoint authored cells only.
+# Keep the original intra-cell order and native closed rim line strips.
+# At least unit physical scale is required for the one-unit clearance guard.
+static func compact_annunciator_phases(plans: Array) -> Array:
+	if not compact_bank_disjoint(plans):
+		return []
+	var phases: Array = [[],[],[],[]]
+	for plan in plans:
+		var source: Array = plan.source
+		phases[0].append(source[0])
+		phases[1].append(source[1])
+		phases[2].append(source[2])
+		phases[2].append(source[3])
+		phases[3].append(source[4])
+	return phases
+
+static func compact_matrix_supported(target: CanvasItem) -> bool:
+	if not compact_geometry_supported(target):
+		return false
+	var screen := target.get_viewport().get_final_transform()*target.get_global_transform_with_canvas()
+	return screen.x.x >= 1.0 and screen.y.y >= 1.0
+
+static func draw_compact_annunciator_bank(target: CanvasItem, plans: Array, prepared: bool = false) -> void:
+	var phases := compact_annunciator_phases(plans) if prepared and compact_matrix_supported(target) else []
+	if phases.is_empty():
+		for plan in plans:
+			draw_ordered_skin(target,plan.source)
+			_draw_annunciator_caption(target,plan)
+		return
+	for phase in phases:
+		draw_ordered_skin(target,phase,true)
+	for plan in plans:
+		_draw_annunciator_caption(target,plan)
 
 # Quiet, recessed numeric window; no command affordance or illuminated rim.
-static func draw_display_housing(target: CanvasItem, rect: Rect2, palette_id: String) -> void:
+# Preserve native one-width perimeter and physical hairline shadow/lip.
+static func display_housing_source(rect: Rect2, palette_id: String) -> Array:
 	var background := P.color(palette_id,"background")
 	var edge := P.color(palette_id,"border")
 	var face := background.darkened(0.05 if background.get_luminance()>0.5 else 0.4)
 	var bezel := P.color(palette_id,"panel_alt").lerp(edge,0.18)
-	target.draw_rect(rect,bezel)
-	target.draw_rect(rect.grow(-1.0),face)
-	target.draw_rect(rect,edge,false,1.0)
-	# A subdued inner shadow and lower lip suggest an inset, not a button.
 	var shadow := edge.lerp(face,0.65)
 	var lip := edge.lerp(P.color(palette_id,"border_bright"),0.25)
-	target.draw_line(rect.position+Vector2(1,rect.size.y-2),rect.position+Vector2(1,1),shadow)
-	target.draw_line(rect.position+Vector2(1,1),Vector2(rect.end.x-2,rect.position.y+1),shadow)
-	target.draw_line(rect.position+Vector2(1,rect.size.y-2),rect.end-Vector2(2,2),lip)
-	
+	return [["fill",rect,bezel],["fill",rect.grow(-1.0),face],["outline",rect,edge],
+		["hairline",rect.position+Vector2(1,rect.size.y-2),rect.position+Vector2(1,1),shadow],
+		["hairline",rect.position+Vector2(1,1),Vector2(rect.end.x-2,rect.position.y+1),shadow],
+		["hairline",rect.position+Vector2(1,rect.size.y-2),rect.end-Vector2(2,2),lip]]
+
+static func draw_display_housing(target: CanvasItem, rect: Rect2, palette_id: String, prepared: bool = false) -> void:
+	draw_ordered_skin(target,display_housing_source(rect,palette_id),prepared)
+
 # value is normalized 0..1; unknown telemetry leaves all segments unlit.
 static func draw_capacity(target: CanvasItem, track: Rect2, fraction: float, palette_id: String, known: bool = true, count: int = 20) -> void:
 	if count <= 0 or track.size.x <= 0.0 or track.size.y <= 0.0:

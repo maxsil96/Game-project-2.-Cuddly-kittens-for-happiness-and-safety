@@ -124,7 +124,43 @@ static func compact_led_halo(palette_id: String, role: String) -> Color:
 		return P.color(palette_id,role)
 	return Color.TRANSPARENT
 
-static func _compact_glyph(target: CanvasItem, at: Vector2, ch: String, pixels: int, ink: Color, screen: Transform2D, ghosts: bool, halo_ink: Color) -> void:
+# A sequence of the existing snapped atlas regions, in the same alpha
+# compositing order as the native path. UVs are normalized from the exact
+# source rectangles. The nearest-filtered, pixel-snapped guard makes
+# samples stay within the region; no new atlas or altered mask.
+static func compact_texture_geometry(regions: Array, atlas_size: Vector2) -> Dictionary:
+	var points := PackedVector2Array()
+	var uvs := PackedVector2Array()
+	var colors := PackedColorArray()
+	var indices := PackedInt32Array()
+	for region in regions:
+		var dest: Rect2 = region[1]
+		var src: Rect2 = region[2]
+		var ink: Color = region[3]
+		var first := points.size()
+		points.append_array(PackedVector2Array([dest.position,Vector2(dest.position.x,dest.end.y),dest.end,Vector2(dest.end.x,dest.position.y)]))
+		uvs.append_array(PackedVector2Array([src.position/atlas_size,Vector2(src.position.x,src.end.y)/atlas_size,src.end/atlas_size,Vector2(src.end.x,src.position.y)/atlas_size]))
+		colors.append_array(PackedColorArray([ink,ink,ink,ink]))
+		indices.append_array(PackedInt32Array([first,first+1,first+2,first,first+2,first+3]))
+	return {"points":points,"uvs":uvs,"colors":colors,"indices":indices}
+
+static func _flush_compact_regions(target: CanvasItem, regions: Array) -> void:
+	var first := 0
+	while first < regions.size():
+		var atlas: ImageTexture = regions[first][0]
+		var end := first+1
+		while end < regions.size() and regions[end][0] == atlas:
+			end += 1
+		if end-first == 1:
+			var region: Array = regions[first]
+			target.draw_texture_rect_region(atlas,region[1],region[2],region[3])
+		else:
+			var mesh := compact_texture_geometry(regions.slice(first,end),atlas.get_size())
+			RenderingServer.canvas_item_add_triangle_array(target.get_canvas_item(),mesh.indices,mesh.points,mesh.colors,mesh.uvs,PackedInt32Array(),PackedFloat32Array(),atlas.get_rid())
+		first = end
+	regions.clear()
+
+static func _compact_glyph(target: CanvasItem, at: Vector2, ch: String, pixels: int, ink: Color, screen: Transform2D, ghosts: bool, halo_ink: Color, batch: bool = false, pending: Array = []) -> void:
 	var scale := Vector2(screen.x.x,screen.y.y)
 	var metrics := compact_digit_metrics(pixels,scale)
 	var pixel_origin := (screen * at).round() - Vector2(0,metrics.y)
@@ -134,8 +170,16 @@ static func _compact_glyph(target: CanvasItem, at: Vector2, ch: String, pixels: 
 		var atlas := _compact_atlas(target,metrics)
 		if halo_ink.a > 0.0:
 			var halo := compact_halo_region(int(ch),metrics)
-			target.draw_texture_rect_region(atlas,Rect2(origin-Vector2.ONE/scale,Vector2(halo.size)/scale),Rect2(halo),halo_ink)
-		target.draw_texture_rect_region(atlas,Rect2(origin,Vector2(metrics.x,metrics.y)/scale),Rect2(region),ink)
+			var halo_dest := Rect2(origin-Vector2.ONE/scale,Vector2(halo.size)/scale)
+			if batch:
+				pending.append([atlas,halo_dest,Rect2(halo),halo_ink])
+			else:
+				target.draw_texture_rect_region(atlas,halo_dest,Rect2(halo),halo_ink)
+		var core_dest := Rect2(origin,Vector2(metrics.x,metrics.y)/scale)
+		if batch:
+			pending.append([atlas,core_dest,Rect2(region),ink])
+		else:
+			target.draw_texture_rect_region(atlas,core_dest,Rect2(region),ink)
 	elif ch == "." or ch == ":":
 		var dot := Vector2.ONE*metrics.z
 		if ch == ".":
@@ -373,13 +417,13 @@ static func layout_recessed_display(lines: Array, pixels: int, extent: Vector2, 
 	var anchor_x := inner.get_center().x + (widest*0.5 if layouts.size()>1 else 0.0)
 	return {"window":window,"inner":inner,"layouts":layouts,"captions":captions,"pixels":pixels,"pitch":pitch,"baseline":baseline,"digit_height":digit_height,"anchor_x":anchor_x}
 
-static func draw_recessed_display(target: CanvasItem, display: Dictionary, palette_id: String, offset: Vector2 = Vector2.ZERO) -> void:
+static func draw_recessed_display(target: CanvasItem, display: Dictionary, palette_id: String, offset: Vector2 = Vector2.ZERO, prepared_skin: bool = false, prepared_digits: bool = false) -> void:
 	if display.is_empty():
 		return
 	var window: Rect2 = display.window
 	window.position += offset
 	var layouts: Array = display.layouts
-	Draw.draw_display_housing(target,window,palette_id)
+	Draw.draw_display_housing(target,window,palette_id,prepared_skin)
 	var y: float = display.baseline + offset.y
 	for index in range(layouts.size()):
 		var pair: Array = display.captions[index]
@@ -388,7 +432,7 @@ static func draw_recessed_display(target: CanvasItem, display: Dictionary, palet
 		if not str(pair[1]).is_empty():
 			draw_label(target,Vector2(window.end.x+2.0,y),pair[1],palette_id,display.pixels,"muted")
 		var at := Vector2(float(display.anchor_x)+offset.x,y)
-		draw_prepared_readout(target,at,layouts[index],palette_id,HORIZONTAL_ALIGNMENT_RIGHT if layouts.size()>1 else HORIZONTAL_ALIGNMENT_CENTER,Transform2D.IDENTITY,true)
+		draw_prepared_readout(target,at,layouts[index],palette_id,HORIZONTAL_ALIGNMENT_RIGHT if layouts.size()>1 else HORIZONTAL_ALIGNMENT_CENTER,Transform2D.IDENTITY,true,prepared_digits)
 		y += float(display.pitch)
 
 # conventional is an explicit field-level legibility exception.
@@ -400,7 +444,7 @@ static func draw_readout(target: CanvasItem, at: Vector2, value: String, palette
 # Optional caller-owned current layout. Replace when formatted value, font
 # size, role, available width or fallback choice changes. No shared cache.
 # Retaining layout avoids repeated shaping/measurement, not draw submission.
-static func draw_prepared_readout(target: CanvasItem, at: Vector2, layout: Dictionary, palette_id: String, alignment: HorizontalAlignment = HORIZONTAL_ALIGNMENT_RIGHT, base_transform: Transform2D = Transform2D.IDENTITY, ghost_segments: bool = false) -> void:
+static func draw_prepared_readout(target: CanvasItem, at: Vector2, layout: Dictionary, palette_id: String, alignment: HorizontalAlignment = HORIZONTAL_ALIGNMENT_RIGHT, base_transform: Transform2D = Transform2D.IDENTITY, ghost_segments: bool = false, prepared_digits: bool = false) -> void:
 	var fit: float = layout.fit
 	if fit <= 0.0:
 		return
@@ -411,6 +455,8 @@ static func draw_prepared_readout(target: CanvasItem, at: Vector2, layout: Dicti
 	# use the pixel grid for positive, axis-aligned compact readouts.
 	var screen := target.get_screen_transform() * draw_transform
 	var snap_compact := absf(screen.x.y) < 0.00001 and absf(screen.y.x) < 0.00001 and screen.x.x >= 0.65 and screen.y.y >= 0.65
+	var texture_runs := prepared_digits and ghost_segments and snap_compact and target.texture_filter == CanvasItem.TEXTURE_FILTER_NEAREST and Draw.compact_geometry_supported(target)
+	var pending: Array = []
 	var x := 0.0
 	var compact_run := false
 	var next_pixel_x := 0.0
@@ -420,6 +466,11 @@ static func draw_prepared_readout(target: CanvasItem, at: Vector2, layout: Dicti
 	var led_ink := Color.TRANSPARENT
 	var halo_ink := Color.TRANSPARENT
 	for run in layout.runs:
+		# Punctuation, native fallback glyphs, conventional text and markers
+		# are order barriers. Do not collect across transforms or atlases.
+		var batch_digit := texture_runs and run.segment and not run.get("marker",false) and int(run.pixels) < 14 and compact_pixel_advance("0",run.pixels,screen.x.x) >= 4 and _numeric_char(run.text)
+		if not batch_digit and not pending.is_empty():
+			_flush_compact_regions(target,pending)
 		var next_role: String = run.role
 		if next_role != last_role:
 			ink = P.color(palette_id, next_role)
@@ -433,7 +484,7 @@ static func draw_prepared_readout(target: CanvasItem, at: Vector2, layout: Dicti
 			if snap_compact and int(run.pixels) < 14 and compact_pixel_advance("0",run.pixels,screen.x.x) >= 4:
 				if not compact_run:
 					next_pixel_x = roundf((screen*Vector2(x,0)).x)
-				_compact_glyph(target,Vector2((next_pixel_x-screen.origin.x)/screen.x.x,0),run.text,run.pixels,led_ink,screen,ghost_segments,halo_ink)
+				_compact_glyph(target,Vector2((next_pixel_x-screen.origin.x)/screen.x.x,0),run.text,run.pixels,led_ink,screen,ghost_segments,halo_ink,batch_digit,pending)
 				next_pixel_x += compact_pixel_advance(run.text,run.pixels,screen.x.x)
 				compact_run = true
 			else:
@@ -443,6 +494,8 @@ static func draw_prepared_readout(target: CanvasItem, at: Vector2, layout: Dicti
 			compact_run = false
 			target.draw_string(font, Vector2(x, 0), run.text, HORIZONTAL_ALIGNMENT_LEFT, -1, run.pixels, ink)
 		x += float(run.advance)
+	if not pending.is_empty():
+		_flush_compact_regions(target,pending)
 	target.draw_set_transform_matrix(base_transform)
 
 # Approved default is brackets and a trailing marker. Flags support workshop

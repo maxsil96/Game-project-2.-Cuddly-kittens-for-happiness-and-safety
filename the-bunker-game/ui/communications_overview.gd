@@ -83,6 +83,8 @@ var _path_glyphs: Array[Node2D] = []
 var _traffic_visual_key: Array = []
 var _controls: Dictionary = {}
 var _cap_banks: Dictionary = {}
+var _prepared_skins := true
+var _prepared_digits := true
 var _heat_labels: Dictionary = {}
 var _vhf_supply: Label
 var _rack_supply: Dictionary = {}
@@ -207,7 +209,11 @@ func _ready() -> void:
 	_exchange_label = _placed_label(Rect2(ACTIVITY_LEFT, 307, ACTIVITY_WIDTH, 15), 11, "text_bright")
 	_activity_canvas = _new_body_layer(_canvas, "ActivityProgress")
 	_activity_canvas.draw.connect(_draw_activity_progress)
-	_annunciator_canvas = _new_body_layer(_canvas, "ConditionAnnunciators")
+	_annunciator_canvas = SkinRegion.new()
+	_annunciator_canvas.name = "ConditionAnnunciators"
+	_annunciator_canvas.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_annunciator_canvas.size = CANVAS
+	_canvas.add_child(_annunciator_canvas)
 	_annunciator_canvas.draw.connect(_draw_annunciators)
 	for i in range(ACTIVITY_ROWS):
 		var y := ACTIVITY_ROW_TOP + float(i)*ACTIVITY_ROW_PITCH
@@ -256,8 +262,8 @@ func _ready() -> void:
 		_make_button(id, "power", Rect2(Vector2(x, bay.position.y + RACK_POWER_Y), Vector2(RACK_STACK_WIDTH, 22)))
 	_create_antenna_cap_banks()
 
-# Group only the dense, nonoverlapping antenna command banks. Other controls,
-# the socket/preview surfaces and all existing hit ownership stay native.
+# Group the dense, nonoverlapping antenna command banks. Remaining caps
+# use their own prepared skin; socket/preview and hit ownership stay native.
 func _create_antenna_cap_banks() -> void:
 	for id in UPLINKS:
 		var bank := AntennaCapBank.new()
@@ -270,6 +276,26 @@ func _create_antenna_cap_banks() -> void:
 				bank.add_cap(_controls[key])
 		bank.set_grouped(true)
 		_cap_banks[id] = bank
+
+# Diagnostic-only reference selection; no saved setting or gameplay menu.
+# The three already-proven antenna banks retain their independent reference.
+func set_prepared_instrumentation(skins: bool, digits: bool) -> void:
+	if _prepared_skins == skins and _prepared_digits == digits:
+		return
+	_prepared_skins = skins
+	_prepared_digits = digits
+	for key in _controls:
+		var cap = _controls[key]
+		if cap is CompactCap and String(key).get_slice("/",0) not in UPLINKS:
+			cap.set_prepared_individual(skins)
+	for face in _faceplates.values():
+		face.set_prepared_skin(skins)
+	for face in _reading_faces.values():
+		face.set_prepared_display(skins,digits)
+	if is_instance_valid(_header_canvas):
+		_header_canvas.queue_redraw()
+	if is_instance_valid(_annunciator_canvas):
+		_annunciator_canvas.queue_redraw()
 
 func _make_button_row(id: String, keys: Array, y: float, button_width: float) -> void:
 	var gap := 4.0
@@ -400,6 +426,8 @@ func _make_button(id: String, key: String, rect: Rect2) -> void:
 	b.focus_mode = Control.FOCUS_NONE
 	b.add_theme_font_size_override("font_size", 9 if rect.size.y < 20.0 or (b is CompactCap and b.lamp) else 10)
 	_canvas.add_child(b)
+	if b is CompactCap and id not in UPLINKS:
+		b.set_prepared_individual(_prepared_skins)
 	if not tactile:
 		_compact_button(b)
 	b.position = rect.position
@@ -772,6 +800,7 @@ func _sync_rows() -> void:
 			row.add_child(face)
 			face.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 			_faceplates[id] = face
+			face.set_prepared_skin(_prepared_skins)
 			row.self_modulate = Color(1,1,1,0)
 		var lines := row.text.split("\n")
 		var identity := lines[0].trim_suffix(" / "+str(unit.operation_state)) if id in ANTENNAS else lines[0]
@@ -987,6 +1016,7 @@ func _reading(label: Label, lines: Array, display_width: float = 0.0, prefix_res
 		label.add_child(face)
 		face.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 		_reading_faces[label] = face
+		face.set_prepared_display(_prepared_skins,_prepared_digits)
 	label.self_modulate = Color(1,1,1,0)
 	face.show()
 	face.publish(lines,palette_id,label.get_theme_font_size("font_size"),display_width,prefix_reserve)
@@ -1997,7 +2027,7 @@ func _draw_header_display(index: int, at: Vector2, value: String, role: String, 
 		return
 	if index in [3,4]:
 		Typography.draw_prepared_readout(_header_canvas,at+Vector2(float(retained.offset_x)-3.0,float(retained.display.baseline)),retained.identity_layout,palette_id,HORIZONTAL_ALIGNMENT_RIGHT)
-	Typography.draw_recessed_display(_header_canvas,retained.display,palette_id,at+Vector2(float(retained.offset_x),0))
+	Typography.draw_recessed_display(_header_canvas,retained.display,palette_id,at+Vector2(float(retained.offset_x),0),_prepared_skins,_prepared_digits)
 
 func _header_value_role(index: int, value: String, shortfall: bool) -> String:
 	if value == "--":
@@ -2238,6 +2268,7 @@ func _annunciator_legend_rect() -> Rect2:
 	return rect
 
 func _draw_annunciators() -> void:
+	var plans: Array = []
 	for i in range(ANNUNCIATOR_COLUMNS * ANNUNCIATOR_ROWS):
 		var rect := _annunciator_cell(i)
 		var defined := i < Conditions.CATEGORIES.size()
@@ -2245,7 +2276,8 @@ func _draw_annunciators() -> void:
 		var caption: String = ANNUNCIATOR_CAPTIONS[i] if defined else "RSVD %02d" % (i+1)
 		var role := "" if state == Conditions.State.INACTIVE else "alert_caution"
 		# Spare positions never receive a state or backlighting.
-		InstrumentDraw.draw_annunciator(_annunciator_canvas, rect, caption, palette_id, role, 9, true, state == Conditions.State.STALE, not defined)
+		plans.append(InstrumentDraw.compact_annunciator_plan(rect,caption,palette_id,role,9,state == Conditions.State.STALE,not defined))
+	InstrumentDraw.draw_compact_annunciator_bank(_annunciator_canvas,plans,_prepared_skins)
 	InstrumentDraw.draw_centered_label(_annunciator_canvas, _annunciator_legend_rect(), "! ACTIVE / ? STALE", _ink("muted"), 9)
 
 func _draw_information_frame(target: Control) -> void:
@@ -2309,13 +2341,35 @@ class AntennaCapBank:
 		if grouped:
 			D.draw_compact_bank(self,plans(),P.technical_font(),prepared)
 
+# Transform-dependent native/prepared choice without frame polling.
+class SkinRegion:
+	extends Control
+
+	func _ready() -> void:
+		set_notify_transform(true)
+
+	func _notification(what: int) -> void:
+		if what == NOTIFICATION_TRANSFORM_CHANGED and is_inside_tree():
+			queue_redraw()
+
 class EquipmentFace:
 	extends Control
 	const Draw = preload("res://ui/instrumentation/instrument_draw.gd")
 	var _key: Array = []
+	var prepared_skin := true
+
+	func set_prepared_skin(enabled: bool) -> void:
+		if prepared_skin != enabled:
+			prepared_skin = enabled
+			queue_redraw()
+
+	func _notification(what: int) -> void:
+		if what == NOTIFICATION_TRANSFORM_CHANGED and is_inside_tree():
+			queue_redraw()
 
 	func _ready() -> void:
 		var row := get_parent() as Button
+		set_notify_transform(true)
 		resized.connect(queue_redraw)
 		row.mouse_entered.connect(queue_redraw)
 		row.mouse_exited.connect(queue_redraw)
@@ -2332,7 +2386,7 @@ class EquipmentFace:
 		if _key.is_empty():
 			return
 		var row := get_parent() as Button
-		Draw.draw_faceplate(self,size,_key[0],_key[1],_key[2],_key[3],_key[4],_key[5],_key[6],_key[7],row.get_draw_mode())
+		Draw.draw_faceplate(self,size,_key[0],_key[1],_key[2],_key[3],_key[4],_key[5],_key[6],_key[7],row.get_draw_mode(),prepared_skin)
 
 class HeaderFace:
 	extends Control
@@ -2357,6 +2411,15 @@ class ReadingFace:
 	var display: Dictionary = {}
 	var _display_width := 0.0
 	var _prefix_reserve := ""
+	var prepared_skin := true
+	var prepared_digits := true
+
+	func set_prepared_display(skins: bool, digits: bool) -> void:
+		if prepared_skin != skins or prepared_digits != digits:
+			prepared_skin = skins
+			prepared_digits = digits
+			if _display_width > 0.0:
+				queue_redraw()
 
 	func _ready() -> void:
 		texture_filter = CanvasItem.TEXTURE_FILTER_NEAREST
@@ -2394,7 +2457,7 @@ class ReadingFace:
 
 	func _draw() -> void:
 		if not display.is_empty():
-			T.draw_recessed_display(self,display,_palette)
+			T.draw_recessed_display(self,display,_palette,Vector2.ZERO,prepared_skin,prepared_digits)
 			return
 		var font := P.technical_font()
 		var pitch := ceilf(font.get_height(_pixels))

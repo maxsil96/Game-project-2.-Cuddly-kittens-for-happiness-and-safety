@@ -8,13 +8,12 @@ const PAGES := ["home", "data", "electrical", "communications", "logistics", "lo
 const WARMUP_US := 2000000
 const SAMPLE_US := 10000000
 const PROTOCOL := "shared-graphics-v1"
-const COMPONENT_PROTOCOL := "comms-components-v2"
-const COMPONENTS := ["full","native_grouped_caps","native_caps","without_caps","without_header","without_supply_displays","without_faceplates","without_annunciators","without_inline_registers"]
+const COMPONENT_PROTOCOL := "comms-components-v3"
+const COMPONENTS := ["full","cap_only_prepared","native_digits","without_caps","without_header","without_supply_displays","without_faceplates","without_annunciators","without_inline_registers"]
 const CompactCap = preload("res://ui/instrumentation/compact_instrument_button.gd")
 const InstrumentDraw = preload("res://ui/instrumentation/instrument_draw.gd")
 @export var comms_components := false
 var _component_hidden: Array[CanvasItem] = []
-var _reference_banks: Array[Control] = []
 var test_mode := false
 var app
 var baseline: Dictionary = {}
@@ -64,11 +63,8 @@ func _restore_components() -> void:
 		if is_instance_valid(node):
 			node.show()
 	_component_hidden.clear()
-	for bank in _reference_banks:
-		if is_instance_valid(bank):
-			bank.call("set_grouped",true)
-			bank.call("set_prepared",true)
-	_reference_banks.clear()
+	if is_instance_valid(app) and is_instance_valid(app._communications):
+		app._communications.set_prepared_instrumentation(true,true)
 
 func _omit_component(node: CanvasItem) -> void:
 	if is_instance_valid(node) and node.visible:
@@ -80,14 +76,10 @@ func _apply_component(component: String) -> String:
 	if not is_instance_valid(comms) or component not in COMPONENTS:
 		return "invalid COMMS component fixture"
 	match component:
-		"native_grouped_caps":
-			for bank in comms._cap_banks.values():
-				_reference_banks.append(bank)
-				bank.set_prepared(false)
-		"native_caps":
-			for bank in comms._cap_banks.values():
-				_reference_banks.append(bank)
-				bank.set_grouped(false)
+		"cap_only_prepared":
+			comms.set_prepared_instrumentation(false,false)
+		"native_digits":
+			comms.set_prepared_instrumentation(true,false)
 		"without_caps":
 			for cap in comms._controls.values():
 				if cap is CompactCap:
@@ -143,7 +135,7 @@ func _ready() -> void:
 		"catalogue": baseline.catalogue.duplicate(true), "warmup_us": WARMUP_US,
 		"sample_us": SAMPLE_US, "case_count": _cases.size()}
 	if comms_components:
-		environment.fixture["component_study"] = "Independent frozen component omissions plus complete prepared, native-grouped and individual cap paths; not additive"
+		environment.fixture["component_study"] = "Independent frozen omissions plus full prepared instrumentation, cap-only prepared reference and native-digit reference; not additive"
 	environment["fps_overlay"] = app.preferences.show_fps
 	environment["embedded"] = Engine.is_embedded_in_editor()
 	environment["vsync_actual"] = int(DisplayServer.window_get_vsync_mode())
@@ -252,6 +244,22 @@ func _process(_delta: float) -> void:
 			if bank.visible and bank.grouped and bank.prepared and InstrumentDraw.compact_geometry_supported(bank):
 				prepared_banks += 1
 		row["prepared_cap_banks"] = prepared_banks
+		var comms = app._communications
+		row["prepared_skin_mode"] = comms._prepared_skins
+		row["prepared_digit_mode"] = comms._prepared_digits
+		row["prepared_matrix_eligible"] = comms._prepared_skins and comms._annunciator_canvas.visible and InstrumentDraw.compact_matrix_supported(comms._annunciator_canvas)
+		var individual_caps := 0
+		for cap in comms._controls.values():
+			if cap is CompactCap and cap.visible and cap.prepared_individual and not cap.external_paint and InstrumentDraw.compact_geometry_supported(cap):
+				individual_caps += 1
+		row["prepared_individual_caps_eligible"] = individual_caps
+		var display_surfaces := 0
+		if comms._prepared_digits and comms._header_canvas.visible and InstrumentDraw.compact_geometry_supported(comms._header_canvas):
+			display_surfaces += 1
+		for face in comms._reading_faces.values():
+			if face.visible and not face.display.is_empty() and face.prepared_digits and InstrumentDraw.compact_geometry_supported(face):
+				display_surfaces += 1
+		row["prepared_digit_surfaces_eligible"] = display_surfaces
 	row["wall_us"] = duration
 	row["frames"] = _gaps.size()
 	row["mean_fps"] = float(_gaps.size()) * 1000000.0 / float(duration)

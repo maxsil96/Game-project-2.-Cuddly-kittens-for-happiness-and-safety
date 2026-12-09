@@ -686,6 +686,33 @@ static func display_housing_source(rect: Rect2, palette_id: String) -> Array:
 static func draw_display_housing(target: CanvasItem, rect: Rect2, palette_id: String, prepared: bool = false) -> void:
 	draw_ordered_skin(target,display_housing_source(rect,palette_id),prepared)
 
+# One bounded authored bank of disjoint recessed windows. The source
+# of each window is identical to draw_display_housing; no glyph changes.
+static func display_housing_phases(plans: Array) -> Array:
+	if not compact_bank_disjoint(plans):
+		return []
+	var phases: Array = [[],[]]
+	for plan in plans:
+		var rect: Rect2 = plan.rect
+		if rect.size.x < 4.0 or rect.size.y < 4.0:
+			return []
+		var source := display_housing_source(rect,plan.palette)
+		for i in range(3):
+			if not _cap_eligible(source[i]):
+				return []
+			phases[0].append(source[i])
+		phases[1].append(source[i+3])
+	return phases
+
+static func draw_display_housing_bank(target: CanvasItem, plans: Array) -> void:
+	var phases := display_housing_phases(plans) if compact_matrix_supported(target) else []
+	if phases.is_empty():
+		for plan in plans:
+			draw_display_housing(target,plan.rect,plan.palette,true)
+		return
+	for phase in phases:
+		draw_ordered_skin(target,phase,true)
+
 # value is normalized 0..1; unknown telemetry leaves all segments unlit.
 static func draw_capacity(target: CanvasItem, track: Rect2, fraction: float, palette_id: String, known: bool = true, count: int = 20) -> void:
 	if count <= 0 or track.size.x <= 0.0 or track.size.y <= 0.0:

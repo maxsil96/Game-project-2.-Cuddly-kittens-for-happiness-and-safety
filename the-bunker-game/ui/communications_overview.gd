@@ -88,6 +88,16 @@ var _panel_cap_bank: AntennaCapBank
 var _panel_face_bank: EquipmentFaceBank
 var _panel_comparison := ""
 var _panel_cap_ids: Array[String] = []
+var _panel_header_skin: SkinRegion
+var _panel_header_plan: Dictionary = {}
+var _panel_header_active := false
+var _panel_header_test := false
+var _panel_header_calls := 0
+var _panel_header_us := 0
+var _panel_header_skin_calls := 0
+var _panel_header_skin_us := 0
+var _panel_supply_bank: SupplyHousingBank
+var _panel_supply_faces: Array[ReadingFace] = []
 var _heat_labels: Dictionary = {}
 var _vhf_supply: Label
 var _rack_supply: Dictionary = {}
@@ -284,8 +294,10 @@ func _create_antenna_cap_banks() -> void:
 # original regions. The fresh benchmark fixture never switches ownership
 # while a command is held; ordinary gameplay does not call this method.
 func configure_panel_comparison(mode: String, allow_headless_for_test: bool = false) -> String:
-	if not _panel_comparison.is_empty() or mode not in ["reference","caps","faceplates","combined"]:
+	if not _panel_comparison.is_empty() or mode not in ["reference","caps","faceplates","combined","header","supply","displays"]:
 		return "invalid or repeated panel comparison"
+	var group_caps := mode in ["caps","combined","header","supply","displays"]
+	var group_faces := mode in ["faceplates","combined","header","supply","displays"]
 	var cap_plans: Array = []
 	var candidate_caps: Array[CompactCap] = []
 	for id in ANTENNAS + RACKS:
@@ -317,9 +329,9 @@ func configure_panel_comparison(mode: String, allow_headless_for_test: bool = fa
 	if candidate_caps.is_empty() or face_plans.size() != ANTENNAS.size()+RACKS.size() or not InstrumentDraw.compact_bank_disjoint(cap_plans+face_plans):
 		return "panel paint footprints overlap or unsupported source"
 	if not allow_headless_for_test:
-		if mode in ["caps","combined"] and InstrumentDraw.panel_cap_phases(cap_plans).is_empty():
+		if group_caps and InstrumentDraw.panel_cap_phases(cap_plans).is_empty():
 			return "unsupported panel cap paint source or font envelope"
-		if mode in ["faceplates","combined"] and InstrumentDraw.faceplate_bank_phases(face_plans).is_empty():
+		if group_faces and InstrumentDraw.faceplate_bank_phases(face_plans).is_empty():
 			return "unsupported panel faceplate paint source or font envelope"
 	# Native physical hairlines need at least one projected pixel per
 	# logical unit for the existing one-unit disjoint footprint guard.
@@ -333,7 +345,7 @@ func configure_panel_comparison(mode: String, allow_headless_for_test: bool = fa
 			cap.paint_probe = true
 	for face in _faceplates.values():
 		face.paint_probe = true
-	if mode in ["caps","combined"]:
+	if group_caps:
 		_panel_cap_bank = AntennaCapBank.new()
 		_panel_cap_bank.name = "PanelCapPilot"
 		_panel_cap_bank.mouse_filter = Control.MOUSE_FILTER_IGNORE
@@ -348,7 +360,7 @@ func configure_panel_comparison(mode: String, allow_headless_for_test: bool = fa
 		for cap in candidate_caps:
 			_panel_cap_bank.add_cap(cap)
 		_panel_cap_bank.set_grouped(true)
-	if mode in ["faceplates","combined"]:
+	if group_faces:
 		_panel_face_bank = EquipmentFaceBank.new()
 		_panel_face_bank.name = "PanelFaceplatePilot"
 		_panel_face_bank.mouse_filter = Control.MOUSE_FILTER_IGNORE
@@ -356,6 +368,44 @@ func configure_panel_comparison(mode: String, allow_headless_for_test: bool = fa
 		_canvas.add_child(_panel_face_bank)
 		for id in ANTENNAS + RACKS:
 			_panel_face_bank.add_face(_faceplates[id])
+	# The five authored power/heat labels stay in their original positions.
+	# Their native value surfaces retain their original texture filter.
+	for label in [_heat_labels["SAT-01"],_heat_labels["SAT-02"],_vhf_supply,_rack_supply["NET-01"],_rack_supply["NET-02"]]:
+		var face: ReadingFace = _reading_faces.get(label)
+		if not is_instance_valid(face):
+			return "missing authored supply readout"
+		face.paint_probe = true
+		_panel_supply_faces.append(face)
+	if mode in ["header","displays"]:
+		_panel_header_test = allow_headless_for_test
+		_panel_header_skin = SkinRegion.new()
+		_panel_header_skin.name = "HeaderHousingPilot"
+		_panel_header_skin.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		_panel_header_skin.size = _header_canvas.size
+		_panel_header_skin.show_behind_parent = true
+		_header_canvas.add_child(_panel_header_skin)
+		_panel_header_skin.draw.connect(_draw_panel_header_skin)
+		_sync_panel_header()
+		if not _panel_header_active and not allow_headless_for_test:
+			return "unsupported header panel footprint or projection"
+	if mode in ["supply","displays"]:
+		_panel_supply_bank = SupplyHousingBank.new()
+		_panel_supply_bank.name = "SupplyHousingPilot"
+		_panel_supply_bank.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		_panel_supply_bank.size = CANVAS
+		_panel_supply_bank.allow_headless_for_test = allow_headless_for_test
+		_canvas.add_child(_panel_supply_bank)
+		# Behind the earliest supply label, still above the original body
+		# and traffic layers. All intervening authored controls are separate.
+		var first := _canvas.get_child_count()-1
+		for face in _panel_supply_faces:
+			first = mini(first,face.get_parent().get_index())
+		_canvas.move_child(_panel_supply_bank,first)
+		for face in _panel_supply_faces:
+			_panel_supply_bank.add_face(face)
+		_panel_supply_bank.refresh()
+		if not _panel_supply_bank.active and not allow_headless_for_test:
+			return "unsupported supply panel footprint or projection"
 	return ""
 
 # Snapshot only at benchmark boundaries. Counts/times include actual
@@ -381,7 +431,17 @@ func panel_comparison_metrics() -> Dictionary:
 	if is_instance_valid(_panel_face_bank):
 		face_calls += _panel_face_bank.paint_calls
 		face_us += _panel_face_bank.paint_us
-	return {"cap_calls":cap_calls,"cap_us":cap_us,"face_calls":face_calls,"face_us":face_us}
+	var supply_calls := 0
+	var supply_us := 0
+	for face in _panel_supply_faces:
+		supply_calls += face.paint_calls
+		supply_us += face.paint_us
+	if is_instance_valid(_panel_supply_bank):
+		supply_calls += _panel_supply_bank.paint_calls
+		supply_us += _panel_supply_bank.paint_us
+	return {"cap_calls":cap_calls,"cap_us":cap_us,"face_calls":face_calls,"face_us":face_us,
+		"header_calls":_panel_header_calls,"header_us":_panel_header_us,"header_skin_calls":_panel_header_skin_calls,"header_skin_us":_panel_header_skin_us,
+		"supply_calls":supply_calls,"supply_us":supply_us}
 
 func _make_button_row(id: String, keys: Array, y: float, button_width: float) -> void:
 	var gap := 4.0
@@ -448,6 +508,11 @@ func _fit_canvas() -> void:
 		_header_canvas.scale = Vector2.ONE * chrome
 		_header_canvas.queue_redraw()
 	_invalidate_header_if_changed()
+	if is_instance_valid(_panel_header_skin):
+		_panel_header_skin.size = _header_canvas.size
+		_sync_panel_header()
+	if is_instance_valid(_panel_supply_bank):
+		_panel_supply_bank.refresh()
 
 func _placed_label(rect: Rect2, font_size: int, role: String) -> Label:
 	var label := _label(_canvas, "", font_size, role)
@@ -2049,6 +2114,8 @@ func _invalidate_header_if_changed() -> void:
 	var key := _header_values()
 	if key != _header_key:
 		_header_key = key
+		if is_instance_valid(_panel_header_skin):
+			_sync_panel_header()
 		_header_canvas.queue_redraw()
 
 # Inline header counts and display fallbacks use conventional lettering.
@@ -2104,14 +2171,14 @@ func _header_display(index: int, value: String, role: String, width: float) -> D
 	_header_readouts[index] = retained
 	return retained
 
-func _draw_header_display(index: int, at: Vector2, value: String, role: String, width: float) -> void:
+func _draw_header_display(index: int, at: Vector2, value: String, role: String, width: float, paint_housing: bool = true) -> void:
 	var retained := _header_display(index,value,role,width)
 	if retained.display.is_empty():
 		_header_readout(index,at+Vector2(width,14),value,12,role,width,HORIZONTAL_ALIGNMENT_RIGHT)
 		return
 	if index in [3,4]:
 		Typography.draw_prepared_readout(_header_canvas,at+Vector2(float(retained.offset_x)-3.0,float(retained.display.baseline)),retained.identity_layout,palette_id,HORIZONTAL_ALIGNMENT_RIGHT)
-	Typography.draw_recessed_display(_header_canvas,retained.display,palette_id,at+Vector2(float(retained.offset_x),0),true)
+	Typography.draw_recessed_display(_header_canvas,retained.display,palette_id,at+Vector2(float(retained.offset_x),0),true,paint_housing)
 
 func _header_value_role(index: int, value: String, shortfall: bool) -> String:
 	if value == "--":
@@ -2123,7 +2190,60 @@ func _header_value_role(index: int, value: String, shortfall: bool) -> String:
 		return "accent" if index == 6 else "text_bright"
 	return "text_bright"
 
+# Header-only authored compartments; the unchanged foreground painter
+# still submits all captions and values at the original positions.
+func _header_skin_plan(values: Array) -> Dictionary:
+	var shift: float = values[9]
+	var border := _ink("border")
+	var source: Array = []
+	var windows: Array = []
+	for i in range(3):
+		var x := 190.0 + i*88.0 + shift
+		source.append(["hairline_outline",Rect2(x,1,84,34),border])
+	var starts := [458.0,572.0,686.0,758.0,884.0]
+	var ends := [565.0,679.0,751.0,877.0,950.0]
+	for i in range(starts.size()):
+		var x: float = starts[i]+shift
+		var right: float = ends[i]+shift
+		source.append(["hairline",Vector2(x,3),Vector2(x,34),border])
+		if i == 2:
+			continue
+		var retained := _header_display(i+3,values[i+3],_header_value_role(i+3,values[i+3],bool(values[8])),right-x-4.0)
+		if retained.display.is_empty():
+			continue
+		var window: Rect2 = retained.display.window
+		window.position += Vector2(x+4.0+float(retained.offset_x),16)
+		if window.position.x < x+1.0 or window.end.x > right or window.position.y < 15.0 or window.end.y > HEADER_HEIGHT-2.0:
+			return {}
+		windows.append({"rect":window,"palette":palette_id})
+	if InstrumentDraw.display_housing_phases(windows).is_empty():
+		return {}
+	return {"source":source,"windows":windows}
+
+func _sync_panel_header() -> void:
+	if not is_instance_valid(_panel_header_skin):
+		return
+	var plan := _header_skin_plan(_header_key if not _header_key.is_empty() else _header_values())
+	var supported := not plan.is_empty() and (_panel_header_test or InstrumentDraw.compact_matrix_supported(_header_canvas))
+	var changed := plan != _panel_header_plan or supported != _panel_header_active
+	_panel_header_plan = plan
+	_panel_header_active = supported
+	_panel_header_skin.visible = supported
+	if changed:
+		_panel_header_skin.queue_redraw()
+		_header_canvas.queue_redraw()
+
+func _draw_panel_header_skin() -> void:
+	if not _panel_header_active:
+		return
+	var started := Time.get_ticks_usec()
+	InstrumentDraw.draw_ordered_skin(_panel_header_skin,_panel_header_plan.source,true)
+	InstrumentDraw.draw_display_housing_bank(_panel_header_skin,_panel_header_plan.windows)
+	_panel_header_skin_calls += 1
+	_panel_header_skin_us += Time.get_ticks_usec()-started
+
 func _draw_header() -> void:
+	var started := Time.get_ticks_usec() if not _panel_comparison.is_empty() else 0
 	var capture: Profiler = draw_profiler_source.call() if draw_profiler_source.is_valid() else null
 	if capture != null:
 		capture.begin_scope("ui.comms_draw_header")
@@ -2135,7 +2255,8 @@ func _draw_header() -> void:
 	# Operational counts, not diagnostic health assessments.
 	for i in range(3):
 		var x := 190.0 + i * 88.0 + shift
-		_header_canvas.draw_rect(Rect2(x, 1, 84, 34), frame, false)
+		if not _panel_header_active:
+			_header_canvas.draw_rect(Rect2(x, 1, 84, 34), frame, false)
 		_header_text(Vector2(x + 5, 12), ["EQUIPMENT", "LINK", "PROCESSING"][i], 10, "muted")
 		_header_readout(i,Vector2(x+5,28),values[i],12,"text_bright",74.0,HORIZONTAL_ALIGNMENT_LEFT)
 	# Contact forecasts and live exchange count retain their original meanings.
@@ -2145,17 +2266,21 @@ func _draw_header() -> void:
 	for i in range(starts.size()):
 		var x: float = starts[i] + shift
 		var right: float = ends[i] + shift
-		_header_canvas.draw_line(Vector2(x, 3), Vector2(x, 34), frame)
+		if not _panel_header_active:
+			_header_canvas.draw_line(Vector2(x, 3), Vector2(x, 34), frame)
 		_header_right(Vector2(right, 12), captions[i], 10, "muted")
 		var value: String = values[3 + i]
 		var role := _header_value_role(i+3,value,bool(values[8]))
 		if i == 2:
 			_header_readout(i+3,Vector2(right,30),value,15,role,right-x-4.0,HORIZONTAL_ALIGNMENT_RIGHT)
 		else:
-			_draw_header_display(i+3,Vector2(x+4.0,16),value,role,right-x-4.0)
+			_draw_header_display(i+3,Vector2(x+4.0,16),value,role,right-x-4.0,not _panel_header_active)
 	_header_canvas.draw_line(Vector2(0, HEADER_HEIGHT - 1), Vector2(CANVAS.x + shift, HEADER_HEIGHT - 1), frame)
 	if capture != null:
 		capture.end_scope()
+	if started > 0:
+		_panel_header_calls += 1
+		_panel_header_us += Time.get_ticks_usec()-started
 
 # The container and all drawing children ignore input; native controls and
 # the original canvas retain exactly the same hit coordinates. Device order
@@ -2560,8 +2685,77 @@ class HeaderFace:
 		if what == NOTIFICATION_TRANSFORM_CHANGED and is_inside_tree():
 			queue_redraw()
 
+class SupplyHousingBank:
+	extends Control
+	const Draw = preload("res://ui/instrumentation/instrument_draw.gd")
+	var faces: Array[ReadingFace] = []
+	var allow_headless_for_test := false
+	var active := false
+	var current: Array = []
+	var paint_calls := 0
+	var paint_us := 0
+
+	func _ready() -> void:
+		set_notify_transform(true)
+
+	func _notification(what: int) -> void:
+		if what == NOTIFICATION_TRANSFORM_CHANGED and is_inside_tree():
+			refresh()
+
+	func add_face(face: ReadingFace) -> void:
+		faces.append(face)
+		face.housing_changed.connect(refresh)
+
+	func plans() -> Array:
+		var result: Array = []
+		for face in faces:
+			if not is_instance_valid(face) or not face.is_visible_in_tree() or face.display.is_empty():
+				continue
+			var label := face.get_parent() as Label
+			if label == null or label.get_parent() != get_parent() or label.rotation != 0.0 or label.scale != Vector2.ONE or face.position != Vector2.ZERO or face.rotation != 0.0 or face.scale != Vector2.ONE:
+				return []
+			var window: Rect2 = face.display.window
+			if not Rect2(Vector2.ZERO,face.size).encloses(window):
+				return []
+			window.position += label.position
+			# Only the housing moves earlier; do not cross overlapping
+			# visible siblings between this bank and its original label.
+			for index in range(get_index()+1,label.get_index()):
+				var sibling := get_parent().get_child(index) as Control
+				if sibling == null or not sibling.is_visible_in_tree():
+					continue
+				if sibling.rotation != 0.0 or sibling.scale != Vector2.ONE or window.grow(1.0).intersects(Rect2(sibling.position,sibling.size).grow(1.0)):
+					return []
+			result.append({"rect":window,"palette":face._palette})
+		return result
+
+	func refresh() -> void:
+		var next := plans()
+		var supported := not next.is_empty() and not Draw.display_housing_phases(next).is_empty() and (allow_headless_for_test or Draw.compact_matrix_supported(self))
+		if next == current and supported == active:
+			return
+		current = next
+		active = supported
+		for face in faces:
+			if is_instance_valid(face):
+				face.set_external_housing(active)
+		queue_redraw()
+
+	func _draw() -> void:
+		if not active:
+			return
+		var started := Time.get_ticks_usec()
+		Draw.draw_display_housing_bank(self,current)
+		paint_calls += 1
+		paint_us += Time.get_ticks_usec()-started
+
 class ReadingFace:
 	extends Control
+	signal housing_changed
+	var external_housing := false
+	var paint_probe := false
+	var paint_calls := 0
+	var paint_us := 0
 	const T = preload("res://ui/instrumentation/instrument_typography.gd")
 	const P = preload("res://ui/palettes.gd")
 	var _lines: Array = []
@@ -2572,15 +2766,26 @@ class ReadingFace:
 	var display: Dictionary = {}
 	var _display_width := 0.0
 	var _prefix_reserve := ""
+	var _housing_key: Array = []
 	func _ready() -> void:
 		texture_filter = CanvasItem.TEXTURE_FILTER_NEAREST
 		resized.connect(_prepare)
+		visibility_changed.connect(_housing_visibility_changed)
 		set_notify_transform(true)
 
 	func _notification(what: int) -> void:
 		# Pixel-grid replay depends on the physical presentation transform,
 		# not on the retained semantic layout. No polling or per-frame redraw.
 		if what == NOTIFICATION_TRANSFORM_CHANGED and is_inside_tree():
+			queue_redraw()
+			housing_changed.emit()
+
+	func _housing_visibility_changed() -> void:
+		housing_changed.emit()
+
+	func set_external_housing(enabled: bool) -> void:
+		if enabled != external_housing:
+			external_housing = enabled
 			queue_redraw()
 
 	func publish(lines: Array, palette: String, pixels: int, display_width: float, prefix_reserve: String) -> void:
@@ -2598,6 +2803,10 @@ class ReadingFace:
 			display = T.layout_recessed_display(_lines,_pixels,size,_display_width,_prefix_reserve) if _display_width > 0.0 else {}
 			layouts = display.layouts if not display.is_empty() else T.layout_field_lines(_lines,_pixels,size.x)
 		queue_redraw_if_changed()
+		var housing_key := [display.get("window",Rect2()),_palette]
+		if housing_key != _housing_key:
+			_housing_key = housing_key
+			housing_changed.emit()
 
 	var _draw_key: Array = []
 	func queue_redraw_if_changed() -> void:
@@ -2607,8 +2816,15 @@ class ReadingFace:
 			queue_redraw()
 
 	func _draw() -> void:
+		var started := Time.get_ticks_usec() if paint_probe else 0
+		_paint_readout()
+		if paint_probe:
+			paint_calls += 1
+			paint_us += Time.get_ticks_usec()-started
+
+	func _paint_readout() -> void:
 		if not display.is_empty():
-			T.draw_recessed_display(self,display,_palette,Vector2.ZERO,true)
+			T.draw_recessed_display(self,display,_palette,Vector2.ZERO,true,not external_housing)
 			return
 		var font := P.technical_font()
 		var pitch := ceilf(font.get_height(_pixels))

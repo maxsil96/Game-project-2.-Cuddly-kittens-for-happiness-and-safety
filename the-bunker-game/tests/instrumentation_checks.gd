@@ -81,6 +81,16 @@ static func run(tree: SceneTree, check: Callable) -> void:
 				translated.position += Vector2(i*240,45)
 				check.call(translated == plates[i].layout[field],"Faceplate translation retains authored field "+field)
 		check.call(Draw.faceplate_bank_phases([plates[0],plates[0]]).is_empty(),"Overlapping faceplates reject reordering")
+	# Disjoint housing bank uses exactly the same per-window opaque and
+	# native hairline source, rejects overlapping windows.
+	for palette in P.IDS:
+		var windows := [{"rect":Rect2(10,20,64,18),"palette":palette},{"rect":Rect2(90,20,40,30),"palette":palette}]
+		var phases := Draw.display_housing_phases(windows)
+		check.call(phases.size() == 2 and phases[0].size() == 6 and phases[1].size() == 6,"Housing bank preserves six commands per window")
+		if phases.size() == 2:
+			for i in range(windows.size()):
+				check.call(phases[0].slice(i*3,i*3+3)+phases[1].slice(i*3,i*3+3) == Draw.display_housing_source(windows[i].rect,palette),"Housing phases preserve native source order")
+		check.call(Draw.display_housing_phases([windows[0],windows[0]]).is_empty(),"Overlapping display housings reject grouping")
 	# Actual completion must not round up to a fully lit track.
 	for count in [6,8,24]:
 		check.call(Draw.progress_segment_count(-1.0,count) == -1 and Draw.progress_segment_count(0.0,count) == 0,"Unknown progress and known zero remain distinct")

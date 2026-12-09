@@ -5191,7 +5191,7 @@ func _test_shared_graphics_comparison() -> void:
 
 func _test_comms_panel_comparison() -> void:
 	var cases := SharedGraphicsCompare.panel_case_plan()
-	check(cases.size() == 16 and cases[0].panel == "reference" and cases[-1].panel == "reference","Panel comparison has two reversed complete normal/frozen passes")
+	check(cases.size() == 16 and cases[0].panel == "combined" and cases[-1].panel == "combined","Panel comparison has two reversed complete normal/frozen passes")
 	for i in range(8):
 		check(cases[i].panel == cases[15-i].panel and cases[i].frozen == cases[15-i].frozen,"Panel comparison reverses each mode")
 	var runner := SharedGraphicsCompare.new()
@@ -5207,8 +5207,11 @@ func _test_comms_panel_comparison() -> void:
 		if not problem.is_empty():
 			break
 		var comms = runner.app._communications
-		var caps: bool = spec.panel in ["caps","combined"]
-		var faces: bool = spec.panel in ["faceplates","combined"]
+		var caps := true
+		var faces := true
+		var header: bool = spec.panel in ["header","displays"]
+		var supply: bool = spec.panel in ["supply","displays"]
+		check(is_instance_valid(comms._panel_header_skin) == header and is_instance_valid(comms._panel_supply_bank) == supply,"Only requested G3 owners are enabled")
 		check(is_instance_valid(comms._panel_cap_bank) == caps and is_instance_valid(comms._panel_face_bank) == faces,"Only requested panel owner is enabled")
 		check(runner.app.station_session.state.export_state() == runner.baseline,"Panel grouping preserves authoritative station")
 		for key in comms._panel_cap_ids:
@@ -5221,6 +5224,13 @@ func _test_comms_panel_comparison() -> void:
 			check(comms._panel_cap_bank.mouse_filter == Control.MOUSE_FILTER_IGNORE and InstrumentDraw.compact_bank_disjoint(comms._panel_cap_bank.plans()),"Panel caps are disjoint and input transparent")
 		if faces:
 			check(comms._panel_face_bank.mouse_filter == Control.MOUSE_FILTER_IGNORE and InstrumentDraw.compact_bank_disjoint(comms._panel_face_bank.plans()),"Panel faceplates are disjoint and input transparent")
+		for reading in comms._panel_supply_faces:
+			check(reading.get_parent() is Label and reading.mouse_filter == Control.MOUSE_FILTER_IGNORE,"Supply values retain local native surface")
+			check(reading.external_housing == (supply and comms._panel_supply_bank.active),"Supply housing ownership follows validated active bank")
+		if header:
+			check(comms._panel_header_skin.get_parent() == comms._header_canvas and comms._panel_header_skin.show_behind_parent,"Header housing stays behind original values")
+		if supply:
+			check(comms._panel_supply_bank.mouse_filter == Control.MOUSE_FILTER_IGNORE and comms._panel_supply_bank.faces.size() == 5,"Supply bank tracks five authored readouts without input")
 		await process_frame
 	runner.queue_free()
 	await process_frame

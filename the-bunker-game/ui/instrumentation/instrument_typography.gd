@@ -375,13 +375,14 @@ static func layout_recessed_display(lines: Array, pixels: int, extent: Vector2, 
 	var anchor_x := inner.get_center().x + (widest*0.5 if layouts.size()>1 else 0.0)
 	return {"window":window,"inner":inner,"layouts":layouts,"captions":captions,"pixels":pixels,"pitch":pitch,"baseline":baseline,"digit_height":digit_height,"anchor_x":anchor_x}
 
-static func draw_recessed_display(target: CanvasItem, display: Dictionary, palette_id: String, offset: Vector2 = Vector2.ZERO, prepared_skin: bool = false) -> void:
+static func draw_recessed_display(target: CanvasItem, display: Dictionary, palette_id: String, offset: Vector2 = Vector2.ZERO, prepared_skin: bool = false, paint_housing: bool = true) -> void:
 	if display.is_empty():
 		return
 	var window: Rect2 = display.window
 	window.position += offset
 	var layouts: Array = display.layouts
-	Draw.draw_display_housing(target,window,palette_id,prepared_skin)
+	if paint_housing:
+		Draw.draw_display_housing(target,window,palette_id,prepared_skin)
 	var y: float = display.baseline + offset.y
 	for index in range(layouts.size()):
 		var pair: Array = display.captions[index]

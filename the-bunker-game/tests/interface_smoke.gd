@@ -4048,7 +4048,12 @@ func _test_warehouse() -> void:
 		and WarehousePage.inventory_quantity_text({"available": false, "capacity": 100}) == WarehousePage.UNKNOWN + " / 100"
 		and WarehousePage.inventory_quantity_text({"available": true, "stored": 0, "capacity": 100}) == "000 / 100",
 		"Warehouse central inventory distinguishes exact stored stock and unavailable telemetry")
+	check(WarehousePage.transfer_phase({}) == "NO DATA" and WarehousePage.transfer_phase({"reporting": true, "phase": "RETURN PREPARATION"}) == "PREPARING", "Warehouse transfer captions preserve unavailable and preparation distinctions")
+	check(WarehousePage.staging_segments({"ELECTRICAL": 3, "MECHANICAL": 2}) == [[0, 0, 0], [0, 1, 0], [0, 2, 0], [0, 3, 2], [1, 0, 2]], "Mixed staging renders exact category composition without rounding occupied cells")
+	check(view._readings.racks[0].inbound == 0 and view._readings.racks[0].outbound == 0 and view._readings.racks[0].emergency_reserved == 0, "Warehouse initial inventory separates commitments and emergency reservations")
 	for i in range(2):
+		var transfer: Rect2 = WarehousePage.TRANSFER_PANELS[i]
+		check(not transfer.intersects(WarehousePage.STATIONS[i]) and transfer.end.y < WarehousePage.RAIL_Y[0] and not transfer.intersects(WarehousePage.DOCK_RECTS[i]), "Warehouse transfer registers clear physical assemblies and rails")
 		var panel: Rect2 = WarehousePage.PANELS[i]
 		check(not panel.intersects(WarehousePage.INVENTORY_PANEL)
 			and panel.encloses(view._hits["command:" + WarehousePage.Model.Inventory.HANDLERS[i]])

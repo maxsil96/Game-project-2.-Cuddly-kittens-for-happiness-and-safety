@@ -1233,6 +1233,8 @@ func readings(allocation: Dictionary) -> Dictionary:
 				var staged: Dictionary = inventory.receiving if id == RECEIVING else inventory.dispatch
 				entry["staged"] = staged.duplicate()
 				entry["capacity"] = Inventory.STAGING_CAPACITY
+				if id == DISPATCH:
+					entry["space"] = _inventory.dispatch_space()
 		result.equipment[id] = entry
 	return result
 

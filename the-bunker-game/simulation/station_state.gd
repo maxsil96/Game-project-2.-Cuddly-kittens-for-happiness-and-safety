@@ -755,6 +755,8 @@ func _warehouse_dispatch_reading(mat_available: bool, dispatch: Dictionary, rack
 					result.phase = "ACCESS BLOCKED"
 				elif int(rack.available_stock) < outstanding:
 					result.phase = "AWAIT STOCK"
+				elif int(dispatch.get("space", 0)) < outstanding:
+					result.phase = "STAGING FULL"
 				else:
 					result.phase = "AWAIT HANDLER"
 		if phase == MaterialOrder.PREPARE:

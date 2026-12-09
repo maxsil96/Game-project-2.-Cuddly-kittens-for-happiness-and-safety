@@ -43,11 +43,14 @@ const STATIONS := [Rect2(12, 108, 108, 150), Rect2(840, 108, 108, 150)]
 const FACILITY_LINKS := [Rect2(12, 74, 108, 24), Rect2(840, 74, 108, 24)]
 const LINK_DESTINATIONS := ["logistics_reclamation", "logistics_service"]
 const DOCK_RECTS := [Rect2(149, 242, 108, 78), Rect2(703, 242, 108, 78)]
-const PANELS := [Rect2(12, 336, 318, 94), Rect2(630, 336, 318, 94)]
-const INVENTORY_PANEL := Rect2(342, 336, 276, 94)
-const PANEL_PROGRESS := Rect2(9, 61, 150, 5)
-const HANDLER_CONTROL := Rect2(9, 69, 145, 22)
-const DOCK_CONTROL := Rect2(164, 69, 145, 22)
+const PANELS := [Rect2(12, 336, 290, 94), Rect2(658, 336, 290, 94)]
+const INVENTORY_PANEL := Rect2(314, 336, 332, 94)
+const TRANSFER_PANELS := [Rect2(132, 48, 136, 113), Rect2(692, 48, 136, 113)]
+const MATERIAL_SHORT := ["EL", "EC", "ME", "ST"]
+const MATERIAL_ROLES := ["text_bright", "accent", "muted", "border_bright"]
+const PANEL_PROGRESS := Rect2(8, 61, 132, 5)
+const HANDLER_CONTROL := Rect2(8, 69, 133, 22)
+const DOCK_CONTROL := Rect2(149, 69, 133, 22)
 const RAIL_Y = RailTopology.RAIL_Y
 # Fixed 4x transparent rail atlas, tightly packed per path and palette role.
 # Keep native rail geometry for reference and fallback if topology changes.
@@ -93,6 +96,8 @@ var selected_id := ""
 var hit_buttons: Dictionary = {}
 var _hits: Dictionary = {}
 var _command_targets: Dictionary = {}
+var _chrome: Node2D
+var _chrome_key: Array = []
 var _structure: Node2D
 var _dock_layers: Array[Node2D] = []
 var _obstruction_layer: Node2D
@@ -152,6 +157,7 @@ func _ready() -> void:
 	set_process(false)
 	_rail_paths = _rail_topology.drawing_paths()
 	_rail_mask_compatible = rail_mask_matches(_rail_paths)
+	_chrome = _layer("WarehouseHeader", _draw_header)
 	_structure = _layer("WarehouseStructure", _draw_structure)
 	_obstruction_layer = _layer("RailObstructions", _draw_obstructions)
 	for i in range(2):
@@ -223,6 +229,16 @@ func _add_command(id: String, rect: Rect2) -> void:
 	button.mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
 	button.add_theme_font_override("font", _font)
 	button.add_theme_font_size_override("font_size", 11)
+	for role in ["font_color", "font_hover_color", "font_pressed_color"]:
+		button.add_theme_color_override(role, _color("text_bright"))
+	button.add_theme_color_override("font_disabled_color", _color("muted"))
+	for style in ["normal", "hover", "pressed", "disabled"]:
+		var skin := Palettes.style(palette_id, "panel" if style in ["normal", "disabled"] else "active_bg", "border" if style == "disabled" else "border_bright")
+		skin.content_margin_left = 2
+		skin.content_margin_right = 2
+		skin.content_margin_top = 0
+		skin.content_margin_bottom = 0
+		button.add_theme_stylebox_override(style, skin)
 	button.command_pressed.connect(_command.bind(id))
 	add_child(button)
 	hit_buttons[key] = button
@@ -258,14 +274,22 @@ func _add_facility_link(index: int) -> void:
 func _layout() -> void:
 	if not is_instance_valid(_structure):
 		return
-	var factor := maxf(0.001, minf(size.x / CANVAS.x, size.y / CANVAS.y))
-	var offset := (size - CANVAS * factor) * 0.5
+	var chrome := overview_chrome_scale(size.x)
+	var header_pixels := OVERVIEW_HEADER_HEIGHT * chrome
+	var body_height := CANVAS.y - OVERVIEW_HEADER_HEIGHT
+	var available := maxf(0.0, size.y - header_pixels)
+	var factor := maxf(0.001, minf(size.x / CANVAS.x, available / body_height))
+	var offset := Vector2((size.x - CANVAS.x * factor) * 0.5, header_pixels + (available - body_height * factor) * 0.5 - OVERVIEW_HEADER_HEIGHT * factor)
 	var next: Array = [size, factor, offset]
 	if next == _layout_key:
 		return
 	_layout_key = next
 	_scale = factor
 	_offset = offset
+	_set_layer_transform(_chrome, Vector2.ZERO, chrome)
+	_sync_header()
+	if is_instance_valid(_maintenance):
+		_maintenance.configure_body_transform(_offset, _scale)
 	for layer in [_structure, _obstruction_layer, _stock_layer, _readout_layer, _selection_layer]:
 		_set_layer_transform(layer, _offset, _scale)
 	for layer in _dock_layers:
@@ -315,6 +339,8 @@ func set_maintenance_mode(enabled: bool) -> void:
 			_maintenance.palette_id = palette_id
 			add_child(_maintenance)
 			_maintenance.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+			_maintenance.configure_geometry(CANVAS, OVERVIEW_HEADER_HEIGHT)
+			_maintenance.configure_body_transform(_offset, _scale)
 			_maintenance.configure_geometry(CANVAS, FACILITY_HEADER_HEIGHT)
 			_maintenance.selection_changed.connect(_refresh_maintenance_details)
 			_maintenance.service_requested.connect(func(kind: String, target: String) -> void:
@@ -714,6 +740,7 @@ func _sync_dynamic() -> void:
 	_apply_carriages(entries)
 	# Include pose availability: it changes OFF / NO POSITION readouts.
 	# Snapshot dictionaries are detached and replaced, not mutated.
+	_sync_header()
 	var readout_key: Array = [_readings, _carriage_keys.duplicate(true)]
 	if readout_key != _readout_key:
 		_readout_key = readout_key
@@ -1047,14 +1074,13 @@ func _draw_structure(layer: Node2D) -> void:
 	var capture = _capture()
 	if capture != null:
 		capture.begin_scope("ui.warehouse.draw.structure")
-	_paint_caption(layer, Vector2(12, 17), "WAREHOUSE", 20, "text_bright")
-	_paint_caption(layer, Vector2(12, 32), "TEST / TRAVERSAL LOOP" if traversal_preview else "STORAGE / MATERIAL HANDLING", 11, "accent" if traversal_preview else "muted")
-	layer.draw_line(Vector2(8, 39), Vector2(952, 39), _color("border"))
-	for rect in [Rect2(572, 1, 150, 34), Rect2(730, 1, 108, 34), Rect2(846, 1, 102, 34)]:
-		_paint_frame(layer, rect)
-	_paint_caption(layer, Vector2(580, 13), "STOCK TELEMETRY", 10, "muted")
-	_paint_caption(layer, Vector2(738, 13), "ACTIVE WORK", 10, "muted")
-	_paint_caption(layer, Vector2(854, 13), "MAINTENANCE", 10, "muted")
+	for i in range(2):
+		var transfer: Rect2 = TRANSFER_PANELS[i]
+		_paint_frame(layer, transfer)
+		_paint_caption(layer, transfer.position + Vector2(6, 14), "INBOUND" if i == 0 else "OUTBOUND", 12, "text_bright")
+		layer.draw_line(transfer.position + Vector2(5, 19), Vector2(transfer.end.x - 5, transfer.position.y + 19), _color("border"))
+		if i == 0:
+			layer.draw_line(transfer.position + Vector2(5, 65), Vector2(transfer.end.x - 5, transfer.position.y + 65), _color("border"))
 	_draw_rails(layer)
 	for i in range(4):
 		var rect: Rect2 = RACKS[i]
@@ -1070,7 +1096,7 @@ func _draw_structure(layer: Node2D) -> void:
 		_paint_frame(layer, rect)
 		_paint_center(layer, rect.position + Vector2(54, 17), "RECEIVING" if i == 0 else "DISPATCH", 13, "text_bright")
 		for slot in range(10):
-			layer.draw_rect(Rect2(rect.position + Vector2(25 + (slot % 2) * 30, 43 + floori(float(slot) / 2.0) * 15), Vector2(25, 12)), _color("border"), false, 1.0)
+			layer.draw_rect(staging_cell_rect(i, slot), _color("border"), false, 1.0)
 		rect = DOCK_RECTS[i]
 		var art := dock_art_rect(i)
 		# Opaque panel backing clears the underlying through-lead drawing;
@@ -1082,12 +1108,14 @@ func _draw_structure(layer: Node2D) -> void:
 		rect = PANELS[i]
 		_paint_frame(layer, rect)
 		_paint_caption(layer, rect.position + Vector2(9, 16), "HANDLER %02d" % (i + 1), 14, "text_bright")
-		layer.draw_line(rect.position + Vector2(164, 23), rect.position + Vector2(164, 66), _color("border"))
+		layer.draw_line(rect.position + Vector2(145, 23), rect.position + Vector2(145, 66), _color("border"))
 		layer.draw_rect(Rect2(rect.position + PANEL_PROGRESS.position, PANEL_PROGRESS.size), _color("border"), false, 1.0)
 	_paint_frame(layer, INVENTORY_PANEL)
-	_paint_caption(layer, INVENTORY_PANEL.position + Vector2(9, 16), "INVENTORY / STORED", 13, "text_bright")
-	layer.draw_line(INVENTORY_PANEL.position + Vector2(8, 21), INVENTORY_PANEL.position + Vector2(268, 21), _color("border"))
-	layer.draw_line(INVENTORY_PANEL.position + Vector2(8, 78), INVENTORY_PANEL.position + Vector2(268, 78), _color("border"))
+	_paint_caption(layer, INVENTORY_PANEL.position + Vector2(8, 16), "INVENTORY", 13, "text_bright")
+	for column in [["STORED", 165], ["IN", 214], ["OUT", 264], ["EMR", 323]]:
+		_paint_right(layer, INVENTORY_PANEL.position + Vector2(column[1], 16), column[0], 10, "muted")
+	layer.draw_line(INVENTORY_PANEL.position + Vector2(8, 21), INVENTORY_PANEL.position + Vector2(324, 21), _color("border"))
+	layer.draw_line(INVENTORY_PANEL.position + Vector2(8, 78), INVENTORY_PANEL.position + Vector2(324, 78), _color("border"))
 	if _collecting_fixed_captions:
 		_finish_fixed_captions(layer)
 
@@ -1147,27 +1175,146 @@ func _draw_rack_gauge(layer: Node2D, index: int, fraction: float) -> void:
 			layer.draw_line(Vector2(x, inner.position.y), Vector2(x, inner.end.y), _color("panel"), 1.0)
 	layer.draw_rect(rect, _color("border_bright") if fraction >= 0.0 else _color("muted"), false, 1.0)
 
+# Independently anchored chrome; body geometry and rail poses stay
+# in the original 960 x 440 authored coordinate space.
+func _header_observation() -> Array:
+	var reporting: bool = _readings.get("reporting", false)
+	var active := 0
+	var maintenance_active_count := 0
+	var maintenance_reporting := 0
+	var maintenance_fault := false
+	var power := Vector2.ZERO
+	var power_known := true
+	for id in Model.CONSUMERS:
+		var entry := _equipment(id)
+		power_known = power_known and entry.has("requested_kw") and entry.has("delivered_kw")
+		power += Vector2(float(entry.get("delivered_kw", 0.0)), float(entry.get("requested_kw", 0.0)))
+		if id in Model.ORDINARY_CONSUMERS and entry.get("status") == "ACTIVE":
+			active += 1
+		if id in Model.DOCKS:
+			maintenance_reporting += int(entry.get("reporting", false))
+			maintenance_active_count += int(entry.get("status") == "ACTIVE")
+			maintenance_fault = maintenance_fault or entry.get("status") == "FAULT"
+	return [overview_right_shift(size.x), reporting, active, maintenance_reporting, maintenance_active_count, maintenance_fault, power, power_known]
+
+func _sync_header() -> void:
+	if not is_instance_valid(_chrome):
+		return
+	var key := _header_observation()
+	if key != _chrome_key:
+		_chrome_key = key
+		_chrome.queue_redraw()
+
+func _draw_header(layer: Node2D) -> void:
+	var reading := _header_observation()
+	var shift: float = reading[0]
+	_paint_caption(layer, Vector2(0, 17), "WAREHOUSE", 20, "text_bright")
+	_paint_caption(layer, Vector2(0, 32), "TEST / TRAVERSAL LOOP" if traversal_preview else "STORAGE / MATERIAL HANDLING", 11, "accent" if traversal_preview else "muted")
+	var labels := ["STOCK TELEMETRY", "ACTIVE WORK", "MAINTENANCE"]
+	var values := ["AVAILABLE" if reading[1] else "NO DATA", str(reading[2]) + " / 4" if reading[1] else UNKNOWN,
+		"FAULT" if reading[5] else (str(reading[4]) + " ACTIVE" if reading[3] == 2 else ("PARTIAL" if reading[3] == 1 else "NO DATA"))]
+	for i in range(3):
+		var rect := Rect2(244 + i * 143 + shift, 1, 139, 34)
+		_paint_frame(layer, rect)
+		_paint_caption(layer, rect.position + Vector2(6, 12), labels[i], 10, "muted")
+		_paint_caption(layer, rect.position + Vector2(6, 28), values[i], 12, "alert_warning" if i == 2 and reading[5] else "text_bright")
+	var power: Vector2 = reading[6]
+	var limited := power.x + Model.SUPPLY_EPS < power.y
+	for i in range(2):
+		var rect := overview_summary_rect(i + 1, size.x)
+		layer.draw_line(Vector2(rect.position.x, 3), Vector2(rect.position.x, 34), _color("border"))
+		_paint_right(layer, Vector2(rect.end.x, 12), "DEL / DEMAND" if i == 0 else "UNSERVED", 10, "muted")
+		var value := ("%.1f / %.1f kW" % [power.x, power.y]) if i == 0 else ("%.1f kW" % maxf(0.0, power.y - power.x))
+		_paint_right(layer, Vector2(rect.end.x, 30), value if reading[7] else UNKNOWN, 15, "warning" if limited else ("accent" if i == 0 else "muted"))
+	layer.draw_line(Vector2(0, 37), Vector2(CANVAS.x + shift, 37), _color("border"))
+
+static func _timer(seconds: int) -> String:
+	return "%02d:%02d" % [floori(float(seconds) / 60.0), seconds % 60]
+
+static func staging_cell_rect(index: int, slot: int) -> Rect2:
+	return Rect2(STATIONS[index].position + Vector2(8 + (slot % 5) * 19, 45 + floori(float(slot) / 5.0) * 17), Vector2(16, 13))
+
+static func staging_segments(counts: Dictionary) -> Array:
+	var segments := []
+	var offset := 0
+	for i in range(Model.Inventory.CATEGORIES.size()):
+		var amount := int(counts.get(Model.Inventory.CATEGORIES[i], 0))
+		for unit in range(amount):
+			if offset >= Model.Inventory.STAGING_CAPACITY:
+				return segments
+			segments.append([floori(float(offset) / 4.0), offset % 4, i])
+			offset += 1
+	return segments
+
+func _draw_staging_composition(layer: Node2D, index: int, entry: Dictionary) -> void:
+	var known: bool = entry.get("reporting", false)
+	var counts: Dictionary = entry.get("staged", {})
+	if known:
+		for segment in staging_segments(counts):
+			var cell := staging_cell_rect(index, segment[0]).grow(-1.0)
+			var width := cell.size.x / 4.0
+			layer.draw_rect(Rect2(cell.position + Vector2(width * segment[1], 0), Vector2(width, cell.size.y)), _color(MATERIAL_ROLES[segment[2]]))
+	for i in range(4):
+		var at: Vector2 = STATIONS[index].position + Vector2(8 + (i % 2) * 48, 92 + floori(float(i) / 2.0) * 16)
+		_paint_caption(layer, at, MATERIAL_SHORT[i], 10, MATERIAL_ROLES[i] if known else "muted")
+		_paint_right(layer, at + Vector2(38, 0), "%02d" % int(counts.get(Model.Inventory.CATEGORIES[i], 0)) if known else UNKNOWN, 10, "text_bright" if known else "muted")
+
+static func transfer_phase(reading: Dictionary) -> String:
+	if not reading.get("reporting", false):
+		return "NO DATA"
+	return {"RETURN PREPARATION": "PREPARING", "WAIT RECEIPT": "AWAIT RECEIPT", "DISPATCH PREPARATION": "LOADING"}.get(reading.get("phase", "IDLE"), reading.get("phase", "IDLE"))
+
+func _fit_register(layer: Node2D, at: Vector2, value: String, width: float, pixels: int = 11, role: String = "text") -> void:
+	while pixels > 9 and _font.get_string_size(value, HORIZONTAL_ALIGNMENT_LEFT, -1, pixels).x > width:
+		pixels -= 1
+	while not value.is_empty() and _font.get_string_size(value, HORIZONTAL_ALIGNMENT_LEFT, -1, pixels).x > width:
+		value = value.substr(0, value.length() - 1)
+	_paint_caption(layer, at, value, pixels, role)
+
+func _draw_inbound_row(layer: Node2D, rect: Rect2, y: float, label: String, reading: Dictionary) -> void:
+	var phase := transfer_phase(reading)
+	_paint_caption(layer, Vector2(rect.position.x + 6, y), label, 10, "muted")
+	if reading.has("units"):
+		_paint_right(layer, Vector2(rect.end.x - 6, y), "%02d" % int(reading.units), 11, "text_bright")
+	var detail := str(reading.get("category", ""))
+	if reading.has("counts"):
+		var parts: Array[String] = []
+		for i in range(4):
+			var amount := int(reading.counts.get(Model.Inventory.CATEGORIES[i], 0))
+			if amount > 0:
+				parts.append("%s%02d" % [MATERIAL_SHORT[i], amount])
+		detail = " ".join(parts)
+	_fit_register(layer, Vector2(rect.position.x + 6, y + 12), detail, rect.size.x - 12, 11)
+	var timed: bool = reading.has("remaining") and int(reading.remaining) > 0 and phase in ["PREPARING", "IN TRANSIT", "RECEIVING"]
+	_fit_register(layer, Vector2(rect.position.x + 6, y + 24), phase, rect.size.x - (48 if timed else 12), 10, "accent" if timed else "muted")
+	if timed:
+		_paint_right(layer, Vector2(rect.end.x - 6, y + 24), _timer(int(reading.remaining)), 10, "text_bright")
+
+func _draw_transfer_registers(layer: Node2D) -> void:
+	var transfers: Dictionary = _readings.get("transfers", {})
+	var incoming: Rect2 = TRANSFER_PANELS[0]
+	_draw_inbound_row(layer, incoming, incoming.position.y + 30, "RECLAMATION", transfers.get("reclamation", {}))
+	_draw_inbound_row(layer, incoming, incoming.position.y + 77, "MAT-01 RETURN", transfers.get("returns", {}))
+	var outgoing: Rect2 = TRANSFER_PANELS[1]
+	var shipment: Dictionary = transfers.get("dispatch", {})
+	var phase := transfer_phase(shipment)
+	_paint_caption(layer, outgoing.position + Vector2(6, 30), "TO MAT-01", 10, "muted")
+	_fit_register(layer, outgoing.position + Vector2(6, 45), str(shipment.get("category", "")), 124, 11)
+	_fit_register(layer, outgoing.position + Vector2(6, 60), phase, 124, 11, "accent" if phase in ["LOADING", "IN TRANSIT", "RECEIVING"] else "muted")
+	if shipment.has("units"):
+		_paint_caption(layer, outgoing.position + Vector2(6, 74), "REQUESTED", 10, "muted")
+		_paint_right(layer, Vector2(outgoing.end.x - 6, outgoing.position.y + 74), "%02d" % int(shipment.units), 11)
+		_paint_caption(layer, outgoing.position + Vector2(6, 88), "COMMITTED", 10, "muted")
+		_paint_right(layer, Vector2(outgoing.end.x - 6, outgoing.position.y + 88), "%02d" % int(shipment.committed) if shipment.has("committed") else UNKNOWN, 11)
+	if shipment.has("remaining") and int(shipment.remaining) > 0:
+		_paint_caption(layer, outgoing.position + Vector2(6, 103), "PHASE TIME", 10, "muted")
+		_paint_right(layer, Vector2(outgoing.end.x - 6, outgoing.position.y + 103), _timer(int(shipment.remaining)), 11, "text_bright")
+
 func _draw_readouts(layer: Node2D) -> void:
 	var capture = _capture()
 	if capture != null:
 		capture.begin_scope("ui.warehouse.draw.readouts")
-	var reporting: bool = _readings.get("reporting", false)
-	_paint_caption(layer, Vector2(580, 29), "AVAILABLE" if reporting else "NO TELEMETRY", 12, "text_bright" if reporting else "warning")
-	var active := 0
-	for id in Model.ORDINARY_CONSUMERS:
-		if _equipment(id).get("status", "") == "ACTIVE":
-			active += 1
-	_paint_caption(layer, Vector2(738, 29), str(active) + " / 4" if reporting else UNKNOWN, 12)
-	var maintenance_active := 0
-	var maintenance_fault := false
-	var maintenance_known := false
-	for id in Model.DOCKS:
-		var dock := _equipment(id)
-		maintenance_known = maintenance_known or dock.get("reporting", false)
-		maintenance_active += 1 if dock.get("status", "") == "ACTIVE" else 0
-		maintenance_fault = maintenance_fault or dock.get("status", "") == "FAULT"
-	var maintenance_caption := "FAULT" if maintenance_fault else ("%d ACTIVE" % maintenance_active if maintenance_known else "NO DATA")
-	_paint_caption(layer, Vector2(854, 29), maintenance_caption, 11, "alert_warning" if maintenance_fault else "muted")
+	_draw_transfer_registers(layer)
 	for i in range(4):
 		var rack := _rack(i)
 		if lettering_backend() != "grouped_fixed":
@@ -1187,32 +1334,44 @@ func _draw_readouts(layer: Node2D) -> void:
 	var total_stored := 0
 	var total_capacity := 0
 	var all_known := true
+	var all_inbound_known := true
+	var totals := Vector3i.ZERO
 	for i in range(4):
 		var rack := _rack(i)
-		var at := INVENTORY_PANEL.position + Vector2(9, 33 + i * 14)
+		var at := INVENTORY_PANEL.position + Vector2(8, 33 + i * 14)
 		var known := rack_stock_fraction(rack) >= 0.0
 		all_known = all_known and known
 		total_stored += int(rack.get("stored", 0)) if known else 0
 		total_capacity += int(rack.get("capacity", 0))
 		if lettering_backend() != "grouped_fixed":
 			_paint_fixed_entry(layer, _inventory_caption(i))
-		_paint_right(layer, Vector2(INVENTORY_PANEL.end.x - 9, at.y), inventory_quantity_text(rack), 12, "text_bright" if known else "muted")
+		_paint_right(layer, Vector2(INVENTORY_PANEL.position.x + 165, at.y), inventory_quantity_text(rack), 11, "text_bright" if known else "muted")
+		var incoming_known: bool = known and rack.get("inbound_known", false)
+		all_inbound_known = all_inbound_known and incoming_known
+		var incoming := int(rack.get("inbound", 0))
+		var outgoing := int(rack.get("outbound", 0))
+		var emergency := int(rack.get("emergency_reserved", 0))
+		totals += Vector3i(incoming, outgoing, emergency)
+		_paint_right(layer, Vector2(INVENTORY_PANEL.position.x + 214, at.y), "%02d" % incoming if incoming_known else UNKNOWN, 11, "accent" if incoming_known and incoming > 0 else "muted")
+		_paint_right(layer, Vector2(INVENTORY_PANEL.position.x + 264, at.y), "%02d" % outgoing if known else UNKNOWN, 11, "text_bright" if known and outgoing > 0 else "muted")
+		_paint_right(layer, Vector2(INVENTORY_PANEL.position.x + 323, at.y), "%02d" % emergency if known else UNKNOWN, 11, "warning" if known and emergency > 0 else "muted")
 	if lettering_backend() != "grouped_fixed":
 		_paint_fixed_entry(layer, _total_caption())
 	var total_text := ("%03d / %03d" % [total_stored, total_capacity]) if all_known else (UNKNOWN + (" / %03d" % total_capacity if total_capacity > 0 else ""))
-	_paint_right(layer, INVENTORY_PANEL.position + Vector2(267, 89), total_text, 11, "text_bright" if all_known else "muted")
+	_paint_right(layer, INVENTORY_PANEL.position + Vector2(165, 89), total_text, 11, "text_bright" if all_known else "muted")
+	_paint_right(layer, INVENTORY_PANEL.position + Vector2(214, 89), str(totals.x) if all_inbound_known else UNKNOWN, 11, "muted")
+	_paint_right(layer, INVENTORY_PANEL.position + Vector2(264, 89), str(totals.y) if all_known else UNKNOWN, 11, "muted")
+	_paint_right(layer, INVENTORY_PANEL.position + Vector2(323, 89), str(totals.z) if all_known else UNKNOWN, 11, "muted")
 	for i in range(2):
 		var entry := _equipment(STATION_IDS[i])
 		var p: Vector2 = STATIONS[i].position
 		var known: bool = entry.get("reporting", false)
 		var total := _staged_total(entry)
 		_paint_center(layer, p + Vector2(54, 34), ("%02d/40" % total) if known else UNKNOWN + "/40", 14)
-		if known:
-			for slot in range(clampi(ceili(float(total) / 4.0), 0, 10)):
-				layer.draw_rect(Rect2(p + Vector2(26 + (slot % 2) * 30, 44 + floori(float(slot) / 2.0) * 15), Vector2(23, 10)), _color("active_bg"))
+		_draw_staging_composition(layer, i, entry)
 		_paint_center(layer, p + Vector2(54, 135), str(entry.get("status", "UNAVAILABLE")), 11, "text" if known else "warning")
-		if entry.has("remaining"):
-			_paint_center(layer, p + Vector2(54, 147), "%ds" % entry.remaining, 10, "muted")
+		if entry.get("status") == "ACTIVE" and int(entry.get("remaining", 0)) > 0:
+			_paint_center(layer, p + Vector2(54, 147), _timer(int(entry.remaining)), 10, "muted")
 		var dock := _equipment(Model.DOCKS[i])
 		var dock_status := str(dock.get("status", "UNAVAILABLE"))
 		if dock_status == "UNAVAILABLE":
@@ -1227,7 +1386,7 @@ func _draw_readouts(layer: Node2D) -> void:
 		var rail_blocked: bool = entry.get("rail_blocked", false)
 		var interlock: bool = entry.get("recovery_wait", false)
 		var handler_status := "RAIL BLOCKED" if rail_blocked else ("INTERLOCK" if interlock else ("SHUTDOWN" if entry.get("shutdown_pending", false) else display_status))
-		_paint_right(layer, p + Vector2(309, 16), handler_status, 11, "alert_warning" if display_status == "FAULT" or off else ("warning" if handler_status in ["BLOCKED", "RAIL BLOCKED"] else "muted"))
+		_paint_right(layer, p + Vector2(282, 16), handler_status, 11, "alert_warning" if display_status == "FAULT" or off else ("warning" if handler_status in ["BLOCKED", "RAIL BLOCKED"] else "muted"))
 		var task: String = str(job.direction) + " / " + str(job.category) if not job.is_empty() else ("LAST KNOWN POS." if off and _carriage_keys[i][0] else ("POSITION UNKNOWN" if off else ("NO TASK" if entry.get("reporting", false) else "NO TELEMETRY")))
 		var travel: Dictionary = entry.get("travel", {})
 		if not travel.is_empty():
@@ -1238,32 +1397,32 @@ func _draw_readouts(layer: Node2D) -> void:
 			task = "PARKED / OFF"
 		elif entry.get("parked", false) and job.is_empty():
 			task = "PARKED"
-		_paint_caption(layer, p + Vector2(9, 30), task, 11, "alert_warning" if off else "text")
+		_paint_caption(layer, p + Vector2(8, 30), task, 11, "alert_warning" if off else "text")
 		var cargo := UNKNOWN if not entry.get("reporting", false) else ("%02d / 20" % (int(job.units) if job.get("picked", false) else 0))
-		_paint_caption(layer, p + Vector2(9, 44), "CARGO " + cargo, 11)
+		_paint_caption(layer, p + Vector2(8, 44), "CARGO " + cargo, 11)
 		if not travel.is_empty():
 			var fraction := clampf(1.0 - float(travel.remaining) / float(travel.duration), 0.0, 1.0)
 			var progress := Rect2(p + PANEL_PROGRESS.position, PANEL_PROGRESS.size).grow(-1.0)
 			layer.draw_rect(Rect2(progress.position, Vector2(progress.size.x * fraction, progress.size.y)), _color("accent"))
-			_paint_caption(layer, p + Vector2(9, 57), "%s / %ds" % ["RAIL BLOCKED" if rail_blocked else ("INTERLOCK" if interlock else travel.kind), travel.remaining], 10, "warning" if rail_blocked or interlock else "muted")
+			_paint_caption(layer, p + Vector2(8, 57), "%s / %ds" % ["RAIL BLOCKED" if rail_blocked else ("INTERLOCK" if interlock else travel.kind), travel.remaining], 10, "warning" if rail_blocked or interlock else "muted")
 		elif not job.is_empty():
 			var total_duration := int(entry.get("task_duration", 5 + int(job.units)))
 			var task_remaining := int(entry.get("task_remaining", int(entry.remaining) + (0 if job.picked else int(job.units))))
 			var fraction := clampf(1.0 - float(task_remaining) / float(maxi(1, total_duration)), 0.0, 1.0)
 			var progress := Rect2(p + PANEL_PROGRESS.position, PANEL_PROGRESS.size).grow(-1.0)
 			layer.draw_rect(Rect2(progress.position, Vector2(progress.size.x * fraction, progress.size.y)), _color("accent"))
-			_paint_caption(layer, p + Vector2(9, 57), ("SUSPENDED" if entry.get("parked", false) else ("RAIL BLOCKED" if rail_blocked else ("BLOCKED" if entry.status == "BLOCKED" else str(entry.get("phase", "CARRYING" if job.picked else "POSITIONING"))))) + " / %ds" % int(entry.get("phase_remaining", entry.remaining)), 10, "muted")
+			_paint_caption(layer, p + Vector2(8, 57), ("SUSPENDED" if entry.get("parked", false) else ("RAIL BLOCKED" if rail_blocked else ("BLOCKED" if entry.status == "BLOCKED" else str(entry.get("phase", "CARRYING" if job.picked else "POSITIONING"))))) + " / %ds" % int(entry.get("phase_remaining", entry.remaining)), 10, "muted")
 		elif off and not _carriage_keys[i][0]:
 			# A red identifier in the panel when no last position is
 			# available; never place an invented vehicle on the schematic.
-			_paint_caption(layer, p + Vector2(9, 57), "OFF / NO POSITION", 10, "alert_warning")
-		_paint_right(layer, p + Vector2(309, 30), "HND %.1f/%.1f kW" % [entry.get("delivered_kw", 0.0), entry.get("requested_kw", 0.0)], 11)
-		_paint_right(layer, p + Vector2(309, 44), "DCK %.1f/%.1f kW" % [dock.get("delivered_kw", 0.0), dock.get("requested_kw", 0.0)], 11)
+			_paint_caption(layer, p + Vector2(8, 57), "OFF / NO POSITION", 10, "alert_warning")
+		_paint_right(layer, p + Vector2(282, 30), "HND %.1f/%.1f kW" % [entry.get("delivered_kw", 0.0), entry.get("requested_kw", 0.0)], 11)
+		_paint_right(layer, p + Vector2(282, 44), "DCK %.1f/%.1f kW" % [dock.get("delivered_kw", 0.0), dock.get("requested_kw", 0.0)], 11)
 		var local: Dictionary = dock.get("maintenance", {})
 		var service_text := "LOCAL / STANDBY" if dock.get("reporting", false) else "LOCAL / NO DATA"
 		if not local.is_empty():
 			service_text = "EXTERNAL REQUIRED" if local.phase == "ESCALATE" else "%s / %ds" % ["INSPECT" if local.phase == "ROUTINE" else local.phase, local.remaining]
-		_paint_right(layer, p + Vector2(309, 57), service_text, 10, "alert_warning" if not fault_caption.is_empty() else ("warning" if local.get("phase", "") in ["RAIL BLOCKED", "INTERLOCK"] else "muted"))
+		_paint_right(layer, p + Vector2(282, 57), service_text, 10, "alert_warning" if not fault_caption.is_empty() else ("warning" if local.get("phase", "") in ["RAIL BLOCKED", "INTERLOCK"] else "muted"))
 	var status := _feedback if not _feedback.is_empty() else ("SELECTED / " + selected_id if not selected_id.is_empty() else "")
 	_paint_center(layer, Vector2(480, 332), status, 11, "warning" if _feedback_rejected else "accent")
 	if capture != null:

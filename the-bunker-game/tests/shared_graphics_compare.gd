@@ -15,12 +15,15 @@ const TRACE_SAMPLE_US := 30000000
 const SHARED_PROTOCOL := "shared-shell-compare-v1"
 const QUICK_PAGES := ["home", "communications", "logistics_service"]
 const DATA_PAGES := ["data_dashboard", "data_browser", "data_reader"]
+const DATA_BAKE_PAGES := ["data_dashboard", "data_browser", "data_reader", "data_reader_expanded"]
+const DATA_BAKE_PROTOCOL := "data-cartridge-compare-v1"
 const DATA_RECORD_COUNT := 35
 const DATA_DOCUMENT_ID := "narrative.sentryguns.entry.v1"
 const DATA_MESSAGE_ID := "narrative.entertainment.01.v1"
 # Only the standalone diagnostic scenes set this. Ordinary graphics
 # comparison and gameplay never enable render timestamps.
 @export_enum("Ordinary", "CPU timing comparison", "ETW frozen capture") var diagnostic_mode: int = 0
+@export var data_bake_compare := false
 var test_mode := false
 var app
 var baseline: Dictionary = {}
@@ -51,6 +54,10 @@ var _last_drawn_frame := -1
 var _sample_start_unix := 0.0
 var _shared_tier := ""
 var _shell_geometry: Dictionary = {}
+var _data_bake_start: Dictionary = {}
+var _entry_start_us := 0
+var _entry_prepare_us := 0
+var _entry_first_process_us := -1
 
 # Reverse both page and mode order on the second pass to reduce systematic
 # warmup/order bias. Every case starts with the same branch-local snapshot.
@@ -78,6 +85,21 @@ static func shared_case_plan(tier: String) -> Array[Dictionary]:
 			for offset in range(modes.size()):
 				var mode: Dictionary = modes[offset if repetition == 0 else modes.size() - 1 - offset]
 				result.append({"page": page, "frozen": mode.frozen, "rate": mode.rate, "repeat": repetition + 1})
+	return result
+
+# Same-revision paired workload: reverse the entire sequence on pass two.
+# Each treatment follows the exact same fixture, with the shell fixed baked.
+static func data_bake_case_plan() -> Array[Dictionary]:
+	var forward: Array[Dictionary] = []
+	for page in DATA_BAKE_PAGES:
+		for frozen in [false, true]:
+			for baked in [false, true]:
+				forward.append({"page":page, "frozen":frozen, "rate":1, "data_baked":baked, "repeat":1})
+	var result := forward.duplicate(true)
+	for i in range(forward.size() - 1, -1, -1):
+		var row := forward[i].duplicate()
+		row["repeat"] = 2
+		result.append(row)
 	return result
 
 func _warmup_duration_us() -> int:
@@ -112,7 +134,7 @@ static func trace_case_plan() -> Array[Dictionary]:
 	return [{"page":"communications","frozen":true,"viewport_timing":false,"repeat":1}]
 
 func _sample_duration_us() -> int:
-	if _shared_tier == "quick":
+	if data_bake_compare or _shared_tier == "quick":
 		return 3000000
 	if _shared_tier in ["standard", "data"]:
 		return 5000000
@@ -127,6 +149,12 @@ func _ready() -> void:
 				push_error("Invalid shared-shell benchmark tier or incompatible diagnostic scene")
 				get_tree().quit(2)
 				return
+	if data_bake_compare:
+		if diagnostic_mode != 0 or not _shared_tier.is_empty():
+			push_error("DATA bake comparison is a separate standalone workload")
+			get_tree().quit(2)
+			return
+		_shared_tier = "data"
 	app = AppScene.instantiate()
 	# Keep the original matched diagnostic archive empty before explicit fixtures.
 	app.station_session = Session.new()
@@ -138,6 +166,8 @@ func _ready() -> void:
 	app.station_session.set_time_rate(1)
 	baseline = app.station_session.state.export_state()
 	_cases = timing_case_plan() if diagnostic_mode == 1 else (trace_case_plan() if diagnostic_mode == 2 else (shared_case_plan(_shared_tier) if not _shared_tier.is_empty() else case_plan()))
+	if data_bake_compare:
+		_cases = data_bake_case_plan()
 	if test_mode:
 		app.station_session.set_physics_process(false)
 		return
@@ -147,6 +177,12 @@ func _ready() -> void:
 	# Do not save preference overrides; retain user's resolution, palette
 	# and normal FPS overlay. Uncap both builds by the same mechanism.
 	app.preferences.vsync_enabled = false
+	if data_bake_compare:
+		app.preferences.show_fps = false
+		app._baked_rendering_requested = true
+		app.shell.set_baked_pilot_enabled(true)
+		app.shell.set_fps_overlay_enabled(false)
+		get_viewport().gui_disable_input = true
 	app._graphics_uncapped = true
 	app._apply_rendering_preferences()
 	# The real application may apply window geometry deferred at startup.
@@ -174,6 +210,10 @@ func _ready() -> void:
 		environment.fixture["archive_records"] = DATA_RECORD_COUNT
 		environment.fixture["archive_generated"] = 8
 		environment.fixture["archive_authored"] = 27
+	if data_bake_compare:
+		environment["protocol"] = DATA_BAKE_PROTOCOL
+		environment["shell_policy"] = "baked 12/12 required throughout both treatments"
+		environment["entry_note"] = "Synchronous instrument render/setup and time to next process callback; neither is GPU time or cold-start latency."
 	environment["fps_overlay"] = app.preferences.show_fps
 	environment["embedded"] = Engine.is_embedded_in_editor()
 	environment["vsync_actual"] = int(DisplayServer.window_get_vsync_mode())
@@ -205,13 +245,22 @@ func prepare_case(spec: Dictionary) -> String:
 	app._reset_loaded_workspaces()
 	var destination: String = spec.page
 	if _shared_tier == "data":
-		var data_problem := _prepare_data_case(candidate, spec.page)
+		var workload: String = "data_reader" if spec.page == "data_reader_expanded" and data_bake_compare else spec.page
+		var data_problem := _prepare_data_case(candidate, workload)
 		if not data_problem.is_empty():
 			return data_problem
-		destination = "data_record" if spec.page == "data_reader" else "data"
+		destination = "data_record" if workload == "data_reader" else "data"
+		if data_bake_compare:
+			app._data_position["expanded"] = spec.page == "data_reader_expanded"
+			app._data_baking_pilot = bool(spec.data_baked)
 	app.page = destination
 	app._notice = "GRAPHICS COMPARE %02d/%02d // ESC CANCEL" % [index + 1, _cases.size()]
+	if data_bake_compare:
+		_entry_start_us = Time.get_ticks_usec()
 	app._render()
+	if data_bake_compare:
+		_entry_prepare_us = Time.get_ticks_usec() - _entry_start_us
+		_entry_first_process_us = -1
 	app.station_session.set_config_paused(spec.frozen)
 	app._update_status()
 	if app._rendered_page != destination:
@@ -254,6 +303,12 @@ func _data_case_matches(workload: String) -> bool:
 	var context := _data_context()
 	if context.get("archive_records", 0) != DATA_RECORD_COUNT or context.get("generated", 0) != 8:
 		return false
+	if data_bake_compare:
+		var expanded: bool = app._archive_page.reader_expanded
+		if expanded != (workload == "data_reader_expanded"):
+			return false
+		if workload == "data_reader_expanded":
+			workload = "data_reader"
 	match workload:
 		"data_dashboard":
 			return context.category.is_empty() and context.viewer_id.is_empty() and context.library_id.is_empty()
@@ -262,6 +317,14 @@ func _data_case_matches(workload: String) -> bool:
 		"data_reader":
 			return context.category == "DOCUMENTS" and context.library_id == DATA_DOCUMENT_ID and context.viewer_id == DATA_DOCUMENT_ID
 	return false
+
+func _data_bake_coverage(spec: Dictionary) -> Dictionary:
+	var shell_status: Dictionary = app._baked_rendering_status()
+	var data_status: Dictionary = app._archive_page.cartridge_bake_status()
+	var total: int = 0 if spec.page == "data_reader_expanded" else 6
+	var expected: int = total if spec.data_baked else 0
+	var valid: bool = shell_status.get("baked", -1) == 12 and shell_status.get("total", -1) == 12 and data_status.get("total", -1) == total and data_status.get("baked", -1) == expected and bool(data_status.get("requested", false)) == bool(spec.data_baked)
+	return {"valid":valid, "shell":shell_status, "data":data_status}
 
 func _start_case() -> void:
 	if diagnostic_mode != 0:
@@ -343,9 +406,17 @@ func _process(_delta: float) -> void:
 		_finish("window focus lost")
 		return
 	var now := Time.get_ticks_usec()
+	if data_bake_compare and _entry_first_process_us < 0:
+		_entry_first_process_us = now - _entry_start_us
 	if now < _warmup_until:
 		return
 	if _sample_start < 0:
+		if data_bake_compare:
+			_data_bake_start = _data_bake_coverage(_cases[index])
+			if not bool(_data_bake_start.valid):
+				environment["failed_coverage"] = _data_bake_start
+				_finish("DATA bake activation mismatch at sample start")
+				return
 		_first_second = app.station_session.state.elapsed_seconds()
 		_first_publications = publications
 		if _cases[index].frozen:
@@ -401,6 +472,16 @@ func _process(_delta: float) -> void:
 			_finish("DATA case context changed")
 			return
 		row["data_context"] = _data_context()
+	if data_bake_compare:
+		row["coverage_start"] = _data_bake_start
+		var end_coverage := _data_bake_coverage(row)
+		row["coverage_end"] = end_coverage
+		row["entry_prepare_us"] = _entry_prepare_us
+		row["entry_first_process_us"] = _entry_first_process_us
+		if not bool(end_coverage.valid):
+			environment["failed_coverage"] = end_coverage
+			_finish("DATA bake activation mismatch at sample end")
+			return
 	if not _shared_tier.is_empty():
 		row["shell_geometry"] = _shell_geometry
 		row["shell_geometry_end"] = _capture_shell_geometry()
@@ -440,7 +521,7 @@ func _finish(reason: String) -> void:
 	result.merge({"mode": "shared_graphics_compare", "case": "comms_viewport_timing" if diagnostic_mode == 1 else ("comms_etw_trace" if diagnostic_mode == 2 else "shared_instruments"),
 		"instrumented": diagnostic_mode == 1, "interrupted": not reason.is_empty(), "error": reason,
 		"wall_us": Time.get_ticks_usec() - _start_us, "comparisons": rows.duplicate(true)}, true)
-	var written := Report.write(result)
+	var written := Report.write(result, Report.directory().path_join("data_bake_compare") if data_bake_compare else "")
 	var status := "COMPLETE" if reason.is_empty() else "INTERRUPTED: " + reason
 	if written.ok:
 		status += "\n" + str(written.path)

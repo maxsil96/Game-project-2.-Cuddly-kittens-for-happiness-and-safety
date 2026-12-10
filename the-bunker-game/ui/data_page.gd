@@ -7,6 +7,7 @@ signal index_requested
 const Palettes = preload("res://ui/palettes.gd")
 const CommandButton = preload("res://ui/command_button.gd")
 const ArchiveArt = preload("res://ui/instrumentation/archive_art.gd")
+const ArchiveMediaPlayer = preload("res://ui/archive_media_player.gd")
 const InstrumentDraw = preload("res://ui/instrumentation/instrument_draw.gd")
 const PresentationResources = preload("res://ui/presentation_resources.gd")
 var shared_resources: PresentationResources
@@ -100,9 +101,12 @@ var _reader_position: Label
 var _reader_status: Label
 var _viewer_package_art: TextureRect
 var _viewer_body_panel: PanelContainer
-var _viewer_media_details: Label
+var _viewer_body_row: HBoxContainer
+var _media_player: ArchiveMediaPlayer
+# Main supplies a current-owner check; standalone tests use detached fixture ownership.
+var media_record_allowed: Callable
+var media_directory_override := ""
 var _viewer_overflow_meta: Label
-var _viewer_media_mode := false
 var _initial_browser_scroll := 0
 var newest_first := true
 var _records: Array[Dictionary] = []
@@ -780,6 +784,7 @@ func _build_viewer(parent: Control) -> void:
 	_viewer_meta.resized.connect(_schedule_overflow_meta)
 	_reader_content.add_child(HSeparator.new())
 	var body_row := HBoxContainer.new()
+	_viewer_body_row = body_row
 	body_row.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	body_row.add_theme_constant_override("separation", 12)
 	_reader_content.add_child(body_row)
@@ -803,10 +808,6 @@ func _build_viewer(parent: Control) -> void:
 	_viewer_overflow_meta.hide()
 	_viewer_body = _label(body_stack, "", 13, "text")
 	_viewer_body.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	_viewer_media_details = _label(body_row, "", 11, "text")
-	_viewer_media_details.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	_viewer_media_details.size_flags_vertical = Control.SIZE_SHRINK_BEGIN
-	_viewer_media_details.hide()
 	_viewer_footer = VBoxContainer.new()
 	_viewer_footer.add_theme_constant_override("separation", 3)
 	_reader_content.add_child(_viewer_footer)
@@ -862,16 +863,26 @@ func _restore_browser_scroll() -> void:
 		_browser_scroll.scroll_vertical = _initial_browser_scroll
 
 func _set_media_layout(media: bool, record: Dictionary = {}) -> void:
-	if _viewer_media_mode != media:
-		_viewer_media_mode = media
-		_viewer_media_details.visible = media
-		_viewer_body_panel.add_theme_stylebox_override("panel", _selection_style("background", "border") if media else _binder_styles)
-		_viewer_body.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER if media else HORIZONTAL_ALIGNMENT_LEFT
-		_viewer_body.vertical_alignment = VERTICAL_ALIGNMENT_CENTER if media else VERTICAL_ALIGNMENT_TOP
-		_viewer_body.size_flags_vertical = Control.SIZE_EXPAND_FILL if media else Control.SIZE_SHRINK_BEGIN
-	if media:
-		var format := "VTR" if String(record.title).get_extension().to_upper() == "VTR" else "MEDIA"
-		_set_label_text(_viewer_media_details, "FILE\n%s\n\nFORMAT\n%s\n\nPLAYBACK\nNOT IMPLEMENTED" % [record.title, format])
+	_viewer_body_panel.visible = not media
+	if not media:
+		if is_instance_valid(_media_player):
+			_media_player.hide()
+			_viewer_body_row.remove_child(_media_player)
+			_media_player.queue_free()
+			_media_player = null
+		return
+	if not is_instance_valid(_media_player):
+		_media_player = ArchiveMediaPlayer.new(palette_id, _can_play_media, _binder_styles, _selection_style("background", "border"), media_directory_override)
+		_viewer_body_row.add_child(_media_player)
+	_media_player.bind_record(record.id, record.title)
+
+func _can_play_media(id: String, title: String) -> bool:
+	if id != viewer_id or not is_inside_tree() or not is_visible_in_tree():
+		return false
+	var record: Dictionary = _records_by_id.get(id, {})
+	if not record.get("authored", false) or record.get("category", "") != "MEDIA" or record.get("title", "") != title:
+		return false
+	return not media_record_allowed.is_valid() or bool(media_record_allowed.call(id, title))
 
 func _draw_attachment_underline() -> void:
 	if not _viewer_attachment.disabled:
@@ -1450,7 +1461,7 @@ func _sync_viewer() -> void:
 					status = "INSPECTION ONLY / NO INSTALL ACTION"
 				"MEDIA":
 					reader_title = "Media viewer / MEDIA"
-					status = "LOCAL MEDIA / NO PLAYBACK"
+					status = "LOCAL MEDIA / VTR VIEWER"
 				"INFRASTRUCTURE":
 					reader_title = "Directory record / DOCUMENT"
 					status = "LOCAL DIRECTORY"
@@ -1486,7 +1497,7 @@ func _sync_viewer() -> void:
 			if not record.body.is_empty():
 				_set_label_text(_viewer_body, record.body)
 			elif media:
-				_set_label_text(_viewer_body, "MEDIA PREVIEW / NO PAYLOAD\n\nPlayback is not implemented." if record.size == 0 else "Playback is not implemented.")
+				_set_label_text(_viewer_body, "")
 			else:
 				var lines := PackedStringArray()
 				for field in record.fields:

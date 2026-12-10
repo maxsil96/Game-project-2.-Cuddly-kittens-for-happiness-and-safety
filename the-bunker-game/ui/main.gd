@@ -801,6 +801,7 @@ func _render_page() -> void:
 	elif page in ["data", "data_record", "data_software"]:
 		_archive_page = DataPage.new(preferences.palette, _data_position, _data_view_id if page == "data_record" else "", page == "data_software", _data_software_selection)
 		_archive_page.shared_resources = _presentation_resources
+		_archive_page.media_record_allowed = _archive_media_allowed.bind(_archive_page)
 		_archive_page.size_flags_vertical = Control.SIZE_EXPAND_FILL
 		shell.content.add_child(_archive_page)
 		_archive_page.open_requested.connect(_open_data_record.bind(_archive_page))
@@ -1422,6 +1423,12 @@ func _refresh_archive() -> void:
 		var archive = station_session.state.archive
 		var content: Dictionary = archive.record(_archive_page.viewer_id) if not _archive_page.viewer_id.is_empty() else {}
 		_archive_page.refresh(archive.index_readings(), archive.revision, content)
+
+func _archive_media_allowed(id: String, title: String, source: DataPage) -> bool:
+	if page != "data_record" or source != _archive_page or source.viewer_id != id:
+		return false
+	var record: Dictionary = station_session.state.archive.record(id)
+	return record.get("category", "") == "MEDIA" and record.get("title", "") == title
 
 func _update_data_indicator() -> void:
 	if not is_instance_valid(shell) or shell.buttons.size() < 7:

@@ -134,6 +134,7 @@ func _run() -> void:
 	await _test_data_archive_interface()
 	await _test_data_narrative_preview()
 	await _test_data_presentation_retention()
+	await _test_archive_media_playback()
 	await _test_data_scroll_retention()
 	await _test_data_archive_layout()
 	await _test_alert_instruments()
@@ -8790,6 +8791,87 @@ func _test_data_presentation_retention() -> void:
 	next.free()
 	check(state.export_state() == baseline, "DATA presentation never mutates archive owner")
 	await process_frame
+
+func _test_archive_media_playback() -> void:
+	var Player = preload("res://ui/archive_media_player.gd")
+	var first := "narrative.entertainment.media.01.v1"
+	var second := "narrative.entertainment.media.02.v1"
+	var third := "narrative.entertainment.media.03.v1"
+	var unmapped := "narrative.entertainment.media.05.v1"
+	var state := State.new()
+	state.archive.load_narrative_preview(0)
+	var original := state.archive.export_state()
+	var directory := ProjectSettings.globalize_path("user://archive_media_smoke_%d" % OS.get_process_id())
+	check(DirAccess.make_dir_recursive_absolute(directory) == OK, "Media smoke owns isolated temporary directory")
+	var first_record: Dictionary = state.archive.record(first)
+	var second_record: Dictionary = state.archive.record(second)
+	var first_path: String = Player.resolve_path(first, first_record.title, directory)
+	var second_path: String = Player.resolve_path(second, second_record.title, directory)
+	check(first_path.get_file() == "Child Showcases.ogv" and second_path.get_file() == "Choo Choo Train - Casey Tatum.ogv", "Exact media ID/title bindings")
+	check(Player.resolve_path(first, "../Child Showcases.ogv", directory).is_empty() and Player.resolve_path(unmapped, state.archive.record(unmapped).title, directory).is_empty(), "No path derivation or fallback from fictional titles")
+	var view := DataAlignmentPage.new("amber", {}, first)
+	view.media_directory_override = directory
+	var permitted := [true]
+	view.media_record_allowed = func(_id: String, _title: String) -> bool: return permitted[0]
+	root.add_child(view)
+	view.refresh(state.archive.index_readings(), state.archive.revision, first_record)
+	var player = view._media_player
+	check(is_instance_valid(player) and player._status == "PAYLOAD UNAVAILABLE" and not player._loaded() and player._clock.is_stopped(), "Missing local payload is safe and does not instantiate a decoder")
+	_tap_button_signals(player._buttons.play)
+	check(player._status == "PAYLOAD UNAVAILABLE" and not player._loaded(), "Missing payload retry remains safe")
+	var fixture := FileAccess.get_file_as_bytes("res://tests/fixtures/archive_media_test.ogv")
+	check(fixture.size() == 3402, "Original synthetic Theora fixture available")
+	var file := FileAccess.open(first_path, FileAccess.WRITE)
+	if file != null:
+		file.store_buffer(fixture)
+		file.close()
+	var invalid := FileAccess.open(second_path, FileAccess.WRITE)
+	if invalid != null:
+		invalid.store_string("not a video")
+		invalid.close()
+	permitted[0] = false
+	_tap_button_signals(player._buttons.play)
+	check(not player._loaded() and player._status == "RECORD UNAVAILABLE", "Current owner check precedes local file opening")
+	permitted[0] = true
+	_tap_button_signals(player._buttons.play)
+	check(player._loaded() and player._status == "PLAYING" and player._duration > 0.0, "Native Theora stream starts from mapped external file")
+	if player._loaded():
+		var decoder = player._video
+		_tap_button_signals(player._buttons.play)
+		check(decoder.paused and player._clock.is_stopped(), "Media pause stops presentation clock")
+		view._toggle_reader_expanded()
+		check(view._media_player == player and player._video == decoder and decoder.paused, "Expansion retains native decoder and pause state")
+		view.refresh(state.archive.index_readings(), state.archive.revision + 1, first_record)
+		check(view._media_player == player and player._video == decoder, "Unrelated publication retains decoder")
+		_tap_button_signals(player._buttons.forward)
+		check(player._elapsed > 0.0 and player._elapsed < player._duration, "Seek clamps inside native duration")
+		_tap_button_signals(player._buttons.play)
+		check(not decoder.paused and not player._clock.is_stopped(), "Resume continues playback")
+		_tap_button_signals(player._buttons.stop)
+		check(not player._loaded() and player._clock.is_stopped() and player._elapsed == 0.0, "Stop releases decoder and resets position")
+		_tap_button_signals(player._buttons.play)
+		check(player._loaded(), "Replay opens a fresh stream")
+		player._buttons.play.button_down.emit()
+		view.show_reader_record(second, second_record)
+		check(view._media_player == player and not player._loaded() and player._buttons.play._active_press == 0, "Adjacent record releases decoder and invalidates held media command")
+	else:
+		view.show_reader_record(second, second_record)
+	_tap_button_signals(player._buttons.play)
+	check(player._status == "UNSUPPORTED PAYLOAD" and not player._loaded(), "Non-Ogg payload rejected before decoding")
+	view.show_reader_record(third, state.archive.record(third))
+	check(player._status == "PAYLOAD UNAVAILABLE" and not player._loaded(), "Mapped but absent third record has explicit state")
+	view.show_reader_record(unmapped, state.archive.record(unmapped))
+	check(player._status == "NO PAYLOAD MAPPING" and player._buttons.play.disabled, "Unmapped retained record is inspectable but not playable")
+	view.show_reader_record(first, first_record)
+	_tap_button_signals(player._buttons.play)
+	view.show_reader_record("narrative.entertainment.01.v1", state.archive.record("narrative.entertainment.01.v1"))
+	check(not is_instance_valid(view._media_player) and not player._loaded(), "Non-media reader removes and releases media presentation")
+	view.free()
+	await process_frame
+	check(state.archive.export_state() == original, "Media presentation does not mutate archive authority")
+	DirAccess.remove_absolute(first_path)
+	DirAccess.remove_absolute(second_path)
+	DirAccess.remove_absolute(directory)
 
 func _test_data_scroll_retention() -> void:
 	var shell := Shell.new()

@@ -32,6 +32,8 @@ var environment: Dictionary = {}
 var index := 0
 var publications := 0
 var _running := false
+var _result_visible := false
+var _result_escape_armed := false
 var _start_us := 0
 var _warmup_until := 0
 var _sample_start := -1
@@ -390,14 +392,22 @@ static func cpu_timing_summary(samples: Array[int], invalid: int, duplicates: in
 func _input(event: InputEvent) -> void:
 	# Block all gameplay input, including while preparing and after results.
 	get_viewport().set_input_as_handled()
-	if event is InputEventKey and event.pressed and not event.echo and event.keycode == KEY_ESCAPE:
+	if event is InputEventKey and event.pressed and not event.echo and (event.keycode == KEY_ESCAPE or event.physical_keycode == KEY_ESCAPE):
 		if _running:
 			_finish("cancelled")
-		else:
+		elif not _result_visible or _result_escape_armed:
 			get_tree().quit()
 
 func _process(_delta: float) -> void:
 	if not _running:
+		# Result-screen fallback: a viewport or child may consume the key
+		# event. Poll only after sampling has ended; never alter measurements.
+		if _result_visible:
+			var escape_down := Input.is_physical_key_pressed(KEY_ESCAPE) or Input.is_key_pressed(KEY_ESCAPE)
+			if not escape_down:
+				_result_escape_armed = true
+			elif _result_escape_armed:
+				get_tree().quit()
 		return
 	if str(get_window().size) != environment.window_size or str(app.get_viewport_rect().size) != environment.resolution:
 		_finish("window geometry changed")
@@ -539,6 +549,15 @@ func _finish(reason: String) -> void:
 func _show_result(status: String) -> void:
 	app.hide()
 	app.station_session.set_config_paused(true)
+	# The DATA comparison disables viewport GUI input for the capture.
+	# Restore input after the final report is written. Keep the fixture's
+	# application input disabled, and wait for a fresh Escape after cancel.
+	if data_bake_compare:
+		get_viewport().gui_disable_input = false
+	_result_visible = true
+	_result_escape_armed = not (Input.is_physical_key_pressed(KEY_ESCAPE) or Input.is_key_pressed(KEY_ESCAPE))
+	set_process_input(true)
+	set_process(true)
 	var backing := ColorRect.new()
 	backing.color = Color("#15110b")
 	add_child(backing)

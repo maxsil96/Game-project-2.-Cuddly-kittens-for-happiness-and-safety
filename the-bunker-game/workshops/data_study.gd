@@ -83,7 +83,7 @@ class ArchiveStudy:
 		"D7C04004817.VTR", "D7C04004818.VTR", "D7C04004819.VTR"]
 	const LONG_MANUAL := "01 / OPERATING GUIDANCE\nInspect the equipment indication before issuing commands. Confirm the reported configuration and operating state. Refer to the applicable equipment procedure before servicing.\n\n02 / RECORD IDENTIFICATION\nThe operator should distinguish an observation from a command outcome. Record the source, issue time and any applicable revision before using an archived observation. Retained information is not necessarily current.\n\n03 / LOCAL REFERENCES\nConsult the relevant manual before requesting equipment service. Compare the indicated equipment identity with the procedure heading. Where information is unavailable, obtain a valid reference rather than assuming a nominal value.\n\n04 / HANDOVER\nRecord outstanding inspection requests and unresolved questions. Distinguish confirmed observations from proposed actions. Preserve the relevant record identity for the next operator.\n\n05 / END OF SPECIMEN\nThis long document is synthetic workshop text for checking the reading surface, paragraph spacing and overflow. It is not a production equipment manual."
 	const INDEX_ROWS := 3
-	const INDEX_ROW_HEIGHT := 52.0
+	const INDEX_ROW_HEIGHT := 54.0
 	var empty := false
 	var dense := false
 	const INDEX_COLUMNS := 4
@@ -417,7 +417,7 @@ class ArchiveStudy:
 		index_scroll.page = INDEX_ROWS
 		index_scroll.value = scroll_row
 		index_scroll.set_block_signals(false)
-		_put(index_scroll,Rect2(size.x-29,200,11,156),browsing and total_rows > INDEX_ROWS)
+		_put(index_scroll,Rect2(size.x-29,200,11,160),browsing and total_rows > INDEX_ROWS)
 		for slot in range(files.size()):
 			_put(files[slot], _file_rect(slot), browsing and slot < INDEX_COLUMNS * INDEX_ROWS and _absolute_file(slot) < records.size())
 		_sync_reader_body()
@@ -554,8 +554,8 @@ class ArchiveStudy:
 					draw_rect(Rect2(rect.position,Vector2(2,rect.size.y)),_ink("accent"))
 				elif not read_reports.has(absolute):
 					draw_rect(Rect2(rect.position+Vector2(3,7),Vector2(4,4)),_ink("accent"))
-				_text(rect.position.x+10,rect.position.y+13,str(item[0]).trim_prefix("WX-01 / "),11,"text" if read_reports.has(absolute) else "text_bright",rect.size.x-62)
-				_text(rect.position.x+10,rect.position.y+27,"WX-01 / "+str(item[2]).to_upper(),9,"muted",rect.size.x-16)
+				_text(rect.position.x+10,rect.position.y+13,str(item[0]).trim_prefix("WX-01 / "),12,"text" if read_reports.has(absolute) else "text_bright",rect.size.x-62)
+				_text(rect.position.x+10,rect.position.y+27,"WX-01 / "+str(item[2]).to_upper(),10,"muted",rect.size.x-16)
 				_text(rect.end.x-44,rect.position.y+13,item[1],11,"text",40,HORIZONTAL_ALIGNMENT_RIGHT)
 				_line(Vector2(rect.position.x,rect.end.y),rect.end)
 		_text(_left_width()-82,405,"%02d / %02d" % [page+1,1 if empty else 2],10,"muted")
@@ -594,7 +594,7 @@ class ArchiveStudy:
 	# Counts are derived from the same fixture records, not storage capacity.
 	func _draw_library_summary() -> void:
 		var x := _right_x()+8+8*49
-		var right := size.x-12
+		var right := size.x-12-49
 		_line(Vector2(x,69),Vector2(x,153))
 		x += 8
 		_text(x,78,"LIBRARY INDEX",9,"muted")
@@ -618,11 +618,11 @@ class ArchiveStudy:
 	func _file_lines(value: String, width: float) -> Array[String]:
 		var lines: Array[String] = []
 		var font := P.technical_font()
-		for row in _wrap(value,width,10):
+		for row in _wrap(value,width,11):
 			var rest := row
-			while font.get_string_size(rest,HORIZONTAL_ALIGNMENT_LEFT,-1,10).x > width and rest.length() > 1:
+			while font.get_string_size(rest,HORIZONTAL_ALIGNMENT_LEFT,-1,11).x > width and rest.length() > 1:
 				var take := rest.length()-1
-				while take > 1 and font.get_string_size(rest.left(take),HORIZONTAL_ALIGNMENT_LEFT,-1,10).x > width:
+				while take > 1 and font.get_string_size(rest.left(take),HORIZONTAL_ALIGNMENT_LEFT,-1,11).x > width:
 					take -= 1
 				lines.append(rest.left(take))
 				rest = rest.substr(take)
@@ -630,7 +630,7 @@ class ArchiveStudy:
 		if lines.size() > 3:
 			lines.resize(3)
 			var last := lines[2]
-			while not last.is_empty() and font.get_string_size(last+"…",HORIZONTAL_ALIGNMENT_LEFT,-1,10).x > width:
+			while not last.is_empty() and font.get_string_size(last+"…",HORIZONTAL_ALIGNMENT_LEFT,-1,11).x > width:
 				last = last.left(last.length()-1)
 			lines[2] = last+"…"
 		return lines
@@ -662,8 +662,8 @@ class ArchiveStudy:
 			var text_width := rect.end.x-tx-4
 			var lines := _file_lines(records[index],text_width)
 			for line_index in range(lines.size()):
-				_text(tx,rect.position.y+11+line_index*11,lines[line_index],10,"text_bright" if selected or unread else "text",text_width)
-			_text(tx,rect.position.y+44,"NEW" if unread else "READ",9,"accent" if unread else "muted",text_width)
+				_text(tx,rect.position.y+11+line_index*12,lines[line_index],11,"text_bright" if selected or unread else "text",text_width)
+			_text(tx,rect.position.y+46,"NEW" if unread else "READ",9,"accent" if unread else "muted",text_width)
 			_line(Vector2(rect.position.x,rect.end.y),rect.end)
 		_line(Vector2(x,361),Vector2(size.x-18,361))
 		if file >= 0:

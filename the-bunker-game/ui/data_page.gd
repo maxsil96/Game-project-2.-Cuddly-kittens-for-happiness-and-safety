@@ -21,7 +21,10 @@ const ROWS := 7
 const LIBRARY_ROWS := 12
 const LIBRARY_COLUMNS := 4
 const FILE_ICON_SIZE := Vector2(38, 38)
-const FILE_CELL_SIZE := Vector2(124, 49)
+const FILE_CELL_SIZE := Vector2(124, 51)
+const FILE_TITLE_FONT_SIZE := 11
+const REGISTER_TITLE_FONT_SIZE := 12
+const REGISTER_DETAIL_FONT_SIZE := 10
 const FILE_COLUMN_GAP := 6
 const FILE_ROW_GAP := 3
 const SOFTWARE_ICON_SIZE := Vector2(40, 31)
@@ -504,7 +507,7 @@ func _build_file_face(button: CommandButton, cell: Control) -> void:
 	art.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
 	art.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
 	button.add_child(art)
-	var caption := _label(button, "", 10, "text_bright")
+	var caption := _label(button, "", FILE_TITLE_FONT_SIZE, "text_bright")
 	caption.name = "Caption"
 	caption.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	caption.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
@@ -517,6 +520,10 @@ func _build_file_face(button: CommandButton, cell: Control) -> void:
 	caption.offset_right = -3
 	caption.offset_top = 0
 	caption.offset_bottom = -13
+	# Allow all three title lines at the larger type size on each native
+	# system font. Preserve the independent fixed state lane and bounded grid.
+	var line_height := ceilf(caption.get_theme_font("font").get_height(FILE_TITLE_FONT_SIZE))
+	cell.custom_minimum_size.y = maxf(FILE_CELL_SIZE.y, 3.0 * line_height - 2.0 + 13.0)
 	var state := _label(button, "", 9, "muted")
 	state.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	state.set_anchors_and_offsets_preset(Control.PRESET_BOTTOM_WIDE)
@@ -584,11 +591,11 @@ func _draw_generated_row(button: Button) -> void:
 	var y := (button.size.y - 31) * 0.5
 	var issued: bool = int(record.issued_at) >= 0
 	var stamp := _stamp(record.issued_at if issued else record.received_at)
-	button.draw_string(font, Vector2(10, y + 13), record.title, HORIZONTAL_ALIGNMENT_LEFT, maxf(0, button.size.x - 91), 11, Palettes.color(palette_id, "text_bright" if unread or selected else "text"))
-	button.draw_string(font, Vector2(button.size.x - 79, y + 13), stamp, HORIZONTAL_ALIGNMENT_RIGHT, 76, 9, Palettes.color(palette_id, "text"))
+	button.draw_string(font, Vector2(10, y + 13), record.title, HORIZONTAL_ALIGNMENT_LEFT, maxf(0, button.size.x - 91), REGISTER_TITLE_FONT_SIZE, Palettes.color(palette_id, "text_bright" if unread or selected else "text"))
+	button.draw_string(font, Vector2(button.size.x - 79, y + 13), stamp, HORIZONTAL_ALIGNMENT_RIGHT, 76, REGISTER_DETAIL_FONT_SIZE, Palettes.color(palette_id, "text"))
 	var detail := "%s / %s%s" % [record.source, record.category, " / SAMPLE" if record.sample else ""]
-	button.draw_string(font, Vector2(10, y + 27), detail, HORIZONTAL_ALIGNMENT_LEFT, maxf(0, button.size.x - 70), 9, Palettes.color(palette_id, "muted"))
-	button.draw_string(font, Vector2(button.size.x - 54, y + 27), "ISSUED" if issued else "RECEIVED", HORIZONTAL_ALIGNMENT_RIGHT, 51, 9, Palettes.color(palette_id, "muted"))
+	button.draw_string(font, Vector2(10, y + 27), detail, HORIZONTAL_ALIGNMENT_LEFT, maxf(0, button.size.x - 70), REGISTER_DETAIL_FONT_SIZE, Palettes.color(palette_id, "muted"))
+	button.draw_string(font, Vector2(button.size.x - 54, y + 27), "ISSUED" if issued else "RECEIVED", HORIZONTAL_ALIGNMENT_RIGHT, 51, REGISTER_DETAIL_FONT_SIZE, Palettes.color(palette_id, "muted"))
 
 func _draw_register_housing() -> void:
 	var rect := Rect2(Vector2.ZERO, _register_frame.size)
@@ -610,6 +617,7 @@ func _build_shelf_summary(parent: Control) -> void:
 	var grid := GridContainer.new()
 	grid.columns = 3
 	grid.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	grid.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 	grid.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	grid.add_theme_constant_override("h_separation", 5)
 	grid.add_theme_constant_override("v_separation", 0)
@@ -629,6 +637,12 @@ func _build_shelf_summary(parent: Control) -> void:
 			value.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
 			value.mouse_filter = Control.MOUSE_FILTER_IGNORE
 		_shelf_counts[name] = [count, unread]
+	# Compact the numeric lanes by one cartridge pitch, not the two
+	# reserved future positions. The trailing area remains passive.
+	var clearance := Control.new()
+	clearance.custom_minimum_size.x = BINDER_SIZE.x
+	clearance.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	parent.add_child(clearance)
 
 # Immutable, palette-specific square track and thumb styles shared by
 # browser and reader. No theme changes to other station instruments.

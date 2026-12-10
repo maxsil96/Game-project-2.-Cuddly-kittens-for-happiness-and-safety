@@ -8847,6 +8847,11 @@ func _test_data_archive_layout() -> void:
 			for binder in view._categories.values():
 				check(binder.size.is_equal_approx(DataAlignmentPage.BINDER_SIZE) and shelf.encloses(binder.get_global_rect()) and binder.text.is_empty(), "DATA full binder hit slot is the artwork bounds")
 			check(view._categories.size() == 6 and view._shelf_space.size.x >= 2 * (DataAlignmentPage.BINDER_SIZE.x + DataAlignmentPage.BINDER_GAP) and view._shelf_counts.size() == 6, "DATA shelf retains six cartridges, two future positions and actual summary")
+			var summary_grid: Control = view._shelf_counts["DOCUMENTS"][0].get_parent()
+			var binder_rect: Rect2 = view._categories["DOCUMENTS"].get_global_rect()
+			var summary_rect := summary_grid.get_global_rect()
+			var summary_parent: Control = summary_grid.get_parent()
+			check(absf(summary_rect.get_center().y - binder_rect.get_center().y) <= 1.0 and summary_parent.get_global_rect().end.x - summary_rect.end.x >= DataAlignmentPage.BINDER_SIZE.x, "DATA summary vertically centered with one cartridge of trailing clearance")
 			check(workspace.grow(1.0).encloses(view._open.get_global_rect()) and view._open.get_global_rect().end.y <= shell.alert_strip.get_global_rect().position.y, "DATA compact footer clears persistent alert strip")
 			if viewport_size == Vector2(1024, 600) and palette == "amber":
 				# Exercise the real viewport hit path, not emitted GUI signals.
@@ -8941,12 +8946,12 @@ func _test_data_narrative_preview() -> void:
 	var first_rect: Rect2 = file_cell.get_global_rect()
 	var second_rect: Rect2 = second_cell.get_global_rect()
 	check(absf(second_rect.position.x - first_rect.position.x - first_rect.size.x - DataAlignmentPage.FILE_COLUMN_GAP) <= 1.0, "File hit targets use compact fixed column pitch")
-	check(file_caption.size.x < file_cell.size.x and file_caption.max_lines_visible == 3 and file_caption.autowrap_mode == TextServer.AUTOWRAP_WORD_SMART, "File caption remains bounded to three lines")
+	check(file_caption.size.x < file_cell.size.x and file_caption.max_lines_visible == 3 and file_caption.autowrap_mode == TextServer.AUTOWRAP_WORD_SMART and file_caption.get_theme_font_size("font_size") == 11, "Larger file caption remains bounded to three lines")
 	# Test actual visible lines, not merely the requested wrap configuration.
 	for i in range(10):
 		var mail_caption: Label = browser_view._rows[i].get_meta("file_caption")
 		var state_label: Label = browser_view._rows[i].get_meta("file_state")
-		check(mail_caption.get_visible_line_count() <= 3 and mail_caption.get_visible_line_count() > 0 and state_label.text == "NEW" and mail_caption.get_global_rect().end.y <= state_label.get_global_rect().position.y + 1, "Wrapped file title and independent NEW lane")
+		check(mail_caption.get_visible_line_count() == mini(3, mail_caption.get_line_count()) and mail_caption.get_visible_line_count() > 0 and state_label.text == "NEW" and mail_caption.get_global_rect().end.y <= state_label.get_global_rect().position.y + 1, "Wrapped file title and independent NEW lane")
 	_comms_click(first_rect.get_center())
 	check(browser_view.library_id == file_cell.get_meta("record_id", ""), "Icon itself selects exact record")
 	_comms_click(Vector2((first_rect.end.x + second_rect.position.x) * 0.5, first_rect.get_center().y))

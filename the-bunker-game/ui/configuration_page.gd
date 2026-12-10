@@ -20,7 +20,7 @@ var _show_fps: bool
 var _debug_open: bool
 var _graphics_uncapped: bool
 var _baked_status: Dictionary
-var _baked_toggle: Button
+var _baked_toggle: CommandButton
 var _logistics_activity_preview: bool
 var _logistics_debug_preset: String
 

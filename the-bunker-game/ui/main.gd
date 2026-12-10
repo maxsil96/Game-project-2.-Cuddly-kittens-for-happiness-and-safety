@@ -298,7 +298,10 @@ func _set_debug_baked_rendering(enabled: bool) -> void:
 
 func _baked_rendering_status() -> Dictionary:
 	var counts := {}
-	var controls: Array = shell.buttons.duplicate()
+	# A duplicate retains the typed Button array's element restriction.
+	var controls: Array[Control] = []
+	for button in shell.buttons:
+		controls.append(button)
 	controls.append(shell.alert_bar)
 	controls.append(shell.maintenance_toggle)
 	for control in controls:

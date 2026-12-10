@@ -391,6 +391,10 @@ static func _check_shell_workshop(tree: SceneTree, check: Callable, workshop, ta
 		check.call(sample.status_display_rect().position.x > sample.activity.serial_housing_width() + 8.0, "Separate status recess clears COMP ACT")
 		check.call(is_equal_approx(sample.key_row.position.y + sample.key_row.size.y, sample.size.y - 5.0), "Shell preserves bottom key offset")
 		check.call(sample.activity.palette_id == P.IDS.back(), "Shell activity follows palette")
+		var upper_gap: float = sample.alert_bar.position.y - (sample.size.y - sample.SHELL_HEIGHT)
+		var lower_gap: float = sample.status_display_rect().position.y - sample.alert_bar.get_rect().end.y
+		check.call(is_equal_approx(upper_gap, 3.0) and is_equal_approx(upper_gap, lower_gap), "Alert row centered between upper edge and status display")
+		check.call(is_equal_approx(sample.maintenance.position.y, sample.alert_bar.position.y) and is_equal_approx(sample.maintenance.size.y, sample.alert_bar.size.y), "Maintenance and register align with centered alert row")
 	shell.set_alert_case(3)
 	var bar = shell.samples[0].alert_bar
 	check.call(bar.hidden_count > 0 and bar.display_rect().end.x < bar._hits.back().rect.position.x, "Alert display ends before overflow register command")
@@ -409,10 +413,11 @@ static func _check_shell_workshop(tree: SceneTree, check: Callable, workshop, ta
 	check.call(shell.samples[0].keys[2].subsystem_active and shell.samples[0].keys[2].command == "COMMS", "Fixed SYS keys retained")
 	shell.set_time_rate(5)
 	shell.set_fps_visible(false)
+	shell.set_notice_visible(true)
 	await tree.process_frame
 	await tree.process_frame
 	var sample = shell.samples[0]
-	check.call(sample.time_status.text == "TIME 5×" and not sample.fps.visible, "Clean TIME/FPS status controls")
+	check.call(sample.time_status.text == "TIME 5×" and not sample.fps.visible and sample.notice.text == "DISPLAY LIMIT / TEST", "Clean TIME/FPS and optional right notice")
 	check.call(absf(sample.center_group.get_rect().get_center().x - sample.status_row.size.x * 0.5) <= 1.0, "TIME remains centered when FPS hidden")
 	var before: int = shell.phase
 	shell.advance_phase()

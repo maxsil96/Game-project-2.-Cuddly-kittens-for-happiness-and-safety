@@ -3,7 +3,7 @@ extends VBoxContainer
 const P = preload("res://ui/palettes.gd")
 const Alerts = preload("res://simulation/station_alerts.gd")
 const Softkey = preload("res://ui/instrumentation/instrument_softkey.gd")
-const TITLES := ["B2.1 / SUBDUED PLATE — BASELINE", "B2.2 / DEEPER DISPLAY RECESS", "B2.3 / DARK KEY MOUNTING CHANNEL"]
+const TITLES := ["B2.1 / CENTERED ALERTS — BASELINE", "R1 / MATCHED DISPLAY RECESS", "R2 / QUIET UPPER EDGE"]
 const SELECTED_VARIANT := 0
 var palette_id := "phosphor"
 var samples: Array[Fascia] = []
@@ -16,6 +16,7 @@ var maintenance_state := 0
 var selected_slot := 1
 var time_rate := 1
 var fps_visible := true
+var notice_visible := false
 var feedback: Label
 var maintenance_choice: OptionButton
 var pause_button: Button
@@ -25,7 +26,7 @@ class TactileAlertBar:
 	extends "res://ui/alert_bar.gd"
 	const Draw = preload("res://ui/instrumentation/instrument_draw.gd")
 
-	var recess_variant := 0
+	var matched_rim := false
 
 	func display_rect() -> Rect2:
 		var end_x := size.x - 120.0
@@ -39,10 +40,15 @@ class TactileAlertBar:
 		if frame.size.x > 4 and frame.size.y > 4:
 			var bg := Palettes.color(palette_id, "background")
 			var edge := Palettes.color(palette_id, "border")
-			draw_rect(frame, edge if recess_variant == 1 else Palettes.color(palette_id, "panel"))
+			draw_rect(frame, Palettes.color(palette_id, "panel"))
 			var inset := frame.grow(-2.0)
 			draw_rect(inset, bg)
-			draw_line(inset.position, Vector2(inset.end.x, inset.position.y), bg.darkened(0.35), 2.0 if recess_variant == 1 else 1.0)
+			draw_line(inset.position, Vector2(inset.end.x, inset.position.y), bg.darkened(0.35))
+			if matched_rim:
+				# Same lip hierarchy as COMP ACT, without another full outline.
+				draw_line(frame.position, Vector2(frame.end.x, frame.position.y), edge)
+				draw_line(frame.position, Vector2(frame.position.x, frame.end.y), edge)
+				draw_line(Vector2(frame.end.x, frame.position.y), frame.end, edge)
 			draw_line(Vector2(inset.position.x, inset.end.y), inset.end, Palettes.color(palette_id, "border_bright"))
 		super._draw()
 
@@ -98,6 +104,8 @@ class Fascia:
 	const SHELL_HEIGHT := 108.0
 	const KEY_HEIGHT := 38.0
 	const KEY_BOTTOM := 5.0
+	const ALERT_HEIGHT := 38.0
+	const STATUS_TOP := 44.0
 	const SYS := ["MAIN", "ELECTRICAL", "COMMS", "", "LOGISTICS", "DATA", "CONFIG"]
 	var variant := 0
 	var palette_id := "phosphor"
@@ -118,7 +126,7 @@ class Fascia:
 		custom_minimum_size = Vector2(936, 140)
 		clip_contents = true
 		alert_bar = TactileAlertBar.new()
-		alert_bar.recess_variant = variant
+		alert_bar.matched_rim = variant == 1
 		add_child(alert_bar)
 		alert_bar.open_requested.connect(func(key: String) -> void: alert_selected.emit(key))
 		maintenance = TactileMaintenance.new()
@@ -153,14 +161,20 @@ class Fascia:
 		fps.add_theme_font_size_override("font_size", 11)
 		fps.mouse_filter = Control.MOUSE_FILTER_IGNORE
 		center_group.add_child(fps)
+		var right := Control.new()
+		right.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		right.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		status_row.add_child(right)
 		notice = Label.new()
 		notice.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
-		notice.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		notice.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
 		notice.clip_text = true
 		notice.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
 		notice.add_theme_font_size_override("font_size", 11)
 		notice.mouse_filter = Control.MOUSE_FILTER_IGNORE
-		status_row.add_child(notice)
+		right.add_child(notice)
+		notice.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+		notice.offset_right = -4.0
 		key_row = HBoxContainer.new()
 		key_row.add_theme_constant_override("separation", 5)
 		key_row.mouse_filter = Control.MOUSE_FILTER_IGNORE
@@ -190,7 +204,7 @@ class Fascia:
 
 	func status_display_rect() -> Rect2:
 		var x := 8.0 + _activity_width + 5.0
-		return Rect2(x, size.y - SHELL_HEIGHT + 44.0, maxf(0, size.x - 8.0 - x), 18.0)
+		return Rect2(x, size.y - SHELL_HEIGHT + STATUS_TOP, maxf(0, size.x - 8.0 - x), 18.0)
 
 	func configure_time(rate: int, paused: bool) -> void:
 		time_status.text = "TIME %d× / PAUSED" % rate if paused else "TIME %d×" % rate
@@ -198,29 +212,30 @@ class Fascia:
 
 	func _layout() -> void:
 		var y := size.y - SHELL_HEIGHT
-		alert_bar.position = Vector2(8, y)
-		alert_bar.size = Vector2(maxf(0, size.x - 16 - MaintenanceToggle.WIDTH - 6), 38)
-		maintenance.position = Vector2(size.x - 8 - MaintenanceToggle.WIDTH, y)
-		maintenance.size = Vector2(MaintenanceToggle.WIDTH, 38)
-		status_row.position = Vector2(8, y + 45)
+		# Equal plate clearance between upper boundary and status recess.
+		var alert_y := y + (STATUS_TOP - ALERT_HEIGHT) * 0.5
+		alert_bar.position = Vector2(8, alert_y)
+		alert_bar.size = Vector2(maxf(0, size.x - 16 - MaintenanceToggle.WIDTH - 6), ALERT_HEIGHT)
+		maintenance.position = Vector2(size.x - 8 - MaintenanceToggle.WIDTH, alert_y)
+		maintenance.size = Vector2(MaintenanceToggle.WIDTH, ALERT_HEIGHT)
+		status_row.position = Vector2(8, y + STATUS_TOP + 1.0)
 		status_row.size = Vector2(maxf(0, size.x - 16), 16)
 		key_row.position = Vector2(8, size.y - KEY_BOTTOM - KEY_HEIGHT)
 		key_row.size = Vector2(maxf(0, size.x - 16), KEY_HEIGHT)
 		queue_redraw()
 
 	func _style_command(button: Button) -> void:
-		button.focus_mode = Control.FOCUS_NONE
-		button.add_theme_font_size_override("font_size", 11)
-		for state in ["normal", "hover", "pressed", "hover_pressed", "disabled", "focus"]:
-			var style := StyleBoxFlat.new()
-			style.bg_color = P.color(palette_id, "panel" if state == "normal" else "active_bg")
-			style.border_color = P.color(palette_id, "border" if state == "normal" else "border_bright")
-			style.set_border_width_all(1)
-			style.content_margin_left = 5
-			style.content_margin_right = 5
+		# Match PR86's installed 10 px TIME cap and palette state roles.
+		var roles := {"normal": ["panel", "border"], "hover": ["panel_alt", "border_bright"],
+			"pressed": ["active_bg", "accent"], "hover_pressed": ["active_bg", "accent"],
+			"disabled": ["background", "border"]}
+		for mode in roles:
+			var style := P.style(palette_id, roles[mode][0], roles[mode][1])
 			style.content_margin_top = 0
 			style.content_margin_bottom = 0
-			button.add_theme_stylebox_override(state, style)
+			style.content_margin_left = 5
+			style.content_margin_right = 5
+			button.add_theme_stylebox_override(mode, style)
 
 	func set_palette(id: String) -> void:
 		palette_id = id
@@ -255,29 +270,29 @@ class Fascia:
 		var face := P.color(palette_id, "panel_alt")
 		var edge := P.color(palette_id, "border")
 		var light := P.color(palette_id, "border_bright")
-		var plate := panel.lerp(face, 0.45) if variant == 0 else face
+		var plate := panel.lerp(face, 0.45)
 		draw_rect(Rect2(Vector2.ZERO, size), bg)
 		draw_line(Vector2(16, 8), Vector2(size.x - 38, 8), edge)
 		draw_string(P.technical_font(), Vector2(16, 22), "ELECTRICAL / INSTRUMENT WORKSPACE", HORIZONTAL_ALIGNMENT_LEFT, -1, 11, P.color(palette_id, "muted"))
 		# The display edge closes the plate; no lower enclosing rule.
 		draw_rect(Rect2(0, y, size.x, SHELL_HEIGHT), plate)
-		draw_line(Vector2(0, y + 0.5), Vector2(size.x, y + 0.5), light)
+		draw_line(Vector2(0, y + 0.5), Vector2(size.x, y + 0.5), edge if variant == 2 else light)
 		# Alert recess ends before both plate-mounted commands.
 		var display := status_display_rect()
 		if display.size.x > 4:
-			draw_rect(display, edge if variant == 1 else panel)
+			draw_rect(display, panel)
 			var inset := display.grow(-1.0)
 			draw_rect(inset, bg)
+			if variant == 1:
+				draw_line(display.position, Vector2(display.end.x, display.position.y), edge)
+				draw_line(display.position, Vector2(display.position.x, display.end.y), edge)
+				draw_line(Vector2(display.end.x, display.position.y), display.end, edge)
 			draw_line(Vector2(inset.position.x, inset.end.y), inset.end, light)
-		if variant == 2:
-			var key_top := size.y - KEY_BOTTOM - KEY_HEIGHT - 3
-			draw_rect(Rect2(0, key_top, size.x, size.y - key_top), bg)
-			draw_line(Vector2(0, key_top), Vector2(size.x, key_top), edge)
 
 func _ready() -> void:
 	add_theme_constant_override("separation", 6)
 	_label("09 / SHARED CONSOLE FASCIA", 17)
-	_label("B2.1 BASELINE / separate alert and status displays / PR 86 layout", 12)
+	_label("B2.1 BASELINE / centered alert row / two local refinements", 12)
 	var controls := HBoxContainer.new()
 	add_child(controls)
 	var alerts := OptionButton.new()
@@ -296,6 +311,10 @@ func _ready() -> void:
 	fps_toggle.button_pressed = true
 	controls.add_child(fps_toggle)
 	fps_toggle.toggled.connect(set_fps_visible)
+	var notice_toggle := CheckButton.new()
+	notice_toggle.text = "NOTICE"
+	controls.add_child(notice_toggle)
+	notice_toggle.toggled.connect(set_notice_visible)
 	pause_button = Button.new()
 	pause_button.text = "PAUSE"
 	controls.add_child(pause_button)
@@ -386,6 +405,11 @@ func set_fps_visible(value: bool) -> void:
 	fps_visible = value
 	for sample in samples:
 		sample.fps.visible = value
+
+func set_notice_visible(value: bool) -> void:
+	notice_visible = value
+	for sample in samples:
+		sample.notice.text = "DISPLAY LIMIT / TEST" if value else ""
 
 func _select_slot(slot: int) -> void:
 	selected_slot = slot

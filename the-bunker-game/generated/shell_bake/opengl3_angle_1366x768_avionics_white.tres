@@ -4,14 +4,14 @@
 
 [resource]
 metadata/atlas = ExtResource("1_atlas")
-metadata/schema = 1
+metadata/schema = 2
 metadata/driver = "opengl3_angle"
 metadata/palette = "avionics_white"
 metadata/physical = Vector2i(1366, 768)
 metadata/logical = Vector2(1067, 600)
 metadata/sources = {
-"res://ui/instrumentation/instrument_softkey.gd": "7d80a8bb606776dac63ced0275ff2eb4fd332794fced1f03c59f75ebf0cde7b1",
-"res://ui/instrumentation/shell_baked_profile.gd": "a0ba5d84fb79b7934455c97b30c0288563dd3c41ac5cf591c8c5124e306e5b8f",
+"res://ui/instrumentation/instrument_softkey.gd": "e3818fc90a51d50a51b9e41a4d63ea59a6c8e86d633143eae6185058256eb779",
+"res://ui/instrumentation/shell_baked_profile.gd": "e650ae6caa9df768c48bb9619557dc1440265da06a99510ae7b1288c94cde8d0",
 "res://ui/mfd_shell.gd": "4cd5b752eeef07054279f537b260d582e6a21d0a75e6aa9abec70ad8d5ab8104",
 "res://ui/palettes.gd": "11b569c15e1247ba40353cbb3896a9eb44a37572c5f81b133866b292dca895bd"
 }

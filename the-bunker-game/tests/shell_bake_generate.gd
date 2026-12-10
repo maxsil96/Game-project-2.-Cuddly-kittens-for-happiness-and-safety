@@ -7,7 +7,6 @@ const Profile = preload("res://ui/instrumentation/shell_baked_profile.gd")
 const P = preload("res://ui/palettes.gd")
 const Report = preload("res://simulation/debug/profile_report.gd")
 const TARGETS := [Vector2i(1024,600),Vector2i(1366,768),Vector2i(2560,1440)]
-const MARGIN := 4
 const PAGE_WIDTH := 2048
 const PAGE_HEIGHT := 2048
 const PAD := 2
@@ -15,7 +14,8 @@ var _layout_view: SubViewport
 var _shell: Shell
 var _capture_view: SubViewport
 var _background: ColorRect
-var _key: ProbeKey
+var _fascia_background: ColorRect
+var _keys: Array[ProbeKey] = []
 var _label: Label
 var _driver := ""
 var _report := {}
@@ -55,14 +55,22 @@ func _ready() -> void:
 	_background = ColorRect.new()
 	_background.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	_capture_view.add_child(_background)
-	_key = ProbeKey.new()
-	_key.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	_key.paint_path = ProbeKey.Path.SKIN_ONLY
-	_capture_view.add_child(_key)
-	_output = Report.directory().path_join("shell_bake_generate_%s_%d" % [Time.get_datetime_string_from_system(true).replace(":","-"),OS.get_process_id()])
+	_capture_view.size_2d_override_stretch = true
+	_fascia_background = ColorRect.new()
+	_fascia_background.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_capture_view.add_child(_fascia_background)
+	for slot in range(10):
+		var key := ProbeKey.new()
+		key.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		key.paint_path = ProbeKey.Path.SKIN_ONLY
+		key.texture_filter = CanvasItem.TEXTURE_FILTER_LINEAR
+		_capture_view.add_child(key)
+		key.hide()
+		_keys.append(key)
+	_output = Report.directory().path_join("shell_bake_generate_v2_%s_%d" % [Time.get_datetime_string_from_system(true).replace(":","-"),OS.get_process_id()])
 	_assets = ProjectSettings.globalize_path(Profile.DIRECTORY)
 	_report = Report.metadata()
-	_report.merge({"protocol":"shell-bake-generate-v1","driver":_driver,"gpu":RenderingServer.get_video_adapter_name(),
+	_report.merge({"protocol":"shell-bake-generate-v2","driver":_driver,"gpu":RenderingServer.get_video_adapter_name(),
 		"sources":Profile.source_hashes(),"generator_sha256":FileAccess.get_sha256("res://tests/shell_bake_generate.gd"),"profiles":[],"complete":false})
 	if DirAccess.make_dir_recursive_absolute(_output) != OK or DirAccess.make_dir_recursive_absolute(_assets) != OK:
 		_fail("Cannot create output directories")
@@ -101,7 +109,8 @@ static func outside_matches(image: Image, backdrop: Image, crop: Rect2i) -> bool
 	return true
 
 func _capture() -> Image:
-	_key.queue_redraw()
+	for key in _keys:
+		key.queue_redraw()
 	await get_tree().process_frame
 	await RenderingServer.frame_post_draw
 	var image := _capture_view.get_texture().get_image()
@@ -110,9 +119,23 @@ func _capture() -> Image:
 	return image
 
 func _state(state: String) -> void:
-	_key.configure("" if state == "disabled" else "MAIN","F15","F15")
-	_key.subsystem_active = state in ["selected","selected_pressed"]
-	_key.flashing = state in ["pressed","selected_pressed"]
+	for key in _keys:
+		key.configure("" if state == "disabled" else "MAIN","F15","F15")
+		key.subsystem_active = state in ["selected","selected_pressed"]
+		key.flashing = state in ["pressed","selected_pressed"]
+
+# Mask legal crops with their exact backdrop bytes before testing
+# the whole framebuffer. No O(pixels * slots) script loop.
+static func outside_bank_matches(image: Image, backdrop: Image, crops: Array[Rect2i]) -> bool:
+	if image == null or backdrop == null or image.is_empty() or image.get_size() != backdrop.get_size():
+		return false
+	var masked := image.duplicate() as Image
+	var bounds := Rect2i(Vector2i.ZERO,image.get_size())
+	for crop in crops:
+		if not bounds.encloses(crop):
+			return false
+		masked.blit_rect(backdrop,crop,crop.position)
+	return masked.get_data() == backdrop.get_data()
 
 # Deterministic shelf packing with two pixels reserved around every region.
 static func pack_sizes(sizes: Array[Vector2i]) -> Dictionary:
@@ -144,15 +167,24 @@ static func blit_padded(atlas: Image, image: Image, region: Rect2i) -> void:
 			if x < 0 or y < 0 or x >= image.get_width() or y >= image.get_height():
 				atlas.set_pixelv(region.position+Vector2i(x,y),image.get_pixel(clampi(x,0,image.get_width()-1),clampi(y,0,image.get_height()-1)))
 
+static func projection_matches(transform: Transform2D, factor: Vector2) -> bool:
+	return Profile.near(transform.x,Vector2(factor.x,0)) and Profile.near(transform.y,Vector2(0,factor.y)) and Profile.near(transform.origin,Vector2.ZERO)
+
 func _run() -> void:
 	for physical in TARGETS:
 		var logical := logical_size(physical)
 		_layout_view.size = logical
+		_capture_view.size = physical
+		_capture_view.size_2d_override = logical
+		_background.size = Vector2(logical)
 		await get_tree().process_frame
 		await get_tree().process_frame
 		await get_tree().process_frame
 		var factor := Vector2(physical)/Vector2(logical)
-		var root_projection := Transform2D(0.0,factor,0.0,Vector2.ZERO)
+		var root_projection := _capture_view.get_final_transform()
+		if not projection_matches(root_projection,factor):
+			_fail("Viewport stretch projection mismatch")
+			return
 		for palette in P.IDS:
 			_label.text = "MERIDIAN // GENERATING MFD ATLAS\n%s / %s" % [str(physical),palette]
 			_shell.apply_palette(palette)
@@ -165,8 +197,11 @@ func _run() -> void:
 			var captures: Array[Image] = []
 			var sizes: Array[Vector2i] = []
 			var occupied: Array[Rect2i] = []
-			_key.palette_id = palette
-			_key.theme = P.make_theme(palette)
+			_background.color = P.color(palette,"background")
+			_fascia_background.color = P.color(palette,"panel").lerp(P.color(palette,"panel_alt"),0.45)
+			_fascia_background.position = _shell.fascia.get_global_rect().position
+			_fascia_background.size = _shell.fascia.size
+			var by_slot: Array = []
 			for slot in range(_shell.buttons.size()):
 				_label.text = "MERIDIAN // GENERATING MFD ATLAS\n%s / %s / SLOT %d" % [str(physical),palette,slot+1]
 				var button: Control = _shell.buttons[slot]
@@ -189,35 +224,50 @@ func _run() -> void:
 						_fail("Physical key crops overlap")
 						return
 				occupied.append(crop)
-				var full_size := crop.size+Vector2i(MARGIN*2,MARGIN*2)
-				_capture_view.size = full_size
-				_background.size = Vector2(full_size)
-				_background.color = P.color(palette,"panel").lerp(P.color(palette,"panel_alt"),0.45) if slot < 7 else P.color(palette,"background")
-				_key.position = transform.origin-Vector2(crop.position)+Vector2(MARGIN,MARGIN)
-				_key.scale = factor
-				_key.size = button.size
-				_key.vertical = slot >= 7
-				_key.hide()
-				var backdrop := await _capture()
-				_key.show()
-				var local_crop := Rect2i(Vector2i(MARGIN,MARGIN),crop.size)
+				var key := _keys[slot]
+				key.palette_id = palette
+				key.theme = P.make_theme(palette)
+				key.position = button.get_global_transform_with_canvas().origin
+				key.scale = Vector2.ONE
+				key.size = button.size
+				key.vertical = slot >= 7
+				key.hide()
+				if not Profile.near(Profile.project(key).origin,transform.origin) or key.size != button.size:
+					_fail("Capture key geometry mismatch")
+					return
 				entries[str(slot)] = {"axis_x":transform.x,"axis_y":transform.y,"origin":transform.origin,
 					"extent":button.size,"vertical":slot>=7,"crop":crop,"regions":{}}
-				var seen: Array[PackedByteArray] = []
-				for state in Profile.STATES:
-					_state(state)
-					var image := await _capture()
-					if image == null or image.is_empty() or image.get_size() != full_size or not outside_matches(image,backdrop,local_crop):
-						_fail("Skin exceeded reserved crop or capture invalid: slot %d %s" % [slot,state])
-						return
-					var clipped := image.get_region(local_crop)
+				by_slot.append([])
+			var backdrop := await _capture()
+			if backdrop == null or backdrop.is_empty() or backdrop.get_size() != physical:
+				_fail("Full framebuffer backdrop capture invalid")
+				return
+			for key in _keys:
+				key.show()
+			for state in Profile.STATES:
+				_label.text = "MERIDIAN // GENERATING MFD ATLAS V2\n%s / %s / %s" % [str(physical),palette,state]
+				_state(state)
+				var image := await _capture()
+				if image == null or image.is_empty() or image.get_size() != physical or not outside_bank_matches(image,backdrop,occupied):
+					_fail("Skin exceeded reserved bank or full capture invalid: %s" % state)
+					return
+				for slot in range(_keys.size()):
+					var crop: Rect2i = occupied[slot]
+					var clipped := image.get_region(crop)
 					var data := clipped.get_data()
-					if data == backdrop.get_region(local_crop).get_data() or seen.has(data):
-						_fail("Blank or duplicate skin capture: slot %d %s" % [slot,state])
+					if data == backdrop.get_region(crop).get_data():
+						_fail("Blank skin capture: slot %d %s" % [slot,state])
 						return
-					seen.append(data)
+					for prior: Image in by_slot[slot]:
+						if data == prior.get_data():
+							_fail("Duplicate skin capture: slot %d %s" % [slot,state])
+							return
+					by_slot[slot].append(clipped)
+			# Preserve existing slot-major packing order.
+			for slot in range(_keys.size()):
+				for clipped: Image in by_slot[slot]:
 					captures.append(clipped)
-					sizes.append(crop.size)
+					sizes.append(clipped.get_size())
 			var packing := pack_sizes(sizes)
 			if packing.is_empty():
 				_fail("Atlas exceeds bounded page")
@@ -245,7 +295,7 @@ func _run() -> void:
 			if loaded.get_data() != atlas.get_data():
 				_fail("Atlas PNG roundtrip differs")
 				return
-			var meta := {"schema":1,"driver":_driver,"palette":palette,"physical":physical,
+			var meta := {"schema":Profile.SCHEMA,"driver":_driver,"palette":palette,"physical":physical,
 				"logical":Vector2(logical),"sources":Profile.source_hashes(),"atlas_size":atlas.get_size(),"entries":entries}
 			var file := FileAccess.open(ProjectSettings.globalize_path(resource_path),FileAccess.WRITE)
 			if file == null:
@@ -257,7 +307,7 @@ func _run() -> void:
 			file.close()
 			_report.profiles.append({"resource":resource_path,"png":png_path,"sha256":FileAccess.get_sha256(png_path),
 				"physical":str(physical),"logical":str(logical),"palette":palette,"size":str(atlas.get_size()),"rgba8_bytes":atlas.get_width()*atlas.get_height()*4,
-				"slots":entries.size(),"regions":n,"geometry":entries})
+				"slots":entries.size(),"regions":n,"geometry":entries,"viewport_projection":str(root_projection),"capture_mode":"full_stretched_viewport","skin_passes":Profile.STATES.size()})
 			_write_report()
 	_layout_view.render_target_update_mode = SubViewport.UPDATE_DISABLED
 	_capture_view.render_target_update_mode = SubViewport.UPDATE_DISABLED

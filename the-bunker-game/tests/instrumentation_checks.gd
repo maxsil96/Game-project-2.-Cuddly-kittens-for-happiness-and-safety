@@ -538,3 +538,8 @@ static func _check_baked_profile(check: Callable) -> void:
 	imported = source.duplicate() as Image
 	imported.set_pixel(0,0,Color.WHITE)
 	check.call(not BakeVerifier.compare_atlas_import(source,imported,regions).pass, "Import audit rejects visible changes even outside regions")
+
+	var crops: Array[Rect2i] = [Rect2i(1,1,6,6)]
+	check.call(BakeGenerator.outside_bank_matches(source,source,crops), "Bank crop audit accepts stable backdrop")
+	check.call(not BakeGenerator.outside_bank_matches(imported,source,crops), "Bank crop audit rejects changes outside reserved crops")
+	check.call(BakedProfile.SCHEMA == 2, "Old local-scaled profiles excluded")

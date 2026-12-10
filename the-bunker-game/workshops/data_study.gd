@@ -10,7 +10,7 @@ func _ready() -> void:
 	heading.add_theme_font_size_override("font_size", 17)
 	add_child(heading)
 	var note := Label.new()
-	note.text = "A / persistent generated register + cartridge library + recessed reader"
+	note.text = "A1 / CARTRIDGE A — approved working baseline; screen and content studies"
 	note.add_theme_font_size_override("font_size", 12)
 	add_child(note)
 	var toolbar := HBoxContainer.new()
@@ -19,20 +19,20 @@ func _ready() -> void:
 	for caption in ["POPULATED FIXTURE", "EMPTY ARCHIVE"]:
 		fixture.add_item(caption)
 	toolbar.add_child(fixture)
-	var art := OptionButton.new()
-	for caption in ["CARTRIDGE A / INSET LABEL", "CARTRIDGE B / PRINTED LABEL", "ORIGINAL SVG / 1x"]:
-		art.add_item(caption)
-	toolbar.add_child(art)
-	var layout := OptionButton.new()
-	for caption in ["A1 / COMPACT REGISTER", "A2 / WIDER REGISTER"]:
-		layout.add_item(caption)
-	toolbar.add_child(layout)
+	var housing := OptionButton.new()
+	for caption in ["S1 / BEVELED DISPLAY", "S2 / FLUSH DISPLAY"]:
+		housing.add_item(caption)
+	toolbar.add_child(housing)
+	var browser := OptionButton.new()
+	for caption in ["I1 / ICON INDEX", "I2 / DETAIL INDEX"]:
+		browser.add_item(caption)
+	toolbar.add_child(browser)
 	sample = ArchiveStudy.new()
 	sample.custom_minimum_size = Vector2(936, 420)
 	add_child(sample)
 	fixture.item_selected.connect(func(index: int) -> void: sample.set_empty(index == 1))
-	art.item_selected.connect(func(index: int) -> void: sample.binder_style = index; sample.queue_redraw())
-	layout.item_selected.connect(func(index: int) -> void: sample.wide_register = index == 1; sample.refresh())
+	housing.item_selected.connect(func(index: int) -> void: sample.screen_style = index; sample.queue_redraw())
+	browser.item_selected.connect(func(index: int) -> void: sample.index_style = index; sample.refresh())
 	var instructions := Label.new()
 	instructions.text = "Click a generated report to read it; click a binder to browse; click a file to select, OPEN to read.\nRECORD INDEX restores the originating library or report overview. All records and controls are synthetic."
 	instructions.add_theme_font_size_override("font_size", 11)
@@ -46,7 +46,6 @@ class ArchiveStudy:
 	extends Control
 	const P = preload("res://ui/palettes.gd")
 	const Cap = preload("res://ui/instrumentation/compact_instrument_button.gd")
-	const ORIGINAL = preload("res://assets/illustrations/data_binder.svg")
 	const ICONS = [
 		preload("res://assets/illustrations/data_manual.svg"),
 		preload("res://assets/illustrations/data_message.svg"),
@@ -74,8 +73,8 @@ class ArchiveStudy:
 		["Polar research summary"]]
 	var palette_id := "phosphor"
 	var empty := false
-	var binder_style := 0
-	var wide_register := false
+	var screen_style := 0
+	var index_style := 0
 	var category := -1
 	var report := -1
 	var file := -1
@@ -216,7 +215,7 @@ class ArchiveStudy:
 			refresh()
 
 	func _left_width() -> float:
-		return 310.0 if wide_register else 276.0
+		return 276.0
 
 	func _right_x() -> float:
 		return _left_width() + 6.0
@@ -230,10 +229,18 @@ class ArchiveStudy:
 		return Rect2(_right_x() + 8 + index * 49, 62, 46, 90)
 
 	func _row_rect(index: int) -> Rect2:
-		return Rect2(7, 86 + index * 37, _left_width() - 14, 36)
+		return Rect2(12, 103 + index * 37, _left_width() - 24, 35)
 
 	func _file_rect(index: int) -> Rect2:
-		return Rect2(_right_x() + 17 + index * 135, 205, 124, 84)
+		if index_style == 1:
+			return Rect2(_right_x() + 16, 215 + index * 39, size.x - _right_x() - 32, 36)
+		var cell := _file_cell(index)
+		var icon_size := Vector2(88, 68) if category == 2 else Vector2(52, 52)
+		return Rect2(cell.position + Vector2((cell.size.x - icon_size.x) * 0.5, 0), icon_size)
+
+	func _file_cell(index: int) -> Rect2:
+		var step := 156.0 if category == 2 else 122.0
+		return Rect2(_right_x() + 18 + index * step, 222, step - 6, 100)
 
 	func refresh() -> void:
 		if not is_node_ready():
@@ -250,7 +257,7 @@ class ArchiveStudy:
 		_put(caps.next, Rect2(63, 390, 52, 23), not software)
 		caps.prev.disabled = page == 0
 		caps.next.disabled = empty or page == 1
-		_put(caps.open, Rect2(size.x - 75, 384, 65, 24), not software and category >= 0 and not reading)
+		_put(caps.open, Rect2(size.x - 81, 384, 65, 24), not software and category >= 0 and not reading)
 		caps.open.disabled = file < 0
 		for index in range(rows.size()):
 			_put(rows[index], _row_rect(index), not software and not empty and page * 7 + index < REPORTS.size())
@@ -274,13 +281,61 @@ class ArchiveStudy:
 		_line(rect.position, Vector2(rect.end.x, rect.position.y), "border")
 		_line(Vector2(rect.position.x, rect.end.y - 1), rect.end - Vector2(0, 1))
 
+	# Palette-relative edges: the light palette also has a recessed surface.
+	# Two screen housing studies share exactly the same content aperture.
 	func _screen(rect: Rect2) -> void:
+		var plate := _ink("panel").lerp(_ink("panel_alt"), 0.45)
+		var edge := plate.lerp(_ink("border_bright"), 0.50)
+		var shadow := plate.lerp(_ink("text_bright") if palette_id == "avionics_white" else _ink("background"), 0.42)
+		var inner := rect.grow(-6)
 		draw_rect(rect, _ink("border"))
-		draw_rect(rect.grow(-1), _ink("panel_alt"))
-		var inner := rect.grow(-3)
+		draw_rect(rect.grow(-1), plate)
+		if screen_style == 0:
+			# Bevel with a dark upper/left well and lit lower/right lip.
+			draw_rect(rect.grow(-2), shadow)
+			draw_rect(Rect2(rect.position + Vector2(3, rect.size.y - 5), Vector2(rect.size.x - 6, 3)), edge)
+			draw_rect(Rect2(rect.end.x - 5, rect.position.y + 3, 3, rect.size.y - 8), edge)
+		else:
+			draw_rect(rect.grow(-2), _ink("panel_alt"))
+			draw_rect(rect.grow(-4), shadow)
+			draw_rect(Rect2(rect.position + Vector2(5, rect.size.y - 5), Vector2(rect.size.x - 10, 1)), edge)
 		draw_rect(inner, _ink("background"))
-		draw_rect(Rect2(inner.position, Vector2(inner.size.x, 2)), _ink("background").lerp(_ink("border"), 0.18))
-		_line(Vector2(inner.position.x, inner.end.y), Vector2(inner.end.x, inner.end.y), "border_bright")
+		draw_rect(Rect2(inner.position, Vector2(inner.size.x, 2)), shadow.lerp(_ink("background"), 0.45))
+
+	func _section(x: float, y: float, title: String, code: String, right: float) -> void:
+		_text(x, y, title, 12, "text_bright")
+		_text(right - 70, y, code, 10, "muted", 70, HORIZONTAL_ALIGNMENT_RIGHT)
+
+	func _screen_title(x: float, title: String, context: String) -> void:
+		_text(x, 185, title, 13, "text_bright", size.x - x - 155)
+		_text(size.x - 145, 185, context, 10, "muted", 125, HORIZONTAL_ALIGNMENT_RIGHT)
+		_line(Vector2(x,193),Vector2(size.x-18,193))
+
+	func _field(x: float, y: float, key: String, value: String, role: String = "text") -> void:
+		_text(x, y, key, 10, "muted", 74)
+		_text(x + 78, y, value, 12, role, size.x - x - 96)
+
+	func _wrap(value: String, width: float, fs: int) -> Array[String]:
+		var lines: Array[String] = []
+		var font := P.technical_font()
+		for paragraph in value.split("\n"):
+			var line := ""
+			for word in paragraph.split(" "):
+				var candidate := word if line.is_empty() else line + " " + word
+				if not line.is_empty() and font.get_string_size(candidate, HORIZONTAL_ALIGNMENT_LEFT, -1, fs).x > width:
+					lines.append(line)
+					line = word
+				else:
+					line = candidate
+			lines.append(line)
+		return lines
+
+	func _body(x: float, y: float, value: String, limit: float, fs: int = 12) -> void:
+		for line in _wrap(value, size.x - x - 23, fs):
+			if y > limit:
+				break
+			_text(x,y,line,fs,"text",size.x-x-23)
+			y += 18
 
 	func _draw_binder(index: int) -> void:
 		var rect := _binder_rect(index)
@@ -297,31 +352,26 @@ class ArchiveStudy:
 		if pressed:
 			face = _ink("panel")
 		draw_set_transform(rect.position)
-		if binder_style == 2:
-			draw_rect(Rect2(1, 1, 44, 88), _ink("text_bright") if selected else face)
-			draw_texture_rect(ORIGINAL, Rect2(0, 0, 46, 90), false, _ink("background" if selected else "accent"))
-		else:
-			var outline := PackedVector2Array([Vector2(1,1), Vector2(40,1), Vector2(45,6), Vector2(45,89), Vector2(1,89)])
-			draw_colored_polygon(outline, face)
-			draw_polyline(PackedVector2Array([Vector2(1,89), Vector2(1,1), Vector2(40,1), Vector2(45,6), Vector2(45,89), Vector2(1,89)]), _ink("border_bright" if selected or hover else "border"))
-			draw_rect(Rect2(3, 3, 2, 84), _ink("border_bright"))
-			draw_rect(Rect2(8, 8, 31, 57), _ink("background") if binder_style == 0 else _ink("muted"))
-			if binder_style == 0:
-				draw_rect(Rect2(8, 8, 31, 57), _ink("border"), false)
-				_line(Vector2(9,64), Vector2(38,64), "border_bright")
-			draw_rect(Rect2(8, 69, 31, 11), _ink("background"))
-			_line(Vector2(9,84), Vector2(37,84))
-			_line(Vector2(9,86), Vector2(37,86))
-			if selected:
-				draw_rect(Rect2(1, 2, 3, 85), _ink("accent"))
+		var outline := PackedVector2Array([Vector2(1,1), Vector2(40,1), Vector2(45,6), Vector2(45,89), Vector2(1,89)])
+		draw_colored_polygon(outline, face)
+		draw_polyline(PackedVector2Array([Vector2(1,89), Vector2(1,1), Vector2(40,1), Vector2(45,6), Vector2(45,89), Vector2(1,89)]), _ink("border_bright" if selected or hover else "border"))
+		draw_rect(Rect2(3, 3, 2, 84), _ink("border_bright"))
+		draw_rect(Rect2(8, 8, 31, 57), _ink("background"))
+		draw_rect(Rect2(8, 8, 31, 57), _ink("border"), false)
+		_line(Vector2(9,64), Vector2(38,64), "border_bright")
+		draw_rect(Rect2(8, 69, 31, 11), _ink("background"))
+		_line(Vector2(9,84), Vector2(37,84))
+		_line(Vector2(9,86), Vector2(37,86))
+		if selected:
+			draw_rect(Rect2(1, 2, 3, 85), _ink("accent"))
 		var font := P.technical_font()
-		var ink := _ink("background" if (binder_style == 2 and selected) or binder_style == 1 else "text_bright")
+		var ink := _ink("text_bright")
 		draw_set_transform(rect.position + Vector2(33, 63), -PI * 0.5)
 		draw_string(font, Vector2.ZERO, NAMES[index], HORIZONTAL_ALIGNMENT_CENTER, 54, 10, ink)
 		draw_set_transform(rect.position + Vector2(19, 63), -PI * 0.5)
 		draw_string(font, Vector2.ZERO, CODES[index], HORIZONTAL_ALIGNMENT_CENTER, 54, 8, ink)
 		draw_set_transform(rect.position)
-		draw_string(font, Vector2(8, 78 if binder_style != 2 else 75), mark, HORIZONTAL_ALIGNMENT_CENTER, 31, 10, _ink("background" if binder_style == 2 and selected else "accent"))
+		draw_string(font, Vector2(8, 78), mark, HORIZONTAL_ALIGNMENT_CENTER, 31, 10, _ink("accent"))
 		draw_set_transform(Vector2.ZERO)
 
 	func _draw() -> void:
@@ -343,11 +393,13 @@ class ArchiveStudy:
 		var unread := total - read_reports.size() - read_files.size()
 		_text(size.x-276,22,"TOTAL %02d   UNREAD %02d" % [total,unread],11,"text_bright",166,HORIZONTAL_ALIGNMENT_RIGHT)
 		_plate(Rect2(0,44,_left_width(),376))
-		_text(8,59,"// INFORMATION REGISTER",12,"accent")
-		_text(8,73,"%02d GENERATED / PAGE %02d" % [0 if empty else REPORTS.size(),page+1],10,"muted")
-		_screen(Rect2(4,79,_left_width()-8,303))
+		_section(9,59,"INFORMATION REGISTER","AUTO",_left_width()-9)
+		_screen(Rect2(5,65,_left_width()-10,317))
+		_text(15,86,"%02d GENERATED REPORTS" % (0 if empty else REPORTS.size()),10,"muted")
+		_text(_left_width()-66,86,"ISSUED",10,"muted",50,HORIZONTAL_ALIGNMENT_RIGHT)
+		_line(Vector2(14,94),Vector2(_left_width()-14,94))
 		if empty:
-			_text(12,100,"NO GENERATED REPORTS",11,"muted")
+			_text(15,117,"No generated reports received.",11,"muted")
 		for index in range(7):
 			var rect := _row_rect(index)
 			var absolute := page * 7 + index
@@ -355,29 +407,33 @@ class ArchiveStudy:
 				var item: Array = REPORTS[absolute]
 				if report == absolute or rows[index].is_hovered():
 					draw_rect(rect,_ink("active_bg"))
-				draw_rect(Rect2(rect.position+Vector2(3,7),Vector2(2,20)),_ink("accent" if report == absolute else "border"))
-				_text(rect.position.x+9,rect.position.y+13,item[0],11,"text" if read_reports.has(absolute) else "text_bright",rect.size.x-16)
-				_text(rect.position.x+9,rect.position.y+27,"WX / "+str(item[1]),10,"muted")
+				if report == absolute:
+					draw_rect(Rect2(rect.position,Vector2(2,rect.size.y)),_ink("accent"))
+				elif not read_reports.has(absolute):
+					draw_rect(Rect2(rect.position+Vector2(3,7),Vector2(4,4)),_ink("accent"))
+				_text(rect.position.x+10,rect.position.y+13,str(item[0]).trim_prefix("WX-01 / "),11,"text" if read_reports.has(absolute) else "text_bright",rect.size.x-62)
+				_text(rect.position.x+10,rect.position.y+27,"WX-01 / "+str(item[2]).to_upper(),9,"muted",rect.size.x-16)
+				_text(rect.end.x-44,rect.position.y+13,item[1],11,"text",40,HORIZONTAL_ALIGNMENT_RIGHT)
 				_line(Vector2(rect.position.x,rect.end.y),rect.end)
 		_text(_left_width()-82,405,"%02d / %02d" % [page+1,1 if empty else 2],10,"muted")
 		# One common mounting plate for the shelf and contextual screen.
 		_plate(Rect2(rx,44,rw,376))
-		_text(rx+8,59,"// TECHNICAL LIBRARY",12,"accent")
+		_section(rx+8,59,"TECHNICAL LIBRARY","LOCAL",size.x-9)
 		draw_rect(Rect2(rx+5,61,rw-10,94),_ink("background"))
 		_line(Vector2(rx+5,155),Vector2(size.x-5,155),"border_bright")
 		for index in range(NAMES.size()):
 			_draw_binder(index)
 		# Deliberately reserve the remaining shelf for real future categories.
 		_screen(Rect2(rx+4,162,rw-8,254))
-		var x := rx+15
+		var x := rx+18
 		if reading:
 			_draw_reader(x)
 		elif category >= 0:
 			_draw_browser(x)
 		else:
-			_text(x,184,"// INFORMATION OVERVIEW",12,"accent")
-			_text(x,210,"LOCAL RECORDS",11,"muted")
-			_text(x+116,210,"%02d" % total,18,"text_bright")
+			_screen_title(x,"Archive overview","LOCAL INDEX")
+			_text(x,215,"LOCAL RECORDS",11,"muted")
+			_text(x+116,215,"%02d" % total,18,"text_bright")
 			_text(x,234,"UNREAD",11,"muted")
 			_text(x+116,234,"%02d" % unread,18,"text_bright")
 			_line(Vector2(x,246),Vector2(size.x-15,246))
@@ -386,50 +442,125 @@ class ArchiveStudy:
 			_text(x,287,"LIBRARY RECORDS",11,"muted")
 			_text(x+155,287,"%02d" % (0 if empty else 11),12,"text")
 
+	const TYPES = ["DOCUMENT / MANUAL", "CORRESPONDENCE", "SOFTWARE PACKAGE", "VTR MEDIA", "DIRECTORY", "RESEARCH DOCUMENT"]
+
 	func _draw_browser(x: float) -> void:
-		_text(x,184,"// "+str(NAMES[category])+" / RECORD INDEX",12,"accent")
-		if empty:
-			_text(x,211,"NO LOCAL RECORDS",11,"muted")
-			return
 		var records := _category_files()
+		var count := 0 if empty else records.size()
+		_screen_title(x,str(NAMES[category]).capitalize()+" / Record index","%02d RECORDS" % count)
+		if empty:
+			_text(x,219,"No local records in this category.",12,"muted")
+			return
 		for index in range(records.size()):
 			var r := _file_rect(index)
-			var icon_size := Vector2(52,52) if category != 2 else Vector2(70,54)
-			var icon_rect := Rect2(r.position+Vector2((r.size.x-icon_size.x)*0.5,0),icon_size)
-			if index == file or files[index].is_hovered():
-				draw_rect(icon_rect,_ink("active_bg"))
-			draw_texture_rect(ICONS[category],icon_rect,false,_ink("accent"))
-			_text(r.position.x,r.position.y+70,records[index],10,"text_bright" if file == index else "text",r.size.x,HORIZONTAL_ALIGNMENT_CENTER)
-		_line(Vector2(x,374),Vector2(size.x-15,374))
-		_text(x,400,"SELECTED: "+str(records[file]) if file >= 0 else "SELECT RECORD",11,"muted",size.x-x-82)
+			var selected := index == file
+			var hovered := files[index].is_hovered()
+			var unread := not read_files.has(records[index])
+			if index_style == 0:
+				if selected or hovered:
+					draw_rect(r,_ink("active_bg"))
+					if selected:
+						draw_rect(r,_ink("accent"),false)
+				draw_texture_rect(ICONS[category],r,false,_ink("text_bright" if selected else "accent"))
+				if unread:
+					draw_rect(Rect2(r.end-Vector2(5,r.size.y),Vector2(5,5)),_ink("accent"))
+				var cell := _file_cell(index)
+				var lines := _wrap(records[index],cell.size.x-4,10)
+				for line_index in range(mini(2,lines.size())):
+					_text(cell.position.x,r.end.y+13+line_index*12,lines[line_index],10,"text_bright" if selected else "text",cell.size.x,HORIZONTAL_ALIGNMENT_CENTER)
+			else:
+				if selected or hovered:
+					draw_rect(r,_ink("active_bg"))
+				if selected:
+					draw_rect(Rect2(r.position,Vector2(2,r.size.y)),_ink("accent"))
+				var icon := Rect2(r.position+Vector2(7,3),Vector2(30,30))
+				draw_texture_rect(ICONS[category],icon,false,_ink("accent"))
+				_text(r.position.x+45,r.position.y+14,records[index],12,"text_bright" if selected or unread else "text",r.size.x-112)
+				_text(r.position.x+45,r.position.y+28,TYPES[category],9,"muted")
+				_text(r.end.x-57,r.position.y+17,"NEW" if unread else "READ",10,"accent" if unread else "muted",48,HORIZONTAL_ALIGNMENT_RIGHT)
+				_line(Vector2(r.position.x,r.end.y),r.end)
+		_line(Vector2(x,361),Vector2(size.x-18,361))
+		if file >= 0:
+			_text(x,376,"SELECTED / "+str(TYPES[category]),9,"muted")
+			_text(x,397,records[file],12,"text_bright",size.x-x-90)
+		else:
+			_text(x,389,"Select a record to inspect.",11,"muted")
 
 	func _draw_reader(x: float) -> void:
-		var subject := ""
-		var sender := ""
-		var body := ""
-		var footer := ""
 		if report >= 0:
 			var item: Array = REPORTS[report]
-			subject = item[0]
-			sender = "SOURCE: WX-01 / ISSUE: "+str(item[1])
-			body = item[3]
-			_text(x,184,"// GENERATED REPORT / READER",12,"accent")
+			_screen_title(x,"Automated report","GENERATED")
+			_text(x,215,str(item[0]).trim_prefix("WX-01 / "),15,"text_bright",size.x-x-24)
+			_field(x,234,"SOURCE","WX-01")
+			_field(x,251,"ISSUED",item[1])
+			_line(Vector2(x,260),Vector2(size.x-18,260))
+			_body(x,280,item[3],370)
+			_reader_footer(x,"LOCAL OBSERVATION / GENERATED RECORD")
+			return
+		var subject: String = _category_files()[file]
+		match category:
+			0:
+				_draw_document(x,subject,"Technical manual","REVISION","01 / WORKSHOP EXAMPLE","01 / OPERATING GUIDANCE\nInspect the equipment indication before issuing commands. Confirm the reported configuration and operating state.\n\nRefer to the applicable equipment procedure before servicing.")
+			1:
+				_draw_message(x,subject)
+			2:
+				_draw_package(x,subject)
+			3:
+				_draw_media(x,subject)
+			4:
+				_draw_document(x,subject,"Directory record","CLASS","INFRASTRUCTURE","Local reference directory.\n\nThis specimen illustrates the document reading layout. No node identities are supplied by the workshop.")
+			5:
+				_draw_document(x,subject,"Research document","CLASS","ENVIRONMENTAL","Research summary / synthetic specimen.\n\nDocument text is presented in authored case with stable margins and a separate metadata band.")
+
+	func _reader_footer(x: float, value: String, role: String = "muted") -> void:
+		_line(Vector2(x,379),Vector2(size.x-18,379))
+		_text(x,399,value,11,role,size.x-x-20)
+
+	func _draw_message(x: float, subject: String) -> void:
+		_screen_title(x,"Message reader","CORRESPONDENCE")
+		_field(x,215,"SUBJECT",subject,"text_bright")
+		var sample_message := subject == FILES[1][0]
+		_field(x,232,"SENDER","NET:7C04.91B2 / ID:Mel" if sample_message else "WORKSHOP FIXTURE")
+		_line(Vector2(x,242),Vector2(size.x-18,242))
+		var body := "I cant really vouch for the content but this is the forward of the latest entertainment update.\n\nIt consists of 20 payloads. So I'll let it crawl through the network. It's probably going to take some time." if sample_message else "Synthetic correspondence for evaluating the message reader."
+		_body(x,260,body,370)
+		if sample_message:
+			_reader_footer(x,"ATTACHMENT   D7C04004808.VTR","accent")
 		else:
-			subject = _category_files()[file]
-			sender = "SOURCE: LOCAL LIBRARY / SYNTHETIC RECORD"
-			body = "Synthetic content for the visual workshop.\nNo actual station record is opened."
-			if category == 1 and subject == FILES[1][0]:
-				sender = "SENDER: NET:7C04.91B2 / ID:Mel"
-				body = "I cant really vouch for the content but this is the forward\nof the latest entertainment update.\n\nIt consists of 20 payloads. So I'll let it crawl through\nthe network. It's probably going to take some time."
-				footer = "ATTACHMENT: D7C04004808.VTR"
-			_text(x,184,"// "+str(NAMES[category])+" / READER",12,"accent")
-		_text(x,205,"SUBJECT",10,"muted")
-		_text(x+60,205,subject,13,"text_bright",size.x-x-76)
-		_text(x,222,sender,10,"muted")
-		_line(Vector2(x,230),Vector2(size.x-15,230))
-		var y := 250.0
-		for line in body.split("\n"):
-			_text(x,y,line,12,"text",size.x-x-15)
-			y += 18
-		_line(Vector2(x,384),Vector2(size.x-15,384))
-		_text(x,402,footer if not footer.is_empty() else "LOCAL RECORD / WORKSHOP FIXTURE",11,"accent" if not footer.is_empty() else "muted")
+			_reader_footer(x,"LOCAL MESSAGE")
+
+	func _draw_document(x: float, subject: String, mode: String, key: String, value: String, body: String) -> void:
+		_screen_title(x,mode,"DOCUMENT")
+		_text(x,215,subject,16,"text_bright",size.x-x-22)
+		_field(x,235,key,value)
+		_line(Vector2(x,245),Vector2(size.x-18,245))
+		_body(x,265,body,370)
+		_reader_footer(x,"LOCAL DOCUMENT / WORKSHOP SPECIMEN")
+
+	func _draw_package(x: float, subject: String) -> void:
+		_screen_title(x,"Package inspection","SOFTWARE")
+		draw_texture_rect(ICONS[2],Rect2(x,209,88,68),false,_ink("accent"))
+		var tx := x + 104
+		_text(tx,218,subject,15,"text_bright",size.x-tx-20)
+		_field(tx,238,"TYPE","FIRMWARE" if subject == FILES[2][0] else "UTILITY")
+		_field(tx,255,"VERSION","WORKSHOP EXAMPLE")
+		_field(tx,272,"STATE","LOCAL PACKAGE / NOT INSTALLED")
+		_line(Vector2(x,288),Vector2(size.x-18,288))
+		_body(x,308,"Package metadata and description are shown independently of installation. This specimen has no executable payload.",370)
+		_reader_footer(x,"INSPECTION ONLY / NO INSTALL ACTION")
+
+	func _draw_media(x: float, subject: String) -> void:
+		_screen_title(x,"Media viewer","VTR")
+		var available_width := size.x - x - 20
+		var viewport := Rect2(x,204,minf(available_width*0.58,276.0),153)
+		draw_rect(viewport,_ink("background"))
+		draw_rect(viewport,_ink("border"),false)
+		_text(viewport.position.x+8,viewport.position.y+79,"NO PREVIEW PAYLOAD",11,"muted",viewport.size.x-16,HORIZONTAL_ALIGNMENT_CENTER)
+		var tx := viewport.end.x + 14
+		_text(tx,219,"FILE",10,"muted")
+		_text(tx,236,subject,12,"text_bright",size.x-tx-20)
+		_text(tx,259,"FORMAT",10,"muted")
+		_text(tx,276,"VTR",12,"text")
+		_text(tx,299,"PLAYBACK",10,"muted")
+		_text(tx,316,"UNAVAILABLE IN STUDY",10,"text",size.x-tx-20)
+		_reader_footer(x,"MEDIA FRAME STUDY / NO PLAYBACK")

@@ -36,6 +36,7 @@ class ArchiveStudy:
 	extends Control
 	const P = preload("res://ui/palettes.gd")
 	const Cap = preload("res://ui/instrumentation/compact_instrument_button.gd")
+	const ArchiveArt = preload("res://ui/instrumentation/archive_art.gd")
 	const ICONS = [
 		preload("res://assets/illustrations/data_manual.svg"),
 		preload("res://assets/illustrations/data_message.svg"),
@@ -432,24 +433,10 @@ class ArchiveStudy:
 		draw_line(a, b, _ink(role))
 
 	func _plate(rect: Rect2) -> void:
-		draw_rect(rect, _ink("panel").lerp(_ink("panel_alt"), 0.45))
-		_line(rect.position, Vector2(rect.end.x, rect.position.y), "border")
-		_line(Vector2(rect.position.x, rect.end.y - 1), rect.end - Vector2(0, 1))
+		ArchiveArt.plate(self, rect, palette_id)
 
-	# Palette-relative edges: the light palette also has a recessed surface.
-	# Approved S2 flush housing; preserve the content aperture.
 	func _screen(rect: Rect2) -> void:
-		var plate := _ink("panel").lerp(_ink("panel_alt"), 0.45)
-		var edge := plate.lerp(_ink("border_bright"), 0.50)
-		var shadow := plate.lerp(_ink("text_bright") if palette_id == "avionics_white" else _ink("background"), 0.42)
-		var inner := rect.grow(-6)
-		draw_rect(rect, _ink("border"))
-		draw_rect(rect.grow(-1), plate)
-		draw_rect(rect.grow(-2), _ink("panel_alt"))
-		draw_rect(rect.grow(-4), shadow)
-		draw_rect(Rect2(rect.position + Vector2(5, rect.size.y - 5), Vector2(rect.size.x - 10, 1)), edge)
-		draw_rect(inner, _ink("background"))
-		draw_rect(Rect2(inner.position, Vector2(inner.size.x, 2)), shadow.lerp(_ink("background"), 0.45))
+		ArchiveArt.screen(self, rect, palette_id)
 
 	func _section(x: float, y: float, title: String, code: String, right: float) -> void:
 		_text(x, y, title, 12, "text_bright")
@@ -522,41 +509,12 @@ class ArchiveStudy:
 	
 
 	func _draw_binder(index: int) -> void:
-		var rect := _binder_rect(index)
-		var selected := category == index
-		var hover := binders[index].is_hovered()
-		var pressed := binders[index].is_pressed()
 		var count: int = 0 if empty else _files_for(index).size()
 		var unread := count
 		for read_category in read_files.values():
 			if read_category == index:
 				unread -= 1
-		var mark := "%02d%s" % [count, "*" if unread > 0 else ""]
-		var face := _ink("active_bg" if selected or hover else "panel_alt")
-		if pressed:
-			face = _ink("panel")
-		draw_set_transform(rect.position)
-		var outline := PackedVector2Array([Vector2(1,1), Vector2(40,1), Vector2(45,6), Vector2(45,89), Vector2(1,89)])
-		draw_colored_polygon(outline, face)
-		draw_polyline(PackedVector2Array([Vector2(1,89), Vector2(1,1), Vector2(40,1), Vector2(45,6), Vector2(45,89), Vector2(1,89)]), _ink("border_bright" if selected or hover else "border"))
-		draw_rect(Rect2(3, 3, 2, 84), _ink("border_bright"))
-		draw_rect(Rect2(8, 8, 31, 57), _ink("background"))
-		draw_rect(Rect2(8, 8, 31, 57), _ink("border"), false)
-		_line(Vector2(9,64), Vector2(38,64), "border_bright")
-		draw_rect(Rect2(8, 69, 31, 11), _ink("background"))
-		_line(Vector2(9,84), Vector2(37,84))
-		_line(Vector2(9,86), Vector2(37,86))
-		if selected:
-			draw_rect(Rect2(1, 2, 3, 85), _ink("accent"))
-		var font := P.technical_font()
-		var ink := _ink("text_bright")
-		draw_set_transform(rect.position + Vector2(33, 63), -PI * 0.5)
-		draw_string(font, Vector2.ZERO, NAMES[index], HORIZONTAL_ALIGNMENT_CENTER, 54, 10, ink)
-		draw_set_transform(rect.position + Vector2(19, 63), -PI * 0.5)
-		draw_string(font, Vector2.ZERO, CODES[index], HORIZONTAL_ALIGNMENT_CENTER, 54, 8, ink)
-		draw_set_transform(rect.position)
-		draw_string(font, Vector2(8, 78), mark, HORIZONTAL_ALIGNMENT_CENTER, 31, 10, _ink("accent"))
-		draw_set_transform(Vector2.ZERO)
+		ArchiveArt.cartridge(self, _binder_rect(index), palette_id, NAMES[index], CODES[index], count, unread, category == index, binders[index].is_hovered(), binders[index].is_pressed())
 
 	func _draw() -> void:
 		if not is_node_ready():

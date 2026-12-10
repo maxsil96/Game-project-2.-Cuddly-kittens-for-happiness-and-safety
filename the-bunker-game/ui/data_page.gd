@@ -6,6 +6,7 @@ signal workspace_requested(workspace: String)
 signal index_requested
 const Palettes = preload("res://ui/palettes.gd")
 const CommandButton = preload("res://ui/command_button.gd")
+const ArchiveArt = preload("res://ui/instrumentation/archive_art.gd")
 const PresentationResources = preload("res://ui/presentation_resources.gd")
 var shared_resources: PresentationResources
 # Presentation-only examples, visible only with the explicit DATA SAMPLES fixture.
@@ -349,6 +350,9 @@ func _build_archive() -> void:
 		button.draw.connect(_draw_binder.bind(button, name))
 		button.mouse_entered.connect(button.queue_redraw)
 		button.mouse_exited.connect(button.queue_redraw)
+		button.button_down.connect(button.queue_redraw)
+		button.button_up.connect(button.queue_redraw)
+		button.resized.connect(button.queue_redraw)
 		_categories[name] = button
 	_shelf_space = Control.new()
 	_shelf_space.size_flags_horizontal = Control.SIZE_EXPAND_FILL
@@ -860,28 +864,7 @@ func _choose_record(row: CommandButton, pane: String) -> void:
 # label plate. Only changed binder state (or hover/resize) invalidates it.
 func _draw_binder(button: CommandButton, name: String) -> void:
 	var state: Array = button.get_meta("binder_display", [0, 0, false])
-	var count: int = state[0]
-	var unread: int = state[1]
-	var selected: bool = state[2]
-	var ink := Palettes.color(palette_id, "background" if selected else "accent")
-	var fill := Palettes.color(palette_id, "text_bright" if selected else ("active_bg" if button.is_hovered() else "panel_alt"))
-	var font: Font = button.get_theme_default_font()
-	var factor := button.size / BINDER_SIZE
-	button.draw_set_transform(Vector2.ZERO, 0.0, factor)
-	button.draw_rect(Rect2(1, 1, 44, 88), fill)
-	button.draw_texture_rect(BINDER_ART, Rect2(Vector2.ZERO, BINDER_SIZE), false, ink)
-	# Two inset text lanes in the label plate (x=7..38), separated at x=23.
-	# The short identifier is inset further from the spine's outer edge.
-	# Convert the lane center to a rotated font baseline.
-	var name_baseline := 30.0 + (font.get_ascent(10) - font.get_descent(10)) * 0.5
-	button.draw_set_transform(Vector2(name_baseline, 63) * factor, -PI * 0.5, factor)
-	button.draw_string(font, Vector2(0, 0), BINDER_NAMES[name], HORIZONTAL_ALIGNMENT_CENTER, 54, 10, ink)
-	var code_baseline := 17.0 + (font.get_ascent(8) - font.get_descent(8)) * 0.5
-	button.draw_set_transform(Vector2(code_baseline, 63) * factor, -PI * 0.5, factor)
-	button.draw_string(font, Vector2(0, 0), BINDER_CODES[name], HORIZONTAL_ALIGNMENT_CENTER, 54, 8, ink)
-	button.draw_set_transform(Vector2.ZERO, 0.0, factor)
-	button.draw_string(font, Vector2(5, 75), "%02d%s" % [count, "*" if unread > 0 else ""], HORIZONTAL_ALIGNMENT_CENTER, 36, 10, ink)
-	button.draw_set_transform(Vector2.ZERO)
+	ArchiveArt.cartridge(button, Rect2(Vector2.ZERO, button.size), palette_id, BINDER_NAMES[name], BINDER_CODES[name], int(state[0]), int(state[1]), bool(state[2]), button.is_hovered(), button.is_pressed())
 
 func _sync_categories() -> void:
 	for name in FILTERS:

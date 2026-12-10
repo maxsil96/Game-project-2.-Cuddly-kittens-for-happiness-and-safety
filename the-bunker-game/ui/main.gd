@@ -159,6 +159,8 @@ var _session_slots: Array[Dictionary] = []
 var _session_feedback := ""
 var _session_failed := false
 
+var _footer_clock_state_id := 0
+var _footer_clock_second := -1
 var _execution_timer: Timer
 var _execution_state_id := 0
 var _execution_elapsed := 0.0
@@ -1140,6 +1142,7 @@ func _refresh_logistics_traffic() -> void:
 			capture.end_scope()
 
 func _refresh_overview() -> void:
+	_refresh_station_clock()
 	if is_instance_valid(_logistics_page) and _logistics_page is ServiceCenterPage:
 		_refresh_service_instrument(_logistics_page as ServiceCenterPage)
 	elif page == WarehousePage.SERVICE:
@@ -2434,7 +2437,20 @@ func _confirm_quit() -> void:
 	if page == "settings" and _quit_confirmation:
 		get_tree().quit()
 
+# Read the same station timestamp as MAIN. Coalesce non-time publications
+# and refresh on render/session replacement even while CONFIG is paused.
+func _refresh_station_clock() -> void:
+	var source := station_session.state
+	var state_id := source.get_instance_id()
+	var second := source.scenario_seconds()
+	if state_id == _footer_clock_state_id and second == _footer_clock_second:
+		return
+	_footer_clock_state_id = state_id
+	_footer_clock_second = second
+	shell.station_clock.set_datetime(source.station_datetime())
+
 func _update_status() -> void:
+	_refresh_station_clock()
 	var time_caption := "PAUSED / %d×" % station_session.time_rate() if station_session.is_config_paused() else "TIME %d×" % station_session.time_rate()
 	if not station_session.logistics_debug_preset().is_empty():
 		time_caption = "TEST / " + time_caption

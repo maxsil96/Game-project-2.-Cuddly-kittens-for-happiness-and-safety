@@ -44,3 +44,16 @@ static func draw_recess(target: CanvasItem, rect: Rect2, palette_id: String, lip
 	if top_shadow:
 		target.draw_line(inset.position, Vector2(inset.end.x, inset.position.y), bg.darkened(0.35))
 	target.draw_line(Vector2(inset.position.x, inset.end.y), inset.end, P.color(palette_id, "border_bright"))
+
+# Shallow native status commands use identical artwork in both hosts.
+static func style_status_command(button: Button, id: String) -> void:
+	var roles := {"normal": ["panel", "border"], "hover": ["panel_alt", "border_bright"],
+		"pressed": ["active_bg", "accent"], "hover_pressed": ["active_bg", "accent"],
+		"disabled": ["background", "border"]}
+	for mode in roles:
+		var style := P.style(id, roles[mode][0], roles[mode][1])
+		style.content_margin_top = 0
+		style.content_margin_bottom = 0
+		style.content_margin_left = 5
+		style.content_margin_right = 5
+		button.add_theme_stylebox_override(mode, style)

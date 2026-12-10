@@ -29,6 +29,7 @@ class Fascia:
 	const P = preload("res://ui/palettes.gd")
 	const ExecutionIndicator = preload("res://ui/instrumentation/execution_indicator.gd")
 	const CommandButton = preload("res://ui/command_button.gd")
+	const StationClock = preload("res://ui/instrumentation/station_clock.gd")
 	const Softkey = preload("res://ui/instrumentation/instrument_softkey.gd")
 	const TactileAlertBar = preload("res://ui/instrumentation/instrument_alert_bar.gd")
 	const TactileMaintenance = preload("res://ui/instrumentation/instrument_maintenance_toggle.gd")
@@ -43,6 +44,7 @@ class Fascia:
 	var alert_bar: TactileAlertBar
 	var maintenance: TactileMaintenance
 	var activity: ExecutionIndicator
+	var station_clock: StationClock
 	var keys: Array[Softkey] = []
 	var status_row: HBoxContainer
 	var key_row: HBoxContainer
@@ -76,6 +78,11 @@ class Fascia:
 		activity.offset_top = -8
 		activity.offset_bottom = 8
 		activity.offset_right = activity.serial_housing_width()
+		station_clock = StationClock.new()
+		station_clock.activity = activity
+		left.add_child(station_clock)
+		# Fixed illustrative timestamp, no live station dependency.
+		station_clock.set_datetime({"year": 2042, "month": 6, "day": 21, "hour": 12, "minute": 34, "second": 56})
 		center_group = HBoxContainer.new()
 		center_group.add_theme_constant_override("separation", 16)
 		center_group.mouse_filter = Control.MOUSE_FILTER_IGNORE
@@ -153,19 +160,6 @@ class Fascia:
 		key_row.size = Vector2(maxf(0, size.x - 16), KEY_HEIGHT)
 		queue_redraw()
 
-	func _style_command(button: Button) -> void:
-		# Match PR86's installed 10 px TIME cap and palette state roles.
-		var roles := {"normal": ["panel", "border"], "hover": ["panel_alt", "border_bright"],
-			"pressed": ["active_bg", "accent"], "hover_pressed": ["active_bg", "accent"],
-			"disabled": ["background", "border"]}
-		for mode in roles:
-			var style := P.style(palette_id, roles[mode][0], roles[mode][1])
-			style.content_margin_top = 0
-			style.content_margin_bottom = 0
-			style.content_margin_left = 5
-			style.content_margin_right = 5
-			button.add_theme_stylebox_override(mode, style)
-
 	func set_palette(id: String) -> void:
 		palette_id = id
 		alert_bar.apply_palette(id)
@@ -175,7 +169,8 @@ class Fascia:
 			if key.palette_id != id:
 				key.palette_id = id
 				key.queue_redraw()
-		_style_command(time_status)
+		Console.style_status_command(time_status, id)
+		station_clock.apply_palette(id)
 		queue_redraw()
 
 	func set_navigation(slot: int) -> void:

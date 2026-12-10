@@ -4,6 +4,7 @@ signal slot_pressed(slot: int)
 signal maintenance_mode_requested
 signal time_rate_requested(rate: int)
 const CommandButton = preload("res://ui/command_button.gd")
+const StationClock = preload("res://ui/instrumentation/station_clock.gd")
 const Keys = preload("res://ui/mfd_keys.gd")
 const Palettes = preload("res://ui/palettes.gd")
 const Softkey = preload("res://ui/mfd_softkey.gd")
@@ -32,6 +33,7 @@ var maintenance_toggle: MaintenanceToggle
 var footer_row: HBoxContainer
 var footer_indicators: HBoxContainer
 var execution_indicator: ExecutionIndicator
+var station_clock: StationClock
 var status: Label
 var time_status: CommandButton
 var _time_target := 1
@@ -146,6 +148,10 @@ func _ready() -> void:
 	execution_indicator.offset_right = execution_indicator.serial_housing_width()
 	execution_indicator.offset_top = -ExecutionIndicator.HEIGHT * 0.5
 	execution_indicator.offset_bottom = ExecutionIndicator.HEIGHT * 0.5
+	station_clock = StationClock.new()
+	station_clock.name = "StationClock"
+	station_clock.activity = execution_indicator
+	left_space.add_child(station_clock)
 	footer_indicators = HBoxContainer.new()
 	footer_indicators.name = "CenteredIndicators"
 	footer_indicators.add_theme_constant_override("separation", 16)
@@ -270,20 +276,6 @@ func configure_time_rate(caption: String, rate: int, available: bool) -> void:
 		time_status.text = caption
 	time_status.show()
 
-func _style_time_rate(id: String) -> void:
-	# Shallow native cap: same palette roles as the instrument controls.
-	# The 16 px row and native hit region stay independent of painting.
-	var roles := {"normal": ["panel", "border"], "hover": ["panel_alt", "border_bright"],
-		"pressed": ["active_bg", "accent"], "hover_pressed": ["active_bg", "accent"],
-		"disabled": ["background", "border"]}
-	for mode in roles:
-		var style := Palettes.style(id, roles[mode][0], roles[mode][1])
-		style.content_margin_top = 0
-		style.content_margin_bottom = 0
-		style.content_margin_left = 5
-		style.content_margin_right = 5
-		time_status.add_theme_stylebox_override(mode, style)
-
 func set_fps_overlay_enabled(enabled: bool) -> void:
 	fps_status.visible = enabled
 	if enabled:
@@ -308,6 +300,7 @@ func _new_button(slot: int) -> Softkey:
 func invalidate_pointer_presses() -> void:
 	maintenance_toggle.cancel_press()
 	time_status.cancel_command_press()
+	station_clock.cancel_command_press()
 	for button in buttons:
 		button.cancel_command_press()
 
@@ -322,7 +315,8 @@ func apply_palette(id: String) -> void:
 	fascia.queue_redraw()
 	alert_bar.apply_palette(id)
 	execution_indicator.set_palette(id)
-	_style_time_rate(id)
+	ConsoleFascia.style_status_command(time_status, id)
+	station_clock.apply_palette(id)
 	maintenance_toggle.apply_palette(id)
 	if _maintenance_frame.visible:
 		_maintenance_frame.queue_redraw()

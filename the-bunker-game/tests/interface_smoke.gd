@@ -116,6 +116,7 @@ func _run() -> void:
 	await _test_compact_shell_layout()
 	await _test_execution_indicator()
 	await _test_footer_time_toggle()
+	await _test_footer_station_clock()
 	await _test_configuration_layout()
 	_test_prepared_strokes()
 	_test_mixed_geometry()
@@ -5716,12 +5717,56 @@ func _test_footer_time_toggle() -> void:
 	app.queue_free()
 	await process_frame
 
+func _station_clock_caption(stamp: Dictionary, date_visible: bool) -> String:
+	var caption := "%02d:%02d:%02d" % [stamp.hour, stamp.minute, stamp.second]
+	if date_visible:
+		caption += "  %04d-%02d-%02d" % [stamp.year, stamp.month, stamp.day]
+	return caption
+
+func _test_footer_station_clock() -> void:
+	var app = Scene.instantiate()
+	app.station_session = Session.new(TimingFixture.new())
+	root.add_child(app)
+	app.station_session.set_physics_process(false)
+	await process_frame
+	await process_frame
+	var session = app.station_session
+	var clock = app.shell.station_clock
+	var stamp: Dictionary = session.state.station_datetime()
+	check(clock.visible and clock.text == _station_clock_caption(stamp, false) and app._overview._clock.text.contains(clock.text), "Footer clock uses MAIN station time")
+	var publications := [0]
+	session.readings_changed.connect(func() -> void: publications[0] += 1)
+	var before_rate: int = session.time_rate()
+	_comms_click(clock.get_global_rect().get_center())
+	await process_frame
+	check(clock.show_date and clock.text == _station_clock_caption(stamp, true) and session.time_rate() == before_rate and publications[0] == 0, "Clock click toggles date only")
+	session.advance(1.0)
+	check(clock.text == _station_clock_caption(session.state.station_datetime(), true), "Clock follows accepted station seconds")
+	app._dispatch(2)
+	check(app.shell.station_clock == clock and clock.show_date, "Clock and display mode persist across navigation")
+	app._select_time_rate(5)
+	session.advance_realtime(1.0)
+	check(clock.text == _station_clock_caption(session.state.station_datetime(), true), "Clock follows accelerated station time")
+	app._dispatch(6)
+	await process_frame
+	await process_frame
+	var paused_caption: String = clock.text
+	session.advance_realtime(1.0)
+	check(clock.text == paused_caption and session.is_config_paused(), "Clock freezes in CONFIG")
+	_comms_click(clock.get_global_rect().get_center())
+	check(not clock.show_date and clock.text == _station_clock_caption(session.state.station_datetime(), false) and session.is_config_paused(), "Clock format can change while paused without resuming")
+	app._dispatch(0)
+	check(not session.is_config_paused() and session.time_rate() == 5, "Clock interaction preserves selected speed")
+	app.queue_free()
+	await process_frame
+
 func _test_configuration_layout() -> void:
 	var shell := Shell.new()
 	root.add_child(shell)
 	shell.time_status.text = "PAUSED / 5×"
 	shell.time_status.show()
 	shell.status.text = "PREFERENCES SAVED"
+	shell.station_clock.set_datetime({"year": 2042, "month": 6, "day": 21, "hour": 12, "minute": 34, "second": 56})
 	var captions: Array[String] = ["MAIN", "ELECTRICAL", "COMMS", "", "LOGISTICS", "DATA", "CONFIG", "BACK", "", ""]
 	for viewport_size in [Vector2(1024, 600), Vector2(1366.0 * 600.0 / 768.0, 600), Vector2(2560.0 * 600.0 / 1440.0, 600)]:
 		shell.size = viewport_size
@@ -5748,7 +5793,16 @@ func _test_configuration_layout() -> void:
 			check(shell.footer_row.get_global_rect().encloses(execution_rect) and execution_rect.end.x <= shell.footer_indicators.get_global_rect().position.x, "COMP ACT fits the left footer without displacing centered indicators")
 			check(is_equal_approx(execution_rect.size.y, 16.0) and execution_rect.end.y <= shell.buttons[0].get_global_rect().position.y, "Execution housing retains approved height and clears softkeys")
 			check(absf(execution_rect.position.x - shell.buttons[0].get_global_rect().position.x) <= 1.0 and absf(execution_rect.size.x - shell.buttons[0].size.x) <= 1.0, "COMP ACT matches MAIN slot width")
-			check(shell.footer_row.find_children("*", "Button", true, false) == [shell.time_status], "Only time toggle is interactive in footer")
+			var footer_buttons := shell.footer_row.find_children("*", "Button", true, false)
+			check(footer_buttons.size() == 2 and footer_buttons.has(shell.time_status) and footer_buttons.has(shell.station_clock), "Only time and clock format controls are interactive in footer")
+			for date_visible in [false, true]:
+				if shell.station_clock.show_date != date_visible:
+					shell.station_clock.toggle_format()
+				await process_frame
+				await process_frame
+				var clock_rect: Rect2 = shell.station_clock.get_global_rect()
+				check(shell.station_clock.visible and status_recess.encloses(clock_rect) and absf(clock_rect.position.x - status_recess.position.x - 4.0) <= 1.0 and clock_rect.end.x <= shell.footer_indicators.get_global_rect().position.x - 4.0, "Station clock format fits inside left recess")
+				check(absf(shell.footer_indicators.get_global_rect().get_center().x - viewport_size.x * 0.5) <= 1.0, "Clock format does not move centered controls")
 
 			shell.set_fps_overlay_enabled(false)
 			await process_frame

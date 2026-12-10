@@ -397,6 +397,11 @@ static func _check_shell_workshop(tree: SceneTree, check: Callable, workshop, ta
 	check.call(sample.status_display_rect().position.x > sample.activity.serial_housing_width() + ConsoleFascia.MARGIN, "Separate status recess clears COMP ACT")
 	check.call(is_equal_approx(sample.key_row.position.y + sample.key_row.size.y, sample.size.y - ConsoleFascia.KEY_BOTTOM), "Shell preserves bottom key offset")
 	check.call(sample.activity.palette_id == P.IDS.back(), "Shell activity follows palette")
+	check.call(sample.station_clock.get_script() == preload("res://ui/instrumentation/station_clock.gd") and sample.station_clock.text == "12:34:56", "Workshop uses the shared station clock with synthetic time")
+	sample.station_clock.toggle_format()
+	await tree.process_frame
+	await tree.process_frame
+	check.call(sample.station_clock.text == "12:34:56  2042-06-21" and sample.status_display_rect().encloses(Rect2(sample.station_clock.get_global_rect().position - sample.get_global_rect().position, sample.station_clock.size)), "Workshop date format fits approved recess")
 	var upper_gap: float = sample.alert_bar.position.y - (sample.size.y - ConsoleFascia.HEIGHT)
 	var lower_gap: float = sample.status_display_rect().position.y - sample.alert_bar.get_rect().end.y
 	check.call(is_equal_approx(upper_gap, 3.0) and is_equal_approx(upper_gap, lower_gap), "Alert row centered between upper edge and status display")

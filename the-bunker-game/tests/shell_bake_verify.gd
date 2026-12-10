@@ -26,7 +26,7 @@ func _ready() -> void:
 	_driver = RenderingServer.get_current_rendering_driver_name()
 	_output = Report.directory().path_join(("shell_bake_diagnose_%s_%d" if diagnose_only else "shell_bake_verify_%s_%d") % [Time.get_datetime_string_from_system(true).replace(":","-"),OS.get_process_id()])
 	_report = Report.metadata()
-	_report.merge({"protocol":("shell-bake-diagnose-v2" if diagnose_only else "shell-bake-verify-v4"),"driver":_driver,"gpu":RenderingServer.get_video_adapter_name(),
+	_report.merge({"protocol":("shell-bake-diagnose-v2" if diagnose_only else "shell-bake-verify-v5"),"driver":_driver,"gpu":RenderingServer.get_video_adapter_name(),
 		"imports":[],"cases":[],"complete":false})
 	if DirAccess.make_dir_recursive_absolute(_output) != OK:
 		_fail("Cannot create report directory")
@@ -319,7 +319,10 @@ func _verify_compact_extras(dims: Vector2i, footer: Rect2i) -> bool:
 			return false
 		var diff := Probe.compare_pixels(native.get_region(footer),baked.get_region(footer))
 		var status := _statuses()
-		_report.compact_extra_cases.append({"state":state,"lamp":maintenance.lamp_on(),"comparison":diff,"status":status})
+		var alert_diff := Probe.compare_pixels(native.get_region(_slot_crop(10)),baked.get_region(_slot_crop(10)))
+		var maintenance_diff := Probe.compare_pixels(native.get_region(_slot_crop(11)),baked.get_region(_slot_crop(11)))
+		_report.compact_extra_cases.append({"state":state,"lamp":maintenance.lamp_on(),"comparison":diff,"status":status,
+			"alert_comparison":alert_diff,"maintenance_comparison":maintenance_diff})
 		passed = passed and diff.valid and diff.max_channel_delta <= 1 and status.count("baked") == Profile.SLOT_COUNT
 		_write_report()
 	_state("normal")

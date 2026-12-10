@@ -1,7 +1,7 @@
 extends RefCounted
 ## Experimental imported atlas contract. No generation/readback in production.
 const DIRECTORY := "res://generated/shell_bake"
-const SCHEMA := 3
+const SCHEMA := 4
 const SLOT_COUNT := 12
 const REGION_COUNT := 59
 const SOURCES := ["res://ui/instrumentation/instrument_softkey.gd","res://ui/palettes.gd","res://ui/mfd_shell.gd","res://ui/instrumentation/shell_baked_profile.gd","res://ui/instrumentation/instrument_draw.gd","res://ui/instrumentation/instrument_alert_bar.gd","res://ui/instrumentation/instrument_maintenance_toggle.gd","res://ui/instrumentation/shell_compact_skin.gd","res://ui/alert_bar.gd","res://ui/maintenance_style.gd","res://ui/maintenance_toggle.gd","res://ui/instrumentation/console_fascia.gd"]

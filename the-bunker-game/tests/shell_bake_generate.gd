@@ -81,10 +81,10 @@ func _ready() -> void:
 		_compact.append(cap)
 		_compact_bounds.append(Rect2())
 		cap.draw.connect(_draw_compact.bind(slot))
-	_output = Report.directory().path_join("shell_bake_generate_v3_%s_%d" % [Time.get_datetime_string_from_system(true).replace(":","-"),OS.get_process_id()])
+	_output = Report.directory().path_join("shell_bake_generate_v4_%s_%d" % [Time.get_datetime_string_from_system(true).replace(":","-"),OS.get_process_id()])
 	_assets = ProjectSettings.globalize_path(Profile.DIRECTORY)
 	_report = Report.metadata()
-	_report.merge({"protocol":"shell-bake-generate-v3","driver":_driver,"gpu":RenderingServer.get_video_adapter_name(),
+	_report.merge({"protocol":"shell-bake-generate-v4","driver":_driver,"gpu":RenderingServer.get_video_adapter_name(),
 		"sources":Profile.source_hashes(),"generator_sha256":FileAccess.get_sha256("res://tests/shell_bake_generate.gd"),"profiles":[],"complete":false})
 	if DirAccess.make_dir_recursive_absolute(_output) != OK or DirAccess.make_dir_recursive_absolute(_assets) != OK:
 		_fail("Cannot create output directories")
@@ -283,10 +283,13 @@ func _run() -> void:
 				occupied.append(crop)
 				_compact[index].position = control.get_global_transform_with_canvas().origin
 				_compact[index].size = control.size
+				# Control's native clip is rounded at physical rasterization.
+				# Mirror it on the actual full-size owner, not the hit rect.
+				_compact[index].clip_contents = control.clip_contents
 				_compact[index].hide()
 				_compact_bounds[index] = bounds
 				entries[str(index+10)] = {"axis_x":local.x,"axis_y":local.y,"origin":local.origin,
-					"extent":bounds.size,"vertical":false,"crop":crop,"regions":{}}
+					"extent":bounds.size,"vertical":false,"crop":crop,"regions":{},"clip_contents":control.clip_contents}
 				by_slot.append([])
 			var backdrop := await _capture()
 			if backdrop == null or backdrop.is_empty() or backdrop.get_size() != physical:

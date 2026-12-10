@@ -1,0 +1,77 @@
+﻿Windows render comparison / complete=True / shared tier=Standard / backend status=not_requested / thread status=not_requested
+Baseline b8677c1d03825911612b38624a0f21fd0bf5a8b7
+Candidate f80c2c8de60e98b8dbefab739b39865dd20b4b7e
+GPU counter source: none
+candidate home 1x frozen=False repeat=1: 78,31 FPS / p50 11,54 ms / p99 22,15 ms / draws 116,0
+candidate home 1x frozen=True repeat=1: 83,06 FPS / p50 10,67 ms / p99 17,87 ms / draws 116,0
+candidate data 1x frozen=False repeat=1: 88,62 FPS / p50 11,10 ms / p99 19,07 ms / draws 137,0
+candidate data 1x frozen=True repeat=1: 90,65 FPS / p50 10,94 ms / p99 13,60 ms / draws 137,0
+candidate electrical 1x frozen=False repeat=1: 57,90 FPS / p50 16,93 ms / p99 27,73 ms / draws 264,0
+candidate electrical 1x frozen=True repeat=1: 58,74 FPS / p50 16,92 ms / p99 19,92 ms / draws 264,0
+candidate communications 1x frozen=False repeat=1: 46,08 FPS / p50 21,16 ms / p99 41,35 ms / draws 322,0
+candidate communications 1x frozen=True repeat=1: 44,49 FPS / p50 21,84 ms / p99 31,13 ms / draws 319,0
+candidate logistics 1x frozen=False repeat=1: 63,00 FPS / p50 15,58 ms / p99 26,30 ms / draws 206,0
+candidate logistics 1x frozen=True repeat=1: 63,47 FPS / p50 15,68 ms / p99 18,89 ms / draws 206,0
+candidate logistics_service 1x frozen=False repeat=1: 50,43 FPS / p50 19,28 ms / p99 39,18 ms / draws 291,8
+candidate logistics_service 1x frozen=True repeat=1: 53,06 FPS / p50 18,72 ms / p99 22,67 ms / draws 288,0
+candidate logistics_service 1x frozen=True repeat=2: 52,19 FPS / p50 19,10 ms / p99 22,28 ms / draws 288,0
+candidate logistics_service 1x frozen=False repeat=2: 50,55 FPS / p50 19,39 ms / p99 40,48 ms / draws 291,8
+candidate logistics 1x frozen=True repeat=2: 64,12 FPS / p50 15,34 ms / p99 20,33 ms / draws 206,0
+candidate logistics 1x frozen=False repeat=2: 62,75 FPS / p50 15,64 ms / p99 27,64 ms / draws 206,0
+candidate communications 1x frozen=True repeat=2: 46,83 FPS / p50 21,12 ms / p99 24,86 ms / draws 319,0
+candidate communications 1x frozen=False repeat=2: 45,76 FPS / p50 21,40 ms / p99 37,47 ms / draws 322,0
+candidate electrical 1x frozen=True repeat=2: 57,46 FPS / p50 17,23 ms / p99 20,57 ms / draws 264,0
+candidate electrical 1x frozen=False repeat=2: 56,29 FPS / p50 17,19 ms / p99 29,66 ms / draws 264,0
+candidate data 1x frozen=True repeat=2: 91,67 FPS / p50 10,74 ms / p99 13,33 ms / draws 137,0
+candidate data 1x frozen=False repeat=2: 89,15 FPS / p50 10,96 ms / p99 20,79 ms / draws 137,0
+candidate home 1x frozen=True repeat=2: 85,94 FPS / p50 10,12 ms / p99 15,94 ms / draws 116,0
+candidate home 1x frozen=False repeat=2: 82,66 FPS / p50 11,23 ms / p99 22,07 ms / draws 116,0
+baseline home 1x frozen=False repeat=1: 58,12 FPS / p50 18,11 ms / p99 28,25 ms / draws 183,0
+baseline home 1x frozen=True repeat=1: 59,16 FPS / p50 16,92 ms / p99 21,58 ms / draws 183,0
+baseline data 1x frozen=False repeat=1: 60,83 FPS / p50 16,20 ms / p99 25,62 ms / draws 204,0
+baseline data 1x frozen=True repeat=1: 61,38 FPS / p50 16,22 ms / p99 18,57 ms / draws 204,0
+baseline electrical 1x frozen=False repeat=1: 41,33 FPS / p50 22,33 ms / p99 38,02 ms / draws 331,0
+baseline electrical 1x frozen=True repeat=1: 46,35 FPS / p50 21,27 ms / p99 24,70 ms / draws 331,0
+baseline communications 1x frozen=False repeat=1: 37,94 FPS / p50 25,75 ms / p99 47,98 ms / draws 389,0
+baseline communications 1x frozen=True repeat=1: 39,27 FPS / p50 25,27 ms / p99 28,77 ms / draws 386,0
+baseline logistics 1x frozen=False repeat=1: 47,99 FPS / p50 20,44 ms / p99 31,63 ms / draws 273,0
+baseline logistics 1x frozen=True repeat=1: 49,22 FPS / p50 20,31 ms / p99 23,02 ms / draws 273,0
+baseline logistics_service 1x frozen=False repeat=1: 40,67 FPS / p50 23,96 ms / p99 44,31 ms / draws 358,8
+baseline logistics_service 1x frozen=True repeat=1: 42,15 FPS / p50 23,72 ms / p99 26,80 ms / draws 355,0
+baseline logistics_service 1x frozen=True repeat=2: 42,19 FPS / p50 23,68 ms / p99 26,57 ms / draws 355,0
+baseline logistics_service 1x frozen=False repeat=2: 40,77 FPS / p50 23,97 ms / p99 43,16 ms / draws 358,8
+baseline logistics 1x frozen=True repeat=2: 49,00 FPS / p50 20,35 ms / p99 23,29 ms / draws 273,0
+baseline logistics 1x frozen=False repeat=2: 48,06 FPS / p50 20,40 ms / p99 31,40 ms / draws 273,0
+baseline communications 1x frozen=True repeat=2: 38,73 FPS / p50 25,88 ms / p99 29,49 ms / draws 386,0
+baseline communications 1x frozen=False repeat=2: 37,77 FPS / p50 25,80 ms / p99 46,30 ms / draws 389,0
+baseline electrical 1x frozen=True repeat=2: 45,63 FPS / p50 21,78 ms / p99 26,35 ms / draws 331,0
+baseline electrical 1x frozen=False repeat=2: 45,64 FPS / p50 21,55 ms / p99 33,29 ms / draws 331,0
+baseline data 1x frozen=True repeat=2: 60,99 FPS / p50 16,24 ms / p99 18,64 ms / draws 204,0
+baseline data 1x frozen=False repeat=2: 60,59 FPS / p50 16,27 ms / p99 25,02 ms / draws 204,0
+baseline home 1x frozen=True repeat=2: 58,39 FPS / p50 16,78 ms / p99 22,27 ms / draws 183,0
+baseline home 1x frozen=False repeat=2: 58,28 FPS / p50 17,68 ms / p99 27,90 ms / draws 183,0
+Matched case changes (candidate minus baseline, descriptive only):
+home 1x frozen=False repeat=1: FPS +20,19, p50 -6,56 ms, draws -67,0
+home 1x frozen=True repeat=1: FPS +23,90, p50 -6,25 ms, draws -67,0
+data 1x frozen=False repeat=1: FPS +27,79, p50 -5,10 ms, draws -67,0
+data 1x frozen=True repeat=1: FPS +29,27, p50 -5,28 ms, draws -67,0
+electrical 1x frozen=False repeat=1: FPS +16,57, p50 -5,41 ms, draws -67,0
+electrical 1x frozen=True repeat=1: FPS +12,40, p50 -4,35 ms, draws -67,0
+communications 1x frozen=False repeat=1: FPS +8,14, p50 -4,58 ms, draws -67,0
+communications 1x frozen=True repeat=1: FPS +5,23, p50 -3,43 ms, draws -67,0
+logistics 1x frozen=False repeat=1: FPS +15,00, p50 -4,86 ms, draws -67,0
+logistics 1x frozen=True repeat=1: FPS +14,24, p50 -4,64 ms, draws -67,0
+logistics_service 1x frozen=False repeat=1: FPS +9,76, p50 -4,68 ms, draws -67,0
+logistics_service 1x frozen=True repeat=1: FPS +10,91, p50 -5,00 ms, draws -67,0
+logistics_service 1x frozen=True repeat=2: FPS +10,00, p50 -4,59 ms, draws -67,0
+logistics_service 1x frozen=False repeat=2: FPS +9,78, p50 -4,57 ms, draws -67,0
+logistics 1x frozen=True repeat=2: FPS +15,13, p50 -5,01 ms, draws -67,0
+logistics 1x frozen=False repeat=2: FPS +14,69, p50 -4,76 ms, draws -67,0
+communications 1x frozen=True repeat=2: FPS +8,10, p50 -4,76 ms, draws -67,0
+communications 1x frozen=False repeat=2: FPS +7,98, p50 -4,40 ms, draws -67,0
+electrical 1x frozen=True repeat=2: FPS +11,82, p50 -4,55 ms, draws -67,0
+electrical 1x frozen=False repeat=2: FPS +10,65, p50 -4,36 ms, draws -67,0
+data 1x frozen=True repeat=2: FPS +30,69, p50 -5,50 ms, draws -67,0
+data 1x frozen=False repeat=2: FPS +28,57, p50 -5,31 ms, draws -67,0
+home 1x frozen=True repeat=2: FPS +27,55, p50 -6,66 ms, draws -67,0
+home 1x frozen=False repeat=2: FPS +24,38, p50 -6,45 ms, draws -67,0

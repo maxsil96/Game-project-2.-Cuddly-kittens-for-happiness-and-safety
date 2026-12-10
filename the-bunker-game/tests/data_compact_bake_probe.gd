@@ -2,10 +2,10 @@ extends "res://tests/data_bake_diagnostic.gd"
 ## Developer-only feasibility gate. Native buttons retain layout/input;
 ## temporarily replace their draw callback, never the production painter.
 ## Test packed candidate pixels in independent sibling CanvasItems.
-const ROLES := ["workspace_archive", "workspace_software", "register_prev",
-	"register_next", "register_open", "header_sort", "header_expand", "header_index"]
-const MODES := [BaseButton.DRAW_NORMAL, BaseButton.DRAW_HOVER, BaseButton.DRAW_PRESSED,
-	BaseButton.DRAW_HOVER_PRESSED, BaseButton.DRAW_DISABLED]
+const CompactProfile = preload("res://ui/instrumentation/data_compact_profile.gd")
+const ROLES = CompactProfile.ROLES
+const MODES = CompactProfile.MODES
+@export var write_profiles := false
 const PROBE_CONTEXTS := ["data_dashboard", "data_browser", "data_reader", "expanded_reader"]
 var _buttons := {}
 var _skins := {}
@@ -17,18 +17,13 @@ var _indicator := false
 var _focus := false
 
 func _diagnostic_kind() -> String:
-	return "compact_probe"
+	return "compact_generate" if write_profiles else "compact_probe"
 
 func _diagnostic_protocol() -> String:
-	return "data-compact-bake-probe-v1"
+	return "data-compact-bake-generate-v1" if write_profiles else "data-compact-bake-probe-v1"
 
 func _roles_for_context(context: String) -> Array:
-	var roles: Array = ROLES.slice(0, 5)
-	if context in ["data_dashboard", "data_browser"]:
-		roles.append("header_sort")
-	else:
-		roles.append_array(["header_expand", "header_index"])
-	return roles
+	return CompactProfile.roles_for_reader(context not in ["data_dashboard", "data_browser"])
 
 func _lamp(role: String) -> bool:
 	return role.begins_with("workspace_")
@@ -247,7 +242,54 @@ func _probe_context(palette: String, context: String, canonical: Dictionary) -> 
 	_clear_probe()
 	return true
 
+# Persist only the complete canonical bank after the already-proven
+# per-context comparisons. Generated PNGs are opaque lossless native pixels.
+func _save_profile(palette: String, canonical: Dictionary, packing: Dictionary) -> Dictionary:
+	var extent: Vector2i = packing.size
+	var atlas := Image.create_empty(extent.x, extent.y, false, Image.FORMAT_RGBA8)
+	atlas.fill(Color.BLACK)
+	var entries := {}
+	var index := 0
+	for role in ROLES:
+		var entry: Dictionary = canonical[role].entry.duplicate(true)
+		entry["regions"] = {}
+		for mode in MODES:
+			var region: Rect2i = packing.regions[index]
+			Generator.blit_padded(atlas, canonical[role].states[int(mode)], region)
+			entry.regions[str(mode)] = region
+			index += 1
+		entries[role] = entry
+	if not CompactProfile.regions_valid(entries, extent, _physical):
+		return {}
+	var sources := CompactProfile.source_hashes()
+	if sources.is_empty():
+		return {}
+	var path := CompactProfile.profile_path(_driver, _physical, palette)
+	var png_path := path.get_basename() + ".png"
+	if atlas.save_png(ProjectSettings.globalize_path(png_path)) != OK:
+		return {}
+	var reloaded := Image.load_from_file(ProjectSettings.globalize_path(png_path))
+	if reloaded == null or reloaded.is_empty():
+		return {}
+	reloaded.convert(Image.FORMAT_RGBA8)
+	if reloaded.get_data() != atlas.get_data():
+		return {}
+	var file := FileAccess.open(ProjectSettings.globalize_path(path), FileAccess.WRITE)
+	if file == null:
+		return {}
+	var metadata := {"schema":CompactProfile.SCHEMA, "driver":_driver, "physical":_physical,
+		"logical":_logical, "palette":palette, "sources":sources, "atlas_size":extent, "entries":entries}
+	file.store_string("[gd_resource type=\"Resource\" load_steps=2 format=3]\n\n[ext_resource type=\"Texture2D\" path=\"%s\" id=\"1_atlas\"]\n\n[resource]\nmetadata/atlas = ExtResource(\"1_atlas\")\n" % png_path)
+	for key in metadata:
+		file.store_string("metadata/%s = %s\n" % [key, var_to_str(metadata[key])])
+	file.close()
+	return {"resource":path,"png":png_path,"sha256":FileAccess.get_sha256(png_path),"png_exact":true}
+
 func _run() -> void:
+	if write_profiles and DirAccess.make_dir_recursive_absolute(ProjectSettings.globalize_path(CompactProfile.DIRECTORY)) != OK:
+		_fail("Cannot create compact asset directory")
+		return
+	_report["compact_sources"] = CompactProfile.source_hashes()
 	for palette in P.IDS:
 		var canonical := {}
 		for context in PROBE_CONTEXTS:
@@ -271,9 +313,16 @@ func _run() -> void:
 			_fail("Compact candidate bank exceeds bounded page")
 			return
 		var extent: Vector2i = packing.size
-		_report.profiles.append({"palette":palette,"roles":geometry,"regions":sizes.size(),
-			"estimated_atlas_size":str(extent),"rgba8_bytes":extent.x*extent.y*4})
+		var row := {"palette":palette,"roles":geometry,"regions":sizes.size(),
+			"estimated_atlas_size":str(extent),"rgba8_bytes":extent.x*extent.y*4}
+		if write_profiles:
+			var saved := _save_profile(palette, canonical, packing)
+			if saved.is_empty():
+				_fail("Compact profile write/validation failed: " + palette)
+				return
+			row.merge(saved)
+		_report.profiles.append(row)
 		_write_report()
 	_complete = _report.profiles.size() == P.IDS.size()
 	_report["complete"] = _complete
-	_finish("DATA COMPACT BAKE PROBE COMPLETE")
+	_finish("DATA COMPACT BAKE " + ("GENERATION" if write_profiles else "PROBE") + " COMPLETE")

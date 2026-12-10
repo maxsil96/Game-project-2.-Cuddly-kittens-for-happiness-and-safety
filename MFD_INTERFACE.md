@@ -105,6 +105,8 @@ During suspension, replace ordinary instruments with a minimal terminal suspensi
 
 ### DATA navigation
 
+The following is the installed navigation contract. The [approved ARCHIVE redesign](DATA_SYSTEM.md#approved-archive-redesign-production-integration-pending) adds reader PREV/NEXT, in-place EXPAND/COLLAPSE and direct routine-report opening; reconcile this section when implementing those changes. All unaffected navigation and command identity rules remain authoritative.
+
 DATA is accessible from MAIN and bottom position 6 (F20/F6). [DATA_SYSTEM.md](DATA_SYSTEM.md#archive-instrument) owns the current ARCHIVE layout, content partition, file browser and reader behavior. ARCHIVE is the overview: generated-only register at left, authored binder library above the lower-right browser/dashboard, with persistent ARCHIVE/SOFTWARE header controls. The DATA softkey has an independent unread durable-record caption, not an alert. Browsing works offline and does not initiate network traffic.
 
 Single-click selects, double-click or OPEN reads the exact retained identity. Clicking the selected binder again or blank space outside the lower-right panel closes it; empty contents space only deselects the file. Inside the reader, blank space does not close it. Native commands retain input precedence. The reader replaces only the lower-right panel. Attachment links select the exact locally retained media record in MEDIA without opening or reading it; unavailable links are nonactionable. Remote VIEW LOCAL opens the acquired identity in the appropriate archive context.

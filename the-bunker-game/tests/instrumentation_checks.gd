@@ -5,6 +5,11 @@ const InstrumentButton = preload("res://ui/instrumentation/instrument_button.gd"
 const CompactCap = preload("res://ui/instrumentation/compact_instrument_button.gd")
 const Draw = preload("res://ui/instrumentation/instrument_draw.gd")
 const Softkey = preload("res://ui/instrumentation/instrument_softkey.gd")
+const Shell = preload("res://ui/mfd_shell.gd")
+const ExecutionIndicator = preload("res://ui/instrumentation/execution_indicator.gd")
+const ConsoleFascia = preload("res://ui/instrumentation/console_fascia.gd")
+const TactileAlertBar = preload("res://ui/instrumentation/instrument_alert_bar.gd")
+const TactileMaintenance = preload("res://ui/instrumentation/instrument_maintenance_toggle.gd")
 const Workshop = preload("res://workshops/visual_workshop.tscn")
 const P = preload("res://ui/palettes.gd")
 const Resources = preload("res://ui/presentation_resources.gd")
@@ -300,12 +305,12 @@ static func run(tree: SceneTree, check: Callable) -> void:
 	var tabs := {}
 	for node in workshop.find_children("*", "Button", true, false):
 		var control := node as Button
-		if control.text in ["COMPONENTS", "MFD + PANELS", "REGISTERS", "WAREHOUSE", "LOGISTICS", "ELECTRICAL"]:
+		if control.text in ["COMPONENTS", "MFD + PANELS", "REGISTERS", "WAREHOUSE", "LOGISTICS", "ELECTRICAL", "MOTION", "SHELL"]:
 			# The toolbar and register group selectors are native text buttons.
 			if control.get_script() == null:
 				tabs[control.text] = control
-	check.call(tabs.size() == 6, "Workshop tab and register group controls exist")
-	if tabs.size() == 6:
+	check.call(tabs.size() == 8, "Workshop tab and register group controls exist")
+	if tabs.size() == 8:
 		for id in P.IDS:
 			workshop._apply_palette(id)
 			for tab in ["COMPONENTS", "MFD + PANELS", "REGISTERS"]:
@@ -315,5 +320,146 @@ static func run(tree: SceneTree, check: Callable) -> void:
 				tabs[group].pressed.emit()
 				await tree.process_frame
 			check.call(workshop.latch.palette_id == id and workshop.mfd_keys[0].palette_id == id and workshop.register_samples[0].palette_id == id and workshop.compact_specimens[0].palette_id == id and workshop.compact_matrix.palette_id == id, "Shared specimens follow palette " + id)
+		await _check_motion_workshop(tree, check, workshop, tabs)
+		await _check_shell_workshop(tree, check, workshop, tabs)
 	workshop.free()
 	await tree.process_frame
+	await _check_live_shell(tree, check)
+
+# The live shell and workshop must use the same accepted painter.
+# Existing interface smoke tests separately check layout and real input.
+static func _check_live_shell(tree: SceneTree, check: Callable) -> void:
+	var shell := Shell.new()
+	tree.root.add_child(shell)
+	var captions: Array[String] = ["MAIN", "ELECTRICAL", "COMMS", "", "LOGISTICS", "DATA", "CONFIG", "BACK", "", "DIAG"]
+	shell.configure_slots(captions, false, 2)
+	shell.buttons[5].set_detail("03 NEW")
+	check.call(shell.buttons.size() == 10, "Production shell retains ten physical keys")
+	check.call(shell.alert_bar.get_script() == TactileAlertBar and shell.maintenance_toggle.get_script() == TactileMaintenance, "Live shell adopts the approved B2.1 painters")
+	check.call(shell.fascia.mouse_filter == Control.MOUSE_FILTER_IGNORE, "Fascia backing is input transparent")
+	check.call(shell.execution_indicator.get_script() == ExecutionIndicator and shell.execution_indicator.mouse_filter == Control.MOUSE_FILTER_IGNORE and shell.execution_indicator._cells.mouse_filter == Control.MOUSE_FILTER_IGNORE, "Live COMP ACT uses shared input-transparent painter")
+	for palette_id in P.IDS:
+		shell.apply_palette(palette_id)
+		await tree.process_frame
+		check.call(shell.execution_indicator.palette_id == palette_id and shell.alert_bar.palette_id == palette_id and shell.maintenance_toggle.palette_id == palette_id, "All live shell painters follow palette")
+		for mode in ["normal", "hover", "pressed", "hover_pressed", "disabled", "focus"]:
+			check.call(shell.station_clock.get_theme_stylebox(mode) is StyleBoxEmpty, "Station clock has no separate frame or fill in any interaction state")
+		check.call(shell.station_clock.get_theme_color("font_color") == P.color(palette_id, "text") and shell.station_clock.get_theme_color("font_pressed_color") == P.color(palette_id, "accent"), "Clock lettering and pointer feedback follow palette")
+		_check_footer_priority(shell, palette_id, check)
+		for slot in range(shell.buttons.size()):
+			var tile := shell.buttons[slot]
+			check.call(tile.get_script() == Softkey and tile.palette_id == palette_id, "Production slot uses the accepted tactile renderer and palette")
+			check.call(tile.vertical == (slot >= 7) and tile.command == captions[slot] and tile.disabled == captions[slot].is_empty() and tile.subsystem_active == (slot == 2), "Tactile adoption preserves physical slot and command state")
+		check.call(shell.buttons[5].detail == "03 NEW", "Tactile adoption retains contextual detail")
+	shell.free()
+	await tree.process_frame
+
+# Keep selected-rate emphasis local and resource-stable on routine refresh.
+static func _check_footer_priority(shell, palette_id: String, check: Callable) -> void:
+	var button: Button = shell.time_status
+	shell.configure_time_rate("TIME 1×", 1, true)
+	var normal := button.get_theme_stylebox("normal") as StyleBoxFlat
+	var disabled := button.get_theme_stylebox("disabled") as StyleBoxFlat
+	check.call(normal != null and normal.bg_color == P.color(palette_id, "panel"), "TIME retains its independent tactile cap")
+	check.call(shell.fps_status.get_theme_color("font_color") == P.color(palette_id, "muted"), "FPS uses subordinate diagnostic ink")
+	shell.configure_time_rate("TIME 5×", 5, true)
+	var selected := button.get_theme_stylebox("normal") as StyleBoxFlat
+	check.call(selected.bg_color == P.color(palette_id, "panel").lerp(P.color(palette_id, "active_bg"), 0.65) and selected.border_color == P.color(palette_id, "border_bright").lerp(P.color(palette_id, "accent"), 0.35), "5x steady selection emphasis follows palette")
+	check.call(selected.get_minimum_size() == normal.get_minimum_size() and (button.get_theme_stylebox("disabled") as StyleBoxFlat).bg_color == disabled.bg_color, "Rate styling preserves geometry and unavailable treatment")
+	shell.configure_time_rate("PAUSED / 5×", 5, true)
+	check.call(button.get_theme_stylebox("normal") == selected, "Routine caption/availability refresh retains style resources")
+	shell.configure_time_rate("TIME 5×", 5, false)
+	check.call(button.disabled and button.get_theme_stylebox("normal") == selected, "Inhibited rate stays disabled without rebuilding styling")
+	shell.configure_time_rate("TIME 1×", 1, true)
+	check.call((button.get_theme_stylebox("normal") as StyleBoxFlat).bg_color == normal.bg_color, "Returning to 1x restores neutral cap")
+
+static func _check_motion_workshop(tree: SceneTree, check: Callable, workshop, tabs: Dictionary) -> void:
+	var motion = workshop.motion_study
+	check.call(motion.timer.is_stopped(), "Hidden motion tab has no running timer")
+	tabs["MOTION"].pressed.emit()
+	await tree.process_frame
+	await tree.process_frame
+	check.call(not motion.timer.is_stopped() and motion.samples.size() == 5, "Visible motion workshop runs five comparisons")
+	check.call(motion.preview.study == 4 and motion.preview.palette_id == P.IDS.back(), "R2 default preview follows workshop palette")
+	var serial_preview = motion.preview.serial
+	check.call(serial_preview.get_script() == ExecutionIndicator and motion.samples[4].serial.get_script() == ExecutionIndicator, "Both R2 specimens use the production painter")
+	check.call(serial_preview.SERIAL_LEGEND == "COMP ACT", "Selected execution indicator legend")
+	check.call(is_equal_approx(serial_preview.serial_divider_x() - 5.0 - serial_preview.serial_text_width, 3.0), "Compact legend has a three-pixel gap before divider")
+	check.call(is_equal_approx(serial_preview.custom_minimum_size.x, serial_preview.serial_housing_width()) and is_equal_approx(serial_preview.serial_housing_width(), motion.preview_keys[0].size.x), "Housing fits measured legend and matches MAIN width")
+	var rightward := true
+	for p in range(128):
+		var current := ExecutionIndicator.serial_mask(p)
+		var following := ExecutionIndicator.serial_mask(p + 1)
+		if ((current << 1) & 511) != (following & 510) or current == 0:
+			rightward = false
+	check.call(rightward and ExecutionIndicator.serial_mask(128) == ExecutionIndicator.serial_mask(0), "Serial word shifts right through a nonblank circular cycle")
+	check.call(ExecutionIndicator.SERIAL_BITS.length() == 128 and ExecutionIndicator.serial_mask(0) == 97, "Exact approved word and initial mask")
+	var before: int = motion.phase
+	motion.advance_phase()
+	check.call(motion.phase == (before + 1) % motion.PHASE_PERIOD and serial_preview.phase == motion.phase % 128, "Motion phase and shared footer preview agree")
+	motion.set_paused(true)
+	before = motion.phase
+	motion.advance_phase()
+	check.call(motion.timer.is_stopped() and motion.phase == before, "Workshop pause freezes phase")
+	motion.set_paused(false)
+	check.call(not motion.timer.is_stopped(), "Workshop resume restores timer")
+	tabs["COMPONENTS"].pressed.emit()
+	check.call(motion.timer.is_stopped(), "Leaving motion tab stops timer")
+
+static func _check_shell_workshop(tree: SceneTree, check: Callable, workshop, tabs: Dictionary) -> void:
+	var shell = workshop.shell_study
+	check.call(shell.timer.is_stopped(), "Hidden shell comparison has no running timer")
+	tabs["SHELL"].pressed.emit()
+	await tree.process_frame
+	await tree.process_frame
+	var sample = shell.sample
+	check.call(is_instance_valid(sample) and shell.side_keys.size() == 3 and not shell.timer.is_stopped(), "Approved B2.1 reference and side rail")
+	check.call(sample.alert_bar.get_script() == TactileAlertBar and sample.maintenance.get_script() == TactileMaintenance, "Approved controls share production-capable renderers")
+	check.call(sample.activity.get_script() == ExecutionIndicator and sample.activity.CELL_COUNT == 9, "Shell uses PR86 nine-cell painter")
+	check.call(sample.keys.size() == 7 and is_equal_approx(sample.activity.serial_housing_width(), sample.keys[0].size.x), "COMP ACT matches MAIN slot width")
+	check.call(sample.status_display_rect().position.x > sample.activity.serial_housing_width() + ConsoleFascia.MARGIN, "Separate status recess clears COMP ACT")
+	check.call(is_equal_approx(sample.key_row.position.y + sample.key_row.size.y, sample.size.y - ConsoleFascia.KEY_BOTTOM), "Shell preserves bottom key offset")
+	check.call(sample.activity.palette_id == P.IDS.back(), "Shell activity follows palette")
+	check.call(sample.station_clock.get_script() == preload("res://ui/instrumentation/station_clock.gd") and sample.station_clock.text == "12:34:56", "Workshop uses the shared station clock with synthetic time")
+	sample.station_clock.toggle_format()
+	await tree.process_frame
+	await tree.process_frame
+	check.call(sample.station_clock.text == "12:34:56  2042-06-21" and sample.status_display_rect().encloses(Rect2(sample.station_clock.get_global_rect().position - sample.get_global_rect().position, sample.station_clock.size)), "Workshop date format fits approved recess")
+	var upper_gap: float = sample.alert_bar.position.y - (sample.size.y - ConsoleFascia.HEIGHT)
+	var lower_gap: float = sample.status_display_rect().position.y - sample.alert_bar.get_rect().end.y
+	check.call(is_equal_approx(upper_gap, 3.0) and is_equal_approx(upper_gap, lower_gap), "Alert row centered between upper edge and status display")
+	check.call(is_equal_approx(sample.maintenance.position.y, sample.alert_bar.position.y) and is_equal_approx(sample.maintenance.size.y, sample.alert_bar.size.y), "Maintenance and register align with centered alert row")
+	shell.set_alert_case(3)
+	var bar = sample.alert_bar
+	check.call(bar.hidden_count > 0 and bar.display_rect().end.x < bar._hits.back().rect.position.x, "Alert display ends before overflow register command")
+	shell.set_alert_case(0)
+	check.call(bar.hidden_count == 0 and bar.display_rect().end.x < bar._hits.back().rect.position.x, "Alert display ends before normal register command")
+	var toggle = sample.maintenance
+	shell.set_maintenance(0)
+	toggle._held = true
+	check.call(not toggle.lamp_on(), "Held press does not imply engagement")
+	toggle.cancel_press()
+	shell.set_maintenance(1)
+	check.call(toggle.lamp_on(), "Maintenance lamp follows engagement")
+	shell.set_maintenance(2)
+	check.call(not toggle.available and not toggle.lamp_on(), "Unavailable maintenance is dark")
+	shell._select_slot(2)
+	check.call(sample.keys[2].subsystem_active and sample.keys[2].command == "COMMS", "Fixed SYS keys retained")
+	shell.set_time_rate(5)
+	check.call((sample.time_status.get_theme_stylebox("normal") as StyleBoxFlat).bg_color == P.color(sample.palette_id, "panel").lerp(P.color(sample.palette_id, "active_bg"), 0.65) and sample.fps.get_theme_color("font_color") == P.color(sample.palette_id, "muted"), "Workshop shares live rate emphasis and muted diagnostic ink")
+	shell.set_fps_visible(false)
+	shell.set_notice_visible(true)
+	await tree.process_frame
+	await tree.process_frame
+	check.call(sample.time_status.text == "TIME 5×" and not sample.fps.visible and sample.notice.text == "DISPLAY LIMIT / TEST", "Clean TIME/FPS and optional right notice")
+	check.call(absf(sample.center_group.get_rect().get_center().x - sample.status_row.size.x * 0.5) <= 1.0, "TIME remains centered when FPS hidden")
+	var before: int = shell.phase
+	shell.advance_phase()
+	check.call(sample.activity.phase == (before + 1) % 128, "Shared activity phase")
+	shell.set_paused(true)
+	before = shell.phase
+	shell.advance_phase()
+	check.call(shell.timer.is_stopped() and shell.phase == before, "Pause freezes shell animation")
+	shell.set_paused(false)
+	tabs["COMPONENTS"].pressed.emit()
+	check.call(shell.timer.is_stopped(), "Leaving shell stops timer")

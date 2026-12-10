@@ -114,6 +114,9 @@ func _run() -> void:
 	for id in Palettes.IDS:
 		check(Palettes.make_theme(id) != null, "Palette theme")
 	await _test_compact_shell_layout()
+	await _test_execution_indicator()
+	await _test_footer_time_toggle()
+	await _test_footer_station_clock()
 	await _test_configuration_layout()
 	_test_prepared_strokes()
 	_test_mixed_geometry()
@@ -185,15 +188,15 @@ func _run() -> void:
 	app.preferences.resolution_index = 0
 	app.preferences.keyboard_compatibility = true
 	app._render()
-	# Retain the full existing contextual-mode regression suite.
-	app._set_contextual_mode(true)
+
+
 	check(app.shell.buttons.size() == 10, "Ten softkeys")
 	for slot in range(10):
 		check(app.shell.buttons[slot].vertical == (slot >= 7), "Softkey orientation")
 		check(app.shell.buttons[slot].key_hint == Keys.caption_for(slot, true), "Softkey hint")
 		check(app.shell.buttons[slot].tooltip_text.is_empty(), "Shared softkey has no floating tooltip")
-	check(app.shell.buttons[2].disabled and not app.shell.buttons[1].disabled and not app.shell.buttons[0].disabled and not app.shell.buttons[6].disabled, "Inactive and active tiles")
-	check(app.shell.buttons[0].command == "ELECTRICAL", "Electrical command caption")
+	check(app.shell.buttons[3].disabled and not app.shell.buttons[1].disabled and not app.shell.buttons[0].disabled and not app.shell.buttons[6].disabled, "Inactive and active subsystem tiles")
+	check(app.shell.buttons[0].command == "MAIN" and app.shell.buttons[1].command == "ELECTRICAL", "Fixed subsystem captions")
 	check(app.shell.buttons[6].command == "CONFIG", "Command caption")
 	app.station_session.set_physics_process(false)
 	check(is_equal_approx(app.station_session.state.electrical.readings().demand_kw, 122.0), "New game heater and docked charging demand")
@@ -279,11 +282,11 @@ func _run() -> void:
 	app.station_session.advance_realtime(1.0)
 	check(app.station_session.state.elapsed_seconds() == before_settings, "5x does not bypass CONFIG pause")
 	app._select_time_rate(1)
-	app._dispatch(0)
+	check(_press_config_button(app, "SPACECRAFT BLUE"), "Direct palette control")
 	check(app.preferences.palette == "spacecraft_blue", "Cycle palette through dispatch")
-	app._dispatch(1)
+	check(_press_config_button(app, "1366 × 768"), "Direct resolution control")
 	check(app.preferences.resolution_index == 1, "Cycle resolution through dispatch")
-	app._dispatch(2)
+	check(_press_config_button(app, "DISABLED"), "Direct keyboard alias control")
 	check(not app.preferences.keyboard_compatibility, "Toggle keyboard through dispatch")
 	app._dispatch(9)
 	check(app.page == "settings", "Inactive slot does nothing")
@@ -312,19 +315,19 @@ func _run() -> void:
 	check(app._overview._readings[1].text == "FAULT DETECTED", "Fault retained after navigation")
 	# Communications startup progresses independently of the visible page.
 	var comm_key := InputEventKey.new()
-	comm_key.keycode = KEY_F16
+	comm_key.keycode = KEY_F17
 	comm_key.pressed = true
 	app._input(comm_key)
 	check(app.page == "communications" and app._communications.selected_id == "NET-01", "Native COMMS navigation")
-	check(app.shell.buttons[2].command == "START" and app.shell.buttons[4].disabled, "Startup command availability")
-	app._dispatch(2)
+	check(app._communications._controls["NET-01/power"].text == "START" and not app._communications._controls["NET-01/power"].disabled, "Direct startup command availability")
+	_comms_button(app._communications._controls["NET-01/power"])
 	check(app._communications._status.text.contains("INITIALIZING") and app._communications._result.text.contains("ACCEPTED"), "Startup command and status")
 	app._dispatch(7)
 	app.station_session.advance(9.0)
-	app._dispatch(1)
-	check(app._communications._status.text.contains("READY") and app.shell.buttons[5].command == "EQUIP", "Startup advances off-page")
-	app._dispatch(5)
-	check(app.page == "equipment" and app.shell.buttons[4].command == "POST", "Full POST remains in equipment inspection")
+	app._dispatch(2)
+	check(app._communications._status.text.contains("READY") and app._communications._controls["register/equip"].text == "EQUIP", "Startup advances off-page")
+	_comms_button(app._communications._controls["register/equip"])
+	check(app.page == "equipment" and not app._communications._equipment_buttons[4].disabled and app._communications._equipment_buttons[4].text == "POST", "Full POST retains a direct local operation")
 	_right_click()
 	check(app.page == "communications" and app._communications.selected_id == "NET-01", "Equipment inspection BACK retains selection")
 	await process_frame
@@ -418,8 +421,8 @@ func _run() -> void:
 		var legend: String = comms.ANNUNCIATOR_CAPTIONS[i] if i < CommsConditions.CATEGORIES.size() else "RSVD %02d" % (i+1)
 		check(cell.encloses(lens_geometry.lens) and not lens_geometry.label.intersects(lens_geometry.marker) and lens_geometry.label.get_center().is_equal_approx(cell.get_center()) and Palettes.technical_font().get_string_size(legend, HORIZONTAL_ALIGNMENT_LEFT, -1, 9).x <= lens_geometry.label.size.x, "Compact lens caption is centered on the cell and clears the state marker")
 	app._refresh_overview()
-	check(comms.selected_id.is_empty() and app.shell.buttons[2].disabled and not app.shell.buttons[1].disabled and not app.shell.buttons[8].disabled, "Deselect survives refresh, native selection and NETWORK remain available")
-	app._dispatch(1)
+	check(comms.selected_id.is_empty() and not comms._controls["register/equip"].visible and not app.shell.buttons[8].disabled, "Deselect survives refresh; NETWORK remains available")
+	app._communications.select_device("NET-01")
 	check(comms.selected_id == "NET-01", "Native NEXT from deselection selects first unit")
 	for id in ["SAT-01", "SAT-02"]:
 		comms = app._communications
@@ -432,19 +435,19 @@ func _run() -> void:
 	_comms_button(app._communications._rows["SAT-02"])
 	check(app.page == "satellite" and app._satellite.terminal_id == "SAT-02", "Dish status button opens matching SAT CTRL")
 	_right_click()
-	check(app._communications.selected_id == "SAT-02" and app.shell.buttons[2].command == "START", "Return retains selected equipment")
-	app._dispatch(4)
-	check(app.shell.buttons[7].command == "CANCEL", "Native assignment preview")
+	check(app._communications.selected_id == "SAT-02" and app._communications._controls["SAT-02/power"].text == "START", "Return retains selected equipment")
+	_comms_button(app._communications._controls["SAT-02/assign"])
+	check(app.shell.buttons[7].command == "CANCEL", "Direct assignment preview")
 	_right_click()
 	check(app.page == "communications" and app.shell.buttons[7].command == "BACK" and app.station_session.state.satellites.data_session("SAT-02").rack.is_empty(), "Assignment cancel does not alter configuration")
-	app._dispatch(9)
-	check(app.shell.buttons[4].disabled and app.shell.buttons[5].command == "ANTI-ICE" and app.shell.buttons[6].command == "DE-ICE", "Native satellite preparation bank")
-	app._dispatch(6)
+
+	check(app._communications._controls["SAT-02/off"].disabled and app._communications._controls["SAT-02/anti"].text == "ANTI-ICE" and app._communications._controls["SAT-02/deice"].text == "DE-ICE", "Direct satellite preparation controls")
+	_comms_button(app._communications._controls["SAT-02/deice"])
 	check(app.station_session.state.satellites.readings(app.station_session.state.scenario_seconds()).units["SAT-02"].heater_mode == "DE-ICE", "Native heater command uses session while electronics off")
-	app._dispatch(4)
+	_comms_button(app._communications._controls["SAT-02/off"])
 	check(app.station_session.state.satellites.readings(app.station_session.state.scenario_seconds()).units["SAT-02"].heater_mode == "OFF", "Restore cold fixture heater mode")
-	app._dispatch(0)
-	check(app._communications.selected_id == "SAT-01", "Native selection")
+	app._communications.select_device("SAT-01")
+	check(app._communications.selected_id == "SAT-01", "Direct selection")
 	for id in Palettes.IDS:
 		app.preferences.palette = id
 		app._render()
@@ -453,20 +456,22 @@ func _run() -> void:
 	app._render()
 	app._dispatch(7)
 	# HF service setup, real query progress and persistent report through navigation.
-	app._dispatch(1)
-	app._communications.select_device("HF-01")
 	app._dispatch(2)
+	app._communications.select_device("HF-01")
+	_comms_button(app._communications._controls["HF-01/power"])
 	app.station_session.advance(9.0)
-	check(app.shell.buttons[6].command == "HF LINK", "HF instrument navigation available")
+	check(app._communications._controls["register/inspect"].text == "HF LINK", "HF instrument navigation available")
 	check(app._communications._rows["HF-01"].text.contains("UNCONFIGURED") and app._communications._hf_detail.visible, "HF register and detail show unconfigured link")
 	check(app._communications._hf_signal.text.contains("NO TELEMETRY"), "No fabricated receiver observations")
-	app._dispatch(6)
-	check(app.page == "hf_link" and app.shell.buttons[2].disabled and app.shell.buttons[3].disabled, "Unconfigured link cannot connect or query")
+	_comms_button(app._communications._controls["register/inspect"])
+	check(app.page == "hf_link" and app._hf_link._connect_button.disabled and app._hf_link._query_button.disabled, "Unconfigured link cannot connect or query")
 	check(app._hf_link._snapshot.channel == "A", "HF starts on known preset")
-	app._dispatch(1)
-	check(app.shell.buttons[2].command == "CONNECT", "Configured ready local equipment permits acquisition")
+	_comms_button(app._hf_link._rack_button)
+	_comms_button(app._hf_link._choice_rows[0])
+	_comms_button(app._hf_link._apply)
+	check(app._hf_link._connect_button.text == "CONNECT" and not app._hf_link._connect_button.disabled, "Configured ready local equipment permits acquisition")
 	_comms_button(app._hf_link._connect_button)
-	check(app._hf_link._headline.text.contains("ACQUIRING") and app.shell.buttons[0].disabled, "Acquisition and protected configuration visible")
+	check(app._hf_link._headline.text.contains("ACQUIRING") and app._hf_link._channel_button.disabled, "Acquisition and protected configuration visible")
 	_right_click()
 	check(app.page == "communications", "Right-click backs out of HF link")
 	check(app._communications._rows["HF-01"].text.contains("ACQUIRING") and app._communications._hf_activity.text.contains("ACQUIRE"), "COMMS reports active acquisition")
@@ -476,8 +481,8 @@ func _run() -> void:
 	app._communications.select_device("NET-01")
 	check(not app._communications._hf_detail.visible and app._communications._rows["HF-01"].text.contains("LINKED"), "HF status remains in register when another unit is selected")
 	app._communications.select_device("HF-01")
-	app._dispatch(6)
-	check(app._hf_link._headline.text.contains("LINKED") and app.shell.buttons[3].command == "QUERY", "Acquisition completes off-page")
+	_comms_button(app._communications._controls["register/inspect"])
+	check(app._hf_link._headline.text.contains("LINKED") and app._hf_link._query_button.text == "QUERY" and not app._hf_link._query_button.disabled, "Acquisition completes off-page")
 	_comms_button(app._hf_link._query_button)
 	app.station_session.advance(10.0)
 	check(app._hf_link._transfer.text.contains("ACKNOWLEDGED") and app._hf_link._report.text.contains("NO ROUTE"), "Received status report visible")
@@ -491,19 +496,19 @@ func _run() -> void:
 	check(app._communications._hf_activity.text.contains("ACKNOWLEDGED") and app._communications._hf_record.text.contains("REPORT"), "COMMS shows completed transfer and report age")
 	app._dispatch(7)
 	check(app._overview._diagram._overlay.relay_verified and app._overview._readings[1].text == "FAULT DETECTED", "MAIN diagram distinguishes relay from normal service")
-	app._dispatch(1)
-	app._dispatch(6)
 	app._dispatch(2)
+	_comms_button(app._communications._controls["register/inspect"])
+	_comms_button(app._hf_link._connect_button)
 	check(app._hf_link._headline.text.contains("IDLE") and app._hf_link._report.text.contains("NO ROUTE"), "Disconnect retains report")
 	app._dispatch(7)
 	check(app._communications._rows["HF-01"].text.contains("IDLE") and app._communications._hf_activity.text.contains("OPERATOR DISCONNECT"), "COMMS reports disconnect")
 	_right_click()
 	check(app.page == "home", "Right-click backs out of COMMS")
 	# Satellite predictions and independent heating are available before startup.
-	app._dispatch(1)
+	app._dispatch(2)
 	app._communications.select_device("SAT-01")
-	check(app._communications._sat_detail.visible and app.shell.buttons[6].command == "SAT CTRL", "Selected satellite detail and command")
-	app._dispatch(6)
+	check(app._communications._sat_detail.visible and app._communications._controls["register/inspect"].text == "SAT CTRL", "Selected satellite detail and command")
+	_comms_button(app._communications._controls["register/inspect"])
 	check(app.page == "satellite" and app._satellite.terminal_id == "SAT-01", "Satellite control opens selected terminal")
 	check(app._satellite._ice.text.contains("NO TELEMETRY") and app._satellite._passes.text.contains("ORB-02"), "Prediction available without live antenna telemetry")
 	check(app._satellite._rack_box.text.contains("UNASSIGNED") and app._satellite._orb_box.text.contains("ORB --"), "Unconfigured connection diagram")
@@ -522,16 +527,16 @@ func _run() -> void:
 	check(app._satellite._unit.target.is_empty(), "Target selection remains pending")
 	_comms_button(app._satellite._smart_rows[app._satellite._smart_ids.find("ORB-01")])
 	check(app._satellite._orb_box.text.contains("ORB-01") and app._satellite._rack_box.text.contains("NET-01"), "Pointer target and rack use dispatch")
-	app._dispatch(2)
-	app._dispatch(5)
+	_comms_button(app._satellite._track_button)
+	_comms_button(app._satellite._heat_buttons[2])
 	check(app._satellite._heater.text.contains("3.00 / 3.00") and app._satellite._target.text.contains("ORB-01"), "Heater and tracking configuration applied")
 	_right_click()
 	check(app.page == "communications" and app._communications.selected_id == "SAT-01", "Right-click returns to selected satellite")
 	check(app._communications._sat_heat.text.contains("3.00/3.00"), "Overview reports heater load")
-	app._dispatch(2)
+	_comms_button(app._communications._controls["SAT-01/power"])
 	app.station_session.advance(13.0)
 	check(app._communications._sat_status.text.contains("ICE LOCK"), "Real interlock after satellite POST")
-	app._dispatch(6)
+	_comms_button(app._communications._controls["register/inspect"])
 	check(app._satellite._ice_bar.visible and app._satellite._headline.text.contains("ICE LOCK"), "Live ice telemetry and motion state")
 	for id in Palettes.IDS:
 		app.preferences.palette = id
@@ -541,22 +546,22 @@ func _run() -> void:
 	app._render()
 	app._satellite._terminal_box.pressed.emit()
 	check(app.page == "satellite_data" and app._satellite_data.terminal_id == "SAT-01", "Satellite box opens data instrument")
-	check(app._satellite_data._path.text.contains("NET-01") and app.shell.buttons[2].disabled, "Assign rack but wait for carrier")
+	check(app._satellite_data._path.text.contains("NET-01") and app._satellite_data._session_button.disabled, "Assign rack but wait for carrier")
 	# The cold fixture spent earlier UI tests with heaters off. Allow
 	# actual thawing and slewing, leaving enough contact time for data tests.
 	var until_pass: int = 259200 + 310 - app.station_session.state.scenario_seconds()
 	app.station_session.advance(float(until_pass))
-	check(app.shell.buttons[2].command == "CONNECT", "Carrier lock permits data registration")
+	check(app._satellite_data._session_button.text == "CONNECT" and not app._satellite_data._session_button.disabled, "Carrier lock permits data registration")
 	_comms_button(app._satellite_data._session_button)
 	check(app._satellite_data._headline.text.contains("REGISTERING"), "Timed registration displayed")
 	app.station_session.advance(3.0)
-	check(app.shell.buttons[3].disabled and app.shell.buttons[4].command == "SEND DIAG", "Verified session exposes upload without retired download")
+	check(not app._satellite_data._send_button.disabled and app._satellite_data._send_button.text.contains("SEND"), "Verified session exposes upload without retired download")
 	_comms_button(app._satellite_data._send_button)
 	_right_click()
 	check(app.page == "satellite", "Right-click returns to tracking")
 	check(app._satellite._rack_box.disabled and app._satellite._orb_box.disabled and app._satellite._orb_box.text.contains("LINKED"), "Active session diagram and configuration lock")
 	app.station_session.advance(30.0)
-	app._dispatch(6)
+	app._satellite._terminal_box.pressed.emit()
 	check(app._satellite_data._upload.text.contains("ACCEPTED") and app._satellite_data._transfer.text.contains("ACKNOWLEDGED"), "Upload acknowledged off-page")
 	_comms_button(app._satellite_data._send_button)
 	app.station_session.advance(6.0)
@@ -567,14 +572,14 @@ func _run() -> void:
 		check(app._satellite_data.palette_id == id and app._satellite_data._upload.text.contains("ACCEPTED"), "Data page palette and report preserved")
 	app.preferences.palette = "spacecraft_blue"
 	app._render()
-	app._dispatch(2)
+	_comms_button(app._satellite_data._session_button)
 	app._dispatch(7)
-	app._dispatch(3)
-	app._dispatch(2)
+	_comms_button(app._satellite._heat_buttons[0])
+	_comms_button(app._satellite._track_button)
 	app._dispatch(7)
 	app._dispatch(7)
 	# Network map selects compatible edges without mutating configuration.
-	app._dispatch(1)
+	app._dispatch(2)
 	check(app.shell.buttons[8].command == "NETWORK", "Network available from COMMS")
 	app._dispatch(8)
 	check(app.page == "network" and app._network.selected_id == "MERIDIAN", "Network map opened")
@@ -820,7 +825,7 @@ func _run() -> void:
 	check(app.station_session.state.network.export_state() == original_network, "Pan changes no simulation state")
 	map.set_pan(NetworkPage.NetworkMap.DEFAULT_PAN)
 	var first_edge: String = app._network._ids("edge")[0]
-	app._dispatch(2)
+	app._network.select_item("edge", first_edge)
 	check(app._network.selection_kind == "edge" and app._network.selected_id == first_edge, "MFD link selection follows current directory order")
 	check(not app.station_session.state.network.readings().edges[first_edge].configured and app.station_session.state.network.export_state() == original_network, "Selecting an edge does not establish it")
 	app._network.select_item("node","ORB-01")
@@ -847,10 +852,10 @@ func _run() -> void:
 	check(app.page == "communications", "Network right-click back")
 	app._dispatch(7)
 	# Exercise the electrical instrument through actual navigation and model changes.
-	_tap_button_signals(app.shell.buttons[0])
+	_tap_button_signals(app.shell.buttons[1])
 	check(app.page == "electrical" and is_instance_valid(app._electrical_overview), "Electrical pointer navigation")
-	check(app.shell.buttons[7].command == "BACK" and app.shell.buttons[0].command == "GEO" and app.shell.buttons[5].command == "DISTRIB." and app.shell.buttons[6].command == "POWER MGT", "Subsystem navigation and power management")
-	app._dispatch(6)
+	check(app.shell.buttons[7].command == "BACK" and app.shell.buttons[1].subsystem_active and app.shell.buttons[8].command == "AUX POWER", "Fixed subsystem navigation and retained side rail")
+	app._electrical_overview.command_requested.emit("inspect_power_management", "")
 	check(app.page == "power_management" and app._power_management.selected_source == "geothermal", "Management navigation")
 	check(is_instance_valid(app._balance_header) and ElectricalOverview.balance_metrics(app._balance_snapshot)[1].label == "DEL / DEMAND", "Shared station demand header on management")
 	check(app._balance_axes.size() == 3 and app._balance_states.size() == 3, "All diagnostic annunciators include named states")
@@ -881,18 +886,21 @@ func _run() -> void:
 	app._power_management._drop_order("diesel", "BAT-B")
 	app._power_management.select_source("geothermal")
 	check(app._power_management._setting_help.text.begins_with("GT-01:"), "Selected generator help")
-	app._dispatch(5)
+	app._power_management._field_rows[1].select.pressed.emit()
 	check(app._power_management._setting_help.text.begins_with("GT-02:"), "MFD selection changes generator help")
-	app._dispatch(4)
+	app._power_management._field_rows[0].select.pressed.emit()
 	app._dispatch(8)
 	check(app.station_session.state.electrical.readings().generators[0].output_limit_kw == 59.0, "MFD decrease generator limit")
 	app._dispatch(9)
 	check(app.station_session.state.electrical.readings().generators[0].output_limit_kw == 60.0, "Restore limit")
-	app._dispatch(6)
-	app._dispatch(8)
-	check(app.station_session.state.electrical.readings().generators[0].output_limit_kw == 55.0, "Coarse increment")
-	app._dispatch(9)
-	app._dispatch(6)
+	app._power_management._drag_start(0)
+	app._power_management._field_rows[0].slider.value = 55.0
+	app._power_management._drag_end(true, 0)
+	check(app.station_session.state.electrical.readings().generators[0].output_limit_kw == 55.0, "Direct slider supports larger adjustments")
+	app._power_management._drag_start(0)
+	app._power_management._field_rows[0].slider.value = 60.0
+	app._power_management._drag_end(true, 0)
+
 	app._power_management._source_rows["BAT-A"].select.pressed.emit()
 	check(app._power_management.selected_source == "BAT-A", "Pointer selects primary battery")
 	check(app._power_management._policy_meter.visible and is_equal_approx(app._power_management._policy_meter.fraction, ux_model.readings().banks[0].soc), "Policy meter shows actual SOC")
@@ -902,16 +910,14 @@ func _run() -> void:
 		app._power_management._field_rows[i].select.pressed.emit()
 		check(app._power_management._setting_help.text.begins_with(help_prefixes[i]), "Context help for battery setting " + str(i))
 	check(help_before == app.station_session.state.electrical.readings(), "Reading help does not change model")
-	app._dispatch(4)
+	app._power_management._field_rows[4].select.pressed.emit()
 	check(app._power_management._setting_help.text.begins_with("Allows spare geothermal"), "MFD selection changes battery help")
 	app._power_management._source_rows["BAT-B"].select.pressed.emit()
 	check(app._power_management._setting_help.text.begins_with("Protects"), "Backup battery help")
 	app._power_management._source_rows["diesel"].select.pressed.emit()
 	check(app._power_management._setting_help.text.begins_with("DG-01:"), "Diesel limit help")
 	app._power_management._source_rows["BAT-A"].select.pressed.emit()
-	app._power_management.coarse_adjustment = true
 	app._power_management._field_rows[0].plus.pressed.emit()
-	app._power_management.coarse_adjustment = false
 	check(app.station_session.state.electrical.readings().banks[0].reserve_pct == 1.0, "Pointer reserve adjustment")
 	app._dispatch(8)
 	check(app.station_session.state.electrical.readings().banks[0].reserve_pct == 0.0, "MFD same setting command")
@@ -938,7 +944,7 @@ func _run() -> void:
 	check(app.page == "power_management" and is_equal_approx(app._power_management._policy_meter.target, 1.0) and target_row.slider.value == 100.0, "Native BACK cancels slider preview in place")
 	app._power_management._drag_end(true, 1)
 	check(app.station_session.state.electrical.readings().banks[0].target_pct == 100.0, "Late slider release cannot commit cancelled preview")
-	app._dispatch(2)
+	_tap_button_signals(app._power_management._source_up)
 	check(app.station_session.state.electrical.readings().source_order[0] == "BAT-A", "MFD reorder")
 	var before_held_order: Dictionary = app.station_session.state.electrical.readings()
 	app._power_management._source_down.button_down.emit()
@@ -960,7 +966,7 @@ func _run() -> void:
 	check(app.station_session.state.electrical.readings().source_order[0] == "geothermal", "Pointer reorder restores default")
 	app._power_management._field_rows[5].toggle.pressed.emit()
 	check(app.station_session.state.electrical.readings().banks[0].diesel_charge, "Pointer charge policy")
-	app._dispatch(6)
+	app._power_management._field_rows[5].toggle.pressed.emit()
 	check(not app.station_session.state.electrical.readings().banks[0].diesel_charge, "MFD charge toggle")
 	app._dispatch(7)
 	check(app.page == "electrical", "Management back")
@@ -977,17 +983,17 @@ func _run() -> void:
 	for i in range(finding_page.finding_count()):
 		if finding_page.selected_finding_target() == "AUX-01":
 			break
-		app._dispatch(5)
+		finding_page.cycle_finding(1)
 	check(finding_page.selected_finding_target() == "AUX-01", "Current buffer finding has exact installed target")
 	if finding_page.selected_finding_target() == "AUX-01":
-		app._dispatch(6)
+		finding_page.inspect_finding()
 		check(app.page == "auxiliary" and not app._auxiliary_page._local_view, "Native finding inspection opens buffer")
 		_right_click()
 		check(app.page == "electrical" and diag_before == ux_model.readings(), "Finding inspection BACK follows electrical parent")
 		app._dispatch(9)
 		check(app._diagnostics_page.selected_finding_target() == "AUX-01", "Reopened diagnostics retains finding selection")
 	if app._diagnostics_page.can_page(1):
-		app._dispatch(1)
+		app._diagnostics_page.change_page(1)
 		check(app._diagnostics_page._page == 1, "MFD older events")
 		app._diagnostics_page._newer.pressed.emit()
 		check(app._diagnostics_page._page == 0, "Pointer newer events")
@@ -1031,7 +1037,7 @@ func _run() -> void:
 		check(app.page == "electrical" and link_before == ux_model.readings(), "Event inspection BACK follows electrical parent")
 		app._dispatch(9)
 		check(app._diagnostics_page.selected_target() == "AUX-DG", "Reopened diagnostics retains event selection")
-		app._dispatch(4)
+		app._diagnostics_page.inspect_selected()
 		check(app.page == "auxiliary", "Native inspect opens selected event")
 		app._dispatch(7)
 		app._dispatch(9)
@@ -1051,19 +1057,19 @@ func _run() -> void:
 	check(app.page == "auxiliary" and app._auxiliary_page._aux.mode == "ISOLATED", "Auxiliary page displays live fixture state")
 	app._auxiliary_page._modes["MANUAL"].pressed.emit()
 	check(app.station_session.state.electrical.readings().auxiliary.mode == "MANUAL", "Pointer manual mode")
-	app._dispatch(4)
+	app._auxiliary_page._ports["A"].pressed.emit()
 	check(not app.station_session.state.electrical.readings().auxiliary.outputs.A, "MFD A port isolation")
 	app._auxiliary_page._ports["A"].pressed.emit()
 	check(app.station_session.state.electrical.readings().auxiliary.outputs.A, "Pointer restores A port")
-	app._dispatch(6)
+	app._auxiliary_page._feeds["B"].pressed.emit()
 	check(app.station_session.state.electrical.readings().auxiliary.charge_feed == "B", "MFD charge feed")
 	app._auxiliary_page._feeds["A"].pressed.emit()
-	app._dispatch(2)
+	app._auxiliary_page._more.pressed.emit()
 	check(app.station_session.state.electrical.readings().auxiliary.auto_seconds == 31, "MFD timeout adjustment")
 	app._auxiliary_page._less.pressed.emit()
 	check(app.station_session.state.electrical.readings().auxiliary.auto_seconds == 30, "Pointer timeout adjustment")
-	app._dispatch(3)
-	check(app._auxiliary_page._aux.mode == "ISOLATED" and app.shell.buttons[4].disabled, "Isolation inhibits ports")
+	app._auxiliary_page._modes["ISOLATED"].pressed.emit()
+	check(app._auxiliary_page._aux.mode == "ISOLATED" and app._auxiliary_page._ports["A"].disabled, "Isolation inhibits ports")
 	app._dispatch(8)
 	check(app._auxiliary_page._local_view and app._auxiliary_page._local_id == "AUX-CTRL", "MFD local reserve tab")
 	check(app._auxiliary_page._local_record().route == "PROTECTED" and app._auxiliary_page._source_buttons["A+B"].visible, "Protected route default and accessible")
@@ -1097,17 +1103,18 @@ func _run() -> void:
 	check(app.shell.buttons[7].command == "BACK" and graph_before == ux_model.readings(), "Native cancel restores BACK and leaves route unchanged")
 	app._auxiliary_page._source_buttons["OFF"].pressed.emit()
 	_tap_button_signals(app._auxiliary_page._apply_button)
-	app._dispatch(3)
+	app._auxiliary_page._source_buttons["A+B"].pressed.emit()
 	check(app._auxiliary_page._pending_route == "PROTECTED", "MFD previews protected dual input")
-	app._dispatch(4)
+	_tap_button_signals(app._auxiliary_page._apply_button)
 	check(app._auxiliary_page._local_record().route == "PROTECTED", "MFD restores protected input")
-	app._dispatch(1)
+	app._auxiliary_page._local_rows["AUX-DG"].pressed.emit()
 	check(app._auxiliary_page._local_id == "AUX-DG", "MFD local reserve selection")
 	check(not app._auxiliary_page._source_buttons["A+B"].visible, "Protected route only available for controls")
 	var route_before: Dictionary = app.station_session.state.electrical.readings()
-	app._dispatch(3)
+	app._auxiliary_page._source_buttons["A"].pressed.emit()
+	app._auxiliary_page._policy_buttons["REC"].pressed.emit()
 	check(route_before == app.station_session.state.electrical.readings(), "Route preview nonmutating")
-	app._dispatch(4)
+	_tap_button_signals(app._auxiliary_page._apply_button)
 	check(app._auxiliary_page._local_record().route == "REC-A", "MFD confirms route")
 	app._auxiliary_page._source_buttons["PV"].pressed.emit()
 	_tap_button_signals(app._auxiliary_page._apply_button)
@@ -1388,7 +1395,7 @@ func _run() -> void:
 	check(app.page == "home" and app._overview._readings[0].text == "FAULT DETECTED", "Right-click from electrical overview reflects actual deficit")
 	# Native input remains active when regular aliases are disabled.
 	var key := InputEventKey.new()
-	key.keycode = KEY_F15
+	key.keycode = KEY_F16
 	key.pressed = true
 	app._input(key)
 	check(app.page == "electrical", "Native electrical softkey")
@@ -1543,20 +1550,20 @@ func _run() -> void:
 	check(not schematic._command_accepted and schematic._command_result.contains("REJECTED") and unavailable == model.readings(), "Schematic reports rejected start without mutation")
 	model.set_geothermal_factor(1.0)
 	app._refresh_overview()
-	# MFD subsystem keys remain the detail navigation path.
-	app._dispatch(0)
+	# Direct equipment controls remain the detail navigation and operation path.
+	app._electrical_overview.command_requested.emit("inspect_selected", "GT-01")
 	check(app.page == "electrical_control" and app._electrical_controls.selected_id == "GT-01", "GEO opens detailed controls")
-	app._dispatch(0)
+	app._electrical_controls.select_device("GT-03")
 	check(app._electrical_controls.selected_id == "GT-03", "Previous wraps selection")
-	app._dispatch(2)
+	_tap_button_signals(app._electrical_controls._operation_buttons[2])
 	check(model.readings().generators[2].status == "STARTING", "Detailed timed startup")
 	app.station_session.advance(30.0)
 	check(model.readings().generators[2].running and not model.readings().generators[2].connected, "Detailed start independent of feeder")
 	check(app._electrical_controls._result.text.contains("ACCEPTED"), "Detailed command result visible")
-	app._dispatch(3)
+	_tap_button_signals(app._electrical_controls._operation_buttons[3])
 	check(model.readings().generators[2].connected, "Detailed feeder close")
 	check(app._electrical_controls._snapshot == model.readings(), "Detailed command refreshes immediately")
-	app._dispatch(1)
+	app._electrical_controls.select_device("GT-01")
 	check(app._electrical_controls.selected_id == "GT-01", "Next wraps selection")
 	var before_row: Dictionary = model.readings()
 	app._electrical_controls._rows["GT-02"].pressed.emit()
@@ -1575,12 +1582,12 @@ func _run() -> void:
 	check(app.page == "electrical_control" and app._electrical_controls.selected_id == "BAT-A", "Diagnostic link opens storage")
 	_right_click()
 	check(app.page == "electrical", "Diagnostic-linked storage BACK follows parent")
-	app._dispatch(0)
+	app._electrical_overview.command_requested.emit("inspect_selected", "GT-01")
 	app._electrical_controls.select_device("GT-02")
 	app._dispatch(8)
 	app._dispatch(7)
 	check(app.page == "electrical", "Related reserve BACK follows parent")
-	app._dispatch(0)
+	app._electrical_overview.command_requested.emit("inspect_selected", "GT-01")
 	app._electrical_controls.select_device("GT-02")
 	app._electrical_controls._related_policy.pressed.emit()
 	check(app.page == "power_management" and app._power_management.selected_source == "geothermal" and app._power_management._fields[app._power_management.selected_field].id == "GT-02", "Generator power policy shortcut")
@@ -1589,36 +1596,36 @@ func _run() -> void:
 	check(app.page == "diagnostics", "Shared annunciator opens diagnostics from management")
 	app._dispatch(7)
 	check(app.page == "electrical", "Diagnostics from management BACK follows parent")
-	app._dispatch(0)
+	app._electrical_overview.command_requested.emit("inspect_selected", "GT-01")
 	app._electrical_controls.select_device("GT-02")
 	app._electrical_controls._related_policy.pressed.emit()
 	app._dispatch(7)
 	check(app.page == "electrical" and before_row == model.readings(), "Related management BACK is nonmutating")
-	app._dispatch(0)
+	app._electrical_overview.command_requested.emit("inspect_selected", "GT-01")
 	await process_frame
 	_click_balance(app)
 	check(app.page == "diagnostics", "Shared annunciator opens diagnostics from control")
 	_right_click()
 	check(app.page == "electrical" and before_row == model.readings(), "Diagnostics BACK is independent of origin")
-	app._dispatch(4)
+	app._electrical_overview.command_requested.emit("inspect_selected", "BT-01")
 	check(app._electrical_controls.selected_id == "BT-01", "Switchgear menu selects tie")
 	var bus_before: Dictionary = model.readings()
-	app._dispatch(1)
-	check(app._electrical_controls.selected_id == "BUS-A" and app.shell.buttons[3].disabled, "Native bus inspection is read-only")
+	app._electrical_controls.select_device("BUS-A")
+	check(app._electrical_controls.selected_id == "BUS-A" and not app._electrical_controls.command_slots().has(3), "Bus inspection is read-only")
 	check(app._electrical_controls._detail.text.contains("GT-01/CL") and app._electrical_controls._detail.text.contains("AC SPARE LOCAL/REACH"), "Bus composition and capacity visible")
-	app._dispatch(1)
+	app._electrical_controls.select_device("BUS-B")
 	check(app._electrical_controls.selected_id == "BUS-B" and bus_before == model.readings(), "Second bus inspection is nonmutating")
 	app._dispatch(7)
 	await process_frame
 	_click_schematic(app._electrical_overview, Vector2(421, 141))
 	check(app.page == "electrical_control" and app._electrical_controls.selected_id == "BUS-A" and bus_before == model.readings(), "Pointer opens bus instrument without operating contact")
-	app._dispatch(0)
+	app._electrical_controls.select_device("BT-01")
 	check(app._electrical_controls.selected_id == "BT-01", "Native returns to tie from bus")
-	app._dispatch(3)
+	app._electrical_controls._diagram.operation_requested.emit("close", "BT-01")
 	check(model.readings().tie.closed, "Close tie")
 	app._dispatch(7)
-	key.keycode = KEY_F20
-	app._input(key)
+	app._electrical_overview.command_requested.emit("inspect_distribution", "")
+
 	check(app.page == "distribution" and app._distribution.feeder_id.is_empty(), "Native distribution key")
 	await process_frame
 	var selector = app._distribution
@@ -1639,9 +1646,9 @@ func _run() -> void:
 	check(model.readings().feeders[0].priority == 3, "Selector drag changes feeder priority atomically")
 	_drag_distribution(app._distribution, Vector2(27, 281), Vector2(200, 137), false)
 	check(model.readings().feeders[0].priority == 1, "Restore feeder order")
-	key.keycode = KEY_F15
-	app._input(key)
-	check(app._distribution.feeder_id == "FDR-01" and app.shell.buttons[6].disabled, "Native feeder selection / live transfer unavailable")
+	_click_schematic(app._distribution, Vector2(200, 137))
+
+	check(app._distribution.feeder_id == "FDR-01" and not app._distribution.command_slots().has(6), "Direct feeder selection / live transfer unavailable")
 	await process_frame
 	var before_tabs: Dictionary = model.readings()
 	_click_schematic(app._distribution, Vector2(673, 42))
@@ -1671,7 +1678,7 @@ func _run() -> void:
 	_click_schematic(app._distribution, Vector2(229, 118))
 	check(live_before == model.readings(), "Pointer cannot transfer a connected feeder")
 	_click_schematic(app._distribution, Vector2(158, 159))
-	check(not model.readings().feeders[0].connected and not app.shell.buttons[6].disabled, "Pointer contact isolates feeder")
+	check(not model.readings().feeders[0].connected and app._distribution.command_slots().has(6), "Pointer contact isolates feeder")
 	check(not app._distribution.is_processing() and app._distribution._activity_commands.is_empty(), "Isolated feeder has no delivered-power animation")
 	check(stable_geometry != app._distribution._geometry_commands, "Feeder isolation invalidates cached geometry")
 	_click_schematic(app._distribution, Vector2(229, 118))
@@ -1685,22 +1692,22 @@ func _run() -> void:
 	check(model.register_consumer("TEST-C", "FDR-01", 5.0, 0.0, 2, 5.0), "Synthetic consumer for priority controls")
 	app._refresh_overview()
 	check(app._distribution.selected_id == "RESIDUAL", "Selected consumer retained")
-	app._dispatch(3)
+	app._distribution.pointer_command.emit("move_consumer", app._distribution.selected_id, 1)
 	check(model.consumer_reading("RESIDUAL").priority == 2 and model.consumer_reading("TEST-C").priority == 1, "Consumer move down")
-	app._dispatch(2)
+	app._distribution.pointer_command.emit("move_consumer", app._distribution.selected_id, -1)
 	check(model.consumer_reading("RESIDUAL").priority == 1, "Consumer move up")
-	app._dispatch(1)
+	app._distribution.select_consumer("TEST-C")
 	check(app._distribution.selected_id == "TEST-C", "Next consumer")
-	app._dispatch(4)
-	check(app._distribution.assigning and app.shell.buttons[0].disabled, "Assignment mode excludes current feeder")
+	app._distribution.set_assigning(true)
+	check(app._distribution.assigning and not app._distribution.command_slots().has(0), "Assignment mode excludes current feeder")
 	var before_cancel: Dictionary = model.readings()
 	check(app.shell.buttons[7].command == "CANCEL", "Contextual CANCEL displayed")
 	_right_button(true, Vector2(300, 200))
 	check(app.page == "distribution" and not app._distribution.assigning and app._distribution.feeder_id == "FDR-01" and app._distribution.selected_id == "TEST-C", "Right press cancels assignment and preserves selection")
 	_right_button(false, Vector2(300, 200))
 	check(app.page == "distribution" and app._distribution.feeder_id == "FDR-01" and before_cancel == model.readings(), "Right release does not back out further or mutate assignment")
-	app._dispatch(4)
-	app._dispatch(3)
+	app._distribution.set_assigning(true)
+	app._distribution.navigation_requested.emit("FDR-04")
 	check(app._distribution.feeder_id == "FDR-04" and app._distribution.selected_id == "TEST-C" and model.consumer_reading("TEST-C").feeder_id == "FDR-04", "Assign follows selected consumer")
 	for id in Palettes.IDS:
 		app.preferences.palette = id
@@ -1713,12 +1720,12 @@ func _run() -> void:
 		check(model.consumer_reading(id).feeder_id == "FDR-03", "Logistics consumer default feeder")
 		check(model.assign_consumer(id, "FDR-04"), "Prepare empty FDR-03 fixture")
 	app._refresh_overview()
-	app._dispatch(2)
-	check(app._distribution.feeder_id == "FDR-03" and app._distribution.selected_id.is_empty() and app.shell.buttons[4].disabled, "Empty feeder has no consumer commands")
+	app._distribution.navigation_requested.emit("FDR-03")
+	check(app._distribution.feeder_id == "FDR-03" and app._distribution.selected_id.is_empty() and not app._distribution.command_slots().has(4), "Empty feeder has no consumer commands")
 	for i in range(8):
 		check(model.register_consumer("TEST-P%02d" % i, "FDR-03", 0.0, 0.0, i + 1), "Synthetic pagination test consumer")
 	app._refresh_overview()
-	check(app._distribution.selected_id == "TEST-P00" and app.shell.buttons[0].disabled, "First selection after registration")
+	check(app._distribution.selected_id == "TEST-P00" and not app._distribution.command_slots().has(0), "First selection after registration")
 	await process_frame
 	var before_pages: Dictionary = model.readings()
 	_wheel_distribution(app._distribution, Vector2(500, 150), MOUSE_BUTTON_WHEEL_DOWN)
@@ -1751,9 +1758,9 @@ func _run() -> void:
 	_tap_button_signals(app.shell.buttons[7])
 	check(app.page == "distribution" and app._distribution._drag_id.is_empty() and before_drag_cancel == model.readings(), "On-screen BACK cancels active feeder drag in place")
 	for i in range(7):
-		app._dispatch(1)
-	check(app._distribution.selected_id == "TEST-P07" and app._distribution._first_row() == 6 and app.shell.buttons[1].disabled, "Softkey navigation reaches second page and stops at boundary")
-	app._dispatch(2)
+		app._distribution.select_consumer("TEST-P%02d" % (i + 1))
+	check(app._distribution.selected_id == "TEST-P07" and app._distribution._first_row() == 6 and not app._distribution.command_slots().has(1), "Direct selection reaches second page and stops at boundary")
+	app._distribution.pointer_command.emit("move_consumer", app._distribution.selected_id, -1)
 	check(app._distribution.selected_id == "TEST-P07" and model.consumer_reading("TEST-P07").priority == 7, "Priority move preserves selection across page")
 	_drag_distribution(app._distribution, Vector2(334, 126), Vector2(893, 42), false)
 	check(app._distribution.feeder_id == "FDR-04" and app._distribution.selected_id == "TEST-P07" and model.consumer_reading("TEST-P07").feeder_id == "FDR-04", "Drag to feeder tab assigns and follows consumer")
@@ -1763,27 +1770,27 @@ func _run() -> void:
 	check(app._distribution.feeder_id == "FDR-03", "Tab returns to previous feeder")
 	app._dispatch(7)
 	app._dispatch(7)
-	app._dispatch(1)
-	app._dispatch(2)
-	app._dispatch(3)
+	app._electrical_overview.command_requested.emit("inspect_selected", "DG-01")
+	_tap_button_signals(app._electrical_controls._operation_buttons[2])
+	_tap_button_signals(app._electrical_controls._operation_buttons[3])
 	app.station_session.advance(5.0)
 	check(model.readings().generators[3].running and model.readings().generators[3].connected, "Diesel control")
 	app._dispatch(7)
-	app._dispatch(3)
-	app._dispatch(1)
-	app._dispatch(3)
+	app._electrical_overview.command_requested.emit("inspect_selected", "BAT-A")
+	app._electrical_controls.select_device("BAT-B")
+	app._electrical_controls._diagram.operation_requested.emit("close", "BAT-B")
 	check(model.readings().banks[1].connected, "Release backup battery")
 	app._dispatch(7)
-	app._dispatch(2)
-	app._dispatch(3)
+	app._electrical_overview.command_requested.emit("inspect_selected", "PV-01")
+	app._electrical_controls._diagram.operation_requested.emit("open", "PV-01")
 	check(not model.readings().panels[0].connected, "Panel isolation")
-	app._dispatch(0)
+	app._electrical_controls.select_device("PV-CTRL")
 	check(app._electrical_controls.selected_id == "PV-CTRL", "Controller selection")
-	app._dispatch(4)
+	app._electrical_controls._diagram.operation_requested.emit("solar_a", "PV-CTRL")
 	check(model.readings().solar_target == "BAT-A", "Solar route A")
-	app._dispatch(5)
+	app._electrical_controls._diagram.operation_requested.emit("solar_b", "PV-CTRL")
 	check(model.readings().solar_target == "BAT-B", "Solar route B")
-	app._dispatch(6)
+	app._electrical_controls._diagram.operation_requested.emit("solar_off", "PV-CTRL")
 	check(model.readings().solar_target.is_empty(), "Solar route off")
 	var result: Dictionary = app.station_session.electrical_command("feeder_priority", "FDR-03", 1)
 	check(result.accepted and model.readings().feeders[2].priority == 1, "Validated feeder priority command")
@@ -1797,12 +1804,12 @@ func _run() -> void:
 	model.set_geothermal_factor(0.0)
 	app._refresh_overview()
 	app._dispatch(7)
-	app._dispatch(0)
-	app._dispatch(1)
-	app._dispatch(1)
-	app._dispatch(2)
+	app._electrical_overview.command_requested.emit("inspect_selected", "GT-01")
+	app._electrical_controls.select_device("GT-02")
+	app._electrical_controls.select_device("GT-03")
+	_tap_button_signals(app._electrical_controls._operation_buttons[2])
 	# GT-03 was running; stop then attempt a restart under plant failure.
-	app._dispatch(2)
+	_tap_button_signals(app._electrical_controls._operation_buttons[2])
 	check(app._electrical_controls._result.text.contains("REJECTED"), "Unavailable start reports rejection")
 	app._dispatch(7)
 	app._dispatch(7)
@@ -1836,7 +1843,7 @@ func _test_electrical_maintenance() -> void:
 	var toggle_point: Vector2 = toggle.get_global_rect().get_center()
 	_comms_click(toggle_point)
 	await process_frame
-	check(app._maintenance_mode and toggle.engaged and overview.maintenance_active(), "Real footer click engages maintenance")
+	check(app._maintenance_mode and toggle.engaged and toggle.lamp_on() and overview.maintenance_active(), "Real footer click engages maintenance and lamp")
 	if not overview.maintenance_active():
 		app.queue_free()
 		await process_frame
@@ -2322,7 +2329,7 @@ func _test_electrical_pointer_access() -> void:
 	press.pressed = false
 	storage._gui_input(press)
 	check(app.station_session.state.electrical.readings() == after_contact, "Cross-bank drag cannot operate another contact")
-	check(not app._contextual_mode and app.shell.buttons[1].subsystem_active, "Electrical pointer operations preserve SYS")
+	check(app.shell.buttons[1].subsystem_active, "Electrical pointer operations preserve SYS")
 	app.station_session.state.electrical.set_geothermal_factor(0.0)
 	app._refresh_overview()
 	app._dispatch(7)
@@ -2344,7 +2351,7 @@ func _test_subsystem_navigation() -> void:
 	root.add_child(app)
 	await process_frame
 	app.station_session.set_physics_process(false)
-	check(not app._contextual_mode and app.page == "home", "New session defaults to MAIN subsystem mode")
+	check(app.page == "home", "New session defaults to MAIN subsystem mode")
 	var captions := ["MAIN", "ELECTRICAL", "COMMS", "", "LOGISTICS", "DATA", "CONFIG"]
 	for i in range(7):
 		check(app.shell.buttons[i].command == captions[i], "Fixed subsystem caption")
@@ -2352,16 +2359,15 @@ func _test_subsystem_navigation() -> void:
 	var before: Dictionary = app.station_session.state.electrical.readings()
 	_tap_button_signals(app.shell.buttons[1])
 	check(app.page == "electrical" and app.shell.buttons[1].subsystem_active, "Pointer subsystem entry")
-	# Independent instrument menu uses context slot 3, never the global DATA key.
-	app.shell.command_menu.about_to_popup.emit()
-	app.shell.command_menu.get_popup().id_pressed.emit(3)
-	check(app.page == "electrical_control" and app._control_section == "storage", "Pointer command in subsystem mode")
-	# A stale menu must not operate a different selected bank.
+	app._electrical_overview.command_requested.emit("inspect_selected", "BAT-A")
+
+
+	check(app.page == "electrical_control" and app._control_section == "storage", "Direct storage instrument access")
+	# The detailed diagram already has independent held-contact tests.
 	app._electrical_controls.select_device("BAT-A")
-	app.shell.command_menu.about_to_popup.emit()
 	app._electrical_controls.select_device("BAT-B")
-	app.shell.command_menu.get_popup().id_pressed.emit(3)
-	check(app.station_session.state.electrical.readings() == before, "Stale menu cannot operate newly selected equipment")
+	check(app.station_session.state.electrical.readings() == before, "Selection does not operate a different bank")
+
 	var native_comms := InputEventKey.new()
 	native_comms.keycode = KEY_F17
 	native_comms.pressed = true
@@ -2369,8 +2375,8 @@ func _test_subsystem_navigation() -> void:
 	app._input(native_comms)
 	check(app.page == "communications", "COMMS first entry with native key and aliases disabled")
 	app._communications.select_device("SAT-02")
-	app.shell.command_menu.about_to_popup.emit()
-	app.shell.command_menu.get_popup().id_pressed.emit(4)
+	_comms_button(app._communications._controls["SAT-02/assign"])
+
 	check(app._communications._assignment == "SAT-02", "Pointer assignment preview in subsystem mode")
 	var rack: String = app.station_session.state.satellites.data_session("SAT-02").rack
 	app._dispatch(1)
@@ -2378,8 +2384,8 @@ func _test_subsystem_navigation() -> void:
 	app._dispatch(2)
 	check(app._communications.selected_id == "SAT-02" and app._communications._assignment.is_empty(), "Subsystem switch discards COMMS preview but retains selection")
 	check(app.station_session.state.satellites.data_session("SAT-02").rack == rack, "Abandoned preview never assigns rack")
-	app.shell.command_menu.about_to_popup.emit()
-	app.shell.command_menu.get_popup().id_pressed.emit(6)
+	_comms_button(app._communications._controls["register/inspect"])
+
 	check(app.page == "satellite", "Pointer command opens satellite control")
 	app._satellite._terminal_box.pressed.emit()
 	check(app.page == "satellite_data", "Direct satellite pointer shortcut bypasses global CONFIG binding")
@@ -2390,14 +2396,15 @@ func _test_subsystem_navigation() -> void:
 	check(app.page == "communications", "Active COMMS shortcut resets nested instrument")
 	app._dispatch(1)
 	check(app.page == "electrical_control" and app._electrical_controls.selected_id == "BAT-B", "Electrical workspace remains independent")
-	app.shell.mode_button.pressed.emit()
-	check(app._contextual_mode and app.page == "electrical_control" and app._electrical_controls.selected_id == "BAT-B", "Contextual mode preserves instrument and selection")
+	# Fixed bottom keys cannot release into a different instrument after navigation.
 	app.shell.buttons[0].button_down.emit()
-	app.shell.mode_button.pressed.emit()
-	check(not app._contextual_mode and app.shell.buttons[1].subsystem_active, "Return to subsystem mode")
+	app._dispatch(2)
 	app.shell.buttons[0].button_up.emit()
 	app.shell.buttons[0].pressed.emit()
-	check(app.page == "electrical_control", "A held contextual tile cannot activate replacement MAIN shortcut on release")
+	check(app.page == "communications", "Navigation cancels the held global shortcut")
+	app._dispatch(1)
+	check(app.page == "electrical_control" and app.shell.buttons[1].subsystem_active, "Resume independent storage workspace")
+
 	app._dispatch(1)
 	check(app.page == "electrical", "Active subsystem returns to overview")
 	app._dispatch(2)
@@ -2405,8 +2412,8 @@ func _test_subsystem_navigation() -> void:
 	check(app.page == "electrical", "Overview reset replaces remembered detail")
 	app._dispatch(1)
 	check(app.page == "electrical", "Repeated overview key is a no-op")
-	app.shell.command_menu.about_to_popup.emit()
-	app.shell.command_menu.get_popup().id_pressed.emit(6)
+	app._electrical_overview.command_requested.emit("inspect_power_management", "")
+
 	check(app.page == "power_management", "Management available without changing modes")
 	app._power_management.select_source("BAT-A")
 	app._power_management.select_field(1)
@@ -2429,10 +2436,9 @@ func _test_subsystem_navigation() -> void:
 	app._dispatch(1)
 	check(app.page == "auxiliary" and app._auxiliary_page._local_view and app._auxiliary_page._local_id == "AUX-CTRL" and app._auxiliary_page._pending_route.is_empty(), "Resume auxiliary tab without route preview")
 	app._dispatch(1)
-	app.shell.command_menu.about_to_popup.emit()
-	app.shell.command_menu.get_popup().id_pressed.emit(5)
-	app.shell.command_menu.about_to_popup.emit()
-	app.shell.command_menu.get_popup().id_pressed.emit(0)
+	app._electrical_overview.command_requested.emit("inspect_distribution", "")
+	app._distribution.navigation_requested.emit("FDR-01")
+
 	check(app.page == "distribution" and app._distribution.feeder_id == "FDR-01", "Feeder selector accessible through pointer commands")
 	app._distribution.set_assigning(true)
 	check(app._distribution.assigning, "Consumer assignment preview")
@@ -2443,7 +2449,7 @@ func _test_subsystem_navigation() -> void:
 	app._dispatch(1)
 	app._dispatch(7)
 	check(app.page == "home", "Hierarchical BACK in subsystem mode")
-	check(app.station_session.state.electrical.readings() == before, "Navigation and mode changes issue no electrical command")
+	check(app.station_session.state.electrical.readings() == before, "Navigation and selection changes issue no electrical command")
 	app._dispatch(6)
 	check(app.page == "settings" and app.shell.buttons[6].subsystem_active, "CONFIG global entry")
 	var alias := InputEventKey.new()
@@ -5271,69 +5277,44 @@ func _test_shared_softkey_holds() -> void:
 	root.add_child(app)
 	app.station_session.set_physics_process(false)
 	app._open_electrical_controls("geo", "GT-01")
-	app._set_contextual_mode(true)
 	await process_frame
 	await process_frame
 	var model = app.station_session.state.electrical
 	var before: Dictionary = model.readings()
-	var open_tile: Button = app.shell.buttons[3]
-	var point := open_tile.get_global_rect().get_center()
+	var open_button: Button = app._electrical_controls._operation_buttons[3]
+	var point := open_button.get_global_rect().get_center()
 	_left_button(point, true)
-	check(open_tile.button_pressed, "Viewport captures the shared OPEN press")
-	_press_native(KEY_F16)
-	check(app._electrical_controls.selected_id == "GT-02" and open_tile.command == "OPEN", "F16 rebinds OPEN with the same caption")
+	check(open_button.button_pressed, "Viewport captures the direct OPEN press")
+	app._electrical_controls.select_device("GT-02")
 	_left_button(point, false)
 	check(model.readings() == before, "UI-001 release cannot open the replacement generator")
 	app.station_session.electrical_command("close", "GT-02")
-
 	_left_button(point, true)
-	_press_native(KEY_F15)
-	_press_native(KEY_F16)
+	app._electrical_controls.select_device("GT-01")
+	app._electrical_controls.select_device("GT-02")
 	_left_button(point, false)
 	check(model.readings() == before, "UI-001 returning to the first binding does not restore the canceled press")
 	app.station_session.electrical_command("close", "GT-02")
-
-	# Changing the START/STOP slot or refreshing live readings must leave OPEN usable.
 	var notifications := [0]
 	app.station_session.readings_changed.connect(func() -> void: notifications[0] += 1)
 	_left_button(point, true)
-	check(app.station_session.electrical_command("stop", "GT-02").accepted and app.shell.buttons[2].command == "START", "Change an independent command while OPEN is held")
+	check(app.station_session.electrical_command("stop", "GT-02").accepted and app._electrical_controls._operation_buttons[2].text == "START", "Change an independent command while OPEN is held")
 	app.station_session.advance(1.0)
 	var notified: int = notifications[0]
 	_left_button(point, false)
 	check(not model.readings().generators[1].connected and model.readings().generators[0].connected and notifications[0] == notified + 1, "An unchanged OPEN issues exactly one command after refresh")
-
-	app._open_electrical_controls("geo", "GT-01")
-	await process_frame
-	await process_frame
-	point = app.shell.buttons[1].get_global_rect().get_center()
-	_comms_click(point)
-	check(app._electrical_controls.selected_id == "GT-02", "First NEXT click selects GT-02")
-	_left_button(point, true)
-	await process_frame
-	_left_button(point, false)
-	check(app._electrical_controls.selected_id == "GT-03", "Older release cleanup preserves a later valid NEXT press")
-	_comms_click(point)
-	_left_button(point, true)
-	await process_frame
-	_press_native(KEY_F24)
-	check(app.page == "electrical" and app.shell.buttons[1].command == "DIESEL", "BACK replaces NEXT during the second press")
-	_left_button(point, false)
-	check(app.page == "electrical", "UI-001 rapid repeat cannot release into the replacement page")
-
 	app.page = "power_management"
 	app._render()
-	app._set_contextual_mode(false)
 	await process_frame
 	await process_frame
 	point = app.shell.buttons[8].get_global_rect().get_center()
 	before = model.readings()
-	check(app.shell.buttons[8].command == "LESS", "Default SYS side rail has a numeric adjustment")
+	check(app.shell.buttons[8].command == "LESS", "Retained side rail has a numeric adjustment")
 	_left_button(point, true)
 	app._power_management.select_field(1)
 	check(app.shell.buttons[8].command == "LESS", "Another field has the same LESS caption")
 	_left_button(point, false)
-	check(model.readings() == before, "UI-001 SYS LESS cannot change the replacement field")
+	check(model.readings() == before, "UI-001 side LESS cannot change the replacement field")
 
 	var session = app.station_session
 	check(session.hf_command("channel", "B").accepted, "Select the unreceivable HF channel")
@@ -5342,14 +5323,15 @@ func _test_shared_softkey_holds() -> void:
 	session.advance(11.0)
 	app.page = "hf_link"
 	app._render()
-	app._set_contextual_mode(true)
 	await process_frame
 	await process_frame
-	point = app.shell.buttons[2].get_global_rect().get_center()
-	check(app.shell.buttons[2].command == "DROP", "HF acquisition exposes DROP before timeout")
+	var connect_button: Button = app._hf_link._connect_button
+	point = connect_button.get_global_rect().get_center()
+	check(connect_button.text == "DROP SESSION" and not connect_button.disabled and session.state.hf_link.readings().state == "ACQUIRING", "HF acquisition exposes DROP SESSION before timeout")
 	_left_button(point, true)
+	check(connect_button.button_pressed, "Viewport captures the direct HF DROP SESSION press")
 	session.advance(1.0)
-	check(app.shell.buttons[2].command == "CONNECT" and session.state.hf_link.readings().state == "FAILED", "Elapsed timeout replaces DROP with CONNECT")
+	check(connect_button.text == "CONNECT" and session.state.hf_link.readings().state == "FAILED", "Elapsed timeout replaces DROP with CONNECT")
 	_left_button(point, false)
 	check(session.state.hf_link.readings().state == "FAILED", "UI-001 expired DROP cannot restart HF on release")
 	if session.state.hf_link.readings().state == "ACQUIRING":
@@ -5366,7 +5348,7 @@ func _test_auxiliary_apply_hold() -> void:
 	app.station_session.set_physics_process(false)
 	app.page = "auxiliary"
 	app._render()
-	app._set_contextual_mode(true)
+
 	var auxiliary = app._auxiliary_page
 	auxiliary.inspect_local("AUX-DG")
 	await process_frame
@@ -5377,9 +5359,9 @@ func _test_auxiliary_apply_hold() -> void:
 	var before: Dictionary = app.station_session.state.electrical.readings()
 	check(auxiliary._pending_route == "PV", "AUX-DG has a pending PV route")
 	_left_button(point, true)
-	_press_native(KEY_F18)
+	auxiliary._source_buttons["AUX-01"].pressed.emit()
 	await process_frame
-	check(auxiliary._pending_route == "AUX-01" and auxiliary._apply_button.get_global_rect().has_point(point), "Native NEXT ROUTE changes the candidate under held APPLY ROUTE")
+	check(auxiliary._pending_route == "AUX-01" and auxiliary._apply_button.get_global_rect().has_point(point), "Direct route selection changes the candidate under held APPLY ROUTE")
 	_left_button(point, false)
 	check(app.station_session.state.electrical.readings() == before, "UI-002 releasing held APPLY cannot commit a replacement route")
 	_comms_click(auxiliary._apply_button.get_global_rect().get_center())
@@ -5424,16 +5406,16 @@ func _test_satellite_command_holds() -> void:
 	app._communications_selection = "SAT-01"
 	app.page = "satellite"
 	app._render()
-	app._set_contextual_mode(true)
+
 	await process_frame
 	await process_frame
 	var antenna = app._satellite
-	var track_tile: Button = app.shell.buttons[2]
-	var point := track_tile.get_global_rect().get_center()
+	var track_button: Button = antenna._track_button
+	var point := track_button.get_global_rect().get_center()
 	_left_button(point, true)
-	check(track_tile.button_pressed, "Viewport captures SAT CTRL TRACK")
-	_press_native(KEY_F16)
-	check(antenna._unit.target == "ORB-02" and track_tile.command == "TRACK", "Native ORB-02 keeps TRACK available with its original caption")
+	check(track_button.button_pressed, "Viewport captures SAT CTRL TRACK")
+	check(session.satellite_command("target", "SAT-01", "ORB-02").accepted, "Replace the target while TRACK is held")
+	check(antenna._unit.target == "ORB-02" and track_button.text == "TRACK", "ORB-02 keeps TRACK available with its original caption")
 	_left_button(point, false)
 	check(not antenna._unit.track_requested, "UI-001 held SAT CTRL TRACK cannot start tracking the replacement orbit")
 	if antenna._unit.track_requested:
@@ -5442,15 +5424,15 @@ func _test_satellite_command_holds() -> void:
 	point = antenna._track_button.get_global_rect().get_center()
 	_left_button(point, true)
 	check(antenna._track_button.button_pressed, "Viewport captures the direct TRACK button")
-	_press_native(KEY_F15)
-	_press_native(KEY_F16)
+	check(session.satellite_command("target", "SAT-01", "ORB-01").accepted, "Change target during held TRACK")
+	check(session.satellite_command("target", "SAT-01", "ORB-02").accepted, "Restore target during held TRACK")
 	check(antenna._unit.target == "ORB-02", "Native target changes return to the original orbit before release")
 	_left_button(point, false)
 	check(not antenna._unit.track_requested, "UI-001 target round trip cancels direct TRACK")
 	if antenna._unit.track_requested:
 		session.satellite_command("hold", "SAT-01")
-	_press_native(KEY_F15)
-	point = track_tile.get_global_rect().get_center()
+	check(session.satellite_command("target", "SAT-01", "ORB-01").accepted, "Select first orbital target")
+	point = track_button.get_global_rect().get_center()
 	_left_button(point, true)
 	_press_native(KEY_F23)
 	check(data.rack == "NET-01", "Native processor assignment leaves the orbital target in place")
@@ -5473,16 +5455,16 @@ func _test_satellite_command_holds() -> void:
 	check(data.active() and antenna._session_button.text == "DROP" and app.page == "satellite", "Direct SAT CTRL CONNECT starts timed registration in place")
 	_comms_button(ctrl_connect)
 	check(not data.active() and antenna._session_button.text == "CONNECT", "Direct SAT CTRL DROP releases the same session")
-	_press_native(KEY_F21)
+	antenna._terminal_box.pressed.emit()
 	await process_frame
 	await process_frame
 	check(app.page == "satellite_data" and data.can_connect(), "SAT DATA has carrier lock and a ready processor")
-	var connect_tile: Button = app.shell.buttons[2]
+	var connect_tile: Button = app._satellite_data._session_button
 	point = connect_tile.get_global_rect().get_center()
 	_left_button(point, true)
 	check(connect_tile.button_pressed, "Viewport captures SAT DATA CONNECT")
-	_press_native(KEY_F16)
-	check(data.rack == "NET-02" and connect_tile.command == "CONNECT", "Native NET-02 preserves CONNECT eligibility")
+	check(session.satellite_data_command("rack", "SAT-01", "NET-02").accepted, "Replace the rack during held CONNECT")
+	check(data.rack == "NET-02" and connect_tile.text == "CONNECT", "Native NET-02 preserves CONNECT eligibility")
 	_left_button(point, false)
 	check(not data.active(), "UI-001 held SAT DATA CONNECT cannot register on a replacement processor")
 	if data.active():
@@ -5492,7 +5474,7 @@ func _test_satellite_command_holds() -> void:
 	point = connect_button.get_global_rect().get_center()
 	_left_button(point, true)
 	check(connect_button.button_pressed, "Viewport captures the direct CONNECT button")
-	_press_native(KEY_F15)
+	check(session.satellite_data_command("rack", "SAT-01", "NET-01").accepted, "Restore first rack while CONNECT is held")
 	check(data.rack == "NET-01" and not connect_button.disabled, "Native NET-01 keeps direct CONNECT enabled")
 	_left_button(point, false)
 	check(not data.active(), "UI-001 direct SAT DATA CONNECT rejects a replacement processor")
@@ -5518,22 +5500,22 @@ func _test_comms_command_holds() -> void:
 	app._communications_selection = "SAT-01"
 	app.page = "communications"
 	app._render()
-	app._set_contextual_mode(true)
+
 	await process_frame
 	await process_frame
 	var comms = app._communications
-	_press_native(KEY_F22)
-	var tile: Button = app.shell.buttons[3]
+
+	var tile: Button = comms._controls["SAT-01/track"]
 	var point := tile.get_global_rect().get_center()
 	_left_button(point, true)
-	check(tile.button_pressed and tile.command == "TRACK", "Viewport captures COMMS TRACK on its contextual bank")
-	_press_native(KEY_F17)
-	check(comms._sat_snapshot["SAT-01"].target == "ORB-02" and tile.command == "TRACK", "Native COMMS target cycling preserves the TRACK caption")
+	check(tile.button_pressed and tile.text == "TRACK", "Viewport captures COMMS TRACK on its contextual bank")
+	check(session.satellite_command("target", "SAT-01", "ORB-02").accepted, "Change target during held COMMS TRACK")
+	check(comms._sat_snapshot["SAT-01"].target == "ORB-02" and tile.text == "TRACK", "Native COMMS target cycling preserves the TRACK caption")
 	_left_button(point, false)
 	check(not comms._sat_snapshot["SAT-01"].track_requested, "UI-001 COMMS TRACK cannot operate a replacement orbit")
 	if comms._sat_snapshot["SAT-01"].track_requested:
 		session.satellite_command("hold", "SAT-01")
-	_press_native(KEY_F17)
+	check(session.satellite_command("target", "SAT-01", "ORB-01").accepted, "Restore first target")
 	_left_button(point, true)
 	check(session.satellite_data_command("rack", "SAT-01", "NET-01").accepted, "Assign a rack while COMMS TRACK is held")
 	session.advance(1.0)
@@ -5559,12 +5541,12 @@ func _test_comms_command_holds() -> void:
 	var hf = session.state.hf_link
 	check(session.state.hf_link.readings().channel == "A" and session.hf_command("rack", "NET-01").accepted, "Configure HF on a free processor")
 	comms.select_device("HF-01")
-	_press_native(KEY_F22)
+	tile = comms._controls["HF-01/connect"]
 	point = tile.get_global_rect().get_center()
 	_left_button(point, true)
-	check(tile.button_pressed and tile.command == "CONNECT", "Viewport captures COMMS HF CONNECT")
-	_press_native(KEY_F17)
-	check(hf.readings().channel == "B" and tile.command == "CONNECT", "Native HF channel change preserves CONNECT eligibility")
+	check(tile.button_pressed and tile.text == "CONNECT", "Viewport captures COMMS HF CONNECT")
+	check(session.hf_command("channel", "B").accepted, "Replace HF channel while CONNECT is held")
+	check(hf.readings().channel == "B" and tile.text == "CONNECT", "Native HF channel change preserves CONNECT eligibility")
 	_left_button(point, false)
 	check(not hf.active(), "UI-001 COMMS HF CONNECT cannot use a replacement channel")
 	if hf.active():
@@ -5658,21 +5640,140 @@ func _press_config_button(app: Control, caption: String) -> bool:
 			return true
 	return false
 
+func _test_execution_indicator() -> void:
+	var app = Scene.instantiate()
+	app.station_session = Session.new(TimingFixture.new())
+	root.add_child(app)
+	app.station_session.set_physics_process(false)
+	var session = app.station_session
+	var indicator = app.shell.execution_indicator
+	var phase: int = indicator.phase
+	var publications := [0]
+	session.readings_changed.connect(func() -> void: publications[0] += 1)
+	check(not app._execution_timer.is_stopped() and is_equal_approx(app._execution_timer.wait_time, 0.35), "COMP ACT uses bounded timer")
+	app._sample_execution()
+	check(indicator.phase == phase and publications[0] == 0, "No execution means no phase or publication")
+	session.set_time_rate(1)
+	session.advance_realtime(0.35)
+	var published: int = publications[0]
+	app._sample_execution()
+	phase = (phase + 1) % 128
+	check(indicator.phase == phase and publications[0] == published, "Accepted fractional advancement drives one bit without publishing readings")
+	app._sample_execution()
+	check(indicator.phase == phase, "Repeated sample without advancement is inert")
+	session.set_time_rate(5)
+	session.advance_realtime(0.35)
+	app._sample_execution()
+	phase = (phase + 1) % 128
+	check(indicator.phase == phase, "5x still advances at most one bit per sample")
+	app._dispatch(6)
+	check(session.is_config_paused() and app._execution_timer.is_stopped() and indicator.phase == phase, "CONFIG stops execution motion immediately")
+	session.advance_realtime(1.0)
+	app._sample_execution()
+	check(indicator.phase == phase, "Paused session cannot animate")
+	app._dispatch(0)
+	check(not session.is_config_paused() and not app._execution_timer.is_stopped() and app.shell.execution_indicator == indicator, "Leaving CONFIG retains the same widget and phase")
+	app._sample_execution()
+	check(indicator.phase == phase, "Resume has no catch-up")
+	session.advance_realtime(0.35)
+	app._sample_execution()
+	phase = (phase + 1) % 128
+	check(indicator.phase == phase, "Actual resumed execution advances")
+	session.set_config_paused(true)
+	check(app._execution_timer.is_stopped(), "External frozen benchmark pause stops timer")
+	session.set_config_paused(false)
+	app.hide()
+	check(app._execution_timer.is_stopped(), "Hidden shell stops sampling")
+	session.advance_realtime(0.35)
+	app.show()
+	app._sample_execution()
+	check(indicator.phase == phase and not app._execution_timer.is_stopped(), "Visible shell resumes without replaying hidden advancement")
+	app.queue_free()
+	await process_frame
+
+func _test_footer_time_toggle() -> void:
+	var app = Scene.instantiate()
+	app.station_session = Session.new(TimingFixture.new())
+	root.add_child(app)
+	app.station_session.set_physics_process(false)
+	await process_frame
+	await process_frame
+	var session = app.station_session
+	var workspace: Control = app.shell.content.get_child(0)
+	var time_button: Button = app.shell.time_status
+	_comms_click(time_button.get_global_rect().get_center())
+	check(session.time_rate() == 5 and time_button.text == "TIME 5×" and app.shell.content.get_child(0) == workspace, "Live time toggle changes rate without rebuilding instrument")
+	_comms_click(time_button.get_global_rect().get_center())
+	check(session.time_rate() == 1 and time_button.text == "TIME 1×", "Live toggle returns to 1x")
+	app._dispatch(6)
+	await process_frame
+	await process_frame
+	_comms_click(time_button.get_global_rect().get_center())
+	check(session.time_rate() == 5 and session.is_config_paused() and time_button.text == "PAUSED / 5×", "Footer toggle in CONFIG selects rate without resuming")
+	app._dispatch(0)
+	check(session.time_rate() == 5 and not session.is_config_paused(), "Resume uses selected rate")
+	app._dispatch(6)
+	check(_press_config_button(app, "1×") and session.time_rate() == 1 and time_button.text == "PAUSED / 1×", "CONFIG and footer share one rate setting")
+	app.queue_free()
+	await process_frame
+
+func _station_clock_caption(stamp: Dictionary, date_visible: bool) -> String:
+	var caption := "%02d:%02d:%02d" % [stamp.hour, stamp.minute, stamp.second]
+	if date_visible:
+		caption += "  %04d-%02d-%02d" % [stamp.year, stamp.month, stamp.day]
+	return caption
+
+func _test_footer_station_clock() -> void:
+	var app = Scene.instantiate()
+	app.station_session = Session.new(TimingFixture.new())
+	root.add_child(app)
+	app.station_session.set_physics_process(false)
+	await process_frame
+	await process_frame
+	var session = app.station_session
+	var clock = app.shell.station_clock
+	var stamp: Dictionary = session.state.station_datetime()
+	check(clock.visible and clock.text == _station_clock_caption(stamp, false) and app._overview._clock.text.contains(clock.text), "Footer clock uses MAIN station time")
+	var publications := [0]
+	session.readings_changed.connect(func() -> void: publications[0] += 1)
+	var before_rate: int = session.time_rate()
+	_comms_click(clock.get_global_rect().get_center())
+	await process_frame
+	check(clock.show_date and clock.text == _station_clock_caption(stamp, true) and session.time_rate() == before_rate and publications[0] == 0, "Clock click toggles date only")
+	session.advance(1.0)
+	check(clock.text == _station_clock_caption(session.state.station_datetime(), true), "Clock follows accepted station seconds")
+	app._dispatch(2)
+	check(app.shell.station_clock == clock and clock.show_date, "Clock and display mode persist across navigation")
+	app._select_time_rate(5)
+	session.advance_realtime(1.0)
+	check(clock.text == _station_clock_caption(session.state.station_datetime(), true), "Clock follows accelerated station time")
+	app._dispatch(6)
+	await process_frame
+	await process_frame
+	var paused_caption: String = clock.text
+	session.advance_realtime(1.0)
+	check(clock.text == paused_caption and session.is_config_paused(), "Clock freezes in CONFIG")
+	_comms_click(clock.get_global_rect().get_center())
+	check(not clock.show_date and clock.text == _station_clock_caption(session.state.station_datetime(), false) and session.is_config_paused(), "Clock format can change while paused without resuming")
+	app._dispatch(0)
+	check(not session.is_config_paused() and session.time_rate() == 5, "Clock interaction preserves selected speed")
+	app.queue_free()
+	await process_frame
+
 func _test_configuration_layout() -> void:
 	var shell := Shell.new()
 	root.add_child(shell)
-	shell.heading.text = "MFD // CONFIGURATION"
 	shell.time_status.text = "PAUSED / 5×"
 	shell.time_status.show()
 	shell.status.text = "PREFERENCES SAVED"
+	shell.station_clock.set_datetime({"year": 2042, "month": 6, "day": 21, "hour": 12, "minute": 34, "second": 56})
 	var captions: Array[String] = ["MAIN", "ELECTRICAL", "COMMS", "", "LOGISTICS", "DATA", "CONFIG", "BACK", "", ""]
-	var contexts: Array[String] = ["PALETTE", "RESOLUTION", "KEYBOARD", "TIME 1X", "", "", "", "BACK", "", ""]
 	for viewport_size in [Vector2(1024, 600), Vector2(1366.0 * 600.0 / 768.0, 600), Vector2(2560.0 * 600.0 / 1440.0, 600)]:
 		shell.size = viewport_size
 		for palette in Palettes.IDS:
 			shell.apply_palette(palette)
 			shell.configure_slots(captions, true, 6)
-			shell.configure_context_controls(contexts, false)
+
 			shell.set_fps_overlay_enabled(true)
 			var config := ConfigurationPage.new(palette, 0, true, 5, false, {}, false, 120, true)
 			shell.content.add_child(config)
@@ -5685,6 +5786,28 @@ func _test_configuration_layout() -> void:
 			check(shell.time_status.get_global_rect().end.y <= shell.buttons[0].get_global_rect().position.y, "Time indicator clears bottom softkeys")
 			check(shell.time_status.get_global_rect().end.x <= shell.fps_status.get_global_rect().position.x, "Time and FPS indicators do not overlap")
 			check(shell.fps_status.get_global_rect().end.x <= shell.status.get_global_rect().position.x, "FPS indicator does not overlap status")
+			var status_recess: Rect2 = shell.fascia.get_global_transform() * shell.status_display_rect()
+			check(status_recess.encloses(shell.footer_indicators.get_global_rect()) and status_recess.encloses(shell.status.get_global_rect()), "TIME/FPS and right notice fit B2.1 recess")
+			check(absf(shell.footer_indicators.get_global_rect().get_center().x - viewport_size.x * 0.5) <= 1.0, "TIME and FPS are centered independently of notices")
+			var execution_rect: Rect2 = shell.execution_indicator.get_global_rect()
+			check(shell.footer_row.get_global_rect().encloses(execution_rect) and execution_rect.end.x <= shell.footer_indicators.get_global_rect().position.x, "COMP ACT fits the left footer without displacing centered indicators")
+			check(is_equal_approx(execution_rect.size.y, 16.0) and execution_rect.end.y <= shell.buttons[0].get_global_rect().position.y, "Execution housing retains approved height and clears softkeys")
+			check(absf(execution_rect.position.x - shell.buttons[0].get_global_rect().position.x) <= 1.0 and absf(execution_rect.size.x - shell.buttons[0].size.x) <= 1.0, "COMP ACT matches MAIN slot width")
+			var footer_buttons := shell.footer_row.find_children("*", "Button", true, false)
+			check(footer_buttons.size() == 2 and footer_buttons.has(shell.time_status) and footer_buttons.has(shell.station_clock), "Only time and clock format controls are interactive in footer")
+			for date_visible in [false, true]:
+				if shell.station_clock.show_date != date_visible:
+					shell.station_clock.toggle_format()
+				await process_frame
+				await process_frame
+				var clock_rect: Rect2 = shell.station_clock.get_global_rect()
+				check(shell.station_clock.visible and status_recess.encloses(clock_rect) and absf(clock_rect.position.x - status_recess.position.x - 4.0) <= 1.0 and clock_rect.end.x <= shell.footer_indicators.get_global_rect().position.x - 4.0, "Station clock format fits inside left recess")
+				check(absf(shell.footer_indicators.get_global_rect().get_center().x - viewport_size.x * 0.5) <= 1.0, "Clock format does not move centered controls")
+
+			shell.set_fps_overlay_enabled(false)
+			await process_frame
+			await process_frame
+			check(not shell.fps_status.visible and absf(shell.time_status.get_global_rect().get_center().x - viewport_size.x * 0.5) <= 1.0, "TIME alone is centered when the FPS overlay is off")
 			check(shell.fps_status.get_global_rect().end.y <= shell.buttons[0].get_global_rect().position.y, "FPS indicator clears softkeys")
 			shell.content.remove_child(config)
 			config.queue_free()
@@ -6121,8 +6244,8 @@ func _test_save_load_interface() -> void:
 	_press_config_button(app, "EXIT CONFIG / MAIN")
 	app.station_session.advance(2.0)
 	app._dispatch(1)
-	app.shell.command_menu.about_to_popup.emit()
-	app.shell.command_menu.get_popup().id_pressed.emit(3)
+	app._electrical_overview.command_requested.emit("inspect_selected", "BAT-A")
+
 	app._dispatch(6)
 	_press_config_button(app, "SAVE / LOAD")
 	_press_config_button(app, "SLOT 02")
@@ -6174,7 +6297,6 @@ func _test_save_load_interface() -> void:
 func _test_compact_shell_layout() -> void:
 	var shell := Shell.new()
 	root.add_child(shell)
-	shell.heading.text = "MFD // ELECTRICAL DIAGNOSTICS"
 	shell.status.text = "GT-01 / START / ACCEPTED"
 	var captions: Array[String] = ["ELECTRICAL", "SWITCHGEAR", "POWER MGT", "START RESERVE", "DISTRIB.", "FIND INFO", "", "BACK", "AUX POWER", "DIAG"]
 	for viewport_size in [Vector2(1024, 600), Vector2(1366.0 * 600.0 / 768.0, 600), Vector2(2560.0 * 600.0 / 1440.0, 600)]:
@@ -6189,18 +6311,32 @@ func _test_compact_shell_layout() -> void:
 			var first: Rect2 = shell.buttons[0].get_global_rect()
 			var last: Rect2 = shell.buttons[6].get_global_rect()
 			check(workspace.position.is_equal_approx(Vector2(16, 16)) and workspace.end.is_equal_approx(viewport_size - Vector2(38, 116)), "Workspace boundary unchanged")
-			check(is_equal_approx(strip.size.y, 38.0) and strip.position.y >= workspace.end.y and strip.end.y <= shell.heading.get_global_rect().position.y, "Reserved alert strip clear of workspace and heading")
-			check(shell.alert_strip.mouse_filter == Control.MOUSE_FILTER_IGNORE and shell._alert_rule.mouse_filter == Control.MOUSE_FILTER_IGNORE, "Alert strip wrapper and separator do not intercept child input")
-			check(shell._alert_rule.color == Palettes.color(palette, "border"), "Alert separator follows palette")
+			check(is_equal_approx(strip.size.y, 38.0) and strip.position.y >= workspace.end.y and strip.end.y <= shell.footer_row.get_global_rect().position.y, "Reserved alert strip clear of workspace and footer")
+			check(shell.alert_strip.mouse_filter == Control.MOUSE_FILTER_IGNORE and shell.fascia.mouse_filter == Control.MOUSE_FILTER_IGNORE, "Alert strip wrapper and fascia do not intercept child input")
+			var plate: Rect2 = shell.fascia.get_global_rect()
+			var recess: Rect2 = shell.fascia.get_global_transform() * shell.status_display_rect()
+			var activity: Rect2 = shell.execution_indicator.get_global_rect()
+			check(is_equal_approx(plate.size.y, 108.0) and is_equal_approx(plate.end.y, viewport_size.y) and plate.position.y > workspace.end.y, "B2.1 retains reserved 108 px envelope")
+			check(absf((strip.position.y - plate.position.y) - (recess.position.y - strip.end.y)) <= 0.1 and strip.position.y >= plate.position.y and strip.end.y <= recess.position.y, "Alert assembly vertically centered above status recess")
+			check(absf(recess.position.x - activity.end.x - 5.0) <= 0.1 and absf(recess.end.x - (viewport_size.x - 8.0)) <= 0.1, "Status recess follows actual COMP ACT width and right margin")
+			check(recess.size.y >= 18.0 and absf(recess.get_center().y - shell.footer_row.get_global_rect().get_center().y) <= 0.1 and recess.end.y <= first.position.y, "Status recess centered on real row without squeezing keys")
+			check(absf(shell.status.get_global_rect().end.x - (recess.end.x - 4.0)) <= 1.0, "Right notice has independent four-pixel inset")
 			var toggle_rect: Rect2 = shell.maintenance_toggle.get_global_rect()
 			var alert_rect: Rect2 = shell.alert_bar.get_global_rect()
 			check(is_equal_approx(toggle_rect.size.x, 112.0) and toggle_rect.end.is_equal_approx(strip.end), "Fixed maintenance toggle remains at strip right edge")
-			check(alert_rect.end.x < toggle_rect.position.x and not shell.maintenance_toggle.available, "Alert register and maintenance control have separate input regions")
+			check(alert_rect.end.x < toggle_rect.position.x and not shell.maintenance_toggle.available and is_equal_approx(alert_rect.position.y, toggle_rect.position.y) and is_equal_approx(alert_rect.size.y, toggle_rect.size.y), "Alert register and maintenance control align and have separate input regions")
+			check(not bool(shell.maintenance_toggle.call("lamp_on")), "Unavailable maintenance is dark")
+			# Check the actual B2.1 cap's nominal label allocation at the
+			# native logical size (not a screenshot/pixel-fidelity assertion).
+			var maintenance_font: Font = shell.maintenance_toggle.get_theme_default_font()
+			var label_width: float = toggle_rect.size.x - 2.0 - 6.0 - 12.0 - 4.0
+			check(maintenance_font.get_string_size("MAINTENANCE", HORIZONTAL_ALIGNMENT_LEFT, -1, 10).x <= label_width and maintenance_font.get_string_size("MODE", HORIZONTAL_ALIGNMENT_LEFT, -1, 10).x <= label_width, "Compact maintenance captions fit between striped shoulders")
+			check(toggle_rect.size.y >= 38.0 and label_width >= 28.0, "Compact maintenance cap retains lamp and caption allocation")
 			check(not shell._maintenance_frame.visible, "Maintenance frame hidden in normal mode")
 			shell.set_maintenance_state(true, true)
 			var inner_frame := workspace.grow(Shell.MAINTENANCE_FRAME_INNER)
 			var outer_frame := workspace.grow(Shell.MAINTENANCE_FRAME_OUTER)
-			check(shell._maintenance_frame.visible and shell._maintenance_frame.mouse_filter == Control.MOUSE_FILTER_IGNORE, "Active frame is visible and input transparent")
+			check(shell._maintenance_frame.visible and shell._maintenance_frame.mouse_filter == Control.MOUSE_FILTER_IGNORE and bool(shell.maintenance_toggle.call("lamp_on")), "Active frame and lamp reflect maintenance engagement")
 			check(inner_frame.encloses(workspace) and outer_frame.encloses(inner_frame), "Both maintenance frame strokes clear workspace lettering")
 			var tag: Rect2 = shell._maintenance_tag_rect()
 			var local_workspace: Rect2 = shell.content.get_rect()
@@ -6209,13 +6345,13 @@ func _test_compact_shell_layout() -> void:
 			check(tag.end.x <= local_workspace.position.x + diagnostic_x, "Mode tag clear of electrical diagnostics header")
 			check(outer_frame.end.y < strip.position.y and outer_frame.end.x < shell.buttons[7].get_global_rect().position.x, "Maintenance frame clears alert strip and side rail")
 			shell.set_maintenance_state(false, false)
-			check(not shell._maintenance_frame.visible, "Disabling maintenance hides frame")
+			check(not shell._maintenance_frame.visible and not bool(shell.maintenance_toggle.call("lamp_on")), "Disabling maintenance hides frame and lamp")
 			check(first.size.y >= 32.0 and first.size.y <= 45.0, "Compact softkey height")
 			# HBox distributes whole logical pixels at fractional expanded widths.
 			var horizontal_error := absf(last.end.x - (viewport_size.x - 8.0))
 			var horizontal_tolerance := 0.001 if is_equal_approx(viewport_size.x, 1024.0) else 1.0
 			check(is_equal_approx(first.end.y, viewport_size.y - 5.0) and horizontal_error <= horizontal_tolerance, "Bottom edge and horizontal alignment unchanged (error %.3f px)" % horizontal_error)
-			check(shell.heading.get_global_rect().end.y <= first.position.y and shell.status.get_global_rect().end.y <= first.position.y, "Heading and command feedback clear of softkeys")
+			check(shell.footer_row.get_global_rect().end.y <= first.position.y and shell.status.get_global_rect().end.y <= first.position.y, "Footer and command feedback clear of softkeys")
 			for slot in range(7):
 				var rect: Rect2 = shell.buttons[slot].get_global_rect()
 				check(is_equal_approx(rect.size.y, first.size.y) and absf(rect.size.x - first.size.x) <= 1.0, "Equal compact slots")
@@ -6310,7 +6446,7 @@ func _test_alert_instruments() -> void:
 	app.station_session = Session.new(TimingFixture.new())
 	root.add_child(app)
 	await process_frame
-	app._set_contextual_mode(true)
+
 	app.station_session.set_physics_process(false)
 	app.preferences.keyboard_compatibility = false
 	app._render()
@@ -6332,13 +6468,11 @@ func _test_alert_instruments() -> void:
 	check(bar._items.is_empty(), "Empty synthetic fixture")
 	check(app.shell.buttons[5].command == "DATA" and app.shell.buttons[4].command == "LOGISTICS" and app.shell.buttons[3].disabled, "MAIN contextual logistics and DATA shortcuts")
 	var empty_link: Rect2 = bar._hits[-1].rect
-	var empty_click := InputEventMouseButton.new()
-	empty_click.button_index = MOUSE_BUTTON_LEFT
-	empty_click.position = empty_link.get_center()
-	empty_click.pressed = true
-	bar._gui_input(empty_click)
-	empty_click.pressed = false
-	bar._gui_input(empty_click)
+	await process_frame
+	await process_frame
+	var empty_display: Rect2 = bar.display_rect()
+	check(is_equal_approx(empty_link.position.x - empty_display.end.x, 3.0), "Empty alert recess clears actual register hit")
+	_comms_click(bar.get_global_transform() * empty_link.get_center())
 	check(app.page == "alerts", "Alert footer register entry remains available with no active conditions")
 	app._dispatch(7)
 	var conditions: Array = []
@@ -6351,40 +6485,43 @@ func _test_alert_instruments() -> void:
 	await process_frame
 	check(bar._items.size() == 12 and bar.hidden_count > 0, "Global bar overflow")
 	check(bar._hits[0].key == "synthetic/TEST-00", "Highest severity displayed first")
-	bar.open_requested.emit("")
+	var overflow_link: Rect2 = bar._hits.back().rect
+	var overflow_display: Rect2 = bar.display_rect()
+	check(is_equal_approx(overflow_link.position.x - overflow_display.end.x, 3.0), "Overflow recess follows actual reflowed register")
+	var register_point: Vector2 = bar.get_global_transform() * overflow_link.get_center()
+	var first_hit: Rect2 = bar._hits[0].rect
+	var first_point: Vector2 = bar.get_global_transform() * first_hit.get_center()
+	_left_button(register_point, true)
+	_left_button(first_point, false)
+	check(app.page == "home", "Held register release over individual alert cannot activate either")
+	_comms_click(register_point)
 	check(app.page == "alerts" and app._alert_register.selected_key() == "synthetic/TEST-00", "Persistent footer opens register")
-	app._dispatch(4)
+	app._alert_register.change_page(1)
 	check(app._alert_register.selected_key() == "synthetic/TEST-06", "Native page navigation")
-	app._dispatch(0)
+	app._alert_register.move(-1)
 	check(app._alert_register.selected_key() == "synthetic/TEST-05", "Native sequential selection")
 	app._alert_register.select_key("synthetic/TEST-00")
 	var power_before: Dictionary = state.electrical.readings()
-	app._dispatch(2)
+	_tap_button_signals(app._alert_register._inspect)
 	check(app.page == "electrical_control" and app._electrical_controls.selected_id == "BAT-A", "Alert inspection targets exact installed battery")
 	_right_click()
 	check(app.page == "electrical", "Alert inspection BACK follows electrical parent")
 	app._dispatch(7)
 	check(app.page == "home" and state.electrical.readings() == power_before, "Parent navigation does not issue equipment command")
-	app._dispatch(0)
+	app._dispatch(1)
 	app._dispatch(9)
 	var position: Dictionary = app._diagnostics_page.position()
 	bar.open_requested.emit("")
 	check(app.page == "alerts", "Persistent bar opens over diagnostics")
 	app._dispatch(7)
 	check(app.page == "home", "ALERTS BACK always returns to MAIN")
-	app._dispatch(0)
+	app._dispatch(1)
 	app._dispatch(9)
 	check(app._diagnostics_page.position() == position, "Explicit diagnostics revisit preserves reading position")
 	app._dispatch(7)
 	var hit: Rect2 = bar._hits[0].rect
-	var event := InputEventMouseButton.new()
-	event.button_index = MOUSE_BUTTON_LEFT
-	event.position = hit.get_center()
-	event.pressed = true
-	bar._gui_input(event)
-	event.pressed = false
-	bar._gui_input(event)
-	check(app.page == "electrical_control" and app._electrical_controls.selected_id == "BAT-A", "Pointer alert shortcut")
+	_comms_click(bar.get_global_transform() * hit.get_center())
+	check(app.page == "electrical_control" and app._electrical_controls.selected_id == "BAT-A", "Pointer alert shortcut through relocated hit region")
 	app._dispatch(7)
 	check(app.page == "electrical", "Pointer shortcut BACK follows parent")
 	bar.open_requested.emit("")
@@ -6401,7 +6538,7 @@ func _test_alert_instruments() -> void:
 	conditions.remove_at(0)
 	check(state.alerts.replace_source_conditions("synthetic", conditions, state.scenario_seconds()), "Clear selected condition")
 	app._refresh_overview()
-	check(app._alert_register.selected_key() == "synthetic/TEST-01" and app.shell.buttons[2].disabled, "Cleared selection falls back, unavailable destination inactive")
+	check(app._alert_register.selected_key() == "synthetic/TEST-01" and app._alert_register._inspect.disabled, "Cleared selection falls back, unavailable destination inactive")
 	check(state.alerts.replace_source_conditions("synthetic", [], state.scenario_seconds()), "Clear all")
 	app._refresh_overview()
 	check(bar._items.is_empty() and app._alert_register.selected_key().is_empty(), "Empty collection shown")
@@ -6544,7 +6681,7 @@ func _test_comms_live_indications() -> void:
 	root.add_child(app)
 	await process_frame
 	app.station_session.set_physics_process(false)
-	app._set_contextual_mode(false)
+
 	app._dispatch(2)
 	# VBoxContainer sorts its new workspace after navigation.
 	await process_frame
@@ -7060,9 +7197,9 @@ func _test_network_graphical_chain() -> void:
 	state.external_world.set_edge_enabled("T01", true)
 	check(session.state.hf_link.readings().channel == "A" and session.hf_command("rack", "NET-01").accepted and session.hf_command("connect").accepted, "Graphical chain fixture HF")
 	session.advance(3.0)
-	app._set_contextual_mode(false)
+
 	app._dispatch(2)
-	app._dispatch_context(8)
+	app._dispatch(8)
 	await process_frame
 	check(app.page == "network", "SYS opens NETWORK for graphical construction")
 	if app.page != "network":
@@ -7194,9 +7331,9 @@ func _test_network_fault_activity() -> void:
 	check(not state.external_world.edge_available("T01", state.scenario_seconds()), "Scenario retains initial T01 physical fault")
 	check(session.state.hf_link.readings().channel == "A" and session.hf_command("rack", "NET-01").accepted and session.hf_command("connect").accepted, "Fault activity fixture HF")
 	session.advance(3.0)
-	app._set_contextual_mode(false)
+
 	app._dispatch(2)
-	app._dispatch_context(8)
+	app._dispatch(8)
 	await process_frame
 	if app.page != "network":
 		check(false, "Fault fixture opens NETWORK")
@@ -7264,7 +7401,7 @@ func _test_comms_operator_interaction() -> void:
 	root.add_child(app)
 	await process_frame
 	app.station_session.set_physics_process(false)
-	app._set_contextual_mode(false)
+
 	app._dispatch(2)
 	var comms = app._communications
 	await process_frame
@@ -7358,7 +7495,7 @@ func _test_satellite_instrument_navigation() -> void:
 	root.add_child(app)
 	await process_frame
 	app.station_session.set_physics_process(false)
-	app._set_contextual_mode(false)
+
 	app._dispatch(2)
 	for id in ["HF-01","VHF-01","NET-01","NET-02"]:
 		_comms_button(app._communications._rows[id])
@@ -7402,11 +7539,11 @@ func _test_satellite_instrument_navigation() -> void:
 		sky._gui_input(up)
 		check(page._target_preview and state.satellites.readings(now).units["SAT-01"].target.is_empty(), "Changing candidate invalidates a held sky click")
 		_comms_button(page._smart_rows[page._smart_ids.find("ORB-02")])
-	app._set_contextual_mode(true)
-	check(page._target_preview and page._candidate == "ORB-02" and app.shell.buttons[7].command == "CANCEL", "Mode change preserves target preview")
+
+	check(page._target_preview and page._candidate == "ORB-02" and app.shell.buttons[7].command == "CANCEL", "Side CANCEL accompanies target preview")
 	_right_click()
 	check(app.page == "satellite" and not page._target_preview, "Right-click cancels preview in place")
-	app._set_contextual_mode(false)
+
 	if hit != "AMBIGUOUS":
 		sky._gui_input(down)
 		sky._gui_input(up)
@@ -7464,7 +7601,7 @@ func _test_hf_instrument() -> void:
 	root.add_child(app)
 	await process_frame
 	app.station_session.set_physics_process(false)
-	app._set_contextual_mode(false)
+
 	app._dispatch(2)
 	_comms_button(app._communications._rows["HF-01"])
 	var page = app._hf_link
@@ -7545,7 +7682,7 @@ func _test_production_orbital_instruments() -> void:
 	root.add_child(app)
 	await process_frame
 	app.station_session.set_physics_process(false)
-	app._set_contextual_mode(false)
+
 	app._dispatch(2)
 	_comms_button(app._communications._rows["SAT-02"])
 	await process_frame
@@ -7643,7 +7780,7 @@ func _test_long_range_instruments() -> void:
 	root.add_child(app)
 	await process_frame
 	app.station_session.set_physics_process(false)
-	app._set_contextual_mode(false)
+
 	app._dispatch(2)
 	_comms_button(app._communications._rows["SAT-02"])
 	await process_frame
@@ -7745,7 +7882,7 @@ func _test_long_range_overview() -> void:
 	root.add_child(app)
 	await process_frame
 	app.station_session.set_physics_process(false)
-	app._set_contextual_mode(false)
+
 	var session = app.station_session
 	var state = session.state
 	var model = state.satellites
@@ -7784,7 +7921,7 @@ func _test_long_range_overview() -> void:
 	session.advance(5.0)
 	check(model.long_range_session().state == "LINKED" and comms._rack_owner("NET-01") == "SAT-LR", "One shared reservation")
 	# NETWORK uses the same validated logical link rather than two physical dishes.
-	app._set_contextual_mode(true)
+
 	app._dispatch(8)
 	await process_frame
 	check(app.page == "network" and app._network._ids("uplink") == ["SAT-LR"], "NETWORK lists the configured shared uplink once")
@@ -7804,7 +7941,7 @@ func _test_long_range_overview() -> void:
 	_comms_button(app._network._command_buttons[3])
 	check(app._network._command_buttons[4].visible, "Direct CONNECT button available")
 	check(app._network.command_slots()[4].action == "submit", "Explicit direct bridge activation offered")
-	app._dispatch(4)
+	_comms_button(app._network._command_buttons[4])
 	check(state.network.has_connection_intent("SAT-LR"), "Direct shared bridge activated through NETWORK")
 	var bridge_keys: Array[String] = app._network._ids("bridge")
 	app._network._map.selected.emit("node", "HEO-001")
@@ -7822,7 +7959,7 @@ func _test_long_range_overview() -> void:
 		check(command.caption != "PREFER", "No obsolete uplink preference command")
 	_right_click()
 	await process_frame
-	app._set_contextual_mode(false)
+
 	comms = app._communications
 	comms.select_device("NET-01")
 	check(comms._rack_detail.text.contains("CONFIG: SAT-LR") and not comms._rack_detail.text.contains("SAT-01"), "Processor lists shared configuration once")
@@ -8463,7 +8600,7 @@ func _test_data_presentation_retention() -> void:
 	check(view.library_id == "fixture.00" and view.library_page == 2 and not view._open.disabled, "Name sort retains exact selection on later page")
 	view.change_page(-1)
 	view.move_selection(1)
-	check(view.library_page == 1 and view.library_id == view._library[DataAlignmentPage.LIBRARY_ROWS].id, "Native selection begins at current browser page")
+	check(view.library_page == 1 and view.library_id == view._library[DataAlignmentPage.LIBRARY_ROWS].id, "Direct selection begins at current browser page")
 	view.set_category("SOFTWARE")
 	check(view._rows[0].get_meta("file_art").texture == DataAlignmentPage.FILE_ART["SOFTWARE"] and not view._rows[1].visible and view._rows[1].get_meta("file_art").texture == null, "Reused file cells replace artwork and hide vacant cells")
 	var old_row: int = view._rows[0].get_instance_id()
@@ -8864,9 +9001,9 @@ func _test_remote_node_interface() -> void:
 	await process_frame
 	session.set_physics_process(false)
 	var state := session.state
-	app._set_contextual_mode(false)
+
 	app._dispatch(2)
-	app._dispatch_context(8)
+	app._dispatch(8)
 	if app.page != "network":
 		check(false, "Remote fixture opens NETWORK")
 		app.free()

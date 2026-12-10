@@ -1,5 +1,5 @@
 extends "res://ui/mfd_softkey.gd"
-## Selected tactile MFD renderer. Production shell adoption is separate.
+## Shared tactile MFD renderer used by the production shell and visual workshop.
 func _draw() -> void:
 	var extent := size
 	if vertical:

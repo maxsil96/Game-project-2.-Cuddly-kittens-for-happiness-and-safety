@@ -50,7 +50,7 @@ Use a coherent family of simple geometric symbols for equipment, states and conn
 
 Use the accepted COMMS production treatments as the working visual baseline when modernizing other instruments. The objective is a coherent, physically grounded technical workstation, not a universal dashboard template. An instrument's function, existing composition, observation and input contracts govern its adaptation. No blanket production migration is authorized; adopt components in the scope of the requested instrument work.
 
-Run [visual_workshop.tscn](the-bunker-game/workshops/visual_workshop.tscn) standalone (F6 in the editor). COMPONENTS contains the shared compact production specimens; MFD + PANELS and REGISTERS retain reference and comparison specimens. Inspect the live [COMMS overview](the-bunker-game/ui/communications_overview.gd) as well as the workshop: isolated attractive components can become noisy when repeated at production density. The workshop uses synthetic data and does not issue station commands. Unselected alternatives are not approved designs.
+Run [visual_workshop.tscn](the-bunker-game/workshops/visual_workshop.tscn) standalone (F6 in the editor). COMPONENTS contains the shared compact production specimens; MFD + PANELS and REGISTERS retain reference and comparison specimens; MOTION holds the approved COMP ACT footer specimen and unselected motion studies; SHELL holds the single approved B2.1 reference assembly. Inspect the live [COMMS overview](the-bunker-game/ui/communications_overview.gd) as well as the workshop: isolated attractive components can become noisy when repeated at production density. The workshop uses synthetic data and does not issue station commands. Unselected alternatives are not approved designs.
 
 ### Visual hierarchy and physical roles
 
@@ -88,7 +88,7 @@ Use sharp rectangular mounted caps, a restrained bevel/recess and actual depress
 
 Latching/mode controls use a dedicated lamp gutter; the lamp reports supplied equipment/configuration state, not the success of a click. Keep observed state, selection, availability, accepted command and actual completion independent. Reuse native controls and the owning validated press/release dispatcher, including input identity and cancellation. Specialized routing sockets, preview/paging controls and artwork hit regions need not become generic caps.
 
-**MFD:** retain the hardware-aligned slot geometry in [MFD_INTERFACE.md](MFD_INTERFACE.md). Horizontal keys use the mounted cartridge, inset upper-right indicator (or contextual detail), no lower light rail and a single centered vertical light at each end for subsystem selection. Side keys use a shallow flush cap with mounting shoulders and a recessed longitudinal light channel. Do not copy the full-size bezel into the narrow rail. Shell migration is separate from individual instrument adoption.
+**MFD:** retain the hardware-aligned slot geometry in [MFD_INTERFACE.md](MFD_INTERFACE.md). Horizontal keys use the mounted cartridge, inset upper-right indicator (or contextual detail), no lower light rail and a single centered vertical light at each end for subsystem selection. Side keys use a shallow flush cap with mounting shoulders and a recessed longitudinal light channel. Do not copy the full-size bezel into the narrow rail. The shared shell uses the accepted horizontal and side-key renderer on all screens; this adoption is independent of individual instrument modernization.
 
 ### Annunciators, progress and equipment status
 
@@ -109,7 +109,7 @@ Use the existing [ui/instrumentation](the-bunker-game/ui/instrumentation/) libra
 | `instrument_button.gd`, `compact_instrument_button.gd` | Full-size validated CommandButton or appearance-only native Button for an existing validated dispatcher. |
 | `instrument_draw.gd` | Cap/lens profiles, recessed backplate, faceplate, equipment designation, local marker, route arrow, capacity/bipolar and completion painters. |
 | `instrument_typography.gd` | `layout_fields` / `layout_field_lines` for explicit conventional/status/numeric fields, `layout_recessed_display` / `draw_recessed_display` for installed numeric windows, `draw_prepared_readout` for retained replay. Use conventional text runs for inline numerical values. |
-| `instrument_softkey.gd` | Approved MFD renderer, with existing command binding behavior. |
+| `instrument_softkey.gd` | Shared production and workshop MFD renderer, with existing command binding behavior. |
 | [COMMS overview](the-bunker-game/ui/communications_overview.gd), [workshop](the-bunker-game/workshops/visual_workshop.gd), [instrumentation checks](the-bunker-game/tests/instrumentation_checks.gd) | Actual compact production composition, matching synthetic specimens, geometry/semantic and retention assertions. |
 
 For a requested modernization:
@@ -141,6 +141,22 @@ No critical meaning should depend on hue alone. Use text, symbols, line patterns
 Animate real activity where it improves comprehension or atmosphere: signal propagation, changing measurements, operation sequences, progress, cursor movement and equipment state transitions. Use restrained ambient motion; avoid gratuitous transitions, distracting flashing and perpetual activity that implies nonexistent system behavior.
 
 Subtle scanlines, phosphor glow, softness, noise or minor display imperfections may reinforce the reference aesthetic. Treat these as adjustable presentation effects, not prerequisites for the visual identity. Keep critical text and symbols sharp and usable, including with effects disabled. Profile expensive effects on target hardware before imposing them or reducing game functionality.
+
+### Station execution indicator — approved workshop baseline
+
+The installed COMP ACT is a non-interactive supervisory-execution display, not measured CPU load, traffic, storage I/O or equipment telemetry. Its approved R2/B housing is a single shallow dark inset with restrained lower highlight, permanent 10 px technical-font legend and nine rectangular cells. No clickable cap, separate bright cell outlines, trails, progress scale or alarm colors. Height 16 px, cell height 8 px, nominal 7 px cell width at 9 px pitch. Measure the legend advance and leave 3 px clearance to the divider, then fit cell pitch/width to the actual MAIN key width without scaling the legend or height. Lit cells use accent, unlit cells panel_alt.
+
+Preserve the exact approved 128-bit circular word (45 lit bits) in [execution_indicator.gd](the-bunker-game/ui/instrumentation/execution_indicator.gd), the authoritative artwork source. At phase p, cell i displays bit posmod(i − p, 128); advance one phase to move left-to-right, wrapping seamlessly. The deliberately irregular groups resemble digital logic without randomization. The installed cadence is 350 ms per step (nominal 44.8 s loop), equally bounded at 1× and 5×; advance only when the station has advanced, freeze during pause/hidden state and resume without catch-up. See the [rendering guide](docs/engineering/RENDERING_GUIDE.md#shared-shell-presentation) for the sampling and retention contract. [MOTION](the-bunker-game/workshops/motion_study.gd) retains the selected shared painter and synthetic comparisons; the enlarged specimen uses nominal geometry.
+
+### Shared console fascia — approved B2.1 production direction
+
+The installed B2.1 treatment unifies alerts, status strip and MFD bank as one computer-mounted assembly. Use panel blended 45% toward panel_alt, one clear upper highlight, and no enclosing bottom/side border. The screen edge terminates the assembly. [MFD_INTERFACE.md](MFD_INTERFACE.md#layout) owns fitted dimensions, hardware placement and footer interactions.
+
+- **Alert display:** subdued 2 px lip, background inset, restrained top shadow and thin lower-edge highlight, no added outline. End 3 px before the actual reflowed ALERTS command hit region. Severity shapes, stale and overflow presentation follow [ALERT_SYSTEM.md](ALERT_SYSTEM.md#operator-instruments).
+- **Command caps:** ALERTS and MAINTENANCE mount directly on the plate. ALERTS is momentary, with no latched lamp. Maintenance has narrow striped shoulders and a centered recessed 28 × 3 px lamp lit only for effective engagement; press/hover are independent. See [maintenance interface](MAINTENANCE_INTERFACE.md#persistent-footer-control).
+- **Middle status recess:** shallow 1 px lip and lower highlight, no top shadow or extra outline. Clock is borderless 10 px lettering with no separate fill or frame in any state; text-color-only hover/press feedback. TIME retains a shallow tactile cap; selected 5× uses steady palette-aware active-face tint and brighter rim, also for a paused selected 5×. Normal 1× is neutral; disabled and actual press remain distinct. No flashing or warning colors. FPS uses muted diagnostic ink. Right notices and centered group remain independent.
+
+[Console fascia](the-bunker-game/ui/instrumentation/console_fascia.gd), [alert bar](the-bunker-game/ui/instrumentation/instrument_alert_bar.gd), [maintenance toggle](the-bunker-game/ui/instrumentation/instrument_maintenance_toggle.gd), [station clock](the-bunker-game/ui/instrumentation/station_clock.gd), execution indicator and softkeys are the live artwork sources; [SHELL](the-bunker-game/workshops/shell_study.gd) uses the same painters with synthetic fixtures. The common housing is input-transparent and independent of dynamic content. Preserve the approved appearance and [rendering boundaries](docs/engineering/RENDERING_GUIDE.md#shared-shell-presentation) in the separate offline-baking pilot.
 
 ## Asset workflow
 

@@ -1,6 +1,8 @@
 extends VBoxContainer
-## Read-only equipment register and POST instrument. Operations use the MFD controller.
+## Equipment register and POST instrument, with direct validated command controls.
 signal selection_changed
+signal equipment_command_requested(command: Dictionary)
+const EquipmentCommandButton = preload("res://ui/command_button.gd")
 const Palettes = preload("res://ui/palettes.gd")
 const TYPES := {"rack": "PROCESSING RACK", "satellite": "SATELLITE TERMINAL", "hf": "HF TRANSCEIVER", "vhf": "VHF TRANSCEIVER"}
 
@@ -32,6 +34,7 @@ var _sat_status: Label
 var _sat_heat: Label
 var _sat_pass: Label
 var _result: Label
+var _equipment_buttons: Dictionary = {}
 
 func _init(palette: String, selection: String = "") -> void:
 	palette_id = palette
@@ -105,6 +108,17 @@ func _ready() -> void:
 	_sat_heat = _label(_sat_detail, "", 13, "text")
 	_sat_pass = _label(_sat_detail, "", 13, "text")
 	_sat_detail.hide()
+	var operations := HBoxContainer.new()
+	operations.add_theme_constant_override("separation", 4)
+	detail.add_child(operations)
+	for slot in [2, 3, 4, 5, 6]:
+		var button := EquipmentCommandButton.new()
+		button.focus_mode = Control.FOCUS_NONE
+		button.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		button.add_theme_font_size_override("font_size", 11)
+		button.command_pressed.connect(_activate_equipment_command.bind(slot))
+		operations.add_child(button)
+		_equipment_buttons[slot] = button
 	_result = _label(self, "COMMAND CHANNEL READY", 13, "muted")
 	_result.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
 
@@ -227,6 +241,7 @@ func _set_label_ink(label: Label, ink: Color) -> void:
 		label.add_theme_color_override("font_color", ink)
 
 func _update_detail() -> void:
+	_sync_equipment_commands()
 	var unit := _device()
 	if unit.is_empty():
 		return
@@ -312,6 +327,20 @@ func _update_sat_detail() -> void:
 		_sat_pass.text = "PREDICTED LOS IN %d s / NO LOCK" % prediction.seconds_remaining
 	else:
 		_sat_pass.text = "PREDICTED AOS IN %d s" % prediction.seconds_to_start
+
+func _sync_equipment_commands() -> void:
+	var commands := command_slots()
+	for slot in _equipment_buttons:
+		var button = _equipment_buttons[slot]
+		var command: Dictionary = commands.get(slot, {})
+		button.set_command_binding([] if command.is_empty() else [command])
+		button.disabled = command.is_empty()
+		button.text = command.get("caption", ["START", "STOP", "POST", "RESTART", "CONTROL"][slot - 2])
+
+func _activate_equipment_command(slot: int) -> void:
+	var command: Dictionary = command_slots().get(slot, {})
+	if not command.is_empty() and _equipment_buttons.has(slot):
+		equipment_command_requested.emit(command)
 
 func command_slots() -> Dictionary:
 	var unit := _device()

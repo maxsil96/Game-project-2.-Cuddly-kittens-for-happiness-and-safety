@@ -1,6 +1,7 @@
 extends Node
 ## Owns session lifetime and advances simulation independently of the UI.
 signal readings_changed
+signal config_pause_changed(paused: bool)
 const StationState = preload("res://simulation/station_state.gd")
 const SaveStore = preload("res://persistence/save_store.gd")
 const Logistics = preload("res://simulation/logistics/logistics_system.gd")
@@ -23,7 +24,10 @@ func _physics_process(delta: float) -> void:
 	advance_realtime(delta)
 
 func set_config_paused(paused: bool) -> void:
+	if _config_paused == paused:
+		return
 	_config_paused = paused
+	config_pause_changed.emit(paused)
 
 func is_config_paused() -> bool:
 	return _config_paused

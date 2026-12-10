@@ -3,6 +3,10 @@ extends Control
 
 const P = preload("res://ui/palettes.gd")
 const RegisterStudy = preload("res://workshops/register_study.gd")
+const MotionStudy = preload("res://workshops/motion_study.gd")
+var motion_study: MotionStudy
+const ShellStudy = preload("res://workshops/shell_study.gd")
+var shell_study: ShellStudy
 const SoftkeyStudy = preload("res://ui/instrumentation/instrument_softkey.gd")
 var register_samples: Array[RegisterStudy] = []
 var palette_id := "phosphor"
@@ -284,9 +288,15 @@ func _ready() -> void:
 	var registers_page := VBoxContainer.new()
 	registers_page.add_theme_constant_override("separation", 6)
 	body.add_child(registers_page)
-	var pages: Array[Control] = [component_page, studies_page, registers_page]
+	motion_study = MotionStudy.new()
+	motion_study.hide()
+	body.add_child(motion_study)
+	shell_study = ShellStudy.new()
+	shell_study.hide()
+	body.add_child(shell_study)
+	var pages: Array[Control] = [component_page, studies_page, registers_page, motion_study, shell_study]
 	var tabs: Array[Button] = []
-	for tab_name in ["COMPONENTS", "MFD + PANELS", "REGISTERS"]:
+	for tab_name in ["COMPONENTS", "MFD + PANELS", "REGISTERS", "MOTION", "SHELL"]:
 		var tab := Button.new()
 		tab.text = tab_name
 		tab.toggle_mode = true
@@ -638,6 +648,8 @@ func _apply_palette(id: String) -> void:
 	for specimen in register_samples:
 		specimen.palette_id = id
 		specimen.queue_redraw()
+	motion_study.set_palette(id)
+	shell_study.set_palette(id)
 	for panel in faceplate_samples:
 		panel.palette_id = id
 		panel.queue_redraw()

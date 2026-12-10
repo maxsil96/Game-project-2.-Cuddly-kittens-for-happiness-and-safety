@@ -119,7 +119,6 @@ var _sat_observation: Label
 var _rack_detail: Label
 var _hint: Label
 var _explicitly_deselected := false
-var _bank := 0
 var _active_exchanges := 0
 var _exchange_label: Label
 var _traffic_interval := -2
@@ -1349,7 +1348,6 @@ func _deselect() -> void:
 	if not _assignment.is_empty():
 		_cancel_assignment()
 	_explicitly_deselected = true
-	_bank = 0
 	selected_id = ""
 	_sync_rows()
 	_update_detail()
@@ -1367,8 +1365,6 @@ func cycle_selection(direction: int) -> void:
 func select_device(id: String) -> void:
 	if _preview_active():
 		return
-	if id != selected_id:
-		_bank = 0
 	_explicitly_deselected = false
 	super.select_device(id)
 
@@ -1378,9 +1374,6 @@ func _assignment_valid() -> bool:
 
 func execute_command(cmd: Dictionary) -> void:
 	match cmd.action:
-		"more":
-			_bank = (_bank + 1) % (3 if selected_id.begins_with("SAT") else 2)
-			selection_changed.emit()
 		"assign":
 			var id: String = cmd.target
 			if id not in UPLINKS or _preview_active() or _uplink_data(id).get("active",false):
@@ -1430,83 +1423,15 @@ func _cancel_assignment() -> void:
 	selection_changed.emit()
 
 func command_context() -> Array:
-	return [_assignment, _choice_source, _choice_key, _bank, _coupled() if selected_id.begins_with("SAT") else false,
+	return [_assignment, _choice_source, _choice_key, _coupled() if selected_id.begins_with("SAT") else false,
 		_shared_sat.get("tx", "") if _coupled() and selected_id.begins_with("SAT") else ""]
 
+# Only the retained physical side rail uses this command table. All local
+# antenna/processor, choice, and routing controls own their own bindings.
 func command_slots() -> Dictionary:
-	if not _choice_source.is_empty():
-		var slots := {7: {"caption":"CANCEL","action":"cancel"}}
-		for i in range(CHOICES_PER_PAGE):
-			var index := _choice_page*CHOICES_PER_PAGE+i
-			if index < _choice_values.size():
-				var value := _choice_values[index]
-				slots[i] = {"caption":("CH "+value) if _choice_key == "channel" else value,"domain":"local","action":"choice_pick","target":_choice_source,"value":value}
-		if not _choice_candidate.is_empty() and _choice_candidate != _choice_original:
-			slots[2] = {"caption":"APPLY","domain":"local","action":"choice_apply","target":_choice_source,"value":_choice_candidate}
-		if _choice_page > 0:
-			slots[3] = {"caption":"PREV PG","domain":"local","action":"choice_page","target":_choice_source,"value":str(_choice_page-1)}
-		if (_choice_page+1)*CHOICES_PER_PAGE < _choice_values.size():
-			slots[4] = {"caption":"NEXT PG","domain":"local","action":"choice_page","target":_choice_source,"value":str(_choice_page+1)}
-		return slots
-	if not _assignment.is_empty():
-		var choices := {7: {"caption":"CANCEL","action":"cancel"}}
-		for i in range(RACKS.size()):
-			if RACKS[i] != _assignment_original:
-				choices[i] = {"caption":RACKS[i],"action":"assign_to","value":RACKS[i]}
-		if not _assignment_original.is_empty():
-			choices[2] = {"caption":"UNASSIGN","action":"unassign"}
-		return choices
-	var slots := super.command_slots()
-	if selected_id.is_empty():
-		return {0: {"caption":"PREV", "action":"prev"}, 1: {"caption":"NEXT", "action":"next"}, 6: {"caption":"CATALOGUE", "action":"catalogue"}, 8: {"caption":"NETWORK", "action":"network"}}
-	slots.erase(4)
-	slots.erase(5)
-	slots[5] = {"caption": "EQUIP", "action": "equipment"}
-	if selected_id == "HF-01" or selected_id.begins_with("SAT"):
-		slots[9] = {"caption": "MORE", "action": "more"}
-		if _bank == 0:
-			_native_control(slots, 4, "assign")
-		else:
-			for i in range(2, 7):
-				slots.erase(i)
-			var keys: Array
-			if selected_id == "HF-01":
-				keys = ["channel", "connect", "assign", "query"]
-			elif _bank == 1:
-				keys = ["target", "track", "off", "anti", "deice"]
-			else:
-				keys = ["connect", "assign", "", "upload"]
-			for i in range(keys.size()):
-				_native_control(slots, i+2, keys[i])
-			if keys.size() < 5:
-				slots[6] = {"caption": "HF LINK" if selected_id == "HF-01" else "SAT CTRL", "action": "hf_link" if selected_id == "HF-01" else "satellite"}
-	return slots
-
-func _native_control(slots: Dictionary, slot: int, key: String) -> void:
-	var source := "SAT-01" if _coupled() and selected_id.begins_with("SAT") and key in ["track", "connect", "assign", "upload"] else selected_id
-	var b: Button = _controls.get(source + "/" + key)
-	if b != null and b.visible and not b.disabled:
-		var cmd: Dictionary = b.get_meta("command").duplicate()
-		cmd["caption"] = b.text
-		if key == "assign":
-			cmd["caption"] = "ASSIGN"
-		elif key == "channel":
-			cmd = {"caption":"SET "+("B" if _hf_snapshot.channel == "A" else "A"),"domain":"hf","action":"channel","target":selected_id,"value":"B" if _hf_snapshot.channel == "A" else "A"}
-		elif key == "target":
-			if not _predictions.is_empty() and _predictions[0].has("orbital_id"):
-				cmd = {"caption":"CATALOGUE","domain":"navigation","action":"catalogue","target":selected_id,"value":""}
-				slots[slot] = cmd
-				return
-			var targets: Array[String] = []
-			for prediction in _predictions:
-				targets.append(prediction.id)
-			if targets.is_empty():
-				return
-			var target := targets[posmod(targets.find(_sat_snapshot[selected_id].target)+1,targets.size())]
-			if target == _sat_snapshot[selected_id].target:
-				return
-			cmd = {"caption":"SET "+target,"domain":"satellite","action":"target","target":selected_id,"value":target}
-		slots[slot] = cmd
+	if _preview_active():
+		return {7: {"caption": "CANCEL", "action": "cancel"}}
+	return {8: {"caption": "NETWORK", "action": "network"}}
 
 func _ink(role: String) -> Color:
 	return Palettes.color(palette_id, role)

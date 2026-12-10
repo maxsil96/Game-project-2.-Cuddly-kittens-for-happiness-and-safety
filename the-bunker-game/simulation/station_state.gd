@@ -1889,6 +1889,11 @@ func _capture_comms_traffic(now: int, racks: Dictionary) -> void:
 func communications_traffic() -> Dictionary:
 	return _comms_traffic.duplicate(true)
 
+# Read-only accepted fractional clock for low-cadence presentation sampling.
+# This does not change completed-step time or publish model readings.
+func execution_elapsed() -> float:
+	return _elapsed
+
 # Playable elapsed time; existing callers retain their semantics.
 func elapsed_seconds() -> int:
 	return _stepped_seconds

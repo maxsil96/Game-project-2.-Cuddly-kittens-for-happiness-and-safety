@@ -1461,9 +1461,19 @@ func _open_data_index(source: DataPage) -> void:
 		_render()
 
 func _open_data_record(id: String, source: DataPage) -> void:
-	if page != "data" or source != _archive_page or not station_session.open_archive_record(id):
+	if page not in ["data", "data_record"] or source != _archive_page:
+		return
+	if page == "data_record" and not source.can_open_reader_target(id):
+		return
+	if not station_session.open_archive_record(id):
 		return
 	_data_view_id = id
+	if page == "data_record":
+		# The same reader and expansion/layout survive adjacent navigation.
+		# Marking an already read record need not publish a new revision.
+		_refresh_archive()
+		source.show_reader_record(id, station_session.state.archive.record(id))
+		return
 	page = "data_record"
 	_render()
 
@@ -2904,6 +2914,8 @@ func _remote_view_local(id: String, source: RemoteNodePage) -> void:
 	_data_position["library_id"] = id
 	_data_position["library_page"] = 0
 	_data_position["scroll"] = 0
+	_data_position["browser_scroll"] = 0
+	_data_position["expanded"] = false
 	_data_view_id = id
 	if not station_session.open_archive_record(id):
 		return

@@ -86,7 +86,18 @@ var _software_rows: Dictionary = {}
 var _software_title: Label
 var _software_details: Label
 var _software_description: Label
-var _index_button: Button
+var _index_button: CommandButton
+var reader_expanded := false
+var _reader_expand: CommandButton
+var _reader_prev: CommandButton
+var _reader_next: CommandButton
+var _reader_position: Label
+var _reader_status: Label
+var _viewer_package_art: TextureRect
+var _viewer_body_panel: PanelContainer
+var _viewer_media_details: Label
+var _viewer_media_mode := false
+var _initial_browser_scroll := 0
 var newest_first := true
 var _records: Array[Dictionary] = []
 var _viewer_record: Dictionary = {}
@@ -151,6 +162,8 @@ func _init(palette: String, position: Dictionary = {}, view_id: String = "", sof
 	software_selection = software_id
 	viewer_id = view_id if not software else ""
 	_initial_scroll = int(position.get("scroll", 0))
+	_initial_browser_scroll = int(position.get("browser_scroll", 0))
+	reader_expanded = bool(position.get("expanded", false)) and not viewer_id.is_empty()
 
 func _label(parent: Control, caption: String, pixels: int, role: String) -> Label:
 	var label := Label.new()
@@ -261,8 +274,10 @@ func _build_archive_header() -> void:
 		_header_sort = _action_button(top, "SORT: TIME", toggle_sort)
 		_header_sort.custom_minimum_size.x = 100
 	else:
-		_index_button = _button(top, "RECORD INDEX", _request_index)
-		_skin_archive_command(_index_button)
+		_reader_expand = _action_button(top, "COLLAPSE" if reader_expanded else "EXPAND", _toggle_reader_expanded)
+		_reader_expand.custom_minimum_size.x = 88
+		_index_button = _action_button(top, "RECORD INDEX", _request_index)
+		_index_button.custom_minimum_size.x = 104
 
 func _draw_archive_header() -> void:
 	var font: Font = get_theme_default_font()
@@ -383,6 +398,7 @@ func _build_archive() -> void:
 	_library_summary.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	if not viewer_id.is_empty():
 		_build_viewer(contents)
+		_shelf_frame.visible = not reader_expanded
 		return
 	_dashboard = VBoxContainer.new()
 	_dashboard.size_flags_vertical = Control.SIZE_EXPAND_FILL
@@ -442,6 +458,7 @@ func _build_archive() -> void:
 	_newer = _action_button(footer, "PREV", _page_pane.bind("library", -1))
 	_older = _action_button(footer, "NEXT", _page_pane.bind("library", 1))
 	_open = _action_button(footer, "OPEN", _open_pane.bind("library"))
+	_restore_browser_scroll.call_deferred()
 
 func _record_button(parent: Control, pane: String) -> CommandButton:
 	var row := CommandButton.new()
@@ -664,31 +681,63 @@ func _empty_contents_input(event: InputEvent) -> void:
 	_sync_register()
 
 func _build_viewer(parent: Control) -> void:
-	# The reader occupies precisely the existing lower contents region.
-	# No offscreen browser or duplicate panel frame is retained.
+	# A single bounded content region, enlarged in place by hiding the shelf.
+	# Package/media differences are local presentation; no hidden browser.
 	_reader_content = VBoxContainer.new()
 	_reader_content.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	_reader_content.add_theme_constant_override("separation", 3)
 	parent.add_child(_reader_content)
+	var head := HBoxContainer.new()
+	head.add_theme_constant_override("separation", 10)
+	_reader_content.add_child(head)
+	_viewer_package_art = TextureRect.new()
+	_viewer_package_art.texture = FILE_ART["SOFTWARE"]
+	_viewer_package_art.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+	_viewer_package_art.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
+	_viewer_package_art.custom_minimum_size = Vector2(88, 68)
+	_viewer_package_art.modulate = Palettes.color(palette_id, "accent")
+	_viewer_package_art.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	head.add_child(_viewer_package_art)
+	_viewer_package_art.hide()
+	var heading := VBoxContainer.new()
+	heading.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	heading.add_theme_constant_override("separation", 2)
+	head.add_child(heading)
 	var subject := HBoxContainer.new()
-	_reader_content.add_child(subject)
-	_viewer_mode = _label(subject, "", 11, "muted")
+	heading.add_child(subject)
+	_viewer_mode = _label(subject, "", 10, "muted")
 	_viewer_mode.size_flags_horizontal = Control.SIZE_SHRINK_BEGIN
 	_viewer_title = _label(subject, "", 15, "text_bright")
 	_viewer_title.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	_viewer_sender = _label(_reader_content, "", 12, "text")
+	_viewer_title.max_lines_visible = 2
+	_viewer_title.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
+	_viewer_sender = _label(heading, "", 12, "text")
 	_viewer_sender.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	_viewer_meta = _label(_reader_content, "", 11, "muted")
+	_viewer_sender.max_lines_visible = 2
+	_viewer_meta = _label(heading, "", 10, "muted")
 	_viewer_meta.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	_reader_content.add_child(HSeparator.new())
+	var body_row := HBoxContainer.new()
+	body_row.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	body_row.add_theme_constant_override("separation", 12)
+	_reader_content.add_child(body_row)
+	_viewer_body_panel = PanelContainer.new()
+	_viewer_body_panel.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_viewer_body_panel.size_flags_stretch_ratio = 1.4
+	_viewer_body_panel.add_theme_stylebox_override("panel", _binder_styles)
+	body_row.add_child(_viewer_body_panel)
 	_viewer_scroll = ScrollContainer.new()
 	_viewer_scroll.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	_viewer_scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
 	_viewer_scroll.vertical_scroll_mode = ScrollContainer.SCROLL_MODE_AUTO
-	_reader_content.add_child(_viewer_scroll)
+	_viewer_body_panel.add_child(_viewer_scroll)
 	_style_scrollbar(_viewer_scroll)
-	_viewer_body = _label(_viewer_scroll, "", 14, "text")
+	_viewer_body = _label(_viewer_scroll, "", 13, "text")
 	_viewer_body.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	_viewer_media_details = _label(body_row, "", 11, "text")
+	_viewer_media_details.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	_viewer_media_details.size_flags_vertical = Control.SIZE_SHRINK_BEGIN
+	_viewer_media_details.hide()
 	_viewer_footer = VBoxContainer.new()
 	_viewer_footer.add_theme_constant_override("separation", 3)
 	_reader_content.add_child(_viewer_footer)
@@ -706,7 +755,34 @@ func _build_viewer(parent: Control) -> void:
 		_viewer_attachment.add_theme_color_override(role, Palettes.color(palette_id, "accent" if role == "font_color" else "text_bright"))
 	_viewer_attachment.draw.connect(_draw_attachment_underline)
 	_viewer_attachment_status = _label(attachment_row, "", 11, "muted")
+	_reader_content.add_child(HSeparator.new())
+	var nav := HBoxContainer.new()
+	_reader_content.add_child(nav)
+	_reader_status = _label(nav, "", 10, "muted")
+	_reader_status.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
+	_reader_position = _label(nav, "", 10, "muted")
+	_reader_position.size_flags_horizontal = Control.SIZE_SHRINK_END
+	_reader_position.custom_minimum_size.x = 70
+	_reader_position.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
+	_reader_prev = _action_button(nav, "PREV", _step_reader.bind(-1))
+	_reader_next = _action_button(nav, "NEXT", _step_reader.bind(1))
 	_restore_scroll.call_deferred()
+
+func _restore_browser_scroll() -> void:
+	if is_instance_valid(_browser_scroll):
+		_browser_scroll.scroll_vertical = _initial_browser_scroll
+
+func _set_media_layout(media: bool, record: Dictionary = {}) -> void:
+	if _viewer_media_mode != media:
+		_viewer_media_mode = media
+		_viewer_media_details.visible = media
+		_viewer_body_panel.add_theme_stylebox_override("panel", _selection_style("background", "border") if media else _binder_styles)
+		_viewer_body.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER if media else HORIZONTAL_ALIGNMENT_LEFT
+		_viewer_body.vertical_alignment = VERTICAL_ALIGNMENT_CENTER if media else VERTICAL_ALIGNMENT_TOP
+		_viewer_body.size_flags_vertical = Control.SIZE_EXPAND_FILL if media else Control.SIZE_SHRINK_BEGIN
+	if media:
+		var format := "VTR" if String(record.title).get_extension().to_upper() == "VTR" else "MEDIA"
+		_set_label_text(_viewer_media_details, "FILE\n%s\n\nFORMAT\n%s\n\nPLAYBACK\nNOT IMPLEMENTED" % [record.title, format])
 
 func _draw_attachment_underline() -> void:
 	if not _viewer_attachment.disabled:
@@ -738,6 +814,7 @@ func _select_attachment() -> void:
 	active_pane = "library"
 	library_id = target
 	library_page = 0
+	_initial_browser_scroll = 0
 	_reset_double_click()
 	# The existing index transition remembers the exact selection. Do not
 	# emit open_requested: navigation alone must not mark media read.
@@ -871,7 +948,8 @@ func position() -> Dictionary:
 		return {"software_selection": software_selection}
 	return {"category": category, "pane": active_pane, "generated_id": generated_id,
 		"library_id": library_id, "generated_page": generated_page, "library_page": library_page,
-		"newest_first": newest_first,
+		"newest_first": newest_first, "expanded": reader_expanded,
+		"browser_scroll": _browser_scroll.scroll_vertical if is_instance_valid(_browser_scroll) else _initial_browser_scroll,
 		"scroll": _viewer_scroll.scroll_vertical if is_instance_valid(_viewer_scroll) else 0}
 
 func _sync_visible() -> void:
@@ -952,8 +1030,14 @@ func _choose_record(row: CommandButton, pane: String) -> void:
 		generated_id = id
 	else:
 		library_id = id
+	if pane == "generated" and bool(_records_by_id[id].routine):
+		# Only the approved routine report pointer action opens directly.
+		_reset_double_click()
+		if id != viewer_id:
+			open_requested.emit(id)
+		return
 	if not viewer_id.is_empty():
-		# A visible register selection returns to its index without reading.
+		# A non-routine register selection returns to its index without reading.
 		_reset_double_click()
 		index_requested.emit()
 		return
@@ -978,7 +1062,7 @@ func _sync_categories() -> void:
 		if button.get_meta("binder_display", []) != display:
 			button.set_meta("binder_display", display)
 			button.queue_redraw()
-		button.set_command_binding(["binder", name, category == name])
+		button.set_command_binding([] if reader_expanded else ["binder", name, category == name, viewer_id])
 		var labels: Array = _shelf_counts[name]
 		_set_label_text(labels[0], "%02d" % count)
 		_set_label_text(labels[1], "%02d" % unread)
@@ -987,6 +1071,7 @@ func _sync_categories() -> void:
 			labels[1].add_theme_color_override("font_color", color)
 
 func _sync_register() -> void:
+	_sync_reader_origin()
 	_sync_header_counts()
 	_sync_categories()
 	_sync_visible()
@@ -998,6 +1083,9 @@ func _sync_register() -> void:
 		_visible = _generated if active_pane == "generated" else _library
 		selected_id = generated_id if active_pane == "generated" else library_id
 		_index = _record_index(active_pane, selected_id)
+		if active_pane == "library" and _index >= 0:
+			library_page = floori(_index / float(LIBRARY_ROWS))
+		_sync_reader_navigation()
 		slots_changed.emit()
 		return
 	_dashboard.visible = category.is_empty()
@@ -1035,7 +1123,7 @@ func _sync_pane(pane: String, records: Array[Dictionary], rows: Array[Button], p
 		library_id = id
 	page_number = clampi(page_number, 0, maxi(0, ceili(records.size() / float(capacity)) - 1))
 	var key: Array = [_generated_version if pane == "generated" else _library_version,
-		page_number, id, pane == active_pane]
+		page_number, id, pane == active_pane, viewer_id]
 	if _pane_keys.get(pane, []) == key:
 		return page_number
 	var previous_key: Array = _pane_keys.get(pane, [])
@@ -1061,7 +1149,7 @@ func _sync_pane(pane: String, records: Array[Dictionary], rows: Array[Button], p
 				_reset_double_click()
 			row.set_meta("double_id", "")
 			row.set_meta("record_id", target)
-		row.set_command_binding([] if target.is_empty() else ["select", pane, target])
+		row.set_command_binding([] if target.is_empty() else ["select", pane, target, viewer_id])
 		row.disabled = target.is_empty()
 		if pane == "generated":
 			row.mouse_filter = Control.MOUSE_FILTER_IGNORE if target.is_empty() else Control.MOUSE_FILTER_STOP
@@ -1100,8 +1188,8 @@ func _sync_pane(pane: String, records: Array[Dictionary], rows: Array[Button], p
 		_style_file_selection(row, selected)
 	prev.disabled = page_number == 0
 	next.disabled = (page_number + 1) * capacity >= records.size()
-	prev.set_command_binding([] if prev.disabled else ["page", pane, category if pane == "library" else "", page_number, -1, records[(page_number - 1) * capacity].id])
-	next.set_command_binding([] if next.disabled else ["page", pane, category if pane == "library" else "", page_number, 1, records[(page_number + 1) * capacity].id])
+	prev.set_command_binding([] if prev.disabled else ["page", pane, category if pane == "library" else "", page_number, -1, records[(page_number - 1) * capacity].id, viewer_id])
+	next.set_command_binding([] if next.disabled else ["page", pane, category if pane == "library" else "", page_number, 1, records[(page_number + 1) * capacity].id, viewer_id])
 	open.disabled = not viewer_id.is_empty() or at < 0 or floori(at / float(capacity)) != page_number
 	open.set_command_binding([] if open.disabled else ["open", pane, id])
 	if pane == "library" and at >= 0 and is_instance_valid(_browser_scroll) and (scroll_context_changed or selected_slot_changed or previous_key.is_empty() or previous_key[2] != id):
@@ -1123,34 +1211,164 @@ func _metadata_text(record: Dictionary) -> String:
 		_stamp(record.issued_at), _stamp(record.received_at),
 		"   VALID UNTIL " + _stamp(record.valid_until) + " / EXPIRES " + _stamp(record.expires_at) if record.routine else ""]
 
+# Reader order comes from the same authoritative detached index and current
+# binder sort as the browser, never a title-keyed or separate reader list.
+func _sync_reader_origin() -> void:
+	if viewer_id.is_empty() or not _records_by_id.has(viewer_id):
+		return
+	var record: Dictionary = _records_by_id[viewer_id]
+	if record.authored:
+		if category != record.category:
+			category = record.category
+			_initial_browser_scroll = 0
+		active_pane = "library"
+		library_id = viewer_id
+	else:
+		active_pane = "generated"
+		generated_id = viewer_id
+
+func _reader_collection() -> Array[Dictionary]:
+	var record: Dictionary = _records_by_id.get(viewer_id, {})
+	if record.is_empty():
+		return []
+	return _library if record.authored else _generated
+
+func _reader_adjacent(direction: int) -> String:
+	if direction not in [-1, 1]:
+		return ""
+	var record: Dictionary = _records_by_id.get(viewer_id, {})
+	if record.is_empty():
+		return ""
+	var collection := _reader_collection()
+	var index := _record_index("library" if record.authored else "generated", viewer_id)
+	var target := index + direction
+	return collection[target].id if index >= 0 and target >= 0 and target < collection.size() else ""
+
+func _sync_reader_navigation() -> void:
+	if not is_instance_valid(_reader_prev):
+		return
+	var record: Dictionary = _records_by_id.get(viewer_id, {})
+	var index := -1 if record.is_empty() else _record_index("library" if record.authored else "generated", viewer_id)
+	_set_label_text(_reader_position, "— / —" if index < 0 else "%02d / %02d" % [index + 1, _reader_collection().size()])
+	for direction in [-1, 1]:
+		var button := _reader_prev if direction == -1 else _reader_next
+		var target := _reader_adjacent(direction)
+		button.disabled = target.is_empty()
+		button.set_command_binding([] if target.is_empty() else ["reader_step", viewer_id, direction, target, reader_expanded])
+	_reader_expand.text = "COLLAPSE" if reader_expanded else "EXPAND"
+	_reader_expand.set_command_binding(["reader_expand", viewer_id, reader_expanded])
+	_index_button.set_command_binding(["reader_index", viewer_id, reader_expanded])
+
+func _step_reader(direction: int) -> void:
+	var target := _reader_adjacent(direction)
+	if not target.is_empty():
+		open_requested.emit(target)
+
+func can_open_reader_target(id: String) -> bool:
+	if viewer_id.is_empty() or id.is_empty() or id == viewer_id or not _records_by_id.has(id):
+		return false
+	if id == _reader_adjacent(-1) or id == _reader_adjacent(1):
+		return true
+	# A pointer-selected routine row can open directly even while reading
+	# another collection. Other non-adjacent records still require the index.
+	var target: Dictionary = _records_by_id[id]
+	return active_pane == "generated" and generated_id == id and not target.authored and target.routine
+
+func show_reader_record(id: String, payload: Dictionary) -> void:
+	if viewer_id.is_empty() or not _records_by_id.has(id) or payload.get("id", "") != id:
+		return
+	var previous_page := library_page
+	viewer_id = id
+	_viewer_record = payload
+	_viewer_content_key = []
+	_initial_scroll = 0
+	_reset_double_click()
+	_sync_register()
+	if previous_page != library_page:
+		_initial_browser_scroll = 0
+	_sync_viewer()
+	_viewer_scroll.scroll_vertical = 0
+
+func _toggle_reader_expanded() -> void:
+	if viewer_id.is_empty():
+		return
+	var scroll := _viewer_scroll.scroll_vertical
+	reader_expanded = not reader_expanded
+	# Geometry/context changed. Invalidate commands even if a rapid second
+	# toggle reveals their native hit surfaces before a held release.
+	for name in _categories:
+		_categories[name].cancel_command_press()
+	_viewer_attachment.cancel_command_press()
+	_reader_prev.cancel_command_press()
+	_reader_next.cancel_command_press()
+	_index_button.cancel_command_press()
+	_shelf_frame.visible = not reader_expanded
+	_sync_categories()
+	_sync_reader_navigation()
+	_sync_viewer()
+	slots_changed.emit()
+	_restore_reader_scroll_after_layout.call_deferred(viewer_id, reader_expanded, scroll)
+
+func _restore_reader_scroll_after_layout(id: String, expanded: bool, scroll: int) -> void:
+	if viewer_id == id and reader_expanded == expanded and is_instance_valid(_viewer_scroll):
+		_viewer_scroll.scroll_vertical = scroll
+
 func _sync_viewer() -> void:
 	var record: Dictionary = _viewer_record
 	if _records_by_id.has(viewer_id) and not record.is_empty():
+		var authored: bool = _records_by_id[viewer_id].authored
 		var mail := _is_authored_mail(record)
+		var media: bool = authored and record.category == "MEDIA"
+		var package: bool = authored and record.category == "SOFTWARE"
+		var reader_title := "Automated report / GENERATED"
+		var status := "LOCAL OBSERVATION / GENERATED RECORD"
+		if authored:
+			match record.category:
+				"CORRESPONDENCE":
+					reader_title = "Message reader / CORRESPONDENCE"
+					status = "LOCAL MESSAGE"
+				"SOFTWARE":
+					reader_title = "Package inspection / SOFTWARE"
+					status = "INSPECTION ONLY / NO INSTALL ACTION"
+				"MEDIA":
+					reader_title = "Media viewer / MEDIA"
+					status = "LOCAL MEDIA / NO PLAYBACK"
+				"INFRASTRUCTURE":
+					reader_title = "Directory record / DOCUMENT"
+					status = "LOCAL DIRECTORY"
+				"ENVIRONMENTAL":
+					reader_title = "Research document / DOCUMENT"
+					status = "LOCAL DOCUMENT"
+				_:
+					reader_title = "Technical document / DOCUMENT"
+					status = "LOCAL DOCUMENT"
+		_viewer_package_art.visible = package
+		_set_media_layout(media, record)
+		_set_label_text(_reader_status, status)
 		_set_label_text(_summary, record.category + " / " + _state_text(record))
-		_set_label_text(_library_summary, "// CORRESPONDENCE / MESSAGE READER" if mail else "// RECORD READER")
+		_set_label_text(_library_summary, reader_title)
 		_set_label_text(_viewer_mode, "SUBJECT:" if mail else "TITLE:")
 		_set_label_text(_viewer_title, record.title)
 		var sender: String = record.fields.sender if mail and record.fields.get("sender") is String else ""
 		_viewer_sender.visible = not sender.is_empty()
 		_set_label_text(_viewer_sender, "SENDER: " + sender if not sender.is_empty() else "")
-		_set_label_text(_viewer_meta, _metadata_text(record) if not mail else ("DEVELOPMENT PREVIEW" if record.sample else "RECEIVED " + _stamp(record.received_at)))
+		_set_label_text(_viewer_meta, _metadata_text(record) if not mail else ("DEVELOPMENT PREVIEW / " if record.sample else "") + "RECEIVED " + _stamp(record.received_at))
 		var attachment: String = record.fields.attachment if mail and record.fields.get("attachment") is String else ""
 		_viewer_footer.visible = not attachment.is_empty()
 		var target := _attachment_target(record)
 		_viewer_attachment.text = attachment
 		_viewer_attachment.disabled = target.is_empty()
-		_viewer_attachment.set_command_binding([] if target.is_empty() else ["attachment", viewer_id, target])
+		_viewer_attachment.set_command_binding([] if target.is_empty() else ["attachment", viewer_id, target, reader_expanded])
 		_set_label_text(_viewer_attachment_status, "NOT RETAINED LOCALLY" if target.is_empty() and not attachment.is_empty() else "")
-		# The mail header/footer use public content fields, never private
-		# authoring metadata. The scroll area contains only the message.
+		# Use public record data only. Private authoring metadata never enters
+		# the visible reader, and archived packages do not claim installed state.
 		var key: Array = ["body", record.body] if not record.body.is_empty() else ["fields", mail, record.category, record.sample, record.size, record.fields.keys(), record.fields.values()]
 		if key != _viewer_content_key:
 			_viewer_content_key = key
 			if not record.body.is_empty():
 				_set_label_text(_viewer_body, record.body)
-			elif record.category == "MEDIA" and record.sample and record.size == 0:
-				_set_label_text(_viewer_body, "MEDIA PREVIEW / NO PAYLOAD\n\nPlayback is not implemented.")
+			elif media:
+				_set_label_text(_viewer_body, "MEDIA PREVIEW / NO PAYLOAD\n\nPlayback is not implemented." if record.size == 0 else "Playback is not implemented.")
 			else:
 				var lines := PackedStringArray()
 				for field in record.fields:
@@ -1159,8 +1377,11 @@ func _sync_viewer() -> void:
 				_set_label_text(_viewer_body, "\n".join(lines))
 		return
 	_viewer_content_key = []
+	_viewer_package_art.hide()
+	_set_media_layout(false)
+	_set_label_text(_reader_status, "RECORD UNAVAILABLE")
 	_set_label_text(_summary, "RECORD EXPIRED / UNAVAILABLE")
-	_set_label_text(_library_summary, "// RECORD READER")
+	_set_label_text(_library_summary, "Record reader")
 	_set_label_text(_viewer_mode, "TITLE:")
 	_set_label_text(_viewer_title, "RECORD NOT RETAINED")
 	_set_label_text(_viewer_meta, "LOCAL ARCHIVE")
@@ -1179,6 +1400,7 @@ func set_category(name: String) -> void:
 		if name != category:
 			library_id = ""
 			library_page = 0
+			_initial_browser_scroll = 0
 		category = name
 		active_pane = "generated" if category.is_empty() else "library"
 		_reset_double_click()

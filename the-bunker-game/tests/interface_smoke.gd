@@ -8697,6 +8697,30 @@ func _test_data_presentation_retention() -> void:
 	reader.refresh([], initial_revision + 3)
 	check(reader._viewer_content_key.is_empty() and reader._viewer_title.text == "RECORD NOT RETAINED", "DATA reader invalidates expired content")
 	reader.free()
+	# An adjacent reader action held across an index publication must not
+	# open the newly adjacent identity. Exercise across a 12-cell boundary.
+	var dense_reader := DataAlignmentPage.new("amber", {"category": "DOCUMENTS", "pane": "library"}, many.filter(func(record: Dictionary) -> bool: return record.authored and record.category == "DOCUMENTS")[11].id)
+	root.add_child(dense_reader)
+	var dense_payload: Dictionary = many.filter(func(record: Dictionary) -> bool: return record.id == dense_reader.viewer_id)[0].duplicate(true)
+	dense_payload["fields"] = {}
+	dense_payload["body"] = "Long document\n".repeat(100)
+	dense_reader.refresh(many, 1, dense_payload)
+	check(dense_reader.library_page == 0 and dense_reader._reader_adjacent(1) != "" and dense_reader._reader_position.text == "12 / 25", "Reader position uses full collection, including page boundary")
+	dense_reader._reader_next.button_down.emit()
+	var inserted := dense_payload.duplicate(true)
+	inserted.id = "fixture.inserted"
+	var changed_order: Array[Dictionary] = many.duplicate(true)
+	var insert_at := -1
+	for i in range(changed_order.size()):
+		if changed_order[i].id == dense_reader.viewer_id:
+			insert_at = i + 1
+			break
+	changed_order.insert(insert_at, inserted)
+	dense_reader.refresh(changed_order, 2, dense_payload)
+	check(dense_reader._reader_next._active_press == 0 and dense_reader._reader_adjacent(1) == inserted.id, "Changed adjacent identity cancels held reader NEXT")
+	dense_reader.show_reader_record(inserted.id, inserted)
+	check(dense_reader.library_id == inserted.id and dense_reader.library_page == 1 and dense_reader._reader_position.text == "13 / 26", "Sequential reading across browser page reveals exact destination")
+	dense_reader.free()
 	# Exercise a real valid generated correspondence with typed scalar
 	# values that are not attachment metadata.
 	check(state.archive.receive_generated("fixture.generated.mail", {"title": "Generated mail category", "category": "CORRESPONDENCE", "size": 1, "fields": {"sender": 42, "attachment": true, "attachment_id": 7}}, "TEST", 0, 0, -1, -1), "Generated correspondence-category fixture accepted")
@@ -8934,6 +8958,23 @@ func _test_data_narrative_preview() -> void:
 	await process_frame
 	await process_frame
 	check(app._archive_page._contents_frame.get_global_rect().is_equal_approx(bounds) and bounds.grow(1.0).encloses(app._archive_page._viewer_footer.get_global_rect()), "Reader replaces same lower panel, attachment stays inside frame")
+	# Production expansion is local and preserves fixed station geometry.
+	var reading_page = app._archive_page
+	var register_rect: Rect2 = reading_page._register_frame.get_global_rect()
+	var next_id: String = reading_page._reader_adjacent(1)
+	check(reading_page._reader_prev.disabled and not reading_page._reader_next.disabled, "Reader first endpoint disables PREV")
+	_tap_button_signals(reading_page._reader_expand)
+	await process_frame
+	await process_frame
+	check(app._archive_page == reading_page and reading_page.reader_expanded and not reading_page._shelf_frame.visible and reading_page._contents_frame.get_global_rect().size.y > bounds.size.y and reading_page._register_frame.get_global_rect().is_equal_approx(register_rect), "Expansion changes only right-hand reader geometry")
+	_tap_button_signals(reading_page._reader_next)
+	check(app._archive_page == reading_page and reading_page.viewer_id == next_id and reading_page.reader_expanded and app.station_session.state.archive.record(next_id).read and reading_page._viewer_scroll.scroll_vertical == 0, "Reader NEXT opens exact adjacent record in same expanded reader")
+	_tap_button_signals(reading_page._reader_prev)
+	check(app._archive_page == reading_page and reading_page.viewer_id == "narrative.entertainment.01.v1" and reading_page._reader_prev.disabled, "Reader PREV returns to exact first record without wrap")
+	_tap_button_signals(reading_page._reader_expand)
+	await process_frame
+	await process_frame
+	check(not reading_page.reader_expanded and reading_page._shelf_frame.visible and reading_page._contents_frame.get_global_rect().is_equal_approx(bounds), "Collapse restores original reader aperture")
 	var before_link: Dictionary = app.station_session.state.export_state()
 	var media_id: String = app.station_session.state.archive.record("narrative.entertainment.01.v1").fields.attachment_id
 	_comms_click(app._archive_page._viewer_attachment.get_global_rect().get_center())
@@ -9001,7 +9042,6 @@ func _test_data_archive_interface() -> void:
 	_tap_button_signals(app._archive_page._open)
 	check(app.page == "data_record" and app._archive_page._viewer_body.text.contains("EXAMPLE CORRESPONDENCE") and app.shell.buttons[5].detail == "UNREAD 4", "Exact integrated reader")
 	check(app._archive_page._categories.size() == 6 and app._archive_page._rows.is_empty() and app.station_session.state.network.export_state() == before.network, "Reader retains shelf, no hidden browser, and reads offline")
-	var read_state: Dictionary = app.station_session.state.export_state()
 	app._archive_page._workspace_buttons["SOFTWARE"].pressed.emit()
 	app._archive_page.select_software("demo.utility")
 	check(app._archive_page._software_title.text == "Data decoder" and app._archive_page.command_slots().is_empty(), "Software inspection unchanged")
@@ -9014,17 +9054,20 @@ func _test_data_archive_interface() -> void:
 	check(app.page == "data" and app._archive_page.category == "CORRESPONDENCE" and app._archive_page.library_id == "sample.correspondence.v1", "BACK restores binder and record")
 	_right_click()
 	check(app.page == "data" and app._archive_page.category.is_empty(), "BACK closes binder to dashboard")
-	var row = app._archive_page._generated_rows[0]
-	var click := InputEventMouseButton.new()
-	click.button_index = MOUSE_BUTTON_LEFT
-	click.pressed = true
-	row.gui_input.emit(click)
+	# Durable generated material still uses select then OPEN; routine
+	# reports alone open directly from the native row command.
+	var archive = app.station_session.state.archive
+	check(archive.receive_generated("fixture.durable.report", {"title": "Durable report", "category": "DOCUMENTS", "size": 1, "fields": {"Status": "TEST"}}, "TEST", 0, 0, -1, -1), "Durable generated fixture accepted")
+	app._refresh_archive()
+	var durable_at: int = app._archive_page._record_index("generated", "fixture.durable.report")
+	var durable_row: Button = app._archive_page._generated_rows[durable_at]
+	var read_state: Dictionary = app.station_session.state.export_state()
+	_tap_button_signals(durable_row)
+	check(app.page == "data" and app.station_session.state.export_state() == read_state, "Durable generated selection does not read")
+	var routine_at: int = app._archive_page._record_index("generated", "sample.weather.live")
+	var row = app._archive_page._generated_rows[routine_at]
 	_tap_button_signals(row)
-	check(app.page == "data" and app.station_session.state.export_state() == read_state, "Generated selection does not read")
-	click.double_click = true
-	row.gui_input.emit(click)
-	_tap_button_signals(row)
-	check(app.page == "data_record" and app._archive_page._viewer_body.text.contains("Temperature"), "Generated double-click opens exact report")
+	check(app.page == "data_record" and app._archive_page._viewer_body.text.contains("Temperature"), "Routine generated single-click opens exact report")
 	app._dispatch(0)
 	app._dispatch(5)
 	check(app.page == "data_record" and app._archive_page.viewer_id == "sample.weather.live", "Resume generated viewer")

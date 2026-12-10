@@ -1463,8 +1463,12 @@ func _open_data_index(source: DataPage) -> void:
 func _open_data_record(id: String, source: DataPage) -> void:
 	if page not in ["data", "data_record"] or source != _archive_page:
 		return
-	if page == "data_record" and not source.can_open_reader_target(id):
-		return
+	if page == "data_record":
+		# Revalidate against the current owner revision even if a receipt has
+		# not yet reached the ordinary visible publication cadence.
+		_refresh_archive()
+		if not source.can_open_reader_target(id):
+			return
 	if not station_session.open_archive_record(id):
 		return
 	_data_view_id = id

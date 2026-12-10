@@ -8738,7 +8738,7 @@ func _test_data_presentation_retention() -> void:
 	next.refresh(records, initial_revision)
 	next.set_category("DOCUMENTS")
 	next.select_record("sample.document.v1")
-	check(next._rows[0].get_instance_id() != old_row and next._rows[0].get_theme_stylebox("normal") is StyleBoxEmpty and next._rows[0].get_meta("file_art").texture == art, "DATA reentry shares artwork and styles, not controls")
+	check(next._rows[0].get_instance_id() != old_row and next._rows[0].get_theme_stylebox("normal") == style and next._rows[0].get_meta("file_art").texture == art, "DATA reentry shares artwork and styles, not controls")
 	next.free()
 	check(state.export_state() == baseline, "DATA presentation never mutates archive owner")
 	await process_frame
@@ -9068,6 +9068,12 @@ func _test_data_archive_interface() -> void:
 	var row = app._archive_page._generated_rows[routine_at]
 	_tap_button_signals(row)
 	check(app.page == "data_record" and app._archive_page._viewer_body.text.contains("Temperature"), "Routine generated single-click opens exact report")
+	var report_reader = app._archive_page
+	var durable_direction: int = -1 if report_reader._reader_adjacent(-1) == "fixture.durable.report" else 1
+	_tap_button_signals(report_reader._reader_prev if durable_direction == -1 else report_reader._reader_next)
+	check(app._archive_page == report_reader and report_reader.viewer_id == "fixture.durable.report" and archive.record("fixture.durable.report").read, "Generated reader steps through exact adjacent durable report")
+	_tap_button_signals(report_reader._generated_rows[report_reader._record_index("generated", "sample.weather.live")])
+	check(app._archive_page == report_reader and report_reader.viewer_id == "sample.weather.live", "Routine pointer command opens in the existing reader")
 	app._dispatch(0)
 	app._dispatch(5)
 	check(app.page == "data_record" and app._archive_page.viewer_id == "sample.weather.live", "Resume generated viewer")

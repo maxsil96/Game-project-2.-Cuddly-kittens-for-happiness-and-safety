@@ -74,6 +74,8 @@ var _dashboard: VBoxContainer
 var _browser: VBoxContainer
 var _dashboard_total: Label
 var _dashboard_unread: Label
+var _dashboard_generated: Label
+var _dashboard_library: Label
 var _unread_total := 0
 var _last_clicked_row: CommandButton
 var _last_clicked_id := ""
@@ -96,6 +98,7 @@ var _reader_status: Label
 var _viewer_package_art: TextureRect
 var _viewer_body_panel: PanelContainer
 var _viewer_media_details: Label
+var _viewer_overflow_meta: Label
 var _viewer_media_mode := false
 var _initial_browser_scroll := 0
 var newest_first := true
@@ -115,6 +118,7 @@ var _rows: Array[Button] = []
 var _categories: Dictionary = {}
 var _summary: Label
 var _metadata: Label
+var _browser_status: Label
 var _open: CommandButton
 var _older: Button
 var _newer: Button
@@ -189,8 +193,8 @@ func _panel(parent: Control, expand: bool = false, bounded: bool = false) -> VBo
 	if workspace == "ARCHIVE":
 		frame = StyleBoxFlat.new()
 		frame.bg_color = Color.TRANSPARENT
-		frame.content_margin_left = 12 if bounded else 10
-		frame.content_margin_right = 12 if bounded else 10
+		frame.content_margin_left = 18 if bounded else 10
+		frame.content_margin_right = 18 if bounded else 10
 		frame.content_margin_top = 10 if bounded else 5
 		frame.content_margin_bottom = 9 if bounded else 5
 	panel.add_theme_stylebox_override("panel", frame)
@@ -265,7 +269,10 @@ func _build_archive_header() -> void:
 		button.set_pressed_no_signal(workspace == name)
 		_skin_archive_command(button, true)
 		_workspace_buttons[name] = button
-	_summary = _label(top, "", 12, "accent")
+	if not viewer_id.is_empty():
+		_reader_expand = _action_button(top, "COLLAPSE" if reader_expanded else "EXPAND", _toggle_reader_expanded)
+		_reader_expand.custom_minimum_size.x = 88
+	_summary = _label(top, "", 11, "muted")
 	_summary.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
 	_summary.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
 	_header_counts = _label(top, "", 12, "text_bright")
@@ -274,8 +281,6 @@ func _build_archive_header() -> void:
 		_header_sort = _action_button(top, "SORT: TIME", toggle_sort)
 		_header_sort.custom_minimum_size.x = 100
 	else:
-		_reader_expand = _action_button(top, "COLLAPSE" if reader_expanded else "EXPAND", _toggle_reader_expanded)
-		_reader_expand.custom_minimum_size.x = 88
 		_index_button = _action_button(top, "RECORD INDEX", _request_index)
 		_index_button.custom_minimum_size.x = 104
 
@@ -298,6 +303,11 @@ func _request_index() -> void:
 func _ready() -> void:
 	if shared_resources == null:
 		shared_resources = PresentationResources.new()
+	if workspace == "ARCHIVE":
+		var style_key := ["archive_empty_style"]
+		if not shared_resources.data_styles.has(style_key):
+			shared_resources.data_styles[style_key] = _binder_styles
+		_binder_styles = shared_resources.data_styles[style_key]
 	add_theme_constant_override("separation", SECTION_GAP if workspace == "ARCHIVE" else 6)
 	_build_header()
 	if workspace == "SOFTWARE":
@@ -349,6 +359,8 @@ func _build_archive() -> void:
 	right.size_flags_stretch_ratio = 2.0
 	right.add_theme_constant_override("separation", SECTION_GAP)
 	body.add_child(right)
+	right.draw.connect(_draw_library_plate.bind(right))
+	right.resized.connect(right.queue_redraw)
 	var shelf := _panel(right)
 	_shelf_frame = shelf.get_parent()
 	# Six real spines, two unmarked future positions, then the live summary.
@@ -396,6 +408,7 @@ func _build_archive() -> void:
 	contents.mouse_filter = Control.MOUSE_FILTER_PASS
 	_library_summary = _label(contents, "", 13, "text_bright")
 	_library_summary.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	contents.add_child(HSeparator.new())
 	if not viewer_id.is_empty():
 		_build_viewer(contents)
 		_shelf_frame.visible = not reader_expanded
@@ -403,8 +416,11 @@ func _build_archive() -> void:
 	_dashboard = VBoxContainer.new()
 	_dashboard.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	contents.add_child(_dashboard)
-	_dashboard_total = _label(_dashboard, "", 22, "text_bright")
-	_dashboard_unread = _label(_dashboard, "", 16, "accent")
+	_dashboard_total = _label(_dashboard, "", 18, "text_bright")
+	_dashboard_unread = _label(_dashboard, "", 18, "text_bright")
+	_dashboard.add_child(HSeparator.new())
+	_dashboard_generated = _label(_dashboard, "", 12, "muted")
+	_dashboard_library = _label(_dashboard, "", 12, "muted")
 	_browser = VBoxContainer.new()
 	_browser.mouse_filter = Control.MOUSE_FILTER_PASS
 	_browser.size_flags_vertical = Control.SIZE_EXPAND_FILL
@@ -450,7 +466,13 @@ func _build_archive() -> void:
 	var footer := HBoxContainer.new()
 	footer.mouse_filter = Control.MOUSE_FILTER_PASS
 	_browser.add_child(footer)
-	_metadata = _label(footer, "", 11, "muted")
+	var selection_strip := VBoxContainer.new()
+	selection_strip.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	selection_strip.custom_minimum_size.y = 34
+	selection_strip.add_theme_constant_override("separation", 1)
+	footer.add_child(selection_strip)
+	_browser_status = _label(selection_strip, "", 9, "muted")
+	_metadata = _label(selection_strip, "", 12, "text_bright")
 	_metadata.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
 	_metadata.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	_metadata.max_lines_visible = 2
@@ -578,8 +600,11 @@ func _draw_shelf_housing() -> void:
 	ArchiveArt.plate(_shelf_frame, rect, palette_id)
 	_shelf_frame.draw_rect(Rect2(4, 21, rect.size.x - 8, maxf(0, rect.size.y - 25)), Palettes.color(palette_id, "background"))
 
+func _draw_library_plate(plate: Control) -> void:
+	ArchiveArt.plate(plate, Rect2(Vector2.ZERO, plate.size), palette_id)
+
 func _draw_contents_housing() -> void:
-	ArchiveArt.screen(_contents_frame, Rect2(Vector2.ZERO, _contents_frame.size), palette_id)
+	ArchiveArt.screen(_contents_frame, Rect2(4, 0, maxf(0, _contents_frame.size.x - 8), _contents_frame.size.y), palette_id)
 
 func _build_shelf_summary(parent: Control) -> void:
 	var grid := GridContainer.new()
@@ -711,11 +736,17 @@ func _build_viewer(parent: Control) -> void:
 	_viewer_title.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	_viewer_title.max_lines_visible = 2
 	_viewer_title.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
+	_viewer_title.resized.connect(_schedule_overflow_meta)
 	_viewer_sender = _label(heading, "", 12, "text")
 	_viewer_sender.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	_viewer_sender.max_lines_visible = 2
+	_viewer_sender.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
+	_viewer_sender.resized.connect(_schedule_overflow_meta)
 	_viewer_meta = _label(heading, "", 10, "muted")
 	_viewer_meta.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	_viewer_meta.max_lines_visible = 3
+	_viewer_meta.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
+	_viewer_meta.resized.connect(_schedule_overflow_meta)
 	_reader_content.add_child(HSeparator.new())
 	var body_row := HBoxContainer.new()
 	body_row.size_flags_vertical = Control.SIZE_EXPAND_FILL
@@ -732,7 +763,14 @@ func _build_viewer(parent: Control) -> void:
 	_viewer_scroll.vertical_scroll_mode = ScrollContainer.SCROLL_MODE_AUTO
 	_viewer_body_panel.add_child(_viewer_scroll)
 	_style_scrollbar(_viewer_scroll)
-	_viewer_body = _label(_viewer_scroll, "", 13, "text")
+	var body_stack := VBoxContainer.new()
+	body_stack.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	body_stack.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	_viewer_scroll.add_child(body_stack)
+	_viewer_overflow_meta = _label(body_stack, "", 11, "muted")
+	_viewer_overflow_meta.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	_viewer_overflow_meta.hide()
+	_viewer_body = _label(body_stack, "", 13, "text")
 	_viewer_body.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	_viewer_media_details = _label(body_row, "", 11, "text")
 	_viewer_media_details.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
@@ -767,6 +805,26 @@ func _build_viewer(parent: Control) -> void:
 	_reader_prev = _action_button(nav, "PREV", _step_reader.bind(-1))
 	_reader_next = _action_button(nav, "NEXT", _step_reader.bind(1))
 	_restore_scroll.call_deferred()
+
+# A very long header must not take over the aperture. If the bounded
+# fixed metadata truncates, make its complete text accessible in the body.
+var _overflow_meta_pending := false
+
+func _schedule_overflow_meta() -> void:
+	if not _overflow_meta_pending:
+		_overflow_meta_pending = true
+		_sync_overflow_meta.call_deferred()
+
+func _sync_overflow_meta() -> void:
+	_overflow_meta_pending = false
+	if not is_instance_valid(_viewer_overflow_meta) or not is_inside_tree():
+		return
+	var lines := PackedStringArray()
+	for label in [_viewer_title, _viewer_sender, _viewer_meta]:
+		if label.visible and label.get_line_count() > label.max_lines_visible:
+			lines.append(label.text)
+	_set_label_text(_viewer_overflow_meta, "\n".join(lines))
+	_viewer_overflow_meta.visible = not lines.is_empty()
 
 func _restore_browser_scroll() -> void:
 	if is_instance_valid(_browser_scroll):
@@ -1090,9 +1148,11 @@ func _sync_register() -> void:
 		return
 	_dashboard.visible = category.is_empty()
 	_browser.visible = not category.is_empty()
-	_set_label_text(_dashboard_total, "TOTAL RECORDS   %02d" % _records.size())
-	_set_label_text(_dashboard_unread, "UNREAD          %02d" % _unread_total)
-	_set_label_text(_library_summary, "Archive overview / LOCAL INDEX" if category.is_empty() else BINDER_NAMES[category].capitalize() + " / Record index")
+	_set_label_text(_dashboard_total, "LOCAL RECORDS       %02d" % _records.size())
+	_set_label_text(_dashboard_unread, "UNREAD              %02d" % _unread_total)
+	_set_label_text(_dashboard_generated, "GENERATED REPORTS   %02d" % _generated.size())
+	_set_label_text(_dashboard_library, "LIBRARY RECORDS     %02d" % (_records.size() - _generated.size()))
+	_set_label_text(_library_summary, "Archive overview / LOCAL INDEX" if category.is_empty() else "%s / Record index    %02d RECORDS" % [BINDER_NAMES[category].capitalize(), _library.size()])
 	var sort_caption := "SORT: TIME" if newest_first else "SORT: NAME"
 	if _header_sort.text != sort_caption:
 		_header_sort.text = sort_caption
@@ -1101,7 +1161,9 @@ func _sync_register() -> void:
 	_sync_library_layout()
 	library_page = _sync_pane("library", _library, _rows, library_page, _newer, _older, _open)
 	var entry: Dictionary = _records_by_id.get(library_id, {})
-	_set_label_text(_metadata, "%02d RECORDS / PAGE %02d" % [_library.size(), library_page + 1] if entry.is_empty() else "%s / %s%s" % [entry.title, _state_text(entry), " / SAMPLE" if entry.sample else ""])
+	var page_text := "PAGE %02d / %02d" % [library_page + 1, maxi(1, ceili(float(_library.size()) / LIBRARY_ROWS))]
+	_set_label_text(_browser_status, page_text if entry.is_empty() else "SELECTED / %s / %s    %s" % [entry.category, _state_text(entry), page_text])
+	_set_label_text(_metadata, "Select a record to inspect." if entry.is_empty() else entry.title)
 	_visible = _generated if active_pane == "generated" else _library
 	selected_id = generated_id if active_pane == "generated" else library_id
 	_index = _record_index(active_pane, selected_id)
@@ -1171,7 +1233,9 @@ func _sync_pane(pane: String, records: Array[Dictionary], rows: Array[Button], p
 			_set_label_text(caption, title)
 			var state: Label = row.get_meta("file_state")
 			_set_label_text(state, "" if record.is_empty() else ("READ" if record.read else "NEW"))
-			state.add_theme_color_override("font_color", Palettes.color(palette_id, "muted" if record.get("read", true) else "accent"))
+			var state_color := Palettes.color(palette_id, "muted" if record.get("read", true) else "accent")
+			if state.get_theme_color("font_color") != state_color:
+				state.add_theme_color_override("font_color", state_color)
 			var art_color := Palettes.color(palette_id, "accent")
 			var text_color := Palettes.color(palette_id, "text_bright" if selected or not record.get("read", true) else "text")
 			if art.modulate != art_color:
@@ -1375,6 +1439,7 @@ func _sync_viewer() -> void:
 					if not mail or field not in ["sender", "attachment", "attachment_id"]:
 						lines.append("%s: %s" % [field, record.fields[field]])
 				_set_label_text(_viewer_body, "\n".join(lines))
+		_schedule_overflow_meta()
 		return
 	_viewer_content_key = []
 	_viewer_package_art.hide()
@@ -1390,6 +1455,7 @@ func _sync_viewer() -> void:
 	_viewer_attachment.disabled = true
 	_viewer_attachment.set_command_binding([])
 	_set_label_text(_viewer_body, "The selected record is no longer available. Return to the register.")
+	_schedule_overflow_meta()
 
 func set_category(name: String) -> void:
 	if workspace != "ARCHIVE" or (not name.is_empty() and name not in FILTERS):

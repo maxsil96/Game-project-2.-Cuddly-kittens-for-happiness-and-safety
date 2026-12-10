@@ -9199,13 +9199,22 @@ func _test_data_archive_interface() -> void:
 	await process_frame
 	_press_native(KEY_F20)
 	check(app.page == "data" and app._archive_page._dashboard.visible and app._archive_page._generated_open.disabled, "Empty DATA opens dashboard")
+	# Both freshly instantiated workspaces must finish deferred container
+	# layout before comparing their actual header and button rectangles.
+	await process_frame
+	await process_frame
 	var archive_header: Rect2 = app._archive_page._archive_header.get_global_rect()
 	var archive_selector: Rect2 = app._archive_page._workspace_buttons["ARCHIVE"].get_global_rect()
+	var software_selector: Rect2 = app._archive_page._workspace_buttons["SOFTWARE"].get_global_rect()
 	app._archive_page._workspace_buttons["SOFTWARE"].pressed.emit()
 	await process_frame
 	await process_frame
 	check(app.page == "data_software" and app._archive_page.get_child_count() == 1 and app._archive_page.software_selection.is_empty(), "No fabricated installed entries or placeholder body")
-	check(app._archive_page._archive_header.get_global_rect().is_equal_approx(archive_header) and app._archive_page._workspace_buttons["ARCHIVE"].get_global_rect().is_equal_approx(archive_selector), "Software uses exact archive header and selector placement")
+	var actual_header: Rect2 = app._archive_page._archive_header.get_global_rect()
+	var actual_archive: Rect2 = app._archive_page._workspace_buttons["ARCHIVE"].get_global_rect()
+	var actual_software: Rect2 = app._archive_page._workspace_buttons["SOFTWARE"].get_global_rect()
+	check(archive_header.size.y == DataAlignmentPage.HEADER_HEIGHT and archive_selector.size.x > 0 and software_selector.size.x > 0, "Archive header geometry is settled before comparison")
+	check(actual_header.is_equal_approx(archive_header) and actual_archive.is_equal_approx(archive_selector) and actual_software.is_equal_approx(software_selector), "Software uses exact archive header and selector placement: %s vs %s / %s vs %s / %s vs %s" % [actual_header, archive_header, actual_archive, archive_selector, actual_software, software_selector])
 	_right_click()
 	app._dispatch(6)
 	app._open_debug_view()

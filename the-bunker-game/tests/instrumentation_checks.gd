@@ -7,6 +7,9 @@ const Draw = preload("res://ui/instrumentation/instrument_draw.gd")
 const Softkey = preload("res://ui/instrumentation/instrument_softkey.gd")
 const Shell = preload("res://ui/mfd_shell.gd")
 const ExecutionIndicator = preload("res://ui/instrumentation/execution_indicator.gd")
+const ConsoleFascia = preload("res://ui/instrumentation/console_fascia.gd")
+const TactileAlertBar = preload("res://ui/instrumentation/instrument_alert_bar.gd")
+const TactileMaintenance = preload("res://ui/instrumentation/instrument_maintenance_toggle.gd")
 const Workshop = preload("res://workshops/visual_workshop.tscn")
 const P = preload("res://ui/palettes.gd")
 const Resources = preload("res://ui/presentation_resources.gd")
@@ -384,23 +387,24 @@ static func _check_shell_workshop(tree: SceneTree, check: Callable, workshop, ta
 	tabs["SHELL"].pressed.emit()
 	await tree.process_frame
 	await tree.process_frame
-	check.call(shell.SELECTED_VARIANT == 0 and shell.samples.size() == 3 and not shell.timer.is_stopped(), "B2.1 baseline and three running comparisons")
-	for sample in shell.samples:
-		check.call(sample.activity.get_script() == ExecutionIndicator and sample.activity.CELL_COUNT == 9, "Shell uses PR86 nine-cell painter")
-		check.call(sample.keys.size() == 7 and is_equal_approx(sample.activity.serial_housing_width(), sample.keys[0].size.x), "COMP ACT matches MAIN slot width")
-		check.call(sample.status_display_rect().position.x > sample.activity.serial_housing_width() + 8.0, "Separate status recess clears COMP ACT")
-		check.call(is_equal_approx(sample.key_row.position.y + sample.key_row.size.y, sample.size.y - 5.0), "Shell preserves bottom key offset")
-		check.call(sample.activity.palette_id == P.IDS.back(), "Shell activity follows palette")
-		var upper_gap: float = sample.alert_bar.position.y - (sample.size.y - sample.SHELL_HEIGHT)
-		var lower_gap: float = sample.status_display_rect().position.y - sample.alert_bar.get_rect().end.y
-		check.call(is_equal_approx(upper_gap, 3.0) and is_equal_approx(upper_gap, lower_gap), "Alert row centered between upper edge and status display")
-		check.call(is_equal_approx(sample.maintenance.position.y, sample.alert_bar.position.y) and is_equal_approx(sample.maintenance.size.y, sample.alert_bar.size.y), "Maintenance and register align with centered alert row")
+	var sample = shell.sample
+	check.call(is_instance_valid(sample) and shell.side_keys.size() == 3 and not shell.timer.is_stopped(), "Approved B2.1 reference and side rail")
+	check.call(sample.alert_bar.get_script() == TactileAlertBar and sample.maintenance.get_script() == TactileMaintenance, "Approved controls share production-capable renderers")
+	check.call(sample.activity.get_script() == ExecutionIndicator and sample.activity.CELL_COUNT == 9, "Shell uses PR86 nine-cell painter")
+	check.call(sample.keys.size() == 7 and is_equal_approx(sample.activity.serial_housing_width(), sample.keys[0].size.x), "COMP ACT matches MAIN slot width")
+	check.call(sample.status_display_rect().position.x > sample.activity.serial_housing_width() + ConsoleFascia.MARGIN, "Separate status recess clears COMP ACT")
+	check.call(is_equal_approx(sample.key_row.position.y + sample.key_row.size.y, sample.size.y - ConsoleFascia.KEY_BOTTOM), "Shell preserves bottom key offset")
+	check.call(sample.activity.palette_id == P.IDS.back(), "Shell activity follows palette")
+	var upper_gap: float = sample.alert_bar.position.y - (sample.size.y - ConsoleFascia.HEIGHT)
+	var lower_gap: float = sample.status_display_rect().position.y - sample.alert_bar.get_rect().end.y
+	check.call(is_equal_approx(upper_gap, 3.0) and is_equal_approx(upper_gap, lower_gap), "Alert row centered between upper edge and status display")
+	check.call(is_equal_approx(sample.maintenance.position.y, sample.alert_bar.position.y) and is_equal_approx(sample.maintenance.size.y, sample.alert_bar.size.y), "Maintenance and register align with centered alert row")
 	shell.set_alert_case(3)
-	var bar = shell.samples[0].alert_bar
+	var bar = sample.alert_bar
 	check.call(bar.hidden_count > 0 and bar.display_rect().end.x < bar._hits.back().rect.position.x, "Alert display ends before overflow register command")
 	shell.set_alert_case(0)
 	check.call(bar.hidden_count == 0 and bar.display_rect().end.x < bar._hits.back().rect.position.x, "Alert display ends before normal register command")
-	var toggle = shell.samples[0].maintenance
+	var toggle = sample.maintenance
 	shell.set_maintenance(0)
 	toggle._held = true
 	check.call(not toggle.lamp_on(), "Held press does not imply engagement")
@@ -410,18 +414,17 @@ static func _check_shell_workshop(tree: SceneTree, check: Callable, workshop, ta
 	shell.set_maintenance(2)
 	check.call(not toggle.available and not toggle.lamp_on(), "Unavailable maintenance is dark")
 	shell._select_slot(2)
-	check.call(shell.samples[0].keys[2].subsystem_active and shell.samples[0].keys[2].command == "COMMS", "Fixed SYS keys retained")
+	check.call(sample.keys[2].subsystem_active and sample.keys[2].command == "COMMS", "Fixed SYS keys retained")
 	shell.set_time_rate(5)
 	shell.set_fps_visible(false)
 	shell.set_notice_visible(true)
 	await tree.process_frame
 	await tree.process_frame
-	var sample = shell.samples[0]
 	check.call(sample.time_status.text == "TIME 5×" and not sample.fps.visible and sample.notice.text == "DISPLAY LIMIT / TEST", "Clean TIME/FPS and optional right notice")
 	check.call(absf(sample.center_group.get_rect().get_center().x - sample.status_row.size.x * 0.5) <= 1.0, "TIME remains centered when FPS hidden")
 	var before: int = shell.phase
 	shell.advance_phase()
-	check.call(shell.samples[0].activity.phase == (before + 1) % 128, "Shared activity phase")
+	check.call(sample.activity.phase == (before + 1) % 128, "Shared activity phase")
 	shell.set_paused(true)
 	before = shell.phase
 	shell.advance_phase()

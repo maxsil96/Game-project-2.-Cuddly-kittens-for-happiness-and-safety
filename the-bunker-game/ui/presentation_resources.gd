@@ -59,6 +59,24 @@ func acquire_data_cartridge_profile(driver: String, physical: Vector2i, palette:
 		timing["hash_cache_hit"] = was_checked
 	return profile
 
+# Compact profiles use independent source identities and local page ownership.
+const DataCompactProfile = preload("res://ui/instrumentation/data_compact_profile.gd")
+var _data_compact_hashes: Dictionary = {}
+var _data_compact_hashes_checked := false
+
+func _data_compact_source_hashes() -> Dictionary:
+	if not _data_compact_hashes_checked:
+		_data_compact_hashes_checked = true
+		_data_compact_hashes = DataCompactProfile.source_hashes()
+	return _data_compact_hashes
+
+func acquire_data_compact_profile(driver: String, physical: Vector2i, palette: String, timing: Dictionary) -> Resource:
+	var was_checked := _data_compact_hashes_checked
+	var profile := DataCompactProfile.load_profile(driver, physical, palette, _data_compact_source_hashes, timing)
+	if timing.has("hash_us"):
+		timing["hash_cache_hit"] = was_checked
+	return profile
+
 # Use actual platform font bounds when deciding whether it is safe to
 # move a fixed caption past another caption. If any reordered pair may
 # overlap, retain the original text order rather than change its coverage.

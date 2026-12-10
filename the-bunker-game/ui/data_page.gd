@@ -9,6 +9,8 @@ const CommandButton = preload("res://ui/command_button.gd")
 const ArchiveArt = preload("res://ui/instrumentation/archive_art.gd")
 const CartridgeButton = preload("res://ui/instrumentation/archive_cartridge_button.gd")
 const DataBakeProfile = preload("res://ui/instrumentation/data_baked_profile.gd")
+const CompactProfile = preload("res://ui/instrumentation/data_compact_profile.gd")
+const CompactReplay = preload("res://ui/instrumentation/data_compact_replay.gd")
 const ArchiveMediaPlayer = preload("res://ui/archive_media_player.gd")
 const InstrumentDraw = preload("res://ui/instrumentation/instrument_draw.gd")
 const PresentationResources = preload("res://ui/presentation_resources.gd")
@@ -157,6 +159,12 @@ var _cartridge_active_key: Array = []
 var _cartridge_acquisition := {"attempts":0, "releases":0, "last":{}}
 var _cartridge_capture_mode := ""
 var _cartridge_capture_state: Array = []
+var _compact_baking := false
+var _compact_key: Array = []
+var _compact_replays := {}
+var _compact_acquisition := {"attempts":0, "last":{}}
+var _compact_refresh_pending := false
+var _compact_capture: Array = []
 
 func _init(palette: String, position: Dictionary = {}, view_id: String = "", software: bool = false, _software_id: String = "") -> void:
 	palette_id = palette
@@ -688,7 +696,110 @@ func _skin_archive_command(button: Button, lamp: bool = false) -> void:
 	button.button_up.connect(button.queue_redraw)
 
 func _draw_archive_command(button: Button, lamp: bool) -> void:
-	InstrumentDraw.draw_button(button, Rect2(Vector2.ZERO, button.size), button.text, palette_id, Palettes.technical_font(), button.get_theme_font_size("font_size"), int(button.get_draw_mode()), lamp, lamp and button.button_pressed, button.has_focus(), Transform2D.IDENTITY, true)
+	var mode := int(button.get_draw_mode())
+	var indicator := lamp and button.button_pressed
+	var focused := button.has_focus()
+	if not _compact_capture.is_empty() and _compact_controls().values().has(button):
+		mode = int(_compact_capture[0])
+		indicator = lamp and bool(_compact_capture[1])
+		focused = bool(_compact_capture[2])
+	var replay := _compact_replays.get(button) as CompactReplay
+	if replay != null and replay.paint(palette_id, mode, lamp, indicator, focused):
+		return
+	InstrumentDraw.draw_button(button, Rect2(Vector2.ZERO, button.size), button.text, palette_id, Palettes.technical_font(), button.get_theme_font_size("font_size"), mode, lamp, indicator, focused, Transform2D.IDENTITY, true)
+
+# Stable authored role identities. Footer/media and SOFTWARE remain native.
+func _compact_controls() -> Dictionary:
+	if workspace != "ARCHIVE":
+		return {}
+	var result := {"workspace_archive":_workspace_buttons.get("ARCHIVE"), "workspace_software":_workspace_buttons.get("SOFTWARE"),
+		"register_prev":_generated_prev, "register_next":_generated_next, "register_open":_generated_open}
+	if viewer_id.is_empty():
+		result["header_sort"] = _header_sort
+	else:
+		result["header_expand"] = _reader_expand
+		result["header_index"] = _index_button
+	return result
+
+func set_compact_baking(enabled: bool) -> void:
+	_compact_baking = enabled and DisplayServer.get_name() != "headless" and workspace == "ARCHIVE"
+	if not is_inside_tree() or workspace != "ARCHIVE":
+		return
+	if _compact_baking and not get_viewport().size_changed.is_connected(_schedule_compact_profile):
+		get_viewport().size_changed.connect(_schedule_compact_profile)
+	_refresh_compact_profile()
+
+func _schedule_compact_profile() -> void:
+	if not _compact_baking or _compact_refresh_pending:
+		return
+	_compact_refresh_pending = true
+	_refresh_compact_profile.call_deferred()
+
+func _release_compact_replays() -> void:
+	for replay in _compact_replays.values():
+		if is_instance_valid(replay):
+			replay.release()
+			replay.queue_free()
+	_compact_replays.clear()
+
+func _refresh_compact_profile() -> void:
+	_compact_refresh_pending = false
+	if not is_inside_tree():
+		return
+	if not _compact_baking:
+		_compact_key.clear()
+		_release_compact_replays()
+		return
+	var driver := RenderingServer.get_current_rendering_driver_name()
+	var physical := get_window().size
+	var key := [driver, physical, palette_id]
+	if key == _compact_key:
+		return
+	_compact_key = key
+	_release_compact_replays()
+	var timing := {}
+	var started := Time.get_ticks_usec()
+	var profile := shared_resources.acquire_data_compact_profile(driver, physical, palette_id, timing)
+	var acquired := Time.get_ticks_usec()
+	if profile != null:
+		var controls := _compact_controls()
+		for role in controls:
+			var button := controls[role] as Button
+			if not is_instance_valid(button):
+				continue
+			var replay := CompactReplay.new()
+			replay.install(button, role, profile)
+			_compact_replays[button] = replay
+	timing["bind_us"] = Time.get_ticks_usec() - acquired
+	timing["total_us"] = Time.get_ticks_usec() - started
+	timing["valid"] = profile != null
+	_compact_acquisition["attempts"] = int(_compact_acquisition.attempts) + 1
+	_compact_acquisition["last"] = timing
+
+func compact_bake_status() -> Dictionary:
+	var counts := {}
+	var total := 0
+	for button in _compact_controls().values():
+		if not is_instance_valid(button) or not button.is_visible_in_tree():
+			continue
+		var replay := _compact_replays.get(button) as CompactReplay
+		var status: String = replay.status if replay != null else ("missing_profile" if _compact_baking else "procedural")
+		counts[status] = int(counts.get(status, 0)) + 1
+		total += 1
+	return {"requested":_compact_baking, "baked":int(counts.get("baked", 0)), "total":total, "counts":counts}
+
+func compact_acquisition_status() -> Dictionary:
+	var result := _compact_acquisition.duplicate(true)
+	result["retained_slots"] = _compact_replays.size()
+	return result
+
+# Developer-only synthetic visual override, never mutates native commands.
+func set_compact_capture(mode: int = -1, indicator: bool = false, focused: bool = false) -> void:
+	_compact_capture = [] if mode < 0 else [mode, indicator, focused]
+	for button in _compact_controls().values():
+		if is_instance_valid(button):
+			button.queue_redraw()
+
 
 func _action_button(parent: Control, caption: String, callback: Callable, skin: bool = true) -> CommandButton:
 	var button := CommandButton.new()

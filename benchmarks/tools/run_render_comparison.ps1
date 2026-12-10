@@ -403,6 +403,12 @@ function Assert-RenderThreadCase($Case,[string]$Requested,[string]$Revision) {
         throw "G8 requires the actual laptop Compatibility/ANGLE backend ($($Case.label))."
     }
 }
+# Preserve procedural controls independently of the game's production default.
+# Historical revisions ignore the new override; --shell-baked remains valid.
+function Get-ShellPolicyArgument([string]$Label,[bool]$UseBakedCandidate) {
+    if ($UseBakedCandidate -and $Label -eq 'candidate') { return '--shell-baked' }
+    return '--shell-procedural'
+}
 function Run-Case([string]$Label,[string]$Worktree,[string]$Revision,[bool]$Sample,[string]$Driver = '',[string]$ThreadMode = '') {
     $project = Join-Path $Worktree 'the-bunker-game'
     $folder = Join-Path $Worktree 'benchmarks\results'
@@ -410,8 +416,8 @@ function Run-Case([string]$Label,[string]$Worktree,[string]$Revision,[bool]$Samp
     $backendName = if ($Driver) { $Driver } else { 'default' }
     Write-Host "Running $Label / $mode / $backendName. Do not change focus until the game closes."
     $launchArgs = if ($Driver) { "--rendering-method gl_compatibility --rendering-driver $Driver $scene" } else { $scene }
-    if ($SharedTier) { $launchArgs += " -- --shared-tier=$($SharedTier.ToLowerInvariant())" }
-    if ($BakedCandidate -and $Label -eq 'candidate') { $launchArgs += " --shell-baked" }
+    $launchArgs += " -- $(Get-ShellPolicyArgument $Label ([bool]$BakedCandidate))"
+    if ($SharedTier) { $launchArgs += " --shared-tier=$($SharedTier.ToLowerInvariant())" }
     if ($ThreadMode) {
         if ($Sample -or $Driver -or $ThreadMode -notin @('safe','separate')) { throw 'Invalid G8 case arguments.' }
         $launchArgs = "--verbose --render-thread $ThreadMode $launchArgs"

@@ -6,7 +6,7 @@ $tokens = $null; $errors = $null
 $ast = [System.Management.Automation.Language.Parser]::ParseFile($scriptPath,[ref]$tokens,[ref]$errors)
 if ($errors.Count -ne 0) { throw ($errors | Out-String) }
 # Load only pure functions, without executing the runner's desktop startup.
-foreach ($name in @('Assert-Report','Get-SharedPlan','Assert-SharedReport','Summarize-Samples','Read-Interval','Find-Report','Start-OwnedProcess','Stop-OwnedProcess','Get-BackendOutcome','Get-ComparisonEnvironment','Get-RenderThreadPlan','Get-RenderThreadEvidence','Assert-RenderThreadCase')) {
+foreach ($name in @('Assert-Report','Get-SharedPlan','Assert-SharedReport','Summarize-Samples','Read-Interval','Find-Report','Start-OwnedProcess','Stop-OwnedProcess','Get-BackendOutcome','Get-ComparisonEnvironment','Get-RenderThreadPlan','Get-RenderThreadEvidence','Assert-RenderThreadCase','Get-ShellPolicyArgument')) {
     $def = $ast.Find({param($node) $node -is [System.Management.Automation.Language.FunctionDefinitionAst] -and $node.Name -eq $name},$true)
     if ($null -eq $def) { throw "Missing helper: $name" }
     . ([scriptblock]::Create($def.Extent.Text))
@@ -19,6 +19,10 @@ function Assert-Rejected([scriptblock]$Action,[string]$Label) {
     try { $null = & $Action } catch { $rejected = $true }
     if (-not $rejected) { throw "$Label was accepted" }
 }
+Assert-Equal (Get-ShellPolicyArgument 'baseline' $true) '--shell-procedural' 'baked comparison baseline'
+Assert-Equal (Get-ShellPolicyArgument 'candidate' $true) '--shell-baked' 'baked comparison candidate'
+Assert-Equal (Get-ShellPolicyArgument 'baseline' $false) '--shell-procedural' 'ordinary baseline'
+Assert-Equal (Get-ShellPolicyArgument 'candidate' $false) '--shell-procedural' 'ordinary candidate'
 $logical = 4
 $row = [pscustomobject]@{frozen=$true;viewport_timing=$false;advanced_seconds=0;publications=0;wall_us=30000000;sample_start_unix_seconds=100;sample_end_unix_seconds=130}
 $report = @{file='test.json'; data=[pscustomobject]@{revision='abc';interrupted=$false;error='';comparisons=@($row);max_fps=0;vsync_actual=0;embedded=$false}}

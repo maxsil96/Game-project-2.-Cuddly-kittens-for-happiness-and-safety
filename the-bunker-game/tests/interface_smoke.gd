@@ -5782,6 +5782,12 @@ func _test_footer_station_clock() -> void:
 	await process_frame
 
 func _test_baked_debug_switch() -> void:
+	var main_script = preload("res://ui/main.gd")
+	check(main_script.default_baked_rendering(PackedStringArray(),true), "Graphical startup requests baking without CLI flags")
+	check(main_script.default_baked_rendering(PackedStringArray(["--shell-baked"]),true), "Legacy baked flag remains compatible")
+	check(not main_script.default_baked_rendering(PackedStringArray(["--shell-procedural"]),true), "Explicit procedural startup override")
+	check(not main_script.default_baked_rendering(PackedStringArray(["--shell-baked","--shell-procedural"]),true), "Procedural override takes precedence")
+	check(not main_script.default_baked_rendering(PackedStringArray(),false) and not main_script.default_baked_rendering(PackedStringArray(["--shell-baked"]),false), "Headless startup stays procedural")
 	var app = Scene.instantiate()
 	app.station_session = Session.new(TimingFixture.new())
 	root.add_child(app)
@@ -5792,6 +5798,7 @@ func _test_baked_debug_switch() -> void:
 	var content: Node = app.shell.content.get_child(0)
 	var original_page: String = app.page
 	var original_pause: bool = app.station_session.is_config_paused()
+	check(not app._baked_rendering_requested and not app.shell._baked_pilot, "Headless app startup uses native rendering")
 	var key := InputEventKey.new()
 	key.keycode = KEY_P
 	key.pressed = true

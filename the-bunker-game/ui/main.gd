@@ -171,6 +171,11 @@ var _execution_elapsed := 0.0
 var _previous_max_fps := 0
 var _vsync_notice := ""
 
+# The application owns the startup policy. Keep headless controls native;
+# the explicit procedural override wins even if a legacy baked flag is present.
+static func default_baked_rendering(args: PackedStringArray, graphical: bool) -> bool:
+	return graphical and not args.has("--shell-procedural")
+
 func _ready() -> void:
 	set_process(false)
 	_previous_max_fps = Engine.max_fps
@@ -186,9 +191,14 @@ func _ready() -> void:
 		station_session = Session.new()
 	add_child(station_session)
 	station_session.readings_changed.connect(_refresh_overview)
+	_baked_rendering_requested = default_baked_rendering(OS.get_cmdline_user_args(), DisplayServer.get_name() != "headless")
 	shell = Shell.new()
 	add_child(shell)
-	_baked_rendering_requested = OS.get_cmdline_user_args().has("--shell-baked") and DisplayServer.get_name() != "headless"
+	# The shell retains its original standalone/legacy opt-in path so the
+	# fingerprinted artwork sources and validated atlases stay unchanged.
+	# Application startup is authoritative, before deferred profile selection.
+	if shell._baked_pilot != _baked_rendering_requested:
+		shell.set_baked_pilot_enabled(_baked_rendering_requested)
 	shell.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	shell.slot_pressed.connect(_dispatch)
 	shell.time_rate_requested.connect(_select_time_rate)

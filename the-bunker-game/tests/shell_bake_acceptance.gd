@@ -24,7 +24,7 @@ var _passed := false
 func _ready() -> void:
 	_directory = Report.directory().path_join("shell_bake_acceptance_%s_%d" % [Time.get_datetime_string_from_system(true).replace(":","-"),OS.get_process_id()])
 	_report = Report.metadata()
-	_report.merge({"protocol":"shell-bake-acceptance-v1","complete":false,"pass":false,"exported":OS.has_feature("template"),
+	_report.merge({"protocol":"shell-bake-acceptance-v2","complete":false,"pass":false,"exported":OS.has_feature("template"),
 		"driver":RenderingServer.get_current_rendering_driver_name(),"gpu":RenderingServer.get_video_adapter_name(),
 		"cases":[],"inventory":[],"errors":[],"memory_note":"Engine texture-memory counters are aggregate, may be zero/unsupported, and are not physical VRAM; weak refs track Godot resource objects, not driver allocations."})
 	if DirAccess.make_dir_recursive_absolute(_directory) != OK:
@@ -57,7 +57,6 @@ func _ready() -> void:
 	_app.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	_app.set_process_input(false)
 	_app.station_session.set_physics_process(false)
-	_app._set_debug_baked_rendering(false)
 	await get_tree().create_timer(1.0, true, false, true).timeout
 	_native = get_window().size
 	_original_palette = _app.preferences.palette
@@ -71,7 +70,15 @@ func _ready() -> void:
 		return
 	# Real application page/renderer paths; assign test preferences in memory
 	# instead of calling CONFIG setters that persist them.
-	await _observe("initial_procedural",func(): pass,0)
+	# Actual startup with no baked override: coverage is checked before any
+	# diagnostic toggle, including in exported builds.
+	var startup: Dictionary = _app._baked_rendering_status()
+	_report["startup_policy"] = startup
+	_report["startup_user_args"] = Array(OS.get_cmdline_user_args())
+	if not startup.requested or startup.baked != 12 or OS.get_cmdline_user_args().has("--shell-baked") or OS.get_cmdline_user_args().has("--shell-procedural"):
+		_report.errors.append("Expected default baked startup without renderer override")
+	await _observe("default_startup",func(): pass,12)
+	await _observe("initial_procedural",func(): _app._set_debug_baked_rendering(false),0)
 	await _observe("first_enable",func(): _app._set_debug_baked_rendering(true),12)
 	for pass_index in range(2):
 		for palette in Palettes.IDS:

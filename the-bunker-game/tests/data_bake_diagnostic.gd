@@ -24,15 +24,21 @@ var _output := ""
 var _report := {}
 var _complete := false
 
+func _diagnostic_kind() -> String:
+	return "verify" if verify_only else "generate"
+
+func _diagnostic_protocol() -> String:
+	return "data-bake-verify-v1" if verify_only else "data-bake-generate-v1"
+
 func _ready() -> void:
 	if DisplayServer.get_name() == "headless" or Engine.is_embedded_in_editor() or RenderingServer.get_current_rendering_method() != "gl_compatibility":
 		push_error("DATA bake diagnostic requires a standalone Compatibility display")
 		get_tree().quit(2)
 		return
 	_driver = RenderingServer.get_current_rendering_driver_name()
-	_output = Report.directory().path_join("data_bake_%s_%s_%d" % ["verify" if verify_only else "generate", Time.get_datetime_string_from_system(true).replace(":", "-"), OS.get_process_id()])
+	_output = Report.directory().path_join("data_bake_%s_%s_%d" % [_diagnostic_kind(), Time.get_datetime_string_from_system(true).replace(":", "-"), OS.get_process_id()])
 	_report = Report.metadata()
-	_report.merge({"protocol":"data-bake-verify-v1" if verify_only else "data-bake-generate-v1",
+	_report.merge({"protocol":_diagnostic_protocol(),
 		"driver":_driver, "gpu":RenderingServer.get_video_adapter_name(), "complete":false,
 		"profiles":[], "inventory":[], "cases":[], "compact_inventory":[], "sources":Profile.source_hashes()})
 	if DirAccess.make_dir_recursive_absolute(_output) != OK:

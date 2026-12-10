@@ -78,7 +78,7 @@ Historical scene aliases: `the-bunker-game/tests/comms_component_compare.tscn` a
 
 ## Shared-shell offline baking pilot (PR #87)
 
-All evidence below dates from 2026-12-10. [Technical baseline](../../TECHNICAL_BASELINE.md#shared-shell-modernization-and-offline-pilot) owns interpretation and limitations; [rendering guide](../../docs/engineering/RENDERING_GUIDE.md#offline-baked-shared-interface-pilot-pr-86-agreed-scope) owns the retained technique. Preserve historical failures as evidence, not current instructions.
+All evidence below dates from 2026-12-10. [Technical baseline](../../TECHNICAL_BASELINE.md#shared-shell-modernization-and-offline-pilot) summarizes accepted interpretation and limitations; the [preserved full quantitative record](https://github.com/maxsil96/Game-project-2.-Cuddly-kittens-for-happiness-and-safety/blob/f5a12934eabc3311ba231507ad072b0615c6dfc4/TECHNICAL_BASELINE.md#shared-shell-modernization-and-offline-pilot) retains exact historical findings; the [offline baking playbook](../../docs/engineering/OFFLINE_BAKING_GUIDE.md) owns the retained technique. Preserve historical failures as evidence, not current instructions.
 
 | Capture | Raw reports |
 | --- | --- |

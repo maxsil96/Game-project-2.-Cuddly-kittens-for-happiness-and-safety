@@ -5324,8 +5324,9 @@ func _test_shared_softkey_holds() -> void:
 	await process_frame
 	var connect_button: Button = app._hf_link._connect_button
 	point = connect_button.get_global_rect().get_center()
-	check(connect_button.text == "DROP", "HF acquisition exposes DROP before timeout")
+	check(connect_button.text == "DROP SESSION" and not connect_button.disabled and session.state.hf_link.readings().state == "ACQUIRING", "HF acquisition exposes DROP SESSION before timeout")
 	_left_button(point, true)
+	check(connect_button.button_pressed, "Viewport captures the direct HF DROP SESSION press")
 	session.advance(1.0)
 	check(connect_button.text == "CONNECT" and session.state.hf_link.readings().state == "FAILED", "Elapsed timeout replaces DROP with CONNECT")
 	_left_button(point, false)

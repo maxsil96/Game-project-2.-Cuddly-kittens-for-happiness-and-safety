@@ -7,6 +7,8 @@ signal index_requested
 const Palettes = preload("res://ui/palettes.gd")
 const CommandButton = preload("res://ui/command_button.gd")
 const ArchiveArt = preload("res://ui/instrumentation/archive_art.gd")
+const CartridgeButton = preload("res://ui/instrumentation/archive_cartridge_button.gd")
+const DataBakeProfile = preload("res://ui/instrumentation/data_baked_profile.gd")
 const ArchiveMediaPlayer = preload("res://ui/archive_media_player.gd")
 const InstrumentDraw = preload("res://ui/instrumentation/instrument_draw.gd")
 const PresentationResources = preload("res://ui/presentation_resources.gd")
@@ -149,6 +151,10 @@ var _shelf_counts: Dictionary = {}
 var _shelf_summary_keys: Dictionary = {}
 var _generated_page_label: Label
 var _binder_styles := StyleBoxEmpty.new()
+var _cartridge_baking := false
+var _cartridge_refresh_pending := false
+var _cartridge_capture_mode := ""
+var _cartridge_capture_state: Array = []
 
 func _init(palette: String, position: Dictionary = {}, view_id: String = "", software: bool = false, _software_id: String = "") -> void:
 	palette_id = palette
@@ -361,7 +367,7 @@ func _build_archive() -> void:
 	binders.add_theme_constant_override("separation", BINDER_GAP)
 	shelf.add_child(binders)
 	for name in FILTERS:
-		var button := CommandButton.new()
+		var button := CartridgeButton.new()
 		button.focus_mode = Control.FOCUS_NONE
 		button.custom_minimum_size = BINDER_SIZE
 		# The spine IS the hit target. No outer button plate, inset icon or
@@ -1051,9 +1057,65 @@ func _choose_record(row: CommandButton, pane: String) -> void:
 
 # Local retained procedural spine and live lettering. Only changed
 # binder state (or hover/resize) invalidates the visible control.
-func _draw_binder(button: CommandButton, name: String) -> void:
+func _draw_binder(button: CartridgeButton, name: String) -> void:
 	var state: Array = button.get_meta("binder_display", [0, 0, false])
-	ArchiveArt.cartridge(button, Rect2(Vector2.ZERO, button.size), palette_id, BINDER_NAMES[name], BINDER_CODES[name], int(state[0]), int(state[1]), bool(state[2]), button.is_hovered(), button.is_pressed())
+	var visual: Array = [bool(state[2]), button.is_hovered(), button.is_pressed()] if _cartridge_capture_state.is_empty() else _cartridge_capture_state
+	button.paint(palette_id, BINDER_NAMES[name], BINDER_CODES[name], int(state[0]), int(state[1]), bool(visual[0]), bool(visual[1]), bool(visual[2]), _cartridge_capture_mode)
+
+# Only the explicit developer pilot enables this path. One profile is
+# shared by the six visible slot controls, never cached in station state.
+func set_cartridge_baking(enabled: bool) -> void:
+	_cartridge_baking = enabled and DisplayServer.get_name() != "headless"
+	if not is_inside_tree() or workspace != "ARCHIVE":
+		return
+	if _cartridge_baking and not get_viewport().size_changed.is_connected(_schedule_cartridge_profile):
+		get_viewport().size_changed.connect(_schedule_cartridge_profile)
+	_refresh_cartridge_profile()
+
+func _schedule_cartridge_profile() -> void:
+	if _cartridge_refresh_pending or not _cartridge_baking:
+		return
+	_cartridge_refresh_pending = true
+	_refresh_cartridge_profile.call_deferred()
+
+func _refresh_cartridge_profile() -> void:
+	_cartridge_refresh_pending = false
+	if not is_inside_tree():
+		return
+	var profile: Resource
+	if _cartridge_baking:
+		profile = DataBakeProfile.load_profile(RenderingServer.get_current_rendering_driver_name(), get_window().size, palette_id)
+	for slot in range(FILTERS.size()):
+		var button := _categories.get(FILTERS[slot]) as CartridgeButton
+		if button != null:
+			button.set_baked_profile(profile, slot, _shelf_frame, _cartridge_baking)
+
+func cartridge_bake_status() -> Dictionary:
+	var counts := {}
+	var total := 0
+	for button in _categories.values():
+		var status: String = button.baked_skin_status()
+		if status == "hidden":
+			continue
+		total += 1
+		counts[status] = int(counts.get(status, 0)) + 1
+	return {"requested":_cartridge_baking, "baked":int(counts.get("baked", 0)), "total":total, "counts":counts}
+
+func cartridge_geometry() -> Dictionary:
+	var entries := {}
+	for slot in range(FILTERS.size()):
+		var button := _categories.get(FILTERS[slot]) as CartridgeButton
+		if button != null and button.is_visible_in_tree():
+			entries[str(slot)] = DataBakeProfile.geometry(button, _shelf_frame)
+	return entries
+
+# Standalone graphical developer fixtures only. Do not mutate record
+# selection or synthesize commands to exercise artwork states.
+func set_cartridge_capture(mode: String, visual: Array = []) -> void:
+	_cartridge_capture_mode = mode
+	_cartridge_capture_state = visual.duplicate()
+	for button in _categories.values():
+		button.queue_redraw()
 
 func _sync_categories() -> void:
 	for name in FILTERS:

@@ -145,6 +145,7 @@ var _profile_frame_us := 0
 var _graphics_uncapped := false
 # Developer-only presentation policy, retained across navigation/session changes.
 var _baked_rendering_requested := false
+var _data_baking_pilot := false
 var _baked_switch_generation := 0
 var _baked_rendering_notice := ""
 var _graphics_isolation: GraphicsIsolation
@@ -192,6 +193,7 @@ func _ready() -> void:
 	add_child(station_session)
 	station_session.readings_changed.connect(_refresh_overview)
 	_baked_rendering_requested = default_baked_rendering(OS.get_cmdline_user_args(), DisplayServer.get_name() != "headless")
+	_data_baking_pilot = OS.get_cmdline_user_args().has("--data-baked")
 	shell = Shell.new()
 	add_child(shell)
 	# The shell retains its original standalone/legacy opt-in path so the
@@ -300,7 +302,7 @@ func _input(event: InputEvent) -> void:
 
 # Single application-level selector for migrated instruments. New baked
 # renderers should receive this policy here and at construction, not own
-# competing hotkeys or preferences. The shell is the only consumer today.
+# competing hotkeys or preferences. DATA is an explicit opt-in pilot; normal startup still uses native DATA.
 func _set_debug_baked_rendering(enabled: bool) -> void:
 	if not is_instance_valid(shell) or _graphics_isolation != null or _profile_benchmark.running or _profile_capture != null:
 		return
@@ -308,6 +310,8 @@ func _set_debug_baked_rendering(enabled: bool) -> void:
 		return
 	_baked_rendering_requested = enabled
 	shell.set_baked_pilot_enabled(enabled)
+	if is_instance_valid(_archive_page):
+		_archive_page.set_cartridge_baking(enabled and _data_baking_pilot)
 	_baked_switch_generation += 1
 	_update_baked_debug_menu()
 	_report_baked_switch(_baked_switch_generation)
@@ -343,6 +347,8 @@ func _report_baked_switch(generation: int) -> void:
 	var status := _baked_rendering_status()
 	_update_baked_debug_menu()
 	print("DEBUG RENDERER: %s | %d/%d baked | %s" % ["BAKED" if status.requested else "PROCEDURAL",status.baked,status.total,str(status.counts)])
+	if _data_baking_pilot and is_instance_valid(_archive_page):
+		print("DEBUG DATA CARTRIDGES: ", _archive_page.cartridge_bake_status())
 	_baked_rendering_notice = "BAKED %d/%d" % [status.baked,status.total] if status.requested else "PROCEDURAL"
 	_update_status()
 	await get_tree().create_timer(3.0, true, false, true).timeout
@@ -804,6 +810,8 @@ func _render_page() -> void:
 		_archive_page.media_record_allowed = _archive_media_allowed.bind(_archive_page)
 		_archive_page.size_flags_vertical = Control.SIZE_EXPAND_FILL
 		shell.content.add_child(_archive_page)
+		if _data_baking_pilot:
+			_archive_page.set_cartridge_baking(_baked_rendering_requested)
 		_archive_page.open_requested.connect(_open_data_record.bind(_archive_page))
 		_archive_page.workspace_requested.connect(_switch_data_workspace.bind(_archive_page))
 		_archive_page.index_requested.connect(_open_data_index.bind(_archive_page))

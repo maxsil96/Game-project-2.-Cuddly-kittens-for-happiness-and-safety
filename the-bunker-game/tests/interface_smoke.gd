@@ -12,6 +12,7 @@ const CommsConditions = preload("res://simulation/communications/communications_
 const CompactCap = preload("res://ui/instrumentation/compact_instrument_button.gd")
 const TactileKey = preload("res://ui/instrumentation/instrument_softkey.gd")
 const ShellProfile = preload("res://ui/instrumentation/shell_baked_profile.gd")
+const DataBakeProfile = preload("res://ui/instrumentation/data_baked_profile.gd")
 const InstrumentDraw = preload("res://ui/instrumentation/instrument_draw.gd")
 const State = preload("res://simulation/station_state.gd")
 const Session = preload("res://simulation/station_session.gd")
@@ -67,6 +68,8 @@ func _check_no_hover_tooltip_sources() -> void:
 			check(not source.contains(forbidden), "No floating tooltip source: " + path + " / " + forbidden)
 
 func _run() -> void:
+	check(DataBakeProfile.state_id(false, false) == "normal" and DataBakeProfile.state_id(true, false) == "highlighted" and DataBakeProfile.state_id(false, true) == "pressed" and DataBakeProfile.state_id(true, true) == "highlighted_pressed", "DATA independent cartridge skin states")
+	check(not DataBakeProfile.regions_valid({}, Vector2i(128, 128), Vector2i(1024, 600)), "DATA rejects incomplete atlas inventory")
 	_check_no_hover_tooltip_sources()
 	await preload("res://tests/instrumentation_checks.gd").run(self, check)
 	var native = [KEY_F15, KEY_F16, KEY_F17, KEY_F18, KEY_F19, KEY_F20, KEY_F21, KEY_F24, KEY_F23, KEY_F22]

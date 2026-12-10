@@ -27,19 +27,22 @@ static func screen(canvas: CanvasItem, rect: Rect2, palette: String) -> void:
 # Cartridge A, authored in a 46 x 90 logical slot. The caller owns native
 # hit geometry and the actual category/count/selection inputs.
 static func cartridge(canvas: CanvasItem, rect: Rect2, palette: String, title: String, code: String, count: int, unread: int, selected: bool, hover: bool, pressed: bool) -> void:
+	cartridge_skin(canvas, rect, palette, selected or hover, pressed)
+	cartridge_foreground(canvas, rect, palette, title, code, count, unread, selected)
+
+# Ordered native skin prefix; the selection stripe and lettering remain live.
+static func cartridge_skin(canvas: CanvasItem, rect: Rect2, palette: String, highlighted: bool, pressed: bool) -> void:
 	var scale_factor := rect.size / Vector2(46, 90)
-	var mark := "%02d%s" % [count, "*" if unread > 0 else ""]
-	var face := P.color(palette, "active_bg" if selected or hover else "panel_alt")
+	var face := P.color(palette, "active_bg" if highlighted else "panel_alt")
 	if pressed:
 		face = P.color(palette, "panel")
 	var border := P.color(palette, "border")
 	var bright_border := P.color(palette, "border_bright")
-	var accent := P.color(palette, "accent")
 	var background := P.color(palette, "background")
 	canvas.draw_set_transform(rect.position, 0.0, scale_factor)
 	var outline := PackedVector2Array([Vector2(1,1), Vector2(40,1), Vector2(45,6), Vector2(45,89), Vector2(1,89)])
 	canvas.draw_colored_polygon(outline, face)
-	canvas.draw_polyline(PackedVector2Array([Vector2(1,89), Vector2(1,1), Vector2(40,1), Vector2(45,6), Vector2(45,89), Vector2(1,89)]), bright_border if selected or hover else border)
+	canvas.draw_polyline(PackedVector2Array([Vector2(1,89), Vector2(1,1), Vector2(40,1), Vector2(45,6), Vector2(45,89), Vector2(1,89)]), bright_border if highlighted else border)
 	canvas.draw_rect(Rect2(3, 3, 2, 84), bright_border)
 	canvas.draw_rect(Rect2(8, 8, 31, 57), background)
 	canvas.draw_rect(Rect2(8, 8, 31, 57), border, false)
@@ -47,6 +50,13 @@ static func cartridge(canvas: CanvasItem, rect: Rect2, palette: String, title: S
 	canvas.draw_rect(Rect2(8, 69, 31, 11), background)
 	canvas.draw_line(Vector2(9,84), Vector2(37,84), border)
 	canvas.draw_line(Vector2(9,86), Vector2(37,86), border)
+	canvas.draw_set_transform(Vector2.ZERO)
+
+static func cartridge_foreground(canvas: CanvasItem, rect: Rect2, palette: String, title: String, code: String, count: int, unread: int, selected: bool) -> void:
+	var scale_factor := rect.size / Vector2(46, 90)
+	var mark := "%02d%s" % [count, "*" if unread > 0 else ""]
+	var accent := P.color(palette, "accent")
+	canvas.draw_set_transform(rect.position, 0.0, scale_factor)
 	if selected:
 		canvas.draw_rect(Rect2(1, 2, 3, 85), accent)
 	var font := P.technical_font()

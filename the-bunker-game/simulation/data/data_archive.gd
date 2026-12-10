@@ -56,13 +56,16 @@ func _valid_record(id: Variant, record: Variant, now: int) -> bool:
 		return false
 	if record.definition.is_empty():
 		# Reserve canonical authored identities for their actual revision.
-		return not Authored.DEFINITIONS.has(id) and not Narrative.DEFINITIONS.has(id) and _valid_generated(record.generated)
+		return not Authored.DEFINITIONS.has(id) and not Narrative.DEFINITIONS.has(id) and not Narrative.MANUAL_TITLES.has(id) and _valid_generated(record.generated)
 	if id != record.definition or record.routine or not record.generated.is_empty():
 		return false
 	if record.sample:
 		if Narrative.DEFINITIONS.has(id):
 			return record.source == Narrative.PREVIEW_SOURCE and record.issued_at == record.received_at and record.valid_until == -1 and record.expires_at == -1
 		return Examples.AUTHORED.has(id)
+	# Pre-existing local possession, distinct from remote receipts and samples.
+	if Narrative.is_starting_id(id):
+		return record.source == Narrative.STARTING_SOURCE and record.issued_at == record.received_at and record.valid_until == -1 and record.expires_at == -1
 	var definition := Authored.definition(id)
 	return not definition.is_empty() and record.source == definition.source and record.issued_at == definition.descriptor.issued_at and record.valid_until == -1 and record.expires_at == -1
 
@@ -141,7 +144,7 @@ func index_readings() -> Array[Dictionary]:
 		var authored: bool = not value.definition.is_empty()
 		var descriptor: Dictionary = value.generated
 		if authored:
-			descriptor = _sample_definition(value.definition) if value.sample else Authored.definition(value.definition).descriptor
+			descriptor = _authored_content(value)
 		# All surviving record fields and descriptor fields are validated scalars.
 		var entry: Dictionary = value.duplicate()
 		entry.erase("generated")
@@ -161,12 +164,7 @@ func record(id: String) -> Dictionary:
 	var value: Dictionary = _records[id].duplicate(true)
 	var content: Dictionary = value.generated
 	if not value.definition.is_empty():
-		if value.sample:
-			content = _sample_definition(value.definition)
-		else:
-			var definition := Authored.definition(value.definition)
-			content = definition.descriptor.duplicate(true)
-			content["body"] = definition.body
+		content = _authored_content(value)
 	value["id"] = id
 	value["title"] = content.title
 	value["category"] = content.category
@@ -183,6 +181,30 @@ func authored_metadata(id: String) -> Dictionary:
 	if not contains(id) or _records[id].definition != id or not Narrative.DEFINITIONS.has(id):
 		return {}
 	return Narrative.DEFINITIONS[id].metadata.duplicate(true)
+
+func _authored_content(value: Dictionary) -> Dictionary:
+	if value.sample:
+		return _sample_definition(value.definition)
+	if Narrative.is_starting_id(value.definition):
+		return Narrative.starting_definition(value.definition)
+	var definition := Authored.definition(value.definition)
+	var content: Dictionary = definition.descriptor.duplicate(true)
+	content["body"] = definition.body
+	return content
+
+# Fresh gameplay session only: initial possession, not an acquisition event.
+# A nonempty archive is never repopulated or used to repair a loaded save.
+func provision_starting_library(now: int) -> int:
+	if not _records.is_empty() or now < 0:
+		return 0
+	var ids: Array = Narrative.STARTING_ENTERTAINMENT + Narrative.MANUAL_TITLES.keys()
+	for id in ids:
+		var record := {"definition": id, "generated": {}, "source": Narrative.STARTING_SOURCE,
+			"issued_at": now, "received_at": now, "valid_until": -1, "expires_at": -1,
+			"read": Narrative.MANUAL_TITLES.has(id), "sample": false, "routine": false}
+		var stored := _store(id, record, now)
+		assert(stored, "Invalid starting library definition")
+	return ids.size()
 
 func _sample_definition(id: String) -> Dictionary:
 	if Narrative.DEFINITIONS.has(id):

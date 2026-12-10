@@ -214,6 +214,7 @@ func _run() -> void:
 		check(sat.heater_mode == "ANTI-ICE" and is_equal_approx(sat.heater_kw, 1.0) and not sat.data.active, "Initial heat active, no automatic external link")
 	_test_local_data_archive()
 	_test_narrative_preview()
+	_test_starting_library()
 	_test_session_time_control()
 	_test_simulation_profiler()
 	_test_conditional_solver_trajectory()
@@ -3987,10 +3988,47 @@ func _test_narrative_preview() -> void:
 	check(not fresh.archive.receive_generated(id, {"title": "Invalid", "category": "DOCUMENTS", "size": 1, "fields": {"test": 1}}, "TEST", now, now, -1, -1), "Generated records cannot claim reserved narrative identity")
 	session.free()
 
+func _test_starting_library() -> void:
+	var session := Session.new(TimingFixture.new(), true)
+	var state := session.state
+	var now := state.scenario_seconds()
+	var network_before := state.network.export_state()
+	var counts := {"DOCUMENTS": 0, "CORRESPONDENCE": 0, "MEDIA": 0}
+	var starting_ids: Array[String] = []
+	for entry in state.archive.index_readings():
+		counts[entry.category] += 1
+		starting_ids.append(entry.id)
+		check(entry.authored and not entry.sample and not entry.routine and entry.source == "INITIAL LIBRARY" and entry.issued_at == now and entry.received_at == now and entry.expires_at == -1 and not entry.has("metadata"), "Starting library uses durable local initial possession")
+		check(entry.read == (entry.category == "DOCUMENTS"), "Starting manuals read, entertainment unread")
+	check(counts == {"DOCUMENTS": 6, "CORRESPONDENCE": 2, "MEDIA": 2} and state.archive.unread_count() == 4, "Starting library has six manuals, two messages and two media")
+	for subsystem in ["main", "electrical", "comms", "logistics", "data", "config"]:
+		var id := "manual.%s.v1" % subsystem
+		check(starting_ids.has(id) and state.archive.record(id).body == "CONTENTS PENDING AUTHORING.", "Manual title-only placeholder " + subsystem)
+	for i in [1, 2]:
+		var mail := state.archive.record("narrative.entertainment.%02d.v1" % i)
+		var media := state.archive.record(mail.fields.attachment_id)
+		check(media.title == mail.fields.attachment and media.category == "MEDIA" and state.archive.authored_metadata(media.id).link == "entertainment%d" % i, "Starting entertainment attachment retains exact original identity")
+	check(not state.archive.contains("narrative.entertainment.03.v1") and not state.archive.contains("narrative.sentryguns.firmware.v1"), "Later narrative remains unprovisioned")
+	check(state.archive.provision_starting_library(now) == 0 and state.network.export_state() == network_before, "Starting provision is idempotent and creates no transport evidence")
+	var receipt := {"id": "narrative.entertainment.01.v1", "source": "INITIAL LIBRARY", "size": state.archive.record("narrative.entertainment.01.v1").size, "issued_at": now, "received_at": now}
+	check(not state.archive.commit_remote_receipt(receipt, now), "Initial possession is not a remote receipt")
+	check(session.open_archive_record("narrative.entertainment.01.v1") and state.archive.unread_count() == 3, "Starting message read transition")
+	var snapshot := state.export_state()
+	var restored := State.new(TimingFixture.new())
+	check(restored.restore_candidate(snapshot).is_empty() and restored.export_state() == snapshot and restored.archive.unread_count() == 3, "Starting possession/read state survives detached restore")
+	var empty := State.new(TimingFixture.new())
+	check(restored.restore_candidate(empty.export_state()).is_empty() and restored.archive.index_readings().is_empty(), "Restore never reseeds an older empty archive")
+	var fresh := State.new(TimingFixture.new())
+	check(not fresh.archive.receive_generated("manual.main.v1", {"title": "Invalid", "category": "DOCUMENTS", "size": 1, "fields": {"test": 1}}, "TEST", now, now, -1, -1), "Manual identity cannot be claimed by generated records")
+	session.set_config_paused(true)
+	check(session.load_archive_narrative_preview() == 18 and session.load_archive_narrative_preview() == 0 and state.archive.record("narrative.entertainment.01.v1").read and not state.archive.record("narrative.entertainment.01.v1").sample, "Debug preview adds remaining narrative only and preserves initial possession")
+	check(state.archive.index_readings().size() == 28 and state.archive.unread_count() == 21 and state.network.export_state() == network_before, "Preview and starting library coexist without duplicate records")
+	session.free()
+
 func _test_local_data_archive() -> void:
 	var session := Session.new(TimingFixture.new())
 	var state := session.state
-	check(state.archive.readings().is_empty() and session.load_archive_samples() == 0, "Empty normal archive; sample provisioning requires paused developer command")
+	check(state.archive.readings().is_empty() and session.load_archive_samples() == 0, "Empty controlled archive; sample provisioning requires paused developer command")
 	session.set_config_paused(true)
 	check(session.load_archive_samples() == 6 and session.load_archive_samples() == 0, "Load five authored categories and one routine sample without duplicates")
 	check(state.archive.unread_count() == 5, "Routine sample does not count as unread documentation")
@@ -4223,7 +4261,7 @@ func _test_remote_archive_acquisition() -> void:
 	var document_id: String = RemoteServices.DOCUMENT_ID
 	var before := state.export_state()
 	check(not session.remote_command("download", "WX-01", document_id).accepted and state.export_state() == before, "Unseen remote revision cannot enter DATA")
-	check(state.archive.readings().is_empty(), "No authored content in normal initial archive")
+	check(state.archive.readings().is_empty(), "No authored content in unseeded transport fixture")
 	check(session.state.hf_link.readings().channel == "A" and session.hf_command("rack", "NET-01").accepted and session.hf_command("connect").accepted, "Remote archive fixture HF")
 	session.advance(15.0)
 	check(state.external_world.edge_available("T04", state.scenario_seconds()) and state.external_world.edge_available("T05", state.scenario_seconds()), "New terrain-aware ground path initially healthy")

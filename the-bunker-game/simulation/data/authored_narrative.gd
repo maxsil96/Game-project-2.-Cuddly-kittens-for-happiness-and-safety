@@ -1,13 +1,40 @@
 extends RefCounted
 ## Owner-supplied authored narrative, independent of acquisition placement.
-## These definitions are previewable through an explicit developer command.
+## Selected entertainment records also belong to the initial local library.
+## Other narrative definitions remain explicit developer previews.
 ## Metadata is authoring-only; do not project it into the player-facing UI.
 ## Links are opaque keys, not paths. Size is preview text bytes only, not a
 ## final simulated transfer/package/media size. Zero-byte MEDIA definitions
-## are empty preview placeholders, not remote descriptors or real payloads.
+## have provisional simulated size independent of mapped local playback.
 ## Preserve versioned identities.
 
 const PREVIEW_SOURCE := "NARRATIVE PREVIEW"
+const STARTING_SOURCE := "INITIAL LIBRARY"
+const STARTING_ENTERTAINMENT := [
+	"narrative.entertainment.01.v1", "narrative.entertainment.media.01.v1",
+	"narrative.entertainment.02.v1", "narrative.entertainment.media.02.v1",
+]
+# Provisional titles only; actual manual text will be authored separately.
+const MANUAL_PLACEHOLDER := "CONTENTS PENDING AUTHORING."
+const MANUAL_TITLES := {
+	"manual.main.v1": "MAIN — Operator Manual",
+	"manual.electrical.v1": "ELECTRICAL — Operator Manual",
+	"manual.comms.v1": "COMMS — Operator Manual",
+	"manual.logistics.v1": "LOGISTICS — Operator Manual",
+	"manual.data.v1": "DATA — Operator Manual",
+	"manual.config.v1": "CONFIG — Operator Manual",
+}
+
+static func is_starting_id(id: String) -> bool:
+	return id in STARTING_ENTERTAINMENT or MANUAL_TITLES.has(id)
+
+static func starting_definition(id: String) -> Dictionary:
+	if MANUAL_TITLES.has(id):
+		return {"title": MANUAL_TITLES[id], "category": "DOCUMENTS",
+			"size": MANUAL_PLACEHOLDER.to_utf8_buffer().size(), "body": MANUAL_PLACEHOLDER}
+	if id in STARTING_ENTERTAINMENT:
+		return DEFINITIONS[id]
+	return {}
 const DEFINITIONS := {
 	"narrative.entertainment.01.v1": {
 		"title": "Entertainment Channels update (1)", "category": "CORRESPONDENCE", "size": 307,

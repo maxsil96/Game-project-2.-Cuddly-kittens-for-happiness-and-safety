@@ -5,6 +5,8 @@ const Shared = preload("res://tests/shared_graphics_compare.gd")
 const Generator = preload("res://tests/shell_bake_generate.gd")
 const Profile = preload("res://ui/instrumentation/data_baked_profile.gd")
 const DataPage = preload("res://ui/data_page.gd")
+const InstrumentDraw = preload("res://ui/instrumentation/instrument_draw.gd")
+const ShellProfile = preload("res://ui/instrumentation/shell_baked_profile.gd")
 const P = preload("res://ui/palettes.gd")
 const Report = preload("res://simulation/debug/profile_report.gd")
 const CONTEXTS := ["data_dashboard", "data_browser", "data_reader"]
@@ -32,7 +34,7 @@ func _ready() -> void:
 	_report = Report.metadata()
 	_report.merge({"protocol":"data-bake-verify-v1" if verify_only else "data-bake-generate-v1",
 		"driver":_driver, "gpu":RenderingServer.get_video_adapter_name(), "complete":false,
-		"profiles":[], "inventory":[], "cases":[], "sources":Profile.source_hashes()})
+		"profiles":[], "inventory":[], "cases":[], "compact_inventory":[], "sources":Profile.source_hashes()})
 	if DirAccess.make_dir_recursive_absolute(_output) != OK:
 		_fail("Cannot create report directory")
 		return
@@ -166,11 +168,76 @@ static func uniform_backing(image: Image, crop: Rect2i, expected: Color) -> bool
 	flat.fill(color)
 	return sample.get_data() == flat.get_data()
 
+# Inventory only: actual native controls, no new painting or profile schema.
+# Lamp and focus remain native. Confirm the nine ordered cap commands do
+# not depend on selector lamp state before proposing a separate skin.
+static func compact_prefix_invariant(extent: Vector2, palette: String, caption: String, pixels: int, lamp: bool) -> bool:
+	var font := P.technical_font()
+	for mode in [BaseButton.DRAW_NORMAL, BaseButton.DRAW_HOVER, BaseButton.DRAW_PRESSED, BaseButton.DRAW_HOVER_PRESSED, BaseButton.DRAW_DISABLED]:
+		var off := InstrumentDraw.compact_button_plan(Rect2(Vector2.ZERO, extent), caption, palette, font, pixels, mode, lamp, false, false)
+		var on := InstrumentDraw.compact_button_plan(Rect2(Vector2.ZERO, extent), caption, palette, font, pixels, mode, lamp, lamp, true)
+		if off.is_empty() or on.is_empty():
+			return false
+		var first := InstrumentDraw.compact_geometry_source(off)
+		var second := InstrumentDraw.compact_geometry_source(on)
+		if first.size() < 9 or second.size() < 9 or first.slice(0, 9) != second.slice(0, 9):
+			return false
+	return true
+
+func _compact_inventory(palette: String, context: String) -> void:
+	# Identity by authored role, not caption or anonymous generated node name.
+	var candidates := {
+		"workspace_archive":_view._workspace_buttons.get("ARCHIVE"),
+		"workspace_software":_view._workspace_buttons.get("SOFTWARE"),
+		"register_prev":_view._generated_prev, "register_next":_view._generated_next,
+		"register_open":_view._generated_open, "header_sort":_view._header_sort,
+		"header_expand":_view._reader_expand, "header_index":_view._index_button,
+		"browser_prev":_view._newer, "browser_next":_view._older,
+		"browser_open":_view._open, "reader_prev":_view._reader_prev, "reader_next":_view._reader_next}
+	var controls := {}
+	var crops: Dictionary = {}
+	var screen := Rect2i(Vector2i.ZERO, _physical)
+	for role in candidates:
+		var button := candidates[role] as Button
+		if not is_instance_valid(button) or not button.is_visible_in_tree():
+			continue
+		var t := ShellProfile.project(button)
+		var crop := ShellProfile.crop_for(t, button.size)
+		var contained: bool = crop.has_area() and screen.encloses(crop)
+		var ancestor: Node = button
+		while ancestor is Control:
+			var control := ancestor as Control
+			if control.clip_contents:
+				contained = contained and Profile.interior(ShellProfile.project(control), Rect2(Vector2.ZERO, control.size)).encloses(crop)
+			ancestor = control.get_parent()
+		var lamp: bool = str(role).begins_with("workspace_")
+		var axis_aligned: bool = t.x.x > 0.0 and t.y.y > 0.0 and is_zero_approx(t.x.y) and is_zero_approx(t.y.x)
+		controls[role] = {"caption":button.text, "lamp":lamp, "mode":int(button.get_draw_mode()), "disabled":button.disabled,
+			"focused":button.has_focus(), "extent":[button.size.x, button.size.y], "clip_contents":button.clip_contents,
+			"axis_x":[t.x.x,t.x.y], "axis_y":[t.y.x,t.y.y], "origin":[t.origin.x,t.origin.y],
+			"crop":[crop.position.x,crop.position.y,crop.size.x,crop.size.y],
+			"within_clip":contained, "axis_aligned":axis_aligned,
+			"prefix_invariant":compact_prefix_invariant(button.size, palette, button.text, button.get_theme_font_size("font_size"), lamp),
+			"overlapping_roles":[]}
+		crops[role] = crop
+	var cartridge_entries := _view.cartridge_geometry()
+	for role in crops:
+		var crop: Rect2i = crops[role]
+		for other in crops:
+			if role != other and crop.intersects(crops[other]):
+				controls[role].overlapping_roles.append(other)
+		for slot in cartridge_entries:
+			var cartridge: Dictionary = cartridge_entries[slot]
+			if not cartridge.is_empty() and crop.intersects(cartridge.crop):
+				controls[role].overlapping_roles.append("cartridge_" + str(slot))
+	_report.compact_inventory.append({"palette":palette, "context":context, "controls":controls})
+
 func _inventory(palette: String) -> Dictionary:
 	var reference := {}
 	for context in CONTEXTS:
 		if not await _prepare(palette, context):
 			return {}
+		_compact_inventory(palette, context)
 		var entries := _view.cartridge_geometry()
 		var valid := _crops(entries).size() == Profile.SLOT_COUNT
 		var same: bool = context == CONTEXTS[0] or same_geometry(reference, entries)
@@ -185,6 +252,7 @@ func _inventory(palette: String) -> Dictionary:
 			await _settle()
 			var hidden: bool = _view.cartridge_geometry().is_empty() and int(_view.cartridge_bake_status().get("total", -1)) == 0
 			_report.inventory.append({"palette":palette, "context":"expanded_reader", "no_visible_slots":hidden})
+			_compact_inventory(palette, "expanded_reader")
 			if not hidden:
 				return {}
 			_view._toggle_reader_expanded()
@@ -316,14 +384,18 @@ func _verify(palette: String, entries: Dictionary) -> bool:
 				return false
 		_view.set_cartridge_capture("")
 		if context == "data_reader":
+			var before := _view.cartridge_acquisition_status()
 			_view._toggle_reader_expanded()
 			await _settle()
 			var hidden := _view.cartridge_bake_status()
+			var hidden_resources := _view.cartridge_acquisition_status()
 			_view._toggle_reader_expanded()
 			await _settle()
 			var recovered := _view.cartridge_bake_status()
-			_report.cases.append({"palette":palette, "context":"expand_collapse", "hidden":hidden, "recovered":recovered})
-			if hidden.total != 0 or recovered.baked != 6:
+			var recovered_resources := _view.cartridge_acquisition_status()
+			_report.cases.append({"palette":palette, "context":"expand_collapse", "hidden":hidden, "recovered":recovered,
+				"acquisition_before":before, "hidden_resources":hidden_resources, "recovered_resources":recovered_resources})
+			if hidden.total != 0 or recovered.baked != 6 or hidden_resources.retained_slots != 0 or hidden_resources.attempts != before.attempts or hidden_resources.releases != int(before.releases) + 1 or recovered_resources.attempts != int(before.attempts) + 1 or recovered_resources.retained_slots != 6 or not bool(recovered_resources.last.get("hash_cache_hit", false)):
 				return false
 		# Deliberately move one native control off its approved raster phase.
 		# Restore it immediately afterwards; no persistent layout change.
@@ -339,6 +411,8 @@ func _verify(palette: String, entries: Dictionary) -> bool:
 		if fallback != "geometry_mismatch" or restored.baked != 6:
 			return false
 		_view.set_cartridge_baking(false)
+		if int(_view.cartridge_acquisition_status().retained_slots) != 0:
+			return false
 	return true
 
 func _run() -> void:

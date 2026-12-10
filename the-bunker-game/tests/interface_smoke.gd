@@ -72,6 +72,12 @@ func _run() -> void:
 	check(DataBakeProfile.state_id(false, false) == "normal" and DataBakeProfile.state_id(true, false) == "highlighted" and DataBakeProfile.state_id(false, true) == "pressed" and DataBakeProfile.state_id(true, true) == "highlighted_pressed", "DATA independent cartridge skin states")
 	check(not DataBakeProfile.regions_valid({}, Vector2i(128, 128), Vector2i(1024, 600)), "DATA rejects incomplete atlas inventory")
 	check(not DataBakeDiagnostic.same_geometry({}, {}), "DATA rejects missing layout inventory")
+	check(DataBakeDiagnostic.compact_prefix_invariant(Vector2(94, 23), "amber", "ARCHIVE", 11, true) and DataBakeDiagnostic.compact_prefix_invariant(Vector2(52, 23), "amber", "OPEN", 11, false), "DATA compact cap prefix independent of native lamp/focus")
+	var bake_pool = preload("res://ui/presentation_resources.gd").new()
+	var missing_timing := {}
+	check(bake_pool.acquire_data_cartridge_profile("unsupported_test_driver", Vector2i(1, 1), "amber", missing_timing) == null and not bake_pool._data_cartridge_hashes_checked and not missing_timing.has("hash_us"), "Missing DATA profile avoids source hashing")
+	var source_identity: Dictionary = bake_pool._data_cartridge_source_hashes()
+	check(not source_identity.is_empty() and source_identity == DataBakeProfile.source_hashes() and is_same(source_identity, bake_pool._data_cartridge_source_hashes()), "DATA application pool retains source identity, not an atlas")
 	_check_no_hover_tooltip_sources()
 	await preload("res://tests/instrumentation_checks.gd").run(self, check)
 	var native = [KEY_F15, KEY_F16, KEY_F17, KEY_F18, KEY_F19, KEY_F20, KEY_F21, KEY_F24, KEY_F23, KEY_F22]

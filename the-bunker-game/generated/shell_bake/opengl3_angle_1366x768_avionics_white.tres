@@ -4,7 +4,7 @@
 
 [resource]
 metadata/atlas = ExtResource("1_atlas")
-metadata/schema = 3
+metadata/schema = 4
 metadata/driver = "opengl3_angle"
 metadata/palette = "avionics_white"
 metadata/physical = Vector2i(1366, 768)
@@ -16,7 +16,7 @@ metadata/sources = {
 "res://ui/instrumentation/instrument_draw.gd": "3c284d99c24ad9c908c3fa2c0b6133ce0e3ffd8e9b55e9be43b630c805d94032",
 "res://ui/instrumentation/instrument_maintenance_toggle.gd": "965a00ea3ca62e0029d8297f7ce019677633edb8ca1da3236d31b25213eddf4d",
 "res://ui/instrumentation/instrument_softkey.gd": "e3818fc90a51d50a51b9e41a4d63ea59a6c8e86d633143eae6185058256eb779",
-"res://ui/instrumentation/shell_baked_profile.gd": "8973b1d0a26c356baf8b2353d89e93c1af292dcd2d583e93d663cf00f9aa23c6",
+"res://ui/instrumentation/shell_baked_profile.gd": "00d96efe0aacde4e43c6b762c16ceb48364b55f3d920d371a38449a64f5fb918",
 "res://ui/instrumentation/shell_compact_skin.gd": "e4d51fdc4bc29327f9260a0cfa471dbae80996581a3957de3ab66b84985c4818",
 "res://ui/maintenance_style.gd": "c8d1cf870ce88f9788c81af4b0391e8af7c709f06914afa2f8db3354e001cad8",
 "res://ui/maintenance_toggle.gd": "51c529366de73e915006c2b1ab96d5316e81f5ae040c0466f540ffd8f68f10be",
@@ -58,6 +58,7 @@ metadata/entries = {
 "10": {
 "axis_x": Vector2(1.2802249, 0),
 "axis_y": Vector2(0, 1.28),
+"clip_contents": true,
 "crop": Rect2i(1051, 634, 154, 47),
 "extent": Vector2(120, 36),
 "origin": Vector2(1051.0647, 634.88),
@@ -72,6 +73,7 @@ metadata/entries = {
 "11": {
 "axis_x": Vector2(1.2802249, 0),
 "axis_y": Vector2(0, 1.28),
+"clip_contents": false,
 "crop": Rect2i(1212, 633, 144, 50),
 "extent": Vector2(112, 38),
 "origin": Vector2(1212.373, 633.6),

@@ -3,13 +3,16 @@ extends VBoxContainer
 ## No production shell, station commands or telemetry dependencies.
 const P = preload("res://ui/palettes.gd")
 const Softkey = preload("res://ui/instrumentation/instrument_softkey.gd")
-const TITLES := ["A / SEQUENTIAL", "D / HEARTBEAT", "E / SCANNER", "F / CYCLE COUNTER"]
-const LABELS := ["SYS ACT", "WATCH", "SCAN", "CYCLE"]
+const TITLES := ["A / SEQUENTIAL", "D / HEARTBEAT", "E / SCANNER", "F / CYCLE COUNTER", "R2 / SERIAL WORD"]
+const SERIAL_STUDY := 4
+# Common period of the 4, 14, 100 and 128 step patterns.
+const PHASE_PERIOD := 22400
+const LABELS := ["SYS ACT", "WATCH", "SCAN", "CYCLE", "SHIFT"]
 const PERIODS := [0.7, 0.35, 0.18]
 var palette_id := "phosphor"
 var phase := 0
 var paused := false
-var selected := 0
+var selected := SERIAL_STUDY
 var timer: Timer
 var samples: Array[Indicator] = []
 var preview: Indicator
@@ -22,6 +25,8 @@ class Indicator:
 	extends Control
 	const P = preload("res://ui/palettes.gd")
 	const Typography = preload("res://ui/instrumentation/instrument_typography.gd")
+	# Exact circular word from VISUAL_DIRECTION.md.
+	const SERIAL_BITS := "10000110010001110000100101000110000100111001000001101000010011000100000111010001100100001101001000001110001001100001000110010000"
 	var palette_id := "phosphor"
 	var study := 0
 	var phase := 0
@@ -36,7 +41,17 @@ class Indicator:
 			0: return value % 4
 			1: return floori(float(value % 4) / 2.0)
 			2: return value % 14
+			4: return serial_mask(value)
 			_: return value % 100
+
+	# Bit i corresponds to the ith visible cell from the left. Increasing
+	# phase shifts the displayed word right; use positive modulo at wrap.
+	static func serial_mask(value: int) -> int:
+		var mask := 0
+		for i in range(10):
+			if SERIAL_BITS.unicode_at(posmod(i - value, SERIAL_BITS.length())) == 49:
+				mask |= 1 << i
+		return mask
 
 	func set_phase(value: int) -> void:
 		var old := visual_phase(phase)
@@ -67,6 +82,9 @@ class Indicator:
 		var off := P.color(palette_id, "panel_alt")
 		var accent := P.color(palette_id, "accent")
 		var bright := P.color(palette_id, "text_bright")
+		if study == 4:
+			_draw_serial(bg, edge, off, accent)
+			return
 		var fs := 15 if large else 11
 		var graphic_x := 85.0 if large else 53.0
 		var graphic_w := 126.0 if large else 78.0
@@ -101,6 +119,22 @@ class Indicator:
 				Typography.draw_readout(self, Vector2(graphic_x + (42 if large else 27), number_baseline), "%02d" % p, palette_id, number_size, "accent", 36 if large else 22)
 				var lamp := Rect2(Vector2(track.end.x - (27 if large else 17), inner.position.y), Vector2(22 if large else 12, inner.size.y))
 				_lamp(lamp, 2 if p % 2 == 0 else 0, edge, off, accent, bright)
+
+	func _draw_serial(bg: Color, edge: Color, off: Color, accent: Color) -> void:
+		# Match the documented 140 × 16 footer specimen; enlarge only the study.
+		var magnification := 1.5 if large else 1.0
+		var top := (size.y - 16.0 * magnification) * 0.5
+		var fs := 15 if large else 10
+		var font := P.technical_font()
+		var baseline := (size.y - font.get_height(fs)) * 0.5 + font.get_ascent(fs)
+		Typography.draw_label(self, Vector2(0, baseline), "SHIFT", palette_id, fs, "muted")
+		var track := Rect2(Vector2(42 * magnification, top + magnification), Vector2(97, 14) * magnification)
+		draw_rect(track, bg.darkened(0.35))
+		draw_rect(track, edge, false, 1.0)
+		var mask := serial_mask(phase)
+		for i in range(10):
+			var cell := Rect2(Vector2((46 + i * 9) * magnification, top + 4 * magnification), Vector2(7, 8) * magnification)
+			draw_rect(cell, accent if mask & (1 << i) else off)
 
 func _ready() -> void:
 	add_theme_constant_override("separation", 8)
@@ -140,7 +174,7 @@ func _ready() -> void:
 		sample.custom_minimum_size = Vector2(218, 34)
 		cell.add_child(sample)
 		samples.append(sample)
-		_label(cell, ["Four-step supervisory sequence", "Alternating watchdog phase lamps", "Bidirectional scan with one trailing light", "Two-digit cycle index and phase lamp"][index], 11)
+		_label(cell, ["Four-step supervisory sequence", "Alternating watchdog phase lamps", "Bidirectional scan with one trailing light", "Two-digit cycle index and phase lamp", "128-bit circular word / left to right"][index], 11)
 	_label(self, "FOOTER CONTEXT / SELECT A SPECIMEN ABOVE", 13)
 	var alert := PanelContainer.new()
 	alert.custom_minimum_size.y = 38
@@ -176,7 +210,7 @@ func _ready() -> void:
 	add_child(timer)
 	timer.timeout.connect(advance_phase)
 	visibility_changed.connect(_sync_timer)
-	select_study(0)
+	select_study(SERIAL_STUDY)
 	_sync_timer()
 
 func _label(parent: Control, value: String, fs: int) -> Label:
@@ -227,8 +261,7 @@ func _sync_timer() -> void:
 func advance_phase() -> void:
 	if paused or not is_visible_in_tree():
 		return
-	# 700 steps is the common period of all four patterns.
-	phase = (phase + 1) % 700
+	phase = (phase + 1) % PHASE_PERIOD
 	for sample in samples:
 		sample.set_phase(phase)
 	preview.set_phase(phase)

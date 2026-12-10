@@ -71,12 +71,22 @@ static func run(tree: SceneTree, check: Callable) -> void:
 		check.call(motion.timer.is_stopped(), "Hidden motion tab has no running timer")
 		tabs["MOTION"].pressed.emit()
 		await tree.process_frame
-		check.call(not motion.timer.is_stopped() and motion.samples.size() == 4, "Visible motion workshop runs four comparisons")
+		check.call(not motion.timer.is_stopped() and motion.samples.size() == 5, "Visible motion workshop runs five comparisons")
 		check.call(motion.preview.palette_id == P.IDS.back(), "Motion preview follows workshop palette")
-		motion.select_study(2)
+		check.call(motion.preview.study == 4, "R2 is the default footer study")
+		motion.select_study(4)
+		var serial = motion.samples[4]
+		var rightward := true
+		for p in range(128):
+			var current: int = serial.serial_mask(p)
+			var following: int = serial.serial_mask(p + 1)
+			if ((current << 1) & 1023) != (following & 1022) or current == 0:
+				rightward = false
+		check.call(rightward and serial.serial_mask(128) == serial.serial_mask(0), "Serial word shifts right one cell through a complete nonblank circular cycle")
+		check.call(serial.SERIAL_BITS.length() == 128 and serial.serial_mask(0) == 609, "Serial word matches documented initial visible bits")
 		var before: int = motion.phase
 		motion.advance_phase()
-		check.call(motion.phase == (before + 1) % 700 and motion.preview.study == 2 and motion.preview.phase == motion.phase, "Motion phase and selected footer preview agree")
+		check.call(motion.phase == (before + 1) % motion.PHASE_PERIOD and motion.preview.study == 4 and motion.preview.phase == motion.phase, "Motion phase and selected footer preview agree")
 		motion.set_paused(true)
 		before = motion.phase
 		motion.advance_phase()

@@ -87,7 +87,7 @@ A compact, non-interactive serial-word indicator (workshop concept R) is the own
 
 Use ten evenly spaced rectangular bit cells in a shallow recessed track, with palette accent for lit bits and subdued panel fill for unlit bits; no individual bright outlines, trails, reel icons, apparent progress scale or alarm colors. Aim for roughly 140 × 16 logical px including the provisional `SHIFT` legend. The indicator represents supervisory execution, not actual traffic, storage I/O, CPU load or random equipment telemetry. Its synthetic serial pattern deliberately resembles digital logic.
 
-Refined comparison pattern: a fixed circular sequence of 128 bits, shown below in 16-bit groups for readability. Concatenate the lines without spaces; at phase `p`, cell `i` displays bit `(p + i) % 128` for `i = 0..9`. Advance the phase by one to scroll left, with seamless wrap. Unequal groups of one to three lit bits and one to five dark bits give an irregular appearance without a random generator or changing duty cycle between loops.
+Refined comparison pattern: a fixed circular sequence of 128 bits, shown below in 16-bit groups for readability. Concatenate the lines without spaces; at phase `p`, cell `i` (numbered from left to right) displays bit `posmod(i - p, 128)` for `i = 0..9`. Advance the phase by one to scroll **left to right**: each bit moves one cell right, a new bit enters at the left, and the rightmost bit leaves the visible window. Wrap seamlessly. Unequal groups of one to three lit bits and one to five dark bits give an irregular appearance without a random generator or changing duty cycle between loops.
 
 ```text
 1000011001000111
@@ -100,7 +100,7 @@ Refined comparison pattern: a fixed circular sequence of 128 bits, shown below i
 0001000110010000
 ```
 
-Prototype at 350 ms per step (44.8 s per complete loop); evaluate at actual footer size and across all palettes before finalizing cadence, legend or proportions. The workshop may use one visibility-gated synthetic timer; production progression must reflect actual station execution, not merely terminal responsiveness. Bound the visible cadence at accelerated time, freeze the current phase when paused and resume without resetting it. Use a small independent retained CanvasItem and redraw only on visible state changes; no per-frame processing, shader, new texture, or shell-wide invalidation. Do not introduce model work or broaden publication for this indicator. Production integration and performance/graphical acceptance are still pending.
+Prototype at 350 ms per step (44.8 s per complete loop); evaluate at actual footer size and across all palettes before finalizing cadence, legend or proportions. The MOTION workshop implements R2 as its default footer preview using one visibility-gated synthetic timer; production progression must reflect actual station execution, not merely terminal responsiveness. Bound the visible cadence at accelerated time, freeze the current phase when paused and resume without resetting it. Use a small independent retained CanvasItem and redraw only on visible state changes; no per-frame processing, shader, new texture, or shell-wide invalidation. Do not introduce model work or broaden publication for this indicator. Production integration and performance/graphical acceptance are still pending.
 
 ## Asset workflow
 

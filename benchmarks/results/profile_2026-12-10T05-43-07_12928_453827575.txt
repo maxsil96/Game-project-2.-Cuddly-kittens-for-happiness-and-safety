@@ -1,0 +1,43 @@
+MERIDIAN // SHARED GRAPHICS COMPARISON
+Protocol: shared-shell-compare-v1 / revision: b8677c1d03825911612b38624a0f21fd0bf5a8b7 / host: Intel(R) Pentium(R) CPU N4200 @ 1.10GHz / GPU: ANGLE (Intel, Intel(R) HD Graphics 505 (0x00005A84) Direct3D11 vs_5_0 ps_5_0, D3D11-30.0.101.1003)
+Window: (1366, 768) / cap: 0 / VSync: 0 / palette: amber
+Interrupted: false / 
+Two reversed-order passes; 2 s warmup / 10 s measurement. Frozen suspends simulation and publications, not rendering.
+PAGE | PASS | FROZEN | FPS | p50/p95/p99/max ms | simulated s / publications | draws / primitives
+home | 1 | false | 57.84 | 18.29 / 21.67 / 26.72 / 31.00 | 10 / 10 | 183.0 / 2638.6
+home | 1 | true | 60.15 | 16.50 / 20.19 / 20.74 / 21.41 | 0 / 0 | 183.0 / 2648.0
+home | 1 | false | 57.34 | 17.52 / 27.40 / 32.03 / 33.54 | 50 / 50 | 183.0 / 2626.0
+data | 1 | false | 62.13 | 15.91 / 17.29 / 25.54 / 28.04 | 10 / 10 | 204.0 / 1733.0
+data | 1 | true | 61.58 | 16.06 / 18.38 / 19.51 / 22.77 | 0 / 0 | 204.0 / 1739.0
+data | 1 | false | 59.97 | 15.88 / 25.63 / 27.76 / 28.90 | 50 / 50 | 204.0 / 1733.0
+electrical | 1 | false | 45.79 | 21.40 / 25.05 / 32.53 / 51.45 | 10 / 10 | 331.0 / 8565.7
+electrical | 1 | true | 46.67 | 21.24 / 23.17 / 29.84 / 35.31 | 0 / 0 | 331.0 / 8574.4
+electrical | 1 | false | 44.07 | 21.13 / 33.18 / 45.14 / 56.42 | 50 / 50 | 331.0 / 8562.9
+communications | 1 | false | 38.88 | 25.18 / 28.30 / 43.82 / 48.76 | 10 / 10 | 389.0 / 5870.0
+communications | 1 | true | 39.94 | 24.95 / 26.91 / 28.34 / 30.62 | 0 / 0 | 386.0 / 5772.0
+communications | 1 | false | 36.08 | 25.10 / 44.13 / 48.01 / 49.94 | 50 / 50 | 389.0 / 5868.8
+logistics | 1 | false | 49.78 | 19.87 / 21.92 / 31.40 / 33.34 | 11 / 11 | 273.0 / 5647.0
+logistics | 1 | true | 50.29 | 19.85 / 21.59 / 22.34 / 25.40 | 0 / 0 | 273.0 / 5645.0
+logistics | 1 | false | 47.70 | 19.85 / 31.80 / 33.69 / 36.57 | 50 / 50 | 273.0 / 5647.0
+logistics_service | 1 | false | 42.05 | 23.17 / 26.19 / 42.44 / 49.94 | 10 / 10 | 358.6 / 3444.4
+logistics_service | 1 | true | 43.19 | 23.06 / 25.34 / 26.30 / 28.08 | 0 / 0 | 355.0 / 3433.0
+logistics_service | 1 | false | 39.68 | 22.68 / 41.37 / 48.60 / 57.91 | 50 / 50 | 355.2 / 3416.8
+logistics_service | 2 | false | 35.85 | 25.07 / 47.61 / 55.58 / 64.81 | 50 / 50 | 355.2 / 3417.1
+logistics_service | 2 | true | 42.88 | 23.09 / 26.38 / 30.84 / 34.22 | 0 / 0 | 355.0 / 3433.0
+logistics_service | 2 | false | 40.96 | 23.68 / 27.48 / 43.32 / 52.85 | 10 / 10 | 358.6 / 3444.9
+logistics | 2 | false | 47.15 | 19.89 / 31.91 / 34.69 / 36.15 | 50 / 50 | 273.0 / 5647.0
+logistics | 2 | true | 50.13 | 19.84 / 21.58 / 22.25 / 27.47 | 0 / 0 | 273.0 / 5645.0
+logistics | 2 | false | 48.15 | 19.94 / 25.32 / 31.47 / 42.01 | 10 / 10 | 273.0 / 5647.0
+communications | 2 | false | 36.25 | 25.25 / 43.01 / 47.14 / 48.89 | 50 / 50 | 389.0 / 5868.8
+communications | 2 | true | 39.69 | 25.12 / 27.70 / 29.17 / 30.48 | 0 / 0 | 386.0 / 5772.0
+communications | 2 | false | 38.32 | 25.34 / 30.09 / 43.29 / 49.04 | 10 / 10 | 389.0 / 5870.0
+electrical | 2 | false | 43.58 | 21.32 / 33.71 / 46.01 / 53.39 | 51 / 51 | 331.0 / 8562.0
+electrical | 2 | true | 47.32 | 21.08 / 22.73 / 24.20 / 26.80 | 0 / 0 | 331.0 / 8575.1
+electrical | 2 | false | 46.39 | 21.23 / 23.97 / 32.60 / 42.70 | 10 / 10 | 331.0 / 8568.6
+data | 2 | false | 60.11 | 15.85 / 25.51 / 26.80 / 28.45 | 50 / 50 | 204.0 / 1733.0
+data | 2 | true | 62.48 | 15.98 / 17.21 / 17.91 / 18.80 | 0 / 0 | 204.0 / 1739.0
+data | 2 | false | 61.42 | 16.08 / 17.92 / 25.82 / 27.92 | 10 / 10 | 204.0 / 1733.0
+home | 2 | false | 56.43 | 18.03 / 28.21 / 32.70 / 34.94 | 50 / 50 | 183.0 / 2626.0
+home | 2 | true | 59.96 | 16.69 / 20.05 / 20.49 / 21.39 | 0 / 0 | 183.0 / 2648.0
+home | 2 | false | 56.27 | 18.14 / 23.34 / 29.77 / 31.84 | 10 / 10 | 183.0 / 2638.5
+Viewport counters are not GPU timings. Compare same page/mode and both repetitions across branches; branch-local installed equipment differs.

@@ -211,6 +211,16 @@ powershell -NoProfile -ExecutionPolicy Bypass -File .\benchmarks\tools\run_rende
 
 Import, launch and cleanup are extra. FULL currently means full **steady-state** coverage; the later candidate-specific transition/interaction/palette/resource checks are separate outstanding milestone work. Quick results are screening only, particularly for tails. Shared mode omits external CPU/GPU sampling to reduce overhead; the existing COMMS diagnostic modes retain it. Both worktrees run the candidate's committed shared fixture scene/script; only those two diagnostic files are copied to the detached baseline, byte hashes recorded and report writer equality enforced. Production files and normal checkout are untouched. Reports validate the exact case plan, uncapped display, fixture, actual backend and frozen state/publication invariants; collect per-case frame times, draws/primitives, advancement and raw shell button geometry/transform observations (not pixel certification). Raw pairs and combined `render_sampler_*.json/.txt` are written into the existing results directory. A/B includes other modernization changes; B/C isolates baking when only the candidate artwork path differs. See [tier policy](../../TECHNICAL_BASELINE.md#shared-shell-modernization-and-offline-pilot).
 
+#### Populated DATA comparison (PR #88)
+
+For a matched performance check of the approved ARCHIVE modernization, use the existing runner with the DATA tier from the committed PR checkout:
+
+```powershell
+powershell -NoProfile -ExecutionPolicy Bypass -File .\benchmarks\tools\run_render_comparison.ps1 -SharedTier Data
+```
+
+Defaults to the post-PR #87 baseline `5e46531607ad67c095cbc6894811e629085dbae0` and committed HEAD. This tier uses the same scene/protocol and detached worktrees but exercises three actual populated DATA contexts: overview, correspondence index with selected file, and collapsed technical document reader. Each branch-local fixture starts fresh, provisions the six DATA SAMPLES, 22 DATA NARRATIVE and seven explicitly illustrative generated records (35 total, 8 generated, 27 authored), and validates context identities. Run normal 1×/5× and frozen 1×, two reversed passes, 18 cases per revision at 1 s settle + 5 s sample. Both revisions use the production baked shell and require actual 12/12 coverage at start/end; no DATA-specific baking. Do not combine with BakedCandidate. Same saved native fullscreen settings, palette and overlay; keep focus and commit the new report pairs/bundle. Headless/PowerShell tests verify fixture/protocol, not rendered fidelity or actual performance. Repeat with ReverseSharedOrder if effects are close. Graphical interaction, long-content fit and expanded reader acceptance remain separate actual-hardware checks.
+
 #### G6: optional Compatibility backend comparison
 
 ```powershell

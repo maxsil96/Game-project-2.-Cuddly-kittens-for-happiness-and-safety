@@ -257,17 +257,19 @@ func _run() -> void:
 	# Explicit first-rendered-frame check while baking stays enabled.
 	# Settled captures alone cannot detect a one-frame skin/foreground lag.
 	var transitions_ok := await _verify_transitions(dims)
+	var compact_ok := await _verify_compact_extras(dims,footer)
 	_shell.set_baked_pilot_enabled(false)
+	_report["compact_extras_ok"] = compact_ok
 	_report["transition_frames_ok"] = transitions_ok
-	_report["complete"] = _report.cases.size() == P.IDS.size()*Profile.STATES.size() and _report.get("transition_cases",[]).size() == 5
+	_report["complete"] = _report.cases.size() == P.IDS.size()*Profile.STATES.size() and _report.get("transition_cases",[]).size() == 5 and _report.get("compact_extra_cases",[]).size() == 5
 	_report["coverage_ok"] = coverage_ok
 	_report["full_shell_within_one"] = comparisons_ok
 	_report["exact_slot_comparisons"] = exact
 	_report["max_slot_channel_delta"] = max_delta
-	_report["pass"] = coverage_ok and comparisons_ok and max_delta <= 1 and transitions_ok
+	_report["pass"] = coverage_ok and comparisons_ok and max_delta <= 1 and transitions_ok and compact_ok
 	_completed = _report.complete
 	_write_report()
-	_message("SHELL BAKE VERIFY %s\nCoverage: %s | max slot delta: %d | shell within one: %s\nTransition frames: %s" % ["PASS" if _report.pass else "COMPLETED WITH DIFFERENCES",str(coverage_ok),max_delta,str(comparisons_ok),str(transitions_ok)])
+	_message("SHELL BAKE VERIFY %s\nCoverage: %s | max slot delta: %d | shell within one: %s\nTransition frames: %s | compact extras: %s" % ["PASS" if _report.pass else "COMPLETED WITH DIFFERENCES",str(coverage_ok),max_delta,str(comparisons_ok),str(transitions_ok),str(compact_ok)])
 
 func _verify_transitions(dims: Vector2i) -> bool:
 	_report["transition_cases"] = []
@@ -297,6 +299,49 @@ func _verify_transitions(dims: Vector2i) -> bool:
 			passed = passed and diff.valid and diff.exact
 		_write_report()
 	return passed
+
+# Lamp engagement is independent of pointer state. The fifth case
+# exercises a deliberately widened register hit (synthetic reflow), with
+# procedural fallback, removal of stale pixels, and recovery.
+func _verify_compact_extras(dims: Vector2i, footer: Rect2i) -> bool:
+	_report["compact_extra_cases"] = []
+	_shell.apply_palette("amber")
+	var alert := _shell.alert_bar as AlertCap
+	var maintenance := _shell.maintenance_toggle as MaintenanceCap
+	var passed := true
+	for state in ["normal","selected","pressed","selected_pressed"]:
+		_state(state)
+		maintenance.engaged = state not in ["selected","selected_pressed"]
+		maintenance.queue_redraw()
+		var native := await _capture(false)
+		var baked := await _capture(true)
+		if native == null or baked == null or native.get_size() != dims or baked.get_size() != dims:
+			return false
+		var diff := Probe.compare_pixels(native.get_region(footer),baked.get_region(footer))
+		var status := _statuses()
+		_report.compact_extra_cases.append({"state":state,"lamp":maintenance.lamp_on(),"comparison":diff,"status":status})
+		passed = passed and diff.valid and diff.max_channel_delta <= 1 and status.count("baked") == Profile.SLOT_COUNT
+		_write_report()
+	_state("normal")
+	await _capture(true)
+	var original := alert.register_rect()
+	alert._hits.back()["rect"] = Rect2(original.position-Vector2(8,0),original.size+Vector2(8,0))
+	alert.queue_redraw()
+	var fallback := await _capture(true)
+	var fallback_status := _statuses()
+	var reference := await _capture(false)
+	if fallback == null or reference == null or fallback.get_size() != dims or reference.get_size() != dims:
+		return false
+	var fallback_diff := Probe.compare_pixels(reference.get_region(footer),fallback.get_region(footer))
+	alert._hits.back()["rect"] = original
+	alert.queue_redraw()
+	var recovered := await _capture(true)
+	var recovered_status := _statuses()
+	if recovered == null or recovered.get_size() != dims:
+		return false
+	_report.compact_extra_cases.append({"state":"synthetic_register_reflow","fallback_status":fallback_status,"comparison":fallback_diff,"recovered_status":recovered_status})
+	_write_report()
+	return passed and fallback_diff.valid and fallback_diff.max_channel_delta <= 1 and fallback_status[10] == "geometry_mismatch" and fallback_status.count("baked") == 11 and recovered_status.count("baked") == Profile.SLOT_COUNT
 
 # Diagnostic-only use of actual root projection and existing imported assets.
 # Separate the source capture, ordinary sibling replay and raw retained RID

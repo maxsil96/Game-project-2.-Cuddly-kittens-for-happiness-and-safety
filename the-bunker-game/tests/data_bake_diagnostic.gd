@@ -173,7 +173,7 @@ func _inventory(palette: String) -> Dictionary:
 			return {}
 		var entries := _view.cartridge_geometry()
 		var valid := _crops(entries).size() == Profile.SLOT_COUNT
-		var same := context == CONTEXTS[0] or same_geometry(reference, entries)
+		var same: bool = context == CONTEXTS[0] or same_geometry(reference, entries)
 		_report.inventory.append({"palette":palette, "context":context, "valid":valid, "matches_dashboard":same,
 			"geometry":var_to_str(entries)})
 		if context == CONTEXTS[0]:
@@ -183,7 +183,7 @@ func _inventory(palette: String) -> Dictionary:
 		if context == "data_reader":
 			_view._toggle_reader_expanded()
 			await _settle()
-			var hidden := _view.cartridge_geometry().is_empty() and _view.cartridge_bake_status().total == 0
+			var hidden: bool = _view.cartridge_geometry().is_empty() and int(_view.cartridge_bake_status().get("total", -1)) == 0
 			_report.inventory.append({"palette":palette, "context":"expanded_reader", "no_visible_slots":hidden})
 			if not hidden:
 				return {}

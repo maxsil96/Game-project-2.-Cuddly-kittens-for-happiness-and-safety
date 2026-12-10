@@ -13,6 +13,10 @@ const TRACE_PROTOCOL := "comms-etw-frozen-v1"
 const TRACE_SAMPLE_US := 30000000
 const SHARED_PROTOCOL := "shared-shell-compare-v1"
 const QUICK_PAGES := ["home", "communications", "logistics_service"]
+const DATA_PAGES := ["data_dashboard", "data_browser", "data_reader"]
+const DATA_RECORD_COUNT := 35
+const DATA_DOCUMENT_ID := "narrative.sentryguns.entry.v1"
+const DATA_MESSAGE_ID := "narrative.entertainment.01.v1"
 # Only the standalone diagnostic scenes set this. Ordinary graphics
 # comparison and gameplay never enable render timestamps.
 @export_enum("Ordinary", "CPU timing comparison", "ETW frozen capture") var diagnostic_mode: int = 0
@@ -61,11 +65,11 @@ static func case_plan() -> Array[Dictionary]:
 # The ordinary historical workload remains unchanged when no tier is requested.
 static func shared_case_plan(tier: String) -> Array[Dictionary]:
 	var result: Array[Dictionary] = []
-	if tier not in ["quick", "standard", "full"]:
+	if tier not in ["quick", "standard", "full", "data"]:
 		return result
-	var pages: Array = QUICK_PAGES if tier == "quick" else PAGES
+	var pages: Array = DATA_PAGES if tier == "data" else (QUICK_PAGES if tier == "quick" else PAGES)
 	var modes := [{"frozen": false, "rate": 1}, {"frozen": true, "rate": 1}]
-	if tier == "full":
+	if tier in ["full", "data"]:
 		modes.append({"frozen": false, "rate": 5})
 	for repetition in range(1 if tier == "quick" else 2):
 		for step in range(pages.size()):
@@ -76,7 +80,7 @@ static func shared_case_plan(tier: String) -> Array[Dictionary]:
 	return result
 
 func _warmup_duration_us() -> int:
-	return 1000000 if _shared_tier in ["quick", "standard"] else WARMUP_US
+	return 1000000 if _shared_tier in ["quick", "standard", "data"] else WARMUP_US
 
 # Raw transform observations, not a claim of raster equivalence. Retain
 # physical projection inputs for the generator feasibility experiment.
@@ -109,7 +113,7 @@ static func trace_case_plan() -> Array[Dictionary]:
 func _sample_duration_us() -> int:
 	if _shared_tier == "quick":
 		return 3000000
-	if _shared_tier == "standard":
+	if _shared_tier in ["standard", "data"]:
 		return 5000000
 	return TRACE_SAMPLE_US if diagnostic_mode == 2 else SAMPLE_US
 
@@ -118,7 +122,7 @@ func _ready() -> void:
 	for arg in OS.get_cmdline_user_args():
 		if arg.begins_with("--shared-tier="):
 			_shared_tier = arg.get_slice("=", 1)
-			if _shared_tier not in ["quick", "standard", "full"] or diagnostic_mode != 0:
+			if _shared_tier not in ["quick", "standard", "full", "data"] or diagnostic_mode != 0:
 				push_error("Invalid shared-shell benchmark tier or incompatible diagnostic scene")
 				get_tree().quit(2)
 				return
@@ -162,6 +166,11 @@ func _ready() -> void:
 		"initial_scenario_second": app.station_session.state.scenario_seconds(),
 		"catalogue": baseline.catalogue.duplicate(true), "warmup_us": _warmup_duration_us(),
 		"sample_us": _sample_duration_us(), "case_count": _cases.size()}
+	if _shared_tier == "data":
+		environment.fixture["scenario"] = "DATA samples + narrative preview + seven detached generated reports"
+		environment.fixture["archive_records"] = DATA_RECORD_COUNT
+		environment.fixture["archive_generated"] = 8
+		environment.fixture["archive_authored"] = 27
 	environment["fps_overlay"] = app.preferences.show_fps
 	environment["embedded"] = Engine.is_embedded_in_editor()
 	environment["vsync_actual"] = int(DisplayServer.window_get_vsync_mode())
@@ -191,12 +200,65 @@ func prepare_case(spec: Dictionary) -> String:
 		if not app.station_session.set_time_rate(int(spec.rate)):
 			return "unsupported shared workload rate"
 	app._reset_loaded_workspaces()
-	app.page = spec.page
+	var destination: String = spec.page
+	if _shared_tier == "data":
+		var data_problem := _prepare_data_case(candidate, spec.page)
+		if not data_problem.is_empty():
+			return data_problem
+		destination = "data_record" if spec.page == "data_reader" else "data"
+	app.page = destination
 	app._notice = "GRAPHICS COMPARE %02d/%02d // ESC CANCEL" % [index + 1, _cases.size()]
 	app._render()
 	app.station_session.set_config_paused(spec.frozen)
 	app._update_status()
-	return "" if app._rendered_page == spec.page else "incorrect instrument"
+	if app._rendered_page != destination:
+		return "incorrect instrument"
+	if _shared_tier == "data" and not _data_case_matches(spec.page):
+		return "incorrect DATA context"
+	return ""
+
+# Match real archive content and selections, not synthetic widget trees.
+# Both revisions already own these developer definitions and archive APIs.
+func _prepare_data_case(candidate: State, workload: String) -> String:
+	if workload not in DATA_PAGES:
+		return "invalid DATA workload"
+	var now := candidate.scenario_seconds()
+	if candidate.archive.load_samples(now) != 6 or candidate.archive.load_narrative_preview(now) != 22:
+		return "DATA fixture provisioning mismatch"
+	for i in range(7):
+		if not candidate.archive.receive_generated("benchmark.data.report.%02d" % i,
+				{"title": "Illustrative status observation %02d" % i, "category": "ENVIRONMENTAL",
+				"size": 64, "fields": {"Status": "BENCHMARK FIXTURE", "Index": i}},
+				"BENCHMARK FIXTURE", now, now, -1, -1, true):
+			return "DATA generated fixture rejected"
+	if workload == "data_browser":
+		app._data_position = {"category": "CORRESPONDENCE", "pane": "library", "library_id": DATA_MESSAGE_ID}
+	elif workload == "data_reader":
+		app._data_position = {"category": "DOCUMENTS", "pane": "library", "library_id": DATA_DOCUMENT_ID}
+		app._data_view_id = DATA_DOCUMENT_ID
+		if not app.station_session.open_archive_record(DATA_DOCUMENT_ID):
+			return "DATA reader fixture rejected"
+	return ""
+
+func _data_context() -> Dictionary:
+	var view = app._archive_page
+	if not is_instance_valid(view):
+		return {}
+	return {"archive_records": view._records.size(), "generated": view._generated.size(),
+		"category": view.category, "library_id": view.library_id, "viewer_id": view.viewer_id}
+
+func _data_case_matches(workload: String) -> bool:
+	var context := _data_context()
+	if context.get("archive_records", 0) != DATA_RECORD_COUNT or context.get("generated", 0) != 8:
+		return false
+	match workload:
+		"data_dashboard":
+			return context.category.is_empty() and context.viewer_id.is_empty() and context.library_id.is_empty()
+		"data_browser":
+			return context.category == "CORRESPONDENCE" and context.library_id == DATA_MESSAGE_ID and context.viewer_id.is_empty()
+		"data_reader":
+			return context.category == "DOCUMENTS" and context.library_id == DATA_DOCUMENT_ID and context.viewer_id == DATA_DOCUMENT_ID
+	return false
 
 func _start_case() -> void:
 	if diagnostic_mode != 0:
@@ -331,6 +393,11 @@ func _process(_delta: float) -> void:
 		row["canvas_draw_calls_max"] = _draw_max
 		row["canvas_objects_mean"] = float(_object_sum) / _canvas_samples
 		row["canvas_primitives_mean"] = float(_primitive_sum) / _canvas_samples
+	if _shared_tier == "data":
+		if not _data_case_matches(row.page):
+			_finish("DATA case context changed")
+			return
+		row["data_context"] = _data_context()
 	if not _shared_tier.is_empty():
 		row["shell_geometry"] = _shell_geometry
 		row["shell_geometry_end"] = _capture_shell_geometry()

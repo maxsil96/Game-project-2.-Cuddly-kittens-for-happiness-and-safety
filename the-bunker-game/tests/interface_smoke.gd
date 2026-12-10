@@ -5166,8 +5166,9 @@ func _test_shared_graphics_comparison() -> void:
 	var quick := SharedGraphicsCompare.shared_case_plan("quick")
 	var standard := SharedGraphicsCompare.shared_case_plan("standard")
 	var full := SharedGraphicsCompare.shared_case_plan("full")
-	check(quick.size() == 6 and standard.size() == 24 and full.size() == 36 and SharedGraphicsCompare.shared_case_plan("unknown").is_empty(), "Tiered shell workload case counts")
-	for plan in [standard, full]:
+	var data := SharedGraphicsCompare.shared_case_plan("data")
+	check(quick.size() == 6 and standard.size() == 24 and full.size() == 36 and data.size() == 18 and SharedGraphicsCompare.shared_case_plan("unknown").is_empty(), "Tiered instrument workload case counts")
+	for plan in [standard, full, data]:
 		for i in range(plan.size() >> 1):
 			var a: Dictionary = plan[i]
 			var b: Dictionary = plan[plan.size() - 1 - i]
@@ -5227,6 +5228,13 @@ func _test_shared_graphics_comparison() -> void:
 	check(frozen.is_empty() and runner.app.station_session.time_rate() == 1 and runner.app.station_session.is_config_paused(), "Shell benchmark resets rate and freezes")
 	await process_frame
 	check(runner._capture_shell_geometry().buttons.size() == 10, "Shell geometry records ten physical controls")
+	runner._shared_tier = "data"
+	for i in [0, 3, 6, 8]:
+		var spec: Dictionary = data[i]
+		var problem := runner.prepare_case(spec)
+		check(problem.is_empty() and runner._data_case_matches(spec.page), "DATA comparison prepares matched real archive context: " + problem)
+		check(runner.app.station_session.time_rate() == spec.rate and runner.app.station_session.is_config_paused() == spec.frozen, "DATA comparison applies matched rate and freeze")
+		await process_frame
 	runner.queue_free()
 	await process_frame
 

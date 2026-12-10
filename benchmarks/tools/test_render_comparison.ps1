@@ -141,6 +141,9 @@ Write-Host 'Windows render sampler tooling checks passed.'
 Assert-Equal @(Get-SharedPlan 'Quick').Count 6 'quick case count'
 Assert-Equal @(Get-SharedPlan 'Standard').Count 24 'standard case count'
 Assert-Equal @(Get-SharedPlan 'Full').Count 36 'full steady case count'
+Assert-Equal @(Get-SharedPlan 'Data').Count 18 'DATA populated comparison case count'
+Assert-Equal (Get-ShellPolicyArgument 'baseline' $false $true) '--shell-baked' 'DATA baseline baked'
+Assert-Equal (Get-ShellPolicyArgument 'candidate' $false $true) '--shell-baked' 'DATA candidate baked'
 $sharedPlan = @(Get-SharedPlan 'Quick')
 $sharedRows = @(foreach ($p in $sharedPlan) {
     [pscustomobject]@{page=$p.page;frozen=$p.frozen;rate=$p.rate;repeat=$p.repeat;wall_us=3000000;frames=100;canvas_samples=6;
@@ -171,3 +174,22 @@ Assert-Rejected { Assert-SharedReport $sharedReport 'abc' 'Quick' 'baked' } 'bak
 $sharedRows[0].shell_geometry_end.buttons[0].skin = 'baked'
 $sharedRows[0].shell_geometry_end.compact[0].skin = 'geometry_mismatch'
 Assert-Rejected { Assert-SharedReport $sharedReport 'abc' 'Quick' 'baked' } 'compact fallback rejected'
+
+# DATA report validation preserves the same populated fixture, selection,
+# reading mode and bake coverage on both sides.
+$dataPlan = @(Get-SharedPlan 'Data')
+$dataRows = @(foreach ($p in $dataPlan) {
+    $category = switch ($p.page) { data_dashboard { '' } data_browser { 'CORRESPONDENCE' } data_reader { 'DOCUMENTS' } }
+    $selection = switch ($p.page) { data_dashboard { '' } data_browser { 'narrative.entertainment.01.v1' } data_reader { 'narrative.sentryguns.entry.v1' } }
+    $viewer = if ($p.page -eq 'data_reader') { $selection } else { '' }
+    $geometry = @{buttons=@(1..10 | ForEach-Object { @{skin='baked'} });compact=@(1..2 | ForEach-Object { @{skin='baked'} })}
+    [pscustomobject]@{page=$p.page;frozen=$p.frozen;rate=$p.rate;repeat=$p.repeat;wall_us=5000000;frames=100;canvas_samples=6;
+        advanced_seconds=$(if ($p.frozen) {0} else {5*$p.rate});publications=$(if ($p.frozen) {0} else {5});
+        sample_start_unix_seconds=100;sample_end_unix_seconds=105;shell_geometry=$geometry;shell_geometry_end=$geometry;
+        data_context=@{archive_records=35;generated=8;category=$category;library_id=$selection;viewer_id=$viewer}}
+})
+$dataReport = @{file='data.json';data=[pscustomobject]@{protocol='shared-shell-compare-v1';shared_tier='data';revision='abc';interrupted=$false;error='';max_fps=0;vsync_actual=0;embedded=$false;
+    fixture=@{sample_us=5000000;warmup_us=1000000;case_count=18;archive_records=35;archive_generated=8;archive_authored=27};comparisons=$dataRows}}
+Assert-Equal @(Assert-SharedReport $dataReport 'abc' 'Data' 'baked').Count 18 'valid populated DATA report'
+$dataRows[0].data_context.viewer_id = 'wrong'
+Assert-Rejected { Assert-SharedReport $dataReport 'abc' 'Data' 'baked' } 'unexpected DATA context'

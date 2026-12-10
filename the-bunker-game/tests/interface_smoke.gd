@@ -5193,6 +5193,13 @@ func _test_shared_graphics_comparison() -> void:
 		var second_bake: Dictionary = bake_plan[bake_plan.size() - 1 - i]
 		check(first_bake.page == second_bake.page and first_bake.rate == second_bake.rate and first_bake.frozen == second_bake.frozen and first_bake.data_baked == second_bake.data_baked and first_bake.repeat == 1 and second_bake.repeat == 2, "DATA bake workload reverses order")
 	check(bake_plan[12].page == "data_reader_expanded" and not bake_plan[12].data_baked and bake_plan[13].data_baked, "DATA bake negative control matches paired treatments")
+	var compact_plan := SharedGraphicsCompare.data_bake_case_plan(true)
+	check(compact_plan.size() == 32, "DATA compact comparison has 32 matched cases")
+	for i in range(compact_plan.size() >> 1):
+		var first_compact: Dictionary = compact_plan[i]
+		var second_compact: Dictionary = compact_plan[compact_plan.size() - 1 - i]
+		check(first_compact.data_baked and second_compact.data_baked and first_compact.compact_baked == second_compact.compact_baked and first_compact.page == second_compact.page and first_compact.frozen == second_compact.frozen, "DATA compact comparison holds cartridges fixed and reverses the plan")
+	check(not compact_plan[0].compact_baked and compact_plan[1].compact_baked, "DATA compact treatment is independent")
 	check(quick.size() == 6 and standard.size() == 24 and full.size() == 36 and data.size() == 18 and SharedGraphicsCompare.shared_case_plan("unknown").is_empty(), "Tiered instrument workload case counts")
 	for plan in [standard, full, data]:
 		for i in range(plan.size() >> 1):

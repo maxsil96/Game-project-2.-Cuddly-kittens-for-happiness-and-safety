@@ -17,6 +17,7 @@ const QUICK_PAGES := ["home", "communications", "logistics_service"]
 const DATA_PAGES := ["data_dashboard", "data_browser", "data_reader"]
 const DATA_BAKE_PAGES := ["data_dashboard", "data_browser", "data_reader", "data_reader_expanded"]
 const DATA_BAKE_PROTOCOL := "data-cartridge-compare-v1"
+const DATA_COMPACT_PROTOCOL := "data-compact-compare-v1"
 const DATA_RECORD_COUNT := 35
 const DATA_DOCUMENT_ID := "narrative.sentryguns.entry.v1"
 const DATA_MESSAGE_ID := "narrative.entertainment.01.v1"
@@ -24,6 +25,7 @@ const DATA_MESSAGE_ID := "narrative.entertainment.01.v1"
 # comparison and gameplay never enable render timestamps.
 @export_enum("Ordinary", "CPU timing comparison", "ETW frozen capture") var diagnostic_mode: int = 0
 @export var data_bake_compare := false
+@export var data_compact_compare := false
 var test_mode := false
 var app
 var baseline: Dictionary = {}
@@ -91,12 +93,15 @@ static func shared_case_plan(tier: String) -> Array[Dictionary]:
 
 # Same-revision paired workload: reverse the entire sequence on pass two.
 # Each treatment follows the exact same fixture, with the shell fixed baked.
-static func data_bake_case_plan() -> Array[Dictionary]:
+static func data_bake_case_plan(compact: bool = false) -> Array[Dictionary]:
 	var forward: Array[Dictionary] = []
 	for page in DATA_BAKE_PAGES:
 		for frozen in [false, true]:
 			for baked in [false, true]:
-				forward.append({"page":page, "frozen":frozen, "rate":1, "data_baked":baked, "repeat":1})
+				var row := {"page":page, "frozen":frozen, "rate":1, "data_baked":true if compact else baked, "repeat":1}
+				if compact:
+					row["compact_baked"] = baked
+				forward.append(row)
 	var result := forward.duplicate(true)
 	for i in range(forward.size() - 1, -1, -1):
 		var row := forward[i].duplicate()
@@ -144,6 +149,8 @@ func _sample_duration_us() -> int:
 
 func _ready() -> void:
 	set_process(false)
+	if data_compact_compare:
+		data_bake_compare = true
 	for arg in OS.get_cmdline_user_args():
 		if arg.begins_with("--shared-tier="):
 			_shared_tier = arg.get_slice("=", 1)
@@ -169,7 +176,7 @@ func _ready() -> void:
 	baseline = app.station_session.state.export_state()
 	_cases = timing_case_plan() if diagnostic_mode == 1 else (trace_case_plan() if diagnostic_mode == 2 else (shared_case_plan(_shared_tier) if not _shared_tier.is_empty() else case_plan()))
 	if data_bake_compare:
-		_cases = data_bake_case_plan()
+		_cases = data_bake_case_plan(data_compact_compare)
 	if test_mode:
 		app.station_session.set_physics_process(false)
 		return
@@ -213,7 +220,10 @@ func _ready() -> void:
 		environment.fixture["archive_generated"] = 8
 		environment.fixture["archive_authored"] = 27
 	if data_bake_compare:
-		environment["protocol"] = DATA_BAKE_PROTOCOL
+		environment["protocol"] = DATA_COMPACT_PROTOCOL if data_compact_compare else DATA_BAKE_PROTOCOL
+		if data_compact_compare:
+			environment["cartridge_policy"] = "baked 6/6 in visible contexts, 0/0 expanded, both treatments"
+			environment["compact_policy"] = "compare native versus baked 6 or 7 visible eligible controls"
 		environment["shell_policy"] = "baked 12/12 required throughout both treatments"
 		environment["entry_note"] = "Synchronous instrument render/setup and time to next process callback; neither is GPU time or cold-start latency."
 	environment["fps_overlay"] = app.preferences.show_fps
@@ -255,6 +265,7 @@ func prepare_case(spec: Dictionary) -> String:
 		if data_bake_compare:
 			app._data_position["expanded"] = spec.page == "data_reader_expanded"
 			app._data_baking_pilot = bool(spec.data_baked)
+			app._data_compact_pilot = data_compact_compare and bool(spec.get("compact_baked", false))
 	app.page = destination
 	app._notice = "GRAPHICS COMPARE %02d/%02d // ESC CANCEL" % [index + 1, _cases.size()]
 	if data_bake_compare:
@@ -326,7 +337,14 @@ func _data_bake_coverage(spec: Dictionary) -> Dictionary:
 	var total: int = 0 if spec.page == "data_reader_expanded" else 6
 	var expected: int = total if spec.data_baked else 0
 	var valid: bool = shell_status.get("baked", -1) == 12 and shell_status.get("total", -1) == 12 and data_status.get("total", -1) == total and data_status.get("baked", -1) == expected and bool(data_status.get("requested", false)) == bool(spec.data_baked)
-	return {"valid":valid, "shell":shell_status, "data":data_status}
+	var result := {"valid":valid, "shell":shell_status, "data":data_status}
+	if data_compact_compare:
+		var compact_status: Dictionary = app._archive_page.compact_bake_status()
+		var compact_total := 6 if spec.page in ["data_dashboard", "data_browser"] else 7
+		var compact_requested: bool = bool(spec.get("compact_baked", false))
+		result["compact"] = compact_status
+		result["valid"] = valid and compact_status.total == compact_total and compact_status.baked == (compact_total if compact_requested else 0) and compact_status.requested == compact_requested
+	return result
 
 func _start_case() -> void:
 	if diagnostic_mode != 0:
@@ -490,6 +508,15 @@ func _process(_delta: float) -> void:
 		row["entry_first_process_us"] = _entry_first_process_us
 		var acquisition: Dictionary = app._archive_page.cartridge_acquisition_status()
 		row["cartridge_acquisition"] = acquisition
+		if data_compact_compare:
+			var compact_acquisition: Dictionary = app._archive_page.compact_acquisition_status()
+			row["compact_acquisition"] = compact_acquisition
+			var compact_requested: bool = bool(row.compact_baked)
+			var compact_slots := 6 if row.page in ["data_dashboard", "data_browser"] else 7
+			if int(compact_acquisition.attempts) != (1 if compact_requested else 0) or int(compact_acquisition.retained_slots) != (compact_slots if compact_requested else 0):
+				environment["failed_compact_acquisition"] = compact_acquisition
+				_finish("DATA compact acquisition/lifetime mismatch")
+				return
 		var visible_baked: bool = bool(row.data_baked) and row.page != "data_reader_expanded"
 		if int(acquisition.attempts) != (1 if visible_baked else 0) or int(acquisition.retained_slots) != (6 if visible_baked else 0):
 			environment["failed_acquisition"] = acquisition
@@ -538,7 +565,7 @@ func _finish(reason: String) -> void:
 	result.merge({"mode": "shared_graphics_compare", "case": "comms_viewport_timing" if diagnostic_mode == 1 else ("comms_etw_trace" if diagnostic_mode == 2 else "shared_instruments"),
 		"instrumented": diagnostic_mode == 1, "interrupted": not reason.is_empty(), "error": reason,
 		"wall_us": Time.get_ticks_usec() - _start_us, "comparisons": rows.duplicate(true)}, true)
-	var written := Report.write(result, Report.directory().path_join("data_bake_compare") if data_bake_compare else "")
+	var written := Report.write(result, Report.directory().path_join("data_compact_bake_compare" if data_compact_compare else "data_bake_compare") if data_bake_compare else "")
 	var status := "COMPLETE" if reason.is_empty() else "INTERRUPTED: " + reason
 	if written.ok:
 		status += "\n" + str(written.path)

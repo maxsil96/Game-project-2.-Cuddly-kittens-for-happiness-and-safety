@@ -37,6 +37,7 @@ var station_clock: StationClock
 var status: Label
 var time_status: CommandButton
 var _time_target := 1
+var _time_accelerated := false
 var fps_status: Label
 var _fps_timer: Timer
 var buttons: Array[Softkey] = []
@@ -268,6 +269,10 @@ func _draw_fascia() -> void:
 
 func configure_time_rate(caption: String, rate: int, available: bool) -> void:
 	_time_target = 5 if rate == 1 else 1
+	var accelerated := rate == 5
+	if accelerated != _time_accelerated:
+		_time_accelerated = accelerated
+		ConsoleFascia.style_status_command(time_status, _palette, _time_accelerated)
 	var binding: Array = ["time_rate", _time_target] if available else []
 	time_status.set_command_binding(binding)
 	if time_status.disabled != not available:
@@ -315,7 +320,8 @@ func apply_palette(id: String) -> void:
 	fascia.queue_redraw()
 	alert_bar.apply_palette(id)
 	execution_indicator.set_palette(id)
-	ConsoleFascia.style_status_command(time_status, id)
+	ConsoleFascia.style_status_command(time_status, id, _time_accelerated)
+	fps_status.add_theme_color_override("font_color", Palettes.color(id, "muted"))
 	station_clock.apply_palette(id)
 	maintenance_toggle.apply_palette(id)
 	if _maintenance_frame.visible:

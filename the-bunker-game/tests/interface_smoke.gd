@@ -6326,6 +6326,12 @@ func _test_compact_shell_layout() -> void:
 			check(is_equal_approx(toggle_rect.size.x, 112.0) and toggle_rect.end.is_equal_approx(strip.end), "Fixed maintenance toggle remains at strip right edge")
 			check(alert_rect.end.x < toggle_rect.position.x and not shell.maintenance_toggle.available and is_equal_approx(alert_rect.position.y, toggle_rect.position.y) and is_equal_approx(alert_rect.size.y, toggle_rect.size.y), "Alert register and maintenance control align and have separate input regions")
 			check(not bool(shell.maintenance_toggle.call("lamp_on")), "Unavailable maintenance is dark")
+			# Check the actual B2.1 cap's nominal label allocation at the
+			# native logical size (not a screenshot/pixel-fidelity assertion).
+			var maintenance_font: Font = shell.maintenance_toggle.get_theme_default_font()
+			var label_width: float = toggle_rect.size.x - 2.0 - 6.0 - 12.0 - 4.0
+			check(maintenance_font.get_string_size("MAINTENANCE", HORIZONTAL_ALIGNMENT_LEFT, -1, 10).x <= label_width and maintenance_font.get_string_size("MODE", HORIZONTAL_ALIGNMENT_LEFT, -1, 10).x <= label_width, "Compact maintenance captions fit between striped shoulders")
+			check(toggle_rect.size.y >= 38.0 and label_width >= 28.0, "Compact maintenance cap retains lamp and caption allocation")
 			check(not shell._maintenance_frame.visible, "Maintenance frame hidden in normal mode")
 			shell.set_maintenance_state(true, true)
 			var inner_frame := workspace.grow(Shell.MAINTENANCE_FRAME_INNER)

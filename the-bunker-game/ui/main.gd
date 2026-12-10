@@ -364,6 +364,12 @@ func _report_baked_switch(generation: int) -> void:
 	if _data_compact_pilot and is_instance_valid(_archive_page):
 		print("DEBUG DATA COMPACT: ", _archive_page.compact_bake_status())
 	_baked_rendering_notice = "BAKED %d/%d" % [status.baked,status.total] if status.requested else "PROCEDURAL"
+	if status.requested and is_instance_valid(_archive_page):
+		var cartridges: Dictionary = _archive_page.cartridge_bake_status()
+		var compact: Dictionary = _archive_page.compact_bake_status()
+		var data_total := int(cartridges.total) + int(compact.total)
+		if data_total > 0:
+			_baked_rendering_notice = "BAKED S%d/%d D%d/%d" % [status.baked,status.total,int(cartridges.baked)+int(compact.baked),data_total]
 	_update_status()
 	await get_tree().create_timer(3.0, true, false, true).timeout
 	if generation != _baked_switch_generation or not is_inside_tree():

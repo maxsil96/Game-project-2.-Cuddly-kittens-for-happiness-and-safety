@@ -18,7 +18,7 @@ func set_baked_profile(profile: Resource, slot: int, shelf: Control, enabled: bo
 	_slot = slot
 	_shelf = shelf
 	_enabled = enabled
-	set_notify_transform(enabled)
+	set_notify_transform(enabled and profile != null)
 	if enabled and profile != null and not is_instance_valid(_skin) and is_inside_tree():
 		_skin = Node2D.new()
 		_skin.name = "CartridgeBakedSkin"
@@ -30,6 +30,7 @@ func set_baked_profile(profile: Resource, slot: int, shelf: Control, enabled: bo
 		visibility_changed.connect(_sync_skin_visibility)
 	if not enabled or profile == null:
 		_fallback("missing_profile" if enabled else "procedural")
+		_release_skin()
 	queue_redraw()
 
 func _paint_atlas() -> void:
@@ -47,7 +48,7 @@ func _notification(what: int) -> void:
 		_fallback("geometry_pending")
 		queue_redraw()
 
-func _exit_tree() -> void:
+func _release_skin() -> void:
 	if is_instance_valid(_skin):
 		_skin.hide()
 		_skin.queue_free()
@@ -55,8 +56,14 @@ func _exit_tree() -> void:
 	if visibility_changed.is_connected(_sync_skin_visibility):
 		visibility_changed.disconnect(_sync_skin_visibility)
 	_atlas = null
-	_profile = null
 	_binding_key.clear()
+
+func _exit_tree() -> void:
+	_release_skin()
+	_profile = null
+
+func has_baked_resources() -> bool:
+	return _profile != null or _atlas != null or is_instance_valid(_skin)
 
 func baked_skin_status() -> String:
 	return _status if is_visible_in_tree() else "hidden"

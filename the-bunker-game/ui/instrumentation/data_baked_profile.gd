@@ -91,21 +91,31 @@ static func regions_valid(entries: Dictionary, atlas_size: Vector2i, physical: V
 			occupied.append(padded)
 	return true
 
-static func load_profile(driver: String, physical: Vector2i, palette: String) -> Resource:
+# The optional provider is application-owned and caches only source hashes,
+# never a Resource or a mutable view. Standalone callers still hash directly.
+static func load_profile(driver: String, physical: Vector2i, palette: String, hash_provider: Callable = Callable(), timing: Dictionary = {}) -> Resource:
 	var path := profile_path(driver, physical, palette)
-	if not ResourceLoader.exists(path):
+	var started := Time.get_ticks_usec()
+	var exists := ResourceLoader.exists(path)
+	timing["exists_us"] = Time.get_ticks_usec() - started
+	if not exists:
 		return null
+	started = Time.get_ticks_usec()
 	var profile := ResourceLoader.load(path) as Resource
+	timing["resource_us"] = Time.get_ticks_usec() - started
 	if profile == null or profile.get_meta("schema", 0) != SCHEMA or profile.get_meta("driver", "") != driver or profile.get_meta("physical", Vector2i.ZERO) != physical or profile.get_meta("palette", "") != palette:
 		return null
 	# Developer-only pilot: fail closed when source fingerprints cannot be
 	# read (e.g. exported source is absent). Export support is a later gate.
-	var hashes := source_hashes()
+	started = Time.get_ticks_usec()
+	var hashes: Dictionary = hash_provider.call() if hash_provider.is_valid() else source_hashes()
+	timing["hash_us"] = Time.get_ticks_usec() - started
 	if hashes.is_empty() or profile.get_meta("sources", {}) != hashes:
 		return null
+	started = Time.get_ticks_usec()
 	var atlas := profile.get_meta("atlas", null) as Texture2D
 	if atlas == null or Vector2i(atlas.get_size()) != profile.get_meta("atlas_size", Vector2i.ZERO):
 		return null
-	if not regions_valid(profile.get_meta("entries", {}), Vector2i(atlas.get_size()), physical):
-		return null
-	return profile
+	var valid := regions_valid(profile.get_meta("entries", {}), Vector2i(atlas.get_size()), physical)
+	timing["regions_us"] = Time.get_ticks_usec() - started
+	return profile if valid else null

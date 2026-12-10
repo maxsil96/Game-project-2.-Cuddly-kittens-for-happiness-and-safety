@@ -478,6 +478,13 @@ func _process(_delta: float) -> void:
 		row["coverage_end"] = end_coverage
 		row["entry_prepare_us"] = _entry_prepare_us
 		row["entry_first_process_us"] = _entry_first_process_us
+		var acquisition: Dictionary = app._archive_page.cartridge_acquisition_status()
+		row["cartridge_acquisition"] = acquisition
+		var visible_baked: bool = bool(row.data_baked) and row.page != "data_reader_expanded"
+		if int(acquisition.attempts) != (1 if visible_baked else 0) or int(acquisition.retained_slots) != (6 if visible_baked else 0):
+			environment["failed_acquisition"] = acquisition
+			_finish("DATA bake acquisition/lifetime mismatch")
+			return
 		if not bool(end_coverage.valid):
 			environment["failed_coverage"] = end_coverage
 			_finish("DATA bake activation mismatch at sample end")

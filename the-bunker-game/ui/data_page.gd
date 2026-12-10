@@ -153,6 +153,8 @@ var _generated_page_label: Label
 var _binder_styles := StyleBoxEmpty.new()
 var _cartridge_baking := false
 var _cartridge_refresh_pending := false
+var _cartridge_active_key: Array = []
+var _cartridge_acquisition := {"attempts":0, "releases":0, "last":{}}
 var _cartridge_capture_mode := ""
 var _cartridge_capture_state: Array = []
 
@@ -308,6 +310,7 @@ func _ready() -> void:
 	mouse_filter = Control.MOUSE_FILTER_STOP
 	gui_input.connect(_empty_shelf_input)
 	_build_archive()
+	_shelf_frame.visibility_changed.connect(_cartridge_shelf_visibility_changed)
 
 func _build_archive() -> void:
 	var body := HBoxContainer.new()
@@ -1062,8 +1065,8 @@ func _draw_binder(button: CartridgeButton, name: String) -> void:
 	var visual: Array = [bool(state[2]), button.is_hovered(), button.is_pressed()] if _cartridge_capture_state.is_empty() else _cartridge_capture_state
 	button.paint(palette_id, BINDER_NAMES[name], BINDER_CODES[name], int(state[0]), int(state[1]), bool(visual[0]), bool(visual[1]), bool(visual[2]), _cartridge_capture_mode)
 
-# Only the explicit developer pilot enables this path. One profile is
-# shared by the six visible slot controls, never cached in station state.
+# Explicit pilot only. Source identity belongs to the application pool;
+# the visible shelf owns its profile and releases it on hide/disable/exit.
 func set_cartridge_baking(enabled: bool) -> void:
 	_cartridge_baking = enabled and DisplayServer.get_name() != "headless"
 	if not is_inside_tree() or workspace != "ARCHIVE":
@@ -1072,23 +1075,61 @@ func set_cartridge_baking(enabled: bool) -> void:
 		get_viewport().size_changed.connect(_schedule_cartridge_profile)
 	_refresh_cartridge_profile()
 
+func _cartridge_shelf_visibility_changed() -> void:
+	if not _cartridge_baking:
+		return
+	if _shelf_frame.is_visible_in_tree():
+		_schedule_cartridge_profile()
+	else:
+		_refresh_cartridge_profile()
+
 func _schedule_cartridge_profile() -> void:
-	if _cartridge_refresh_pending or not _cartridge_baking:
+	if _cartridge_refresh_pending or not _cartridge_baking or not is_instance_valid(_shelf_frame) or not _shelf_frame.is_visible_in_tree():
 		return
 	_cartridge_refresh_pending = true
 	_refresh_cartridge_profile.call_deferred()
 
-func _refresh_cartridge_profile() -> void:
-	_cartridge_refresh_pending = false
-	if not is_inside_tree():
-		return
-	var profile: Resource
-	if _cartridge_baking:
-		profile = DataBakeProfile.load_profile(RenderingServer.get_current_rendering_driver_name(), get_window().size, palette_id)
+func _bind_cartridge_profile(profile: Resource, enabled: bool) -> void:
 	for slot in range(FILTERS.size()):
 		var button := _categories.get(FILTERS[slot]) as CartridgeButton
 		if button != null:
-			button.set_baked_profile(profile, slot, _shelf_frame, _cartridge_baking)
+			button.set_baked_profile(profile, slot, _shelf_frame, enabled)
+
+func _refresh_cartridge_profile() -> void:
+	_cartridge_refresh_pending = false
+	if not is_inside_tree() or not is_instance_valid(_shelf_frame):
+		return
+	if not _cartridge_baking or not _shelf_frame.is_visible_in_tree():
+		if not _cartridge_active_key.is_empty():
+			_cartridge_active_key.clear()
+			_bind_cartridge_profile(null, false)
+			_cartridge_acquisition["releases"] = int(_cartridge_acquisition.releases) + 1
+		return
+	var driver := RenderingServer.get_current_rendering_driver_name()
+	var physical := get_window().size
+	var key := [driver, physical, palette_id]
+	if key == _cartridge_active_key:
+		return
+	_cartridge_active_key = key
+	var started := Time.get_ticks_usec()
+	var timing := {}
+	var profile := shared_resources.acquire_data_cartridge_profile(driver, physical, palette_id, timing)
+	var acquired := Time.get_ticks_usec()
+	_bind_cartridge_profile(profile, true)
+	timing["bind_us"] = Time.get_ticks_usec() - acquired
+	timing["total_us"] = Time.get_ticks_usec() - started
+	timing["valid"] = profile != null
+	_cartridge_acquisition["attempts"] = int(_cartridge_acquisition.attempts) + 1
+	_cartridge_acquisition["last"] = timing
+
+func cartridge_acquisition_status() -> Dictionary:
+	var retained := 0
+	for button in _categories.values():
+		if button.has_baked_resources():
+			retained += 1
+	var result := _cartridge_acquisition.duplicate(true)
+	result["retained_slots"] = retained
+	return result
 
 func cartridge_bake_status() -> Dictionary:
 	var counts := {}

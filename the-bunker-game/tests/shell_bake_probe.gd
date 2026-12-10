@@ -6,6 +6,14 @@ const ProbeKey = preload("res://tests/shell_bake_probe_key.gd")
 const Report = preload("res://simulation/debug/profile_report.gd")
 const STATES := ["disabled", "normal", "selected", "pressed", "selected_pressed"]
 const MARGIN := 4
+# All four share the same sibling CanvasItem and differ only in filter
+# and transform. The v1 same-item linear path is a separate control.
+const METHODS := [
+	{"id":"M1","filter":CanvasItem.TEXTURE_FILTER_LINEAR,"physical":false},
+	{"id":"M2","filter":CanvasItem.TEXTURE_FILTER_NEAREST,"physical":false},
+	{"id":"M3","filter":CanvasItem.TEXTURE_FILTER_LINEAR,"physical":true},
+	{"id":"M4","filter":CanvasItem.TEXTURE_FILTER_NEAREST,"physical":true}
+]
 # Laptop exact first-slot observation from PR #87 QUICK. Other targets are
 # synthetic first-slot projections, not measured hardware/layout signatures.
 const TARGETS := [
@@ -15,6 +23,8 @@ const TARGETS := [
 ]
 var _viewport: SubViewport
 var _back: ColorRect
+var _playback: Node2D
+var _playback_rect := Rect2()
 var _key: ProbeKey
 var _label: Label
 var _output := ""
@@ -42,27 +52,58 @@ static func compare_pixels(a: Image, b: Image) -> Dictionary:
 	if x.size() != y.size() or x.size() != a.get_width() * a.get_height() * 4:
 		return {"valid":false,"exact":false}
 	var different := 0
+	var different_over_one := 0
 	var max_delta := 0
 	var total := 0
 	var min_xy := Vector2i(a.get_width(), a.get_height())
 	var max_xy := Vector2i(-1,-1)
 	for offset in range(0,x.size(),4):
 		var changed := false
+		var pixel_max := 0
 		for channel in range(4):
 			var delta := absi(int(x[offset+channel]) - int(y[offset+channel]))
 			if delta > 0:
 				changed = true
 				max_delta = maxi(max_delta,delta)
+				pixel_max = maxi(pixel_max,delta)
 				total += delta
 		if changed:
 			different += 1
+			if pixel_max > 1:
+				different_over_one += 1
 			var point := Vector2i((offset >> 2) % a.get_width(), floori(float(offset >> 2) / a.get_width()))
 			min_xy = min_xy.min(point)
 			max_xy = max_xy.max(point)
 	return {"valid":true,"exact":different == 0,"different_pixels":different,
 		"pixels":a.get_width()*a.get_height(),"max_channel_delta":max_delta,
+		"pixels_over_one":different_over_one,
 		"mean_absolute_channel_delta":float(total)/x.size(),
 		"diff_bounds":str(Rect2i(min_xy,max_xy-min_xy+Vector2i.ONE)) if different > 0 else ""}
+
+# A full-button discrepancy outside native foreground coverage cannot
+# be attributed solely to compositing the native text or indicator lights.
+static func outside_foreground_differences(skin: Image, native_full: Image, replay_full: Image) -> int:
+	if skin == null or native_full == null or replay_full == null or skin.get_size() != native_full.get_size() or skin.get_size() != replay_full.get_size():
+		return -1
+	var a := skin.get_data()
+	var b := native_full.get_data()
+	var c := replay_full.get_data()
+	if a.size() != b.size() or a.size() != c.size() or a.size() != skin.get_width()*skin.get_height()*4:
+		return -1
+	var count := 0
+	for offset in range(0,a.size(),4):
+		var foreground := false
+		var mismatch := false
+		for channel in range(4):
+			foreground = foreground or a[offset+channel] != b[offset+channel]
+			mismatch = mismatch or b[offset+channel] != c[offset+channel]
+		if mismatch and not foreground:
+			count += 1
+	return count
+
+static func playback_geometry(method: Dictionary, item_transform: Transform2D, destination: Rect2, dims: Vector2i) -> Dictionary:
+	return {"transform":Transform2D.IDENTITY if method.physical else item_transform,
+		"rect":Rect2(Vector2.ZERO,Vector2(dims)) if method.physical else destination}
 
 func _ready() -> void:
 	if DisplayServer.get_name() == "headless":
@@ -93,21 +134,27 @@ func _ready() -> void:
 	_back = ColorRect.new()
 	_back.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	_viewport.add_child(_back)
+	_playback = Node2D.new()
+	_playback.hide()
+	_playback.draw.connect(_draw_playback)
+	_viewport.add_child(_playback)
 	_key = ProbeKey.new()
 	_key.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	_key.texture_filter = CanvasItem.TEXTURE_FILTER_LINEAR
 	_key.theme = P.make_theme("amber")
 	_viewport.add_child(_key)
-	_output = Report.directory().path_join("shell_bake_probe_%s_%d" % [Time.get_datetime_string_from_system(true).replace(":","-"),OS.get_process_id()])
+	_output = Report.directory().path_join("shell_bake_probe_v2_%s_%d" % [Time.get_datetime_string_from_system(true).replace(":","-"),OS.get_process_id()])
 	if DirAccess.make_dir_recursive_absolute(_output) != OK:
 		_fail("Cannot create output directory")
 		return
 	_report = Report.metadata()
-	_report.merge({"protocol":"shell-bake-probe-v1","renderer":RenderingServer.get_current_rendering_method(),
+	_report.merge({"protocol":"shell-bake-probe-v2","renderer":RenderingServer.get_current_rendering_method(),
 		"driver":RenderingServer.get_current_rendering_driver_name(),"gpu":RenderingServer.get_video_adapter_name(),
 		"source_sha256":FileAccess.get_sha256("res://ui/instrumentation/instrument_softkey.gd"),
 		"palette_sha256":FileAccess.get_sha256("res://ui/palettes.gd"),
-		"filter":"linear; integer-aligned destination; opaque fascia crop",
+		"filter":"four sibling replay modes; native foreground linear; v1 same-item linear control; opaque fascia crop",
+		"methods":METHODS,"probe_sha256":FileAccess.get_sha256("res://tests/shell_bake_probe.gd"),
+		"probe_key_sha256":FileAccess.get_sha256("res://tests/shell_bake_probe_key.gd"),
 		"states":STATES,"targets":[],"palette_mapping":[],"complete":false})
 	await _run()
 
@@ -141,8 +188,23 @@ func _setup_state(state: String) -> void:
 	_key.flashing = state in ["pressed","selected_pressed"]
 	_key.queue_redraw()
 
+func _draw_playback() -> void:
+	if _key.atlas != null:
+		_playback.draw_texture_rect_region(_key.atlas,_playback_rect,_key.region,Color.WHITE,false,true)
+
+func _configure_playback(method: Dictionary, dims: Vector2i) -> Dictionary:
+	var geometry := playback_geometry(method,_key.get_global_transform_with_canvas(),_key.destination,dims)
+	_playback.transform = geometry.transform
+	_playback_rect = geometry.rect
+	_playback.texture_filter = method.filter
+	_playback.queue_redraw()
+	return {"transform":str(_playback.get_global_transform_with_canvas()),"rect":str(_playback_rect),
+		"filter":int(_playback.texture_filter),"foreground_filter":int(_key.texture_filter)}
+
 func _capture(path: int) -> Image:
 	_key.paint_path = path
+	_playback.visible = path in [ProbeKey.Path.ATLAS_SKIN,ProbeKey.Path.ATLAS_FULL]
+	_playback.queue_redraw()
 	_key.queue_redraw()
 	# Wait until queued CanvasItem redraws and actual viewport rendering have
 	# completed. The offscreen target remains active only in this dev scene.
@@ -191,6 +253,12 @@ func _run() -> void:
 	var total := 0
 	var exact := 0
 	var mapping_valid := true
+	var control_exact := 0
+	var repeat_exact := 0
+	var method_totals := {}
+	for method in METHODS:
+		method_totals[method.id] = {"cases":0,"skin_exact":0,"full_exact":0,
+			"skin_max_delta":0,"full_max_delta":0,"full_outside_foreground":0,"full_pixels_over_one":0}
 	for target in TARGETS:
 		var g := projection(target)
 		var dims: Vector2i = g.size
@@ -264,31 +332,62 @@ func _run() -> void:
 			var palette_entry := {"id":palette,"atlas":filename,"sha256":FileAccess.get_sha256(atlas_path),
 				"rgba8_bytes":loaded.get_width()*loaded.get_height()*4,"png_roundtrip":png_check,"states":[]}
 			entry.palettes.append(palette_entry)
-			# Export native and baked side by side for visual review. Comparisons
-			# themselves use unmodified capture bytes, not the montage.
-			var montage := Image.create_empty(dims.x*2,dims.y*STATES.size(),false,Image.FORMAT_RGBA8)
+			# One pair of montages per target/palette: native then M1–M4.
+			# No display rescaling or recompression in the measured images.
+			var full_montage := Image.create_empty(dims.x*(1+METHODS.size()),dims.y*STATES.size(),false,Image.FORMAT_RGBA8)
+			var skin_montage := Image.create_empty(dims.x*(1+METHODS.size()),dims.y*STATES.size(),false,Image.FORMAT_RGBA8)
 			for i in range(STATES.size()):
 				_setup_state(STATES[i])
 				_key.region = Rect2(0,i*dims.y,dims.x,dims.y)
-				var replay := await _capture(ProbeKey.Path.ATLAS_FULL)
-				if not _valid_capture(replay,dims):
-					_fail("Invalid baked replay")
+				var repeated := await _capture(ProbeKey.Path.NATIVE_FULL)
+				var repeat_diff := compare_pixels(native[i],repeated)
+				var legacy := await _capture(ProbeKey.Path.LEGACY_FULL)
+				var legacy_diff := compare_pixels(native[i],legacy)
+				if not repeat_diff.valid or not legacy_diff.valid:
+					_fail("Invalid reference/control capture")
 					return
-				var diff := compare_pixels(native[i],replay)
-				if not diff.valid:
-					_fail("Invalid comparison")
-					return
-				total += 1
-				if diff.exact:
-					exact += 1
-				palette_entry.states.append({"state":STATES[i],"region":[0,i*dims.y,dims.x,dims.y],"comparison":diff})
-				montage.blit_rect(native[i],Rect2i(Vector2i.ZERO,dims),Vector2i(0,i*dims.y))
-				montage.blit_rect(replay,Rect2i(Vector2i.ZERO,dims),Vector2i(dims.x,i*dims.y))
-			var review := "%s_%s_compare.png" % [target.id,palette]
-			if montage.save_png(_output.path_join(review)) != OK:
-				_fail("Failed to save visual comparison")
+				repeat_exact += int(repeat_diff.exact)
+				control_exact += int(legacy_diff.exact)
+				var state_entry := {"state":STATES[i],"region":[0,i*dims.y,dims.x,dims.y],
+					"native_repeat":repeat_diff,"legacy_v1_full":legacy_diff,"methods":[]}
+				palette_entry.states.append(state_entry)
+				full_montage.blit_rect(native[i],Rect2i(Vector2i.ZERO,dims),Vector2i(0,i*dims.y))
+				skin_montage.blit_rect(skins[i],Rect2i(Vector2i.ZERO,dims),Vector2i(0,i*dims.y))
+				for method_index in range(METHODS.size()):
+					var method: Dictionary = METHODS[method_index]
+					_label.text = "MERIDIAN // SHELL BAKE PROBE V2\n%s / %s / %s / %s" % [target.id,palette,STATES[i],method.id]
+					var placement := _configure_playback(method,dims)
+					var replay_skin := await _capture(ProbeKey.Path.ATLAS_SKIN)
+					var replay_full := await _capture(ProbeKey.Path.ATLAS_FULL)
+					var skin_diff := compare_pixels(skins[i],replay_skin)
+					var full_diff := compare_pixels(native[i],replay_full)
+					var outside := outside_foreground_differences(skins[i],native[i],replay_full)
+					if not skin_diff.valid or not full_diff.valid or outside < 0:
+						_fail("Invalid replay comparison")
+						return
+					total += 2
+					exact += int(skin_diff.exact) + int(full_diff.exact)
+					var summary: Dictionary = method_totals[method.id]
+					summary.cases += 1
+					summary.skin_exact += int(skin_diff.exact)
+					summary.full_exact += int(full_diff.exact)
+					summary.skin_max_delta = maxi(summary.skin_max_delta,skin_diff.max_channel_delta)
+					summary.full_max_delta = maxi(summary.full_max_delta,full_diff.max_channel_delta)
+					summary.full_outside_foreground += outside
+					summary.full_pixels_over_one += int(full_diff.pixels_over_one)
+					state_entry.methods.append({"id":method.id,"placement":placement,"skin":skin_diff,"full":full_diff,
+						"full_differences_outside_native_foreground":outside})
+					var offset := Vector2i((method_index+1)*dims.x,i*dims.y)
+					full_montage.blit_rect(replay_full,Rect2i(Vector2i.ZERO,dims),offset)
+					skin_montage.blit_rect(replay_skin,Rect2i(Vector2i.ZERO,dims),offset)
+			var full_review := "%s_%s_full_compare.png" % [target.id,palette]
+			var skin_review := "%s_%s_skin_compare.png" % [target.id,palette]
+			if full_montage.save_png(_output.path_join(full_review)) != OK or skin_montage.save_png(_output.path_join(skin_review)) != OK:
+				_fail("Failed to save visual comparisons")
 				return
-			palette_entry["comparison_image"] = review
+			palette_entry["full_comparison_image"] = full_review
+			palette_entry["skin_comparison_image"] = skin_review
+			_playback.hide()
 			_key.atlas = null
 		for state in STATES:
 			var images: Array[Image] = []
@@ -308,11 +407,22 @@ func _run() -> void:
 	_viewport.render_target_update_mode = SubViewport.UPDATE_DISABLED
 	_report["comparisons"] = total
 	_report["exact_comparisons"] = exact
+	_report["method_totals"] = method_totals
+	_report["legacy_v1_full_exact"] = control_exact
+	_report["native_repeat_exact"] = repeat_exact
+	_report["montage_columns"] = ["native","M1","M2","M3","M4"]
 	_report["palette_mapping_valid"] = mapping_valid
-	_report["complete"] = total == TARGETS.size() * P.IDS.size() * STATES.size()
+	_report["complete"] = total == TARGETS.size() * P.IDS.size() * STATES.size() * METHODS.size() * 2
 	_report["all_pixel_exact"] = exact == total
 	if not _write_report():
 		_fail("Cannot write manifest")
 		return
-	_label.text = "MERIDIAN // SHELL BAKE PROBE COMPLETE\nExact pixel comparisons: %d / %d\n%s\nESC TO EXIT" % [exact,total,_output]
+	var lines: Array[String] = ["MERIDIAN // SHELL BAKE PROBE V2 COMPLETE",
+		"Native repeat exact: %d / 60   |   V1 control exact: %d / 60" % [repeat_exact,control_exact]]
+	for method in METHODS:
+		var s: Dictionary = method_totals[method.id]
+		lines.append("%s: skin exact %d / %d | full exact %d / %d | max channel delta %d" % [method.id,s.skin_exact,s.cases,s.full_exact,s.cases,s.full_max_delta])
+	lines.append(_output)
+	lines.append("ESC TO EXIT")
+	_label.text = "\n".join(lines)
 	print(_label.text)

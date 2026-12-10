@@ -486,7 +486,14 @@ static func _check_bake_probe_math(check: Callable) -> void:
 	check.call(same.valid and same.exact and same.different_pixels == 0, "Bake comparison accepts identical pixel data")
 	b.set_pixel(1,0,Color.WHITE)
 	var diff := BakeProbe.compare_pixels(a,b)
-	check.call(diff.valid and not diff.exact and diff.different_pixels == 1 and diff.max_channel_delta == 255, "Bake comparison detects one changed pixel")
+	check.call(diff.valid and not diff.exact and diff.different_pixels == 1 and diff.max_channel_delta == 255 and diff.pixels_over_one == 1, "Bake comparison detects one changed pixel")
+	check.call(BakeProbe.outside_foreground_differences(a,a,b) == 1 and BakeProbe.outside_foreground_differences(a,b,a) == 0, "Bake comparison isolates differences outside native foreground")
+	var transform := Transform2D(0.0,laptop.scale,0.0,laptop.origin)
+	for method in BakeProbe.METHODS:
+		var placement := BakeProbe.playback_geometry(method,transform,laptop.destination,laptop.size)
+		var actual: Rect2 = placement.transform * placement.rect
+		check.call(actual.position.is_zero_approx() and actual.size.is_equal_approx(Vector2(laptop.size)), "All four replay modes target identical integer pixel coverage")
+		check.call(placement.transform == (Transform2D.IDENTITY if method.physical else transform), "Physical playback cancels local projection rather than rounding original layout")
 	var images: Array[Image] = [a,a,b,a]
 	var lut := BakeProbe.palette_cardinality(images)
 	check.call(lut.valid and lut.distinct_color_tuples == 2 and lut.ambiguous_amber_colors == 1 and lut.fits_8bit_index, "Palette tuple audit detects ambiguous reference colors")

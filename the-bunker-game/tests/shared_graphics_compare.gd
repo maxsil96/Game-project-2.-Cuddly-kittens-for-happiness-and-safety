@@ -86,7 +86,8 @@ func _capture_shell_geometry() -> Dictionary:
 	for button in app.shell.buttons:
 		geometry.buttons.append({"size": [button.size.x, button.size.y], "vertical": button.vertical,
 			"canvas_transform": str(button.get_global_transform_with_canvas()),
-			"screen_transform": str(button.get_screen_transform())})
+			"screen_transform": str(button.get_screen_transform()),
+			"skin": button.baked_skin_status() if button.has_method("baked_skin_status") else "procedural"})
 	return geometry
 
 # Reverse all four combinations, not just the timing switch.
@@ -328,6 +329,7 @@ func _process(_delta: float) -> void:
 		row["canvas_primitives_mean"] = float(_primitive_sum) / _canvas_samples
 	if not _shared_tier.is_empty():
 		row["shell_geometry"] = _shell_geometry
+		row["shell_geometry_end"] = _capture_shell_geometry()
 		if app.station_session.time_rate() != int(row.rate):
 			_finish("shared case time rate changed")
 			return

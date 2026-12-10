@@ -154,3 +154,12 @@ Assert-Rejected { Assert-SharedReport $sharedReport 'abc' 'Quick' } 'frozen shar
 $sharedRows[1].publications = 0
 Assert-Rejected { Assert-SharedReport $sharedReport 'abc' 'Standard' } 'wrong shared tier'
 Write-Host 'Shared-shell benchmark tooling checks passed.'
+
+# A requested baked comparison is not allowed to pass with fallback slots.
+foreach ($r in $sharedRows) {
+    $r.shell_geometry = @{buttons=@(1..10 | ForEach-Object { @{skin='baked'} })}
+    $r | Add-Member -NotePropertyName shell_geometry_end -NotePropertyValue @{buttons=@(1..10 | ForEach-Object { @{skin='baked'} })} -Force
+}
+Assert-Equal @(Assert-SharedReport $sharedReport 'abc' 'Quick' 'baked').Count 6 'full baked coverage'
+$sharedRows[0].shell_geometry_end.buttons[0].skin = 'geometry_mismatch'
+Assert-Rejected { Assert-SharedReport $sharedReport 'abc' 'Quick' 'baked' } 'baked fallback rejected'

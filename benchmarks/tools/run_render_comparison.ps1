@@ -11,6 +11,7 @@ param(
     [switch]$CompareRenderThreads,
     [ValidateSet('Quick','Standard','Full')][string]$SharedTier,
     [switch]$ReverseSharedOrder,
+    [switch]$BakedCandidate,
     [ValidateRange(60,600)][int]$RunTimeoutSeconds = 120,
     [ValidateRange(60,1800)][int]$ImportTimeoutSeconds = 600
 )
@@ -18,8 +19,9 @@ Set-StrictMode -Version Latest
 $ErrorActionPreference = 'Stop'
 if ($SharedTier -and ($CompareBackends -or $CompareRenderThreads)) { throw 'SharedTier is separate from the COMMS diagnostics.' }
 if ($ReverseSharedOrder -and -not $SharedTier) { throw 'ReverseSharedOrder requires SharedTier.' }
+if ($BakedCandidate -and -not $SharedTier) { throw 'BakedCandidate requires SharedTier.' }
 if ($SharedTier) {
-    if (-not $PSBoundParameters.ContainsKey('BaselineRef')) { $BaselineRef = 'c0be50da60813e002459edc131d55aa5c518aafe' }
+    if (-not $PSBoundParameters.ContainsKey('BaselineRef')) { $BaselineRef = if ($BakedCandidate) { 'b8677c1d03825911612b38624a0f21fd0bf5a8b7' } else { 'c0be50da60813e002459edc131d55aa5c518aafe' } }
     if (-not $PSBoundParameters.ContainsKey('RunTimeoutSeconds')) { $RunTimeoutSeconds = switch ($SharedTier) { Quick { 90 } Standard { 240 } Full { 600 } } }
 }
 if ($CompareRenderThreads -and ($CompareBackends -or $PSBoundParameters.ContainsKey('BaselineRef'))) {
@@ -277,7 +279,7 @@ function Get-SharedPlan([string]$Tier) {
         }
     }
 }
-function Assert-SharedReport($Report,[string]$Revision,[string]$Tier) {
+function Assert-SharedReport($Report,[string]$Revision,[string]$Tier,[string]$Skin = '') {
     $d = $Report.data
     $plan = @(Get-SharedPlan $Tier)
     $sample = switch ($Tier) { Quick { 3000000 } Standard { 5000000 } Full { 10000000 } }
@@ -293,6 +295,14 @@ function Assert-SharedReport($Report,[string]$Revision,[string]$Tier) {
             $r.wall_us -lt $sample -or $r.frames -le 0 -or $r.canvas_samples -le 0 -or
             $r.sample_end_unix_seconds -le $r.sample_start_unix_seconds -or @($r.shell_geometry.buttons).Count -ne 10) {
             throw "Unexpected shared-shell workload at case $i"
+        }
+        if ($Skin) {
+            foreach ($geometry in @($r.shell_geometry,$r.shell_geometry_end)) {
+                if (@($geometry.buttons).Count -ne 10) { throw "Missing skin coverage at case $i" }
+                foreach ($button in $geometry.buttons) {
+                    if ($button.skin -ne $Skin) { throw "Expected $Skin skin at case $i; observed $($button.skin)" }
+                }
+            }
         }
         if (($r.frozen -and ($r.advanced_seconds -ne 0 -or $r.publications -ne 0)) -or
             (-not $r.frozen -and ($r.advanced_seconds -le 0 -or $r.publications -le 0))) { throw "Invalid advancement at case $i" }
@@ -401,6 +411,7 @@ function Run-Case([string]$Label,[string]$Worktree,[string]$Revision,[bool]$Samp
     Write-Host "Running $Label / $mode / $backendName. Do not change focus until the game closes."
     $launchArgs = if ($Driver) { "--rendering-method gl_compatibility --rendering-driver $Driver $scene" } else { $scene }
     if ($SharedTier) { $launchArgs += " -- --shared-tier=$($SharedTier.ToLowerInvariant())" }
+    if ($BakedCandidate -and $Label -eq 'candidate') { $launchArgs += " --shell-baked" }
     if ($ThreadMode) {
         if ($Sample -or $Driver -or $ThreadMode -notin @('safe','separate')) { throw 'Invalid G8 case arguments.' }
         $launchArgs = "--verbose --render-thread $ThreadMode $launchArgs"
@@ -436,7 +447,10 @@ function Run-Case([string]$Label,[string]$Worktree,[string]$Revision,[bool]$Samp
         if ($null -eq $report) { throw "No completed report within timeout ($Label/$mode). Inspect local logs." }
         # Keep interrupted/invalid raw reports locally for failure diagnosis.
         try {
-            if ($SharedTier) { $sharedRows = @(Assert-SharedReport $report $Revision $SharedTier); $row = $sharedRows[0] }
+            if ($SharedTier) {
+                $skin = if ($BakedCandidate) { if ($Label -eq 'candidate') { 'baked' } else { 'procedural' } } else { '' }
+                $sharedRows = @(Assert-SharedReport $report $Revision $SharedTier $skin); $row = $sharedRows[0]
+            }
             else { $row = Assert-Report $report $Revision }
         } catch {
             Copy-Item -LiteralPath $report.file,$report.txt -Destination $tempRoot
@@ -625,7 +639,7 @@ try {
     # Export first: cancellation during cleanup must not lose the summary.
     $bundle = @{
         schema=1; protocol=$(if ($SharedTier) { 'windows-shared-shell-v1' } elseif ($CompareRenderThreads) { 'windows-comms-render-threads-v1' } elseif ($CompareBackends) { 'windows-comms-backends-v1' } else { 'windows-comms-sampler-v1' })
-        shared_tier=$SharedTier; shared_fixture_hashes=$sharedFixtureHashes; reverse_shared_order=[bool]$ReverseSharedOrder
+        shared_tier=$SharedTier; shared_fixture_hashes=$sharedFixtureHashes; reverse_shared_order=[bool]$ReverseSharedOrder; baked_candidate=[bool]$BakedCandidate
         complete=$success; backend_comparison_status=$backendStatus; render_thread_comparison_status=$threadStatus; baseline_revision=$baseline; candidate_revision=$candidate
         requested_sample_seconds=$SampleSeconds; logical_processors=$logical; gpu_counter_class=$gpuClass
         gpu_class_available=($gpuSource -eq 'cim'); gpu_counter_available=$gpuSupported; gpu_counter_source=$gpuSource

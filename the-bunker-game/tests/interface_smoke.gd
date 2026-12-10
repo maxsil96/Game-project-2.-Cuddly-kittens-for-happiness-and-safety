@@ -118,6 +118,7 @@ func _run() -> void:
 	await _test_footer_time_toggle()
 	await _test_footer_station_clock()
 	await _test_configuration_layout()
+	await _test_baked_debug_switch()
 	_test_prepared_strokes()
 	_test_mixed_geometry()
 	_test_gauge_batch()
@@ -5777,6 +5778,53 @@ func _test_footer_station_clock() -> void:
 	check(not clock.show_date and clock.text == _station_clock_caption(session.state.station_datetime(), false) and session.is_config_paused(), "Clock format can change while paused without resuming")
 	app._dispatch(0)
 	check(not session.is_config_paused() and session.time_rate() == 5, "Clock interaction preserves selected speed")
+	app.queue_free()
+	await process_frame
+
+func _test_baked_debug_switch() -> void:
+	var app = Scene.instantiate()
+	app.station_session = Session.new(TimingFixture.new())
+	root.add_child(app)
+	await process_frame
+	app.station_session.set_physics_process(false)
+	var state: State = app.station_session.state
+	var initial := state.export_state()
+	var content: Node = app.shell.content.get_child(0)
+	var original_page: String = app.page
+	var original_pause: bool = app.station_session.is_config_paused()
+	var key := InputEventKey.new()
+	key.keycode = KEY_P
+	key.pressed = true
+	app._input(key)
+	check(app._baked_rendering_requested and app.shell._baked_pilot, "P requests baked skins without navigation")
+	key.echo = true
+	app._input(key)
+	check(app._baked_rendering_requested, "P echo does not toggle")
+	key.echo = false
+	key.pressed = false
+	app._input(key)
+	check(app._baked_rendering_requested, "P release does not toggle")
+	key.pressed = true
+	key.shift_pressed = true
+	app._input(key)
+	check(app._baked_rendering_requested, "Modified P does not toggle")
+	key.shift_pressed = false
+	app._input(key)
+	check(not app._baked_rendering_requested and not app.shell._baked_pilot, "Second P restores procedural skins")
+	check(app.page == original_page and app.shell.content.get_child(0) == content and app.station_session.state == state
+		and state.export_state() == initial and app.station_session.is_config_paused() == original_pause,
+		"Renderer switch retains current instrument, simulation state and pause")
+	app._dispatch(6)
+	app._open_debug_view()
+	var debug_page: Node = app.shell.content.get_child(0)
+	app._configuration_setting("baked_rendering",true)
+	check(app._baked_rendering_requested and app.shell._baked_pilot and app.shell.content.get_child(0) == debug_page, "Debug menu shares renderer switch without rebuilding")
+	for i in range(4):
+		await process_frame
+	var status: Dictionary = app._baked_rendering_status()
+	check(status.requested and status.total == 12 and status.baked == 0, "Headless missing profile reports fallback rather than baked coverage")
+	app._configuration_setting("baked_rendering",false)
+	check(not app._baked_rendering_requested and not app.shell._baked_pilot, "Debug menu restores procedural")
 	app.queue_free()
 	await process_frame
 

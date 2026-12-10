@@ -521,13 +521,9 @@ class ArchiveStudy:
 			return
 		draw_rect(Rect2(Vector2.ZERO, size), _ink("background"))
 		_text(0, 17, "DATA", 20, "text_bright")
-		_text(0, 32, "LOCAL ARCHIVE", 11, "muted")
+		_text(0, 32, "SOFTWARE MANAGEMENT" if software else "LOCAL ARCHIVE", 11, "muted")
 		_line(Vector2(0,37), Vector2(size.x,37))
 		if software:
-			_plate(Rect2(0,44,size.x,376))
-			_screen(Rect2(6,67,size.x-12,346))
-			_text(12,60,"SOFTWARE / SELECTOR STUDY",12,"accent")
-			_text(18,92,"Software workspace composition is outside this initial archive study.",12,"muted")
 			return
 		var rx := _right_x()
 		var rw := size.x - rx

@@ -8839,6 +8839,7 @@ func _test_archive_media_playback() -> void:
 		var decoder = player._video
 		player._volume_control.value = 0.30
 		check(is_equal_approx(decoder.volume, 0.30) and player._volume_label.text == "VOL 30%", "Styled volume retains native range-to-decoder binding")
+		check(player._technical.text.contains("Video Track Record") and player._technical.text.contains("FRAME 32 × 32") and player._technical.text.contains("AVG RATE ") and not player._technical.text.contains("AVG RATE —"), "Media technical information derives from actual decoded frame and container length")
 		_tap_button_signals(player._buttons.play)
 		check(decoder.paused and player._clock.is_stopped(), "Media pause stops presentation clock")
 		player._buttons.play.button_down.emit()
@@ -8860,7 +8861,7 @@ func _test_archive_media_playback() -> void:
 	else:
 		view.show_reader_record(second, second_record)
 	_tap_button_signals(player._buttons.play)
-	check(player._status == "UNSUPPORTED PAYLOAD" and not player._loaded(), "Non-Ogg payload rejected before decoding")
+	check(player._status == "UNSUPPORTED PAYLOAD" and not player._loaded() and player._technical.text.contains("FRAME —") and player._technical.text.contains("AVG RATE —"), "Non-Ogg payload rejected without stale technical metadata")
 	view.show_reader_record(third, state.archive.record(third))
 	check(player._status == "PAYLOAD UNAVAILABLE" and not player._loaded(), "Mapped but absent third record has explicit state")
 	view.show_reader_record(unmapped, state.archive.record(unmapped))
@@ -9054,7 +9055,7 @@ func _test_data_archive_layout() -> void:
 			check(aperture.size.y >= 120.0 and bar.size.y <= 10.0 and bar.size.x > aperture.size.x * 0.75, "Large video aperture and thin playback strip")
 			for command in player._buttons.values():
 				check(rail.encloses(command.get_global_rect()), "Media transport command stays within left rail")
-			check(rail.encloses(player._volume_control.get_global_rect()) and rail.encloses(player._provenance.get_global_rect()), "Volume and actual metadata stay within left rail")
+			check(rail.encloses(player._volume_control.get_global_rect()) and rail.encloses(player._info_scroll.get_global_rect()), "Volume and actual metadata stay within left rail")
 			var slider: HSlider = player._volume_control
 			var volume_track: StyleBoxFlat = slider.get_theme_stylebox("slider")
 			var volume_thumb := slider.get_theme_icon("grabber")
@@ -9198,8 +9199,13 @@ func _test_data_archive_interface() -> void:
 	await process_frame
 	_press_native(KEY_F20)
 	check(app.page == "data" and app._archive_page._dashboard.visible and app._archive_page._generated_open.disabled, "Empty DATA opens dashboard")
+	var archive_header: Rect2 = app._archive_page._archive_header.get_global_rect()
+	var archive_selector: Rect2 = app._archive_page._workspace_buttons["ARCHIVE"].get_global_rect()
 	app._archive_page._workspace_buttons["SOFTWARE"].pressed.emit()
-	check(app.page == "data_software" and app._archive_page.software_selection.is_empty(), "No fabricated installed entries")
+	await process_frame
+	await process_frame
+	check(app.page == "data_software" and app._archive_page.get_child_count() == 1 and app._archive_page.software_selection.is_empty(), "No fabricated installed entries or placeholder body")
+	check(app._archive_page._archive_header.get_global_rect().is_equal_approx(archive_header) and app._archive_page._workspace_buttons["ARCHIVE"].get_global_rect().is_equal_approx(archive_selector), "Software uses exact archive header and selector placement")
 	_right_click()
 	app._dispatch(6)
 	app._open_debug_view()
@@ -9221,11 +9227,10 @@ func _test_data_archive_interface() -> void:
 	check(app.page == "data_record" and app._archive_page._viewer_body.text.contains("EXAMPLE CORRESPONDENCE") and app.shell.buttons[5].detail == "UNREAD 4", "Exact integrated reader")
 	check(app._archive_page._categories.size() == 6 and app._archive_page._rows.is_empty() and app.station_session.state.network.export_state() == before.network, "Reader retains shelf, no hidden browser, and reads offline")
 	app._archive_page._workspace_buttons["SOFTWARE"].pressed.emit()
-	app._archive_page.select_software("demo.utility")
-	check(app._archive_page._software_title.text == "Data decoder" and app._archive_page.command_slots().is_empty(), "Software inspection unchanged")
+	check(app.page == "data_software" and app._archive_page.get_child_count() == 1 and app._archive_page._workspace_buttons["SOFTWARE"].button_pressed and not app._archive_page._workspace_buttons["ARCHIVE"].button_pressed and app._archive_page.command_slots().is_empty(), "Software remains header-only even with developer package sample")
 	app._dispatch(0)
 	app._dispatch(5)
-	check(app.page == "data_software" and app._archive_page.software_selection == "demo.utility", "Software workspace resumes")
+	check(app.page == "data_software" and app._archive_page.get_child_count() == 1, "Blank software workspace resumes")
 	app._archive_page._workspace_buttons["ARCHIVE"].pressed.emit()
 	check(app.page == "data_record" and app._archive_page.viewer_id == "sample.correspondence.v1", "Archive resumes reader")
 	_right_click()

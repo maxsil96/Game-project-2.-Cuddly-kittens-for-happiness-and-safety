@@ -11,13 +11,6 @@ const ArchiveMediaPlayer = preload("res://ui/archive_media_player.gd")
 const InstrumentDraw = preload("res://ui/instrumentation/instrument_draw.gd")
 const PresentationResources = preload("res://ui/presentation_resources.gd")
 var shared_resources: PresentationResources
-# Presentation-only examples, visible only with the explicit DATA SAMPLES fixture.
-# These are not installed software, capabilities or runtime model records.
-const SOFTWARE_EXAMPLES := {
-	"demo.firmware": {"title": "Network control firmware", "kind": "FIRMWARE", "version": "2.04 (EXAMPLE)", "target": "Network processor (example)", "description": "Illustrates equipment-specific control software. Actual installed versions and supported controls will come from the equipment owner."},
-	"demo.system": {"title": "Station information services", "kind": "SYSTEM SOFTWARE", "version": "1.08 (EXAMPLE)", "target": "Station services (example)", "description": "Illustrates shared station software. No station capability is installed or enabled by this demonstration."},
-	"demo.utility": {"title": "Data decoder", "kind": "UTILITY", "version": "1.00 (EXAMPLE)", "target": "Local records (example)", "description": "Illustrates an operator utility. A future decoder will accept a retained record and appropriate key material. Processing is not implemented."}
-}
 const ROWS := 7
 const LIBRARY_ROWS := 12
 const LIBRARY_COLUMNS := 4
@@ -88,10 +81,6 @@ var viewer_id := ""
 var workspace := "ARCHIVE"
 var software_selection := ""
 var _workspace_buttons: Dictionary = {}
-var _software_rows: Dictionary = {}
-var _software_title: Label
-var _software_details: Label
-var _software_description: Label
 var _index_button: CommandButton
 var reader_expanded := false
 var _reader_expand: CommandButton
@@ -120,7 +109,6 @@ var _visible: Array[Dictionary] = []
 var _records_by_id: Dictionary = {}
 var _category_counts: Dictionary = {}
 var _header_caption := ""
-var _software_examples_available := false
 var _visible_key: Array = []
 var _viewer_content_key: Array = []
 var _viewer_sync_key: Array = []
@@ -145,7 +133,6 @@ var _viewer_mode: Label
 var _reader_content: VBoxContainer
 var _initial_scroll := 0
 var _header_counts: Label
-var _header_mode: Label
 var _header_sort: CommandButton
 var _archive_header: Control
 var _archive_body: HBoxContainer
@@ -163,7 +150,7 @@ var _shelf_summary_keys: Dictionary = {}
 var _generated_page_label: Label
 var _binder_styles := StyleBoxEmpty.new()
 
-func _init(palette: String, position: Dictionary = {}, view_id: String = "", software: bool = false, software_id: String = "") -> void:
+func _init(palette: String, position: Dictionary = {}, view_id: String = "", software: bool = false, _software_id: String = "") -> void:
 	palette_id = palette
 	category = position.get("category", "")
 	if category not in FILTERS:
@@ -175,7 +162,6 @@ func _init(palette: String, position: Dictionary = {}, view_id: String = "", sof
 	library_page = maxi(0, int(position.get("library_page", 0)))
 	newest_first = position.get("newest_first", true)
 	workspace = "SOFTWARE" if software else "ARCHIVE"
-	software_selection = software_id
 	viewer_id = view_id if not software else ""
 	_initial_scroll = int(position.get("scroll", 0))
 	_initial_browser_scroll = int(position.get("browser_scroll", 0))
@@ -238,33 +224,6 @@ func _panel(parent: Control, expand: bool = false, bounded: bool = false) -> VBo
 	return stack
 
 func _build_header() -> void:
-	if workspace == "ARCHIVE":
-		_build_archive_header()
-		return
-	var header := _panel(self)
-	var top := HBoxContainer.new()
-	header.add_child(top)
-	_label(top, "DATA", 22, "text_bright").size_flags_horizontal = Control.SIZE_SHRINK_BEGIN
-	_header_mode = _label(top, "// SOFTWARE MANAGEMENT" if workspace == "SOFTWARE" else "// LOCAL ARCHIVE", 14, "accent")
-	_header_mode.size_flags_horizontal = Control.SIZE_SHRINK_BEGIN
-	var spacer := Control.new()
-	spacer.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	top.add_child(spacer)
-	_header_counts = _label(top, "", 12, "text_bright")
-	_header_counts.size_flags_horizontal = Control.SIZE_SHRINK_END
-	var lower := HBoxContainer.new()
-	header.add_child(lower)
-	for name in ["ARCHIVE", "SOFTWARE"]:
-		var button := _button(lower, name, _request_workspace.bind(name))
-		button.custom_minimum_size.x = 116
-		button.toggle_mode = true
-		button.set_pressed_no_signal(workspace == name)
-		_style_selection(button, workspace == name)
-		_workspace_buttons[name] = button
-	_summary = _label(lower, "", 12, "accent")
-	_summary.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
-
-func _build_archive_header() -> void:
 	# ELECTRICAL's heading is an unboxed 38 px instrument header, with title
 	# baseline 17, annotation baseline 32 and a single rule at y = 37.
 	_archive_header = Control.new()
@@ -288,6 +247,12 @@ func _build_archive_header() -> void:
 		button.set_pressed_no_signal(workspace == name)
 		_skin_archive_command(button, true)
 		_workspace_buttons[name] = button
+	if workspace == "SOFTWARE":
+		var spacer := Control.new()
+		spacer.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		spacer.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		top.add_child(spacer)
+		return
 	if not viewer_id.is_empty():
 		_reader_expand = _action_button(top, "COLLAPSE" if reader_expanded else "EXPAND", _toggle_reader_expanded)
 		_reader_expand.custom_minimum_size.x = 88
@@ -306,7 +271,7 @@ func _build_archive_header() -> void:
 func _draw_archive_header() -> void:
 	var font: Font = get_theme_default_font()
 	_archive_header.draw_string(font, Vector2(0, 17), "DATA", HORIZONTAL_ALIGNMENT_LEFT, -1, 20, Palettes.color(palette_id, "text_bright"))
-	_archive_header.draw_string(font, Vector2(0, 32), "LOCAL ARCHIVE", HORIZONTAL_ALIGNMENT_LEFT, -1, 11, Palettes.color(palette_id, "muted"))
+	_archive_header.draw_string(font, Vector2(0, 32), "SOFTWARE MANAGEMENT" if workspace == "SOFTWARE" else "LOCAL ARCHIVE", HORIZONTAL_ALIGNMENT_LEFT, -1, 11, Palettes.color(palette_id, "muted"))
 	_archive_header.draw_line(Vector2(0, HEADER_HEIGHT - 1), Vector2(_archive_header.size.x, HEADER_HEIGHT - 1), Palettes.color(palette_id, "border"))
 
 func _request_workspace(name: String) -> void:
@@ -322,15 +287,15 @@ func _request_index() -> void:
 func _ready() -> void:
 	if shared_resources == null:
 		shared_resources = PresentationResources.new()
-	if workspace == "ARCHIVE":
-		var style_key := ["archive_empty_style"]
-		if not shared_resources.data_styles.has(style_key):
-			shared_resources.data_styles[style_key] = _binder_styles
-		_binder_styles = shared_resources.data_styles[style_key]
-	add_theme_constant_override("separation", SECTION_GAP if workspace == "ARCHIVE" else 6)
+	var style_key := ["archive_empty_style"]
+	if not shared_resources.data_styles.has(style_key):
+		shared_resources.data_styles[style_key] = _binder_styles
+	_binder_styles = shared_resources.data_styles[style_key]
+	add_theme_constant_override("separation", SECTION_GAP)
 	_build_header()
 	if workspace == "SOFTWARE":
-		_build_software()
+		# Owner-requested header-only placeholder. No installed examples,
+		# archive controls, or simulated software state.
 		return
 	# Background GUI clicks outside the contents panel close the binder.
 	# Interactive controls keep their native input handling.
@@ -888,6 +853,7 @@ func _set_media_layout(media: bool, record: Dictionary = {}) -> void:
 		_media_player = ArchiveMediaPlayer.new(palette_id, _can_play_media, _binder_styles, _selection_style("background", "border"), media_directory_override)
 		_media_player.shared_resources = shared_resources
 		_viewer_body_row.add_child(_media_player)
+		_style_scrollbar(_media_player._info_scroll)
 	var provenance := "%s%s\n%d SIM B\nISS %s\nRX %s" % [
 		record.source, " / SAMPLE" if record.sample and record.source != "NARRATIVE PREVIEW" else "",
 		record.size, _stamp(record.issued_at), _stamp(record.received_at)]
@@ -937,68 +903,6 @@ func _select_attachment() -> void:
 	# emit open_requested: navigation alone must not mark media read.
 	index_requested.emit()
 
-func _build_software() -> void:
-	var body := HBoxContainer.new()
-	body.size_flags_vertical = Control.SIZE_EXPAND_FILL
-	body.add_theme_constant_override("separation", 8)
-	add_child(body)
-	var register := _panel(body, true)
-	register.get_parent().size_flags_stretch_ratio = 1.0
-	_label(register, "// INSTALLED SOFTWARE REGISTER", 12, "accent")
-	_label(register, "INSTALLED STATE UNAVAILABLE", 13, "muted")
-	_label(register, "// DEVELOPMENT EXAMPLES", 12, "accent")
-	for id in SOFTWARE_EXAMPLES:
-		var item: Dictionary = SOFTWARE_EXAMPLES[id]
-		var row := _button(register, "%s / %s" % [item.kind, item.title], select_software.bind(id))
-		row.alignment = HORIZONTAL_ALIGNMENT_LEFT
-		row.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
-		row.custom_minimum_size.y = 36
-		row.hide()
-		_software_rows[id] = row
-	var detail := _panel(body, true)
-	detail.get_parent().size_flags_stretch_ratio = 1.2
-	_label(detail, "// COMPONENT INSPECTION", 12, "accent")
-	_software_title = _label(detail, "", 18, "text_bright")
-	_software_title.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	_software_details = _label(detail, "", 12, "muted")
-	_software_details.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	detail.add_child(HSeparator.new())
-	_software_description = _label(detail, "", 14, "text")
-	_software_description.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	var notice := _panel(self)
-	_label(notice, "SOFTWARE REGISTER / INSPECTION ONLY", 12, "accent")
-	_label(notice, "Installation, capability management and utility execution are not implemented.", 12, "muted")
-	# Preserve remembered selection until the first real snapshot arrives.
-
-func _has_software_examples() -> bool:
-	return _software_examples_available
-
-func _sync_software() -> void:
-	_sync_header_counts()
-	var examples := _has_software_examples()
-	if not examples or not SOFTWARE_EXAMPLES.has(software_selection):
-		software_selection = "demo.firmware" if examples else ""
-	_set_label_text(_summary, "03 EXAMPLES / INSTALLED STATE UNAVAILABLE" if examples else "INSTALLED STATE UNAVAILABLE")
-	for id in _software_rows:
-		var row: Button = _software_rows[id]
-		row.visible = examples
-		_style_selection(row, id == software_selection)
-	if software_selection.is_empty():
-		_set_label_text(_software_title, "NO COMPONENT SELECTED")
-		_set_label_text(_software_details, "No owner-reported installed software records are available.")
-		_set_label_text(_software_description, "This workspace will display owner-reported software when installation and utility gameplay are implemented.")
-	else:
-		var item: Dictionary = SOFTWARE_EXAMPLES[software_selection]
-		_set_label_text(_software_title, item.title)
-		_set_label_text(_software_details, "DEVELOPMENT EXAMPLE / NOT INSTALLED\n%s\nVERSION: %s\nTARGET: %s" % [item.kind, item.version, item.target])
-		_set_label_text(_software_description, item.description)
-	slots_changed.emit()
-
-func select_software(id: String) -> void:
-	if workspace == "SOFTWARE" and _has_software_examples() and SOFTWARE_EXAMPLES.has(id):
-		software_selection = id
-		_sync_software()
-
 func _restore_scroll() -> void:
 	if is_instance_valid(_viewer_scroll):
 		_viewer_scroll.scroll_vertical = _initial_scroll
@@ -1012,17 +916,16 @@ func refresh(records: Array[Dictionary], current_revision: int, viewer_record: D
 	if revision == current_revision:
 		return
 	revision = current_revision
+	if workspace == "SOFTWARE":
+		return
 	_records = records
 	# Only the active reader receives the exact content payload. The index
 	# contains metadata for all retained records, not document bodies.
 	_viewer_record = viewer_record if not viewer_id.is_empty() and viewer_record.get("id", "") == viewer_id else {}
 	_index_publication()
-	if workspace == "SOFTWARE":
-		_sync_software()
-	else:
-		_sync_register()
-		if not viewer_id.is_empty():
-			_sync_viewer()
+	_sync_register()
+	if not viewer_id.is_empty():
+		_sync_viewer()
 
 # Partition detached metadata once per publication. Preserve unchanged
 # visible collections, including their order, across unrelated revisions.
@@ -1058,7 +961,6 @@ func _index_publication() -> void:
 			_groups[name] = groups[name]
 			_group_versions[name] = int(_group_versions.get(name, 0)) + 1
 	_header_caption = "TOTAL %02d   UNREAD %02d" % [_records.size(), _unread_total]
-	_software_examples_available = bool(_records_by_id.get("sample.software.v1", {}).get("sample", false))
 
 func position() -> Dictionary:
 	if workspace == "SOFTWARE":
@@ -1109,23 +1011,6 @@ func _selection_style(fill: String, border: String) -> StyleBoxFlat:
 	if not shared_resources.data_styles.has(key):
 		shared_resources.data_styles[key] = Palettes.style(palette_id, fill, border)
 	return shared_resources.data_styles[key]
-
-func _style_selection(button: Button, selected: bool) -> void:
-	if button.has_meta("archive_selected") and button.get_meta("archive_selected") == selected:
-		return
-	button.set_meta("archive_selected", selected)
-	var normal := _selection_style("text_bright" if selected else "background", "accent" if selected else "border")
-	var hover := _selection_style("text_bright" if selected else "panel_alt", "accent")
-	button.add_theme_stylebox_override("normal", normal)
-	button.add_theme_stylebox_override("hover", hover)
-	button.add_theme_stylebox_override("pressed", normal if selected else hover)
-	button.add_theme_stylebox_override("hover_pressed", normal if selected else hover)
-	for role in ["font_color", "font_hover_color", "font_pressed_color", "font_hover_pressed_color"]:
-		button.add_theme_color_override(role, Palettes.color(palette_id, "background" if selected else "text_bright"))
-	# SVGs are neutral coverage masks, tinted by the active palette. The
-	# imported texture is shared; selection never regenerates the artwork.
-	for role in ["icon_normal_color", "icon_hover_color", "icon_pressed_color", "icon_hover_pressed_color", "icon_focus_color"]:
-		button.add_theme_color_override(role, Palettes.color(palette_id, "background" if selected else "accent"))
 
 func _reset_double_click() -> void:
 	_last_clicked_row = null

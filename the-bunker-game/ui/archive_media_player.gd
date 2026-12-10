@@ -37,6 +37,8 @@ var _aspect: AspectRatioContainer
 var _aperture: Control
 var _rail: VBoxContainer
 var _provenance: Label
+var _technical: Label
+var _info_scroll: ScrollContainer
 var _progress_row: HBoxContainer
 var _placeholder: Label
 var _details: Label
@@ -133,6 +135,8 @@ func _ready() -> void:
 	transport.add_theme_constant_override("h_separation", 3)
 	transport.add_theme_constant_override("v_separation", 3)
 	transport.mouse_filter = Control.MOUSE_FILTER_PASS
+	var controls_heading := _label(_rail, "PLAYBACK CONTROLS", 11, "muted")
+	controls_heading.clip_text = true
 	_rail.add_child(transport)
 	for action in ["play", "stop", "back", "forward"]:
 		var button := CommandButton.new()
@@ -174,11 +178,23 @@ func _ready() -> void:
 	_style_volume_slider()
 	volume_row.add_child(_volume_control)
 	_volume_control.value_changed.connect(_set_volume)
-	_provenance = _label(_rail, "", 10, "muted")
-	_provenance.clip_text = true
+	# Additional information scrolls inside the rail, never enlarges the
+	# aperture's minimum height. No decoder or metadata scan on entry.
+	_info_scroll = ScrollContainer.new()
+	_info_scroll.custom_minimum_size.y = 36
+	_info_scroll.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	_info_scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
+	_info_scroll.vertical_scroll_mode = ScrollContainer.SCROLL_MODE_RESERVE
+	_rail.add_child(_info_scroll)
+	var info := VBoxContainer.new()
+	info.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	info.add_theme_constant_override("separation", 3)
+	_info_scroll.add_child(info)
+	_label(info, "FILE INFORMATION", 10, "muted")
+	_technical = _label(info, "", 10, "text")
+	_technical.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	_provenance = _label(info, "", 10, "muted")
 	_provenance.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	_provenance.max_lines_visible = 4
-	_provenance.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
 	# Keep the time readout and observational progress at the bottom,
 	# outside the video aperture. No continuous seek interaction.
 	_progress_row = HBoxContainer.new()
@@ -266,7 +282,20 @@ func bind_record(id: String, title: String, provenance: String = "") -> void:
 	_elapsed = 0.0
 	_duration = 0.0
 	_details.text = title
+	_info_scroll.scroll_vertical = 0
+	_set_technical()
 	_set_status("NO PAYLOAD MAPPING" if filename_for(id, title).is_empty() else ("READY" if not _path.is_empty() and FileAccess.file_exists(_path) else "PAYLOAD UNAVAILABLE"))
+
+# The format name is fictional; frame dimensions and mean aggregate
+# container bitrate come from the actual successfully opened payload.
+# Do not display a guessed codec, frame rate or simulated transfer size.
+func _set_technical(width: int = 0, height: int = 0, bytes: int = 0) -> void:
+	var format := "Video Track Record" if record_title.get_extension().to_upper() == "VTR" else "Media"
+	var details := "FORMAT\n%s\nFRAME —\nAVG RATE —" % format
+	if width > 0 and height > 0 and bytes > 0 and _duration > 0.0:
+		details = "FORMAT\n%s\nFRAME %d × %d\nAVG RATE %.0f kb/s" % [format, width, height, float(bytes) * 0.008 / _duration]
+	if _technical.text != details:
+		_technical.text = details
 
 func _set_status(value: String) -> void:
 	_status = value
@@ -316,8 +345,10 @@ func _start_playback() -> void:
 	if file == null:
 		_set_status("PAYLOAD UNAVAILABLE")
 		return
+	var bytes := file.get_length()
 	var magic := file.get_buffer(4).get_string_from_ascii()
 	file.close()
+	_set_technical()
 	if magic != "OggS":
 		_set_status("UNSUPPORTED PAYLOAD")
 		return
@@ -354,6 +385,7 @@ func _start_playback() -> void:
 		_release_decoder()
 		_set_status("UNREADABLE PAYLOAD")
 		return
+	_set_technical(texture.get_width(), texture.get_height(), bytes)
 	_clock.start()
 	_set_status("PLAYING")
 

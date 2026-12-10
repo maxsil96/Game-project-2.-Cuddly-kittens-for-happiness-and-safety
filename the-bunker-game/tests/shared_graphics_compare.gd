@@ -3,6 +3,7 @@ extends Control
 ## installed station composition; never loads/saves a gameplay session.
 const AppScene = preload("res://main.tscn")
 const State = preload("res://simulation/station_state.gd")
+const Session = preload("res://simulation/station_session.gd")
 const Report = preload("res://simulation/debug/profile_report.gd")
 const PAGES := ["home", "data", "electrical", "communications", "logistics", "logistics_service"]
 const WARMUP_US := 2000000
@@ -127,6 +128,8 @@ func _ready() -> void:
 				get_tree().quit(2)
 				return
 	app = AppScene.instantiate()
+	# Keep the original matched diagnostic archive empty before explicit fixtures.
+	app.station_session = Session.new()
 	add_child(app)
 	app.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	app.set_process_input(false)

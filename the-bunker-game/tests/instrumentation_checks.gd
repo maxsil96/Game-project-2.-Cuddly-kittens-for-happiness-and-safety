@@ -52,12 +52,12 @@ static func run(tree: SceneTree, check: Callable) -> void:
 	var tabs := {}
 	for node in workshop.find_children("*", "Button", true, false):
 		var control := node as Button
-		if control.text in ["COMPONENTS", "MFD + PANELS", "REGISTERS", "WAREHOUSE", "LOGISTICS", "ELECTRICAL", "MOTION"]:
+		if control.text in ["COMPONENTS", "MFD + PANELS", "REGISTERS", "WAREHOUSE", "LOGISTICS", "ELECTRICAL", "MOTION", "SHELL"]:
 			# The toolbar and register group selectors are native text buttons.
 			if control.get_script() == null:
 				tabs[control.text] = control
-	check.call(tabs.size() == 7, "Workshop tab and register group controls exist")
-	if tabs.size() == 7:
+	check.call(tabs.size() == 8, "Workshop tab and register group controls exist")
+	if tabs.size() == 8:
 		for id in P.IDS:
 			workshop._apply_palette(id)
 			for tab in ["COMPONENTS", "MFD + PANELS", "REGISTERS"]:
@@ -99,5 +99,39 @@ static func run(tree: SceneTree, check: Callable) -> void:
 		check.call(not motion.timer.is_stopped(), "Resume restores visible motion timer")
 		tabs["COMPONENTS"].pressed.emit()
 		check.call(motion.timer.is_stopped(), "Leaving motion tab stops timer")
+		var shell = workshop.shell_study
+		check.call(shell.timer.is_stopped(), "Hidden shell comparison has no running timer")
+		tabs["SHELL"].pressed.emit()
+		await tree.process_frame
+		await tree.process_frame
+		check.call(shell.samples.size() == 3 and shell.side_keys.size() == 3 and not shell.timer.is_stopped(), "Three live open-bottom fascia variants and reference side rail")
+		for sample in shell.samples:
+			check.call(sample.keys.size() == 7 and sample.activity.study == 4 and sample.activity.palette_id == P.IDS.back(), "Shell uses approved controls and COMP ACT")
+			check.call(is_equal_approx(sample.key_row.position.y + sample.key_row.size.y, sample.size.y - 5.0), "Shell preserves bottom key offset")
+		shell.set_alert_case(3)
+		check.call(shell.samples[0].alert_bar.hidden_count > 0, "Shell exercises actual alert overflow")
+		shell.set_alert_case(0)
+		check.call(shell.samples[0].alert_bar.hidden_count == 0, "Shell clears synthetic alerts")
+		shell.set_maintenance(1)
+		check.call(shell.samples[1].maintenance.engaged, "Maintenance state shared across variants")
+		shell.set_maintenance(2)
+		check.call(not shell.samples[1].maintenance.available and not shell.samples[1].maintenance.engaged, "Unavailable maintenance is disabled")
+		shell.set_contextual(true)
+		check.call(shell.samples[2].keys[0].command == "PREV" and shell.samples[2].heading.text != "", "Context mode preserves useful heading")
+		shell.set_contextual(false)
+		shell._select_slot(2)
+		check.call(shell.samples[0].keys[2].subsystem_active and not shell.samples[0].keys[1].subsystem_active, "Navigation selection stays synchronized")
+		shell.set_fps_visible(false)
+		check.call(not shell.samples[2].fps.visible, "FPS display can be hidden")
+		var shell_phase: int = shell.phase
+		shell.advance_phase()
+		check.call(shell.samples[0].activity.phase == (shell_phase + 1) % 128 and shell.samples[2].activity.phase == shell.phase, "Shell activity phase stays synchronized")
+		shell.set_paused(true)
+		shell_phase = shell.phase
+		shell.advance_phase()
+		check.call(shell.timer.is_stopped() and shell.phase == shell_phase, "Shell pause stops animation")
+		shell.set_paused(false)
+		tabs["COMPONENTS"].pressed.emit()
+		check.call(shell.timer.is_stopped(), "Leaving shell stops timer")
 	workshop.free()
 	await tree.process_frame

@@ -1,0 +1,342 @@
+extends VBoxContainer
+## Workshop-only open-bottom B2 fascia comparisons. No station commands.
+const P = preload("res://ui/palettes.gd")
+const Alerts = preload("res://simulation/station_alerts.gd")
+const Softkey = preload("res://ui/instrumentation/instrument_softkey.gd")
+const TITLES := ["B2.1 / SUBDUED CONSOLE PLATE", "B2.2 / DEEPER ALERT RECESS", "B2.3 / DARK KEY MOUNTING CHANNEL"]
+var palette_id := "phosphor"
+var samples: Array[Fascia] = []
+var side_keys: Array[Softkey] = []
+var timer: Timer
+var phase := 0
+var paused := false
+var alert_case := 2
+var maintenance_state := 0
+var selected_slot := 1
+var contextual := false
+var feedback: Label
+var maintenance_choice: OptionButton
+var pause_button: Button
+
+class Fascia:
+	extends Control
+	signal selected(slot: int)
+	signal alert_selected(key: String)
+	signal maintenance_requested
+	signal mode_requested
+	signal context_requested(caption: String)
+	const P = preload("res://ui/palettes.gd")
+	const Motion = preload("res://workshops/motion_study.gd")
+	const Softkey = preload("res://ui/instrumentation/instrument_softkey.gd")
+	const AlertBar = preload("res://ui/alert_bar.gd")
+	const MaintenanceToggle = preload("res://ui/maintenance_toggle.gd")
+	const SHELL_HEIGHT := 108.0
+	const KEY_HEIGHT := 38.0
+	const KEY_BOTTOM := 5.0
+	const SYS := ["MAIN", "ELECTRICAL", "COMMS", "", "LOGISTICS", "DATA", "CONFIG"]
+	const CTX := ["PREV", "NEXT", "SELECT", "", "INSPECT", "DETAIL", "CANCEL"]
+	var variant := 0
+	var palette_id := "phosphor"
+	var alert_bar: AlertBar
+	var maintenance: MaintenanceToggle
+	var activity: Motion.Indicator
+	var keys: Array[Softkey] = []
+	var status_row: HBoxContainer
+	var key_row: HBoxContainer
+	var heading: Label
+	var time_status: Label
+	var fps: Label
+	var mode: Button
+	var commands: MenuButton
+
+	func _ready() -> void:
+		mouse_filter = Control.MOUSE_FILTER_IGNORE
+		custom_minimum_size = Vector2(936, 140)
+		clip_contents = true
+		alert_bar = AlertBar.new()
+		add_child(alert_bar)
+		alert_bar.open_requested.connect(func(key: String) -> void: alert_selected.emit(key))
+		maintenance = MaintenanceToggle.new()
+		add_child(maintenance)
+		maintenance.requested.connect(func() -> void: maintenance_requested.emit())
+		status_row = HBoxContainer.new()
+		status_row.add_theme_constant_override("separation", 6)
+		status_row.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		add_child(status_row)
+		activity = Motion.Indicator.new()
+		activity.study = Motion.SERIAL_STUDY
+		activity.custom_minimum_size.y = 16
+		status_row.add_child(activity)
+		heading = _label("", 11)
+		heading.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		heading.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
+		time_status = _label("1×", 11)
+		fps = _label("60 FPS", 11)
+		commands = MenuButton.new()
+		commands.text = "CMDS"
+		status_row.add_child(commands)
+		for index in range(CTX.size()):
+			if not CTX[index].is_empty():
+				commands.get_popup().add_item(CTX[index], index)
+		commands.get_popup().id_pressed.connect(func(index: int) -> void: context_requested.emit(CTX[index]))
+		mode = Button.new()
+		mode.text = "MODE: SYS"
+		status_row.add_child(mode)
+		mode.pressed.connect(func() -> void: mode_requested.emit())
+		key_row = HBoxContainer.new()
+		key_row.add_theme_constant_override("separation", 5)
+		key_row.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		add_child(key_row)
+		for index in range(SYS.size()):
+			var key := Softkey.new()
+			key.custom_minimum_size.y = KEY_HEIGHT
+			key.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+			key_row.add_child(key)
+			key.configure(SYS[index], "F%d" % (index + 15), "")
+			key.command_pressed.connect(func() -> void: selected.emit(index))
+			keys.append(key)
+		resized.connect(_layout)
+		_layout()
+		set_palette(palette_id)
+
+	func _label(value: String, fs: int) -> Label:
+		var label := Label.new()
+		label.text = value
+		label.add_theme_font_size_override("font_size", fs)
+		label.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+		label.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		status_row.add_child(label)
+		return label
+
+	func _layout() -> void:
+		var y := size.y - SHELL_HEIGHT
+		alert_bar.position = Vector2(8, y)
+		alert_bar.size = Vector2(maxf(0, size.x - 16 - MaintenanceToggle.WIDTH - 6), 38)
+		maintenance.position = Vector2(size.x - 8 - MaintenanceToggle.WIDTH, y)
+		maintenance.size = Vector2(MaintenanceToggle.WIDTH, 38)
+		status_row.position = Vector2(8, y + 45)
+		status_row.size = Vector2(maxf(0, size.x - 16), 16)
+		key_row.position = Vector2(8, size.y - KEY_BOTTOM - KEY_HEIGHT)
+		key_row.size = Vector2(maxf(0, size.x - 16), KEY_HEIGHT)
+		queue_redraw()
+
+	func _style_command(button: Button) -> void:
+		button.focus_mode = Control.FOCUS_NONE
+		button.add_theme_font_size_override("font_size", 11)
+		for state in ["normal", "hover", "pressed", "hover_pressed", "disabled", "focus"]:
+			var style := StyleBoxFlat.new()
+			style.bg_color = P.color(palette_id, "panel" if state == "normal" else "active_bg")
+			style.border_color = P.color(palette_id, "border" if state == "normal" else "border_bright")
+			style.set_border_width_all(1)
+			style.content_margin_left = 5
+			style.content_margin_right = 5
+			style.content_margin_top = 0
+			style.content_margin_bottom = 0
+			button.add_theme_stylebox_override(state, style)
+
+	func set_palette(id: String) -> void:
+		palette_id = id
+		alert_bar.apply_palette(id)
+		maintenance.apply_palette(id)
+		activity.set_palette(id)
+		for key in keys:
+			if key.palette_id != id:
+				key.palette_id = id
+				key.queue_redraw()
+		_style_command(commands)
+		_style_command(mode)
+		queue_redraw()
+
+	func set_navigation(slot: int, ctx: bool) -> void:
+		for index in range(keys.size()):
+			var key := keys[index]
+			var caption: String = CTX[index] if ctx else SYS[index]
+			var active := not ctx and index == slot
+			if key.command != caption:
+				key.configure(caption, key.key_hint, "")
+			key.set_command_binding([ctx, index, caption] if not caption.is_empty() else [])
+			if key.subsystem_active != active:
+				key.subsystem_active = active
+				key.queue_redraw()
+		heading.text = "ELECTRICAL / BUS REGISTER" if ctx else ""
+		mode.text = "MODE: CTX" if ctx else "MODE: SYS"
+		commands.visible = not ctx
+
+	func _draw() -> void:
+		var y := size.y - SHELL_HEIGHT
+		if size.x < 32 or y < 0:
+			return
+		var bg := P.color(palette_id, "background")
+		var panel := P.color(palette_id, "panel")
+		var face := P.color(palette_id, "panel_alt")
+		var edge := P.color(palette_id, "border")
+		var light := P.color(palette_id, "border_bright")
+		var plate := panel.lerp(face, 0.45) if variant == 0 else face
+		draw_rect(Rect2(Vector2.ZERO, size), bg)
+		draw_line(Vector2(16, 8), Vector2(size.x - 38, 8), edge)
+		draw_string(P.technical_font(), Vector2(16, 22), "ELECTRICAL / INSTRUMENT WORKSPACE", HORIZONTAL_ALIGNMENT_LEFT, -1, 11, P.color(palette_id, "muted"))
+		# The display edge closes the plate; no lower enclosing rule.
+		draw_rect(Rect2(0, y, size.x, SHELL_HEIGHT), plate)
+		draw_line(Vector2(0, y + 0.5), Vector2(size.x, y + 0.5), light)
+		var recess := Rect2(7, y + 1, size.x - 14, 38)
+		draw_rect(recess, edge if variant == 1 else panel)
+		var inset := Rect2(recess.position + Vector2(2, 1), recess.size - Vector2(4, 3))
+		draw_rect(inset, bg)
+		draw_line(Vector2(inset.position.x, inset.position.y), Vector2(inset.end.x, inset.position.y), bg.darkened(0.35), 2.0 if variant == 1 else 1.0)
+		draw_line(Vector2(inset.position.x, inset.end.y), Vector2(inset.end.x, inset.end.y), light)
+		if variant == 2:
+			var key_top := size.y - KEY_BOTTOM - KEY_HEIGHT - 3
+			draw_rect(Rect2(0, key_top, size.x, size.y - key_top), bg)
+			draw_line(Vector2(0, key_top), Vector2(size.x, key_top), edge)
+
+func _ready() -> void:
+	add_theme_constant_override("separation", 6)
+	_label("09 / SHARED CONSOLE FASCIA", 17)
+	_label("B2 OPEN BOTTOM / identical controls and synthetic alerts across three surfaces", 12)
+	var controls := HBoxContainer.new()
+	add_child(controls)
+	var alerts := OptionButton.new()
+	for title in ["NO ALERTS", "SINGLE ALERT", "MULTIPLE ALERTS", "OVERFLOW / STALE"]:
+		alerts.add_item(title)
+	alerts.select(alert_case)
+	controls.add_child(alerts)
+	alerts.item_selected.connect(set_alert_case)
+	maintenance_choice = OptionButton.new()
+	for title in ["MAINT: OFF", "MAINT: ON", "MAINT: UNAVAILABLE"]:
+		maintenance_choice.add_item(title)
+	controls.add_child(maintenance_choice)
+	maintenance_choice.item_selected.connect(set_maintenance)
+	var fps_toggle := CheckButton.new()
+	fps_toggle.text = "FPS"
+	fps_toggle.button_pressed = true
+	controls.add_child(fps_toggle)
+	fps_toggle.toggled.connect(set_fps_visible)
+	pause_button = Button.new()
+	pause_button.text = "PAUSE"
+	controls.add_child(pause_button)
+	pause_button.pressed.connect(func() -> void: set_paused(not paused))
+	feedback = _label("WORKSHOP / Click alerts, maintenance, mode or MFD keys to compare feedback", 11)
+	for index in range(TITLES.size()):
+		_label(TITLES[index], 13)
+		var sample := Fascia.new()
+		sample.variant = index
+		add_child(sample)
+		samples.append(sample)
+		sample.selected.connect(_select_slot)
+		sample.alert_selected.connect(_alert_feedback)
+		sample.maintenance_requested.connect(func() -> void: set_maintenance(0 if maintenance_state == 1 else 1))
+		sample.mode_requested.connect(func() -> void: set_contextual(not contextual))
+		sample.context_requested.connect(func(caption: String) -> void: feedback.text = "WORKSHOP / CONTEXT: " + caption)
+	_label("SIDE RAIL / APPROVED NATIVE 23 × 69 / 99 PX PITCH", 13)
+	var rail := Control.new()
+	rail.custom_minimum_size.y = 267
+	rail.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	add_child(rail)
+	for index in range(3):
+		var key := Softkey.new()
+		key.vertical = true
+		rail.add_child(key)
+		key.set_anchors_and_offsets_preset(Control.PRESET_TOP_RIGHT)
+		key.offset_left = -25
+		key.offset_right = -2
+		key.offset_top = index * 99.0
+		key.offset_bottom = key.offset_top + 69
+		var caption: String = ["BACK", "MODE", ""][index]
+		key.configure(caption, "F%d" % (24 - index), "")
+		key.set_command_binding([caption] if not caption.is_empty() else [])
+		key.command_pressed.connect(func() -> void: feedback.text = "WORKSHOP / SIDE: " + caption)
+		side_keys.append(key)
+	timer = Timer.new()
+	timer.wait_time = 0.35
+	add_child(timer)
+	timer.timeout.connect(advance_phase)
+	visibility_changed.connect(_sync_timer)
+	set_palette(palette_id)
+	set_alert_case(alert_case)
+	set_maintenance(maintenance_state)
+	set_contextual(contextual)
+	_sync_timer()
+
+func _label(value: String, fs: int) -> Label:
+	var label := Label.new()
+	label.text = value
+	label.add_theme_font_size_override("font_size", fs)
+	add_child(label)
+	return label
+
+func set_palette(id: String) -> void:
+	palette_id = id
+	for sample in samples:
+		sample.set_palette(id)
+	for key in side_keys:
+		if key.palette_id != id:
+			key.palette_id = id
+			key.queue_redraw()
+
+func _record(key: String, caption: String, severity: int, stale: bool = false) -> Dictionary:
+	return {"key": key, "caption": caption, "severity": severity, "observation": Alerts.Observation.STALE if stale else Alerts.Observation.CONFIRMED}
+
+func set_alert_case(value: int) -> void:
+	alert_case = clampi(value, 0, 3)
+	var records: Array[Dictionary] = []
+	if alert_case >= 2:
+		records.append(_record("gen", "GENERATOR FAULT", Alerts.Severity.WARNING))
+	if alert_case >= 1:
+		records.append(_record("comms", "EXTERNAL COMMS LOST", Alerts.Severity.CAUTION))
+	if alert_case == 3:
+		records.append(_record("reserve", "LOW RESERVE", Alerts.Severity.CAUTION, true))
+		for i in range(5):
+			records.append(_record("adv%d" % i, "EQUIPMENT CHECK %02d" % (i + 1), Alerts.Severity.ADVISORY))
+	for sample in samples:
+		sample.alert_bar.refresh(records)
+
+func set_maintenance(value: int) -> void:
+	maintenance_state = clampi(value, 0, 2)
+	maintenance_choice.select(maintenance_state)
+	for sample in samples:
+		sample.maintenance.configure(maintenance_state != 2, maintenance_state == 1)
+
+func set_fps_visible(value: bool) -> void:
+	for sample in samples:
+		sample.fps.visible = value
+
+func _select_slot(slot: int) -> void:
+	if contextual:
+		feedback.text = "WORKSHOP / CONTEXT: " + Fascia.CTX[slot]
+		return
+	selected_slot = slot
+	for sample in samples:
+		sample.set_navigation(selected_slot, contextual)
+	feedback.text = "WORKSHOP / SUBSYSTEM: " + Fascia.SYS[slot]
+
+func set_contextual(value: bool) -> void:
+	contextual = value
+	for sample in samples:
+		sample.set_navigation(selected_slot, contextual)
+
+func _alert_feedback(key: String) -> void:
+	feedback.text = "WORKSHOP / ALERT REGISTER" if key.is_empty() else "WORKSHOP / ALERT: " + key
+
+func set_paused(value: bool) -> void:
+	if paused == value:
+		return
+	paused = value
+	pause_button.text = "RESUME" if paused else "PAUSE"
+	for sample in samples:
+		sample.time_status.text = "PAUSED" if paused else "1×"
+	_sync_timer()
+
+func _sync_timer() -> void:
+	if timer == null:
+		return
+	if paused or not is_visible_in_tree():
+		timer.stop()
+	elif timer.is_stopped():
+		timer.start()
+
+func advance_phase() -> void:
+	if paused or not is_visible_in_tree():
+		return
+	phase = (phase + 1) % 128
+	for sample in samples:
+		sample.activity.set_phase(phase)

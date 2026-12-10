@@ -143,6 +143,10 @@ var _profile_start_second := 0
 var _profile_frame_us := 0
 # Developer-only presentation state, independent of preferences and station saves.
 var _graphics_uncapped := false
+# Developer-only presentation policy, retained across navigation/session changes.
+var _baked_rendering_requested := false
+var _baked_switch_generation := 0
+var _baked_rendering_notice := ""
 var _graphics_isolation: GraphicsIsolation
 var _graphics_isolation_baseline: Dictionary = {}
 var _graphics_isolation_environment: Dictionary = {}
@@ -167,9 +171,19 @@ var _execution_elapsed := 0.0
 var _previous_max_fps := 0
 var _vsync_notice := ""
 
+# The application owns the startup policy. Keep headless controls native;
+# the explicit procedural override wins even if a legacy baked flag is present.
+static func default_baked_rendering(args: PackedStringArray, graphical: bool) -> bool:
+	return graphical and not args.has("--shell-procedural")
+
 func _ready() -> void:
 	set_process(false)
 	_previous_max_fps = Engine.max_fps
+	# Explicit opt-in developer entry works in release exports too. A nested
+	# fixture app must not recursively redirect into the diagnostic scene.
+	if get_parent() == get_tree().root and OS.get_cmdline_user_args().has("--shell-bake-acceptance"):
+		get_tree().change_scene_to_file.call_deferred("res://tests/shell_bake_acceptance.tscn")
+		return
 	var error: Error = preferences.load_settings()
 	if error != OK and error != ERR_FILE_NOT_FOUND:
 		_notice = "PREFERENCES UNREADABLE — DEFAULTS LOADED"
@@ -177,8 +191,14 @@ func _ready() -> void:
 		station_session = Session.new()
 	add_child(station_session)
 	station_session.readings_changed.connect(_refresh_overview)
+	_baked_rendering_requested = default_baked_rendering(OS.get_cmdline_user_args(), DisplayServer.get_name() != "headless")
 	shell = Shell.new()
 	add_child(shell)
+	# The shell retains its original standalone/legacy opt-in path so the
+	# fingerprinted artwork sources and validated atlases stay unchanged.
+	# Application startup is authoritative, before deferred profile selection.
+	if shell._baked_pilot != _baked_rendering_requested:
+		shell.set_baked_pilot_enabled(_baked_rendering_requested)
 	shell.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	shell.slot_pressed.connect(_dispatch)
 	shell.time_rate_requested.connect(_select_time_rate)
@@ -263,12 +283,73 @@ func _input(event: InputEvent) -> void:
 	if event.ctrl_pressed or event.alt_pressed or event.meta_pressed or event.shift_pressed:
 		return
 	var key: Key = event.keycode if event.keycode != KEY_NONE else event.physical_keycode
+	if key == KEY_P:
+		var focus := get_viewport().gui_get_focus_owner()
+		if focus is LineEdit or focus is TextEdit:
+			return
+		get_viewport().set_input_as_handled()
+		if event.pressed and not event.echo:
+			_set_debug_baked_rendering(not _baked_rendering_requested)
+		return
 	var slot := Keys.slot_for(key, preferences.keyboard_compatibility)
 	if slot < 0:
 		return
 	get_viewport().set_input_as_handled()
 	if event.pressed and not event.echo:
 		_dispatch(slot)
+
+# Single application-level selector for migrated instruments. New baked
+# renderers should receive this policy here and at construction, not own
+# competing hotkeys or preferences. The shell is the only consumer today.
+func _set_debug_baked_rendering(enabled: bool) -> void:
+	if not is_instance_valid(shell) or _graphics_isolation != null or _profile_benchmark.running or _profile_capture != null:
+		return
+	if enabled == _baked_rendering_requested:
+		return
+	_baked_rendering_requested = enabled
+	shell.set_baked_pilot_enabled(enabled)
+	_baked_switch_generation += 1
+	_update_baked_debug_menu()
+	_report_baked_switch(_baked_switch_generation)
+
+func _baked_rendering_status() -> Dictionary:
+	var counts := {}
+	# A duplicate retains the typed Button array's element restriction.
+	var controls: Array[Control] = []
+	for button in shell.buttons:
+		controls.append(button)
+	controls.append(shell.alert_bar)
+	controls.append(shell.maintenance_toggle)
+	for control in controls:
+		var skin: String = control.baked_skin_status() if control.has_method("baked_skin_status") else "procedural"
+		counts[skin] = int(counts.get(skin,0)) + 1
+	return {"requested":_baked_rendering_requested,"baked":int(counts.get("baked",0)),"total":controls.size(),"counts":counts}
+
+func _update_baked_debug_menu() -> void:
+	if not is_instance_valid(shell) or page != "settings" or not _debug_view_open or _profiler_open:
+		return
+	var status := _baked_rendering_status()
+	for child in shell.content.get_children():
+		if child is ConfigurationPage:
+			child.update_baked_rendering(status)
+
+func _report_baked_switch(generation: int) -> void:
+	# Deferred shell resource selection and coalesced CanvasItem redraws
+	# settle before reporting effective coverage in the existing footer strip.
+	for i in range(3):
+		await get_tree().process_frame
+	if generation != _baked_switch_generation or not is_inside_tree():
+		return
+	var status := _baked_rendering_status()
+	_update_baked_debug_menu()
+	print("DEBUG RENDERER: %s | %d/%d baked | %s" % ["BAKED" if status.requested else "PROCEDURAL",status.baked,status.total,str(status.counts)])
+	_baked_rendering_notice = "BAKED %d/%d" % [status.baked,status.total] if status.requested else "PROCEDURAL"
+	_update_status()
+	await get_tree().create_timer(3.0, true, false, true).timeout
+	if generation != _baked_switch_generation or not is_inside_tree():
+		return
+	_baked_rendering_notice = ""
+	_update_status()
 
 func _subsystem_for(instrument: String) -> String:
 	while PARENTS.has(instrument) and PARENTS[instrument] != "home":
@@ -751,7 +832,7 @@ func _render_page() -> void:
 		var configuration := ConfigurationPage.new(preferences.palette, preferences.resolution_index,
 			preferences.keyboard_compatibility, station_session.time_rate(), _quit_confirmation, _session_view_data(),
 			preferences.vsync_enabled, preferences.fps_limit, preferences.show_fps,
-			_debug_view_open, _logistics_activity_preview, station_session.logistics_debug_preset(), _graphics_uncapped)
+			_debug_view_open, _logistics_activity_preview, station_session.logistics_debug_preset(), _graphics_uncapped, _baked_rendering_status())
 		configuration.setting_requested.connect(_configuration_setting)
 		configuration.action_requested.connect(_configuration_action)
 		shell.content.add_child(configuration)
@@ -1732,7 +1813,9 @@ func _bind(captions: Array[String], slot: int, caption: String, action: String) 
 
 func _configuration_setting(kind: String, value: Variant) -> void:
 	if _debug_view_open:
-		if page == "settings" and kind == "graphics_uncapped" and value is bool:
+		if page == "settings" and kind == "baked_rendering" and value is bool and not _profiler_open:
+			_set_debug_baked_rendering(value)
+		elif page == "settings" and kind == "graphics_uncapped" and value is bool:
 			_graphics_uncapped = value
 			Engine.max_fps = 0 if _graphics_uncapped else preferences.fps_limit
 			_render()
@@ -2458,6 +2541,9 @@ func _update_status() -> void:
 		time_caption = "TEST / GRAPHICS"
 	shell.configure_time_rate(time_caption, station_session.time_rate(), _time_rate_available())
 	var notices := PackedStringArray()
+	# Reuse the zero-minimum notice area without moving controls or changing artwork.
+	if not _baked_rendering_notice.is_empty() and _graphics_isolation == null and not _profile_benchmark.running and _profile_capture == null:
+		notices.append(_baked_rendering_notice)
 	for notice in [_vsync_notice, _notice, _resolution_notice]:
 		if not notice.is_empty():
 			notices.append(notice)

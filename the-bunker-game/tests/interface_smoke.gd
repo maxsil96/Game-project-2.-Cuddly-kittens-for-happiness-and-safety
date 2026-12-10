@@ -118,6 +118,7 @@ func _run() -> void:
 	await _test_footer_time_toggle()
 	await _test_footer_station_clock()
 	await _test_configuration_layout()
+	await _test_baked_debug_switch()
 	_test_prepared_strokes()
 	_test_mixed_geometry()
 	_test_gauge_batch()
@@ -5162,6 +5163,16 @@ func _test_logistics_timing() -> void:
 	await process_frame
 
 func _test_shared_graphics_comparison() -> void:
+	var quick := SharedGraphicsCompare.shared_case_plan("quick")
+	var standard := SharedGraphicsCompare.shared_case_plan("standard")
+	var full := SharedGraphicsCompare.shared_case_plan("full")
+	check(quick.size() == 6 and standard.size() == 24 and full.size() == 36 and SharedGraphicsCompare.shared_case_plan("unknown").is_empty(), "Tiered shell workload case counts")
+	for plan in [standard, full]:
+		for i in range(plan.size() >> 1):
+			var a: Dictionary = plan[i]
+			var b: Dictionary = plan[plan.size() - 1 - i]
+			check(a.page == b.page and a.rate == b.rate and a.frozen == b.frozen and a.repeat == 1 and b.repeat == 2, "Shell workload reverses all cases")
+	check(full[2].rate == 5 and not full[2].frozen, "Full steady workload includes accelerated station")
 	var timing_cases := SharedGraphicsCompare.timing_case_plan()
 	check(timing_cases.size() == 8,"Viewport timing comparison covers eight matched cases")
 	for i in range(4):
@@ -5206,6 +5217,16 @@ func _test_shared_graphics_comparison() -> void:
 			and runner.publications - before == (0 if spec.frozen else 1),
 			"Shared graphics benchmark freezes both simulation and publication only in frozen mode")
 		await process_frame
+	runner._shared_tier = "full"
+	var accelerated := runner.prepare_case(full[2])
+	check(accelerated.is_empty() and runner.app.station_session.time_rate() == 5, "Shell benchmark applies 5x rate")
+	if accelerated.is_empty():
+		runner.app.station_session.advance_realtime(1.0)
+		check(runner.app.station_session.state.elapsed_seconds() == 5, "Shell benchmark exercises real accelerated advance")
+	var frozen := runner.prepare_case(full[1])
+	check(frozen.is_empty() and runner.app.station_session.time_rate() == 1 and runner.app.station_session.is_config_paused(), "Shell benchmark resets rate and freezes")
+	await process_frame
+	check(runner._capture_shell_geometry().buttons.size() == 10, "Shell geometry records ten physical controls")
 	runner.queue_free()
 	await process_frame
 
@@ -5757,6 +5778,61 @@ func _test_footer_station_clock() -> void:
 	check(not clock.show_date and clock.text == _station_clock_caption(session.state.station_datetime(), false) and session.is_config_paused(), "Clock format can change while paused without resuming")
 	app._dispatch(0)
 	check(not session.is_config_paused() and session.time_rate() == 5, "Clock interaction preserves selected speed")
+	app.queue_free()
+	await process_frame
+
+func _test_baked_debug_switch() -> void:
+	var main_script = preload("res://ui/main.gd")
+	check(main_script.default_baked_rendering(PackedStringArray(),true), "Graphical startup requests baking without CLI flags")
+	check(main_script.default_baked_rendering(PackedStringArray(["--shell-baked"]),true), "Legacy baked flag remains compatible")
+	check(not main_script.default_baked_rendering(PackedStringArray(["--shell-procedural"]),true), "Explicit procedural startup override")
+	check(not main_script.default_baked_rendering(PackedStringArray(["--shell-baked","--shell-procedural"]),true), "Procedural override takes precedence")
+	check(not main_script.default_baked_rendering(PackedStringArray(),false) and not main_script.default_baked_rendering(PackedStringArray(["--shell-baked"]),false), "Headless startup stays procedural")
+	var app = Scene.instantiate()
+	app.station_session = Session.new(TimingFixture.new())
+	root.add_child(app)
+	await process_frame
+	app.station_session.set_physics_process(false)
+	var state: State = app.station_session.state
+	var initial := state.export_state()
+	var content: Node = app.shell.content.get_child(0)
+	var original_page: String = app.page
+	var original_pause: bool = app.station_session.is_config_paused()
+	check(not app._baked_rendering_requested and not app.shell._baked_pilot, "Headless app startup uses native rendering")
+	var key := InputEventKey.new()
+	key.keycode = KEY_P
+	key.pressed = true
+	app._input(key)
+	check(app._baked_rendering_requested and app.shell._baked_pilot, "P requests baked skins without navigation")
+	key.echo = true
+	app._input(key)
+	check(app._baked_rendering_requested, "P echo does not toggle")
+	key.echo = false
+	key.pressed = false
+	app._input(key)
+	check(app._baked_rendering_requested, "P release does not toggle")
+	key.pressed = true
+	key.shift_pressed = true
+	app._input(key)
+	check(app._baked_rendering_requested, "Modified P does not toggle")
+	key.shift_pressed = false
+	app._input(key)
+	check(not app._baked_rendering_requested and not app.shell._baked_pilot, "Second P restores procedural skins")
+	check(app.page == original_page and app.shell.content.get_child(0) == content and app.station_session.state == state
+		and state.export_state() == initial and app.station_session.is_config_paused() == original_pause,
+		"Renderer switch retains current instrument, simulation state and pause")
+	app._dispatch(6)
+	app._open_debug_view()
+	var debug_page: Node = app.shell.content.get_child(0)
+	app._configuration_setting("baked_rendering",true)
+	check(app._baked_rendering_requested and app.shell._baked_pilot and app.shell.content.get_child(0) == debug_page, "Debug menu shares renderer switch without rebuilding")
+	for i in range(4):
+		await process_frame
+	var status: Dictionary = app._baked_rendering_status()
+	check(status.requested and status.total == 12 and status.baked == 0, "Headless missing profile reports fallback rather than baked coverage")
+	check(app.shell.status.text.begins_with("BAKED 0/12"), "Renderer switch reports actual coverage in footer")
+	app._configuration_setting("baked_rendering",false)
+	check(not app._baked_rendering_requested and not app.shell._baked_pilot, "Debug menu restores procedural")
 	app.queue_free()
 	await process_frame
 

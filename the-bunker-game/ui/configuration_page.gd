@@ -19,10 +19,12 @@ var _fps_limit: int
 var _show_fps: bool
 var _debug_open: bool
 var _graphics_uncapped: bool
+var _baked_status: Dictionary
+var _baked_toggle: CommandButton
 var _logistics_activity_preview: bool
 var _logistics_debug_preset: String
 
-func _init(palette: String, resolution_index: int, keyboard_compatibility: bool, time_rate: int, confirming_quit: bool = false, session_view: Dictionary = {}, vsync_enabled: bool = true, fps_limit: int = Preferences.DEFAULT_FPS_LIMIT, show_fps: bool = false, debug_open: bool = false, logistics_activity_preview: bool = false, logistics_debug_preset: String = "", graphics_uncapped: bool = false) -> void:
+func _init(palette: String, resolution_index: int, keyboard_compatibility: bool, time_rate: int, confirming_quit: bool = false, session_view: Dictionary = {}, vsync_enabled: bool = true, fps_limit: int = Preferences.DEFAULT_FPS_LIMIT, show_fps: bool = false, debug_open: bool = false, logistics_activity_preview: bool = false, logistics_debug_preset: String = "", graphics_uncapped: bool = false, baked_status: Dictionary = {}) -> void:
 	palette_id = palette
 	_resolution_index = resolution_index
 	_keyboard_compatibility = keyboard_compatibility
@@ -34,6 +36,7 @@ func _init(palette: String, resolution_index: int, keyboard_compatibility: bool,
 	_show_fps = show_fps
 	_debug_open = debug_open
 	_graphics_uncapped = graphics_uncapped
+	_baked_status = baked_status.duplicate(true)
 	_logistics_activity_preview = logistics_activity_preview
 	_logistics_debug_preset = logistics_debug_preset
 
@@ -123,7 +126,18 @@ func _build_debug() -> void:
 	add_theme_constant_override("separation", 6)
 	_label("DEVELOPER / DEBUG", 25, "text_bright")
 	_label("SIMULATION PAUSED // Explicit developer actions.", 14, "accent")
-	_label("RENDERING", 18, "text_bright")
+	# Replace the rendering heading with a compact live control; avoid a
+	# new full-height row in the constrained 1024×600 debug workspace.
+	var renderer_row := _row("RENDERING")
+	_baked_toggle = CommandButton.new()
+	_baked_toggle.focus_mode = Control.FOCUS_NONE
+	_baked_toggle.custom_minimum_size.y = 24
+	_baked_toggle.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_baked_toggle.set_command_binding(["debug_baked_rendering"])
+	_baked_toggle.command_pressed.connect(func() -> void:
+		setting_requested.emit("baked_rendering",not bool(_baked_status.get("requested",false))))
+	renderer_row.add_child(_baked_toggle)
+	update_baked_rendering(_baked_status)
 	var frame_row := _row("PERFORMANCE")
 	_setting(frame_row, "CAP: OFF" if _graphics_uncapped else "CAP: ON", "graphics_uncapped", not _graphics_uncapped, _graphics_uncapped)
 	_action(frame_row, "LOGISTICS BENCH", "logistics_benchmark", _logistics_debug_preset.is_empty())
@@ -170,6 +184,16 @@ func _build_debug() -> void:
 	_action(actions, "DATA NARRATIVE", "test_data_narrative")
 	_label("DATA previews add labelled local records; may persist in saves. No remote receipt.", 12, "muted")
 	_action(actions, "BACK TO CONFIG", "close_debug")
+
+func update_baked_rendering(status: Dictionary) -> void:
+	_baked_status = status.duplicate(true)
+	if not is_instance_valid(_baked_toggle):
+		return
+	var requested := bool(status.get("requested",false))
+	_baked_toggle.text = "BAKED [P]  %d/%d" % [int(status.get("baked",0)),int(status.get("total",12))] if requested else "PROCEDURAL [P]"
+	_baked_toggle.remove_theme_stylebox_override("normal")
+	if requested:
+		_baked_toggle.add_theme_stylebox_override("normal",Palettes.style(palette_id,"active_bg","accent"))
 
 func _build_quit() -> void:
 	_label("QUIT GAME?", 25, "text_bright")

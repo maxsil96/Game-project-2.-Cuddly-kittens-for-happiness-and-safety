@@ -9,11 +9,21 @@ param(
     [switch]$CpuOnly,
     [switch]$CompareBackends,
     [switch]$CompareRenderThreads,
+    [ValidateSet('Quick','Standard','Full')][string]$SharedTier,
+    [switch]$ReverseSharedOrder,
+    [switch]$BakedCandidate,
     [ValidateRange(60,600)][int]$RunTimeoutSeconds = 120,
     [ValidateRange(60,1800)][int]$ImportTimeoutSeconds = 600
 )
 Set-StrictMode -Version Latest
 $ErrorActionPreference = 'Stop'
+if ($SharedTier -and ($CompareBackends -or $CompareRenderThreads)) { throw 'SharedTier is separate from the COMMS diagnostics.' }
+if ($ReverseSharedOrder -and -not $SharedTier) { throw 'ReverseSharedOrder requires SharedTier.' }
+if ($BakedCandidate -and -not $SharedTier) { throw 'BakedCandidate requires SharedTier.' }
+if ($SharedTier) {
+    if (-not $PSBoundParameters.ContainsKey('BaselineRef')) { $BaselineRef = if ($BakedCandidate) { 'b8677c1d03825911612b38624a0f21fd0bf5a8b7' } else { 'c0be50da60813e002459edc131d55aa5c518aafe' } }
+    if (-not $PSBoundParameters.ContainsKey('RunTimeoutSeconds')) { $RunTimeoutSeconds = switch ($SharedTier) { Quick { 90 } Standard { 240 } Full { 600 } } }
+}
 if ($CompareRenderThreads -and ($CompareBackends -or $PSBoundParameters.ContainsKey('BaselineRef'))) {
     throw '-CompareRenderThreads uses CandidateRef for both modes; do not combine with CompareBackends or BaselineRef.'
 }
@@ -74,7 +84,9 @@ if (-not $CompareRenderThreads -and $baseline -eq $candidate) { throw 'Baseline 
 $runId = [DateTime]::UtcNow.ToString('yyyyMMddTHHmmssfffZ') + '-' + $PID
 $tempRoot = Join-Path ([IO.Path]::GetTempPath()) "meridian-render-$runId"
 $outputDir = Join-Path $repoRoot 'benchmarks\results'
-$scene = 'res://tests/comms_etw_capture.tscn'
+$scene = if ($SharedTier) { 'res://tests/shared_graphics_compare.tscn' } else { 'res://tests/comms_etw_capture.tscn' }
+$expectedProtocol = if ($SharedTier) { 'shared-shell-compare-v1' } else { 'comms-etw-frozen-v1' }
+$sharedFixtureHashes = [ordered]@{}
 $worktrees = [System.Collections.Generic.List[string]]::new()
 $results = [System.Collections.Generic.List[object]]::new()
 $logical = [Environment]::ProcessorCount
@@ -84,7 +96,7 @@ $gpuSupported = $false
 $gpuProbeError = $null
 $gpuSource = 'none'
 $gpuCounterPath = '\GPU Engine(*)\Utilization Percentage'
-if (-not $CpuOnly -and -not $CompareRenderThreads) {
+if (-not $CpuOnly -and -not $CompareRenderThreads -and -not $SharedTier) {
     # Probe outside the measured interval. CIM cold initialization on slow
     # systems can take much longer than a steady query.
     try {
@@ -103,7 +115,8 @@ if (-not $CpuOnly -and -not $CompareRenderThreads) {
         }
     }
 }
-if ($CompareRenderThreads) { Write-Host 'G8 mode-only comparison: CPU/GPU sampling and GPU counter discovery disabled.' }
+if ($SharedTier) { Write-Host 'Shared-shell control: no in-run CPU/GPU sampling.' }
+elseif ($CompareRenderThreads) { Write-Host 'G8 mode-only comparison: CPU/GPU sampling and GPU counter discovery disabled.' }
 elseif (-not $gpuSupported) { Write-Warning 'GPU engine counter probe unsuccessful or disabled; CPU sampling will still run.' }
 else { Write-Host "GPU counter source: $gpuSource" }
 
@@ -222,14 +235,14 @@ function Read-Interval($Previous,$Current,$Process) {
         threads=$threadRows; gpu=(Read-Gpu $Process.Id)
     }
 }
-function Find-Report([string]$Folder,[int]$GamePid,[double]$Launched) {
+function Find-Report([string]$Folder,[int]$GamePid,[double]$Launched,[string]$Protocol = 'comms-etw-frozen-v1') {
     foreach ($file in @(Get-ChildItem -LiteralPath $Folder -Filter "profile_*_$($GamePid)_*.json" -File -ErrorAction SilentlyContinue)) {
         if ($file.LastWriteTimeUtc -lt [DateTimeOffset]::FromUnixTimeMilliseconds([long]($Launched*1000)).UtcDateTime.AddSeconds(-1)) { continue }
         $txt = [IO.Path]::ChangeExtension($file.FullName,'.txt')
         if (-not (Test-Path -LiteralPath $txt)) { continue }
         try {
             $data = Get-Content -LiteralPath $file.FullName -Raw | ConvertFrom-Json
-            if ($data.protocol -ne 'comms-etw-frozen-v1' -or $data.process_id -ne $GamePid) { continue }
+            if ($data.protocol -ne $Protocol -or $data.process_id -ne $GamePid) { continue }
             $handle = [IO.File]::Open($txt,[IO.FileMode]::Open,[IO.FileAccess]::Read,[IO.FileShare]::None)
             try { if ($handle.Length -eq 0) { continue } } finally { $handle.Dispose() }
             return @{file=$file.FullName; txt=$txt; data=$data}
@@ -249,6 +262,52 @@ function Assert-Report($Report,[string]$Revision) {
         throw "Unexpected workload, timing or display settings: $($Report.file)"
     }
     return $row
+}
+# Mirror the scene's exact plan; validate independently, including order.
+function Get-SharedPlan([string]$Tier) {
+    $pages = if ($Tier -eq 'Quick') { @('home','communications','logistics_service') } else { @('home','data','electrical','communications','logistics','logistics_service') }
+    $modes = @(@{frozen=$false;rate=1},@{frozen=$true;rate=1})
+    if ($Tier -eq 'Full') { $modes += @{frozen=$false;rate=5} }
+    $passes = if ($Tier -eq 'Quick') { 1 } else { 2 }
+    for ($rep=0; $rep -lt $passes; $rep++) {
+        for ($i=0; $i -lt $pages.Count; $i++) {
+            $page = $pages[$(if ($rep -eq 0) { $i } else { $pages.Count-1-$i })]
+            for ($j=0; $j -lt $modes.Count; $j++) {
+                $m = $modes[$(if ($rep -eq 0) { $j } else { $modes.Count-1-$j })]
+                @{page=$page;frozen=$m.frozen;rate=$m.rate;repeat=$rep+1}
+            }
+        }
+    }
+}
+function Assert-SharedReport($Report,[string]$Revision,[string]$Tier,[string]$Skin = '') {
+    $d = $Report.data
+    $plan = @(Get-SharedPlan $Tier)
+    $sample = switch ($Tier) { Quick { 3000000 } Standard { 5000000 } Full { 10000000 } }
+    $warmup = if ($Tier -eq 'Full') { 2000000 } else { 1000000 }
+    if ($d.protocol -ne 'shared-shell-compare-v1' -or $d.shared_tier -ne $Tier.ToLowerInvariant() -or
+        $d.revision -ne $Revision -or $d.interrupted -or $d.error -or $d.max_fps -ne 0 -or $d.vsync_actual -ne 0 -or $d.embedded -or
+        $d.fixture.sample_us -ne $sample -or $d.fixture.warmup_us -ne $warmup -or $d.fixture.case_count -ne $plan.Count -or @($d.comparisons).Count -ne $plan.Count) {
+        throw "Unexpected shared-shell report/fixture: $($Report.file)"
+    }
+    for ($i=0; $i -lt $plan.Count; $i++) {
+        $r = $d.comparisons[$i]; $p = $plan[$i]
+        if ($r.page -ne $p.page -or $r.frozen -ne $p.frozen -or $r.rate -ne $p.rate -or $r.repeat -ne $p.repeat -or
+            $r.wall_us -lt $sample -or $r.frames -le 0 -or $r.canvas_samples -le 0 -or
+            $r.sample_end_unix_seconds -le $r.sample_start_unix_seconds -or @($r.shell_geometry.buttons).Count -ne 10) {
+            throw "Unexpected shared-shell workload at case $i"
+        }
+        if ($Skin) {
+            foreach ($geometry in @($r.shell_geometry,$r.shell_geometry_end)) {
+                if (@($geometry.buttons).Count -ne 10 -or @($geometry.compact).Count -ne 2) { throw "Missing skin coverage at case $i" }
+                foreach ($button in @($geometry.buttons) + @($geometry.compact)) {
+                    if ($button.skin -ne $Skin) { throw "Expected $Skin skin at case $i; observed $($button.skin)" }
+                }
+            }
+        }
+        if (($r.frozen -and ($r.advanced_seconds -ne 0 -or $r.publications -ne 0)) -or
+            (-not $r.frozen -and ($r.advanced_seconds -le 0 -or $r.publications -le 0))) { throw "Invalid advancement at case $i" }
+    }
+    return $d.comparisons
 }
 function Summarize-Samples($Samples,$Row) {
     $inside = @($Samples | Where-Object { $_.start_unix -ge $Row.sample_start_unix_seconds -and $_.end_unix -le $Row.sample_end_unix_seconds })
@@ -344,6 +403,12 @@ function Assert-RenderThreadCase($Case,[string]$Requested,[string]$Revision) {
         throw "G8 requires the actual laptop Compatibility/ANGLE backend ($($Case.label))."
     }
 }
+# Preserve procedural controls independently of the game's production default.
+# Historical revisions ignore the new override; --shell-baked remains valid.
+function Get-ShellPolicyArgument([string]$Label,[bool]$UseBakedCandidate) {
+    if ($UseBakedCandidate -and $Label -eq 'candidate') { return '--shell-baked' }
+    return '--shell-procedural'
+}
 function Run-Case([string]$Label,[string]$Worktree,[string]$Revision,[bool]$Sample,[string]$Driver = '',[string]$ThreadMode = '') {
     $project = Join-Path $Worktree 'the-bunker-game'
     $folder = Join-Path $Worktree 'benchmarks\results'
@@ -351,6 +416,8 @@ function Run-Case([string]$Label,[string]$Worktree,[string]$Revision,[bool]$Samp
     $backendName = if ($Driver) { $Driver } else { 'default' }
     Write-Host "Running $Label / $mode / $backendName. Do not change focus until the game closes."
     $launchArgs = if ($Driver) { "--rendering-method gl_compatibility --rendering-driver $Driver $scene" } else { $scene }
+    $launchArgs += " -- $(Get-ShellPolicyArgument $Label ([bool]$BakedCandidate))"
+    if ($SharedTier) { $launchArgs += " --shared-tier=$($SharedTier.ToLowerInvariant())" }
     if ($ThreadMode) {
         if ($Sample -or $Driver -or $ThreadMode -notin @('safe','separate')) { throw 'Invalid G8 case arguments.' }
         $launchArgs = "--verbose --render-thread $ThreadMode $launchArgs"
@@ -368,7 +435,7 @@ function Run-Case([string]$Label,[string]$Worktree,[string]$Revision,[bool]$Samp
         $next = 1.0
         while ($clock.Elapsed.TotalSeconds -lt $RunTimeoutSeconds) {
             if ($process.HasExited) { throw "Godot exited before report ($Label/$mode): $($process.ExitCode)." }
-            $report = Find-Report $folder $process.Id $launched
+            $report = Find-Report $folder $process.Id $launched $expectedProtocol
             if ($null -ne $report) { break }
             if ($Sample -and $clock.Elapsed.TotalSeconds -ge $next) {
                 try {
@@ -385,7 +452,13 @@ function Run-Case([string]$Label,[string]$Worktree,[string]$Revision,[bool]$Samp
         }
         if ($null -eq $report) { throw "No completed report within timeout ($Label/$mode). Inspect local logs." }
         # Keep interrupted/invalid raw reports locally for failure diagnosis.
-        try { $row = Assert-Report $report $Revision } catch {
+        try {
+            if ($SharedTier) {
+                $skin = if ($BakedCandidate) { if ($Label -eq 'candidate') { 'baked' } else { 'procedural' } } else { '' }
+                $sharedRows = @(Assert-SharedReport $report $Revision $SharedTier $skin); $row = $sharedRows[0]
+            }
+            else { $row = Assert-Report $report $Revision }
+        } catch {
             Copy-Item -LiteralPath $report.file,$report.txt -Destination $tempRoot
             throw
         }
@@ -404,6 +477,11 @@ function Run-Case([string]$Label,[string]$Worktree,[string]$Revision,[bool]$Samp
                 palette=$report.data.palette; fps_overlay=$report.data.fps_overlay; resolution_audit=$report.data.resolution_audit
                 max_fps=$report.data.max_fps; vsync_actual=$report.data.vsync_actual; fixture=$report.data.fixture}
             sample_errors=$sampleErrors; telemetry=$summary
+        }
+        if ($SharedTier) {
+            # The first row is not a run-wide statistic.
+            foreach ($key in @('mean_fps','p50_us','p95_us','p99_us','sample_start_unix','sample_end_unix')) { $result.Remove($key) }
+            $result.comparisons = $sharedRows; $result.shared_tier = $SharedTier; $result.fixture_hashes = $sharedFixtureHashes
         }
         $result.requested_driver = $backendName
         $result.backend_outcome = Get-BackendOutcome $result.environment $Driver
@@ -434,7 +512,8 @@ function Run-Case([string]$Label,[string]$Worktree,[string]$Revision,[bool]$Samp
             $result.canvas_counters = [ordered]@{draw_calls=$row.canvas_draw_calls_mean; objects=$row.canvas_objects_mean; primitives=$row.canvas_primitives_mean}
             Write-Host "  Requested $ThreadMode; effective $($result.render_thread.effective), clean exit $exitCode."
         }
-        Write-Host ('  {0:F2} FPS / p50 {1:F2} ms' -f $row.mean_fps,($row.p50_us/1000))
+        if ($SharedTier) { Write-Host "  Completed $($sharedRows.Count) matched-plan cases." }
+        else { Write-Host ('  {0:F2} FPS / p50 {1:F2} ms' -f $row.mean_fps,($row.p50_us/1000)) }
     } finally { Stop-OwnedProcess $process }
 }
 $success = $false
@@ -449,18 +528,45 @@ try {
     foreach ($spec in $specs) {
         $null = Invoke-Git @('worktree','add','--detach',$spec.path,$spec.revision)
         $worktrees.Add($spec.path)
-        if (-not (Test-Path -LiteralPath (Join-Path $spec.path 'the-bunker-game\tests\comms_etw_capture.tscn'))) {
+        if (-not (Test-Path -LiteralPath (Join-Path $spec.path ('the-bunker-game/' + $scene.Substring(6))))) {
             throw 'Both revisions must contain the matched capture scene.'
         }
     }
-    if (-not $CompareRenderThreads) {
+    if ($SharedTier) {
+        # Only the two diagnostic files from the committed candidate may be
+        # injected into the detached baseline. Never copy production code or
+        # use the working checkout's uncommitted fixture.
+        foreach ($relative in @('tests/shared_graphics_compare.tscn','tests/shared_graphics_compare.gd')) {
+            $source = Join-Path $candidateTree "the-bunker-game/$relative"
+            $target = Join-Path $baseTree "the-bunker-game/$relative"
+            $sharedFixtureHashes[$relative] = (Get-FileHash -LiteralPath $source).Hash
+            Copy-Item -LiteralPath $source -Destination $target -Force
+            if ((Get-FileHash -LiteralPath $target).Hash -ne $sharedFixtureHashes[$relative]) { throw "Fixture injection mismatch: $relative" }
+        }
+        $relative = 'simulation/debug/profile_report.gd'
+        $a = (Get-FileHash -LiteralPath (Join-Path $baseTree "the-bunker-game/$relative")).Hash
+        $b = (Get-FileHash -LiteralPath (Join-Path $candidateTree "the-bunker-game/$relative")).Hash
+        if ($a -ne $b) { throw "Report writer differs: $relative" }
+        $sharedFixtureHashes[$relative] = $a
+    } elseif (-not $CompareRenderThreads) {
     foreach ($relative in @('tests/comms_etw_capture.tscn','tests/shared_graphics_compare.gd','simulation/debug/profile_report.gd')) {
         $a = (Get-FileHash -LiteralPath (Join-Path $baseTree "the-bunker-game/$relative")).Hash
         $b = (Get-FileHash -LiteralPath (Join-Path $candidateTree "the-bunker-game/$relative")).Hash
         if ($a -ne $b) { throw "Diagnostic differs between revisions: $relative" }
     }
     }
-    if ($CompareRenderThreads) {
+    if ($SharedTier) {
+        Import-Project (Join-Path $baseTree 'the-bunker-game') 'baseline'
+        Import-Project (Join-Path $candidateTree 'the-bunker-game') 'candidate'
+        if ($ReverseSharedOrder) {
+            Run-Case 'candidate' $candidateTree $candidate $false
+            Run-Case 'baseline' $baseTree $baseline $false
+        } else {
+            Run-Case 'baseline' $baseTree $baseline $false
+            Run-Case 'candidate' $candidateTree $candidate $false
+        }
+        if ($results.Count -ne 2) { throw 'Incomplete shared-shell pair.' }
+    } elseif ($CompareRenderThreads) {
         Write-Host 'Importing one detached committed project for all four G8 controls.'
         Import-Project (Join-Path $candidateTree 'the-bunker-game') 'candidate'
         $plan = @(Get-RenderThreadPlan)
@@ -538,7 +644,8 @@ try {
 } finally {
     # Export first: cancellation during cleanup must not lose the summary.
     $bundle = @{
-        schema=1; protocol=$(if ($CompareRenderThreads) { 'windows-comms-render-threads-v1' } elseif ($CompareBackends) { 'windows-comms-backends-v1' } else { 'windows-comms-sampler-v1' })
+        schema=1; protocol=$(if ($SharedTier) { 'windows-shared-shell-v1' } elseif ($CompareRenderThreads) { 'windows-comms-render-threads-v1' } elseif ($CompareBackends) { 'windows-comms-backends-v1' } else { 'windows-comms-sampler-v1' })
+        shared_tier=$SharedTier; shared_fixture_hashes=$sharedFixtureHashes; reverse_shared_order=[bool]$ReverseSharedOrder; baked_candidate=[bool]$BakedCandidate
         complete=$success; backend_comparison_status=$backendStatus; render_thread_comparison_status=$threadStatus; baseline_revision=$baseline; candidate_revision=$candidate
         requested_sample_seconds=$SampleSeconds; logical_processors=$logical; gpu_counter_class=$gpuClass
         gpu_class_available=($gpuSource -eq 'cim'); gpu_counter_available=$gpuSupported; gpu_counter_source=$gpuSource
@@ -548,15 +655,22 @@ try {
           'GPU engine instances are separate; do not sum different engines or infer total GPU saturation from process utilization.',
           'Controls use the same launch/report polling but no in-run CPU/GPU sampling. Compare control vs sampled FPS before interpreting telemetry.',
           'One run per mode; repeat close/anomalous results. No exclusive CPU/GPU decomposition, no ETW or function attribution.',
+          'Shared tiers are unsampled paired controls; raw rows and fixture hashes are authoritative. QUICK is screening, FULL is steady-state only. Repeat with ReverseSharedOrder for close results. Diagnostic files injected into the detached baseline only; production files unchanged.',
           'Backend mode probes native first and preserves automatic engine fallback; group order not counterbalanced across drivers. A fallback probe is not a complete comparison.',
           'G8 uses the same revision and four unsampled verbose controls in Safe/Separate/Separate/Safe order; effective mode is inferred from pinned startup log evidence and clean completion, not a direct thread measurement. No clock/thermal control.')
     }
     $bundlePath = Join-Path $outputDir "render_sampler_$runId.json"
     $bundle | ConvertTo-Json -Depth 30 | Set-Content -LiteralPath $bundlePath -Encoding UTF8
     $textPath = [IO.Path]::ChangeExtension($bundlePath,'.txt')
-    $lines = @("Windows COMMS sampler / complete=$success / backend status=$backendStatus / thread status=$threadStatus","Baseline $baseline","Candidate $candidate","GPU counter source: $gpuSource")
+    $lines = @("Windows render comparison / complete=$success / shared tier=$SharedTier / backend status=$backendStatus / thread status=$threadStatus","Baseline $baseline","Candidate $candidate","GPU counter source: $gpuSource")
     if ($failure) { $lines += "Failure: $failure" }
     foreach ($case in $results) {
+        if ($SharedTier) {
+            foreach ($r in $case.comparisons) {
+                $lines += ('{0} {1} {2}x frozen={3} repeat={4}: {5:F2} FPS / p50 {6:F2} ms / p99 {7:F2} ms / draws {8:F1}' -f $case.label,$r.page,$r.rate,$r.frozen,$r.repeat,$r.mean_fps,($r.p50_us/1000),($r.p99_us/1000),$r.canvas_draw_calls_mean)
+            }
+            continue
+        }
         $lines += ('{0} {1}: {2:F2} FPS, p50 {3:F2} ms, p95 {4:F2} ms' -f $case.label,$case.mode,$case.mean_fps,($case.p50_us/1000),($case.p95_us/1000))
         $lines += "  Requested=$($case.requested_driver), actual=$($case.environment.rendering_driver), outcome=$($case.backend_outcome)"
         if ($case.ContainsKey('render_thread')) {
@@ -567,6 +681,15 @@ try {
             $t = $case.telemetry
             $lines += "  CPU intervals=$($t.cpu_intervals), one-core %=$($t.process_one_core_percent), machine %=$($t.process_machine_percent); GPU available $($t.gpu_available_intervals)/$($t.gpu_query_intervals)"
             foreach ($engine in $t.gpu_engines) { $lines += ('  {0}: mean {1:F2}%, max {2:F2}%, n={3}' -f $engine.instance,$engine.mean_percent,$engine.max_percent,$engine.observations) }
+        }
+    }
+    if ($SharedTier -and $success) {
+        $a = @($results | Where-Object { $_.label -eq 'baseline' })[0]
+        $b = @($results | Where-Object { $_.label -eq 'candidate' })[0]
+        $lines += 'Matched case changes (candidate minus baseline, descriptive only):'
+        for ($i=0; $i -lt $a.comparisons.Count; $i++) {
+            $x = $a.comparisons[$i]; $y = $b.comparisons[$i]
+            $lines += ('{0} {1}x frozen={2} repeat={3}: FPS {4:+0.00;-0.00;0.00}, p50 {5:+0.00;-0.00;0.00} ms, draws {6:+0.0;-0.0;0.0}' -f $x.page,$x.rate,$x.frozen,$x.repeat,($y.mean_fps-$x.mean_fps),(($y.p50_us-$x.p50_us)/1000),($y.canvas_draw_calls_mean-$x.canvas_draw_calls_mean))
         }
     }
     $lines | Set-Content -LiteralPath $textPath -Encoding UTF8

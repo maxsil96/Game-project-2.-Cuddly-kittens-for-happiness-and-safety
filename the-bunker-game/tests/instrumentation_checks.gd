@@ -13,8 +13,14 @@ const TactileMaintenance = preload("res://ui/instrumentation/instrument_maintena
 const Workshop = preload("res://workshops/visual_workshop.tscn")
 const P = preload("res://ui/palettes.gd")
 const Resources = preload("res://ui/presentation_resources.gd")
+const BakeProbe = preload("res://tests/shell_bake_probe.gd")
+const BakeGenerator = preload("res://tests/shell_bake_generate.gd")
+const BakeVerifier = preload("res://tests/shell_bake_verify.gd")
+const BakedProfile = preload("res://ui/instrumentation/shell_baked_profile.gd")
 
 static func run(tree: SceneTree, check: Callable) -> void:
+	_check_bake_probe_math(check)
+	_check_baked_profile(check)
 	# Native compact plans retain exact translated geometry and all state inks.
 	for palette in P.IDS:
 		for mode in [BaseButton.DRAW_NORMAL,BaseButton.DRAW_HOVER,BaseButton.DRAW_PRESSED,BaseButton.DRAW_DISABLED]:
@@ -463,3 +469,83 @@ static func _check_shell_workshop(tree: SceneTree, check: Callable, workshop, ta
 	shell.set_paused(false)
 	tabs["COMPONENTS"].pressed.emit()
 	check.call(shell.timer.is_stopped(), "Leaving shell stops timer")
+
+# Pure projection/byte comparison tests. Dummy/headless rendering is not
+# permitted to certify the actual generated pixels.
+static func _check_bake_probe_math(check: Callable) -> void:
+	for target in BakeProbe.TARGETS:
+		var g := BakeProbe.projection(target)
+		var dest: Rect2 = g.destination
+		var scale: Vector2 = g.scale
+		var origin: Vector2 = g.origin
+		check.call((origin + dest.position * scale).is_zero_approx(), "Bake crop playback begins at integer physical origin")
+		check.call((dest.size * scale).is_equal_approx(Vector2(g.size)), "Bake crop playback has one-to-one physical extent")
+		check.call(origin.x >= 4 and origin.y >= 4 and origin.x < 5 and origin.y < 5, "Bake crop preserves fractional phase")
+	var laptop := BakeProbe.projection(BakeProbe.TARGETS[1])
+	check.call(not is_equal_approx(laptop.scale.x,laptop.scale.y), "Laptop bake projection preserves unequal axes")
+	var a := Image.create_empty(2,1,false,Image.FORMAT_RGBA8)
+	a.fill(Color.BLACK)
+	var b := a.duplicate() as Image
+	var same := BakeProbe.compare_pixels(a,b)
+	check.call(same.valid and same.exact and same.different_pixels == 0, "Bake comparison accepts identical pixel data")
+	b.set_pixel(1,0,Color.WHITE)
+	var diff := BakeProbe.compare_pixels(a,b)
+	check.call(diff.valid and not diff.exact and diff.different_pixels == 1 and diff.max_channel_delta == 255 and diff.pixels_over_one == 1, "Bake comparison detects one changed pixel")
+	check.call(BakeProbe.outside_foreground_differences(a,a,b) == 1 and BakeProbe.outside_foreground_differences(a,b,a) == 0, "Bake comparison isolates differences outside native foreground")
+	var transform := Transform2D(0.0,laptop.scale,0.0,laptop.origin)
+	for method in BakeProbe.METHODS:
+		var placement := BakeProbe.playback_geometry(method,transform,laptop.destination,laptop.size)
+		var actual: Rect2 = placement.transform * placement.rect
+		check.call(actual.position.is_zero_approx() and actual.size.is_equal_approx(Vector2(laptop.size)), "All four replay modes target identical integer pixel coverage")
+		check.call(placement.transform == (Transform2D.IDENTITY if method.physical else transform), "Physical playback cancels local projection rather than rounding original layout")
+	var images: Array[Image] = [a,a,b,a]
+	var lut := BakeProbe.palette_cardinality(images)
+	check.call(lut.valid and lut.distinct_color_tuples == 2 and lut.ambiguous_amber_colors == 1 and lut.fits_8bit_index, "Palette tuple audit detects ambiguous reference colors")
+
+static func _check_baked_profile(check: Callable) -> void:
+	check.call(BakeGenerator.logical_size(Vector2i(1024,600)) == Vector2i(1024,600), "Bake generator preserves native logical size")
+	check.call(BakeGenerator.logical_size(Vector2i(1366,768)) == Vector2i(1067,600), "Bake generator uses expanded logical size")
+	check.call(BakeGenerator.logical_size(Vector2i(2560,1440)) == Vector2i(1066,600), "Bake generator truncates desktop expanded logical width")
+	check.call(BakedProfile.state_id(false,false,true).is_empty() and BakedProfile.state_id(true,true,true) == "selected_pressed", "Unsupported disabled-selected state falls back")
+	var t := Transform2D(0.0,Vector2(1.28,1.28),0.0,Vector2(10.24,712.96))
+	var extent := Vector2(145,38)
+	var crop := BakedProfile.crop_for(t,extent)
+	var entry := {"axis_x":t.x,"axis_y":t.y,"origin":t.origin,"extent":extent,"vertical":false,"crop":crop}
+	check.call(BakedProfile.geometry_matches(entry,t,extent,false) and not BakedProfile.geometry_matches(entry,t.translated(Vector2(0.25,0)),extent,false), "Baked skin requires matching absolute geometry")
+	var sizes: Array[Vector2i] = [Vector2i(190,50),Vector2i(30,90)]
+	var pack := BakeGenerator.pack_sizes(sizes)
+	check.call(not pack.is_empty() and not pack.regions[0].grow(2).intersects(pack.regions[1].grow(2)), "Atlas packing separates padded regions")
+	check.call(BakedProfile.region_valid(pack.regions[0],pack.size,Rect2i(Vector2i.ZERO,sizes[0])), "Atlas region extent matches crop")
+	var a := Image.create_empty(8,8,false,Image.FORMAT_RGBA8)
+	a.fill(Color.BLACK)
+	var b := a.duplicate() as Image
+	b.set_pixel(3,3,Color.WHITE)
+	check.call(BakeGenerator.outside_matches(b,a,Rect2i(2,2,4,4)), "Opaque crop includes all changed pixels")
+	b.set_pixel(0,0,Color.WHITE)
+	check.call(not BakeGenerator.outside_matches(b,a,Rect2i(2,2,4,4)), "Opaque crop rejects spilled skin pixels")
+
+	# Exact padded regions must survive import; only fully transparent RGB
+	# outside the padding may differ. The fixture mimics legacy atlas space.
+	var source := Image.create_empty(8,8,false,Image.FORMAT_RGBA8)
+	source.fill(Color(0,0,0,0))
+	source.fill_rect(Rect2i(1,1,6,6),Color.BLACK)
+	var imported := source.duplicate() as Image
+	var regions := {"0":{"regions":{"normal":Rect2i(3,3,2,2)}}}
+	imported.set_pixel(0,0,Color(1,0,0,0))
+	var audit := BakeVerifier.compare_atlas_import(source,imported,regions)
+	check.call(audit.pass and not audit.exact and audit.unused_transparent_rgb_differences == 1, "Unused transparent RGB is not a sampled atlas discrepancy")
+	imported.set_pixel(1,1,Color.WHITE)
+	audit = BakeVerifier.compare_atlas_import(source,imported,regions)
+	check.call(not audit.pass and audit.padded_regions_exact == 0, "Import audit rejects changes in guard bands")
+	imported = source.duplicate() as Image
+	imported.set_pixel(0,0,Color.WHITE)
+	check.call(not BakeVerifier.compare_atlas_import(source,imported,regions).pass, "Import audit rejects visible changes even outside regions")
+
+	var crops: Array[Rect2i] = [Rect2i(1,1,6,6)]
+	check.call(BakeGenerator.outside_bank_matches(source,source,crops), "Bank crop audit accepts stable backdrop")
+	check.call(not BakeGenerator.outside_bank_matches(imported,source,crops), "Bank crop audit rejects changes outside reserved crops")
+	check.call(BakedProfile.SCHEMA == 4, "Old local-scaled profiles excluded")
+
+	check.call(BakedProfile.slot_states(10).size() == 4 and BakedProfile.slot_states(11).size() == 5 and BakedProfile.REGION_COUNT == 59, "Compact cap state counts")
+	for state in BakedProfile.STATES:
+		check.call(BakedProfile.compact_state(BakedProfile.compact_mode(state)) == state, "Compact state mapping is reversible")

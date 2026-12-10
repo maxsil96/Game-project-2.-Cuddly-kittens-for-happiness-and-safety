@@ -1,0 +1,79 @@
+{
+	"cases": [],
+	"complete": false,
+	"cpu": "Intel(R) Pentium(R) CPU N4200 @ 1.10GHz",
+	"display_driver": "Windows",
+	"driver": "opengl3_angle",
+	"engine": "4.7.2-stable (official)",
+	"error": "Imported atlas missing or differs from source PNG; inspect manifest",
+	"gpu": "ANGLE (Intel, Intel(R) HD Graphics 505 (0x00005A84) Direct3D11 vs_5_0 ps_5_0, D3D11-30.0.101.1003)",
+	"imports": [
+		{
+			"bytes": 1270952,
+			"exact": false,
+			"profile": "res://generated/shell_bake/opengl3_angle_1024x600_phosphor.tres"
+		},
+		{
+			"bytes": 1270952,
+			"exact": false,
+			"profile": "res://generated/shell_bake/opengl3_angle_1024x600_amber.tres"
+		},
+		{
+			"bytes": 1270952,
+			"exact": false,
+			"profile": "res://generated/shell_bake/opengl3_angle_1024x600_spacecraft_blue.tres"
+		},
+		{
+			"bytes": 1270952,
+			"exact": false,
+			"profile": "res://generated/shell_bake/opengl3_angle_1024x600_avionics_white.tres"
+		},
+		{
+			"bytes": 1966080,
+			"exact": false,
+			"profile": "res://generated/shell_bake/opengl3_angle_1366x768_phosphor.tres"
+		},
+		{
+			"bytes": 1966080,
+			"exact": false,
+			"profile": "res://generated/shell_bake/opengl3_angle_1366x768_amber.tres"
+		},
+		{
+			"bytes": 1966080,
+			"exact": false,
+			"profile": "res://generated/shell_bake/opengl3_angle_1366x768_spacecraft_blue.tres"
+		},
+		{
+			"bytes": 1966080,
+			"exact": false,
+			"profile": "res://generated/shell_bake/opengl3_angle_1366x768_avionics_white.tres"
+		},
+		{
+			"bytes": 7399080,
+			"exact": false,
+			"profile": "res://generated/shell_bake/opengl3_angle_2560x1440_phosphor.tres"
+		},
+		{
+			"bytes": 7399080,
+			"exact": false,
+			"profile": "res://generated/shell_bake/opengl3_angle_2560x1440_amber.tres"
+		},
+		{
+			"bytes": 7399080,
+			"exact": false,
+			"profile": "res://generated/shell_bake/opengl3_angle_2560x1440_spacecraft_blue.tres"
+		},
+		{
+			"bytes": 7399080,
+			"exact": false,
+			"profile": "res://generated/shell_bake/opengl3_angle_2560x1440_avionics_white.tres"
+		}
+	],
+	"logical_cpus": 4,
+	"max_fps": 0,
+	"os": "Windows",
+	"protocol": "shell-bake-verify-v1",
+	"revision": "1d02d96e078ef126c44e69bb1ed207f592537849",
+	"schema": 1,
+	"utc": "2026-12-10T03:22:44"
+}

@@ -143,7 +143,7 @@ var _profile_start_second := 0
 var _profile_frame_us := 0
 # Developer-only presentation state, independent of preferences and station saves.
 var _graphics_uncapped := false
-# Developer-only presentation policy, retained across navigation/session changes.
+# Application presentation policy, retained across navigation/session changes.
 var _baked_rendering_requested := false
 var _data_baking_pilot := false
 var _data_compact_pilot := false
@@ -178,6 +178,11 @@ var _vsync_notice := ""
 static func default_baked_rendering(args: PackedStringArray, graphical: bool) -> bool:
 	return graphical and not args.has("--shell-procedural")
 
+# DATA shares the graphical startup policy; unsupported/stale/missing
+# profiles fall back independently. Explicit DATA override is session-only.
+static func default_data_baking(args: PackedStringArray, graphical: bool) -> bool:
+	return graphical and not args.has("--data-procedural")
+
 func _ready() -> void:
 	set_process(false)
 	_previous_max_fps = Engine.max_fps
@@ -185,6 +190,9 @@ func _ready() -> void:
 	# fixture app must not recursively redirect into the diagnostic scene.
 	if get_parent() == get_tree().root and OS.get_cmdline_user_args().has("--shell-bake-acceptance"):
 		get_tree().change_scene_to_file.call_deferred("res://tests/shell_bake_acceptance.tscn")
+		return
+	if get_parent() == get_tree().root and OS.get_cmdline_user_args().has("--data-bake-acceptance"):
+		get_tree().change_scene_to_file.call_deferred("res://tests/data_bake_acceptance.tscn")
 		return
 	var error: Error = preferences.load_settings()
 	if error != OK and error != ERR_FILE_NOT_FOUND:
@@ -194,8 +202,8 @@ func _ready() -> void:
 	add_child(station_session)
 	station_session.readings_changed.connect(_refresh_overview)
 	_baked_rendering_requested = default_baked_rendering(OS.get_cmdline_user_args(), DisplayServer.get_name() != "headless")
-	_data_baking_pilot = OS.get_cmdline_user_args().has("--data-baked")
-	_data_compact_pilot = OS.get_cmdline_user_args().has("--data-compact-baked")
+	_data_baking_pilot = default_data_baking(OS.get_cmdline_user_args(), DisplayServer.get_name() != "headless")
+	_data_compact_pilot = _data_baking_pilot
 	shell = Shell.new()
 	add_child(shell)
 	# The shell retains its original standalone/legacy opt-in path so the
@@ -304,7 +312,7 @@ func _input(event: InputEvent) -> void:
 
 # Single application-level selector for migrated instruments. New baked
 # renderers should receive this policy here and at construction, not own
-# competing hotkeys or preferences. DATA is an explicit opt-in pilot; normal startup still uses native DATA.
+# competing hotkeys or preferences. DATA banks use the same requested switch.
 func _set_debug_baked_rendering(enabled: bool) -> void:
 	if not is_instance_valid(shell) or _graphics_isolation != null or _profile_benchmark.running or _profile_capture != null:
 		return

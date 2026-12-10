@@ -170,6 +170,10 @@ func _ready() -> void:
 	add_child(app)
 	app.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	app.set_process_input(false)
+	# Preserve historical shared-shell and diagnostic native DATA fixtures.
+	# Dedicated DATA comparisons explicitly select their treatment per case.
+	app._data_baking_pilot = false
+	app._data_compact_pilot = false
 	app.station_session.set_config_paused(true)
 	app.station_session.readings_changed.connect(_published)
 	app.station_session.set_time_rate(1)

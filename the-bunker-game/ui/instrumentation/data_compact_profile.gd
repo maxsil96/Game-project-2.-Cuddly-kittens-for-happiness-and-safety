@@ -2,6 +2,7 @@ extends RefCounted
 ## Independent offline ARCHIVE compact cap bank. The native foreground and
 ## command surfaces remain authoritative. No runtime capture or atlas building.
 const ShellProfile = preload("res://ui/instrumentation/shell_baked_profile.gd")
+const Identity = preload("res://ui/instrumentation/data_bake_identity.gd")
 const CartridgeProfile = preload("res://ui/instrumentation/data_baked_profile.gd")
 const Draw = preload("res://ui/instrumentation/instrument_draw.gd")
 const DIRECTORY := "res://generated/data_compact_bake"
@@ -14,7 +15,8 @@ const PAD := 2
 const SOURCES := ["res://ui/data_page.gd", "res://ui/main.gd",
 	"res://ui/instrumentation/data_compact_profile.gd", "res://ui/instrumentation/data_compact_replay.gd",
 	"res://ui/instrumentation/instrument_draw.gd", "res://ui/instrumentation/archive_art.gd",
-	"res://ui/palettes.gd", "res://ui/technical_font.tres", "res://ui/mfd_shell.gd", "res://project.godot"]
+	"res://ui/palettes.gd", "res://ui/technical_font.tres", "res://ui/mfd_shell.gd", "res://project.godot",
+	"res://ui/instrumentation/data_bake_identity.gd", "res://ui/instrumentation/data_baked_profile.gd"]
 
 static func roles_for_reader(reader: bool) -> Array:
 	var result := ROLES.slice(0, 5)
@@ -28,12 +30,7 @@ static func profile_path(driver: String, physical: Vector2i, palette: String) ->
 	return "%s/%s_%dx%d_%s.tres" % [DIRECTORY, driver, physical.x, physical.y, palette]
 
 static func source_hashes() -> Dictionary:
-	var hashes := {}
-	for path in SOURCES:
-		if not FileAccess.file_exists(path):
-			return {}
-		hashes[path] = FileAccess.get_file_as_string(path).replace("\r\n", "\n").sha256_text()
-	return hashes
+	return Identity.current(SOURCES, "compact")
 
 static func geometry(button: Button) -> Dictionary:
 	if not is_instance_valid(button) or not button.is_inside_tree() or not button.is_visible_in_tree() or not Draw.compact_geometry_supported(button):

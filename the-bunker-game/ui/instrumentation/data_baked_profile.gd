@@ -1,6 +1,7 @@
 extends RefCounted
 ## DATA cartridge-only offline pilot. Independent of shell profile schema.
 const ShellProfile = preload("res://ui/instrumentation/shell_baked_profile.gd")
+const Identity = preload("res://ui/instrumentation/data_bake_identity.gd")
 const DIRECTORY := "res://generated/data_bake"
 const SCHEMA := 1
 const STATES := ["normal", "highlighted", "pressed", "highlighted_pressed"]
@@ -10,7 +11,7 @@ const SOURCES := ["res://ui/instrumentation/archive_art.gd",
 	"res://ui/instrumentation/archive_cartridge_button.gd",
 	"res://ui/instrumentation/data_baked_profile.gd", "res://ui/data_page.gd",
 	"res://ui/palettes.gd", "res://ui/technical_font.tres",
-	"res://ui/mfd_shell.gd", "res://project.godot"]
+	"res://ui/mfd_shell.gd", "res://project.godot", "res://ui/instrumentation/data_bake_identity.gd"]
 
 static func state_id(highlighted: bool, pressed: bool) -> String:
 	if pressed:
@@ -21,12 +22,7 @@ static func profile_path(driver: String, physical: Vector2i, palette: String) ->
 	return "%s/%s_%dx%d_%s.tres" % [DIRECTORY, driver, physical.x, physical.y, palette]
 
 static func source_hashes() -> Dictionary:
-	var hashes := {}
-	for path in SOURCES:
-		if not FileAccess.file_exists(path):
-			return {}
-		hashes[path] = FileAccess.get_file_as_string(path).replace("\r\n", "\n").sha256_text()
-	return hashes
+	return Identity.current(SOURCES, "cartridges")
 
 # A physical rectangle fully covered by the owner (inward rounding).
 static func interior(t: Transform2D, rect: Rect2) -> Rect2i:
@@ -105,8 +101,8 @@ static func load_profile(driver: String, physical: Vector2i, palette: String, ha
 	timing["resource_us"] = Time.get_ticks_usec() - started
 	if profile == null or profile.get_meta("schema", 0) != SCHEMA or profile.get_meta("driver", "") != driver or profile.get_meta("physical", Vector2i.ZERO) != physical or profile.get_meta("palette", "") != palette:
 		return null
-	# Developer-only pilot: fail closed when source fingerprints cannot be
-	# read (e.g. exported source is absent). Export support is a later gate.
+	# Source checkout hashes actual files; exports use the identity sealed
+	# at export time. Missing or stale identity always falls back.
 	started = Time.get_ticks_usec()
 	var hashes: Dictionary = hash_provider.call() if hash_provider.is_valid() else source_hashes()
 	timing["hash_us"] = Time.get_ticks_usec() - started

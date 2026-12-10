@@ -95,3 +95,4 @@ All evidence below dates from 2026-12-10. [Technical baseline](../../TECHNICAL_B
 | Cyberdeck pass | [Generation](shell_bake_generate_v4_2026-12-10T04-42-41_1623/manifest.json), [verification](shell_bake_verify_2026-12-10T04-43-31_1659/manifest.json) |
 | FULL steady-state laptop B/C (1×/5×) | [Combined JSON](render_sampler_20261210T053422874Z-12136.json) / [TXT](render_sampler_20261210T053422874Z-12136.txt); [B](profile_2026-12-10T05-43-07_12928_453827575.json) / [TXT](profile_2026-12-10T05-43-07_12928_453827575.txt); [C](profile_2026-12-10T05-50-42_7192_453527099.json) / [TXT](profile_2026-12-10T05-50-42_7192_453527099.txt) |
 | ANGLE projection correction / repeat native pass | [Generation](shell_bake_generate_v4_2026-12-10T05-52-44_14044/manifest.json), [verification](shell_bake_verify_2026-12-10T05-53-14_128/manifest.json) |
+| Laptop runtime transition/resource gate | [Acceptance manifest](shell_bake_acceptance_2026-12-10T06-05-33_12052/manifest.json) |

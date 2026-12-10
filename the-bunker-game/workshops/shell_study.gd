@@ -3,7 +3,8 @@ extends VBoxContainer
 const P = preload("res://ui/palettes.gd")
 const Alerts = preload("res://simulation/station_alerts.gd")
 const Softkey = preload("res://ui/instrumentation/instrument_softkey.gd")
-const TITLES := ["B2.1 / SUBDUED CONSOLE PLATE", "B2.2 / DEEPER ALERT RECESS", "B2.3 / DARK KEY MOUNTING CHANNEL"]
+const TITLES := ["B2.1 / SUBDUED CONSOLE PLATE", "B2.2 / DEEPER ALERT RECESS — SELECTED", "B2.3 / DARK KEY MOUNTING CHANNEL"]
+const SELECTED_VARIANT := 1
 var palette_id := "phosphor"
 var samples: Array[Fascia] = []
 var side_keys: Array[Softkey] = []
@@ -17,6 +18,48 @@ var contextual := false
 var feedback: Label
 var maintenance_choice: OptionButton
 var pause_button: Button
+
+# Inherit real interaction and reflow; override only compact control appearance.
+class TactileAlertBar:
+	extends "res://ui/alert_bar.gd"
+	const Draw = preload("res://ui/instrumentation/instrument_draw.gd")
+
+	func register_draw_mode() -> int:
+		var hot := _hover and _hover_key.is_empty()
+		if _pressed and _pressed_key.is_empty():
+			return BaseButton.DRAW_HOVER_PRESSED if hot else BaseButton.DRAW_PRESSED
+		return BaseButton.DRAW_HOVER if hot else BaseButton.DRAW_NORMAL
+
+	func _draw_register(rect: Rect2, label: String, font: Font, _ink: Color, _border: Color) -> void:
+		Draw.draw_compact_button(self, rect.grow(-1.0), label, palette_id, font, FONT_SIZE, register_draw_mode())
+
+	func _gui_input(event: InputEvent) -> void:
+		var before := register_draw_mode()
+		super._gui_input(event)
+		if before != register_draw_mode():
+			queue_redraw()
+
+class TactileMaintenance:
+	extends "res://ui/maintenance_toggle.gd"
+	const Draw = preload("res://ui/instrumentation/instrument_draw.gd")
+
+	func lamp_on() -> bool:
+		return available and engaged
+
+	func _draw() -> void:
+		var rect := Rect2(1, 2, size.x - 2, size.y - 4)
+		var mode := BaseButton.DRAW_NORMAL
+		if not available:
+			mode = BaseButton.DRAW_DISABLED
+		elif _held:
+			mode = BaseButton.DRAW_HOVER_PRESSED if _hover else BaseButton.DRAW_PRESSED
+		elif _hover:
+			mode = BaseButton.DRAW_HOVER
+		Draw.draw_compact_button(self, rect, "MAINTENANCE", palette_id, get_theme_default_font(), 10, mode, "MODE", true, lamp_on(), 6.0)
+		# Keep the maintenance motif in narrow mounting shoulders, not on the cap.
+		if rect.size.x >= 32 and rect.size.y >= 28:
+			Style.striped_cap(self, Rect2(rect.position + Vector2(2, 2), Vector2(5, rect.size.y - 4)), palette_id, available, Style.CapEdge.RIGHT)
+			Style.striped_cap(self, Rect2(rect.end.x - 7, rect.position.y + 2, 5, rect.size.y - 4), palette_id, available, Style.CapEdge.LEFT)
 
 class Fascia:
 	extends Control
@@ -37,8 +80,8 @@ class Fascia:
 	const CTX := ["PREV", "NEXT", "SELECT", "", "INSPECT", "DETAIL", "CANCEL"]
 	var variant := 0
 	var palette_id := "phosphor"
-	var alert_bar: AlertBar
-	var maintenance: MaintenanceToggle
+	var alert_bar: TactileAlertBar
+	var maintenance: TactileMaintenance
 	var activity: Motion.Indicator
 	var keys: Array[Softkey] = []
 	var status_row: HBoxContainer
@@ -53,10 +96,10 @@ class Fascia:
 		mouse_filter = Control.MOUSE_FILTER_IGNORE
 		custom_minimum_size = Vector2(936, 140)
 		clip_contents = true
-		alert_bar = AlertBar.new()
+		alert_bar = TactileAlertBar.new()
 		add_child(alert_bar)
 		alert_bar.open_requested.connect(func(key: String) -> void: alert_selected.emit(key))
-		maintenance = MaintenanceToggle.new()
+		maintenance = TactileMaintenance.new()
 		add_child(maintenance)
 		maintenance.requested.connect(func() -> void: maintenance_requested.emit())
 		status_row = HBoxContainer.new()
@@ -192,7 +235,7 @@ class Fascia:
 func _ready() -> void:
 	add_theme_constant_override("separation", 6)
 	_label("09 / SHARED CONSOLE FASCIA", 17)
-	_label("B2 OPEN BOTTOM / identical controls and synthetic alerts across three surfaces", 12)
+	_label("B2.2 SELECTED / tactile register and maintenance controls / synthetic alerts", 12)
 	var controls := HBoxContainer.new()
 	add_child(controls)
 	var alerts := OptionButton.new()

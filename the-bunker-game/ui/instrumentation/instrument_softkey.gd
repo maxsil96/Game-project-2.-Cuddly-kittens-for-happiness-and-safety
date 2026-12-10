@@ -8,15 +8,19 @@ func _draw() -> void:
 	var active := not disabled
 	var down := active and (flashing or get_draw_mode() == BaseButton.DRAW_PRESSED or get_draw_mode() == BaseButton.DRAW_HOVER_PRESSED)
 	var hover := active and get_draw_mode() == BaseButton.DRAW_HOVER
+	_paint_skin(extent, active, down, hover or subsystem_active)
+	_paint_foreground(extent, active, down)
+	draw_set_transform(Vector2.ZERO)
+
+# Keep the original ordered physical construction and the live foreground
+# independently callable for the developer-only offline bake experiment.
+func _paint_skin(extent: Vector2, active: bool, down: bool, highlighted: bool) -> void:
 	var bg := Palettes.color(palette_id, "background")
 	var border := Palettes.color(palette_id, "border")
 	var light := Palettes.color(palette_id, "border_bright")
 	var dark := bg.darkened(0.55)
-	var accent := Palettes.color(palette_id, "accent")
-	var bright := Palettes.color(palette_id, "text_bright")
-	var muted := Palettes.color(palette_id, "muted")
 	var face := Palettes.color(palette_id, "panel_alt" if active else "panel")
-	if hover or subsystem_active:
+	if highlighted:
 		face = Palettes.color(palette_id, "active_bg")
 	if down:
 		face = face.lerp(bg, 0.14)
@@ -46,6 +50,15 @@ func _draw() -> void:
 		draw_rect(cap, face)
 		_edges(cap, top, bottom, 1.0)
 		draw_rect(cap.grow(-1.0), face.lerp(border, 0.35), false)
+
+func _paint_foreground(extent: Vector2, active: bool, down: bool) -> void:
+	var bg := Palettes.color(palette_id, "background")
+	var border := Palettes.color(palette_id, "border")
+	var light := Palettes.color(palette_id, "border_bright")
+	var dark := bg.darkened(0.55)
+	var accent := Palettes.color(palette_id, "accent")
+	var bright := Palettes.color(palette_id, "text_bright")
+	var muted := Palettes.color(palette_id, "muted")
 	var font := get_theme_default_font()
 	var ink := bright if active else muted
 	var y_shift := 1.0 if down else 0.0
@@ -80,7 +93,6 @@ func _draw() -> void:
 		else:
 			var cy := extent.y - 6.0 - font.get_height(14) * 0.5
 			draw_line(Vector2(extent.x * 0.5 - 8, cy), Vector2(extent.x * 0.5 + 8, cy), border)
-	draw_set_transform(Vector2.ZERO)
 
 func _edges(rect: Rect2, top: Color, bottom: Color, width: float) -> void:
 	draw_line(rect.position, Vector2(rect.end.x, rect.position.y), top, width)

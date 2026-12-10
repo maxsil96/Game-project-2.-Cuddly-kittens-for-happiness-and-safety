@@ -1,7 +1,6 @@
 extends VBoxContainer
 ## Predicted sky contacts and measured antenna/receiver state.
 const Palettes = preload("res://ui/palettes.gd")
-signal shortcut_requested(slot: int)
 signal navigation_requested(instrument: String, terminal: String)
 signal command_requested(command: Dictionary)
 signal slots_changed

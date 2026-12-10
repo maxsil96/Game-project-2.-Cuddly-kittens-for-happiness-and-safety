@@ -7,7 +7,6 @@ const NAMES := {"geothermal": "GEOTHERMAL", "BAT-A": "PRIMARY BATTERY", "BAT-B":
 var palette_id: String
 var selected_source := "geothermal"
 var selected_field := 0
-var coarse_adjustment := false
 var _snapshot: Dictionary = {}
 var _source_rows: Dictionary = {}
 var _field_rows: Array[Dictionary] = []
@@ -322,7 +321,7 @@ func _build_fields() -> void:
 			toggle.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 			_field_rows.append({"select": select, "toggle": toggle})
 		else:
-			var minus := _button(row, "−", _adjust.bind(i, -1, false), 32)
+			var minus := _button(row, "−", _adjust.bind(i, -1), 32)
 			var slider := HSlider.new()
 			slider.focus_mode = Control.FOCUS_NONE
 			slider.scrollable = false
@@ -333,7 +332,7 @@ func _build_fields() -> void:
 			slider.step = 1.0
 			_style_slider(slider)
 			row.add_child(slider)
-			var plus := _button(row, "+", _adjust.bind(i, 1, false), 32)
+			var plus := _button(row, "+", _adjust.bind(i, 1), 32)
 			var value := _label(row, "", 13, "text_bright")
 			value.custom_minimum_size.x = 82
 			value.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
@@ -413,14 +412,13 @@ func _submit(i: int, value: Variant) -> void:
 func _toggle(i: int) -> void:
 	_submit(i, not bool(_field_value(i)))
 
-func _adjusted_value(i: int, direction: int, use_context_step: bool = true) -> float:
+func _adjusted_value(i: int, direction: int) -> float:
 	var f := _fields[i]
 	var bounds := _bounds(f)
-	var step_size: float = f.step if use_context_step and coarse_adjustment else 1.0
-	return clampf(float(_field_value(i)) + direction * step_size, bounds.x, bounds.y)
+	return clampf(float(_field_value(i)) + direction, bounds.x, bounds.y)
 
-func _adjust(i: int, direction: int, use_context_step: bool = true) -> void:
-	_submit(i, _adjusted_value(i, direction, use_context_step))
+func _adjust(i: int, direction: int) -> void:
+	_submit(i, _adjusted_value(i, direction))
 
 func _order_move(direction: int) -> Dictionary:
 	var rank: int = _snapshot.source_order.find(selected_source)
@@ -550,50 +548,21 @@ func _sync() -> void:
 
 func command_slots() -> Dictionary:
 	var slots := {}
-	var n: int = _snapshot.source_order.find(selected_source)
-	if n > 0:
-		slots[0] = {"caption": "PREV SRC", "target": _snapshot.source_order[n - 1]}
-		slots[2] = {"caption": "SRC UP", "binding": _order_move(-1)}
-	if n < _snapshot.source_order.size() - 1:
-		slots[1] = {"caption": "NEXT SRC", "target": _snapshot.source_order[n + 1]}
-		slots[3] = {"caption": "SRC DOWN", "binding": _order_move(1)}
-	if selected_field > 0:
-		slots[4] = {"caption": "PREV OPT", "binding": [selected_source, selected_field - 1]}
-	if selected_field < _fields.size() - 1:
-		slots[5] = {"caption": "NEXT OPT", "binding": [selected_source, selected_field + 1]}
-	if not _fields.is_empty():
-		var f := _fields[selected_field]
-		if f.unit.is_empty():
-			slots[6] = {"caption": "DISABLE" if _field_value(selected_field) else "ENABLE", "binding": [f.id, f.key]}
-		else:
-			slots[6] = {"caption": "FINE STEP" if coarse_adjustment else "COARSE STEP", "binding": [f.id, f.key]}
-			var bounds := _bounds(f)
-			var value := float(_field_value(selected_field))
-			if value > bounds.x:
-				slots[8] = {"caption": "LESS", "binding": [f.id, f.key, coarse_adjustment, _adjusted_value(selected_field, -1)]}
-			if value < bounds.y:
-				slots[9] = {"caption": "MORE", "binding": [f.id, f.key, coarse_adjustment, _adjusted_value(selected_field, 1)]}
+	if selected_field < 0 or selected_field >= _fields.size():
+		return slots
+	var f := _fields[selected_field]
+	if not f.get("unit", "").is_empty():
+		var bounds := _bounds(f)
+		var value := float(_field_value(selected_field))
+		if value > bounds.x:
+			slots[8] = {"caption": "LESS", "binding": [f.id, f.key, _adjusted_value(selected_field, -1)]}
+		if value < bounds.y:
+			slots[9] = {"caption": "MORE", "binding": [f.id, f.key, _adjusted_value(selected_field, 1)]}
 	return slots
 
 func execute_slot(slot: int) -> void:
-	if not command_slots().has(slot):
-		return
-	var n: int = _snapshot.source_order.find(selected_source)
-	match slot:
-		0, 1:
-			select_source(_snapshot.source_order[n + (-1 if slot == 0 else 1)])
-		2, 3:
-			_move(selected_source, -1 if slot == 2 else 1)
-		4, 5:
-			select_field(selected_field + (-1 if slot == 4 else 1))
-		6:
-			if _fields[selected_field].unit.is_empty():
-				_toggle(selected_field)
-			else:
-				coarse_adjustment = not coarse_adjustment
-				_sync()
-		8, 9:
-			_adjust(selected_field, -1 if slot == 8 else 1)
+	if slot in [8, 9] and command_slots().has(slot):
+		_adjust(selected_field, -1 if slot == 8 else 1)
 
 func show_result(result: Dictionary) -> void:
 	_result.text = result.message

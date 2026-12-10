@@ -1,8 +1,6 @@
 extends Control
 ## Presentation only: fixed physical slots, a content area, and a shared signal.
 signal slot_pressed(slot: int)
-signal context_command_requested(slot: int)
-signal softkey_mode_requested
 signal maintenance_mode_requested
 const Keys = preload("res://ui/mfd_keys.gd")
 const Palettes = preload("res://ui/palettes.gd")
@@ -32,9 +30,6 @@ var status: Label
 var time_status: Label
 var fps_status: Label
 var _fps_timer: Timer
-var mode_button: Button
-var command_menu: MenuButton
-var _menu_captions: Array[String] = []
 var buttons: Array[Softkey] = []
 var _background: ColorRect
 var _alert_rule: ColorRect
@@ -156,20 +151,6 @@ func _ready() -> void:
 	status.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	footer_row.add_child(status)
 
-	# Legacy bottom-context bindings and their signal paths are retained for
-	# the next cleanup phase, but no longer exposed in the player footer.
-	command_menu = MenuButton.new()
-	command_menu.text = "CMDS"
-	command_menu.hide()
-	add_child(command_menu)
-	_style_header_button(command_menu)
-	command_menu.get_popup().id_pressed.connect(func(slot: int) -> void: context_command_requested.emit(slot))
-	mode_button = Button.new()
-	mode_button.text = "MODE: SYS"
-	mode_button.hide()
-	add_child(mode_button)
-	_style_header_button(mode_button)
-	mode_button.pressed.connect(func() -> void: softkey_mode_requested.emit())
 	var row := HBoxContainer.new()
 	row.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	row.add_theme_constant_override("separation", 5)
@@ -211,7 +192,7 @@ func _new_button(slot: int) -> Softkey:
 	buttons.append(button)
 	return button
 
-# A release after navigation or a mode change must never activate the
+# A release after navigation or a side-command change must never activate the
 # replacement command at the same physical position.
 func invalidate_pointer_presses() -> void:
 	maintenance_toggle.cancel_press()
@@ -231,8 +212,6 @@ func apply_palette(id: String) -> void:
 	maintenance_toggle.apply_palette(id)
 	if _maintenance_frame.visible:
 		_maintenance_frame.queue_redraw()
-	_style_header_button(command_menu)
-	_style_header_button(mode_button)
 	for button in buttons:
 		button.palette_id = id
 		button.queue_redraw()
@@ -263,48 +242,11 @@ func _maintenance_tag_rect() -> Rect2:
 	var width := font.get_string_size(MAINTENANCE_TAG_CAPTION, HORIZONTAL_ALIGNMENT_LEFT, -1, 10).x + 8.0
 	return Rect2(workspace.position + Vector2(MAINTENANCE_TAG_X, -MAINTENANCE_FRAME_OUTER), Vector2(width, 24.0))
 
-func _style_header_button(button: Button) -> void:
-	button.focus_mode = Control.FOCUS_NONE
-	button.add_theme_font_size_override("font_size", 12)
-	# Keep the header in the original compact strip, independent of default
-	# theme button padding.
-	for state in ["normal", "hover", "pressed", "hover_pressed", "disabled", "focus"]:
-		var style := StyleBoxFlat.new()
-		style.bg_color = Palettes.color(_palette, "panel_alt")
-		style.border_color = Palettes.color(_palette, "accent")
-		style.set_border_width_all(1)
-		style.content_margin_left = 5
-		style.content_margin_right = 5
-		style.content_margin_top = 0
-		style.content_margin_bottom = 0
-		if state == "normal" or state == "disabled":
-			style.draw_center = false
-		button.add_theme_stylebox_override(state, style)
-
 func configure_slots(captions: Array[String], compatibility: bool, active_slot: int = -1) -> void:
 	assert(captions.size() == 10)
 	for slot in range(10):
 		buttons[slot].subsystem_active = slot == active_slot
 		buttons[slot].configure(captions[slot], Keys.caption_for(slot, compatibility), Keys.NATIVE_NAMES[slot])
-
-func close_context_menu() -> void:
-	if is_instance_valid(command_menu):
-		command_menu.get_popup().hide()
-
-func configure_context_controls(captions: Array[String], contextual: bool) -> void:
-	mode_button.text = "MODE: CTX" if contextual else "MODE: SYS"
-	# Intentionally hidden in both modes until the legacy path is removed.
-	mode_button.hide()
-	command_menu.hide()
-	if _menu_captions != captions:
-		close_context_menu()
-		_menu_captions = captions.duplicate()
-		var popup := command_menu.get_popup()
-		popup.clear()
-		for slot in range(7):
-			if not captions[slot].is_empty():
-				popup.add_item(captions[slot], slot)
-	command_menu.disabled = command_menu.get_popup().item_count == 0
 
 func flash(slot: int) -> void:
 	_generation[slot] += 1

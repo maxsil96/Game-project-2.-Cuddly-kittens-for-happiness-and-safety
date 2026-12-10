@@ -213,7 +213,7 @@ Import, launch and cleanup are extra. FULL currently means full **steady-state**
 
 #### Populated DATA comparison (PR #88)
 
-For a matched performance check of the approved ARCHIVE modernization, use the existing runner with the DATA tier from the committed PR checkout:
+Optional targeted diagnostic for a suspected DATA performance regression: use the existing runner with the DATA tier from the committed PR checkout. The owner accepted the ARCHIVE visual redesign and opted for a focused retention/conventions pass without a mandatory broad benchmark campaign. No new comparative FPS result is claimed.
 
 ```powershell
 powershell -NoProfile -ExecutionPolicy Bypass -File .\benchmarks\tools\run_render_comparison.ps1 -SharedTier Data

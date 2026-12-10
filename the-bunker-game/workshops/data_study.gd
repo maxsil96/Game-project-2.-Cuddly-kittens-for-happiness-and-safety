@@ -10,29 +10,24 @@ func _ready() -> void:
 	heading.add_theme_font_size_override("font_size", 17)
 	add_child(heading)
 	var note := Label.new()
-	note.text = "A1 / CARTRIDGE A — approved working baseline; screen and content studies"
+	note.text = "A1 / CARTRIDGE A / FLUSH DISPLAY — approved baseline; compact detail grids"
 	note.add_theme_font_size_override("font_size", 12)
 	add_child(note)
 	var toolbar := HBoxContainer.new()
 	add_child(toolbar)
 	var fixture := OptionButton.new()
-	for caption in ["POPULATED FIXTURE", "EMPTY ARCHIVE"]:
+	for caption in ["POPULATED FIXTURE", "EMPTY ARCHIVE", "DENSE FIXTURE"]:
 		fixture.add_item(caption)
 	toolbar.add_child(fixture)
-	var housing := OptionButton.new()
-	for caption in ["S1 / BEVELED DISPLAY", "S2 / FLUSH DISPLAY"]:
-		housing.add_item(caption)
-	toolbar.add_child(housing)
 	var browser := OptionButton.new()
-	for caption in ["I1 / ICON INDEX", "I2 / DETAIL INDEX"]:
+	for caption in ["I3 / THREE COLUMNS", "I4 / FOUR COLUMNS"]:
 		browser.add_item(caption)
 	toolbar.add_child(browser)
 	sample = ArchiveStudy.new()
 	sample.custom_minimum_size = Vector2(936, 420)
 	add_child(sample)
-	fixture.item_selected.connect(func(index: int) -> void: sample.set_empty(index == 1))
-	housing.item_selected.connect(func(index: int) -> void: sample.screen_style = index; sample.queue_redraw())
-	browser.item_selected.connect(func(index: int) -> void: sample.index_style = index; sample.refresh())
+	fixture.item_selected.connect(sample.set_fixture)
+	browser.item_selected.connect(func(index: int) -> void: sample.set_columns(3 + index))
 	var instructions := Label.new()
 	instructions.text = "Click a generated report to read it; click a binder to browse; click a file to select, OPEN to read.\nRECORD INDEX restores the originating library or report overview. All records and controls are synthetic."
 	instructions.add_theme_font_size_override("font_size", 11)
@@ -72,9 +67,31 @@ class ArchiveStudy:
 		["External node directory"],
 		["Polar research summary"]]
 	var palette_id := "phosphor"
+	# Extra synthetic records exercise wrapping and scrolling, not station content.
+	const DENSE_MESSAGES = [
+		"Revised antenna maintenance schedule",
+		"Operations handover for the incoming station crew",
+		"WX-01 observation equipment service request",
+		"Forwarded correspondence regarding supply delivery",
+		"Archive migration and local reference indexing",
+		"RE: External communications maintenance",
+		"Weather observation procedure amendments",
+		"Short note", "Station access and equipment authorization",
+		"Quarterly equipment inspection report",
+		"Maintenance shift handover / unresolved items",
+		"LongUnbrokenArchiveRecordIdentifier-2042-06-21.MSG"]
+	const DENSE_MEDIA = [
+		"D7C04004809.VTR", "D7C04004810.VTR", "D7C04004811.VTR",
+		"D7C04004812.VTR", "Station exterior inspection recording.VTR",
+		"D7C04004814.VTR", "D7C04004815.VTR", "D7C04004816.VTR",
+		"D7C04004817.VTR", "D7C04004818.VTR", "D7C04004819.VTR"]
+	const INDEX_ROWS := 3
+	const INDEX_ROW_HEIGHT := 52.0
 	var empty := false
-	var screen_style := 0
-	var index_style := 0
+	var dense := false
+	var columns := 3
+	var scroll_row := 0
+	var index_scroll: VScrollBar
 	var category := -1
 	var report := -1
 	var file := -1
@@ -103,10 +120,16 @@ class ArchiveStudy:
 			rows.append(_target(_read_report.bind(index)))
 		for index in range(NAMES.size()):
 			binders.append(_target(_select_binder.bind(index)))
-		for index in range(3):
+		for index in range(12):
 			var button := _target(_select_file.bind(index))
 			button.gui_input.connect(_file_input.bind(index))
 			files.append(button)
+		index_scroll = VScrollBar.new()
+		index_scroll.focus_mode = Control.FOCUS_NONE
+		index_scroll.step = 1.0
+		add_child(index_scroll)
+		index_scroll.value_changed.connect(_scroll_changed)
+		_style_scroll()
 		resized.connect(refresh)
 		refresh.call_deferred()
 
@@ -138,10 +161,21 @@ class ArchiveStudy:
 		palette_id = id
 		for b in caps.values():
 			b.palette_id = id
+		if index_scroll != null:
+			_style_scroll()
 		queue_redraw()
 
-	func set_empty(value: bool) -> void:
-		empty = value
+	func _style_scroll() -> void:
+		index_scroll.add_theme_stylebox_override("scroll",P.style(palette_id,"panel","border"))
+		index_scroll.add_theme_stylebox_override("scroll_focus",P.style(palette_id,"panel","border"))
+		index_scroll.add_theme_stylebox_override("grabber",P.style(palette_id,"panel_alt","border_bright"))
+		index_scroll.add_theme_stylebox_override("grabber_highlight",P.style(palette_id,"active_bg","accent"))
+		index_scroll.add_theme_stylebox_override("grabber_pressed",P.style(palette_id,"active_bg","accent"))
+
+	func set_fixture(index: int) -> void:
+		empty = index == 1
+		dense = index == 2
+		scroll_row = 0
 		category = -1
 		report = -1
 		file = -1
@@ -151,8 +185,14 @@ class ArchiveStudy:
 		read_files.clear()
 		refresh()
 
+	func set_columns(value: int) -> void:
+		columns = value
+		scroll_row = 0 if file < 0 else maxi(0, floori(float(file)/columns) - INDEX_ROWS + 1)
+		refresh()
+
 	func _set_workspace(value: bool) -> void:
 		software = value
+		scroll_row = 0
 		category = -1
 		report = -1
 		file = -1
@@ -166,6 +206,7 @@ class ArchiveStudy:
 		else:
 			newest_first = not newest_first
 			file = -1
+			scroll_row = 0
 		refresh()
 
 	func _page(delta: int) -> void:
@@ -177,6 +218,7 @@ class ArchiveStudy:
 		if empty or absolute >= REPORTS.size():
 			return
 		report = absolute
+		scroll_row = 0
 		read_reports[report] = true
 		category = -1
 		file = -1
@@ -185,27 +227,68 @@ class ArchiveStudy:
 
 	func _select_binder(index: int) -> void:
 		category = -1 if category == index and not reading else index
+		scroll_row = 0
 		file = -1
 		report = -1
 		reading = false
 		refresh()
 
+	func _files_for(index: int) -> Array:
+		var records: Array = FILES[index].duplicate()
+		if dense and index == 1:
+			records.append_array(DENSE_MESSAGES)
+		if dense and index == 3:
+			records.append_array(DENSE_MEDIA)
+		return records
+
+	func _library_count() -> int:
+		var total := 0
+		if not empty:
+			for index in range(NAMES.size()):
+				total += _files_for(index).size()
+		return total
+
 	func _category_files() -> Array:
-		if category < 0:
+		if category < 0 or empty:
 			return []
-		var records: Array = FILES[category].duplicate()
+		var records := _files_for(category)
 		if not newest_first:
 			records.sort()
 		return records
 
-	func _select_file(index: int) -> void:
-		if category >= 0 and not empty and index < FILES[category].size():
+	func _total_rows() -> int:
+		return ceili(float(_category_files().size()) / columns)
+
+	func _absolute_file(slot: int) -> int:
+		return scroll_row * columns + slot
+
+	func _scroll_changed(value: float) -> void:
+		scroll_row = int(value)
+		refresh()
+
+	func _wheel(event: InputEvent) -> bool:
+		if not reading and not software and category >= 0 and event is InputEventMouseButton and event.pressed:
+			if event.button_index == MOUSE_BUTTON_WHEEL_UP or event.button_index == MOUSE_BUTTON_WHEEL_DOWN:
+				index_scroll.value += -1 if event.button_index == MOUSE_BUTTON_WHEEL_UP else 1
+				return true
+		return false
+
+	func _gui_input(event: InputEvent) -> void:
+		if event is InputEventMouseButton and Rect2(_right_x()+14,200,size.x-_right_x()-28,157).has_point(event.position):
+			if _wheel(event):
+				accept_event()
+
+	func _select_file(slot: int) -> void:
+		var index := _absolute_file(slot)
+		if not reading and slot < columns * INDEX_ROWS and index < _category_files().size():
 			file = index
 			refresh()
 
-	func _file_input(event: InputEvent, index: int) -> void:
-		if event is InputEventMouseButton and event.button_index == MOUSE_BUTTON_LEFT and event.pressed and event.double_click:
-			_select_file(index)
+	func _file_input(event: InputEvent, slot: int) -> void:
+		if _wheel(event):
+			files[slot].accept_event()
+		elif event is InputEventMouseButton and event.button_index == MOUSE_BUTTON_LEFT and event.pressed and event.double_click:
+			_select_file(slot)
 			_open_file()
 
 	func _open_file() -> void:
@@ -226,21 +309,15 @@ class ArchiveStudy:
 		b.visible = shown
 
 	func _binder_rect(index: int) -> Rect2:
-		return Rect2(_right_x() + 8 + index * 49, 62, 46, 90)
+		return Rect2(_right_x() + 8 + index * 49, 66, 46, 90)
 
 	func _row_rect(index: int) -> Rect2:
 		return Rect2(12, 103 + index * 37, _left_width() - 24, 35)
 
-	func _file_rect(index: int) -> Rect2:
-		if index_style == 1:
-			return Rect2(_right_x() + 16, 215 + index * 39, size.x - _right_x() - 32, 36)
-		var cell := _file_cell(index)
-		var icon_size := Vector2(88, 68) if category == 2 else Vector2(52, 52)
-		return Rect2(cell.position + Vector2((cell.size.x - icon_size.x) * 0.5, 0), icon_size)
-
-	func _file_cell(index: int) -> Rect2:
-		var step := 156.0 if category == 2 else 122.0
-		return Rect2(_right_x() + 18 + index * step, 222, step - 6, 100)
+	func _file_rect(slot: int) -> Rect2:
+		# Reserve a fixed scrollbar lane even for sparse indices.
+		var step := floorf((size.x - _right_x() - 48.0) / columns)
+		return Rect2(_right_x() + 16 + (slot % columns) * step, 200 + floori(float(slot) / columns) * INDEX_ROW_HEIGHT, step - 6, INDEX_ROW_HEIGHT - 3)
 
 	func refresh() -> void:
 		if not is_node_ready():
@@ -263,8 +340,18 @@ class ArchiveStudy:
 			_put(rows[index], _row_rect(index), not software and not empty and page * 7 + index < REPORTS.size())
 		for index in range(binders.size()):
 			_put(binders[index], _binder_rect(index), not software)
-		for index in range(files.size()):
-			_put(files[index], _file_rect(index), not software and not empty and not reading and category >= 0 and index < FILES[category].size())
+		var browsing := not software and not reading and category >= 0
+		var records := _category_files()
+		var total_rows := _total_rows()
+		scroll_row = clampi(scroll_row,0,maxi(0,total_rows-INDEX_ROWS))
+		index_scroll.set_block_signals(true)
+		index_scroll.max_value = maxi(INDEX_ROWS,total_rows)
+		index_scroll.page = INDEX_ROWS
+		index_scroll.value = scroll_row
+		index_scroll.set_block_signals(false)
+		_put(index_scroll,Rect2(size.x-29,200,11,156),browsing and total_rows > INDEX_ROWS)
+		for slot in range(files.size()):
+			_put(files[slot], _file_rect(slot), browsing and slot < columns * INDEX_ROWS and _absolute_file(slot) < records.size())
 		queue_redraw()
 
 	func _ink(role: String) -> Color:
@@ -282,7 +369,7 @@ class ArchiveStudy:
 		_line(Vector2(rect.position.x, rect.end.y - 1), rect.end - Vector2(0, 1))
 
 	# Palette-relative edges: the light palette also has a recessed surface.
-	# Two screen housing studies share exactly the same content aperture.
+	# Approved S2 flush housing; preserve the content aperture.
 	func _screen(rect: Rect2) -> void:
 		var plate := _ink("panel").lerp(_ink("panel_alt"), 0.45)
 		var edge := plate.lerp(_ink("border_bright"), 0.50)
@@ -290,15 +377,9 @@ class ArchiveStudy:
 		var inner := rect.grow(-6)
 		draw_rect(rect, _ink("border"))
 		draw_rect(rect.grow(-1), plate)
-		if screen_style == 0:
-			# Bevel with a dark upper/left well and lit lower/right lip.
-			draw_rect(rect.grow(-2), shadow)
-			draw_rect(Rect2(rect.position + Vector2(3, rect.size.y - 5), Vector2(rect.size.x - 6, 3)), edge)
-			draw_rect(Rect2(rect.end.x - 5, rect.position.y + 3, 3, rect.size.y - 8), edge)
-		else:
-			draw_rect(rect.grow(-2), _ink("panel_alt"))
-			draw_rect(rect.grow(-4), shadow)
-			draw_rect(Rect2(rect.position + Vector2(5, rect.size.y - 5), Vector2(rect.size.x - 10, 1)), edge)
+		draw_rect(rect.grow(-2), _ink("panel_alt"))
+		draw_rect(rect.grow(-4), shadow)
+		draw_rect(Rect2(rect.position + Vector2(5, rect.size.y - 5), Vector2(rect.size.x - 10, 1)), edge)
 		draw_rect(inner, _ink("background"))
 		draw_rect(Rect2(inner.position, Vector2(inner.size.x, 2)), shadow.lerp(_ink("background"), 0.45))
 
@@ -342,7 +423,7 @@ class ArchiveStudy:
 		var selected := category == index
 		var hover := binders[index].is_hovered()
 		var pressed := binders[index].is_pressed()
-		var count: int = 0 if empty else FILES[index].size()
+		var count: int = 0 if empty else _files_for(index).size()
 		var unread := count
 		for read_category in read_files.values():
 			if read_category == index:
@@ -389,7 +470,8 @@ class ArchiveStudy:
 			return
 		var rx := _right_x()
 		var rw := size.x - rx
-		var total := 0 if empty else 19
+		var library_count := _library_count()
+		var total := 0 if empty else REPORTS.size() + library_count
 		var unread := total - read_reports.size() - read_files.size()
 		_text(size.x-276,22,"TOTAL %02d   UNREAD %02d" % [total,unread],11,"text_bright",166,HORIZONTAL_ALIGNMENT_RIGHT)
 		_plate(Rect2(0,44,_left_width(),376))
@@ -418,9 +500,9 @@ class ArchiveStudy:
 		_text(_left_width()-82,405,"%02d / %02d" % [page+1,1 if empty else 2],10,"muted")
 		# One common mounting plate for the shelf and contextual screen.
 		_plate(Rect2(rx,44,rw,376))
-		_section(rx+8,59,"TECHNICAL LIBRARY","LOCAL",size.x-9)
-		draw_rect(Rect2(rx+5,61,rw-10,94),_ink("background"))
-		_line(Vector2(rx+5,155),Vector2(size.x-5,155),"border_bright")
+		_section(rx+8,57,"TECHNICAL LIBRARY","LOCAL",size.x-9)
+		draw_rect(Rect2(rx+5,65,rw-10,93),_ink("background"))
+		_line(Vector2(rx+5,158),Vector2(size.x-5,158),"border_bright")
 		for index in range(NAMES.size()):
 			_draw_binder(index)
 		# Deliberately reserve the remaining shelf for real future categories.
@@ -440,45 +522,60 @@ class ArchiveStudy:
 			_text(x,267,"GENERATED REPORTS",11,"muted")
 			_text(x+155,267,"%02d" % (0 if empty else REPORTS.size()),12,"text")
 			_text(x,287,"LIBRARY RECORDS",11,"muted")
-			_text(x+155,287,"%02d" % (0 if empty else 11),12,"text")
+			_text(x+155,287,"%02d" % library_count,12,"text")
 
 	const TYPES = ["DOCUMENT / MANUAL", "CORRESPONDENCE", "SOFTWARE PACKAGE", "VTR MEDIA", "DIRECTORY", "RESEARCH DOCUMENT"]
 
+	# Word wrapping with character fallback for long unbroken file identifiers.
+	# Bound the grid to three caption lines; the selected footer shows the title.
+	func _file_lines(value: String, width: float) -> Array[String]:
+		var lines: Array[String] = []
+		var font := P.technical_font()
+		for row in _wrap(value,width,10):
+			var rest := row
+			while font.get_string_size(rest,HORIZONTAL_ALIGNMENT_LEFT,-1,10).x > width and rest.length() > 1:
+				var take := rest.length()-1
+				while take > 1 and font.get_string_size(rest.left(take),HORIZONTAL_ALIGNMENT_LEFT,-1,10).x > width:
+					take -= 1
+				lines.append(rest.left(take))
+				rest = rest.substr(take)
+			lines.append(rest)
+		if lines.size() > 3:
+			lines.resize(3)
+			var last := lines[2]
+			while not last.is_empty() and font.get_string_size(last+"…",HORIZONTAL_ALIGNMENT_LEFT,-1,10).x > width:
+				last = last.left(last.length()-1)
+			lines[2] = last+"…"
+		return lines
+
 	func _draw_browser(x: float) -> void:
 		var records := _category_files()
-		var count := 0 if empty else records.size()
-		_screen_title(x,str(NAMES[category]).capitalize()+" / Record index","%02d RECORDS" % count)
-		if empty:
+		_screen_title(x,str(NAMES[category]).capitalize()+" / Record index","%02d RECORDS" % records.size())
+		if records.is_empty():
 			_text(x,219,"No local records in this category.",12,"muted")
 			return
-		for index in range(records.size()):
-			var r := _file_rect(index)
+		for slot in range(columns * INDEX_ROWS):
+			var index := _absolute_file(slot)
+			if index >= records.size():
+				break
+			var rect := _file_rect(slot)
 			var selected := index == file
-			var hovered := files[index].is_hovered()
+			var hovered := files[slot].is_hovered()
 			var unread := not read_files.has(records[index])
-			if index_style == 0:
-				if selected or hovered:
-					draw_rect(r,_ink("active_bg"))
-					if selected:
-						draw_rect(r,_ink("accent"),false)
-				draw_texture_rect(ICONS[category],r,false,_ink("text_bright" if selected else "accent"))
-				if unread:
-					draw_rect(Rect2(r.end-Vector2(5,r.size.y),Vector2(5,5)),_ink("accent"))
-				var cell := _file_cell(index)
-				var lines := _wrap(records[index],cell.size.x-4,10)
-				for line_index in range(mini(2,lines.size())):
-					_text(cell.position.x,r.end.y+13+line_index*12,lines[line_index],10,"text_bright" if selected else "text",cell.size.x,HORIZONTAL_ALIGNMENT_CENTER)
-			else:
-				if selected or hovered:
-					draw_rect(r,_ink("active_bg"))
-				if selected:
-					draw_rect(Rect2(r.position,Vector2(2,r.size.y)),_ink("accent"))
-				var icon := Rect2(r.position+Vector2(7,3),Vector2(30,30))
-				draw_texture_rect(ICONS[category],icon,false,_ink("accent"))
-				_text(r.position.x+45,r.position.y+14,records[index],12,"text_bright" if selected or unread else "text",r.size.x-112)
-				_text(r.position.x+45,r.position.y+28,TYPES[category],9,"muted")
-				_text(r.end.x-57,r.position.y+17,"NEW" if unread else "READ",10,"accent" if unread else "muted",48,HORIZONTAL_ALIGNMENT_RIGHT)
-				_line(Vector2(r.position.x,r.end.y),r.end)
+			if selected or hovered:
+				draw_rect(rect,_ink("active_bg"))
+			if selected:
+				draw_rect(Rect2(rect.position,Vector2(2,rect.size.y)),_ink("accent"))
+			var icon_size := Vector2(34,26) if category == 2 else Vector2(30,30)
+			var icon := Rect2(rect.position+Vector2(5,3),icon_size)
+			draw_texture_rect(ICONS[category],icon,false,_ink("accent"))
+			_text(rect.position.x+4,rect.position.y+43,"NEW" if unread else "READ",9,"accent" if unread else "muted",36,HORIZONTAL_ALIGNMENT_CENTER)
+			var tx := rect.position.x+44
+			var text_width := rect.end.x-tx-4
+			var lines := _file_lines(records[index],text_width)
+			for line_index in range(lines.size()):
+				_text(tx,rect.position.y+13+line_index*12,lines[line_index],10,"text_bright" if selected or unread else "text",text_width)
+			_line(Vector2(rect.position.x,rect.end.y),rect.end)
 		_line(Vector2(x,361),Vector2(size.x-18,361))
 		if file >= 0:
 			_text(x,376,"SELECTED / "+str(TYPES[category]),9,"muted")

@@ -1,5 +1,74 @@
 extends "res://ui/mfd_softkey.gd"
 ## Shared tactile MFD renderer used by the production shell and visual workshop.
+const BakedProfile = preload("res://ui/instrumentation/shell_baked_profile.gd")
+var _baked_profile: Resource
+var _baked_slot := -1
+var _baked_enabled := false
+var _skin_item := RID()
+var _skin_binding: Array = []
+var _skin_status := "procedural"
+
+func set_baked_profile(profile: Resource, slot: int, enabled: bool) -> void:
+	_baked_profile = profile
+	_baked_slot = slot
+	_baked_enabled = enabled
+	set_notify_transform(enabled)
+	queue_redraw()
+
+func baked_skin_status() -> String:
+	return _skin_status
+
+func _notification(what: int) -> void:
+	if what == NOTIFICATION_TRANSFORM_CHANGED and _baked_enabled and is_inside_tree():
+		queue_redraw()
+
+func _exit_tree() -> void:
+	if _skin_item.is_valid():
+		RenderingServer.free_rid(_skin_item)
+		_skin_item = RID()
+	_skin_binding.clear()
+
+func _fallback_skin(reason: String) -> bool:
+	_skin_status = reason
+	if _skin_item.is_valid() and not _skin_binding.is_empty():
+		RenderingServer.canvas_item_clear(_skin_item)
+		_skin_binding.clear()
+	return false
+
+# Separate retained canvas item; update synchronously with native foreground.
+func _draw_baked_skin(active: bool, down: bool, highlighted: bool) -> bool:
+	if not _baked_enabled:
+		return _fallback_skin("procedural")
+	if _baked_profile == null:
+		return _fallback_skin("missing_profile")
+	if _baked_profile.get_meta("palette","") != palette_id or _baked_profile.get_meta("logical",Vector2.ZERO) != get_viewport_rect().size:
+		return _fallback_skin("profile_mismatch")
+	var entries: Dictionary = _baked_profile.get_meta("entries",{})
+	var entry: Dictionary = entries.get(str(_baked_slot),{})
+	var t := BakedProfile.project(self)
+	if entry.is_empty() or not BakedProfile.geometry_matches(entry,t,size,vertical):
+		return _fallback_skin("geometry_mismatch")
+	var state := BakedProfile.state_id(active,down,highlighted)
+	var regions: Dictionary = entry.get("regions",{})
+	var region: Rect2i = regions.get(state,Rect2i())
+	var crop: Rect2i = entry.crop
+	var atlas := _baked_profile.get_meta("atlas",null) as Texture2D
+	if atlas == null or not BakedProfile.region_valid(region,Vector2i(atlas.get_size()),crop):
+		return _fallback_skin("unsupported_state")
+	var inverse := t.affine_inverse()
+	var destination: Rect2 = inverse * Rect2(crop)
+	var binding := [atlas.get_rid(),region,destination]
+	if binding != _skin_binding:
+		if not _skin_item.is_valid():
+			_skin_item = RenderingServer.canvas_item_create()
+			RenderingServer.canvas_item_set_parent(_skin_item,get_canvas_item())
+			RenderingServer.canvas_item_set_draw_behind_parent(_skin_item,true)
+		RenderingServer.canvas_item_clear(_skin_item)
+		RenderingServer.canvas_item_add_texture_rect_region(_skin_item,destination,atlas.get_rid(),Rect2(region),Color.WHITE,false,true)
+		_skin_binding = binding
+	_skin_status = "baked"
+	return true
+
 func _draw() -> void:
 	var extent := size
 	if vertical:
@@ -8,7 +77,8 @@ func _draw() -> void:
 	var active := not disabled
 	var down := active and (flashing or get_draw_mode() == BaseButton.DRAW_PRESSED or get_draw_mode() == BaseButton.DRAW_HOVER_PRESSED)
 	var hover := active and get_draw_mode() == BaseButton.DRAW_HOVER
-	_paint_skin(extent, active, down, hover or subsystem_active)
+	if not _draw_baked_skin(active, down, hover or subsystem_active):
+		_paint_skin(extent, active, down, hover or subsystem_active)
 	_paint_foreground(extent, active, down)
 	draw_set_transform(Vector2.ZERO)
 

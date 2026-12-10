@@ -9,6 +9,7 @@ const Keys = preload("res://ui/mfd_keys.gd")
 const Palettes = preload("res://ui/palettes.gd")
 const Softkey = preload("res://ui/mfd_softkey.gd")
 const TactileSoftkey = preload("res://ui/instrumentation/instrument_softkey.gd")
+const BakedProfile = preload("res://ui/instrumentation/shell_baked_profile.gd")
 const ExecutionIndicator = preload("res://ui/instrumentation/execution_indicator.gd")
 const AlertBar = preload("res://ui/alert_bar.gd")
 const MaintenanceToggle = preload("res://ui/maintenance_toggle.gd")
@@ -49,6 +50,8 @@ var _fascia_layout_pending := false
 var _maintenance_frame: Control
 var _palette := "amber"
 var _palette_applied := false
+var _baked_pilot := false
+var _baked_refresh_pending := false
 var _generation: Array[int] = [0,0,0,0,0,0,0,0,0,0]
 
 func _ready() -> void:
@@ -223,6 +226,31 @@ func _ready() -> void:
 		button.offset_bottom = button.offset_top + 69
 		button.vertical = true
 	apply_palette(_palette)
+	# Opt-in only. Do not silently adopt the experimental renderer.
+	if OS.get_cmdline_user_args().has("--shell-baked") and DisplayServer.get_name() != "headless":
+		set_baked_pilot_enabled(true)
+
+func set_baked_pilot_enabled(enabled: bool) -> void:
+	_baked_pilot = enabled
+	if enabled and not get_viewport().size_changed.is_connected(_schedule_baked_profile):
+		get_viewport().size_changed.connect(_schedule_baked_profile)
+	_schedule_baked_profile()
+
+func _schedule_baked_profile() -> void:
+	if _baked_refresh_pending:
+		return
+	_baked_refresh_pending = true
+	_refresh_baked_profile.call_deferred()
+
+func _refresh_baked_profile() -> void:
+	_baked_refresh_pending = false
+	if not is_inside_tree():
+		return
+	var profile: Resource
+	if _baked_pilot:
+		profile = BakedProfile.load_profile(RenderingServer.get_current_rendering_driver_name(),get_window().size,_palette)
+	for slot in range(buttons.size()):
+		(buttons[slot] as TactileSoftkey).set_baked_profile(profile,slot,_baked_pilot)
 
 func _fit_execution_indicator() -> void:
 	var width := buttons[0].size.x
@@ -329,6 +357,8 @@ func apply_palette(id: String) -> void:
 	for button in buttons:
 		button.palette_id = id
 		button.queue_redraw()
+	if _baked_pilot:
+		_schedule_baked_profile()
 
 func set_maintenance_state(available: bool, active: bool) -> void:
 	maintenance_toggle.configure(available, active)

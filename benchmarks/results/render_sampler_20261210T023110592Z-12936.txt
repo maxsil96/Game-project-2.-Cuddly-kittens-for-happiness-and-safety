@@ -1,0 +1,23 @@
+﻿Windows render comparison / complete=True / shared tier=Quick / backend status=not_requested / thread status=not_requested
+Baseline c0be50da60813e002459edc131d55aa5c518aafe
+Candidate 43e40e8541e9c80c2c33d6ab8556a73aef2952f6
+GPU counter source: none
+baseline home 1x frozen=False repeat=1: 82,60 FPS / p50 11,41 ms / p99 20,47 ms / draws 138,0
+baseline home 1x frozen=True repeat=1: 82,44 FPS / p50 11,32 ms / p99 17,30 ms / draws 138,0
+baseline communications 1x frozen=False repeat=1: 48,99 FPS / p50 19,82 ms / p99 37,14 ms / draws 343,0
+baseline communications 1x frozen=True repeat=1: 48,79 FPS / p50 20,01 ms / p99 29,22 ms / draws 340,0
+baseline logistics_service 1x frozen=False repeat=1: 53,82 FPS / p50 18,02 ms / p99 35,67 ms / draws 313,7
+baseline logistics_service 1x frozen=True repeat=1: 54,47 FPS / p50 18,15 ms / p99 21,03 ms / draws 310,0
+candidate home 1x frozen=False repeat=1: 66,91 FPS / p50 15,76 ms / p99 23,46 ms / draws 183,0
+candidate home 1x frozen=True repeat=1: 66,63 FPS / p50 14,27 ms / p99 18,70 ms / draws 183,0
+candidate communications 1x frozen=False repeat=1: 43,30 FPS / p50 22,42 ms / p99 39,31 ms / draws 389,0
+candidate communications 1x frozen=True repeat=1: 44,21 FPS / p50 22,39 ms / p99 25,60 ms / draws 386,0
+candidate logistics_service 1x frozen=False repeat=1: 46,57 FPS / p50 20,64 ms / p99 40,10 ms / draws 358,7
+candidate logistics_service 1x frozen=True repeat=1: 49,11 FPS / p50 20,26 ms / p99 22,16 ms / draws 355,0
+Matched case changes (candidate minus baseline, descriptive only):
+home 1x frozen=False repeat=1: FPS -15,69, p50 +4,35 ms, draws +45,0
+home 1x frozen=True repeat=1: FPS -15,81, p50 +2,95 ms, draws +45,0
+communications 1x frozen=False repeat=1: FPS -5,69, p50 +2,61 ms, draws +46,0
+communications 1x frozen=True repeat=1: FPS -4,58, p50 +2,38 ms, draws +46,0
+logistics_service 1x frozen=False repeat=1: FPS -7,25, p50 +2,62 ms, draws +45,0
+logistics_service 1x frozen=True repeat=1: FPS -5,36, p50 +2,11 ms, draws +45,0

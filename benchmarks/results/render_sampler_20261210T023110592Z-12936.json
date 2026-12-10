@@ -1,0 +1,1666 @@
+﻿{
+    "baseline_revision":  "c0be50da60813e002459edc131d55aa5c518aafe",
+    "backend_comparison_status":  "not_requested",
+    "notes":  [
+                  "CPU percentages are process CPU time per wall interval: 100% = one logical core; machine percentage divides by logical processor count.",
+                  "Thread percentages use only observed intervals; missing/exited threads are not zero. GPU formatted engine counters are delayed estimates, not execution timestamps.",
+                  "GPU engine instances are separate; do not sum different engines or infer total GPU saturation from process utilization.",
+                  "Controls use the same launch/report polling but no in-run CPU/GPU sampling. Compare control vs sampled FPS before interpreting telemetry.",
+                  "One run per mode; repeat close/anomalous results. No exclusive CPU/GPU decomposition, no ETW or function attribution.",
+                  "Shared tiers are unsampled paired controls; raw rows and fixture hashes are authoritative. QUICK is screening, FULL is steady-state only. Repeat with ReverseSharedOrder for close results. Diagnostic files injected into the detached baseline only; production files unchanged.",
+                  "Backend mode probes native first and preserves automatic engine fallback; group order not counterbalanced across drivers. A fallback probe is not a complete comparison.",
+                  "G8 uses the same revision and four unsampled verbose controls in Safe/Separate/Separate/Safe order; effective mode is inferred from pinned startup log evidence and clean completion, not a direct thread measurement. No clock/thermal control."
+              ],
+    "gpu_class_available":  false,
+    "requested_sample_seconds":  1,
+    "complete":  true,
+    "protocol":  "windows-shared-shell-v1",
+    "render_thread_comparison_status":  "not_requested",
+    "gpu_probe_error":  null,
+    "candidate_revision":  "43e40e8541e9c80c2c33d6ab8556a73aef2952f6",
+    "schema":  1,
+    "gpu_counter_available":  false,
+    "gpu_counter_source":  "none",
+    "reverse_shared_order":  false,
+    "shared_fixture_hashes":  {
+                                  "tests/shared_graphics_compare.tscn":  "00FC1A9A282CC94FF65C6310B8650087C740A328151ACD9F1A0F02845B63BE6A",
+                                  "tests/shared_graphics_compare.gd":  "980AF51F6977D7C2972AE667B588E0DFA5581C5A1D7E2B3875D8797F9873788A",
+                                  "simulation/debug/profile_report.gd":  "A534930E94AA93E2026AF928FE087214917D86E1292A520B026A7499F6B260B0"
+                              },
+    "shared_tier":  "Quick",
+    "logical_processors":  4,
+    "failure":  null,
+    "gpu_counter_class":  "Win32_PerfFormattedData_GPUPerformanceCounters_GPUEngine",
+    "cases":  [
+                  {
+                      "sample_errors":  0,
+                      "comparisons":  [
+                                          {
+                                              "advanced_seconds":  3,
+                                              "canvas_draw_calls_max":  138,
+                                              "canvas_draw_calls_mean":  138.0,
+                                              "canvas_objects_mean":  1421.0,
+                                              "canvas_primitives_mean":  2526.0,
+                                              "canvas_samples":  16,
+                                              "frames":  248,
+                                              "frozen":  false,
+                                              "max_gap_us":  21515,
+                                              "mean_fps":  82.6006412207842,
+                                              "p50_us":  11411,
+                                              "p95_us":  15483,
+                                              "p99_us":  20472,
+                                              "page":  "home",
+                                              "publications":  3,
+                                              "rate":  1,
+                                              "repeat":  1,
+                                              "sample_end_unix_seconds":  1796869952.871,
+                                              "sample_start_unix_seconds":  1796869949.868,
+                                              "shell_geometry":  {
+                                                                     "buttons":  [
+                                                                                     {
+                                                                                         "canvas_transform":  "[X: (1.0, 0.0), Y: (0.0, 1.0), O: (8.0, 554.0)]",
+                                                                                         "screen_transform":  "[X: (1.0, 0.0), Y: (0.0, 1.0), O: (8.0, 554.0)]",
+                                                                                         "size":  [
+                                                                                                      145.0,
+                                                                                                      41.0
+                                                                                                  ],
+                                                                                         "vertical":  false
+                                                                                     },
+                                                                                     {
+                                                                                         "canvas_transform":  "[X: (1.0, 0.0), Y: (0.0, 1.0), O: (158.0, 554.0)]",
+                                                                                         "screen_transform":  "[X: (1.0, 0.0), Y: (0.0, 1.0), O: (158.0, 554.0)]",
+                                                                                         "size":  [
+                                                                                                      146.0,
+                                                                                                      41.0
+                                                                                                  ],
+                                                                                         "vertical":  false
+                                                                                     },
+                                                                                     {
+                                                                                         "canvas_transform":  "[X: (1.0, 0.0), Y: (0.0, 1.0), O: (309.0, 554.0)]",
+                                                                                         "screen_transform":  "[X: (1.0, 0.0), Y: (0.0, 1.0), O: (309.0, 554.0)]",
+                                                                                         "size":  [
+                                                                                                      146.0,
+                                                                                                      41.0
+                                                                                                  ],
+                                                                                         "vertical":  false
+                                                                                     },
+                                                                                     {
+                                                                                         "canvas_transform":  "[X: (1.0, 0.0), Y: (0.0, 1.0), O: (460.0, 554.0)]",
+                                                                                         "screen_transform":  "[X: (1.0, 0.0), Y: (0.0, 1.0), O: (460.0, 554.0)]",
+                                                                                         "size":  [
+                                                                                                      146.0,
+                                                                                                      41.0
+                                                                                                  ],
+                                                                                         "vertical":  false
+                                                                                     },
+                                                                                     {
+                                                                                         "canvas_transform":  "[X: (1.0, 0.0), Y: (0.0, 1.0), O: (611.0, 554.0)]",
+                                                                                         "screen_transform":  "[X: (1.0, 0.0), Y: (0.0, 1.0), O: (611.0, 554.0)]",
+                                                                                         "size":  [
+                                                                                                      146.0,
+                                                                                                      41.0
+                                                                                                  ],
+                                                                                         "vertical":  false
+                                                                                     },
+                                                                                     {
+                                                                                         "canvas_transform":  "[X: (1.0, 0.0), Y: (0.0, 1.0), O: (762.0, 554.0)]",
+                                                                                         "screen_transform":  "[X: (1.0, 0.0), Y: (0.0, 1.0), O: (762.0, 554.0)]",
+                                                                                         "size":  [
+                                                                                                      146.0,
+                                                                                                      41.0
+                                                                                                  ],
+                                                                                         "vertical":  false
+                                                                                     },
+                                                                                     {
+                                                                                         "canvas_transform":  "[X: (1.0, 0.0), Y: (0.0, 1.0), O: (913.0, 554.0)]",
+                                                                                         "screen_transform":  "[X: (1.0, 0.0), Y: (0.0, 1.0), O: (913.0, 554.0)]",
+                                                                                         "size":  [
+                                                                                                      146.0,
+                                                                                                      41.0
+                                                                                                  ],
+                                                                                         "vertical":  false
+                                                                                     },
+                                                                                     {
+                                                                                         "canvas_transform":  "[X: (1.0, 0.0), Y: (0.0, 1.0), O: (1042.0, 166.5)]",
+                                                                                         "screen_transform":  "[X: (1.0, 0.0), Y: (0.0, 1.0), O: (1042.0, 166.5)]",
+                                                                                         "size":  [
+                                                                                                      23.0,
+                                                                                                      69.0
+                                                                                                  ],
+                                                                                         "vertical":  true
+                                                                                     },
+                                                                                     {
+                                                                                         "canvas_transform":  "[X: (1.0, 0.0), Y: (0.0, 1.0), O: (1042.0, 265.5)]",
+                                                                                         "screen_transform":  "[X: (1.0, 0.0), Y: (0.0, 1.0), O: (1042.0, 265.5)]",
+                                                                                         "size":  [
+                                                                                                      23.0,
+                                                                                                      69.0
+                                                                                                  ],
+                                                                                         "vertical":  true
+                                                                                     },
+                                                                                     {
+                                                                                         "canvas_transform":  "[X: (1.0, 0.0), Y: (0.0, 1.0), O: (1042.0, 364.5)]",
+                                                                                         "screen_transform":  "[X: (1.0, 0.0), Y: (0.0, 1.0), O: (1042.0, 364.5)]",
+                                                                                         "size":  [
+                                                                                                      23.0,
+                                                                                                      69.0
+                                                                                                  ],
+                                                                                         "vertical":  true
+                                                                                     }
+                                                                                 ],
+                                                                     "viewport_final_transform":  "[X: (1.280225, 0.0), Y: (0.0, 1.28), O: (0.0, 0.0)]",
+                                                                     "viewport_screen_transform":  "[X: (1.280225, 0.0), Y: (0.0, 1.28), O: (0.0, 0.0)]"
+                                                                 },
+                                              "wall_us":  3002398
+                                          },
+                                          {
+                                              "advanced_seconds":  0,
+                                              "canvas_draw_calls_max":  138,
+                                              "canvas_draw_calls_mean":  138.0,
+                                              "canvas_objects_mean":  1424.0,
+                                              "canvas_primitives_mean":  2532.0,
+                                              "canvas_samples":  16,
+                                              "frames":  248,
+                                              "frozen":  true,
+                                              "max_gap_us":  18151,
+                                              "mean_fps":  82.4421766197311,
+                                              "p50_us":  11323,
+                                              "p95_us":  15605,
+                                              "p99_us":  17297,
+                                              "page":  "home",
+                                              "publications":  0,
+                                              "rate":  1,
+                                              "repeat":  1,
+                                              "sample_end_unix_seconds":  1796869957.004,
+                                              "sample_start_unix_seconds":  1796869953.996,
+                                              "shell_geometry":  {
+                                                                     "buttons":  [
+                                                                                     {
+                                                                                         "canvas_transform":  "[X: (1.0, 0.0), Y: (0.0, 1.0), O: (8.0, 554.0)]",
+                                                                                         "screen_transform":  "[X: (1.0, 0.0), Y: (0.0, 1.0), O: (8.0, 554.0)]",
+                                                                                         "size":  [
+                                                                                                      145.0,
+                                                                                                      41.0
+                                                                                                  ],
+                                                                                         "vertical":  false
+                                                                                     },
+                                                                                     {
+                                                                                         "canvas_transform":  "[X: (1.0, 0.0), Y: (0.0, 1.0), O: (158.0, 554.0)]",
+                                                                                         "screen_transform":  "[X: (1.0, 0.0), Y: (0.0, 1.0), O: (158.0, 554.0)]",
+                                                                                         "size":  [
+                                                                                                      146.0,
+                                                                                                      41.0
+                                                                                                  ],
+                                                                                         "vertical":  false
+                                                                                     },
+                                                                                     {
+                                                                                         "canvas_transform":  "[X: (1.0, 0.0), Y: (0.0, 1.0), O: (309.0, 554.0)]",
+                                                                                         "screen_transform":  "[X: (1.0, 0.0), Y: (0.0, 1.0), O: (309.0, 554.0)]",
+                                                                                         "size":  [
+                                                                                                      146.0,
+                                                                                                      41.0
+                                                                                                  ],
+                                                                                         "vertical":  false
+                                                                                     },
+                                                                                     {
+                                                                                         "canvas_transform":  "[X: (1.0, 0.0), Y: (0.0, 1.0), O: (460.0, 554.0)]",
+                                                                                         "screen_transform":  "[X: (1.0, 0.0), Y: (0.0, 1.0), O: (460.0, 554.0)]",
+                                                                                         "size":  [
+                                                                                                      146.0,
+                                                                                                      41.0
+                                                                                                  ],
+                                                                                         "vertical":  false
+                                                                                     },
+                                                                                     {
+                                                                                         "canvas_transform":  "[X: (1.0, 0.0), Y: (0.0, 1.0), O: (611.0, 554.0)]",
+                                                                                         "screen_transform":  "[X: (1.0, 0.0), Y: (0.0, 1.0), O: (611.0, 554.0)]",
+                                                                                         "size":  [
+                                                                                                      146.0,
+                                                                                                      41.0
+                                                                                                  ],
+                                                                                         "vertical":  false
+                                                                                     },
+                                                                                     {
+                                                                                         "canvas_transform":  "[X: (1.0, 0.0), Y: (0.0, 1.0), O: (762.0, 554.0)]",
+                                                                                         "screen_transform":  "[X: (1.0, 0.0), Y: (0.0, 1.0), O: (762.0, 554.0)]",
+                                                                                         "size":  [
+                                                                                                      146.0,
+                                                                                                      41.0
+                                                                                                  ],
+                                                                                         "vertical":  false
+                                                                                     },
+                                                                                     {
+                                                                                         "canvas_transform":  "[X: (1.0, 0.0), Y: (0.0, 1.0), O: (913.0, 554.0)]",
+                                                                                         "screen_transform":  "[X: (1.0, 0.0), Y: (0.0, 1.0), O: (913.0, 554.0)]",
+                                                                                         "size":  [
+                                                                                                      146.0,
+                                                                                                      41.0
+                                                                                                  ],
+                                                                                         "vertical":  false
+                                                                                     },
+                                                                                     {
+                                                                                         "canvas_transform":  "[X: (1.0, 0.0), Y: (0.0, 1.0), O: (1042.0, 166.5)]",
+                                                                                         "screen_transform":  "[X: (1.0, 0.0), Y: (0.0, 1.0), O: (1042.0, 166.5)]",
+                                                                                         "size":  [
+                                                                                                      23.0,
+                                                                                                      69.0
+                                                                                                  ],
+                                                                                         "vertical":  true
+                                                                                     },
+                                                                                     {
+                                                                                         "canvas_transform":  "[X: (1.0, 0.0), Y: (0.0, 1.0), O: (1042.0, 265.5)]",
+                                                                                         "screen_transform":  "[X: (1.0, 0.0), Y: (0.0, 1.0), O: (1042.0, 265.5)]",
+                                                                                         "size":  [
+                                                                                                      23.0,
+                                                                                                      69.0
+                                                                                                  ],
+                                                                                         "vertical":  true
+                                                                                     },
+                                                                                     {
+                                                                                         "canvas_transform":  "[X: (1.0, 0.0), Y: (0.0, 1.0), O: (1042.0, 364.5)]",
+                                                                                         "screen_transform":  "[X: (1.0, 0.0), Y: (0.0, 1.0), O: (1042.0, 364.5)]",
+                                                                                         "size":  [
+                                                                                                      23.0,
+                                                                                                      69.0
+                                                                                                  ],
+                                                                                         "vertical":  true
+                                                                                     }
+                                                                                 ],
+                                                                     "viewport_final_transform":  "[X: (1.280225, 0.0), Y: (0.0, 1.28), O: (0.0, 0.0)]",
+                                                                     "viewport_screen_transform":  "[X: (1.280225, 0.0), Y: (0.0, 1.28), O: (0.0, 0.0)]"
+                                                                 },
+                                              "wall_us":  3008169
+                                          },
+                                          {
+                                              "advanced_seconds":  3,
+                                              "canvas_draw_calls_max":  343,
+                                              "canvas_draw_calls_mean":  343.0,
+                                              "canvas_objects_mean":  1993.0,
+                                              "canvas_primitives_mean":  5764.0,
+                                              "canvas_samples":  9,
+                                              "frames":  148,
+                                              "frozen":  false,
+                                              "max_gap_us":  37223,
+                                              "mean_fps":  48.9871412064275,
+                                              "p50_us":  19815,
+                                              "p95_us":  22419,
+                                              "p99_us":  37137,
+                                              "page":  "communications",
+                                              "publications":  3,
+                                              "rate":  1,
+                                              "repeat":  1,
+                                              "sample_end_unix_seconds":  1796869961.27,
+                                              "sample_start_unix_seconds":  1796869958.249,
+                                              "shell_geometry":  {
+                                                                     "buttons":  [
+                                                                                     {
+                                                                                         "canvas_transform":  "[X: (1.0, 0.0), Y: (0.0, 1.0), O: (8.0, 554.0)]",
+                                                                                         "screen_transform":  "[X: (1.0, 0.0), Y: (0.0, 1.0), O: (8.0, 554.0)]",
+                                                                                         "size":  [
+                                                                                                      145.0,
+                                                                                                      41.0
+                                                                                                  ],
+                                                                                         "vertical":  false
+                                                                                     },
+                                                                                     {
+                                                                                         "canvas_transform":  "[X: (1.0, 0.0), Y: (0.0, 1.0), O: (158.0, 554.0)]",
+                                                                                         "screen_transform":  "[X: (1.0, 0.0), Y: (0.0, 1.0), O: (158.0, 554.0)]",
+                                                                                         "size":  [
+                                                                                                      146.0,
+                                                                                                      41.0
+                                                                                                  ],
+                                                                                         "vertical":  false
+                                                                                     },
+                                                                                     {
+                                                                                         "canvas_transform":  "[X: (1.0, 0.0), Y: (0.0, 1.0), O: (309.0, 554.0)]",
+                                                                                         "screen_transform":  "[X: (1.0, 0.0), Y: (0.0, 1.0), O: (309.0, 554.0)]",
+                                                                                         "size":  [
+                                                                                                      146.0,
+                                                                                                      41.0
+                                                                                                  ],
+                                                                                         "vertical":  false
+                                                                                     },
+                                                                                     {
+                                                                                         "canvas_transform":  "[X: (1.0, 0.0), Y: (0.0, 1.0), O: (460.0, 554.0)]",
+                                                                                         "screen_transform":  "[X: (1.0, 0.0), Y: (0.0, 1.0), O: (460.0, 554.0)]",
+                                                                                         "size":  [
+                                                                                                      146.0,
+                                                                                                      41.0
+                                                                                                  ],
+                                                                                         "vertical":  false
+                                                                                     },
+                                                                                     {
+                                                                                         "canvas_transform":  "[X: (1.0, 0.0), Y: (0.0, 1.0), O: (611.0, 554.0)]",
+                                                                                         "screen_transform":  "[X: (1.0, 0.0), Y: (0.0, 1.0), O: (611.0, 554.0)]",
+                                                                                         "size":  [
+                                                                                                      146.0,
+                                                                                                      41.0
+                                                                                                  ],
+                                                                                         "vertical":  false
+                                                                                     },
+                                                                                     {
+                                                                                         "canvas_transform":  "[X: (1.0, 0.0), Y: (0.0, 1.0), O: (762.0, 554.0)]",
+                                                                                         "screen_transform":  "[X: (1.0, 0.0), Y: (0.0, 1.0), O: (762.0, 554.0)]",
+                                                                                         "size":  [
+                                                                                                      146.0,
+                                                                                                      41.0
+                                                                                                  ],
+                                                                                         "vertical":  false
+                                                                                     },
+                                                                                     {
+                                                                                         "canvas_transform":  "[X: (1.0, 0.0), Y: (0.0, 1.0), O: (913.0, 554.0)]",
+                                                                                         "screen_transform":  "[X: (1.0, 0.0), Y: (0.0, 1.0), O: (913.0, 554.0)]",
+                                                                                         "size":  [
+                                                                                                      146.0,
+                                                                                                      41.0
+                                                                                                  ],
+                                                                                         "vertical":  false
+                                                                                     },
+                                                                                     {
+                                                                                         "canvas_transform":  "[X: (1.0, 0.0), Y: (0.0, 1.0), O: (1042.0, 166.5)]",
+                                                                                         "screen_transform":  "[X: (1.0, 0.0), Y: (0.0, 1.0), O: (1042.0, 166.5)]",
+                                                                                         "size":  [
+                                                                                                      23.0,
+                                                                                                      69.0
+                                                                                                  ],
+                                                                                         "vertical":  true
+                                                                                     },
+                                                                                     {
+                                                                                         "canvas_transform":  "[X: (1.0, 0.0), Y: (0.0, 1.0), O: (1042.0, 265.5)]",
+                                                                                         "screen_transform":  "[X: (1.0, 0.0), Y: (0.0, 1.0), O: (1042.0, 265.5)]",
+                                                                                         "size":  [
+                                                                                                      23.0,
+                                                                                                      69.0
+                                                                                                  ],
+                                                                                         "vertical":  true
+                                                                                     },
+                                                                                     {
+                                                                                         "canvas_transform":  "[X: (1.0, 0.0), Y: (0.0, 1.0), O: (1042.0, 364.5)]",
+                                                                                         "screen_transform":  "[X: (1.0, 0.0), Y: (0.0, 1.0), O: (1042.0, 364.5)]",
+                                                                                         "size":  [
+                                                                                                      23.0,
+                                                                                                      69.0
+                                                                                                  ],
+                                                                                         "vertical":  true
+                                                                                     }
+                                                                                 ],
+                                                                     "viewport_final_transform":  "[X: (1.280225, 0.0), Y: (0.0, 1.28), O: (0.0, 0.0)]",
+                                                                     "viewport_screen_transform":  "[X: (1.280225, 0.0), Y: (0.0, 1.28), O: (0.0, 0.0)]"
+                                                                 },
+                                              "wall_us":  3021201
+                                          },
+                                          {
+                                              "advanced_seconds":  0,
+                                              "canvas_draw_calls_max":  340,
+                                              "canvas_draw_calls_mean":  340.0,
+                                              "canvas_objects_mean":  1993.0,
+                                              "canvas_primitives_mean":  5666.0,
+                                              "canvas_samples":  9,
+                                              "frames":  147,
+                                              "frozen":  true,
+                                              "max_gap_us":  29473,
+                                              "mean_fps":  48.785684488044,
+                                              "p50_us":  20009,
+                                              "p95_us":  23684,
+                                              "p99_us":  29217,
+                                              "page":  "communications",
+                                              "publications":  0,
+                                              "rate":  1,
+                                              "repeat":  1,
+                                              "sample_end_unix_seconds":  1796869965.525,
+                                              "sample_start_unix_seconds":  1796869962.512,
+                                              "shell_geometry":  {
+                                                                     "buttons":  [
+                                                                                     {
+                                                                                         "canvas_transform":  "[X: (1.0, 0.0), Y: (0.0, 1.0), O: (8.0, 554.0)]",
+                                                                                         "screen_transform":  "[X: (1.0, 0.0), Y: (0.0, 1.0), O: (8.0, 554.0)]",
+                                                                                         "size":  [
+                                                                                                      145.0,
+                                                                                                      41.0
+                                                                                                  ],
+                                                                                         "vertical":  false
+                                                                                     },
+                                                                                     {
+                                                                                         "canvas_transform":  "[X: (1.0, 0.0), Y: (0.0, 1.0), O: (158.0, 554.0)]",
+                                                                                         "screen_transform":  "[X: (1.0, 0.0), Y: (0.0, 1.0), O: (158.0, 554.0)]",
+                                                                                         "size":  [
+                                                                                                      146.0,
+                                                                                                      41.0
+                                                                                                  ],
+                                                                                         "vertical":  false
+                                                                                     },
+                                                                                     {
+                                                                                         "canvas_transform":  "[X: (1.0, 0.0), Y: (0.0, 1.0), O: (309.0, 554.0)]",
+                                                                                         "screen_transform":  "[X: (1.0, 0.0), Y: (0.0, 1.0), O: (309.0, 554.0)]",
+                                                                                         "size":  [
+                                                                                                      146.0,
+                                                                                                      41.0
+                                                                                                  ],
+                                                                                         "vertical":  false
+                                                                                     },
+                                                                                     {
+                                                                                         "canvas_transform":  "[X: (1.0, 0.0), Y: (0.0, 1.0), O: (460.0, 554.0)]",
+                                                                                         "screen_transform":  "[X: (1.0, 0.0), Y: (0.0, 1.0), O: (460.0, 554.0)]",
+                                                                                         "size":  [
+                                                                                                      146.0,
+                                                                                                      41.0
+                                                                                                  ],
+                                                                                         "vertical":  false
+                                                                                     },
+                                                                                     {
+                                                                                         "canvas_transform":  "[X: (1.0, 0.0), Y: (0.0, 1.0), O: (611.0, 554.0)]",
+                                                                                         "screen_transform":  "[X: (1.0, 0.0), Y: (0.0, 1.0), O: (611.0, 554.0)]",
+                                                                                         "size":  [
+                                                                                                      146.0,
+                                                                                                      41.0
+                                                                                                  ],
+                                                                                         "vertical":  false
+                                                                                     },
+                                                                                     {
+                                                                                         "canvas_transform":  "[X: (1.0, 0.0), Y: (0.0, 1.0), O: (762.0, 554.0)]",
+                                                                                         "screen_transform":  "[X: (1.0, 0.0), Y: (0.0, 1.0), O: (762.0, 554.0)]",
+                                                                                         "size":  [
+                                                                                                      146.0,
+                                                                                                      41.0
+                                                                                                  ],
+                                                                                         "vertical":  false
+                                                                                     },
+                                                                                     {
+                                                                                         "canvas_transform":  "[X: (1.0, 0.0), Y: (0.0, 1.0), O: (913.0, 554.0)]",
+                                                                                         "screen_transform":  "[X: (1.0, 0.0), Y: (0.0, 1.0), O: (913.0, 554.0)]",
+                                                                                         "size":  [
+                                                                                                      146.0,
+                                                                                                      41.0
+                                                                                                  ],
+                                                                                         "vertical":  false
+                                                                                     },
+                                                                                     {
+                                                                                         "canvas_transform":  "[X: (1.0, 0.0), Y: (0.0, 1.0), O: (1042.0, 166.5)]",
+                                                                                         "screen_transform":  "[X: (1.0, 0.0), Y: (0.0, 1.0), O: (1042.0, 166.5)]",
+                                                                                         "size":  [
+                                                                                                      23.0,
+                                                                                                      69.0
+                                                                                                  ],
+                                                                                         "vertical":  true
+                                                                                     },
+                                                                                     {
+                                                                                         "canvas_transform":  "[X: (1.0, 0.0), Y: (0.0, 1.0), O: (1042.0, 265.5)]",
+                                                                                         "screen_transform":  "[X: (1.0, 0.0), Y: (0.0, 1.0), O: (1042.0, 265.5)]",
+                                                                                         "size":  [
+                                                                                                      23.0,
+                                                                                                      69.0
+                                                                                                  ],
+                                                                                         "vertical":  true
+                                                                                     },
+                                                                                     {
+                                                                                         "canvas_transform":  "[X: (1.0, 0.0), Y: (0.0, 1.0), O: (1042.0, 364.5)]",
+                                                                                         "screen_transform":  "[X: (1.0, 0.0), Y: (0.0, 1.0), O: (1042.0, 364.5)]",
+                                                                                         "size":  [
+                                                                                                      23.0,
+                                                                                                      69.0
+                                                                                                  ],
+                                                                                         "vertical":  true
+                                                                                     }
+                                                                                 ],
+                                                                     "viewport_final_transform":  "[X: (1.280225, 0.0), Y: (0.0, 1.28), O: (0.0, 0.0)]",
+                                                                     "viewport_screen_transform":  "[X: (1.280225, 0.0), Y: (0.0, 1.28), O: (0.0, 0.0)]"
+                                                                 },
+                                              "wall_us":  3013179
+                                          },
+                                          {
+                                              "advanced_seconds":  3,
+                                              "canvas_draw_calls_max":  314,
+                                              "canvas_draw_calls_mean":  313.7,
+                                              "canvas_objects_mean":  1301.7,
+                                              "canvas_primitives_mean":  3348.4,
+                                              "canvas_samples":  10,
+                                              "frames":  162,
+                                              "frozen":  false,
+                                              "max_gap_us":  38919,
+                                              "mean_fps":  53.8224397711948,
+                                              "p50_us":  18022,
+                                              "p95_us":  20618,
+                                              "p99_us":  35666,
+                                              "page":  "logistics_service",
+                                              "publications":  3,
+                                              "rate":  1,
+                                              "repeat":  1,
+                                              "sample_end_unix_seconds":  1796869969.69,
+                                              "sample_start_unix_seconds":  1796869966.679,
+                                              "shell_geometry":  {
+                                                                     "buttons":  [
+                                                                                     {
+                                                                                         "canvas_transform":  "[X: (1.0, 0.0), Y: (0.0, 1.0), O: (8.0, 554.0)]",
+                                                                                         "screen_transform":  "[X: (1.0, 0.0), Y: (0.0, 1.0), O: (8.0, 554.0)]",
+                                                                                         "size":  [
+                                                                                                      145.0,
+                                                                                                      41.0
+                                                                                                  ],
+                                                                                         "vertical":  false
+                                                                                     },
+                                                                                     {
+                                                                                         "canvas_transform":  "[X: (1.0, 0.0), Y: (0.0, 1.0), O: (158.0, 554.0)]",
+                                                                                         "screen_transform":  "[X: (1.0, 0.0), Y: (0.0, 1.0), O: (158.0, 554.0)]",
+                                                                                         "size":  [
+                                                                                                      146.0,
+                                                                                                      41.0
+                                                                                                  ],
+                                                                                         "vertical":  false
+                                                                                     },
+                                                                                     {
+                                                                                         "canvas_transform":  "[X: (1.0, 0.0), Y: (0.0, 1.0), O: (309.0, 554.0)]",
+                                                                                         "screen_transform":  "[X: (1.0, 0.0), Y: (0.0, 1.0), O: (309.0, 554.0)]",
+                                                                                         "size":  [
+                                                                                                      146.0,
+                                                                                                      41.0
+                                                                                                  ],
+                                                                                         "vertical":  false
+                                                                                     },
+                                                                                     {
+                                                                                         "canvas_transform":  "[X: (1.0, 0.0), Y: (0.0, 1.0), O: (460.0, 554.0)]",
+                                                                                         "screen_transform":  "[X: (1.0, 0.0), Y: (0.0, 1.0), O: (460.0, 554.0)]",
+                                                                                         "size":  [
+                                                                                                      146.0,
+                                                                                                      41.0
+                                                                                                  ],
+                                                                                         "vertical":  false
+                                                                                     },
+                                                                                     {
+                                                                                         "canvas_transform":  "[X: (1.0, 0.0), Y: (0.0, 1.0), O: (611.0, 554.0)]",
+                                                                                         "screen_transform":  "[X: (1.0, 0.0), Y: (0.0, 1.0), O: (611.0, 554.0)]",
+                                                                                         "size":  [
+                                                                                                      146.0,
+                                                                                                      41.0
+                                                                                                  ],
+                                                                                         "vertical":  false
+                                                                                     },
+                                                                                     {
+                                                                                         "canvas_transform":  "[X: (1.0, 0.0), Y: (0.0, 1.0), O: (762.0, 554.0)]",
+                                                                                         "screen_transform":  "[X: (1.0, 0.0), Y: (0.0, 1.0), O: (762.0, 554.0)]",
+                                                                                         "size":  [
+                                                                                                      146.0,
+                                                                                                      41.0
+                                                                                                  ],
+                                                                                         "vertical":  false
+                                                                                     },
+                                                                                     {
+                                                                                         "canvas_transform":  "[X: (1.0, 0.0), Y: (0.0, 1.0), O: (913.0, 554.0)]",
+                                                                                         "screen_transform":  "[X: (1.0, 0.0), Y: (0.0, 1.0), O: (913.0, 554.0)]",
+                                                                                         "size":  [
+                                                                                                      146.0,
+                                                                                                      41.0
+                                                                                                  ],
+                                                                                         "vertical":  false
+                                                                                     },
+                                                                                     {
+                                                                                         "canvas_transform":  "[X: (1.0, 0.0), Y: (0.0, 1.0), O: (1042.0, 166.5)]",
+                                                                                         "screen_transform":  "[X: (1.0, 0.0), Y: (0.0, 1.0), O: (1042.0, 166.5)]",
+                                                                                         "size":  [
+                                                                                                      23.0,
+                                                                                                      69.0
+                                                                                                  ],
+                                                                                         "vertical":  true
+                                                                                     },
+                                                                                     {
+                                                                                         "canvas_transform":  "[X: (1.0, 0.0), Y: (0.0, 1.0), O: (1042.0, 265.5)]",
+                                                                                         "screen_transform":  "[X: (1.0, 0.0), Y: (0.0, 1.0), O: (1042.0, 265.5)]",
+                                                                                         "size":  [
+                                                                                                      23.0,
+                                                                                                      69.0
+                                                                                                  ],
+                                                                                         "vertical":  true
+                                                                                     },
+                                                                                     {
+                                                                                         "canvas_transform":  "[X: (1.0, 0.0), Y: (0.0, 1.0), O: (1042.0, 364.5)]",
+                                                                                         "screen_transform":  "[X: (1.0, 0.0), Y: (0.0, 1.0), O: (1042.0, 364.5)]",
+                                                                                         "size":  [
+                                                                                                      23.0,
+                                                                                                      69.0
+                                                                                                  ],
+                                                                                         "vertical":  true
+                                                                                     }
+                                                                                 ],
+                                                                     "viewport_final_transform":  "[X: (1.280225, 0.0), Y: (0.0, 1.28), O: (0.0, 0.0)]",
+                                                                     "viewport_screen_transform":  "[X: (1.280225, 0.0), Y: (0.0, 1.28), O: (0.0, 0.0)]"
+                                                                 },
+                                              "wall_us":  3009897
+                                          },
+                                          {
+                                              "advanced_seconds":  0,
+                                              "canvas_draw_calls_max":  310,
+                                              "canvas_draw_calls_mean":  310.0,
+                                              "canvas_objects_mean":  1294.0,
+                                              "canvas_primitives_mean":  3333.0,
+                                              "canvas_samples":  10,
+                                              "frames":  164,
+                                              "frozen":  true,
+                                              "max_gap_us":  22123,
+                                              "mean_fps":  54.470337413848,
+                                              "p50_us":  18154,
+                                              "p95_us":  19913,
+                                              "p99_us":  21031,
+                                              "page":  "logistics_service",
+                                              "publications":  0,
+                                              "rate":  1,
+                                              "repeat":  1,
+                                              "sample_end_unix_seconds":  1796869973.829,
+                                              "sample_start_unix_seconds":  1796869970.818,
+                                              "shell_geometry":  {
+                                                                     "buttons":  [
+                                                                                     {
+                                                                                         "canvas_transform":  "[X: (1.0, 0.0), Y: (0.0, 1.0), O: (8.0, 554.0)]",
+                                                                                         "screen_transform":  "[X: (1.0, 0.0), Y: (0.0, 1.0), O: (8.0, 554.0)]",
+                                                                                         "size":  [
+                                                                                                      145.0,
+                                                                                                      41.0
+                                                                                                  ],
+                                                                                         "vertical":  false
+                                                                                     },
+                                                                                     {
+                                                                                         "canvas_transform":  "[X: (1.0, 0.0), Y: (0.0, 1.0), O: (158.0, 554.0)]",
+                                                                                         "screen_transform":  "[X: (1.0, 0.0), Y: (0.0, 1.0), O: (158.0, 554.0)]",
+                                                                                         "size":  [
+                                                                                                      146.0,
+                                                                                                      41.0
+                                                                                                  ],
+                                                                                         "vertical":  false
+                                                                                     },
+                                                                                     {
+                                                                                         "canvas_transform":  "[X: (1.0, 0.0), Y: (0.0, 1.0), O: (309.0, 554.0)]",
+                                                                                         "screen_transform":  "[X: (1.0, 0.0), Y: (0.0, 1.0), O: (309.0, 554.0)]",
+                                                                                         "size":  [
+                                                                                                      146.0,
+                                                                                                      41.0
+                                                                                                  ],
+                                                                                         "vertical":  false
+                                                                                     },
+                                                                                     {
+                                                                                         "canvas_transform":  "[X: (1.0, 0.0), Y: (0.0, 1.0), O: (460.0, 554.0)]",
+                                                                                         "screen_transform":  "[X: (1.0, 0.0), Y: (0.0, 1.0), O: (460.0, 554.0)]",
+                                                                                         "size":  [
+                                                                                                      146.0,
+                                                                                                      41.0
+                                                                                                  ],
+                                                                                         "vertical":  false
+                                                                                     },
+                                                                                     {
+                                                                                         "canvas_transform":  "[X: (1.0, 0.0), Y: (0.0, 1.0), O: (611.0, 554.0)]",
+                                                                                         "screen_transform":  "[X: (1.0, 0.0), Y: (0.0, 1.0), O: (611.0, 554.0)]",
+                                                                                         "size":  [
+                                                                                                      146.0,
+                                                                                                      41.0
+                                                                                                  ],
+                                                                                         "vertical":  false
+                                                                                     },
+                                                                                     {
+                                                                                         "canvas_transform":  "[X: (1.0, 0.0), Y: (0.0, 1.0), O: (762.0, 554.0)]",
+                                                                                         "screen_transform":  "[X: (1.0, 0.0), Y: (0.0, 1.0), O: (762.0, 554.0)]",
+                                                                                         "size":  [
+                                                                                                      146.0,
+                                                                                                      41.0
+                                                                                                  ],
+                                                                                         "vertical":  false
+                                                                                     },
+                                                                                     {
+                                                                                         "canvas_transform":  "[X: (1.0, 0.0), Y: (0.0, 1.0), O: (913.0, 554.0)]",
+                                                                                         "screen_transform":  "[X: (1.0, 0.0), Y: (0.0, 1.0), O: (913.0, 554.0)]",
+                                                                                         "size":  [
+                                                                                                      146.0,
+                                                                                                      41.0
+                                                                                                  ],
+                                                                                         "vertical":  false
+                                                                                     },
+                                                                                     {
+                                                                                         "canvas_transform":  "[X: (1.0, 0.0), Y: (0.0, 1.0), O: (1042.0, 166.5)]",
+                                                                                         "screen_transform":  "[X: (1.0, 0.0), Y: (0.0, 1.0), O: (1042.0, 166.5)]",
+                                                                                         "size":  [
+                                                                                                      23.0,
+                                                                                                      69.0
+                                                                                                  ],
+                                                                                         "vertical":  true
+                                                                                     },
+                                                                                     {
+                                                                                         "canvas_transform":  "[X: (1.0, 0.0), Y: (0.0, 1.0), O: (1042.0, 265.5)]",
+                                                                                         "screen_transform":  "[X: (1.0, 0.0), Y: (0.0, 1.0), O: (1042.0, 265.5)]",
+                                                                                         "size":  [
+                                                                                                      23.0,
+                                                                                                      69.0
+                                                                                                  ],
+                                                                                         "vertical":  true
+                                                                                     },
+                                                                                     {
+                                                                                         "canvas_transform":  "[X: (1.0, 0.0), Y: (0.0, 1.0), O: (1042.0, 364.5)]",
+                                                                                         "screen_transform":  "[X: (1.0, 0.0), Y: (0.0, 1.0), O: (1042.0, 364.5)]",
+                                                                                         "size":  [
+                                                                                                      23.0,
+                                                                                                      69.0
+                                                                                                  ],
+                                                                                         "vertical":  true
+                                                                                     }
+                                                                                 ],
+                                                                     "viewport_final_transform":  "[X: (1.280225, 0.0), Y: (0.0, 1.28), O: (0.0, 0.0)]",
+                                                                     "viewport_screen_transform":  "[X: (1.280225, 0.0), Y: (0.0, 1.28), O: (0.0, 0.0)]"
+                                                                 },
+                                              "wall_us":  3010813
+                                          }
+                                      ],
+                      "report_txt":  "profile_2026-12-10T02-32-53_9072_40012829.txt",
+                      "revision":  "c0be50da60813e002459edc131d55aa5c518aafe",
+                      "backend_outcome":  "default",
+                      "process_id":  9072,
+                      "shared_tier":  "Quick",
+                      "requested_driver":  "default",
+                      "report_json":  "profile_2026-12-10T02-32-53_9072_40012829.json",
+                      "label":  "baseline",
+                      "mode":  "control",
+                      "telemetry":  null,
+                      "fixture_hashes":  {
+                                             "tests/shared_graphics_compare.tscn":  "00FC1A9A282CC94FF65C6310B8650087C740A328151ACD9F1A0F02845B63BE6A",
+                                             "tests/shared_graphics_compare.gd":  "980AF51F6977D7C2972AE667B588E0DFA5581C5A1D7E2B3875D8797F9873788A",
+                                             "simulation/debug/profile_report.gd":  "A534930E94AA93E2026AF928FE087214917D86E1292A520B026A7499F6B260B0"
+                                         },
+                      "environment":  {
+                                          "engine":  "4.7.2-stable (official)",
+                                          "cpu":  "Intel(R) Pentium(R) CPU N4200 @ 1.10GHz",
+                                          "gpu":  "ANGLE (Intel, Intel(R) HD Graphics 505 (0x00005A84) Direct3D11 vs_5_0 ps_5_0, D3D11-30.0.101.1003)",
+                                          "gpu_api":  "OpenGL ES 3.0 (ANGLE 2.1.1 git hash: aaebda1c5a40)",
+                                          "rendering_driver":  "opengl3_angle",
+                                          "rendering_method":  "gl_compatibility",
+                                          "window_size":  "(1366, 768)",
+                                          "resolution":  "(1067.0, 600.0)",
+                                          "palette":  "amber",
+                                          "fps_overlay":  true,
+                                          "resolution_audit":  {
+                                                                   "content_scale_aspect":  4,
+                                                                   "content_scale_factor":  1.0,
+                                                                   "content_scale_mode":  1,
+                                                                   "content_scale_size":  "(1024, 600)",
+                                                                   "requested":  "(1366, 768)",
+                                                                   "root_final":  "[X: (1.280225, 0.0), Y: (0.0, 1.28), O: (0.0, 0.0)]",
+                                                                   "root_screen":  "[X: (1.280225, 0.0), Y: (0.0, 1.28), O: (0.0, 0.0)]",
+                                                                   "root_stretch":  "[X: (1.280225, 0.0), Y: (0.0, 1.28), O: (0.0, 0.0)]",
+                                                                   "root_visible_rect":  "[P: (0.0, 0.0), S: (1067.0, 600.0)]",
+                                                                   "screen_dpi":  96,
+                                                                   "screen_scale":  1.0,
+                                                                   "screen_size":  "(1366, 768)",
+                                                                   "window_mode":  3
+                                                               },
+                                          "max_fps":  0,
+                                          "vsync_actual":  0,
+                                          "fixture":  {
+                                                          "case_count":  6,
+                                                          "catalogue":  {
+                                                                            "actual_ids":  [
+                                                                                               "orbital-001",
+                                                                                               "orbital-002",
+                                                                                               "orbital-003",
+                                                                                               "orbital-004",
+                                                                                               "orbital-005",
+                                                                                               "orbital-006",
+                                                                                               "orbital-007",
+                                                                                               "orbital-008",
+                                                                                               "orbital-009",
+                                                                                               "orbital-010",
+                                                                                               "orbital-011",
+                                                                                               "orbital-012",
+                                                                                               "orbital-013",
+                                                                                               "orbital-014",
+                                                                                               "orbital-015",
+                                                                                               "orbital-016",
+                                                                                               "orbital-017",
+                                                                                               "orbital-018",
+                                                                                               "orbital-019",
+                                                                                               "orbital-020",
+                                                                                               "orbital-021",
+                                                                                               "orbital-022"
+                                                                                           ],
+                                                                            "known_ids":  [
+                                                                                              "orbital-001",
+                                                                                              "orbital-002",
+                                                                                              "orbital-003",
+                                                                                              "orbital-004",
+                                                                                              "orbital-005",
+                                                                                              "orbital-006",
+                                                                                              "orbital-007",
+                                                                                              "orbital-008",
+                                                                                              "orbital-009",
+                                                                                              "orbital-010",
+                                                                                              "orbital-011",
+                                                                                              "orbital-012",
+                                                                                              "orbital-013",
+                                                                                              "orbital-014",
+                                                                                              "orbital-015",
+                                                                                              "orbital-016",
+                                                                                              "orbital-017",
+                                                                                              "orbital-018",
+                                                                                              "orbital-019",
+                                                                                              "orbital-020",
+                                                                                              "orbital-021",
+                                                                                              "orbital-022"
+                                                                                          ],
+                                                                            "revision":  0
+                                                                        },
+                                                          "initial_scenario_second":  259200,
+                                                          "sample_us":  3000000,
+                                                          "scenario":  "fresh production station, baked orbital catalogue",
+                                                          "warmup_us":  1000000
+                                                      }
+                                      }
+                  },
+                  {
+                      "sample_errors":  0,
+                      "comparisons":  [
+                                          {
+                                              "advanced_seconds":  3,
+                                              "canvas_draw_calls_max":  183,
+                                              "canvas_draw_calls_mean":  183.0,
+                                              "canvas_objects_mean":  1516.0,
+                                              "canvas_primitives_mean":  2642.0,
+                                              "canvas_samples":  13,
+                                              "frames":  201,
+                                              "frozen":  false,
+                                              "max_gap_us":  24038,
+                                              "mean_fps":  66.9106965237064,
+                                              "p50_us":  15764,
+                                              "p95_us":  18592,
+                                              "p99_us":  23464,
+                                              "page":  "home",
+                                              "publications":  3,
+                                              "rate":  1,
+                                              "repeat":  1,
+                                              "sample_end_unix_seconds":  1796869993.625,
+                                              "sample_start_unix_seconds":  1796869990.621,
+                                              "shell_geometry":  {
+                                                                     "buttons":  [
+                                                                                     {
+                                                                                         "canvas_transform":  "[X: (1.0, 0.0), Y: (0.0, 1.0), O: (8.0, 557.0)]",
+                                                                                         "screen_transform":  "[X: (1.0, 0.0), Y: (0.0, 1.0), O: (8.0, 557.0)]",
+                                                                                         "size":  [
+                                                                                                      145.0,
+                                                                                                      38.0
+                                                                                                  ],
+                                                                                         "vertical":  false
+                                                                                     },
+                                                                                     {
+                                                                                         "canvas_transform":  "[X: (1.0, 0.0), Y: (0.0, 1.0), O: (158.0, 557.0)]",
+                                                                                         "screen_transform":  "[X: (1.0, 0.0), Y: (0.0, 1.0), O: (158.0, 557.0)]",
+                                                                                         "size":  [
+                                                                                                      146.0,
+                                                                                                      38.0
+                                                                                                  ],
+                                                                                         "vertical":  false
+                                                                                     },
+                                                                                     {
+                                                                                         "canvas_transform":  "[X: (1.0, 0.0), Y: (0.0, 1.0), O: (309.0, 557.0)]",
+                                                                                         "screen_transform":  "[X: (1.0, 0.0), Y: (0.0, 1.0), O: (309.0, 557.0)]",
+                                                                                         "size":  [
+                                                                                                      146.0,
+                                                                                                      38.0
+                                                                                                  ],
+                                                                                         "vertical":  false
+                                                                                     },
+                                                                                     {
+                                                                                         "canvas_transform":  "[X: (1.0, 0.0), Y: (0.0, 1.0), O: (460.0, 557.0)]",
+                                                                                         "screen_transform":  "[X: (1.0, 0.0), Y: (0.0, 1.0), O: (460.0, 557.0)]",
+                                                                                         "size":  [
+                                                                                                      146.0,
+                                                                                                      38.0
+                                                                                                  ],
+                                                                                         "vertical":  false
+                                                                                     },
+                                                                                     {
+                                                                                         "canvas_transform":  "[X: (1.0, 0.0), Y: (0.0, 1.0), O: (611.0, 557.0)]",
+                                                                                         "screen_transform":  "[X: (1.0, 0.0), Y: (0.0, 1.0), O: (611.0, 557.0)]",
+                                                                                         "size":  [
+                                                                                                      146.0,
+                                                                                                      38.0
+                                                                                                  ],
+                                                                                         "vertical":  false
+                                                                                     },
+                                                                                     {
+                                                                                         "canvas_transform":  "[X: (1.0, 0.0), Y: (0.0, 1.0), O: (762.0, 557.0)]",
+                                                                                         "screen_transform":  "[X: (1.0, 0.0), Y: (0.0, 1.0), O: (762.0, 557.0)]",
+                                                                                         "size":  [
+                                                                                                      146.0,
+                                                                                                      38.0
+                                                                                                  ],
+                                                                                         "vertical":  false
+                                                                                     },
+                                                                                     {
+                                                                                         "canvas_transform":  "[X: (1.0, 0.0), Y: (0.0, 1.0), O: (913.0, 557.0)]",
+                                                                                         "screen_transform":  "[X: (1.0, 0.0), Y: (0.0, 1.0), O: (913.0, 557.0)]",
+                                                                                         "size":  [
+                                                                                                      146.0,
+                                                                                                      38.0
+                                                                                                  ],
+                                                                                         "vertical":  false
+                                                                                     },
+                                                                                     {
+                                                                                         "canvas_transform":  "[X: (1.0, 0.0), Y: (0.0, 1.0), O: (1042.0, 166.5)]",
+                                                                                         "screen_transform":  "[X: (1.0, 0.0), Y: (0.0, 1.0), O: (1042.0, 166.5)]",
+                                                                                         "size":  [
+                                                                                                      23.0,
+                                                                                                      69.0
+                                                                                                  ],
+                                                                                         "vertical":  true
+                                                                                     },
+                                                                                     {
+                                                                                         "canvas_transform":  "[X: (1.0, 0.0), Y: (0.0, 1.0), O: (1042.0, 265.5)]",
+                                                                                         "screen_transform":  "[X: (1.0, 0.0), Y: (0.0, 1.0), O: (1042.0, 265.5)]",
+                                                                                         "size":  [
+                                                                                                      23.0,
+                                                                                                      69.0
+                                                                                                  ],
+                                                                                         "vertical":  true
+                                                                                     },
+                                                                                     {
+                                                                                         "canvas_transform":  "[X: (1.0, 0.0), Y: (0.0, 1.0), O: (1042.0, 364.5)]",
+                                                                                         "screen_transform":  "[X: (1.0, 0.0), Y: (0.0, 1.0), O: (1042.0, 364.5)]",
+                                                                                         "size":  [
+                                                                                                      23.0,
+                                                                                                      69.0
+                                                                                                  ],
+                                                                                         "vertical":  true
+                                                                                     }
+                                                                                 ],
+                                                                     "viewport_final_transform":  "[X: (1.280225, 0.0), Y: (0.0, 1.28), O: (0.0, 0.0)]",
+                                                                     "viewport_screen_transform":  "[X: (1.280225, 0.0), Y: (0.0, 1.28), O: (0.0, 0.0)]"
+                                                                 },
+                                              "wall_us":  3004004
+                                          },
+                                          {
+                                              "advanced_seconds":  0,
+                                              "canvas_draw_calls_max":  183,
+                                              "canvas_draw_calls_mean":  183.0,
+                                              "canvas_objects_mean":  1519.0,
+                                              "canvas_primitives_mean":  2648.0,
+                                              "canvas_samples":  13,
+                                              "frames":  200,
+                                              "frozen":  true,
+                                              "max_gap_us":  18729,
+                                              "mean_fps":  66.6339493975125,
+                                              "p50_us":  14271,
+                                              "p95_us":  18089,
+                                              "p99_us":  18698,
+                                              "page":  "home",
+                                              "publications":  0,
+                                              "rate":  1,
+                                              "repeat":  1,
+                                              "sample_end_unix_seconds":  1796869997.758,
+                                              "sample_start_unix_seconds":  1796869994.756,
+                                              "shell_geometry":  {
+                                                                     "buttons":  [
+                                                                                     {
+                                                                                         "canvas_transform":  "[X: (1.0, 0.0), Y: (0.0, 1.0), O: (8.0, 557.0)]",
+                                                                                         "screen_transform":  "[X: (1.0, 0.0), Y: (0.0, 1.0), O: (8.0, 557.0)]",
+                                                                                         "size":  [
+                                                                                                      145.0,
+                                                                                                      38.0
+                                                                                                  ],
+                                                                                         "vertical":  false
+                                                                                     },
+                                                                                     {
+                                                                                         "canvas_transform":  "[X: (1.0, 0.0), Y: (0.0, 1.0), O: (158.0, 557.0)]",
+                                                                                         "screen_transform":  "[X: (1.0, 0.0), Y: (0.0, 1.0), O: (158.0, 557.0)]",
+                                                                                         "size":  [
+                                                                                                      146.0,
+                                                                                                      38.0
+                                                                                                  ],
+                                                                                         "vertical":  false
+                                                                                     },
+                                                                                     {
+                                                                                         "canvas_transform":  "[X: (1.0, 0.0), Y: (0.0, 1.0), O: (309.0, 557.0)]",
+                                                                                         "screen_transform":  "[X: (1.0, 0.0), Y: (0.0, 1.0), O: (309.0, 557.0)]",
+                                                                                         "size":  [
+                                                                                                      146.0,
+                                                                                                      38.0
+                                                                                                  ],
+                                                                                         "vertical":  false
+                                                                                     },
+                                                                                     {
+                                                                                         "canvas_transform":  "[X: (1.0, 0.0), Y: (0.0, 1.0), O: (460.0, 557.0)]",
+                                                                                         "screen_transform":  "[X: (1.0, 0.0), Y: (0.0, 1.0), O: (460.0, 557.0)]",
+                                                                                         "size":  [
+                                                                                                      146.0,
+                                                                                                      38.0
+                                                                                                  ],
+                                                                                         "vertical":  false
+                                                                                     },
+                                                                                     {
+                                                                                         "canvas_transform":  "[X: (1.0, 0.0), Y: (0.0, 1.0), O: (611.0, 557.0)]",
+                                                                                         "screen_transform":  "[X: (1.0, 0.0), Y: (0.0, 1.0), O: (611.0, 557.0)]",
+                                                                                         "size":  [
+                                                                                                      146.0,
+                                                                                                      38.0
+                                                                                                  ],
+                                                                                         "vertical":  false
+                                                                                     },
+                                                                                     {
+                                                                                         "canvas_transform":  "[X: (1.0, 0.0), Y: (0.0, 1.0), O: (762.0, 557.0)]",
+                                                                                         "screen_transform":  "[X: (1.0, 0.0), Y: (0.0, 1.0), O: (762.0, 557.0)]",
+                                                                                         "size":  [
+                                                                                                      146.0,
+                                                                                                      38.0
+                                                                                                  ],
+                                                                                         "vertical":  false
+                                                                                     },
+                                                                                     {
+                                                                                         "canvas_transform":  "[X: (1.0, 0.0), Y: (0.0, 1.0), O: (913.0, 557.0)]",
+                                                                                         "screen_transform":  "[X: (1.0, 0.0), Y: (0.0, 1.0), O: (913.0, 557.0)]",
+                                                                                         "size":  [
+                                                                                                      146.0,
+                                                                                                      38.0
+                                                                                                  ],
+                                                                                         "vertical":  false
+                                                                                     },
+                                                                                     {
+                                                                                         "canvas_transform":  "[X: (1.0, 0.0), Y: (0.0, 1.0), O: (1042.0, 166.5)]",
+                                                                                         "screen_transform":  "[X: (1.0, 0.0), Y: (0.0, 1.0), O: (1042.0, 166.5)]",
+                                                                                         "size":  [
+                                                                                                      23.0,
+                                                                                                      69.0
+                                                                                                  ],
+                                                                                         "vertical":  true
+                                                                                     },
+                                                                                     {
+                                                                                         "canvas_transform":  "[X: (1.0, 0.0), Y: (0.0, 1.0), O: (1042.0, 265.5)]",
+                                                                                         "screen_transform":  "[X: (1.0, 0.0), Y: (0.0, 1.0), O: (1042.0, 265.5)]",
+                                                                                         "size":  [
+                                                                                                      23.0,
+                                                                                                      69.0
+                                                                                                  ],
+                                                                                         "vertical":  true
+                                                                                     },
+                                                                                     {
+                                                                                         "canvas_transform":  "[X: (1.0, 0.0), Y: (0.0, 1.0), O: (1042.0, 364.5)]",
+                                                                                         "screen_transform":  "[X: (1.0, 0.0), Y: (0.0, 1.0), O: (1042.0, 364.5)]",
+                                                                                         "size":  [
+                                                                                                      23.0,
+                                                                                                      69.0
+                                                                                                  ],
+                                                                                         "vertical":  true
+                                                                                     }
+                                                                                 ],
+                                                                     "viewport_final_transform":  "[X: (1.280225, 0.0), Y: (0.0, 1.28), O: (0.0, 0.0)]",
+                                                                     "viewport_screen_transform":  "[X: (1.280225, 0.0), Y: (0.0, 1.28), O: (0.0, 0.0)]"
+                                                                 },
+                                              "wall_us":  3001473
+                                          },
+                                          {
+                                              "advanced_seconds":  3,
+                                              "canvas_draw_calls_max":  389,
+                                              "canvas_draw_calls_mean":  389.0,
+                                              "canvas_objects_mean":  2083.0,
+                                              "canvas_primitives_mean":  5870.0,
+                                              "canvas_samples":  8,
+                                              "frames":  130,
+                                              "frozen":  false,
+                                              "max_gap_us":  41844,
+                                              "mean_fps":  43.2961419474005,
+                                              "p50_us":  22420,
+                                              "p95_us":  24450,
+                                              "p99_us":  39307,
+                                              "page":  "communications",
+                                              "publications":  3,
+                                              "rate":  1,
+                                              "repeat":  1,
+                                              "sample_end_unix_seconds":  1796870001.986,
+                                              "sample_start_unix_seconds":  1796869998.983,
+                                              "shell_geometry":  {
+                                                                     "buttons":  [
+                                                                                     {
+                                                                                         "canvas_transform":  "[X: (1.0, 0.0), Y: (0.0, 1.0), O: (8.0, 557.0)]",
+                                                                                         "screen_transform":  "[X: (1.0, 0.0), Y: (0.0, 1.0), O: (8.0, 557.0)]",
+                                                                                         "size":  [
+                                                                                                      145.0,
+                                                                                                      38.0
+                                                                                                  ],
+                                                                                         "vertical":  false
+                                                                                     },
+                                                                                     {
+                                                                                         "canvas_transform":  "[X: (1.0, 0.0), Y: (0.0, 1.0), O: (158.0, 557.0)]",
+                                                                                         "screen_transform":  "[X: (1.0, 0.0), Y: (0.0, 1.0), O: (158.0, 557.0)]",
+                                                                                         "size":  [
+                                                                                                      146.0,
+                                                                                                      38.0
+                                                                                                  ],
+                                                                                         "vertical":  false
+                                                                                     },
+                                                                                     {
+                                                                                         "canvas_transform":  "[X: (1.0, 0.0), Y: (0.0, 1.0), O: (309.0, 557.0)]",
+                                                                                         "screen_transform":  "[X: (1.0, 0.0), Y: (0.0, 1.0), O: (309.0, 557.0)]",
+                                                                                         "size":  [
+                                                                                                      146.0,
+                                                                                                      38.0
+                                                                                                  ],
+                                                                                         "vertical":  false
+                                                                                     },
+                                                                                     {
+                                                                                         "canvas_transform":  "[X: (1.0, 0.0), Y: (0.0, 1.0), O: (460.0, 557.0)]",
+                                                                                         "screen_transform":  "[X: (1.0, 0.0), Y: (0.0, 1.0), O: (460.0, 557.0)]",
+                                                                                         "size":  [
+                                                                                                      146.0,
+                                                                                                      38.0
+                                                                                                  ],
+                                                                                         "vertical":  false
+                                                                                     },
+                                                                                     {
+                                                                                         "canvas_transform":  "[X: (1.0, 0.0), Y: (0.0, 1.0), O: (611.0, 557.0)]",
+                                                                                         "screen_transform":  "[X: (1.0, 0.0), Y: (0.0, 1.0), O: (611.0, 557.0)]",
+                                                                                         "size":  [
+                                                                                                      146.0,
+                                                                                                      38.0
+                                                                                                  ],
+                                                                                         "vertical":  false
+                                                                                     },
+                                                                                     {
+                                                                                         "canvas_transform":  "[X: (1.0, 0.0), Y: (0.0, 1.0), O: (762.0, 557.0)]",
+                                                                                         "screen_transform":  "[X: (1.0, 0.0), Y: (0.0, 1.0), O: (762.0, 557.0)]",
+                                                                                         "size":  [
+                                                                                                      146.0,
+                                                                                                      38.0
+                                                                                                  ],
+                                                                                         "vertical":  false
+                                                                                     },
+                                                                                     {
+                                                                                         "canvas_transform":  "[X: (1.0, 0.0), Y: (0.0, 1.0), O: (913.0, 557.0)]",
+                                                                                         "screen_transform":  "[X: (1.0, 0.0), Y: (0.0, 1.0), O: (913.0, 557.0)]",
+                                                                                         "size":  [
+                                                                                                      146.0,
+                                                                                                      38.0
+                                                                                                  ],
+                                                                                         "vertical":  false
+                                                                                     },
+                                                                                     {
+                                                                                         "canvas_transform":  "[X: (1.0, 0.0), Y: (0.0, 1.0), O: (1042.0, 166.5)]",
+                                                                                         "screen_transform":  "[X: (1.0, 0.0), Y: (0.0, 1.0), O: (1042.0, 166.5)]",
+                                                                                         "size":  [
+                                                                                                      23.0,
+                                                                                                      69.0
+                                                                                                  ],
+                                                                                         "vertical":  true
+                                                                                     },
+                                                                                     {
+                                                                                         "canvas_transform":  "[X: (1.0, 0.0), Y: (0.0, 1.0), O: (1042.0, 265.5)]",
+                                                                                         "screen_transform":  "[X: (1.0, 0.0), Y: (0.0, 1.0), O: (1042.0, 265.5)]",
+                                                                                         "size":  [
+                                                                                                      23.0,
+                                                                                                      69.0
+                                                                                                  ],
+                                                                                         "vertical":  true
+                                                                                     },
+                                                                                     {
+                                                                                         "canvas_transform":  "[X: (1.0, 0.0), Y: (0.0, 1.0), O: (1042.0, 364.5)]",
+                                                                                         "screen_transform":  "[X: (1.0, 0.0), Y: (0.0, 1.0), O: (1042.0, 364.5)]",
+                                                                                         "size":  [
+                                                                                                      23.0,
+                                                                                                      69.0
+                                                                                                  ],
+                                                                                         "vertical":  true
+                                                                                     }
+                                                                                 ],
+                                                                     "viewport_final_transform":  "[X: (1.280225, 0.0), Y: (0.0, 1.28), O: (0.0, 0.0)]",
+                                                                     "viewport_screen_transform":  "[X: (1.280225, 0.0), Y: (0.0, 1.28), O: (0.0, 0.0)]"
+                                                                 },
+                                              "wall_us":  3002577
+                                          },
+                                          {
+                                              "advanced_seconds":  0,
+                                              "canvas_draw_calls_max":  386,
+                                              "canvas_draw_calls_mean":  386.0,
+                                              "canvas_objects_mean":  2083.0,
+                                              "canvas_primitives_mean":  5772.0,
+                                              "canvas_samples":  8,
+                                              "frames":  133,
+                                              "frozen":  true,
+                                              "max_gap_us":  26425,
+                                              "mean_fps":  44.2088265415169,
+                                              "p50_us":  22392,
+                                              "p95_us":  24090,
+                                              "p99_us":  25595,
+                                              "page":  "communications",
+                                              "publications":  0,
+                                              "rate":  1,
+                                              "repeat":  1,
+                                              "sample_end_unix_seconds":  1796870006.229,
+                                              "sample_start_unix_seconds":  1796870003.221,
+                                              "shell_geometry":  {
+                                                                     "buttons":  [
+                                                                                     {
+                                                                                         "canvas_transform":  "[X: (1.0, 0.0), Y: (0.0, 1.0), O: (8.0, 557.0)]",
+                                                                                         "screen_transform":  "[X: (1.0, 0.0), Y: (0.0, 1.0), O: (8.0, 557.0)]",
+                                                                                         "size":  [
+                                                                                                      145.0,
+                                                                                                      38.0
+                                                                                                  ],
+                                                                                         "vertical":  false
+                                                                                     },
+                                                                                     {
+                                                                                         "canvas_transform":  "[X: (1.0, 0.0), Y: (0.0, 1.0), O: (158.0, 557.0)]",
+                                                                                         "screen_transform":  "[X: (1.0, 0.0), Y: (0.0, 1.0), O: (158.0, 557.0)]",
+                                                                                         "size":  [
+                                                                                                      146.0,
+                                                                                                      38.0
+                                                                                                  ],
+                                                                                         "vertical":  false
+                                                                                     },
+                                                                                     {
+                                                                                         "canvas_transform":  "[X: (1.0, 0.0), Y: (0.0, 1.0), O: (309.0, 557.0)]",
+                                                                                         "screen_transform":  "[X: (1.0, 0.0), Y: (0.0, 1.0), O: (309.0, 557.0)]",
+                                                                                         "size":  [
+                                                                                                      146.0,
+                                                                                                      38.0
+                                                                                                  ],
+                                                                                         "vertical":  false
+                                                                                     },
+                                                                                     {
+                                                                                         "canvas_transform":  "[X: (1.0, 0.0), Y: (0.0, 1.0), O: (460.0, 557.0)]",
+                                                                                         "screen_transform":  "[X: (1.0, 0.0), Y: (0.0, 1.0), O: (460.0, 557.0)]",
+                                                                                         "size":  [
+                                                                                                      146.0,
+                                                                                                      38.0
+                                                                                                  ],
+                                                                                         "vertical":  false
+                                                                                     },
+                                                                                     {
+                                                                                         "canvas_transform":  "[X: (1.0, 0.0), Y: (0.0, 1.0), O: (611.0, 557.0)]",
+                                                                                         "screen_transform":  "[X: (1.0, 0.0), Y: (0.0, 1.0), O: (611.0, 557.0)]",
+                                                                                         "size":  [
+                                                                                                      146.0,
+                                                                                                      38.0
+                                                                                                  ],
+                                                                                         "vertical":  false
+                                                                                     },
+                                                                                     {
+                                                                                         "canvas_transform":  "[X: (1.0, 0.0), Y: (0.0, 1.0), O: (762.0, 557.0)]",
+                                                                                         "screen_transform":  "[X: (1.0, 0.0), Y: (0.0, 1.0), O: (762.0, 557.0)]",
+                                                                                         "size":  [
+                                                                                                      146.0,
+                                                                                                      38.0
+                                                                                                  ],
+                                                                                         "vertical":  false
+                                                                                     },
+                                                                                     {
+                                                                                         "canvas_transform":  "[X: (1.0, 0.0), Y: (0.0, 1.0), O: (913.0, 557.0)]",
+                                                                                         "screen_transform":  "[X: (1.0, 0.0), Y: (0.0, 1.0), O: (913.0, 557.0)]",
+                                                                                         "size":  [
+                                                                                                      146.0,
+                                                                                                      38.0
+                                                                                                  ],
+                                                                                         "vertical":  false
+                                                                                     },
+                                                                                     {
+                                                                                         "canvas_transform":  "[X: (1.0, 0.0), Y: (0.0, 1.0), O: (1042.0, 166.5)]",
+                                                                                         "screen_transform":  "[X: (1.0, 0.0), Y: (0.0, 1.0), O: (1042.0, 166.5)]",
+                                                                                         "size":  [
+                                                                                                      23.0,
+                                                                                                      69.0
+                                                                                                  ],
+                                                                                         "vertical":  true
+                                                                                     },
+                                                                                     {
+                                                                                         "canvas_transform":  "[X: (1.0, 0.0), Y: (0.0, 1.0), O: (1042.0, 265.5)]",
+                                                                                         "screen_transform":  "[X: (1.0, 0.0), Y: (0.0, 1.0), O: (1042.0, 265.5)]",
+                                                                                         "size":  [
+                                                                                                      23.0,
+                                                                                                      69.0
+                                                                                                  ],
+                                                                                         "vertical":  true
+                                                                                     },
+                                                                                     {
+                                                                                         "canvas_transform":  "[X: (1.0, 0.0), Y: (0.0, 1.0), O: (1042.0, 364.5)]",
+                                                                                         "screen_transform":  "[X: (1.0, 0.0), Y: (0.0, 1.0), O: (1042.0, 364.5)]",
+                                                                                         "size":  [
+                                                                                                      23.0,
+                                                                                                      69.0
+                                                                                                  ],
+                                                                                         "vertical":  true
+                                                                                     }
+                                                                                 ],
+                                                                     "viewport_final_transform":  "[X: (1.280225, 0.0), Y: (0.0, 1.28), O: (0.0, 0.0)]",
+                                                                     "viewport_screen_transform":  "[X: (1.280225, 0.0), Y: (0.0, 1.28), O: (0.0, 0.0)]"
+                                                                 },
+                                              "wall_us":  3008449
+                                          },
+                                          {
+                                              "advanced_seconds":  4,
+                                              "canvas_draw_calls_max":  359,
+                                              "canvas_draw_calls_mean":  358.666666666667,
+                                              "canvas_objects_mean":  1388.66666666667,
+                                              "canvas_primitives_mean":  3448.33333333333,
+                                              "canvas_samples":  9,
+                                              "frames":  141,
+                                              "frozen":  false,
+                                              "max_gap_us":  49944,
+                                              "mean_fps":  46.5718340814003,
+                                              "p50_us":  20638,
+                                              "p95_us":  22634,
+                                              "p99_us":  40102,
+                                              "page":  "logistics_service",
+                                              "publications":  4,
+                                              "rate":  1,
+                                              "repeat":  1,
+                                              "sample_end_unix_seconds":  1796870010.381,
+                                              "sample_start_unix_seconds":  1796870007.353,
+                                              "shell_geometry":  {
+                                                                     "buttons":  [
+                                                                                     {
+                                                                                         "canvas_transform":  "[X: (1.0, 0.0), Y: (0.0, 1.0), O: (8.0, 557.0)]",
+                                                                                         "screen_transform":  "[X: (1.0, 0.0), Y: (0.0, 1.0), O: (8.0, 557.0)]",
+                                                                                         "size":  [
+                                                                                                      145.0,
+                                                                                                      38.0
+                                                                                                  ],
+                                                                                         "vertical":  false
+                                                                                     },
+                                                                                     {
+                                                                                         "canvas_transform":  "[X: (1.0, 0.0), Y: (0.0, 1.0), O: (158.0, 557.0)]",
+                                                                                         "screen_transform":  "[X: (1.0, 0.0), Y: (0.0, 1.0), O: (158.0, 557.0)]",
+                                                                                         "size":  [
+                                                                                                      146.0,
+                                                                                                      38.0
+                                                                                                  ],
+                                                                                         "vertical":  false
+                                                                                     },
+                                                                                     {
+                                                                                         "canvas_transform":  "[X: (1.0, 0.0), Y: (0.0, 1.0), O: (309.0, 557.0)]",
+                                                                                         "screen_transform":  "[X: (1.0, 0.0), Y: (0.0, 1.0), O: (309.0, 557.0)]",
+                                                                                         "size":  [
+                                                                                                      146.0,
+                                                                                                      38.0
+                                                                                                  ],
+                                                                                         "vertical":  false
+                                                                                     },
+                                                                                     {
+                                                                                         "canvas_transform":  "[X: (1.0, 0.0), Y: (0.0, 1.0), O: (460.0, 557.0)]",
+                                                                                         "screen_transform":  "[X: (1.0, 0.0), Y: (0.0, 1.0), O: (460.0, 557.0)]",
+                                                                                         "size":  [
+                                                                                                      146.0,
+                                                                                                      38.0
+                                                                                                  ],
+                                                                                         "vertical":  false
+                                                                                     },
+                                                                                     {
+                                                                                         "canvas_transform":  "[X: (1.0, 0.0), Y: (0.0, 1.0), O: (611.0, 557.0)]",
+                                                                                         "screen_transform":  "[X: (1.0, 0.0), Y: (0.0, 1.0), O: (611.0, 557.0)]",
+                                                                                         "size":  [
+                                                                                                      146.0,
+                                                                                                      38.0
+                                                                                                  ],
+                                                                                         "vertical":  false
+                                                                                     },
+                                                                                     {
+                                                                                         "canvas_transform":  "[X: (1.0, 0.0), Y: (0.0, 1.0), O: (762.0, 557.0)]",
+                                                                                         "screen_transform":  "[X: (1.0, 0.0), Y: (0.0, 1.0), O: (762.0, 557.0)]",
+                                                                                         "size":  [
+                                                                                                      146.0,
+                                                                                                      38.0
+                                                                                                  ],
+                                                                                         "vertical":  false
+                                                                                     },
+                                                                                     {
+                                                                                         "canvas_transform":  "[X: (1.0, 0.0), Y: (0.0, 1.0), O: (913.0, 557.0)]",
+                                                                                         "screen_transform":  "[X: (1.0, 0.0), Y: (0.0, 1.0), O: (913.0, 557.0)]",
+                                                                                         "size":  [
+                                                                                                      146.0,
+                                                                                                      38.0
+                                                                                                  ],
+                                                                                         "vertical":  false
+                                                                                     },
+                                                                                     {
+                                                                                         "canvas_transform":  "[X: (1.0, 0.0), Y: (0.0, 1.0), O: (1042.0, 166.5)]",
+                                                                                         "screen_transform":  "[X: (1.0, 0.0), Y: (0.0, 1.0), O: (1042.0, 166.5)]",
+                                                                                         "size":  [
+                                                                                                      23.0,
+                                                                                                      69.0
+                                                                                                  ],
+                                                                                         "vertical":  true
+                                                                                     },
+                                                                                     {
+                                                                                         "canvas_transform":  "[X: (1.0, 0.0), Y: (0.0, 1.0), O: (1042.0, 265.5)]",
+                                                                                         "screen_transform":  "[X: (1.0, 0.0), Y: (0.0, 1.0), O: (1042.0, 265.5)]",
+                                                                                         "size":  [
+                                                                                                      23.0,
+                                                                                                      69.0
+                                                                                                  ],
+                                                                                         "vertical":  true
+                                                                                     },
+                                                                                     {
+                                                                                         "canvas_transform":  "[X: (1.0, 0.0), Y: (0.0, 1.0), O: (1042.0, 364.5)]",
+                                                                                         "screen_transform":  "[X: (1.0, 0.0), Y: (0.0, 1.0), O: (1042.0, 364.5)]",
+                                                                                         "size":  [
+                                                                                                      23.0,
+                                                                                                      69.0
+                                                                                                  ],
+                                                                                         "vertical":  true
+                                                                                     }
+                                                                                 ],
+                                                                     "viewport_final_transform":  "[X: (1.280225, 0.0), Y: (0.0, 1.28), O: (0.0, 0.0)]",
+                                                                     "viewport_screen_transform":  "[X: (1.280225, 0.0), Y: (0.0, 1.28), O: (0.0, 0.0)]"
+                                                                 },
+                                              "wall_us":  3027581
+                                          },
+                                          {
+                                              "advanced_seconds":  0,
+                                              "canvas_draw_calls_max":  355,
+                                              "canvas_draw_calls_mean":  355.0,
+                                              "canvas_objects_mean":  1381.0,
+                                              "canvas_primitives_mean":  3433.0,
+                                              "canvas_samples":  9,
+                                              "frames":  148,
+                                              "frozen":  true,
+                                              "max_gap_us":  22200,
+                                              "mean_fps":  49.1056305245908,
+                                              "p50_us":  20259,
+                                              "p95_us":  21864,
+                                              "p99_us":  22160,
+                                              "page":  "logistics_service",
+                                              "publications":  0,
+                                              "rate":  1,
+                                              "repeat":  1,
+                                              "sample_end_unix_seconds":  1796870014.523,
+                                              "sample_start_unix_seconds":  1796870011.509,
+                                              "shell_geometry":  {
+                                                                     "buttons":  [
+                                                                                     {
+                                                                                         "canvas_transform":  "[X: (1.0, 0.0), Y: (0.0, 1.0), O: (8.0, 557.0)]",
+                                                                                         "screen_transform":  "[X: (1.0, 0.0), Y: (0.0, 1.0), O: (8.0, 557.0)]",
+                                                                                         "size":  [
+                                                                                                      145.0,
+                                                                                                      38.0
+                                                                                                  ],
+                                                                                         "vertical":  false
+                                                                                     },
+                                                                                     {
+                                                                                         "canvas_transform":  "[X: (1.0, 0.0), Y: (0.0, 1.0), O: (158.0, 557.0)]",
+                                                                                         "screen_transform":  "[X: (1.0, 0.0), Y: (0.0, 1.0), O: (158.0, 557.0)]",
+                                                                                         "size":  [
+                                                                                                      146.0,
+                                                                                                      38.0
+                                                                                                  ],
+                                                                                         "vertical":  false
+                                                                                     },
+                                                                                     {
+                                                                                         "canvas_transform":  "[X: (1.0, 0.0), Y: (0.0, 1.0), O: (309.0, 557.0)]",
+                                                                                         "screen_transform":  "[X: (1.0, 0.0), Y: (0.0, 1.0), O: (309.0, 557.0)]",
+                                                                                         "size":  [
+                                                                                                      146.0,
+                                                                                                      38.0
+                                                                                                  ],
+                                                                                         "vertical":  false
+                                                                                     },
+                                                                                     {
+                                                                                         "canvas_transform":  "[X: (1.0, 0.0), Y: (0.0, 1.0), O: (460.0, 557.0)]",
+                                                                                         "screen_transform":  "[X: (1.0, 0.0), Y: (0.0, 1.0), O: (460.0, 557.0)]",
+                                                                                         "size":  [
+                                                                                                      146.0,
+                                                                                                      38.0
+                                                                                                  ],
+                                                                                         "vertical":  false
+                                                                                     },
+                                                                                     {
+                                                                                         "canvas_transform":  "[X: (1.0, 0.0), Y: (0.0, 1.0), O: (611.0, 557.0)]",
+                                                                                         "screen_transform":  "[X: (1.0, 0.0), Y: (0.0, 1.0), O: (611.0, 557.0)]",
+                                                                                         "size":  [
+                                                                                                      146.0,
+                                                                                                      38.0
+                                                                                                  ],
+                                                                                         "vertical":  false
+                                                                                     },
+                                                                                     {
+                                                                                         "canvas_transform":  "[X: (1.0, 0.0), Y: (0.0, 1.0), O: (762.0, 557.0)]",
+                                                                                         "screen_transform":  "[X: (1.0, 0.0), Y: (0.0, 1.0), O: (762.0, 557.0)]",
+                                                                                         "size":  [
+                                                                                                      146.0,
+                                                                                                      38.0
+                                                                                                  ],
+                                                                                         "vertical":  false
+                                                                                     },
+                                                                                     {
+                                                                                         "canvas_transform":  "[X: (1.0, 0.0), Y: (0.0, 1.0), O: (913.0, 557.0)]",
+                                                                                         "screen_transform":  "[X: (1.0, 0.0), Y: (0.0, 1.0), O: (913.0, 557.0)]",
+                                                                                         "size":  [
+                                                                                                      146.0,
+                                                                                                      38.0
+                                                                                                  ],
+                                                                                         "vertical":  false
+                                                                                     },
+                                                                                     {
+                                                                                         "canvas_transform":  "[X: (1.0, 0.0), Y: (0.0, 1.0), O: (1042.0, 166.5)]",
+                                                                                         "screen_transform":  "[X: (1.0, 0.0), Y: (0.0, 1.0), O: (1042.0, 166.5)]",
+                                                                                         "size":  [
+                                                                                                      23.0,
+                                                                                                      69.0
+                                                                                                  ],
+                                                                                         "vertical":  true
+                                                                                     },
+                                                                                     {
+                                                                                         "canvas_transform":  "[X: (1.0, 0.0), Y: (0.0, 1.0), O: (1042.0, 265.5)]",
+                                                                                         "screen_transform":  "[X: (1.0, 0.0), Y: (0.0, 1.0), O: (1042.0, 265.5)]",
+                                                                                         "size":  [
+                                                                                                      23.0,
+                                                                                                      69.0
+                                                                                                  ],
+                                                                                         "vertical":  true
+                                                                                     },
+                                                                                     {
+                                                                                         "canvas_transform":  "[X: (1.0, 0.0), Y: (0.0, 1.0), O: (1042.0, 364.5)]",
+                                                                                         "screen_transform":  "[X: (1.0, 0.0), Y: (0.0, 1.0), O: (1042.0, 364.5)]",
+                                                                                         "size":  [
+                                                                                                      23.0,
+                                                                                                      69.0
+                                                                                                  ],
+                                                                                         "vertical":  true
+                                                                                     }
+                                                                                 ],
+                                                                     "viewport_final_transform":  "[X: (1.280225, 0.0), Y: (0.0, 1.28), O: (0.0, 0.0)]",
+                                                                     "viewport_screen_transform":  "[X: (1.280225, 0.0), Y: (0.0, 1.28), O: (0.0, 0.0)]"
+                                                                 },
+                                              "wall_us":  3013911
+                                          }
+                                      ],
+                      "report_txt":  "profile_2026-12-10T02-33-34_15700_39602182.txt",
+                      "revision":  "43e40e8541e9c80c2c33d6ab8556a73aef2952f6",
+                      "backend_outcome":  "default",
+                      "process_id":  15700,
+                      "shared_tier":  "Quick",
+                      "requested_driver":  "default",
+                      "report_json":  "profile_2026-12-10T02-33-34_15700_39602182.json",
+                      "label":  "candidate",
+                      "mode":  "control",
+                      "telemetry":  null,
+                      "fixture_hashes":  {
+                                             "tests/shared_graphics_compare.tscn":  "00FC1A9A282CC94FF65C6310B8650087C740A328151ACD9F1A0F02845B63BE6A",
+                                             "tests/shared_graphics_compare.gd":  "980AF51F6977D7C2972AE667B588E0DFA5581C5A1D7E2B3875D8797F9873788A",
+                                             "simulation/debug/profile_report.gd":  "A534930E94AA93E2026AF928FE087214917D86E1292A520B026A7499F6B260B0"
+                                         },
+                      "environment":  {
+                                          "engine":  "4.7.2-stable (official)",
+                                          "cpu":  "Intel(R) Pentium(R) CPU N4200 @ 1.10GHz",
+                                          "gpu":  "ANGLE (Intel, Intel(R) HD Graphics 505 (0x00005A84) Direct3D11 vs_5_0 ps_5_0, D3D11-30.0.101.1003)",
+                                          "gpu_api":  "OpenGL ES 3.0 (ANGLE 2.1.1 git hash: aaebda1c5a40)",
+                                          "rendering_driver":  "opengl3_angle",
+                                          "rendering_method":  "gl_compatibility",
+                                          "window_size":  "(1366, 768)",
+                                          "resolution":  "(1067.0, 600.0)",
+                                          "palette":  "amber",
+                                          "fps_overlay":  true,
+                                          "resolution_audit":  {
+                                                                   "content_scale_aspect":  4,
+                                                                   "content_scale_factor":  1.0,
+                                                                   "content_scale_mode":  1,
+                                                                   "content_scale_size":  "(1024, 600)",
+                                                                   "requested":  "(1366, 768)",
+                                                                   "root_final":  "[X: (1.280225, 0.0), Y: (0.0, 1.28), O: (0.0, 0.0)]",
+                                                                   "root_screen":  "[X: (1.280225, 0.0), Y: (0.0, 1.28), O: (0.0, 0.0)]",
+                                                                   "root_stretch":  "[X: (1.280225, 0.0), Y: (0.0, 1.28), O: (0.0, 0.0)]",
+                                                                   "root_visible_rect":  "[P: (0.0, 0.0), S: (1067.0, 600.0)]",
+                                                                   "screen_dpi":  96,
+                                                                   "screen_scale":  1.0,
+                                                                   "screen_size":  "(1366, 768)",
+                                                                   "window_mode":  3
+                                                               },
+                                          "max_fps":  0,
+                                          "vsync_actual":  0,
+                                          "fixture":  {
+                                                          "case_count":  6,
+                                                          "catalogue":  {
+                                                                            "actual_ids":  [
+                                                                                               "orbital-001",
+                                                                                               "orbital-002",
+                                                                                               "orbital-003",
+                                                                                               "orbital-004",
+                                                                                               "orbital-005",
+                                                                                               "orbital-006",
+                                                                                               "orbital-007",
+                                                                                               "orbital-008",
+                                                                                               "orbital-009",
+                                                                                               "orbital-010",
+                                                                                               "orbital-011",
+                                                                                               "orbital-012",
+                                                                                               "orbital-013",
+                                                                                               "orbital-014",
+                                                                                               "orbital-015",
+                                                                                               "orbital-016",
+                                                                                               "orbital-017",
+                                                                                               "orbital-018",
+                                                                                               "orbital-019",
+                                                                                               "orbital-020",
+                                                                                               "orbital-021",
+                                                                                               "orbital-022"
+                                                                                           ],
+                                                                            "known_ids":  [
+                                                                                              "orbital-001",
+                                                                                              "orbital-002",
+                                                                                              "orbital-003",
+                                                                                              "orbital-004",
+                                                                                              "orbital-005",
+                                                                                              "orbital-006",
+                                                                                              "orbital-007",
+                                                                                              "orbital-008",
+                                                                                              "orbital-009",
+                                                                                              "orbital-010",
+                                                                                              "orbital-011",
+                                                                                              "orbital-012",
+                                                                                              "orbital-013",
+                                                                                              "orbital-014",
+                                                                                              "orbital-015",
+                                                                                              "orbital-016",
+                                                                                              "orbital-017",
+                                                                                              "orbital-018",
+                                                                                              "orbital-019",
+                                                                                              "orbital-020",
+                                                                                              "orbital-021",
+                                                                                              "orbital-022"
+                                                                                          ],
+                                                                            "revision":  0
+                                                                        },
+                                                          "initial_scenario_second":  259200,
+                                                          "sample_us":  3000000,
+                                                          "scenario":  "fresh production station, baked orbital catalogue",
+                                                          "warmup_us":  1000000
+                                                      }
+                                      }
+                  }
+              ]
+}

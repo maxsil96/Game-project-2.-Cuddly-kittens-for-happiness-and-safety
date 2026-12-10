@@ -1,8 +1,10 @@
 extends RefCounted
 ## Experimental imported atlas contract. No generation/readback in production.
 const DIRECTORY := "res://generated/shell_bake"
-const SCHEMA := 2
-const SOURCES := ["res://ui/instrumentation/instrument_softkey.gd","res://ui/palettes.gd","res://ui/mfd_shell.gd","res://ui/instrumentation/shell_baked_profile.gd"]
+const SCHEMA := 3
+const SLOT_COUNT := 12
+const REGION_COUNT := 59
+const SOURCES := ["res://ui/instrumentation/instrument_softkey.gd","res://ui/palettes.gd","res://ui/mfd_shell.gd","res://ui/instrumentation/shell_baked_profile.gd","res://ui/instrumentation/instrument_draw.gd","res://ui/instrumentation/instrument_alert_bar.gd","res://ui/instrumentation/instrument_maintenance_toggle.gd","res://ui/instrumentation/shell_compact_skin.gd","res://ui/alert_bar.gd","res://ui/maintenance_style.gd","res://ui/maintenance_toggle.gd","res://ui/instrumentation/console_fascia.gd"]
 const STATES := ["disabled","normal","selected","pressed","selected_pressed"]
 const EPS := 0.001
 
@@ -43,6 +45,25 @@ static func state_id(active: bool, down: bool, highlighted: bool) -> String:
 	if down:
 		return "selected_pressed" if highlighted else "pressed"
 	return "selected" if highlighted else "normal"
+
+static func compact_state(mode: int) -> String:
+	match mode:
+		BaseButton.DRAW_DISABLED: return "disabled"
+		BaseButton.DRAW_HOVER: return "selected"
+		BaseButton.DRAW_PRESSED: return "pressed"
+		BaseButton.DRAW_HOVER_PRESSED: return "selected_pressed"
+	return "normal"
+
+static func compact_mode(state: String) -> int:
+	match state:
+		"disabled": return BaseButton.DRAW_DISABLED
+		"selected": return BaseButton.DRAW_HOVER
+		"pressed": return BaseButton.DRAW_PRESSED
+		"selected_pressed": return BaseButton.DRAW_HOVER_PRESSED
+	return BaseButton.DRAW_NORMAL
+
+static func slot_states(slot: int) -> Array:
+	return STATES.slice(1) if slot == 10 else STATES
 
 static func project(control: Control) -> Transform2D:
 	return control.get_viewport().get_final_transform() * control.get_global_transform_with_canvas()

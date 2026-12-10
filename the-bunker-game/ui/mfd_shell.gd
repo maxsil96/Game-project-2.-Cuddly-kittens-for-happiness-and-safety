@@ -251,6 +251,8 @@ func _refresh_baked_profile() -> void:
 		profile = BakedProfile.load_profile(RenderingServer.get_current_rendering_driver_name(),get_window().size,_palette)
 	for slot in range(buttons.size()):
 		(buttons[slot] as TactileSoftkey).set_baked_profile(profile,slot,_baked_pilot)
+	(alert_bar as TactileAlertBar).set_baked_profile(profile,10,_baked_pilot)
+	(maintenance_toggle as TactileMaintenance).set_baked_profile(profile,11,_baked_pilot)
 
 func _fit_execution_indicator() -> void:
 	var width := buttons[0].size.x

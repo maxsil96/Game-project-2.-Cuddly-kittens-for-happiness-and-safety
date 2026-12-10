@@ -4,7 +4,10 @@ const BakedProfile = preload("res://ui/instrumentation/shell_baked_profile.gd")
 var _baked_profile: Resource
 var _baked_slot := -1
 var _baked_enabled := false
-var _skin_item := RID()
+var _skin_item: Node2D
+var _skin_atlas: Texture2D
+var _skin_destination := Rect2()
+var _skin_region := Rect2()
 var _skin_binding: Array = []
 var _skin_status := "procedural"
 
@@ -13,7 +16,28 @@ func set_baked_profile(profile: Resource, slot: int, enabled: bool) -> void:
 	_baked_slot = slot
 	_baked_enabled = enabled
 	set_notify_transform(enabled)
+	if enabled and profile != null and not is_instance_valid(_skin_item) and is_inside_tree():
+		# Sibling keeps the unrotated control transform, including rail phase.
+		# Containers ignore non-Control children.
+		_skin_item = Node2D.new()
+		_skin_item.name = "BakedSkin"
+		_skin_item.texture_filter = CanvasItem.TEXTURE_FILTER_LINEAR
+		_skin_item.hide()
+		_skin_item.draw.connect(_paint_atlas)
+		get_parent().add_child(_skin_item)
+		get_parent().move_child(_skin_item,get_index())
+		visibility_changed.connect(_sync_skin_visibility)
+	if not enabled or profile == null:
+		_fallback_skin("procedural" if not enabled else "missing_profile")
 	queue_redraw()
+
+func _paint_atlas() -> void:
+	if _skin_atlas != null and not _skin_binding.is_empty():
+		_skin_item.draw_texture_rect_region(_skin_atlas,_skin_destination,_skin_region,Color.WHITE,false,true)
+
+func _sync_skin_visibility() -> void:
+	if is_instance_valid(_skin_item):
+		_skin_item.visible = is_visible_in_tree() and not _skin_binding.is_empty()
 
 func baked_skin_status() -> String:
 	return _skin_status
@@ -23,23 +47,30 @@ func _notification(what: int) -> void:
 		queue_redraw()
 
 func _exit_tree() -> void:
-	if _skin_item.is_valid():
-		RenderingServer.free_rid(_skin_item)
-		_skin_item = RID()
+	if is_instance_valid(_skin_item):
+		_skin_item.hide()
+		_skin_item.queue_free()
+		_skin_item = null
+	if visibility_changed.is_connected(_sync_skin_visibility):
+		visibility_changed.disconnect(_sync_skin_visibility)
+	_skin_atlas = null
 	_skin_binding.clear()
 
 func _fallback_skin(reason: String) -> bool:
 	_skin_status = reason
-	if _skin_item.is_valid() and not _skin_binding.is_empty():
-		RenderingServer.canvas_item_clear(_skin_item)
+	if is_instance_valid(_skin_item):
+		_skin_item.hide()
+		_skin_atlas = null
 		_skin_binding.clear()
+		_skin_item.queue_redraw()
 	return false
 
-# Separate retained canvas item; update synchronously with native foreground.
+# Ordinary sibling CanvasItem with identical local placement to native key.
+# Retained commands change only when binding changes; redraw is coalesced.
 func _draw_baked_skin(active: bool, down: bool, highlighted: bool) -> bool:
 	if not _baked_enabled:
 		return _fallback_skin("procedural")
-	if _baked_profile == null:
+	if _baked_profile == null or not is_instance_valid(_skin_item):
 		return _fallback_skin("missing_profile")
 	if _baked_profile.get_meta("palette","") != palette_id or _baked_profile.get_meta("logical",Vector2.ZERO) != get_viewport_rect().size:
 		return _fallback_skin("profile_mismatch")
@@ -58,14 +89,14 @@ func _draw_baked_skin(active: bool, down: bool, highlighted: bool) -> bool:
 	var inverse := t.affine_inverse()
 	var destination: Rect2 = inverse * Rect2(crop)
 	var binding := [atlas.get_rid(),region,destination]
+	_skin_item.transform = get_transform()
 	if binding != _skin_binding:
-		if not _skin_item.is_valid():
-			_skin_item = RenderingServer.canvas_item_create()
-			RenderingServer.canvas_item_set_parent(_skin_item,get_canvas_item())
-			RenderingServer.canvas_item_set_draw_behind_parent(_skin_item,true)
-		RenderingServer.canvas_item_clear(_skin_item)
-		RenderingServer.canvas_item_add_texture_rect_region(_skin_item,destination,atlas.get_rid(),Rect2(region),Color.WHITE,false,true)
+		_skin_atlas = atlas
+		_skin_destination = destination
+		_skin_region = Rect2(region)
 		_skin_binding = binding
+		_skin_item.queue_redraw()
+	_sync_skin_visibility()
 	_skin_status = "baked"
 	return true
 

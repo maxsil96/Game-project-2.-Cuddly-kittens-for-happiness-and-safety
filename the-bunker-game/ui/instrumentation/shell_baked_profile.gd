@@ -1,6 +1,7 @@
 extends RefCounted
 ## Experimental imported atlas contract. No generation/readback in production.
 const DIRECTORY := "res://generated/shell_bake"
+const SCHEMA := 2
 const SOURCES := ["res://ui/instrumentation/instrument_softkey.gd","res://ui/palettes.gd","res://ui/mfd_shell.gd","res://ui/instrumentation/shell_baked_profile.gd"]
 const STATES := ["disabled","normal","selected","pressed","selected_pressed"]
 const EPS := 0.001
@@ -27,7 +28,7 @@ static func load_profile(driver: String, physical: Vector2i, palette: String) ->
 	if not ResourceLoader.exists(path):
 		return null
 	var resource := ResourceLoader.load(path) as Resource
-	if resource == null or resource.get_meta("schema",0) != 1 or resource.get_meta("driver","") != driver or resource.get_meta("palette","") != palette:
+	if resource == null or resource.get_meta("schema",0) != SCHEMA or resource.get_meta("driver","") != driver or resource.get_meta("palette","") != palette:
 		return null
 	if resource.get_meta("physical",Vector2i.ZERO) != physical or not source_matches(resource.get_meta("sources",{})):
 		return null

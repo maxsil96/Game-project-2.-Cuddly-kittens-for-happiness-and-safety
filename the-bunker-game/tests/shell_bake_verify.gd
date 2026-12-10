@@ -24,7 +24,7 @@ func _ready() -> void:
 	_driver = RenderingServer.get_current_rendering_driver_name()
 	_output = Report.directory().path_join(("shell_bake_diagnose_%s_%d" if diagnose_only else "shell_bake_verify_%s_%d") % [Time.get_datetime_string_from_system(true).replace(":","-"),OS.get_process_id()])
 	_report = Report.metadata()
-	_report.merge({"protocol":("shell-bake-diagnose-v1" if diagnose_only else "shell-bake-verify-v2"),"driver":_driver,"gpu":RenderingServer.get_video_adapter_name(),
+	_report.merge({"protocol":("shell-bake-diagnose-v2" if diagnose_only else "shell-bake-verify-v3"),"driver":_driver,"gpu":RenderingServer.get_video_adapter_name(),
 		"imports":[],"cases":[],"complete":false})
 	if DirAccess.make_dir_recursive_absolute(_output) != OK:
 		_fail("Cannot create report directory")
@@ -332,7 +332,7 @@ func _diagnose() -> void:
 			playback_regions[slot] = Rect2(entries[str(slot)].regions[state])
 		var native_skin := await _capture_frame()
 		# Compare the actual root raster against the source crop, independent
-		# of any atlas playback. Then render ordinary sibling and raw RID paths.
+		# of any atlas playback. Then render diagnostic and production siblings.
 		for clone in clones:
 			clone.hide()
 		for replay in replays:
@@ -349,17 +349,17 @@ func _diagnose() -> void:
 		for slot in range(clones.size()):
 			clones[slot].show()
 			clones[slot].set_baked_profile(resource,slot,true)
-		var rid_default := await _capture_frame()
+		var production_linear := await _capture_frame()
 		var clone_status: Array[String] = []
 		for clone in clones:
 			clone_status.append(clone.baked_skin_status())
-			if clone._skin_item.is_valid():
-				RenderingServer.canvas_item_set_default_texture_filter(clone._skin_item,RenderingServer.CANVAS_ITEM_TEXTURE_FILTER_NEAREST)
-		var rid_nearest := await _capture_frame()
+			if is_instance_valid(clone._skin_item):
+				clone._skin_item.texture_filter = CanvasItem.TEXTURE_FILTER_NEAREST
+		var production_nearest := await _capture_frame()
 		for clone in clones:
-			if clone._skin_item.is_valid():
-				RenderingServer.canvas_item_set_default_texture_filter(clone._skin_item,RenderingServer.CANVAS_ITEM_TEXTURE_FILTER_DEFAULT)
-		var captures: Array[Image] = [native_full,repeat_full,baked_full,native_skin,sibling_linear,sibling_nearest,rid_default,rid_nearest]
+			if is_instance_valid(clone._skin_item):
+				clone._skin_item.texture_filter = CanvasItem.TEXTURE_FILTER_LINEAR
+		var captures: Array[Image] = [native_full,repeat_full,baked_full,native_skin,sibling_linear,sibling_nearest,production_linear,production_nearest]
 		for capture in captures:
 			if capture == null or capture.is_empty() or capture.get_size() != dims:
 				_fail("Invalid root diagnostic capture")
@@ -374,22 +374,22 @@ func _diagnose() -> void:
 			var full_baked := baked_full.get_region(crop)
 			var linear := sibling_linear.get_region(crop)
 			var nearest := sibling_nearest.get_region(crop)
-			var raw := rid_default.get_region(crop)
-			var raw_nearest := rid_nearest.get_region(crop)
+			var raw := production_linear.get_region(crop)
+			var raw_nearest := production_nearest.get_region(crop)
 			row.slots.append({"slot":slot,
 				"native_repeat":Probe.compare_pixels(full,repeat_full.get_region(crop)),
 				"full":Probe.compare_pixels(full,full_baked),
 				"source_vs_root_native":Probe.compare_pixels(texels,native),
 				"sibling_linear_vs_source":Probe.compare_pixels(texels,linear),
 				"sibling_nearest_vs_source":Probe.compare_pixels(texels,nearest),
-				"rid_default_vs_source":Probe.compare_pixels(texels,raw),
-				"rid_nearest_vs_source":Probe.compare_pixels(texels,raw_nearest),
+				"production_linear_vs_source":Probe.compare_pixels(texels,raw),
+				"production_nearest_vs_source":Probe.compare_pixels(texels,raw_nearest),
 				"sibling_linear_vs_root_native":Probe.compare_pixels(native,linear),
 				"sibling_nearest_vs_root_native":Probe.compare_pixels(native,nearest),
-				"rid_default_vs_root_native":Probe.compare_pixels(native,raw),
-				"rid_nearest_vs_root_native":Probe.compare_pixels(native,raw_nearest)})
+				"production_linear_vs_root_native":Probe.compare_pixels(native,raw),
+				"production_nearest_vs_root_native":Probe.compare_pixels(native,raw_nearest)})
 			# Native full, baked full, native skin, source, sibling L/N,
-			# raw RID default/nearest. Native resolution; no image scaling.
+			# production sibling linear/nearest. Native resolution; no image scaling.
 			var montage := Image.create_empty(crop.size.x*4,crop.size.y*2,false,Image.FORMAT_RGBA8)
 			var panels: Array[Image] = [full,full_baked,native,texels,linear,nearest,raw,raw_nearest]
 			for i in range(panels.size()):
@@ -401,7 +401,7 @@ func _diagnose() -> void:
 	overlay.queue_free()
 	_app.show()
 	_shell.set_baked_pilot_enabled(false)
-	_report["montage_order"] = ["native_full","baked_full","native_skin","source","sibling_linear","sibling_nearest","rid_default","rid_nearest"]
+	_report["montage_order"] = ["native_full","baked_full","native_skin","source","sibling_linear","sibling_nearest","production_linear","production_nearest"]
 	_report["complete"] = _report.diagnostic_cases.size() == 2
 	_completed = _report.complete
 	_write_report()

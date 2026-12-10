@@ -115,6 +115,7 @@ func _run() -> void:
 		check(Palettes.make_theme(id) != null, "Palette theme")
 	await _test_compact_shell_layout()
 	await _test_execution_indicator()
+	await _test_footer_time_toggle()
 	await _test_configuration_layout()
 	_test_prepared_strokes()
 	_test_mixed_geometry()
@@ -5689,6 +5690,32 @@ func _test_execution_indicator() -> void:
 	app.queue_free()
 	await process_frame
 
+func _test_footer_time_toggle() -> void:
+	var app = Scene.instantiate()
+	app.station_session = Session.new(TimingFixture.new())
+	root.add_child(app)
+	app.station_session.set_physics_process(false)
+	await process_frame
+	await process_frame
+	var session = app.station_session
+	var workspace: Control = app.shell.content.get_child(0)
+	var time_button: Button = app.shell.time_status
+	_comms_click(time_button.get_global_rect().get_center())
+	check(session.time_rate() == 5 and time_button.text == "TIME 5×" and app.shell.content.get_child(0) == workspace, "Live time toggle changes rate without rebuilding instrument")
+	_comms_click(time_button.get_global_rect().get_center())
+	check(session.time_rate() == 1 and time_button.text == "TIME 1×", "Live toggle returns to 1x")
+	app._dispatch(6)
+	await process_frame
+	await process_frame
+	_comms_click(time_button.get_global_rect().get_center())
+	check(session.time_rate() == 5 and session.is_config_paused() and time_button.text == "PAUSED / 5×", "Footer toggle in CONFIG selects rate without resuming")
+	app._dispatch(0)
+	check(session.time_rate() == 5 and not session.is_config_paused(), "Resume uses selected rate")
+	app._dispatch(6)
+	check(_press_config_button(app, "1×") and session.time_rate() == 1 and time_button.text == "PAUSED / 1×", "CONFIG and footer share one rate setting")
+	app.queue_free()
+	await process_frame
+
 func _test_configuration_layout() -> void:
 	var shell := Shell.new()
 	root.add_child(shell)
@@ -5718,7 +5745,8 @@ func _test_configuration_layout() -> void:
 			var execution_rect: Rect2 = shell.execution_indicator.get_global_rect()
 			check(shell.footer_row.get_global_rect().encloses(execution_rect) and execution_rect.end.x <= shell.footer_indicators.get_global_rect().position.x, "COMP ACT fits the left footer without displacing centered indicators")
 			check(is_equal_approx(execution_rect.size.y, 16.0) and execution_rect.end.y <= shell.buttons[0].get_global_rect().position.y, "Execution housing retains approved height and clears softkeys")
-			check(shell.footer_row.find_children("*", "Button", true, false).is_empty(), "Footer has no mode or CMDS controls")
+			check(absf(execution_rect.position.x - shell.buttons[0].get_global_rect().position.x) <= 1.0 and absf(execution_rect.size.x - shell.buttons[0].size.x) <= 1.0, "COMP ACT matches MAIN slot width")
+			check(shell.footer_row.find_children("*", "Button", true, false) == [shell.time_status], "Only time toggle is interactive in footer")
 
 			shell.set_fps_overlay_enabled(false)
 			await process_frame

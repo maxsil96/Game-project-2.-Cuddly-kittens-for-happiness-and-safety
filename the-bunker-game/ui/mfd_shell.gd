@@ -2,6 +2,8 @@ extends Control
 ## Presentation only: fixed physical slots, a content area, and a shared signal.
 signal slot_pressed(slot: int)
 signal maintenance_mode_requested
+signal time_rate_requested(rate: int)
+const CommandButton = preload("res://ui/command_button.gd")
 const Keys = preload("res://ui/mfd_keys.gd")
 const Palettes = preload("res://ui/palettes.gd")
 const Softkey = preload("res://ui/mfd_softkey.gd")
@@ -29,7 +31,8 @@ var footer_row: HBoxContainer
 var footer_indicators: HBoxContainer
 var execution_indicator: ExecutionIndicator
 var status: Label
-var time_status: Label
+var time_status: CommandButton
+var _time_target := 1
 var fps_status: Label
 var _fps_timer: Timer
 var buttons: Array[Softkey] = []
@@ -136,9 +139,13 @@ func _ready() -> void:
 	footer_indicators.add_theme_constant_override("separation", 16)
 	footer_indicators.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	footer_row.add_child(footer_indicators)
-	time_status = Label.new()
-	time_status.add_theme_font_size_override("font_size", 11)
-	time_status.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	time_status = CommandButton.new()
+	time_status.name = "TimeRate"
+	time_status.focus_mode = Control.FOCUS_NONE
+	time_status.custom_minimum_size.y = ExecutionIndicator.HEIGHT
+	time_status.add_theme_font_size_override("font_size", 10)
+	time_status.mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
+	time_status.command_pressed.connect(func() -> void: time_rate_requested.emit(_time_target))
 	footer_indicators.add_child(time_status)
 	time_status.hide()
 	fps_status = Label.new()
@@ -173,6 +180,9 @@ func _ready() -> void:
 		button.size_flags_vertical = Control.SIZE_EXPAND_FILL
 		row.add_child(button)
 
+	buttons[0].resized.connect(_fit_execution_indicator)
+	_fit_execution_indicator.call_deferred()
+
 	# Reference rail: 23 x 69 logical pixels, 99 px center pitch.
 	for index in range(3):
 		var button := _new_button(index + 7)
@@ -184,6 +194,36 @@ func _ready() -> void:
 		button.offset_bottom = button.offset_top + 69
 		button.vertical = true
 	apply_palette(_palette)
+
+func _fit_execution_indicator() -> void:
+	var width := buttons[0].size.x
+	if width > 0.0:
+		execution_indicator.fit_width(width)
+		execution_indicator.offset_right = execution_indicator.serial_housing_width()
+
+func configure_time_rate(caption: String, rate: int, available: bool) -> void:
+	_time_target = 5 if rate == 1 else 1
+	var binding: Array = ["time_rate", _time_target] if available else []
+	time_status.set_command_binding(binding)
+	if time_status.disabled != not available:
+		time_status.disabled = not available
+	if time_status.text != caption:
+		time_status.text = caption
+	time_status.show()
+
+func _style_time_rate(id: String) -> void:
+	# Shallow native cap: same palette roles as the instrument controls.
+	# The 16 px row and native hit region stay independent of painting.
+	var roles := {"normal": ["panel", "border"], "hover": ["panel_alt", "border_bright"],
+		"pressed": ["active_bg", "accent"], "hover_pressed": ["active_bg", "accent"],
+		"disabled": ["background", "border"]}
+	for mode in roles:
+		var style := Palettes.style(id, roles[mode][0], roles[mode][1])
+		style.content_margin_top = 0
+		style.content_margin_bottom = 0
+		style.content_margin_left = 5
+		style.content_margin_right = 5
+		time_status.add_theme_stylebox_override(mode, style)
 
 func set_fps_overlay_enabled(enabled: bool) -> void:
 	fps_status.visible = enabled
@@ -208,6 +248,7 @@ func _new_button(slot: int) -> Softkey:
 # replacement command at the same physical position.
 func invalidate_pointer_presses() -> void:
 	maintenance_toggle.cancel_press()
+	time_status.cancel_command_press()
 	for button in buttons:
 		button.cancel_command_press()
 
@@ -222,6 +263,7 @@ func apply_palette(id: String) -> void:
 	_alert_rule.color = Palettes.color(id, "border")
 	alert_bar.apply_palette(id)
 	execution_indicator.set_palette(id)
+	_style_time_rate(id)
 	maintenance_toggle.apply_palette(id)
 	if _maintenance_frame.visible:
 		_maintenance_frame.queue_redraw()

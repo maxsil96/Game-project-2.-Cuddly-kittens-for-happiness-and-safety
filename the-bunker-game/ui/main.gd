@@ -179,6 +179,7 @@ func _ready() -> void:
 	add_child(shell)
 	shell.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	shell.slot_pressed.connect(_dispatch)
+	shell.time_rate_requested.connect(_select_time_rate)
 	shell.alert_bar.open_requested.connect(_open_alerts_from_bar)
 	shell.maintenance_mode_requested.connect(func() -> void: _set_maintenance_mode(not _maintenance_mode))
 	if not Engine.is_embedded_in_editor() and DisplayServer.get_name() != "headless":
@@ -2392,11 +2393,28 @@ func _apply_rendering_preferences() -> void:
 	if DisplayServer.window_get_vsync_mode() != requested:
 		_vsync_notice = "VSYNC REQUEST NOT SUPPORTED"
 
+func _time_rate_available() -> bool:
+	if _graphics_isolation != null or _profile_benchmark.running:
+		return false
+	if page == "settings":
+		return not _quit_confirmation and not _session_view_open and not _debug_view_open
+	return not station_session.is_config_paused()
+
 func _select_time_rate(rate: int) -> void:
-	if page != "settings" or _quit_confirmation or _session_view_open or _debug_view_open:
+	if not _time_rate_available() or rate == station_session.time_rate():
 		return
-	if station_session.set_time_rate(rate):
+	if not station_session.set_time_rate(rate):
+		return
+	if page == "settings":
+		# Keep CONFIG's existing speed selectors synchronized; remain paused.
 		_render()
+	else:
+		# No navigation/rebuild or simulation publication on a live rate change.
+		_update_status()
+		if page == WarehousePage.SERVICE:
+			_refresh_warehouse()
+		elif page == ReclamationPage.SERVICE:
+			_refresh_reclamation()
 
 func _exit_config() -> void:
 	if page == "settings" and not _quit_confirmation and not _session_view_open and not _debug_view_open:
@@ -2417,12 +2435,12 @@ func _confirm_quit() -> void:
 		get_tree().quit()
 
 func _update_status() -> void:
-	shell.time_status.text = "PAUSED / %d×" % station_session.time_rate() if station_session.is_config_paused() else "TIME %d×" % station_session.time_rate()
+	var time_caption := "PAUSED / %d×" % station_session.time_rate() if station_session.is_config_paused() else "TIME %d×" % station_session.time_rate()
 	if not station_session.logistics_debug_preset().is_empty():
-		shell.time_status.text = "TEST / " + shell.time_status.text
+		time_caption = "TEST / " + time_caption
 	if _graphics_isolation != null:
-		shell.time_status.text = "TEST / GRAPHICS"
-	shell.time_status.show()
+		time_caption = "TEST / GRAPHICS"
+	shell.configure_time_rate(time_caption, station_session.time_rate(), _time_rate_available())
 	var notices := PackedStringArray()
 	for notice in [_vsync_notice, _notice, _resolution_notice]:
 		if not notice.is_empty():

@@ -7,7 +7,7 @@ const TITLES := ["A / SEQUENTIAL", "D / HEARTBEAT", "E / SCANNER", "F / CYCLE CO
 const SERIAL_STUDY := 4
 # Common period of the 4, 14, 100 and 128 step patterns.
 const PHASE_PERIOD := 22400
-const LABELS := ["SYS ACT", "WATCH", "SCAN", "CYCLE", "SHIFT"]
+const LABELS := ["SYS ACT", "WATCH", "SCAN", "CYCLE", "COMP ACT"]
 const PERIODS := [0.7, 0.35, 0.18]
 var palette_id := "phosphor"
 var phase := 0
@@ -26,15 +26,35 @@ class Indicator:
 	const P = preload("res://ui/palettes.gd")
 	const Typography = preload("res://ui/instrumentation/instrument_typography.gd")
 	# Exact circular word from VISUAL_DIRECTION.md.
+	const SERIAL_LEGEND := "COMP ACT"
 	const SERIAL_BITS := "10000110010001110000100101000110000100111001000001101000010011000100000111010001100100001101001000001110001001100001000110010000"
 	var palette_id := "phosphor"
 	var study := 0
 	var phase := 0
 	var large := false
 
+	# Measure static housing geometry once per specimen size, not each tick.
+	var serial_text_width := 0.0
+
 	func _ready() -> void:
 		mouse_filter = Control.MOUSE_FILTER_IGNORE
 		resized.connect(queue_redraw)
+		serial_text_width = ceilf(P.technical_font().get_string_size(SERIAL_LEGEND, HORIZONTAL_ALIGNMENT_LEFT, -1, 15 if large else 10).x)
+		_refresh_minimum()
+
+	func serial_divider_x() -> float:
+		var scale_factor := 1.5 if large else 1.0
+		return 8.0 * scale_factor + serial_text_width
+
+	func serial_housing_width() -> float:
+		var scale_factor := 1.5 if large else 1.0
+		return serial_divider_x() + 101.0 * scale_factor
+
+	func _refresh_minimum() -> void:
+		if study == 4:
+			custom_minimum_size.x = serial_housing_width()
+		else:
+			custom_minimum_size.x = 218.0 if large else 140.0
 
 	func visual_phase(value: int) -> int:
 		match study:
@@ -62,6 +82,7 @@ class Indicator:
 	func set_study(value: int) -> void:
 		if study != value:
 			study = value
+			_refresh_minimum()
 			queue_redraw()
 
 	func set_palette(id: String) -> void:
@@ -121,19 +142,28 @@ class Indicator:
 				_lamp(lamp, 2 if p % 2 == 0 else 0, edge, off, accent, bright)
 
 	func _draw_serial(bg: Color, edge: Color, off: Color, accent: Color) -> void:
-		# Match the documented 140 × 16 footer specimen; enlarge only the study.
+		# Selected B housing. Legend-to-divider gap is measured, not fixed.
 		var magnification := 1.5 if large else 1.0
 		var top := (size.y - 16.0 * magnification) * 0.5
 		var fs := 15 if large else 10
 		var font := P.technical_font()
 		var baseline := (size.y - font.get_height(fs)) * 0.5 + font.get_ascent(fs)
-		Typography.draw_label(self, Vector2(0, baseline), "SHIFT", palette_id, fs, "muted")
-		var track := Rect2(Vector2(42 * magnification, top + magnification), Vector2(97, 14) * magnification)
-		draw_rect(track, bg.darkened(0.35))
-		draw_rect(track, edge, false, 1.0)
+		var housing_width := serial_housing_width()
+		var divider := serial_divider_x()
+		var track_x := divider + 3.0 * magnification
+		var panel := P.color(palette_id, "panel")
+		var light := P.color(palette_id, "border_bright")
+		var bright := P.color(palette_id, "text_bright")
+		draw_rect(Rect2(Vector2(0.5, top + 0.5), Vector2(housing_width - 1.0, 16.0 * magnification - 1.0)), panel)
+		draw_rect(Rect2(Vector2(0.5, top + 0.5), Vector2(housing_width - 1.0, 16.0 * magnification - 1.0)), edge, false)
+		draw_rect(Rect2(Vector2(2, top + 2.0 * magnification), Vector2(housing_width - 4.0, 12.0 * magnification)), bg)
+		draw_line(Vector2(2, top + 14.0 * magnification), Vector2(housing_width - 2, top + 14.0 * magnification), light, 1.0)
+		draw_string(font, Vector2(5.0 * magnification, baseline), SERIAL_LEGEND, HORIZONTAL_ALIGNMENT_LEFT, -1, fs, bright)
+		draw_line(Vector2(divider, top + 3.0 * magnification), Vector2(divider, top + 13.0 * magnification), edge)
+		draw_rect(Rect2(Vector2(track_x, top + 3.0 * magnification), Vector2(95, 10) * magnification), panel)
 		var mask := serial_mask(phase)
 		for i in range(10):
-			var cell := Rect2(Vector2((46 + i * 9) * magnification, top + 4 * magnification), Vector2(7, 8) * magnification)
+			var cell := Rect2(Vector2(track_x + (3 + i * 9) * magnification, top + 4 * magnification), Vector2(7, 8) * magnification)
 			draw_rect(cell, accent if mask & (1 << i) else off)
 
 func _ready() -> void:

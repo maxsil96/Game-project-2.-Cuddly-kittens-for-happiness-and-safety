@@ -76,6 +76,10 @@ static func run(tree: SceneTree, check: Callable) -> void:
 		check.call(motion.preview.study == 4, "R2 is the default footer study")
 		motion.select_study(4)
 		var serial = motion.samples[4]
+		var compact = motion.preview
+		check.call(compact.SERIAL_LEGEND == "COMP ACT", "Selected execution indicator legend")
+		check.call(is_equal_approx(compact.serial_divider_x() - 5.0 - compact.serial_text_width, 3.0), "Compact legend has a three-pixel gap before divider")
+		check.call(is_equal_approx(compact.custom_minimum_size.x, compact.serial_housing_width()) and is_equal_approx(compact.serial_housing_width() - compact.serial_divider_x(), 101.0), "Housing fits the measured legend and unchanged register")
 		var rightward := true
 		for p in range(128):
 			var current: int = serial.serial_mask(p)

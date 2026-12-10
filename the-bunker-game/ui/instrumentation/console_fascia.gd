@@ -46,12 +46,17 @@ static func draw_recess(target: CanvasItem, rect: Rect2, palette_id: String, lip
 	target.draw_line(Vector2(inset.position.x, inset.end.y), inset.end, P.color(palette_id, "border_bright"))
 
 # Shallow native status commands use identical artwork in both hosts.
-static func style_status_command(button: Button, id: String) -> void:
+static func style_status_command(button: Button, id: String, accelerated: bool = false) -> void:
 	var roles := {"normal": ["panel", "border"], "hover": ["panel_alt", "border_bright"],
 		"pressed": ["active_bg", "accent"], "hover_pressed": ["active_bg", "accent"],
 		"disabled": ["background", "border"]}
 	for mode in roles:
 		var style := P.style(id, roles[mode][0], roles[mode][1])
+		# A steady selected-rate treatment, not an alarm or held press.
+		# Preserve native hover/press/disabled styles and identical metrics.
+		if accelerated and mode in ["normal", "hover"]:
+			style.bg_color = style.bg_color.lerp(P.color(id, "active_bg"), 0.65)
+			style.border_color = P.color(id, "border_bright").lerp(P.color(id, "accent"), 0.35)
 		style.content_margin_top = 0
 		style.content_margin_bottom = 0
 		style.content_margin_left = 5

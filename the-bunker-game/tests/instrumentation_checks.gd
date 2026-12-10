@@ -345,7 +345,7 @@ static func _check_live_shell(tree: SceneTree, check: Callable) -> void:
 		for mode in ["normal", "hover", "pressed", "hover_pressed", "disabled", "focus"]:
 			check.call(shell.station_clock.get_theme_stylebox(mode) is StyleBoxEmpty, "Station clock has no separate frame or fill in any interaction state")
 		check.call(shell.station_clock.get_theme_color("font_color") == P.color(palette_id, "text") and shell.station_clock.get_theme_color("font_pressed_color") == P.color(palette_id, "accent"), "Clock lettering and pointer feedback follow palette")
-		check.call(shell.time_status.get_theme_stylebox("normal") is StyleBoxFlat, "TIME retains its independent tactile cap")
+		_check_footer_priority(shell, palette_id, check)
 		for slot in range(shell.buttons.size()):
 			var tile := shell.buttons[slot]
 			check.call(tile.get_script() == Softkey and tile.palette_id == palette_id, "Production slot uses the accepted tactile renderer and palette")
@@ -353,6 +353,25 @@ static func _check_live_shell(tree: SceneTree, check: Callable) -> void:
 		check.call(shell.buttons[5].detail == "03 NEW", "Tactile adoption retains contextual detail")
 	shell.free()
 	await tree.process_frame
+
+# Keep selected-rate emphasis local and resource-stable on routine refresh.
+static func _check_footer_priority(shell, palette_id: String, check: Callable) -> void:
+	var button: Button = shell.time_status
+	shell.configure_time_rate("TIME 1×", 1, true)
+	var normal := button.get_theme_stylebox("normal") as StyleBoxFlat
+	var disabled := button.get_theme_stylebox("disabled") as StyleBoxFlat
+	check.call(normal != null and normal.bg_color == P.color(palette_id, "panel"), "TIME retains its independent tactile cap")
+	check.call(shell.fps_status.get_theme_color("font_color") == P.color(palette_id, "muted"), "FPS uses subordinate diagnostic ink")
+	shell.configure_time_rate("TIME 5×", 5, true)
+	var selected := button.get_theme_stylebox("normal") as StyleBoxFlat
+	check.call(selected.bg_color == P.color(palette_id, "panel").lerp(P.color(palette_id, "active_bg"), 0.65) and selected.border_color == P.color(palette_id, "border_bright").lerp(P.color(palette_id, "accent"), 0.35), "5x steady selection emphasis follows palette")
+	check.call(selected.get_minimum_size() == normal.get_minimum_size() and (button.get_theme_stylebox("disabled") as StyleBoxFlat).bg_color == disabled.bg_color, "Rate styling preserves geometry and unavailable treatment")
+	shell.configure_time_rate("PAUSED / 5×", 5, true)
+	check.call(button.get_theme_stylebox("normal") == selected, "Routine caption/availability refresh retains style resources")
+	shell.configure_time_rate("TIME 5×", 5, false)
+	check.call(button.disabled and button.get_theme_stylebox("normal") == selected, "Inhibited rate stays disabled without rebuilding styling")
+	shell.configure_time_rate("TIME 1×", 1, true)
+	check.call((button.get_theme_stylebox("normal") as StyleBoxFlat).bg_color == normal.bg_color, "Returning to 1x restores neutral cap")
 
 static func _check_motion_workshop(tree: SceneTree, check: Callable, workshop, tabs: Dictionary) -> void:
 	var motion = workshop.motion_study
@@ -427,6 +446,7 @@ static func _check_shell_workshop(tree: SceneTree, check: Callable, workshop, ta
 	shell._select_slot(2)
 	check.call(sample.keys[2].subsystem_active and sample.keys[2].command == "COMMS", "Fixed SYS keys retained")
 	shell.set_time_rate(5)
+	check.call((sample.time_status.get_theme_stylebox("normal") as StyleBoxFlat).bg_color == P.color(sample.palette_id, "panel").lerp(P.color(sample.palette_id, "active_bg"), 0.65) and sample.fps.get_theme_color("font_color") == P.color(sample.palette_id, "muted"), "Workshop shares live rate emphasis and muted diagnostic ink")
 	shell.set_fps_visible(false)
 	shell.set_notice_visible(true)
 	await tree.process_frame

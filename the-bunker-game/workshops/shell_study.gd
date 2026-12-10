@@ -53,6 +53,7 @@ class Fascia:
 	var time_status: CommandButton
 	var fps: Label
 	var _activity_width := 0.0
+	var _time_accelerated := false
 
 	func _ready() -> void:
 		mouse_filter = Control.MOUSE_FILTER_IGNORE
@@ -143,6 +144,10 @@ class Fascia:
 		return Console.status_rect(Console.MARGIN + _activity_width, size.y - SHELL_HEIGHT + STATUS_TOP, size.x - Console.MARGIN)
 
 	func configure_time(rate: int, paused: bool) -> void:
+		var accelerated := rate == 5
+		if accelerated != _time_accelerated:
+			_time_accelerated = accelerated
+			Console.style_status_command(time_status, palette_id, _time_accelerated)
 		time_status.text = "TIME %d× / PAUSED" % rate if paused else "TIME %d×" % rate
 		time_status.set_command_binding(["time_rate", 5 if rate == 1 else 1])
 
@@ -169,7 +174,8 @@ class Fascia:
 			if key.palette_id != id:
 				key.palette_id = id
 				key.queue_redraw()
-		Console.style_status_command(time_status, id)
+		Console.style_status_command(time_status, id, _time_accelerated)
+		fps.add_theme_color_override("font_color", P.color(id, "muted"))
 		station_clock.apply_palette(id)
 		queue_redraw()
 

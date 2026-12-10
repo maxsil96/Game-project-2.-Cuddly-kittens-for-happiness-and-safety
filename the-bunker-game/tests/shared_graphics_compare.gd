@@ -183,7 +183,8 @@ func prepare_case(spec: Dictionary) -> String:
 		return "fixture restore mismatch"
 	app.station_session.state = candidate
 	if not _shared_tier.is_empty():
-		app.station_session.set_time_rate(int(spec.rate))
+		if not app.station_session.set_time_rate(int(spec.rate)):
+			return "unsupported shared workload rate"
 	app._reset_loaded_workspaces()
 	app.page = spec.page
 	app._notice = "GRAPHICS COMPARE %02d/%02d // ESC CANCEL" % [index + 1, _cases.size()]
@@ -327,6 +328,9 @@ func _process(_delta: float) -> void:
 		row["canvas_primitives_mean"] = float(_primitive_sum) / _canvas_samples
 	if not _shared_tier.is_empty():
 		row["shell_geometry"] = _shell_geometry
+		if app.station_session.time_rate() != int(row.rate):
+			_finish("shared case time rate changed")
+			return
 	if diagnostic_mode != 0 or not _shared_tier.is_empty():
 		row["sample_start_unix_seconds"] = _sample_start_unix
 		row["sample_end_unix_seconds"] = Time.get_unix_time_from_system()

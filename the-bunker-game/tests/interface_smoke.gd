@@ -5162,6 +5162,16 @@ func _test_logistics_timing() -> void:
 	await process_frame
 
 func _test_shared_graphics_comparison() -> void:
+	var quick := SharedGraphicsCompare.shared_case_plan("quick")
+	var standard := SharedGraphicsCompare.shared_case_plan("standard")
+	var full := SharedGraphicsCompare.shared_case_plan("full")
+	check(quick.size() == 6 and standard.size() == 24 and full.size() == 36 and SharedGraphicsCompare.shared_case_plan("unknown").is_empty(), "Tiered shell workload case counts")
+	for plan in [standard, full]:
+		for i in range(plan.size() >> 1):
+			var a: Dictionary = plan[i]
+			var b: Dictionary = plan[plan.size() - 1 - i]
+			check(a.page == b.page and a.rate == b.rate and a.frozen == b.frozen and a.repeat == 1 and b.repeat == 2, "Shell workload reverses all cases")
+	check(full[2].rate == 5 and not full[2].frozen, "Full steady workload includes accelerated station")
 	var timing_cases := SharedGraphicsCompare.timing_case_plan()
 	check(timing_cases.size() == 8,"Viewport timing comparison covers eight matched cases")
 	for i in range(4):
@@ -5206,6 +5216,16 @@ func _test_shared_graphics_comparison() -> void:
 			and runner.publications - before == (0 if spec.frozen else 1),
 			"Shared graphics benchmark freezes both simulation and publication only in frozen mode")
 		await process_frame
+	runner._shared_tier = "full"
+	var accelerated := runner.prepare_case(full[2])
+	check(accelerated.is_empty() and runner.app.station_session.time_rate() == 5, "Shell benchmark applies 5x rate")
+	if accelerated.is_empty():
+		runner.app.station_session.advance_realtime(1.0)
+		check(runner.app.station_session.state.elapsed_seconds() == 5, "Shell benchmark exercises real accelerated advance")
+	var frozen := runner.prepare_case(full[1])
+	check(frozen.is_empty() and runner.app.station_session.time_rate() == 1 and runner.app.station_session.is_config_paused(), "Shell benchmark resets rate and freezes")
+	await process_frame
+	check(runner._capture_shell_geometry().buttons.size() == 10, "Shell geometry records ten physical controls")
 	runner.queue_free()
 	await process_frame
 

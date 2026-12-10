@@ -458,7 +458,11 @@ function Run-Case([string]$Label,[string]$Worktree,[string]$Revision,[bool]$Samp
                 max_fps=$report.data.max_fps; vsync_actual=$report.data.vsync_actual; fixture=$report.data.fixture}
             sample_errors=$sampleErrors; telemetry=$summary
         }
-        if ($SharedTier) { $result.comparisons = $sharedRows; $result.shared_tier = $SharedTier; $result.fixture_hashes = $sharedFixtureHashes }
+        if ($SharedTier) {
+            # The first row is not a run-wide statistic.
+            foreach ($key in @('mean_fps','p50_us','p95_us','p99_us','sample_start_unix','sample_end_unix')) { $result.Remove($key) }
+            $result.comparisons = $sharedRows; $result.shared_tier = $SharedTier; $result.fixture_hashes = $sharedFixtureHashes
+        }
         $result.requested_driver = $backendName
         $result.backend_outcome = Get-BackendOutcome $result.environment $Driver
         if ($Driver -and $result.backend_outcome -ne 'matched') {
@@ -631,6 +635,7 @@ try {
           'GPU engine instances are separate; do not sum different engines or infer total GPU saturation from process utilization.',
           'Controls use the same launch/report polling but no in-run CPU/GPU sampling. Compare control vs sampled FPS before interpreting telemetry.',
           'One run per mode; repeat close/anomalous results. No exclusive CPU/GPU decomposition, no ETW or function attribution.',
+          'Shared tiers are unsampled paired controls; raw rows and fixture hashes are authoritative. QUICK is screening, FULL is steady-state only. Repeat with ReverseSharedOrder for close results. Diagnostic files injected into the detached baseline only; production files unchanged.',
           'Backend mode probes native first and preserves automatic engine fallback; group order not counterbalanced across drivers. A fallback probe is not a complete comparison.',
           'G8 uses the same revision and four unsampled verbose controls in Safe/Separate/Separate/Safe order; effective mode is inferred from pinned startup log evidence and clean completion, not a direct thread measurement. No clock/thermal control.')
     }

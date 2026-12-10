@@ -9138,7 +9138,8 @@ func _test_data_narrative_preview() -> void:
 	_tap_button_signals(app._archive_page._viewer_attachment)
 	check(app.page == "data" and app._archive_page.category == "MEDIA" and app._archive_page.library_id == "narrative.entertainment.media.10.v1", "Last attachment resolves exact media identity")
 	_tap_button_signals(app._archive_page._open)
-	check(app.page == "data_record" and app._archive_page._viewer_body.text.contains("NO PAYLOAD"), "Empty media inspection does not claim playback")
+	var unmapped_player = app._archive_page._media_player
+	check(app.page == "data_record" and is_instance_valid(unmapped_player) and unmapped_player.record_id == "narrative.entertainment.media.10.v1" and unmapped_player._status == "NO PAYLOAD MAPPING" and unmapped_player._buttons.play.disabled and not unmapped_player._loaded() and unmapped_player._clock.is_stopped(), "Unmapped media inspection retains exact identity without claiming playback or allocating a decoder")
 	_tap_button_signals(app._archive_page._categories["SOFTWARE"])
 	check(app.page == "data" and app._archive_page.category == "SOFTWARE", "Binder click in reader opens selected collection")
 	app._archive_page.select_record("narrative.sentryguns.firmware.v1")

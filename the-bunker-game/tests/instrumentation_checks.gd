@@ -13,8 +13,10 @@ const TactileMaintenance = preload("res://ui/instrumentation/instrument_maintena
 const Workshop = preload("res://workshops/visual_workshop.tscn")
 const P = preload("res://ui/palettes.gd")
 const Resources = preload("res://ui/presentation_resources.gd")
+const BakeProbe = preload("res://tests/shell_bake_probe.gd")
 
 static func run(tree: SceneTree, check: Callable) -> void:
+	_check_bake_probe_math(check)
 	# Native compact plans retain exact translated geometry and all state inks.
 	for palette in P.IDS:
 		for mode in [BaseButton.DRAW_NORMAL,BaseButton.DRAW_HOVER,BaseButton.DRAW_PRESSED,BaseButton.DRAW_DISABLED]:
@@ -463,3 +465,28 @@ static func _check_shell_workshop(tree: SceneTree, check: Callable, workshop, ta
 	shell.set_paused(false)
 	tabs["COMPONENTS"].pressed.emit()
 	check.call(shell.timer.is_stopped(), "Leaving shell stops timer")
+
+# Pure projection/byte comparison tests. Dummy/headless rendering is not
+# permitted to certify the actual generated pixels.
+static func _check_bake_probe_math(check: Callable) -> void:
+	for target in BakeProbe.TARGETS:
+		var g := BakeProbe.projection(target)
+		var dest: Rect2 = g.destination
+		var scale: Vector2 = g.scale
+		var origin: Vector2 = g.origin
+		check.call((origin + dest.position * scale).is_zero_approx(), "Bake crop playback begins at integer physical origin")
+		check.call((dest.size * scale).is_equal_approx(Vector2(g.size)), "Bake crop playback has one-to-one physical extent")
+		check.call(origin.x >= 4 and origin.y >= 4 and origin.x < 5 and origin.y < 5, "Bake crop preserves fractional phase")
+	var laptop := BakeProbe.projection(BakeProbe.TARGETS[1])
+	check.call(not is_equal_approx(laptop.scale.x,laptop.scale.y), "Laptop bake projection preserves unequal axes")
+	var a := Image.create_empty(2,1,false,Image.FORMAT_RGBA8)
+	a.fill(Color.BLACK)
+	var b := a.duplicate() as Image
+	var same := BakeProbe.compare_pixels(a,b)
+	check.call(same.valid and same.exact and same.different_pixels == 0, "Bake comparison accepts identical pixel data")
+	b.set_pixel(1,0,Color.WHITE)
+	var diff := BakeProbe.compare_pixels(a,b)
+	check.call(diff.valid and not diff.exact and diff.different_pixels == 1 and diff.max_channel_delta == 255, "Bake comparison detects one changed pixel")
+	var images: Array[Image] = [a,a,b,a]
+	var lut := BakeProbe.palette_cardinality(images)
+	check.call(lut.valid and lut.distinct_color_tuples == 2 and lut.ambiguous_amber_colors == 1 and lut.fits_8bit_index, "Palette tuple audit detects ambiguous reference colors")

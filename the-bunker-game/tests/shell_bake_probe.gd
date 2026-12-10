@@ -164,7 +164,7 @@ static func palette_cardinality(images: Array[Image]) -> Dictionary:
 		return {"valid":false}
 	var bytes: Array[PackedByteArray] = []
 	for image in images:
-		if image == null or image.get_size() != images[0].get_size() or image.get_format() != Image.FORMAT_RGBA8:
+		if image == null or image.is_empty() or images[0] == null or image.get_size() != images[0].get_size() or image.get_format() != Image.FORMAT_RGBA8:
 			return {"valid":false}
 		bytes.append(image.get_data())
 	var tuples := {}
@@ -207,6 +207,7 @@ func _run() -> void:
 			"capture_size":str(dims),"destination":str(g.destination),"palettes":[]}
 		_report.targets.append(entry)
 		var by_state := {}
+		var palette_atlases: Array[Image] = []
 		for state in STATES:
 			by_state[state] = []
 		for palette in P.IDS:
@@ -216,19 +217,35 @@ func _run() -> void:
 			_back.color = panel.lerp(P.color(palette,"panel_alt"),0.45)
 			var atlas := Image.create_empty(dims.x, dims.y * STATES.size(),false,Image.FORMAT_RGBA8)
 			var native: Array[Image] = []
+			var skins: Array[Image] = []
 			for i in range(STATES.size()):
 				_setup_state(STATES[i])
 				var skin := await _capture(Key.Path.SKIN_ONLY)
 				if not _valid_capture(skin,dims):
 					_fail("Invalid skin capture: %s %s %s" % [target.id,palette,STATES[i]])
 					return
+				# A stale or blank viewport must not yield a false exact pass.
+				for previous in skins:
+					if compare_pixels(previous,skin).get("exact",false):
+						_fail("Distinct physical states returned identical skin pixels")
+						return
+				skins.append(skin)
 				atlas.blit_rect(skin,Rect2i(Vector2i.ZERO,dims),Vector2i(0,i*dims.y))
 				by_state[STATES[i]].append(skin)
 				var full := await _capture(Key.Path.NATIVE_FULL)
 				if not _valid_capture(full,dims):
 					_fail("Invalid native capture")
 					return
+				if compare_pixels(skin,full).get("exact",false):
+					_fail("Native foreground did not render")
+					return
 				native.append(full)
+			entry["actual_item_transform"] = str(_key.get_global_transform_with_canvas())
+			entry["actual_viewport_transform"] = str(_viewport.get_final_transform())
+			if not _key.position.is_equal_approx(g.origin) or not _key.size.is_equal_approx(target.extent) or not _key.scale.is_equal_approx(g.scale):
+				_fail("Actual control geometry differs from requested projection")
+				return
+			palette_atlases.append(atlas)
 			var filename := "%s_%s.png" % [target.id,palette]
 			var atlas_path := _output.path_join(filename)
 			if atlas.save_png(atlas_path) != OK:
@@ -281,13 +298,19 @@ func _run() -> void:
 			stats["state"] = state
 			_report.palette_mapping.append(stats)
 			mapping_valid = mapping_valid and bool(stats.valid)
+		var atlas_stats := palette_cardinality(palette_atlases)
+		atlas_stats["target"] = target.id
+		atlas_stats["state"] = "all_states"
+		_report.palette_mapping.append(atlas_stats)
+		mapping_valid = mapping_valid and bool(atlas_stats.valid)
 		if _aborted:
 			return
 	_viewport.render_target_update_mode = SubViewport.UPDATE_DISABLED
 	_report["comparisons"] = total
 	_report["exact_comparisons"] = exact
 	_report["palette_mapping_valid"] = mapping_valid
-	_report["complete"] = true
+	_report["complete"] = total == TARGETS.size() * P.IDS.size() * STATES.size()
+	_report["all_pixel_exact"] = exact == total
 	if not _write_report():
 		_fail("Cannot write manifest")
 		return

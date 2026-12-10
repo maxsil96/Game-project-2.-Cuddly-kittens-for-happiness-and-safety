@@ -5661,7 +5661,6 @@ func _press_config_button(app: Control, caption: String) -> bool:
 func _test_configuration_layout() -> void:
 	var shell := Shell.new()
 	root.add_child(shell)
-	shell.heading.text = "MFD // CONFIGURATION"
 	shell.time_status.text = "PAUSED / 5×"
 	shell.time_status.show()
 	shell.status.text = "PREFERENCES SAVED"
@@ -5685,6 +5684,15 @@ func _test_configuration_layout() -> void:
 			check(shell.time_status.get_global_rect().end.y <= shell.buttons[0].get_global_rect().position.y, "Time indicator clears bottom softkeys")
 			check(shell.time_status.get_global_rect().end.x <= shell.fps_status.get_global_rect().position.x, "Time and FPS indicators do not overlap")
 			check(shell.fps_status.get_global_rect().end.x <= shell.status.get_global_rect().position.x, "FPS indicator does not overlap status")
+			check(absf(shell.footer_indicators.get_global_rect().get_center().x - viewport_size.x * 0.5) <= 1.0, "TIME and FPS are centered independently of notices")
+			check(not shell.mode_button.visible and not shell.command_menu.visible, "Legacy mode and CMDS controls are absent from the footer")
+			shell.configure_context_controls(contexts, true)
+			check(not shell.mode_button.visible and not shell.command_menu.visible, "Legacy controls remain hidden even in contextual test mode")
+			shell.configure_context_controls(contexts, false)
+			shell.set_fps_overlay_enabled(false)
+			await process_frame
+			await process_frame
+			check(not shell.fps_status.visible and absf(shell.time_status.get_global_rect().get_center().x - viewport_size.x * 0.5) <= 1.0, "TIME alone is centered when the FPS overlay is off")
 			check(shell.fps_status.get_global_rect().end.y <= shell.buttons[0].get_global_rect().position.y, "FPS indicator clears softkeys")
 			shell.content.remove_child(config)
 			config.queue_free()
@@ -6174,7 +6182,6 @@ func _test_save_load_interface() -> void:
 func _test_compact_shell_layout() -> void:
 	var shell := Shell.new()
 	root.add_child(shell)
-	shell.heading.text = "MFD // ELECTRICAL DIAGNOSTICS"
 	shell.status.text = "GT-01 / START / ACCEPTED"
 	var captions: Array[String] = ["ELECTRICAL", "SWITCHGEAR", "POWER MGT", "START RESERVE", "DISTRIB.", "FIND INFO", "", "BACK", "AUX POWER", "DIAG"]
 	for viewport_size in [Vector2(1024, 600), Vector2(1366.0 * 600.0 / 768.0, 600), Vector2(2560.0 * 600.0 / 1440.0, 600)]:
@@ -6189,7 +6196,7 @@ func _test_compact_shell_layout() -> void:
 			var first: Rect2 = shell.buttons[0].get_global_rect()
 			var last: Rect2 = shell.buttons[6].get_global_rect()
 			check(workspace.position.is_equal_approx(Vector2(16, 16)) and workspace.end.is_equal_approx(viewport_size - Vector2(38, 116)), "Workspace boundary unchanged")
-			check(is_equal_approx(strip.size.y, 38.0) and strip.position.y >= workspace.end.y and strip.end.y <= shell.heading.get_global_rect().position.y, "Reserved alert strip clear of workspace and heading")
+			check(is_equal_approx(strip.size.y, 38.0) and strip.position.y >= workspace.end.y and strip.end.y <= shell.footer_row.get_global_rect().position.y, "Reserved alert strip clear of workspace and footer")
 			check(shell.alert_strip.mouse_filter == Control.MOUSE_FILTER_IGNORE and shell._alert_rule.mouse_filter == Control.MOUSE_FILTER_IGNORE, "Alert strip wrapper and separator do not intercept child input")
 			check(shell._alert_rule.color == Palettes.color(palette, "border"), "Alert separator follows palette")
 			var toggle_rect: Rect2 = shell.maintenance_toggle.get_global_rect()
@@ -6215,7 +6222,7 @@ func _test_compact_shell_layout() -> void:
 			var horizontal_error := absf(last.end.x - (viewport_size.x - 8.0))
 			var horizontal_tolerance := 0.001 if is_equal_approx(viewport_size.x, 1024.0) else 1.0
 			check(is_equal_approx(first.end.y, viewport_size.y - 5.0) and horizontal_error <= horizontal_tolerance, "Bottom edge and horizontal alignment unchanged (error %.3f px)" % horizontal_error)
-			check(shell.heading.get_global_rect().end.y <= first.position.y and shell.status.get_global_rect().end.y <= first.position.y, "Heading and command feedback clear of softkeys")
+			check(shell.footer_row.get_global_rect().end.y <= first.position.y and shell.status.get_global_rect().end.y <= first.position.y, "Footer and command feedback clear of softkeys")
 			for slot in range(7):
 				var rect: Rect2 = shell.buttons[slot].get_global_rect()
 				check(is_equal_approx(rect.size.y, first.size.y) and absf(rect.size.x - first.size.x) <= 1.0, "Equal compact slots")

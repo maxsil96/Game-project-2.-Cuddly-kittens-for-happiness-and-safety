@@ -751,7 +751,6 @@ func _render_page() -> void:
 	var captions: Array[String] = ["", "", "", "", "", "", "", "", "", ""]
 	_actions = ["", "", "", "", "", "", "", "", "", ""]
 	if page == ServiceCenterPage.SERVICE or page in ServiceCenterPage.SUBPAGES:
-		shell.heading.text = "MFD // LOGISTICS / SERVICE CENTER"
 		if navigation_capture != null:
 			navigation_capture.begin_scope("ui.service.initialize")
 		var service := ServiceCenterPage.new(preferences.palette, page)
@@ -776,7 +775,6 @@ func _render_page() -> void:
 			_bind(captions, 1, "SCHEDULE", "logistics_schedule")
 		_bind(captions, 7, "BACK", PARENTS[page])
 	elif page == WarehousePage.SERVICE:
-		shell.heading.text = "MFD // LOGISTICS / WAREHOUSE"
 		var warehouse := WarehousePage.new(preferences.palette)
 		if _graphics_isolation != null:
 			warehouse.isolation_omit = _graphics_isolation.current().omit
@@ -801,7 +799,6 @@ func _render_page() -> void:
 		_register_maintenance_instrument(warehouse, retain_maintenance)
 		_bind(captions, 7, "BACK", PARENTS[page])
 	elif page == ReclamationPage.SERVICE:
-		shell.heading.text = "MFD // LOGISTICS / RECLAMATION"
 		var plant := ReclamationPage.new(preferences.palette)
 		plant.presentation_profiler = _active_presentation_profiler
 		_logistics_page = plant
@@ -817,7 +814,6 @@ func _render_page() -> void:
 		_register_maintenance_instrument(plant, retain_maintenance)
 		_bind(captions, 7, "BACK", PARENTS[page])
 	elif page == "logistics" or page in LogisticsPage.FACILITIES:
-		shell.heading.text = "MFD // LOGISTICS" if page == "logistics" else "MFD // LOGISTICS / " + LogisticsPage.FACILITIES[page]
 		_logistics_page = LogisticsPage.new(preferences.palette, page, _logistics_activity_preview)
 		if page == "logistics":
 			_logistics_page.logistics_resources = _presentation_resources
@@ -833,7 +829,6 @@ func _render_page() -> void:
 			_bind(captions, 2, "SERVICE", "logistics_service")
 		_bind(captions, 7, "BACK", PARENTS[page])
 	elif page in ["data", "data_record", "data_software"]:
-		shell.heading.text = "MFD // LOCAL DATA"
 		_archive_page = DataPage.new(preferences.palette, _data_position, _data_view_id if page == "data_record" else "", page == "data_software", _data_software_selection)
 		_archive_page.shared_resources = _presentation_resources
 		_archive_page.size_flags_vertical = Control.SIZE_EXPAND_FILL
@@ -847,7 +842,6 @@ func _render_page() -> void:
 		_update_status()
 		return
 	elif page == "alerts":
-		shell.heading.text = "MFD // STATION ALERT REGISTER"
 		_alert_register = AlertRegister.new(preferences.palette, _valid_alert_destination)
 		_alert_register.size_flags_vertical = Control.SIZE_EXPAND_FILL
 		shell.content.add_child(_alert_register)
@@ -859,14 +853,12 @@ func _render_page() -> void:
 		_update_status()
 		return
 	elif page == "settings" and _profiler_open:
-		shell.heading.text = "MFD // CONFIGURATION / PROFILER"
 		_profiler_page = ProfilerPage.new(preferences.palette, _profile_case, _profile_seconds, _profile_instrumented)
 		_profiler_page.action_requested.connect(_profiler_action)
 		shell.content.add_child(_profiler_page)
 		_update_profiler_page()
 		_bind(captions, 7, "CANCEL", "close_profiler")
 	elif page == "settings":
-		shell.heading.text = "MFD // CONFIGURATION"
 		var configuration := ConfigurationPage.new(preferences.palette, preferences.resolution_index,
 			preferences.keyboard_compatibility, station_session.time_rate(), _quit_confirmation, _session_view_data(),
 			preferences.vsync_enabled, preferences.fps_limit, preferences.show_fps,
@@ -890,7 +882,6 @@ func _render_page() -> void:
 			_bind(captions, 5, "DEBUG", "debug")
 			_bind(captions, 7, "BACK", "home")
 	elif page == "electrical":
-		shell.heading.text = "MFD // ELECTRICAL SYSTEMS"
 		if navigation_capture != null:
 			navigation_capture.begin_scope("ui.electrical.initialize")
 		_electrical_overview = ElectricalOverview.new(preferences.palette)
@@ -922,7 +913,6 @@ func _render_page() -> void:
 		_bind(captions, 9, "DIAG", "diagnostics")
 		_bind(captions, 7, "BACK", "home")
 	elif page == "diagnostics":
-		shell.heading.text = "MFD // ELECTRICAL DIAGNOSTICS"
 		_diagnostics_page = DiagnosticsPage.new(preferences.palette)
 		_diagnostics_page.size_flags_vertical = Control.SIZE_EXPAND_FILL
 		shell.content.add_child(_diagnostics_page)
@@ -936,7 +926,6 @@ func _render_page() -> void:
 		_update_status()
 		return
 	elif page in ["communications", "equipment"]:
-		shell.heading.text = "MFD // COMMUNICATIONS SYSTEMS" if page == "communications" else "MFD // EQUIPMENT / POST"
 		if page == "communications":
 			var comms_overview := CommunicationsOverview.new(preferences.palette, _communications_selection)
 			comms_overview.shared_resources = _presentation_resources
@@ -956,7 +945,6 @@ func _render_page() -> void:
 		_update_status()
 		return
 	elif page == "catalogue":
-		shell.heading.text = "MFD // ORBITAL CATALOGUE"
 		_catalogue = CataloguePage.new(preferences.palette, _catalogue_selection, _catalogue_terminal)
 		_catalogue.size_flags_vertical = Control.SIZE_EXPAND_FILL
 		shell.content.add_child(_catalogue)
@@ -969,7 +957,6 @@ func _render_page() -> void:
 		_update_status()
 		return
 	elif page == "network":
-		shell.heading.text = "MFD // EXTERNAL NETWORK"
 		_network = NetworkPage.new(preferences.palette, _network_kind, _network_selection, _network_pan)
 		_network.size_flags_vertical = Control.SIZE_EXPAND_FILL
 		shell.content.add_child(_network)
@@ -985,7 +972,6 @@ func _render_page() -> void:
 		_update_status()
 		return
 	elif page == "remote_node":
-		shell.heading.text = "MFD // EXTERNAL NETWORK / REMOTE ACCESS"
 		var workspace := HBoxContainer.new()
 		workspace.size_flags_vertical = Control.SIZE_EXPAND_FILL
 		workspace.add_theme_constant_override("separation", 6)
@@ -1035,7 +1021,6 @@ func _render_page() -> void:
 		_update_status()
 		return
 	elif page == "hf_link":
-		shell.heading.text = "MFD // HF RELAY CONTROL"
 		_hf_link = HFLinkPage.new(preferences.palette)
 		_hf_link.size_flags_vertical = Control.SIZE_EXPAND_FILL
 		shell.content.add_child(_hf_link)
@@ -1046,7 +1031,6 @@ func _render_page() -> void:
 		_update_status()
 		return
 	elif page == "satellite":
-		shell.heading.text = "MFD // SATELLITE TRACK CONTROL"
 		_satellite = SatellitePage.new(preferences.palette, _communications_selection)
 		_satellite.show_leo = _satellite_show_leo
 		_satellite.size_flags_vertical = Control.SIZE_EXPAND_FILL
@@ -1059,7 +1043,6 @@ func _render_page() -> void:
 		_update_status()
 		return
 	elif page == "satellite_data":
-		shell.heading.text = "MFD // SATELLITE DATA TERMINAL"
 		_satellite_data = SatelliteDataPage.new(preferences.palette, _communications_selection)
 		_satellite_data.size_flags_vertical = Control.SIZE_EXPAND_FILL
 		shell.content.add_child(_satellite_data)
@@ -1070,7 +1053,6 @@ func _render_page() -> void:
 		_update_status()
 		return
 	elif page == "auxiliary":
-		shell.heading.text = "MFD // AUXILIARY POWER"
 		_auxiliary_page = AuxiliaryPage.new(preferences.palette)
 		_auxiliary_page.size_flags_vertical = Control.SIZE_EXPAND_FILL
 		shell.content.add_child(_auxiliary_page)
@@ -1087,7 +1069,6 @@ func _render_page() -> void:
 		_update_status()
 		return
 	elif page == "power_management":
-		shell.heading.text = "MFD // POWER MANAGEMENT"
 		_power_management = PowerManagement.new(preferences.palette)
 		_power_management.size_flags_vertical = Control.SIZE_EXPAND_FILL
 		shell.content.add_child(_power_management)
@@ -1105,7 +1086,6 @@ func _render_page() -> void:
 		_update_status()
 		return
 	elif page == "distribution":
-		shell.heading.text = "MFD // DISTRIBUTION"
 		_distribution = Distribution.new(preferences.palette, _distribution_target, true)
 		_distribution.size_flags_vertical = Control.SIZE_EXPAND_FILL
 		shell.content.add_child(_distribution)
@@ -1118,7 +1098,6 @@ func _render_page() -> void:
 		_update_status()
 		return
 	elif page == "electrical_control":
-		shell.heading.text = "MFD // ELECTRICAL CONTROL"
 		_electrical_controls = ElectricalControls.new(preferences.palette, _control_section, _control_selection)
 		_electrical_controls.size_flags_vertical = Control.SIZE_EXPAND_FILL
 		shell.content.add_child(_electrical_controls)
@@ -1130,7 +1109,6 @@ func _render_page() -> void:
 		_update_status()
 		return
 	else:
-		shell.heading.text = "MFD // STATION OVERVIEW"
 		_overview = Overview.new(preferences.palette)
 		_overview.size_flags_vertical = Control.SIZE_EXPAND_FILL
 		shell.content.add_child(_overview)
@@ -2658,7 +2636,7 @@ func _apply_resolution() -> void:
 	# to the bezel. Smaller selections are windowed; larger ones fit visibly.
 	if requested == native_size:
 		window.mode = Window.MODE_FULLSCREEN
-		_resolution_notice = "FULLSCREEN %d × %d" % [requested.x, requested.y]
+		_resolution_notice = ""
 	else:
 		window.mode = Window.MODE_WINDOWED
 		await get_tree().process_frame
@@ -2670,9 +2648,7 @@ func _apply_resolution() -> void:
 		var actual := Vector2i(Vector2(requested) * scale)
 		window.size = actual
 		window.position = usable.position + (usable.size - window.size) / 2
-		_resolution_notice = "WINDOW %d × %d" % [window.size.x, window.size.y]
-		if window.size != requested:
-			_resolution_notice += " (DISPLAY LIMIT)"
+		_resolution_notice = "WINDOW SIZE LIMITED BY DISPLAY" if window.size != requested else ""
 	_apply_rendering_preferences()
 	_update_status()
 

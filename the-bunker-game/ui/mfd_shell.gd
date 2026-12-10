@@ -26,7 +26,8 @@ var content: VBoxContainer
 var alert_strip: Control
 var alert_bar: AlertBar
 var maintenance_toggle: MaintenanceToggle
-var heading: Label
+var footer_row: HBoxContainer
+var footer_indicators: HBoxContainer
 var status: Label
 var time_status: Label
 var fps_status: Label
@@ -113,22 +114,30 @@ func _ready() -> void:
 	var stack := VBoxContainer.new()
 	stack.add_theme_constant_override("separation", 4)
 	margin.add_child(stack)
-	var header := HBoxContainer.new()
-	stack.add_child(header)
-	heading = Label.new()
-	heading.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	heading.add_theme_font_size_override("font_size", 12)
-	header.add_child(heading)
+	footer_row = HBoxContainer.new()
+	footer_row.name = "FooterStatusRow"
+	# Keep the former heading row height independent of text visibility.
+	footer_row.custom_minimum_size.y = ceilf(Palettes.technical_font().get_height(12))
+	footer_row.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	stack.add_child(footer_row)
+	var left_space := Control.new()
+	left_space.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	left_space.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	footer_row.add_child(left_space)
+	footer_indicators = HBoxContainer.new()
+	footer_indicators.name = "CenteredIndicators"
+	footer_indicators.add_theme_constant_override("separation", 16)
+	footer_indicators.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	footer_row.add_child(footer_indicators)
 	time_status = Label.new()
 	time_status.add_theme_font_size_override("font_size", 11)
-	header.add_child(time_status)
+	time_status.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	footer_indicators.add_child(time_status)
 	time_status.hide()
 	fps_status = Label.new()
 	fps_status.add_theme_font_size_override("font_size", 11)
-	fps_status.custom_minimum_size.x = 78
-	fps_status.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
 	fps_status.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	header.add_child(fps_status)
+	footer_indicators.add_child(fps_status)
 	fps_status.hide()
 	_fps_timer = Timer.new()
 	_fps_timer.wait_time = 1.0
@@ -136,24 +145,31 @@ func _ready() -> void:
 	_fps_timer.process_mode = Node.PROCESS_MODE_ALWAYS
 	_fps_timer.timeout.connect(_refresh_fps_overlay)
 	add_child(_fps_timer)
+	# Preserve actual notices in the right half without shifting the centered
+	# indicators. Clipping makes this an equal-width, zero-minimum spacer.
 	status = Label.new()
 	status.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
 	status.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	status.add_theme_font_size_override("font_size", 11)
+	status.clip_text = true
 	status.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
-	header.add_child(status)
+	status.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	footer_row.add_child(status)
+
+	# Legacy bottom-context bindings and their signal paths are retained for
+	# the next cleanup phase, but no longer exposed in the player footer.
 	command_menu = MenuButton.new()
 	command_menu.text = "CMDS"
+	command_menu.hide()
+	add_child(command_menu)
 	_style_header_button(command_menu)
-	header.add_child(command_menu)
 	command_menu.get_popup().id_pressed.connect(func(slot: int) -> void: context_command_requested.emit(slot))
 	mode_button = Button.new()
 	mode_button.text = "MODE: SYS"
-	_style_header_button(mode_button)
-	header.add_child(mode_button)
-	mode_button.pressed.connect(func() -> void: softkey_mode_requested.emit())
-	command_menu.hide()
 	mode_button.hide()
+	add_child(mode_button)
+	_style_header_button(mode_button)
+	mode_button.pressed.connect(func() -> void: softkey_mode_requested.emit())
 	var row := HBoxContainer.new()
 	row.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	row.add_theme_constant_override("separation", 5)
@@ -276,9 +292,10 @@ func close_context_menu() -> void:
 		command_menu.get_popup().hide()
 
 func configure_context_controls(captions: Array[String], contextual: bool) -> void:
-	mode_button.show()
 	mode_button.text = "MODE: CTX" if contextual else "MODE: SYS"
-	command_menu.visible = not contextual
+	# Intentionally hidden in both modes until the legacy path is removed.
+	mode_button.hide()
+	command_menu.hide()
 	if _menu_captions != captions:
 		close_context_menu()
 		_menu_captions = captions.duplicate()

@@ -10,7 +10,7 @@ func _ready() -> void:
 	heading.add_theme_font_size_override("font_size", 17)
 	add_child(heading)
 	var note := Label.new()
-	note.text = "A1 / CARTRIDGE A / FLUSH DISPLAY — approved baseline; compact detail grids"
+	note.text = "A1 / CARTRIDGE A / FLUSH DISPLAY / I4 — four-column detail grid"
 	note.add_theme_font_size_override("font_size", 12)
 	add_child(note)
 	var toolbar := HBoxContainer.new()
@@ -19,15 +19,10 @@ func _ready() -> void:
 	for caption in ["POPULATED FIXTURE", "EMPTY ARCHIVE", "DENSE FIXTURE"]:
 		fixture.add_item(caption)
 	toolbar.add_child(fixture)
-	var browser := OptionButton.new()
-	for caption in ["I3 / THREE COLUMNS", "I4 / FOUR COLUMNS"]:
-		browser.add_item(caption)
-	toolbar.add_child(browser)
 	sample = ArchiveStudy.new()
 	sample.custom_minimum_size = Vector2(936, 420)
 	add_child(sample)
 	fixture.item_selected.connect(sample.set_fixture)
-	browser.item_selected.connect(func(index: int) -> void: sample.set_columns(3 + index))
 	var instructions := Label.new()
 	instructions.text = "Click a generated report to read it; click a binder to browse; click a file to select, OPEN to read.\nRECORD INDEX restores the originating library or report overview. All records and controls are synthetic."
 	instructions.add_theme_font_size_override("font_size", 11)
@@ -89,7 +84,7 @@ class ArchiveStudy:
 	const INDEX_ROW_HEIGHT := 52.0
 	var empty := false
 	var dense := false
-	var columns := 3
+	const INDEX_COLUMNS := 4
 	var scroll_row := 0
 	var index_scroll: VScrollBar
 	var category := -1
@@ -185,11 +180,6 @@ class ArchiveStudy:
 		read_files.clear()
 		refresh()
 
-	func set_columns(value: int) -> void:
-		columns = value
-		scroll_row = 0 if file < 0 else maxi(0, floori(float(file)/columns) - INDEX_ROWS + 1)
-		refresh()
-
 	func _set_workspace(value: bool) -> void:
 		software = value
 		scroll_row = 0
@@ -257,10 +247,10 @@ class ArchiveStudy:
 		return records
 
 	func _total_rows() -> int:
-		return ceili(float(_category_files().size()) / columns)
+		return ceili(float(_category_files().size()) / INDEX_COLUMNS)
 
 	func _absolute_file(slot: int) -> int:
-		return scroll_row * columns + slot
+		return scroll_row * INDEX_COLUMNS + slot
 
 	func _scroll_changed(value: float) -> void:
 		scroll_row = int(value)
@@ -280,7 +270,7 @@ class ArchiveStudy:
 
 	func _select_file(slot: int) -> void:
 		var index := _absolute_file(slot)
-		if not reading and slot < columns * INDEX_ROWS and index < _category_files().size():
+		if not reading and slot < INDEX_COLUMNS * INDEX_ROWS and index < _category_files().size():
 			file = index
 			refresh()
 
@@ -316,8 +306,8 @@ class ArchiveStudy:
 
 	func _file_rect(slot: int) -> Rect2:
 		# Reserve a fixed scrollbar lane even for sparse indices.
-		var step := floorf((size.x - _right_x() - 48.0) / columns)
-		return Rect2(_right_x() + 16 + (slot % columns) * step, 200 + floori(float(slot) / columns) * INDEX_ROW_HEIGHT, step - 6, INDEX_ROW_HEIGHT - 3)
+		var step := floorf((size.x - _right_x() - 48.0) / INDEX_COLUMNS)
+		return Rect2(_right_x() + 16 + (slot % INDEX_COLUMNS) * step, 200 + floori(float(slot) / INDEX_COLUMNS) * INDEX_ROW_HEIGHT, step - 6, INDEX_ROW_HEIGHT - 3)
 
 	func refresh() -> void:
 		if not is_node_ready():
@@ -351,7 +341,7 @@ class ArchiveStudy:
 		index_scroll.set_block_signals(false)
 		_put(index_scroll,Rect2(size.x-29,200,11,156),browsing and total_rows > INDEX_ROWS)
 		for slot in range(files.size()):
-			_put(files[slot], _file_rect(slot), browsing and slot < columns * INDEX_ROWS and _absolute_file(slot) < records.size())
+			_put(files[slot], _file_rect(slot), browsing and slot < INDEX_COLUMNS * INDEX_ROWS and _absolute_file(slot) < records.size())
 		queue_redraw()
 
 	func _ink(role: String) -> Color:
@@ -554,7 +544,7 @@ class ArchiveStudy:
 		if records.is_empty():
 			_text(x,219,"No local records in this category.",12,"muted")
 			return
-		for slot in range(columns * INDEX_ROWS):
+		for slot in range(INDEX_COLUMNS * INDEX_ROWS):
 			var index := _absolute_file(slot)
 			if index >= records.size():
 				break
@@ -566,15 +556,17 @@ class ArchiveStudy:
 				draw_rect(rect,_ink("active_bg"))
 			if selected:
 				draw_rect(Rect2(rect.position,Vector2(2,rect.size.y)),_ink("accent"))
-			var icon_size := Vector2(34,26) if category == 2 else Vector2(30,30)
-			var icon := Rect2(rect.position+Vector2(5,3),icon_size)
+			# Independent icon and text lanes. State has a fixed baseline below
+			# the three reserved title lines, including for single-line names.
+			var icon_size := Vector2(40,31) if category == 2 else Vector2(38,38)
+			var icon := Rect2(rect.position+Vector2(4+floorf((40-icon_size.x)*0.5),floorf((rect.size.y-icon_size.y)*0.5)),icon_size)
 			draw_texture_rect(ICONS[category],icon,false,_ink("accent"))
-			_text(rect.position.x+4,rect.position.y+43,"NEW" if unread else "READ",9,"accent" if unread else "muted",36,HORIZONTAL_ALIGNMENT_CENTER)
-			var tx := rect.position.x+44
+			var tx := rect.position.x+47
 			var text_width := rect.end.x-tx-4
 			var lines := _file_lines(records[index],text_width)
 			for line_index in range(lines.size()):
-				_text(tx,rect.position.y+13+line_index*12,lines[line_index],10,"text_bright" if selected or unread else "text",text_width)
+				_text(tx,rect.position.y+11+line_index*11,lines[line_index],10,"text_bright" if selected or unread else "text",text_width)
+			_text(tx,rect.position.y+44,"NEW" if unread else "READ",9,"accent" if unread else "muted",text_width)
 			_line(Vector2(rect.position.x,rect.end.y),rect.end)
 		_line(Vector2(x,361),Vector2(size.x-18,361))
 		if file >= 0:

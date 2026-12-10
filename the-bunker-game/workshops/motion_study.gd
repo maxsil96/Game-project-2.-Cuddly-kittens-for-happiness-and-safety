@@ -203,6 +203,8 @@ func _ready() -> void:
 		key.configure(captions[i], "F%d" % (i + 15), "")
 		key.subsystem_active = i == 1
 		preview_keys.append(key)
+	preview_keys[0].resized.connect(_fit_preview)
+	_fit_preview.call_deferred()
 	_label(self, "Native-height footer row / illustrative alert and time text / non-interactive keys", 11)
 	timer = Timer.new()
 	timer.wait_time = PERIODS[1]
@@ -225,6 +227,15 @@ func select_study(index: int) -> void:
 		choices[i].set_pressed_no_signal(i == selected)
 	preview.set_study(selected)
 	preview.set_phase(phase)
+	_fit_preview()
+
+func _fit_preview() -> void:
+	if selected != SERIAL_STUDY or preview_keys.is_empty() or not is_instance_valid(preview.serial):
+		return
+	var width := preview_keys[0].size.x
+	if width > 0.0:
+		preview.serial.fit_width(width)
+		preview.custom_minimum_size.x = width
 
 func set_palette(id: String) -> void:
 	palette_id = id

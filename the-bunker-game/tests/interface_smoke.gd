@@ -8669,6 +8669,10 @@ func _test_data_presentation_retention() -> void:
 	var style := view._rows[0].get_theme_stylebox("normal")
 	var art: Texture2D = view._rows[0].get_meta("file_art").texture
 	var pane_key: Array = view._pane_keys["library"]
+	var row_display: Dictionary = view._generated_rows[0].get_meta("generated_display")
+	var shelf_key: Array = view._shelf_summary_keys["DOCUMENTS"]
+	var frame_style := view._contents_frame.get_theme_stylebox("panel")
+	var hidden_dashboard_text := view._dashboard_total.text
 	check(art == DataAlignmentPage.FILE_ART["DOCUMENTS"] and view._categories["DOCUMENTS"].get_meta("binder_display") == [1, 1, true] and view._categories["DOCUMENTS"].text.is_empty(), "DATA full-spine artwork and integrated live unread state")
 	var updated: Array[Dictionary] = records.duplicate(true)
 	for item in updated:
@@ -8676,6 +8680,8 @@ func _test_data_presentation_retention() -> void:
 			item.read = true
 	view.refresh(updated, initial_revision + 1)
 	check(is_same(collection, view._library) and view._rows[0].get_theme_stylebox("normal") == style and is_same(pane_key, view._pane_keys["library"]) and view._rows[0].get_meta("file_art").texture == art, "Unrelated generated publication retains selected library, pane binding and artwork")
+	check(is_same(row_display, view._generated_rows[0].get_meta("generated_display")) and is_same(shelf_key, view._shelf_summary_keys["DOCUMENTS"]), "Routine read-state change retains unchanged generated drawing and shelf summary")
+	check(view._dashboard_total.text == hidden_dashboard_text, "Hidden dashboard does not update")
 	view._open.button_down.emit()
 	view.set_category("SOFTWARE")
 	view.set_category("DOCUMENTS")
@@ -8717,14 +8723,25 @@ func _test_data_presentation_retention() -> void:
 	var payload: Dictionary = state.archive.record(reader.viewer_id)
 	reader.refresh(records, initial_revision, payload)
 	var content: Array = reader._viewer_content_key
+	var reader_key: Array = reader._viewer_sync_key
 	var original_text := reader._viewer_body.text
 	reader.refresh(updated, initial_revision + 1, payload)
-	check(is_same(content, reader._viewer_content_key) and reader._viewer_body.text == original_text, "DATA reader retains content for unrelated archive revision")
+	check(is_same(content, reader._viewer_content_key) and is_same(reader_key, reader._viewer_sync_key) and reader._viewer_body.text == original_text, "DATA reader retains entire unchanged presentation for unrelated archive revision")
+	reader._toggle_reader_expanded()
+	var hidden_shelf_key: Array = reader._shelf_summary_keys["DOCUMENTS"]
+	var new_records: Array[Dictionary] = updated.duplicate(true)
+	var new_document: Dictionary = new_records.filter(func(record: Dictionary) -> bool: return record.id == "sample.document.v1")[0].duplicate(true)
+	new_document.id = "fixture.extra.document"
+	new_records.append(new_document)
+	reader.refresh(new_records, initial_revision + 2, payload)
+	check(is_same(hidden_shelf_key, reader._shelf_summary_keys["DOCUMENTS"]) and reader._categories["DOCUMENTS"]._binding.is_empty(), "Expanded shelf retains hidden display and invalidates commands")
+	reader._toggle_reader_expanded()
+	check(reader._shelf_counts["DOCUMENTS"][0].text == "02" and reader._categories["DOCUMENTS"].get_meta("binder_display")[0] == 2, "Collapsed shelf catches up to current authoritative counts")
 	var changed: Dictionary = payload.duplicate(true)
 	changed.fields["Alignment fixture"] = "Updated"
-	reader.refresh(updated, initial_revision + 2, changed)
+	reader.refresh(updated, initial_revision + 3, changed)
 	check(reader._viewer_body.text.contains("Alignment fixture: Updated"), "DATA reader updates exact payload")
-	reader.refresh([], initial_revision + 3)
+	reader.refresh([], initial_revision + 4)
 	check(reader._viewer_content_key.is_empty() and reader._viewer_title.text == "RECORD NOT RETAINED", "DATA reader invalidates expired content")
 	reader.free()
 	# An adjacent reader action held across an index publication must not
@@ -8769,6 +8786,7 @@ func _test_data_presentation_retention() -> void:
 	next.set_category("DOCUMENTS")
 	next.select_record("sample.document.v1")
 	check(next._rows[0].get_instance_id() != old_row and next._rows[0].get_theme_stylebox("normal") == style and next._rows[0].get_meta("file_art").texture == art, "DATA reentry shares artwork and styles, not controls")
+	check(next._contents_frame.get_theme_stylebox("panel") == frame_style, "DATA reentry shares immutable layout frame style")
 	next.free()
 	check(state.export_state() == baseline, "DATA presentation never mutates archive owner")
 	await process_frame

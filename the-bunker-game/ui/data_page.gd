@@ -116,6 +116,7 @@ var _header_caption := ""
 var _software_examples_available := false
 var _visible_key: Array = []
 var _viewer_content_key: Array = []
+var _viewer_sync_key: Array = []
 var _index := -1
 var _rows: Array[Button] = []
 var _categories: Dictionary = {}
@@ -151,6 +152,7 @@ var _browser_scroll: ScrollContainer
 var _library_grid: GridContainer
 var _software_grid := false
 var _shelf_counts: Dictionary = {}
+var _shelf_summary_keys: Dictionary = {}
 var _generated_page_label: Label
 var _binder_styles := StyleBoxEmpty.new()
 
@@ -192,15 +194,22 @@ func _button(parent: Control, caption: String, callback: Callable) -> Button:
 
 func _panel(parent: Control, expand: bool = false, bounded: bool = false) -> VBoxContainer:
 	var panel := PanelContainer.new()
-	var frame := Palettes.style(palette_id, "background", "border" if workspace == "ARCHIVE" else "border_bright")
-	if workspace == "ARCHIVE":
-		frame = StyleBoxFlat.new()
-		frame.bg_color = Color.TRANSPARENT
-		frame.content_margin_left = 18 if bounded else 10
-		frame.content_margin_right = 18 if bounded else 10
-		frame.content_margin_top = 10 if bounded else 5
-		frame.content_margin_bottom = 9 if bounded else 5
-	panel.add_theme_stylebox_override("panel", frame)
+	# Layout-only archive frames and ordinary panels are immutable,
+	# bounded variants owned by the application.
+	var key := ["data_panel", palette_id, workspace, bounded]
+	if not shared_resources.data_styles.has(key):
+		var frame: StyleBoxFlat
+		if workspace == "ARCHIVE":
+			frame = StyleBoxFlat.new()
+			frame.bg_color = Color.TRANSPARENT
+			frame.content_margin_left = 18 if bounded else 10
+			frame.content_margin_right = 18 if bounded else 10
+			frame.content_margin_top = 10 if bounded else 5
+			frame.content_margin_bottom = 9 if bounded else 5
+		else:
+			frame = Palettes.style(palette_id, "background", "border_bright")
+		shared_resources.data_styles[key] = frame
+	panel.add_theme_stylebox_override("panel", shared_resources.data_styles[key])
 	if expand:
 		panel.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 		panel.size_flags_vertical = Control.SIZE_EXPAND_FILL
@@ -578,22 +587,30 @@ func _draw_file_face(button: Button) -> void:
 	if not button.disabled:
 		_draw_record_surface(button)
 
+func _generated_display(record: Dictionary) -> Dictionary:
+	if record.is_empty():
+		return {}
+	var issued: bool = int(record.issued_at) >= 0
+	return {"title": record.title, "unread": not record.routine and not record.read,
+		"issued": issued, "stamp": _stamp(record.issued_at if issued else record.received_at),
+		"detail": "%s / %s%s" % [record.source, record.category, " / SAMPLE" if record.sample else ""]}
+
 func _draw_generated_row(button: Button) -> void:
 	var record: Dictionary = button.get_meta("generated_display", {})
 	if record.is_empty():
 		return
 	_draw_record_surface(button)
 	var font := Palettes.technical_font()
-	var unread: bool = not record.routine and not record.read
+	var unread: bool = record.unread
 	var selected: bool = button.get_meta("archive_selected", false)
 	if unread and not selected:
 		button.draw_rect(Rect2(3, 7, 4, 4), Palettes.color(palette_id, "accent"))
 	var y := (button.size.y - 31) * 0.5
-	var issued: bool = int(record.issued_at) >= 0
-	var stamp := _stamp(record.issued_at if issued else record.received_at)
+	var issued: bool = record.issued
+	var stamp: String = record.stamp
 	button.draw_string(font, Vector2(10, y + 13), record.title, HORIZONTAL_ALIGNMENT_LEFT, maxf(0, button.size.x - 91), REGISTER_TITLE_FONT_SIZE, Palettes.color(palette_id, "text_bright" if unread or selected else "text"))
 	button.draw_string(font, Vector2(button.size.x - 79, y + 13), stamp, HORIZONTAL_ALIGNMENT_RIGHT, 76, REGISTER_DETAIL_FONT_SIZE, Palettes.color(palette_id, "text"))
-	var detail := "%s / %s%s" % [record.source, record.category, " / SAMPLE" if record.sample else ""]
+	var detail: String = record.detail
 	button.draw_string(font, Vector2(10, y + 27), detail, HORIZONTAL_ALIGNMENT_LEFT, maxf(0, button.size.x - 70), REGISTER_DETAIL_FONT_SIZE, Palettes.color(palette_id, "muted"))
 	button.draw_string(font, Vector2(button.size.x - 54, y + 27), "ISSUED" if issued else "RECEIVED", HORIZONTAL_ALIGNMENT_RIGHT, 51, REGISTER_DETAIL_FONT_SIZE, Palettes.color(palette_id, "muted"))
 
@@ -1119,8 +1136,8 @@ func _choose_record(row: CommandButton, pane: String) -> void:
 	if double_open:
 		_open_pane(pane)
 
-# Local retained spine composition: shared texture plus live text inside the
-# label plate. Only changed binder state (or hover/resize) invalidates it.
+# Local retained procedural spine and live lettering. Only changed
+# binder state (or hover/resize) invalidates the visible control.
 func _draw_binder(button: CommandButton, name: String) -> void:
 	var state: Array = button.get_meta("binder_display", [0, 0, false])
 	ArchiveArt.cartridge(button, Rect2(Vector2.ZERO, button.size), palette_id, BINDER_NAMES[name], BINDER_CODES[name], int(state[0]), int(state[1]), bool(state[2]), button.is_hovered(), button.is_pressed())
@@ -1128,13 +1145,21 @@ func _draw_binder(button: CommandButton, name: String) -> void:
 func _sync_categories() -> void:
 	for name in FILTERS:
 		var button: CommandButton = _categories[name]
+		button.set_command_binding([] if reader_expanded else ["binder", name, category == name, viewer_id])
+		# The shelf is not rendered while expanded. Bindings still invalidate
+		# immediately; collapse synchronizes the latest authoritative counts.
+		if reader_expanded:
+			continue
 		var count: int = _category_counts.get(name, 0)
 		var unread: int = _category_unread.get(name, 0)
 		var display := [count, unread, category == name]
 		if button.get_meta("binder_display", []) != display:
 			button.set_meta("binder_display", display)
 			button.queue_redraw()
-		button.set_command_binding([] if reader_expanded else ["binder", name, category == name, viewer_id])
+		var summary_key := [count, unread]
+		if _shelf_summary_keys.get(name, []) == summary_key:
+			continue
+		_shelf_summary_keys[name] = summary_key
 		var labels: Array = _shelf_counts[name]
 		_set_label_text(labels[0], "%02d" % count)
 		_set_label_text(labels[1], "%02d" % unread)
@@ -1162,10 +1187,11 @@ func _sync_register() -> void:
 		return
 	_dashboard.visible = category.is_empty()
 	_browser.visible = not category.is_empty()
-	_set_label_text(_dashboard_total, "LOCAL RECORDS       %02d" % _records.size())
-	_set_label_text(_dashboard_unread, "UNREAD              %02d" % _unread_total)
-	_set_label_text(_dashboard_generated, "GENERATED REPORTS   %02d" % _generated.size())
-	_set_label_text(_dashboard_library, "LIBRARY RECORDS     %02d" % (_records.size() - _generated.size()))
+	if _dashboard.visible:
+		_set_label_text(_dashboard_total, "LOCAL RECORDS       %02d" % _records.size())
+		_set_label_text(_dashboard_unread, "UNREAD              %02d" % _unread_total)
+		_set_label_text(_dashboard_generated, "GENERATED REPORTS   %02d" % _generated.size())
+		_set_label_text(_dashboard_library, "LIBRARY RECORDS     %02d" % (_records.size() - _generated.size()))
 	_set_label_text(_library_summary, "Archive overview / LOCAL INDEX" if category.is_empty() else "%s / Record index    %02d RECORDS" % [BINDER_NAMES[category].capitalize(), _library.size()])
 	var sort_caption := "SORT: TIME" if newest_first else "SORT: NAME"
 	if _header_sort.text != sort_caption:
@@ -1260,8 +1286,11 @@ func _sync_pane(pane: String, records: Array[Dictionary], rows: Array[Button], p
 			var caption := "—" if record.is_empty() else "%s%s\n%s%s" % [_stamp(record.received_at), " *" if not record.routine and not record.read else "", record.title, " / SAMPLE" if record.sample else ""]
 			if row.text != caption:
 				row.text = caption
-			if row.get_meta("generated_display", {}) != record:
-				row.set_meta("generated_display", record)
+			# Retain the actual displayed projection, not unrelated record
+			# fields (routine read-state, expiry, validity or simulated size).
+			var display := _generated_display(record)
+			if row.get_meta("generated_display", {}) != display:
+				row.set_meta("generated_display", display)
 				row.queue_redraw()
 		_style_file_selection(row, selected)
 	prev.disabled = page_number == 0
@@ -1393,7 +1422,18 @@ func _restore_reader_scroll_after_layout(id: String, expanded: bool, scroll: int
 
 func _sync_viewer() -> void:
 	var record: Dictionary = _viewer_record
-	if _records_by_id.has(viewer_id) and not record.is_empty():
+	var available := _records_by_id.has(viewer_id) and not record.is_empty()
+	# Exact detached payload and cross-record attachment availability are
+	# independent of unrelated index revisions. Keep the current reader's
+	# native layout and body untouched when all visible inputs are equal.
+	# Resize signals still schedule overflow checks independently.
+	var target := _attachment_target(record) if available else ""
+	var key: Array = [viewer_id, available, record if available else {},
+		_records_by_id.get(viewer_id, {}).get("authored", false), target, reader_expanded]
+	if key == _viewer_sync_key:
+		return
+	_viewer_sync_key = key
+	if available:
 		var authored: bool = _records_by_id[viewer_id].authored
 		var mail := _is_authored_mail(record)
 		var media: bool = authored and record.category == "MEDIA"
@@ -1433,16 +1473,16 @@ func _sync_viewer() -> void:
 		_set_label_text(_viewer_meta, _metadata_text(record) if not mail else ("DEVELOPMENT PREVIEW / " if record.sample else "") + "RECEIVED " + _stamp(record.received_at))
 		var attachment: String = record.fields.attachment if mail and record.fields.get("attachment") is String else ""
 		_viewer_footer.visible = not attachment.is_empty()
-		var target := _attachment_target(record)
-		_viewer_attachment.text = attachment
+		if _viewer_attachment.text != attachment:
+			_viewer_attachment.text = attachment
 		_viewer_attachment.disabled = target.is_empty()
 		_viewer_attachment.set_command_binding([] if target.is_empty() else ["attachment", viewer_id, target, reader_expanded])
 		_set_label_text(_viewer_attachment_status, "NOT RETAINED LOCALLY" if target.is_empty() and not attachment.is_empty() else "")
 		# Use public record data only. Private authoring metadata never enters
 		# the visible reader, and archived packages do not claim installed state.
-		var key: Array = ["body", record.body] if not record.body.is_empty() else ["fields", mail, record.category, record.sample, record.size, record.fields.keys(), record.fields.values()]
-		if key != _viewer_content_key:
-			_viewer_content_key = key
+		var body_key: Array = ["body", record.body] if not record.body.is_empty() else ["fields", mail, record.category, record.sample, record.size, record.fields.keys(), record.fields.values()]
+		if body_key != _viewer_content_key:
+			_viewer_content_key = body_key
 			if not record.body.is_empty():
 				_set_label_text(_viewer_body, record.body)
 			elif media:

@@ -10,7 +10,7 @@ func _ready() -> void:
 	heading.add_theme_font_size_override("font_size", 17)
 	add_child(heading)
 	var note := Label.new()
-	note.text = "A1 / CARTRIDGE A / FLUSH DISPLAY / I4 — four-column detail grid"
+	note.text = "A1 / CARTRIDGE A / FLUSH DISPLAY / I4 — reader and library refinements"
 	note.add_theme_font_size_override("font_size", 12)
 	add_child(note)
 	var toolbar := HBoxContainer.new()
@@ -24,7 +24,7 @@ func _ready() -> void:
 	add_child(sample)
 	fixture.item_selected.connect(sample.set_fixture)
 	var instructions := Label.new()
-	instructions.text = "Click a generated report to read it; click a binder to browse; click a file to select, OPEN to read.\nRECORD INDEX restores the originating library or report overview. All records and controls are synthetic."
+	instructions.text = "Click a generated report to read it; click a binder to browse; click a file to select, OPEN to read.\nEXPAND / COLLAPSE changes only reader height. PREV / NEXT opens adjacent records; RECORD INDEX returns. All records are synthetic."
 	instructions.add_theme_font_size_override("font_size", 11)
 	add_child(instructions)
 
@@ -80,6 +80,7 @@ class ArchiveStudy:
 		"D7C04004812.VTR", "Station exterior inspection recording.VTR",
 		"D7C04004814.VTR", "D7C04004815.VTR", "D7C04004816.VTR",
 		"D7C04004817.VTR", "D7C04004818.VTR", "D7C04004819.VTR"]
+	const LONG_MANUAL := "01 / OPERATING GUIDANCE\nInspect the equipment indication before issuing commands. Confirm the reported configuration and operating state. Refer to the applicable equipment procedure before servicing.\n\n02 / RECORD IDENTIFICATION\nThe operator should distinguish an observation from a command outcome. Record the source, issue time and any applicable revision before using an archived observation. Retained information is not necessarily current.\n\n03 / LOCAL REFERENCES\nConsult the relevant manual before requesting equipment service. Compare the indicated equipment identity with the procedure heading. Where information is unavailable, obtain a valid reference rather than assuming a nominal value.\n\n04 / HANDOVER\nRecord outstanding inspection requests and unresolved questions. Distinguish confirmed observations from proposed actions. Preserve the relevant record identity for the next operator.\n\n05 / END OF SPECIMEN\nThis long document is synthetic workshop text for checking the reading surface, paragraph spacing and overflow. It is not a production equipment manual."
 	const INDEX_ROWS := 3
 	const INDEX_ROW_HEIGHT := 52.0
 	var empty := false
@@ -91,6 +92,10 @@ class ArchiveStudy:
 	var report := -1
 	var file := -1
 	var reading := false
+	var expanded := false
+	var body_scroll: ScrollContainer
+	var body_label: Label
+	var body_key := ""
 	var software := false
 	var newest_first := true
 	var page := 0
@@ -111,6 +116,9 @@ class ArchiveStudy:
 		_make_cap("prev", "PREV", _page.bind(-1))
 		_make_cap("next", "NEXT", _page.bind(1))
 		_make_cap("open", "OPEN", _open_file)
+		_make_cap("expand", "EXPAND", _toggle_expand)
+		_make_cap("reader_prev", "PREV", _step_reader.bind(-1))
+		_make_cap("reader_next", "NEXT", _step_reader.bind(1))
 		for index in range(7):
 			rows.append(_target(_read_report.bind(index)))
 		for index in range(NAMES.size()):
@@ -124,6 +132,18 @@ class ArchiveStudy:
 		index_scroll.step = 1.0
 		add_child(index_scroll)
 		index_scroll.value_changed.connect(_scroll_changed)
+		body_scroll = ScrollContainer.new()
+		body_scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
+		body_scroll.vertical_scroll_mode = ScrollContainer.SCROLL_MODE_AUTO
+		add_child(body_scroll)
+		body_label = Label.new()
+		body_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+		body_label.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		body_label.add_theme_font_override("font", P.technical_font())
+		body_label.add_theme_font_size_override("font_size", 12)
+		body_label.add_theme_constant_override("line_spacing", 4)
+		body_scroll.add_child(body_label)
+		body_scroll.hide()
 		_style_scroll()
 		resized.connect(refresh)
 		refresh.call_deferred()
@@ -161,11 +181,16 @@ class ArchiveStudy:
 		queue_redraw()
 
 	func _style_scroll() -> void:
-		index_scroll.add_theme_stylebox_override("scroll",P.style(palette_id,"panel","border"))
-		index_scroll.add_theme_stylebox_override("scroll_focus",P.style(palette_id,"panel","border"))
-		index_scroll.add_theme_stylebox_override("grabber",P.style(palette_id,"panel_alt","border_bright"))
-		index_scroll.add_theme_stylebox_override("grabber_highlight",P.style(palette_id,"active_bg","accent"))
-		index_scroll.add_theme_stylebox_override("grabber_pressed",P.style(palette_id,"active_bg","accent"))
+		for bar in [index_scroll, body_scroll.get_v_scroll_bar()]:
+			bar.custom_minimum_size.x = 11
+			for state in ["scroll", "scroll_focus", "grabber", "grabber_highlight", "grabber_pressed"]:
+				var fill := "panel" if state.begins_with("scroll") else ("panel_alt" if state == "grabber" else "active_bg")
+				var border := "border" if state.begins_with("scroll") else ("border_bright" if state == "grabber" else "accent")
+				var style := P.style(palette_id,fill,border)
+				style.content_margin_left = 0
+				style.content_margin_right = 0
+				bar.add_theme_stylebox_override(state,style)
+		body_label.add_theme_color_override("font_color",P.color(palette_id,"text"))
 
 	func set_fixture(index: int) -> void:
 		empty = index == 1
@@ -175,6 +200,7 @@ class ArchiveStudy:
 		report = -1
 		file = -1
 		reading = false
+		expanded = false
 		page = 0
 		read_reports.clear()
 		read_files.clear()
@@ -182,6 +208,7 @@ class ArchiveStudy:
 
 	func _set_workspace(value: bool) -> void:
 		software = value
+		expanded = false
 		scroll_row = 0
 		category = -1
 		report = -1
@@ -192,15 +219,22 @@ class ArchiveStudy:
 	func _context() -> void:
 		if reading:
 			reading = false
+			expanded = false
 			report = -1
 		else:
+			var selected_title := str(_category_files()[file]) if file >= 0 else ""
 			newest_first = not newest_first
-			file = -1
+			file = _category_files().find(selected_title) if not selected_title.is_empty() else -1
 			scroll_row = 0
+			_reveal_file()
 		refresh()
 
 	func _page(delta: int) -> void:
 		page = clampi(page + delta, 0, 0 if empty else 1)
+		if reading:
+			reading = false
+			expanded = false
+			report = -1
 		refresh()
 
 	func _read_report(index: int) -> void:
@@ -217,6 +251,7 @@ class ArchiveStudy:
 
 	func _select_binder(index: int) -> void:
 		category = -1 if category == index and not reading else index
+		expanded = false
 		scroll_row = 0
 		file = -1
 		report = -1
@@ -282,10 +317,46 @@ class ArchiveStudy:
 			_open_file()
 
 	func _open_file() -> void:
-		if category >= 0 and file >= 0 and not empty:
+		if category >= 0 and file >= 0 and file < _category_files().size() and not empty:
 			reading = true
 			read_files[_category_files()[file]] = category
 			refresh()
+
+	func _toggle_expand() -> void:
+		if reading:
+			expanded = not expanded
+			refresh()
+
+	func _reader_index() -> int:
+		return report if report >= 0 else file
+
+	func _reader_count() -> int:
+		return REPORTS.size() if report >= 0 else _category_files().size()
+
+	func _reveal_file() -> void:
+		if file < 0:
+			return
+		var row := floori(float(file)/INDEX_COLUMNS)
+		if row < scroll_row:
+			scroll_row = row
+		elif row >= scroll_row + INDEX_ROWS:
+			scroll_row = row - INDEX_ROWS + 1
+
+	func _step_reader(delta: int) -> void:
+		if not reading:
+			return
+		var target := _reader_index() + delta
+		if target < 0 or target >= _reader_count():
+			return
+		if report >= 0:
+			report = target
+			page = floori(float(report)/7)
+			read_reports[report] = true
+		else:
+			file = target
+			read_files[_category_files()[file]] = category
+			_reveal_file()
+		refresh()
 
 	func _left_width() -> float:
 		return 276.0
@@ -326,10 +397,16 @@ class ArchiveStudy:
 		caps.next.disabled = empty or page == 1
 		_put(caps.open, Rect2(size.x - 81, 384, 65, 24), not software and category >= 0 and not reading)
 		caps.open.disabled = file < 0
+		caps.expand.text = "COLLAPSE" if expanded else "EXPAND"
+		_put(caps.expand,Rect2(346,3,88,28),reading and not software)
+		_put(caps.reader_prev,Rect2(size.x-124,384,52,24),reading and not software)
+		_put(caps.reader_next,Rect2(size.x-68,384,52,24),reading and not software)
+		caps.reader_prev.disabled = _reader_index() <= 0
+		caps.reader_next.disabled = _reader_index() >= _reader_count()-1
 		for index in range(rows.size()):
 			_put(rows[index], _row_rect(index), not software and not empty and page * 7 + index < REPORTS.size())
 		for index in range(binders.size()):
-			_put(binders[index], _binder_rect(index), not software)
+			_put(binders[index], _binder_rect(index), not software and not (reading and expanded))
 		var browsing := not software and not reading and category >= 0
 		var records := _category_files()
 		var total_rows := _total_rows()
@@ -342,6 +419,7 @@ class ArchiveStudy:
 		_put(index_scroll,Rect2(size.x-29,200,11,156),browsing and total_rows > INDEX_ROWS)
 		for slot in range(files.size()):
 			_put(files[slot], _file_rect(slot), browsing and slot < INDEX_COLUMNS * INDEX_ROWS and _absolute_file(slot) < records.size())
+		_sync_reader_body()
 		queue_redraw()
 
 	func _ink(role: String) -> Color:
@@ -401,12 +479,47 @@ class ArchiveStudy:
 			lines.append(line)
 		return lines
 
-	func _body(x: float, y: float, value: String, limit: float, fs: int = 12) -> void:
-		for line in _wrap(value, size.x - x - 23, fs):
-			if y > limit:
-				break
-			_text(x,y,line,fs,"text",size.x-x-23)
-			y += 18
+	# Real bounded scroll surface; the metadata and reader footer stay fixed.
+	func _sync_reader_body() -> void:
+		var shown := reading and not software and (report >= 0 or (category >= 0 and category != 3 and file >= 0))
+		body_scroll.visible = shown
+		if not shown:
+			body_key = ""
+			return
+		var content := ""
+		var top := 269.0
+		var key := ""
+		if report >= 0:
+			key = "report:%d" % report
+			content = REPORTS[report][3]
+			top = 268
+		else:
+			var subject: String = _category_files()[file]
+			key = "%d:%s" % [category,subject]
+			match category:
+				0:
+					content = LONG_MANUAL
+					top = 253
+				1:
+					content = "I cant really vouch for the content but this is the forward of the latest entertainment update.\n\nIt consists of 20 payloads. So I'll let it crawl through the network. It's probably going to take some time." if subject == FILES[1][0] else "Synthetic correspondence for evaluating the message reader."
+					top = 250
+				2:
+					content = "Package metadata and description are shown independently of installation. This specimen has no executable payload."
+					top = 296
+				4:
+					content = "Local reference directory.\n\nThis specimen illustrates the document reading layout. No node identities are supplied by the workshop."
+					top = 253
+				5:
+					content = "Research summary / synthetic specimen.\n\nDocument text is presented in authored case with stable margins and a separate metadata band."
+					top = 253
+		if expanded:
+			top -= 110
+		_put(body_scroll,Rect2(_right_x()+18,top,size.x-_right_x()-38,375-top))
+		if key != body_key:
+			body_key = key
+			body_label.text = content
+			body_scroll.scroll_vertical = 0
+	
 
 	func _draw_binder(index: int) -> void:
 		var rect := _binder_rect(index)
@@ -490,16 +603,21 @@ class ArchiveStudy:
 		_text(_left_width()-82,405,"%02d / %02d" % [page+1,1 if empty else 2],10,"muted")
 		# One common mounting plate for the shelf and contextual screen.
 		_plate(Rect2(rx,44,rw,376))
-		_section(rx+8,57,"TECHNICAL LIBRARY","LOCAL",size.x-9)
-		draw_rect(Rect2(rx+5,65,rw-10,93),_ink("background"))
-		_line(Vector2(rx+5,158),Vector2(size.x-5,158),"border_bright")
-		for index in range(NAMES.size()):
-			_draw_binder(index)
-		# Deliberately reserve the remaining shelf for real future categories.
-		_screen(Rect2(rx+4,162,rw-8,254))
+		if not (reading and expanded):
+			_section(rx+8,57,"TECHNICAL LIBRARY","LOCAL",size.x-9)
+			draw_rect(Rect2(rx+5,65,rw-10,93),_ink("background"))
+			_line(Vector2(rx+5,158),Vector2(size.x-5,158),"border_bright")
+			for index in range(NAMES.size()):
+				_draw_binder(index)
+			_draw_library_summary()
+		var screen_top := 52 if reading and expanded else 162
+		_screen(Rect2(rx+4,screen_top,rw-8,416-screen_top))
 		var x := rx+18
 		if reading:
+			if expanded:
+				draw_set_transform(Vector2(0,-110))
 			_draw_reader(x)
+			draw_set_transform(Vector2.ZERO)
 		elif category >= 0:
 			_draw_browser(x)
 		else:
@@ -513,6 +631,27 @@ class ArchiveStudy:
 			_text(x+155,267,"%02d" % (0 if empty else REPORTS.size()),12,"text")
 			_text(x,287,"LIBRARY RECORDS",11,"muted")
 			_text(x+155,287,"%02d" % library_count,12,"text")
+
+	# Six defined cartridges plus two unmarked future positions.
+	# Counts are derived from the same fixture records, not storage capacity.
+	func _draw_library_summary() -> void:
+		var x := _right_x()+8+8*49
+		var right := size.x-12
+		_line(Vector2(x,69),Vector2(x,153))
+		x += 8
+		_text(x,78,"LIBRARY INDEX",9,"muted")
+		_text(right-76,78,"FILES",9,"muted",36,HORIZONTAL_ALIGNMENT_RIGHT)
+		_text(right-36,78,"NEW",9,"muted",36,HORIZONTAL_ALIGNMENT_RIGHT)
+		for index in range(NAMES.size()):
+			var count := 0 if empty else _files_for(index).size()
+			var unread := count
+			for read_category in read_files.values():
+				if read_category == index:
+					unread -= 1
+			var y := 90+index*12
+			_text(x,y,NAMES[index],10,"text",right-x-80)
+			_text(right-76,y,"%02d" % count,10,"text",36,HORIZONTAL_ALIGNMENT_RIGHT)
+			_text(right-36,y,"%02d" % unread,10,"accent" if unread>0 else "muted",36,HORIZONTAL_ALIGNMENT_RIGHT)
 
 	const TYPES = ["DOCUMENT / MANUAL", "CORRESPONDENCE", "SOFTWARE PACKAGE", "VTR MEDIA", "DIRECTORY", "RESEARCH DOCUMENT"]
 
@@ -583,13 +722,12 @@ class ArchiveStudy:
 			_field(x,234,"SOURCE","WX-01")
 			_field(x,251,"ISSUED",item[1])
 			_line(Vector2(x,260),Vector2(size.x-18,260))
-			_body(x,280,item[3],370)
 			_reader_footer(x,"LOCAL OBSERVATION / GENERATED RECORD")
 			return
 		var subject: String = _category_files()[file]
 		match category:
 			0:
-				_draw_document(x,subject,"Technical manual","REVISION","01 / WORKSHOP EXAMPLE","01 / OPERATING GUIDANCE\nInspect the equipment indication before issuing commands. Confirm the reported configuration and operating state.\n\nRefer to the applicable equipment procedure before servicing.")
+				_draw_document(x,subject,"Technical manual","REVISION","01 / WORKSHOP EXAMPLE")
 			1:
 				_draw_message(x,subject)
 			2:
@@ -597,13 +735,16 @@ class ArchiveStudy:
 			3:
 				_draw_media(x,subject)
 			4:
-				_draw_document(x,subject,"Directory record","CLASS","INFRASTRUCTURE","Local reference directory.\n\nThis specimen illustrates the document reading layout. No node identities are supplied by the workshop.")
+				_draw_document(x,subject,"Directory record","CLASS","INFRASTRUCTURE")
 			5:
-				_draw_document(x,subject,"Research document","CLASS","ENVIRONMENTAL","Research summary / synthetic specimen.\n\nDocument text is presented in authored case with stable margins and a separate metadata band.")
+				_draw_document(x,subject,"Research document","CLASS","ENVIRONMENTAL")
 
 	func _reader_footer(x: float, value: String, role: String = "muted") -> void:
+		# Metadata may be shifted upwards, but navigation stays at the bottom.
+		draw_set_transform(Vector2.ZERO)
 		_line(Vector2(x,379),Vector2(size.x-18,379))
-		_text(x,399,value,11,role,size.x-x-20)
+		_text(x,399,value,11,role,size.x-x-202)
+		_text(size.x-198,399,"%02d / %02d" % [_reader_index()+1,_reader_count()],10,"muted",66,HORIZONTAL_ALIGNMENT_RIGHT)
 
 	func _draw_message(x: float, subject: String) -> void:
 		_screen_title(x,"Message reader","CORRESPONDENCE")
@@ -611,19 +752,16 @@ class ArchiveStudy:
 		var sample_message := subject == FILES[1][0]
 		_field(x,232,"SENDER","NET:7C04.91B2 / ID:Mel" if sample_message else "WORKSHOP FIXTURE")
 		_line(Vector2(x,242),Vector2(size.x-18,242))
-		var body := "I cant really vouch for the content but this is the forward of the latest entertainment update.\n\nIt consists of 20 payloads. So I'll let it crawl through the network. It's probably going to take some time." if sample_message else "Synthetic correspondence for evaluating the message reader."
-		_body(x,260,body,370)
 		if sample_message:
 			_reader_footer(x,"ATTACHMENT   D7C04004808.VTR","accent")
 		else:
 			_reader_footer(x,"LOCAL MESSAGE")
 
-	func _draw_document(x: float, subject: String, mode: String, key: String, value: String, body: String) -> void:
+	func _draw_document(x: float, subject: String, mode: String, key: String, value: String) -> void:
 		_screen_title(x,mode,"DOCUMENT")
 		_text(x,215,subject,16,"text_bright",size.x-x-22)
 		_field(x,235,key,value)
 		_line(Vector2(x,245),Vector2(size.x-18,245))
-		_body(x,265,body,370)
 		_reader_footer(x,"LOCAL DOCUMENT / WORKSHOP SPECIMEN")
 
 	func _draw_package(x: float, subject: String) -> void:
@@ -635,16 +773,15 @@ class ArchiveStudy:
 		_field(tx,255,"VERSION","WORKSHOP EXAMPLE")
 		_field(tx,272,"STATE","LOCAL PACKAGE / NOT INSTALLED")
 		_line(Vector2(x,288),Vector2(size.x-18,288))
-		_body(x,308,"Package metadata and description are shown independently of installation. This specimen has no executable payload.",370)
 		_reader_footer(x,"INSPECTION ONLY / NO INSTALL ACTION")
 
 	func _draw_media(x: float, subject: String) -> void:
 		_screen_title(x,"Media viewer","VTR")
 		var available_width := size.x - x - 20
-		var viewport := Rect2(x,204,minf(available_width*0.58,276.0),153)
+		var viewport := Rect2(x,204,minf(available_width*0.58,340.0 if expanded else 276.0),263 if expanded else 153)
 		draw_rect(viewport,_ink("background"))
 		draw_rect(viewport,_ink("border"),false)
-		_text(viewport.position.x+8,viewport.position.y+79,"NO PREVIEW PAYLOAD",11,"muted",viewport.size.x-16,HORIZONTAL_ALIGNMENT_CENTER)
+		_text(viewport.position.x+8,viewport.position.y+viewport.size.y*0.5+4,"NO PREVIEW PAYLOAD",11,"muted",viewport.size.x-16,HORIZONTAL_ALIGNMENT_CENTER)
 		var tx := viewport.end.x + 14
 		_text(tx,219,"FILE",10,"muted")
 		_text(tx,236,subject,12,"text_bright",size.x-tx-20)

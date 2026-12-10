@@ -7,6 +7,7 @@ signal maintenance_mode_requested
 const Keys = preload("res://ui/mfd_keys.gd")
 const Palettes = preload("res://ui/palettes.gd")
 const Softkey = preload("res://ui/mfd_softkey.gd")
+const TactileSoftkey = preload("res://ui/instrumentation/instrument_softkey.gd")
 const AlertBar = preload("res://ui/alert_bar.gd")
 const MaintenanceToggle = preload("res://ui/maintenance_toggle.gd")
 
@@ -189,7 +190,7 @@ func _refresh_fps_overlay() -> void:
 		fps_status.text = "%d FPS" % Engine.get_frames_per_second()
 
 func _new_button(slot: int) -> Softkey:
-	var button := Softkey.new()
+	var button := TactileSoftkey.new()
 	button.command_pressed.connect(func() -> void: slot_pressed.emit(slot))
 	buttons.append(button)
 	return button

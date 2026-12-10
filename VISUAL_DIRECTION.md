@@ -88,7 +88,7 @@ Use sharp rectangular mounted caps, a restrained bevel/recess and actual depress
 
 Latching/mode controls use a dedicated lamp gutter; the lamp reports supplied equipment/configuration state, not the success of a click. Keep observed state, selection, availability, accepted command and actual completion independent. Reuse native controls and the owning validated press/release dispatcher, including input identity and cancellation. Specialized routing sockets, preview/paging controls and artwork hit regions need not become generic caps.
 
-**MFD:** retain the hardware-aligned slot geometry in [MFD_INTERFACE.md](MFD_INTERFACE.md). Horizontal keys use the mounted cartridge, inset upper-right indicator (or contextual detail), no lower light rail and a single centered vertical light at each end for subsystem selection. Side keys use a shallow flush cap with mounting shoulders and a recessed longitudinal light channel. Do not copy the full-size bezel into the narrow rail. Shell migration is separate from individual instrument adoption.
+**MFD:** retain the hardware-aligned slot geometry in [MFD_INTERFACE.md](MFD_INTERFACE.md). Horizontal keys use the mounted cartridge, inset upper-right indicator (or contextual detail), no lower light rail and a single centered vertical light at each end for subsystem selection. Side keys use a shallow flush cap with mounting shoulders and a recessed longitudinal light channel. Do not copy the full-size bezel into the narrow rail. The shared shell uses the accepted horizontal and side-key renderer on all screens; this adoption is independent of individual instrument modernization.
 
 ### Annunciators, progress and equipment status
 
@@ -109,7 +109,7 @@ Use the existing [ui/instrumentation](the-bunker-game/ui/instrumentation/) libra
 | `instrument_button.gd`, `compact_instrument_button.gd` | Full-size validated CommandButton or appearance-only native Button for an existing validated dispatcher. |
 | `instrument_draw.gd` | Cap/lens profiles, recessed backplate, faceplate, equipment designation, local marker, route arrow, capacity/bipolar and completion painters. |
 | `instrument_typography.gd` | `layout_fields` / `layout_field_lines` for explicit conventional/status/numeric fields, `layout_recessed_display` / `draw_recessed_display` for installed numeric windows, `draw_prepared_readout` for retained replay. Use conventional text runs for inline numerical values. |
-| `instrument_softkey.gd` | Approved MFD renderer, with existing command binding behavior. |
+| `instrument_softkey.gd` | Shared production and workshop MFD renderer, with existing command binding behavior. |
 | [COMMS overview](the-bunker-game/ui/communications_overview.gd), [workshop](the-bunker-game/workshops/visual_workshop.gd), [instrumentation checks](the-bunker-game/tests/instrumentation_checks.gd) | Actual compact production composition, matching synthetic specimens, geometry/semantic and retention assertions. |
 
 For a requested modernization:

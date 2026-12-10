@@ -5,6 +5,7 @@ const InstrumentButton = preload("res://ui/instrumentation/instrument_button.gd"
 const CompactCap = preload("res://ui/instrumentation/compact_instrument_button.gd")
 const Draw = preload("res://ui/instrumentation/instrument_draw.gd")
 const Softkey = preload("res://ui/instrumentation/instrument_softkey.gd")
+const Shell = preload("res://ui/mfd_shell.gd")
 const Workshop = preload("res://workshops/visual_workshop.tscn")
 const P = preload("res://ui/palettes.gd")
 const Resources = preload("res://ui/presentation_resources.gd")
@@ -315,5 +316,22 @@ static func run(tree: SceneTree, check: Callable) -> void:
 				tabs[group].pressed.emit()
 				await tree.process_frame
 			check.call(workshop.latch.palette_id == id and workshop.mfd_keys[0].palette_id == id and workshop.register_samples[0].palette_id == id and workshop.compact_specimens[0].palette_id == id and workshop.compact_matrix.palette_id == id, "Shared specimens follow palette " + id)
+	# The live shell and workshop must use the same accepted painter. The
+	# existing interface smoke suite separately checks layout and real input.
+	var shell := Shell.new()
+	tree.root.add_child(shell)
+	var captions: Array[String] = ["MAIN", "ELECTRICAL", "COMMS", "", "LOGISTICS", "DATA", "CONFIG", "BACK", "", "DIAG"]
+	shell.configure_slots(captions, false, 2)
+	shell.buttons[5].set_detail("03 NEW")
+	for id in P.IDS:
+		shell.apply_palette(id)
+		await tree.process_frame
+		check.call(shell.buttons.size() == 10, "Production shell retains ten physical keys")
+		for slot in range(shell.buttons.size()):
+			var button = shell.buttons[slot]
+			check.call(button.get_script() == Softkey and button.palette_id == id, "Production slot uses the accepted tactile renderer and palette")
+			check.call(button.vertical == (slot >= 7) and button.command == captions[slot] and button.disabled == captions[slot].is_empty() and button.subsystem_active == (slot == 2), "Tactile adoption preserves physical slot and command state")
+		check.call(shell.buttons[5].detail == "03 NEW", "Tactile adoption retains contextual detail")
+	shell.free()
 	workshop.free()
 	await tree.process_frame

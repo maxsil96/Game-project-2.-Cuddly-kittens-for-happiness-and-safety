@@ -36,7 +36,20 @@ func apply_palette(id: String) -> void:
 	if _palette == id:
 		return
 	_palette = id
-	Console.style_status_command(self, id)
+	# Read as lettering on the recessed display, not a separate cap.
+	# Empty styleboxes retain the original margins and native hit geometry.
+	var display_style := StyleBoxEmpty.new()
+	display_style.content_margin_left = 5
+	display_style.content_margin_right = 5
+	display_style.content_margin_top = 0
+	display_style.content_margin_bottom = 0
+	for mode in ["normal", "hover", "pressed", "hover_pressed", "disabled", "focus"]:
+		add_theme_stylebox_override(mode, display_style)
+	add_theme_color_override("font_color", P.color(id, "text"))
+	add_theme_color_override("font_hover_color", P.color(id, "text_bright"))
+	add_theme_color_override("font_pressed_color", P.color(id, "accent"))
+	add_theme_color_override("font_hover_pressed_color", P.color(id, "accent"))
+	add_theme_color_override("font_disabled_color", P.color(id, "muted"))
 	_schedule_layout()
 
 func set_datetime(stamp: Dictionary) -> void:

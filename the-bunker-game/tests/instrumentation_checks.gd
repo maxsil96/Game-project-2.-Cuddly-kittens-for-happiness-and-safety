@@ -342,6 +342,10 @@ static func _check_live_shell(tree: SceneTree, check: Callable) -> void:
 		shell.apply_palette(palette_id)
 		await tree.process_frame
 		check.call(shell.execution_indicator.palette_id == palette_id and shell.alert_bar.palette_id == palette_id and shell.maintenance_toggle.palette_id == palette_id, "All live shell painters follow palette")
+		for mode in ["normal", "hover", "pressed", "hover_pressed", "disabled", "focus"]:
+			check.call(shell.station_clock.get_theme_stylebox(mode) is StyleBoxEmpty, "Station clock has no separate frame or fill in any interaction state")
+		check.call(shell.station_clock.get_theme_color("font_color") == P.color(palette_id, "text") and shell.station_clock.get_theme_color("font_pressed_color") == P.color(palette_id, "accent"), "Clock lettering and pointer feedback follow palette")
+		check.call(shell.time_status.get_theme_stylebox("normal") is StyleBoxFlat, "TIME retains its independent tactile cap")
 		for slot in range(shell.buttons.size()):
 			var tile := shell.buttons[slot]
 			check.call(tile.get_script() == Softkey and tile.palette_id == palette_id, "Production slot uses the accepted tactile renderer and palette")

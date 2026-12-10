@@ -202,7 +202,8 @@ func _ready() -> void:
 	add_child(station_session)
 	station_session.readings_changed.connect(_refresh_overview)
 	_baked_rendering_requested = default_baked_rendering(OS.get_cmdline_user_args(), DisplayServer.get_name() != "headless")
-	_data_baking_pilot = default_data_baking(OS.get_cmdline_user_args(), DisplayServer.get_name() != "headless")
+	var data_graphical := DisplayServer.get_name() != "headless" and not Engine.is_embedded_in_editor() and RenderingServer.get_current_rendering_method() == "gl_compatibility"
+	_data_baking_pilot = default_data_baking(OS.get_cmdline_user_args(), data_graphical)
 	_data_compact_pilot = _data_baking_pilot
 	shell = Shell.new()
 	add_child(shell)

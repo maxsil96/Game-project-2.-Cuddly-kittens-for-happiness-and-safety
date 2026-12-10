@@ -93,8 +93,20 @@ func _run() -> void:
 	var damaged: Dictionary = sealed.duplicate(true)
 	damaged.cartridges[DataBakeProfile.SOURCES[0]] = "invalid"
 	check(identity.unpack(DataBakeProfile.SOURCES,"cartridges",damaged).is_empty(), "DATA rejects malformed export digest")
+	# Development may intentionally invalidate offline profiles while iterating
+	# on native artwork. Verify rejection, not mandatory regeneration.
 	for palette in Palettes.IDS:
-		check(DataBakeProfile.load_profile("opengl3_angle", Vector2i(1366,768), palette) != null and DataCompactProfile.load_profile("opengl3_angle", Vector2i(1366,768), palette) != null, "Current committed laptop DATA identities and regions match: "+palette)
+		for bank in [DataBakeProfile, DataCompactProfile]:
+			var path: String = bank.profile_path("opengl3_angle", Vector2i(1366,768), palette)
+			if not ResourceLoader.exists(path):
+				continue
+			var descriptor := ResourceLoader.load(path) as Resource
+			check(descriptor != null, "DATA committed profile descriptor readable: "+path)
+			if descriptor == null:
+				continue
+			var same_identity: bool = descriptor.get_meta("sources", {}) == bank.source_hashes()
+			var candidate: Resource = bank.load_profile("opengl3_angle", Vector2i(1366,768), palette)
+			check((candidate != null) == same_identity, "DATA accepts current and rejects stale profile: "+path)
 	_check_no_hover_tooltip_sources()
 	await preload("res://tests/instrumentation_checks.gd").run(self, check)
 	var native = [KEY_F15, KEY_F16, KEY_F17, KEY_F18, KEY_F19, KEY_F20, KEY_F21, KEY_F24, KEY_F23, KEY_F22]

@@ -5823,6 +5823,7 @@ func _test_baked_debug_switch() -> void:
 		await process_frame
 	var status: Dictionary = app._baked_rendering_status()
 	check(status.requested and status.total == 12 and status.baked == 0, "Headless missing profile reports fallback rather than baked coverage")
+	check(app.shell.status.text.begins_with("BAKED 0/12"), "Renderer switch reports actual coverage in footer")
 	app._configuration_setting("baked_rendering",false)
 	check(not app._baked_rendering_requested and not app.shell._baked_pilot, "Debug menu restores procedural")
 	app.queue_free()

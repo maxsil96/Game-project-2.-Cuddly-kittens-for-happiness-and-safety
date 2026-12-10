@@ -110,7 +110,9 @@ func _fail(reason: String) -> void:
 	_layout_view.render_target_update_mode = SubViewport.UPDATE_DISABLED
 
 static func logical_size(physical: Vector2i) -> Vector2i:
-	return Vector2i(roundi(float(physical.x)*600.0/physical.y),600)
+	# Window canvas-items/expand uses truncated expanded logical extents.
+	# 2560×1440 is 1066×600, not the nearest integer 1067×600.
+	return Vector2i(floori(float(physical.x)*600.0/physical.y),600)
 
 # Compare outside-crop capture pixels to an actual backdrop sample.
 static func outside_matches(image: Image, backdrop: Image, crop: Rect2i) -> bool:

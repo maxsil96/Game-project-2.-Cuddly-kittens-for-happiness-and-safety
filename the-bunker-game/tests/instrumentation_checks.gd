@@ -503,7 +503,9 @@ static func _check_bake_probe_math(check: Callable) -> void:
 	check.call(lut.valid and lut.distinct_color_tuples == 2 and lut.ambiguous_amber_colors == 1 and lut.fits_8bit_index, "Palette tuple audit detects ambiguous reference colors")
 
 static func _check_baked_profile(check: Callable) -> void:
+	check.call(BakeGenerator.logical_size(Vector2i(1024,600)) == Vector2i(1024,600), "Bake generator preserves native logical size")
 	check.call(BakeGenerator.logical_size(Vector2i(1366,768)) == Vector2i(1067,600), "Bake generator uses expanded logical size")
+	check.call(BakeGenerator.logical_size(Vector2i(2560,1440)) == Vector2i(1066,600), "Bake generator truncates desktop expanded logical width")
 	check.call(BakedProfile.state_id(false,false,true).is_empty() and BakedProfile.state_id(true,true,true) == "selected_pressed", "Unsupported disabled-selected state falls back")
 	var t := Transform2D(0.0,Vector2(1.28,1.28),0.0,Vector2(10.24,712.96))
 	var extent := Vector2(145,38)

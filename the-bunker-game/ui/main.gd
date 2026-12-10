@@ -146,6 +146,7 @@ var _graphics_uncapped := false
 # Developer-only presentation policy, retained across navigation/session changes.
 var _baked_rendering_requested := false
 var _baked_switch_generation := 0
+var _baked_rendering_notice := ""
 var _graphics_isolation: GraphicsIsolation
 var _graphics_isolation_baseline: Dictionary = {}
 var _graphics_isolation_environment: Dictionary = {}
@@ -319,7 +320,7 @@ func _update_baked_debug_menu() -> void:
 
 func _report_baked_switch(generation: int) -> void:
 	# Deferred shell resource selection and coalesced CanvasItem redraws
-	# settle before reporting effective coverage. No gameplay overlay.
+	# settle before reporting effective coverage in the existing footer strip.
 	for i in range(3):
 		await get_tree().process_frame
 	if generation != _baked_switch_generation or not is_inside_tree():
@@ -327,6 +328,13 @@ func _report_baked_switch(generation: int) -> void:
 	var status := _baked_rendering_status()
 	_update_baked_debug_menu()
 	print("DEBUG RENDERER: %s | %d/%d baked | %s" % ["BAKED" if status.requested else "PROCEDURAL",status.baked,status.total,str(status.counts)])
+	_baked_rendering_notice = "BAKED %d/%d" % [status.baked,status.total] if status.requested else "PROCEDURAL"
+	_update_status()
+	await get_tree().create_timer(3.0, true, false, true).timeout
+	if generation != _baked_switch_generation or not is_inside_tree():
+		return
+	_baked_rendering_notice = ""
+	_update_status()
 
 func _subsystem_for(instrument: String) -> String:
 	while PARENTS.has(instrument) and PARENTS[instrument] != "home":
@@ -2518,6 +2526,9 @@ func _update_status() -> void:
 		time_caption = "TEST / GRAPHICS"
 	shell.configure_time_rate(time_caption, station_session.time_rate(), _time_rate_available())
 	var notices := PackedStringArray()
+	# Reuse the zero-minimum notice area without moving controls or changing artwork.
+	if not _baked_rendering_notice.is_empty() and _graphics_isolation == null and not _profile_benchmark.running and _profile_capture == null:
+		notices.append(_baked_rendering_notice)
 	for notice in [_vsync_notice, _notice, _resolution_notice]:
 		if not notice.is_empty():
 			notices.append(notice)

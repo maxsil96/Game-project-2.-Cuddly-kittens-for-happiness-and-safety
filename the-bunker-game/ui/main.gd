@@ -174,6 +174,11 @@ var _vsync_notice := ""
 func _ready() -> void:
 	set_process(false)
 	_previous_max_fps = Engine.max_fps
+	# Explicit opt-in developer entry works in release exports too. A nested
+	# fixture app must not recursively redirect into the diagnostic scene.
+	if get_parent() == get_tree().root and OS.get_cmdline_user_args().has("--shell-bake-acceptance"):
+		get_tree().change_scene_to_file.call_deferred("res://tests/shell_bake_acceptance.tscn")
+		return
 	var error: Error = preferences.load_settings()
 	if error != OK and error != ERR_FILE_NOT_FOUND:
 		_notice = "PREFERENCES UNREADABLE — DEFAULTS LOADED"

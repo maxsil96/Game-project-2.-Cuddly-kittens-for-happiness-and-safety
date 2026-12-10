@@ -124,6 +124,7 @@ func _prepare(palette: String, context: String) -> bool:
 	if not is_instance_valid(_view):
 		return false
 	_view.set_cartridge_baking(false)
+	_view.set_compact_baking(false)
 	_fixture.app.shell._fps_timer.stop()
 	await _settle()
 	return _fixture._data_case_matches(context)

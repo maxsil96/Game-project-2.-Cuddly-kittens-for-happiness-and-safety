@@ -15,6 +15,7 @@ const P = preload("res://ui/palettes.gd")
 const Resources = preload("res://ui/presentation_resources.gd")
 const BakeProbe = preload("res://tests/shell_bake_probe.gd")
 const BakeGenerator = preload("res://tests/shell_bake_generate.gd")
+const BakeVerifier = preload("res://tests/shell_bake_verify.gd")
 const BakedProfile = preload("res://ui/instrumentation/shell_baked_profile.gd")
 
 static func run(tree: SceneTree, check: Callable) -> void:

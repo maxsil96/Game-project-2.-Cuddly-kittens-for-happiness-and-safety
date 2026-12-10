@@ -316,22 +316,26 @@ static func run(tree: SceneTree, check: Callable) -> void:
 				tabs[group].pressed.emit()
 				await tree.process_frame
 			check.call(workshop.latch.palette_id == id and workshop.mfd_keys[0].palette_id == id and workshop.register_samples[0].palette_id == id and workshop.compact_specimens[0].palette_id == id and workshop.compact_matrix.palette_id == id, "Shared specimens follow palette " + id)
-	# The live shell and workshop must use the same accepted painter. The
-	# existing interface smoke suite separately checks layout and real input.
+	workshop.free()
+	await tree.process_frame
+	await _check_live_shell(tree, check)
+
+# The live shell and workshop must use the same accepted painter.
+# Existing interface smoke tests separately check layout and real input.
+static func _check_live_shell(tree: SceneTree, check: Callable) -> void:
 	var shell := Shell.new()
 	tree.root.add_child(shell)
 	var captions: Array[String] = ["MAIN", "ELECTRICAL", "COMMS", "", "LOGISTICS", "DATA", "CONFIG", "BACK", "", "DIAG"]
 	shell.configure_slots(captions, false, 2)
 	shell.buttons[5].set_detail("03 NEW")
-	for id in P.IDS:
-		shell.apply_palette(id)
+	check.call(shell.buttons.size() == 10, "Production shell retains ten physical keys")
+	for palette_id in P.IDS:
+		shell.apply_palette(palette_id)
 		await tree.process_frame
-		check.call(shell.buttons.size() == 10, "Production shell retains ten physical keys")
 		for slot in range(shell.buttons.size()):
-			var button = shell.buttons[slot]
-			check.call(button.get_script() == Softkey and button.palette_id == id, "Production slot uses the accepted tactile renderer and palette")
-			check.call(button.vertical == (slot >= 7) and button.command == captions[slot] and button.disabled == captions[slot].is_empty() and button.subsystem_active == (slot == 2), "Tactile adoption preserves physical slot and command state")
+			var tile := shell.buttons[slot]
+			check.call(tile.get_script() == Softkey and tile.palette_id == palette_id, "Production slot uses the accepted tactile renderer and palette")
+			check.call(tile.vertical == (slot >= 7) and tile.command == captions[slot] and tile.disabled == captions[slot].is_empty() and tile.subsystem_active == (slot == 2), "Tactile adoption preserves physical slot and command state")
 		check.call(shell.buttons[5].detail == "03 NEW", "Tactile adoption retains contextual detail")
 	shell.free()
-	workshop.free()
 	await tree.process_frame

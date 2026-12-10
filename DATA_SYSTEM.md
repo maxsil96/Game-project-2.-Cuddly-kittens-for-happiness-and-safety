@@ -6,6 +6,12 @@
 
 Follow [DESIGN_PRINCIPLES.md](DESIGN_PRINCIPLES.md) and the [simulation development contract](ARCHITECTURE.md#simulation-development-contract). The archive should support meaningful investigation and operational decisions rather than require routine administrative work. The exact narrative, threat, station equipment and progression sequence remain open.
 
+## Agreed next development scope
+
+Refine the existing DATA instrument's borders, selected command treatments and placement, and investigate a recessed display treatment for the integrated reader. Develop visual alternatives with the visual-development workshop before selecting production artwork; retain the existing archive ownership, interaction and navigation contracts unless separately agreed.
+
+Introduce actual media playback for retained authored MEDIA records, with the option of locally supplied media payloads in a dedicated external directory. The precise asset mapping, supported formats, playback controls, missing-file behavior, resource lifetime and platform compatibility remain to be established. External payloads must not constitute arbitrary archive or host filesystem browsing, nor confer possession of records. Preserve fictional record identities independently of local payload availability. Add technical manuals and deliberately select the narrative/reference records present in a normal new station; their contents, initial provenance and read state remain to be agreed. Existing developer fixtures remain separate from normal initial content.
+
 ## Content and representation
 
 | Content category | Examples and intended uses |

@@ -114,6 +114,7 @@ func _run() -> void:
 	for id in Palettes.IDS:
 		check(Palettes.make_theme(id) != null, "Palette theme")
 	await _test_compact_shell_layout()
+	await _test_execution_indicator()
 	await _test_configuration_layout()
 	_test_prepared_strokes()
 	_test_mixed_geometry()
@@ -5637,6 +5638,57 @@ func _press_config_button(app: Control, caption: String) -> bool:
 			return true
 	return false
 
+func _test_execution_indicator() -> void:
+	var app = Scene.instantiate()
+	app.station_session = Session.new(TimingFixture.new())
+	root.add_child(app)
+	app.station_session.set_physics_process(false)
+	var session = app.station_session
+	var indicator = app.shell.execution_indicator
+	var phase: int = indicator.phase
+	var publications := [0]
+	session.readings_changed.connect(func() -> void: publications[0] += 1)
+	check(not app._execution_timer.is_stopped() and is_equal_approx(app._execution_timer.wait_time, 0.35), "COMP ACT uses bounded timer")
+	app._sample_execution()
+	check(indicator.phase == phase and publications[0] == 0, "No execution means no phase or publication")
+	session.set_time_rate(1)
+	session.advance_realtime(0.35)
+	var published: int = publications[0]
+	app._sample_execution()
+	phase = (phase + 1) % 128
+	check(indicator.phase == phase and publications[0] == published, "Accepted fractional advancement drives one bit without publishing readings")
+	app._sample_execution()
+	check(indicator.phase == phase, "Repeated sample without advancement is inert")
+	session.set_time_rate(5)
+	session.advance_realtime(0.35)
+	app._sample_execution()
+	phase = (phase + 1) % 128
+	check(indicator.phase == phase, "5x still advances at most one bit per sample")
+	app._dispatch(6)
+	check(session.is_config_paused() and app._execution_timer.is_stopped() and indicator.phase == phase, "CONFIG stops execution motion immediately")
+	session.advance_realtime(1.0)
+	app._sample_execution()
+	check(indicator.phase == phase, "Paused session cannot animate")
+	app._dispatch(0)
+	check(not session.is_config_paused() and not app._execution_timer.is_stopped() and app.shell.execution_indicator == indicator, "Leaving CONFIG retains the same widget and phase")
+	app._sample_execution()
+	check(indicator.phase == phase, "Resume has no catch-up")
+	session.advance_realtime(0.35)
+	app._sample_execution()
+	phase = (phase + 1) % 128
+	check(indicator.phase == phase, "Actual resumed execution advances")
+	session.set_config_paused(true)
+	check(app._execution_timer.is_stopped(), "External frozen benchmark pause stops timer")
+	session.set_config_paused(false)
+	app.hide()
+	check(app._execution_timer.is_stopped(), "Hidden shell stops sampling")
+	session.advance_realtime(0.35)
+	app.show()
+	app._sample_execution()
+	check(indicator.phase == phase and not app._execution_timer.is_stopped(), "Visible shell resumes without replaying hidden advancement")
+	app.queue_free()
+	await process_frame
+
 func _test_configuration_layout() -> void:
 	var shell := Shell.new()
 	root.add_child(shell)
@@ -5663,6 +5715,9 @@ func _test_configuration_layout() -> void:
 			check(shell.time_status.get_global_rect().end.x <= shell.fps_status.get_global_rect().position.x, "Time and FPS indicators do not overlap")
 			check(shell.fps_status.get_global_rect().end.x <= shell.status.get_global_rect().position.x, "FPS indicator does not overlap status")
 			check(absf(shell.footer_indicators.get_global_rect().get_center().x - viewport_size.x * 0.5) <= 1.0, "TIME and FPS are centered independently of notices")
+			var execution_rect: Rect2 = shell.execution_indicator.get_global_rect()
+			check(shell.footer_row.get_global_rect().encloses(execution_rect) and execution_rect.end.x <= shell.footer_indicators.get_global_rect().position.x, "COMP ACT fits the left footer without displacing centered indicators")
+			check(is_equal_approx(execution_rect.size.y, 16.0) and execution_rect.end.y <= shell.buttons[0].get_global_rect().position.y, "Execution housing retains approved height and clears softkeys")
 			check(shell.footer_row.find_children("*", "Button", true, false).is_empty(), "Footer has no mode or CMDS controls")
 
 			shell.set_fps_overlay_enabled(false)

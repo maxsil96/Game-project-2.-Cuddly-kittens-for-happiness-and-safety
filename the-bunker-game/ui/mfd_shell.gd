@@ -6,6 +6,7 @@ const Keys = preload("res://ui/mfd_keys.gd")
 const Palettes = preload("res://ui/palettes.gd")
 const Softkey = preload("res://ui/mfd_softkey.gd")
 const TactileSoftkey = preload("res://ui/instrumentation/instrument_softkey.gd")
+const ExecutionIndicator = preload("res://ui/instrumentation/execution_indicator.gd")
 const AlertBar = preload("res://ui/alert_bar.gd")
 const MaintenanceToggle = preload("res://ui/maintenance_toggle.gd")
 
@@ -26,6 +27,7 @@ var alert_bar: AlertBar
 var maintenance_toggle: MaintenanceToggle
 var footer_row: HBoxContainer
 var footer_indicators: HBoxContainer
+var execution_indicator: ExecutionIndicator
 var status: Label
 var time_status: Label
 var fps_status: Label
@@ -112,13 +114,23 @@ func _ready() -> void:
 	footer_row = HBoxContainer.new()
 	footer_row.name = "FooterStatusRow"
 	# Keep the former heading row height independent of text visibility.
-	footer_row.custom_minimum_size.y = ceilf(Palettes.technical_font().get_height(12))
+	footer_row.custom_minimum_size.y = maxf(ExecutionIndicator.HEIGHT, ceilf(Palettes.technical_font().get_height(12)))
 	footer_row.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	stack.add_child(footer_row)
 	var left_space := Control.new()
 	left_space.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	left_space.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	footer_row.add_child(left_space)
+	# A non-container child preserves equal-width footer spacers, independent
+	# of the measured legend width and the centered TIME/FPS group.
+	execution_indicator = ExecutionIndicator.new()
+	execution_indicator.name = "StationExecution"
+	left_space.add_child(execution_indicator)
+	execution_indicator.set_anchors_and_offsets_preset(Control.PRESET_CENTER_LEFT)
+	execution_indicator.offset_left = 0.0
+	execution_indicator.offset_right = execution_indicator.serial_housing_width()
+	execution_indicator.offset_top = -ExecutionIndicator.HEIGHT * 0.5
+	execution_indicator.offset_bottom = ExecutionIndicator.HEIGHT * 0.5
 	footer_indicators = HBoxContainer.new()
 	footer_indicators.name = "CenteredIndicators"
 	footer_indicators.add_theme_constant_override("separation", 16)
@@ -209,6 +221,7 @@ func apply_palette(id: String) -> void:
 	_background.color = Palettes.color(id, "background")
 	_alert_rule.color = Palettes.color(id, "border")
 	alert_bar.apply_palette(id)
+	execution_indicator.set_palette(id)
 	maintenance_toggle.apply_palette(id)
 	if _maintenance_frame.visible:
 		_maintenance_frame.queue_redraw()

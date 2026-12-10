@@ -50,7 +50,7 @@ Use a coherent family of simple geometric symbols for equipment, states and conn
 
 Use the accepted COMMS production treatments as the working visual baseline when modernizing other instruments. The objective is a coherent, physically grounded technical workstation, not a universal dashboard template. An instrument's function, existing composition, observation and input contracts govern its adaptation. No blanket production migration is authorized; adopt components in the scope of the requested instrument work.
 
-Run [visual_workshop.tscn](the-bunker-game/workshops/visual_workshop.tscn) standalone (F6 in the editor). COMPONENTS contains the shared compact production specimens; MFD + PANELS and REGISTERS retain reference and comparison specimens. Inspect the live [COMMS overview](the-bunker-game/ui/communications_overview.gd) as well as the workshop: isolated attractive components can become noisy when repeated at production density. The workshop uses synthetic data and does not issue station commands. Unselected alternatives are not approved designs.
+Run [visual_workshop.tscn](the-bunker-game/workshops/visual_workshop.tscn) standalone (F6 in the editor). COMPONENTS contains the shared compact production specimens; MFD + PANELS and REGISTERS retain reference and comparison specimens; MOTION holds the approved COMP ACT footer specimen and unselected motion studies. Inspect the live [COMMS overview](the-bunker-game/ui/communications_overview.gd) as well as the workshop: isolated attractive components can become noisy when repeated at production density. The workshop uses synthetic data and does not issue station commands. Unselected alternatives are not approved designs.
 
 ### Visual hierarchy and physical roles
 
@@ -141,6 +141,29 @@ No critical meaning should depend on hue alone. Use text, symbols, line patterns
 Animate real activity where it improves comprehension or atmosphere: signal propagation, changing measurements, operation sequences, progress, cursor movement and equipment state transitions. Use restrained ambient motion; avoid gratuitous transitions, distracting flashing and perpetual activity that implies nonexistent system behavior.
 
 Subtle scanlines, phosphor glow, softness, noise or minor display imperfections may reinforce the reference aesthetic. Treat these as adjustable presentation effects, not prerequisites for the visual identity. Keep critical text and symbols sharp and usable, including with effects disabled. Profile expensive effects on target hardware before imposing them or reducing game functionality.
+
+### Station execution indicator — approved workshop baseline
+
+A compact, non-interactive serial-word indicator (R2 with the refined B housing) is the owner-approved visual baseline. Its in-chat design is accepted in PR #85; PR #86 adopts the same artwork at the left of the cleaned footer between alerts and bottom softkeys. Integrated graphical and performance acceptance remain outstanding. The 66 px lower bar and centered TIME/FPS group remain independent of its measured width.
+
+Use the selected B housing with the permanent conventional-font legend `COMP ACT` and ten evenly spaced rectangular bit cells in a single shallow recessed rectangular instrument. Use a dark inset, restrained lower-edge highlight and a thin divider between legend and bit register; do not make it look like a clickable cap. Keep the 16 logical px height, 7 × 8 px cells at 9 px pitch and palette accent for lit bits with subdued panel fill for unlit bits. No individual bright outlines, trails, reel icons, apparent progress scale or alarm colors. Set the legend at x=5 with 10 px technical lettering; measure its actual rendered advance, then place the divider 3 px after the measured text end and the 95 px register another 3 px later, with 3 px right housing margin. This avoids a fixed empty gap after ACT across font fallbacks; overall width follows the measured legend rather than a fixed 160 px allocation. The indicator represents supervisory execution, not actual traffic, storage I/O, CPU load or random equipment telemetry. Its synthetic serial pattern deliberately resembles digital logic.
+
+Use the selected fixed circular sequence of 128 bits (45 lit bits), shown below in 16-bit groups for readability. Concatenate the lines without spaces; at phase `p`, cell `i` (numbered from left to right) displays bit `posmod(i - p, 128)` for `i = 0..9`. Advance the phase by one to scroll **left to right**: each bit moves one cell right, a new bit enters at the left, and the rightmost bit leaves the visible window. Wrap seamlessly. Unequal groups of one to three lit bits and one to five dark bits give an irregular appearance without a random generator or changing duty cycle between loops.
+
+```text
+1000011001000111
+0000100101000110
+0001001110010000
+0110100001001100
+0100000111010001
+1001000011010010
+0000111000100110
+0001000110010000
+```
+
+The initial production and workshop default is 350 ms per step (44.8 s per complete loop during continuous advancement); evaluate at actual footer size and across all palettes before finalizing cadence and fit. The selected COMP ACT legend and B housing supersede SHIFT and the unframed specimen. The [MOTION study](the-bunker-game/workshops/motion_study.gd) retains R2 as its default footer preview alongside four unselected comparisons, using one visibility-gated synthetic timer. Both R2 specimens and the live shell instantiate the same [execution indicator](the-bunker-game/ui/instrumentation/execution_indicator.gd); production never imports the workshop.
+
+The live controller samples the existing accepted fractional session clock at 350 ms intervals, advancing at most one bit only when the same station has advanced since the last sample. This is supervisory execution atmosphere, not measured CPU work or completed model steps at subsecond precision. At 1× and 5× the visible cadence is bounded equally. CONFIG, external frozen-case pause and hidden shell stop the timer immediately; no phase reset or replay on resume. A clock/source replacement rebaselines without advancement. If physics processing is disabled without CONFIG pause, the bounded timer can sample but unchanged clock means no motion. No per-frame script processing, added simulation steps, telemetry graph queries or readings publications. The static housing and legend retain their own draw commands; the ten-bit child redraws only when its visible mask changes or its palette/geometry changes. Both ignore pointer input. No shaders, textures, SubViewport or shell-wide invalidation. The separate static housing is eligible for the later offline-baking pilot; the bit pattern remains live. Verify the supported resolutions/palettes, pause/resume, accelerated time, navigation, and target-hardware steady cost under the [MFD interface contract](MFD_INTERFACE.md) and [rendering engineering guide](docs/engineering/RENDERING_GUIDE.md). No performance claim until measured.
 
 ## Asset workflow
 

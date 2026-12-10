@@ -6,6 +6,7 @@ const CompactCap = preload("res://ui/instrumentation/compact_instrument_button.g
 const Draw = preload("res://ui/instrumentation/instrument_draw.gd")
 const Softkey = preload("res://ui/instrumentation/instrument_softkey.gd")
 const Shell = preload("res://ui/mfd_shell.gd")
+const ExecutionIndicator = preload("res://ui/instrumentation/execution_indicator.gd")
 const Workshop = preload("res://workshops/visual_workshop.tscn")
 const P = preload("res://ui/palettes.gd")
 const Resources = preload("res://ui/presentation_resources.gd")
@@ -301,12 +302,12 @@ static func run(tree: SceneTree, check: Callable) -> void:
 	var tabs := {}
 	for node in workshop.find_children("*", "Button", true, false):
 		var control := node as Button
-		if control.text in ["COMPONENTS", "MFD + PANELS", "REGISTERS", "WAREHOUSE", "LOGISTICS", "ELECTRICAL"]:
+		if control.text in ["COMPONENTS", "MFD + PANELS", "REGISTERS", "WAREHOUSE", "LOGISTICS", "ELECTRICAL", "MOTION"]:
 			# The toolbar and register group selectors are native text buttons.
 			if control.get_script() == null:
 				tabs[control.text] = control
-	check.call(tabs.size() == 6, "Workshop tab and register group controls exist")
-	if tabs.size() == 6:
+	check.call(tabs.size() == 7, "Workshop tab and register group controls exist")
+	if tabs.size() == 7:
 		for id in P.IDS:
 			workshop._apply_palette(id)
 			for tab in ["COMPONENTS", "MFD + PANELS", "REGISTERS"]:
@@ -316,6 +317,36 @@ static func run(tree: SceneTree, check: Callable) -> void:
 				tabs[group].pressed.emit()
 				await tree.process_frame
 			check.call(workshop.latch.palette_id == id and workshop.mfd_keys[0].palette_id == id and workshop.register_samples[0].palette_id == id and workshop.compact_specimens[0].palette_id == id and workshop.compact_matrix.palette_id == id, "Shared specimens follow palette " + id)
+		var motion = workshop.motion_study
+		check.call(motion.timer.is_stopped(), "Hidden motion tab has no running timer")
+		tabs["MOTION"].pressed.emit()
+		await tree.process_frame
+		check.call(not motion.timer.is_stopped() and motion.samples.size() == 5, "Visible motion workshop runs five comparisons")
+		check.call(motion.preview.study == 4 and motion.preview.palette_id == P.IDS.back(), "R2 default preview follows workshop palette")
+		var compact = motion.preview.serial
+		check.call(compact.get_script() == ExecutionIndicator and motion.samples[4].serial.get_script() == ExecutionIndicator, "Both R2 specimens use the production painter")
+		check.call(compact.SERIAL_LEGEND == "COMP ACT", "Selected execution indicator legend")
+		check.call(is_equal_approx(compact.serial_divider_x() - 5.0 - compact.serial_text_width, 3.0), "Compact legend has a three-pixel gap before divider")
+		check.call(is_equal_approx(compact.custom_minimum_size.x, compact.serial_housing_width()) and is_equal_approx(compact.serial_housing_width() - compact.serial_divider_x(), 101.0), "Housing fits measured legend and unchanged register")
+		var rightward := true
+		for p in range(128):
+			var current := ExecutionIndicator.serial_mask(p)
+			var following := ExecutionIndicator.serial_mask(p + 1)
+			if ((current << 1) & 1023) != (following & 1022) or current == 0:
+				rightward = false
+		check.call(rightward and ExecutionIndicator.serial_mask(128) == ExecutionIndicator.serial_mask(0), "Serial word shifts right through a nonblank circular cycle")
+		check.call(ExecutionIndicator.SERIAL_BITS.length() == 128 and ExecutionIndicator.serial_mask(0) == 609, "Exact approved word and initial mask")
+		var before: int = motion.phase
+		motion.advance_phase()
+		check.call(motion.phase == (before + 1) % motion.PHASE_PERIOD and compact.phase == motion.phase % 128, "Motion phase and shared footer preview agree")
+		motion.set_paused(true)
+		before = motion.phase
+		motion.advance_phase()
+		check.call(motion.timer.is_stopped() and motion.phase == before, "Workshop pause freezes phase")
+		motion.set_paused(false)
+		check.call(not motion.timer.is_stopped(), "Workshop resume restores timer")
+		tabs["COMPONENTS"].pressed.emit()
+		check.call(motion.timer.is_stopped(), "Leaving motion tab stops timer")
 	workshop.free()
 	await tree.process_frame
 	await _check_live_shell(tree, check)
@@ -329,9 +360,11 @@ static func _check_live_shell(tree: SceneTree, check: Callable) -> void:
 	shell.configure_slots(captions, false, 2)
 	shell.buttons[5].set_detail("03 NEW")
 	check.call(shell.buttons.size() == 10, "Production shell retains ten physical keys")
+	check.call(shell.execution_indicator.get_script() == ExecutionIndicator and shell.execution_indicator.mouse_filter == Control.MOUSE_FILTER_IGNORE and shell.execution_indicator._cells.mouse_filter == Control.MOUSE_FILTER_IGNORE, "Live COMP ACT uses shared input-transparent painter")
 	for palette_id in P.IDS:
 		shell.apply_palette(palette_id)
 		await tree.process_frame
+		check.call(shell.execution_indicator.palette_id == palette_id, "Live execution indicator follows palette")
 		for slot in range(shell.buttons.size()):
 			var tile := shell.buttons[slot]
 			check.call(tile.get_script() == Softkey and tile.palette_id == palette_id, "Production slot uses the accepted tactile renderer and palette")

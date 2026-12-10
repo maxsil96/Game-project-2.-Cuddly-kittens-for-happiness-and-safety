@@ -1,4 +1,5 @@
 extends Control
+const ExecutionIndicator = preload("res://ui/instrumentation/execution_indicator.gd")
 ## Composes the session and owns navigation and command dispatch; no model logic.
 const Shell = preload("res://ui/mfd_shell.gd")
 const AlertRegister = preload("res://ui/alert_register.gd")
@@ -158,6 +159,9 @@ var _session_slots: Array[Dictionary] = []
 var _session_feedback := ""
 var _session_failed := false
 
+var _execution_timer: Timer
+var _execution_state_id := 0
+var _execution_elapsed := 0.0
 var _previous_max_fps := 0
 var _vsync_notice := ""
 
@@ -179,9 +183,46 @@ func _ready() -> void:
 	shell.maintenance_mode_requested.connect(func() -> void: _set_maintenance_mode(not _maintenance_mode))
 	if not Engine.is_embedded_in_editor() and DisplayServer.get_name() != "headless":
 		get_window().min_size = Vector2i(640, 375)
+	_execution_timer = Timer.new()
+	_execution_timer.wait_time = ExecutionIndicator.STEP_SECONDS
+	_execution_timer.ignore_time_scale = true
+	_execution_timer.one_shot = true
+	add_child(_execution_timer)
+	_execution_timer.timeout.connect(_sample_execution)
+	station_session.config_pause_changed.connect(_sync_execution_timer)
+	visibility_changed.connect(_sync_execution_timer)
 	_apply_rendering_preferences()
 	_render()
+	_sync_execution_timer()
 	_apply_resolution()
+
+# Sample a single existing scalar clock, not the station's reading graph.
+# A session swap, pause or hidden shell discards the sample baseline, never
+# the visible phase. Each timer tick advances at most one bit at 1x or 5x.
+func _sync_execution_timer(_paused: bool = false) -> void:
+	if not is_instance_valid(_execution_timer):
+		return
+	_execution_state_id = station_session.state.get_instance_id()
+	_execution_elapsed = station_session.state.execution_elapsed()
+	if station_session.is_config_paused() or not is_visible_in_tree():
+		_execution_timer.stop()
+	elif _execution_timer.is_stopped():
+		_execution_timer.start()
+
+func _sample_execution() -> void:
+	if station_session.is_config_paused() or not is_visible_in_tree():
+		_sync_execution_timer()
+		return
+	var state_id: int = station_session.state.get_instance_id()
+	var elapsed: float = station_session.state.execution_elapsed()
+	if state_id == _execution_state_id and elapsed > _execution_elapsed:
+		var indicator = shell.execution_indicator
+		indicator.set_phase(indicator.phase + 1)
+	_execution_state_id = state_id
+	_execution_elapsed = elapsed
+	# Restart from this observation, never replay missed ticks after a stall.
+	if _execution_timer.is_stopped():
+		_execution_timer.start()
 
 func _exit_tree() -> void:
 	if _graphics_isolation != null and _graphics_isolation.logistics_timing and is_instance_valid(station_session):

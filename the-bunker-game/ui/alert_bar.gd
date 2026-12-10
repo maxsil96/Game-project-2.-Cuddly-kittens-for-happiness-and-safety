@@ -84,9 +84,8 @@ func _draw() -> void:
 		if _hover and _hover_key == hit.key:
 			draw_rect(rect, Palettes.color(palette_id, "panel_alt"))
 		if hit.key == "":
-			draw_rect(rect.grow(-1), border, false)
 			var label := "ALERTS +%d >" % hidden_count if hidden_count > 0 else "ALERTS >"
-			draw_string(font, Vector2(rect.position.x + 5, 25), label, HORIZONTAL_ALIGNMENT_CENTER, rect.size.x - 10, FONT_SIZE, ink)
+			_draw_register(rect, label, font, ink, border)
 			continue
 		var record: Dictionary = hit.record
 		var color := severity_color(palette_id, record.severity)
@@ -100,6 +99,11 @@ func _draw() -> void:
 				draw_arc(center, 4.5, 0, TAU, 16, color, 1.5, true)
 		draw_string(font, rect.position + Vector2(19, 15), caption(record), HORIZONTAL_ALIGNMENT_LEFT, -1, FONT_SIZE, color)
 		draw_line(Vector2(rect.end.x - 5, rect.position.y + 4), Vector2(rect.end.x - 5, rect.end.y - 4), border)
+
+# Visual hook; existing production appearance remains the default.
+func _draw_register(rect: Rect2, label: String, font: Font, ink: Color, border: Color) -> void:
+	draw_rect(rect.grow(-1), border, false)
+	draw_string(font, Vector2(rect.position.x + 5, 25), label, HORIZONTAL_ALIGNMENT_CENTER, rect.size.x - 10, FONT_SIZE, ink)
 
 func _hit(point: Vector2) -> Dictionary:
 	for hit in _hits:

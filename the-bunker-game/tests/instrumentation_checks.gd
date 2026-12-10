@@ -302,12 +302,12 @@ static func run(tree: SceneTree, check: Callable) -> void:
 	var tabs := {}
 	for node in workshop.find_children("*", "Button", true, false):
 		var control := node as Button
-		if control.text in ["COMPONENTS", "MFD + PANELS", "REGISTERS", "WAREHOUSE", "LOGISTICS", "ELECTRICAL", "MOTION"]:
+		if control.text in ["COMPONENTS", "MFD + PANELS", "REGISTERS", "WAREHOUSE", "LOGISTICS", "ELECTRICAL", "MOTION", "SHELL"]:
 			# The toolbar and register group selectors are native text buttons.
 			if control.get_script() == null:
 				tabs[control.text] = control
-	check.call(tabs.size() == 7, "Workshop tab and register group controls exist")
-	if tabs.size() == 7:
+	check.call(tabs.size() == 8, "Workshop tab and register group controls exist")
+	if tabs.size() == 8:
 		for id in P.IDS:
 			workshop._apply_palette(id)
 			for tab in ["COMPONENTS", "MFD + PANELS", "REGISTERS"]:
@@ -318,6 +318,7 @@ static func run(tree: SceneTree, check: Callable) -> void:
 				await tree.process_frame
 			check.call(workshop.latch.palette_id == id and workshop.mfd_keys[0].palette_id == id and workshop.register_samples[0].palette_id == id and workshop.compact_specimens[0].palette_id == id and workshop.compact_matrix.palette_id == id, "Shared specimens follow palette " + id)
 		await _check_motion_workshop(tree, check, workshop, tabs)
+		await _check_shell_workshop(tree, check, workshop, tabs)
 	workshop.free()
 	await tree.process_frame
 	await _check_live_shell(tree, check)
@@ -376,3 +377,50 @@ static func _check_motion_workshop(tree: SceneTree, check: Callable, workshop, t
 	check.call(not motion.timer.is_stopped(), "Workshop resume restores timer")
 	tabs["COMPONENTS"].pressed.emit()
 	check.call(motion.timer.is_stopped(), "Leaving motion tab stops timer")
+
+static func _check_shell_workshop(tree: SceneTree, check: Callable, workshop, tabs: Dictionary) -> void:
+	var shell = workshop.shell_study
+	check.call(shell.timer.is_stopped(), "Hidden shell comparison has no running timer")
+	tabs["SHELL"].pressed.emit()
+	await tree.process_frame
+	await tree.process_frame
+	check.call(shell.SELECTED_VARIANT == 0 and shell.samples.size() == 3 and not shell.timer.is_stopped(), "B2.1 baseline and three running comparisons")
+	for sample in shell.samples:
+		check.call(sample.activity.get_script() == ExecutionIndicator and sample.activity.CELL_COUNT == 9, "Shell uses PR86 nine-cell painter")
+		check.call(sample.keys.size() == 7 and is_equal_approx(sample.activity.serial_housing_width(), sample.keys[0].size.x), "COMP ACT matches MAIN slot width")
+		check.call(sample.status_display_rect().position.x > sample.activity.serial_housing_width() + 8.0, "Separate status recess clears COMP ACT")
+		check.call(is_equal_approx(sample.key_row.position.y + sample.key_row.size.y, sample.size.y - 5.0), "Shell preserves bottom key offset")
+		check.call(sample.activity.palette_id == P.IDS.back(), "Shell activity follows palette")
+	shell.set_alert_case(3)
+	var bar = shell.samples[0].alert_bar
+	check.call(bar.hidden_count > 0 and bar.display_rect().end.x < bar._hits.back().rect.position.x, "Alert display ends before overflow register command")
+	shell.set_alert_case(0)
+	check.call(bar.hidden_count == 0 and bar.display_rect().end.x < bar._hits.back().rect.position.x, "Alert display ends before normal register command")
+	var toggle = shell.samples[0].maintenance
+	shell.set_maintenance(0)
+	toggle._held = true
+	check.call(not toggle.lamp_on(), "Held press does not imply engagement")
+	toggle.cancel_press()
+	shell.set_maintenance(1)
+	check.call(toggle.lamp_on(), "Maintenance lamp follows engagement")
+	shell.set_maintenance(2)
+	check.call(not toggle.available and not toggle.lamp_on(), "Unavailable maintenance is dark")
+	shell._select_slot(2)
+	check.call(shell.samples[0].keys[2].subsystem_active and shell.samples[0].keys[2].command == "COMMS", "Fixed SYS keys retained")
+	shell.set_time_rate(5)
+	shell.set_fps_visible(false)
+	await tree.process_frame
+	await tree.process_frame
+	var sample = shell.samples[0]
+	check.call(sample.time_status.text == "TIME 5×" and not sample.fps.visible, "Clean TIME/FPS status controls")
+	check.call(absf(sample.center_group.get_rect().get_center().x - sample.status_row.size.x * 0.5) <= 1.0, "TIME remains centered when FPS hidden")
+	var before: int = shell.phase
+	shell.advance_phase()
+	check.call(shell.samples[0].activity.phase == (before + 1) % 128, "Shared activity phase")
+	shell.set_paused(true)
+	before = shell.phase
+	shell.advance_phase()
+	check.call(shell.timer.is_stopped() and shell.phase == before, "Pause freezes shell animation")
+	shell.set_paused(false)
+	tabs["COMPONENTS"].pressed.emit()
+	check.call(shell.timer.is_stopped(), "Leaving shell stops timer")

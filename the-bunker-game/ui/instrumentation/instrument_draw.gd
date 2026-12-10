@@ -765,3 +765,52 @@ static func draw_bipolar(target: CanvasItem, track: Rect2, fraction: float, pale
 		var delta := clampf(fraction, -1.0, 1.0) * track.size.x * 0.5
 		target.draw_rect(Rect2(minf(mid, mid + delta), track.position.y + 2, absf(delta), maxf(0.0, track.size.y - 4.0)), P.color(palette_id, "accent"))
 	target.draw_line(Vector2(mid, track.position.y - 4), Vector2(mid, track.end.y + 4), P.color(palette_id, "text_bright"))
+
+# Compact shell command cap; separate from 44/56 px full-size geometry.
+# Optional side shoulders are reserved for the maintenance-specific motif.
+# The lamp is an explicit observed state, never inferred from pointer feedback.
+static func draw_compact_button(target: CanvasItem, rect: Rect2, caption: String, palette_id: String, font: Font, fs: int, mode: int, second_line: String = "", lamp: bool = false, indicator_on: bool = false, shoulders: float = 0.0) -> void:
+	if rect.size.x < 32 or rect.size.y < 28:
+		return
+	var unavailable := mode == BaseButton.DRAW_DISABLED
+	var down := mode == BaseButton.DRAW_PRESSED or mode == BaseButton.DRAW_HOVER_PRESSED
+	var hot := mode == BaseButton.DRAW_HOVER or mode == BaseButton.DRAW_HOVER_PRESSED
+	var bg := P.color(palette_id, "background")
+	var edge := P.color(palette_id, "border")
+	var light := edge if unavailable else P.color(palette_id, "border_bright")
+	var dark := bg.darkened(0.35)
+	var face := P.color(palette_id, "active_bg" if hot else "panel_alt")
+	if unavailable:
+		face = bg.lerp(face, 0.4)
+	elif down:
+		face = face.lerp(bg, 0.18)
+	target.draw_rect(rect, bg)
+	target.draw_rect(rect, edge, false)
+	var cap := rect.grow(-3.0)
+	cap.position.x += shoulders
+	cap.size.x -= 2.0 * shoulders
+	if down:
+		cap.position.y += 1.0
+		cap.size.y -= 1.0
+	target.draw_rect(cap, face)
+	var hi := dark if down else light
+	var lo := light if down else dark
+	target.draw_line(cap.position, Vector2(cap.end.x, cap.position.y), hi)
+	target.draw_line(cap.position, Vector2(cap.position.x, cap.end.y), hi)
+	target.draw_line(Vector2(cap.position.x, cap.end.y), cap.end, lo)
+	target.draw_line(Vector2(cap.end.x, cap.position.y), cap.end, lo)
+	var label_area := cap.grow(-2.0)
+	if lamp:
+		var lens := Rect2(Vector2(cap.get_center().x - 14.0, cap.position.y + 2.0), Vector2(28, 3))
+		target.draw_rect(lens.grow(1.0), dark)
+		target.draw_rect(lens, P.color(palette_id, "accent") if indicator_on and not unavailable else face.lerp(edge, 0.3))
+		label_area.position.y += 6.0
+		label_area.size.y -= 6.0
+	var ink := P.color(palette_id, "muted" if unavailable else "text_bright")
+	var baseline := label_area.get_center().y - font.get_height(fs) * 0.5 + font.get_ascent(fs)
+	if second_line.is_empty():
+		target.draw_string(font, Vector2(label_area.position.x, baseline), caption, HORIZONTAL_ALIGNMENT_CENTER, label_area.size.x, fs, ink)
+	else:
+		var pitch := float(fs + 1)
+		target.draw_string(font, Vector2(label_area.position.x, baseline - pitch * 0.5), caption, HORIZONTAL_ALIGNMENT_CENTER, label_area.size.x, fs, ink)
+		target.draw_string(font, Vector2(label_area.position.x, baseline + pitch * 0.5), second_line, HORIZONTAL_ALIGNMENT_CENTER, label_area.size.x, fs, ink)

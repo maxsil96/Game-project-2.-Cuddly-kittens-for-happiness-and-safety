@@ -6,6 +6,8 @@ const Profile = preload("res://ui/instrumentation/shell_baked_profile.gd")
 const Generator = preload("res://tests/shell_bake_generate.gd")
 const Probe = preload("res://tests/shell_bake_probe.gd")
 const ProbeKey = preload("res://tests/shell_bake_probe_key.gd")
+const AlertCap = preload("res://ui/instrumentation/instrument_alert_bar.gd")
+const MaintenanceCap = preload("res://ui/instrumentation/instrument_maintenance_toggle.gd")
 @export var diagnose_only := false
 const P = preload("res://ui/palettes.gd")
 const Report = preload("res://simulation/debug/profile_report.gd")
@@ -24,7 +26,7 @@ func _ready() -> void:
 	_driver = RenderingServer.get_current_rendering_driver_name()
 	_output = Report.directory().path_join(("shell_bake_diagnose_%s_%d" if diagnose_only else "shell_bake_verify_%s_%d") % [Time.get_datetime_string_from_system(true).replace(":","-"),OS.get_process_id()])
 	_report = Report.metadata()
-	_report.merge({"protocol":("shell-bake-diagnose-v2" if diagnose_only else "shell-bake-verify-v3"),"driver":_driver,"gpu":RenderingServer.get_video_adapter_name(),
+	_report.merge({"protocol":("shell-bake-diagnose-v2" if diagnose_only else "shell-bake-verify-v4"),"driver":_driver,"gpu":RenderingServer.get_video_adapter_name(),
 		"imports":[],"cases":[],"complete":false})
 	if DirAccess.make_dir_recursive_absolute(_output) != OK:
 		_fail("Cannot create report directory")
@@ -42,6 +44,8 @@ func _ready() -> void:
 	_shell.set_baked_pilot_enabled(false)
 	for button in _shell.buttons:
 		button.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_shell.alert_bar.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_shell.maintenance_toggle.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	# Allow the normal app startup resolution/preferences to settle.
 	await get_tree().create_timer(1.0).timeout
 	_shell._fps_timer.stop()
@@ -149,7 +153,7 @@ func _check_imports() -> bool:
 			png.convert(Image.FORMAT_RGBA8)
 			entry.merge(compare_atlas_import(png,imported,resource.get_meta("entries",{})),true)
 			entry["bytes"] = imported.get_data_size()
-			passed = passed and bool(entry.pass) and entry.padded_regions == 50
+			passed = passed and bool(entry.pass) and entry.padded_regions == Profile.REGION_COUNT
 	return passed
 
 func _state(state: String) -> void:
@@ -159,6 +163,17 @@ func _state(state: String) -> void:
 		button.subsystem_active = state in ["selected","selected_pressed"]
 		button.flashing = state in ["pressed","selected_pressed"]
 		button.queue_redraw()
+	var alert := _shell.alert_bar as AlertCap
+	alert._hover = state in ["selected","selected_pressed"]
+	alert._hover_key = ""
+	alert._pressed = state in ["pressed","selected_pressed"]
+	alert._pressed_key = ""
+	alert.queue_redraw()
+	var maintenance := _shell.maintenance_toggle as MaintenanceCap
+	maintenance.configure(state != "disabled",state in ["selected","selected_pressed"])
+	maintenance._hover = state in ["selected","selected_pressed"]
+	maintenance._held = state in ["pressed","selected_pressed"]
+	maintenance.queue_redraw()
 
 func _capture(baked: bool) -> Image:
 	_shell.set_baked_pilot_enabled(baked)
@@ -177,7 +192,19 @@ func _statuses() -> Array[String]:
 	var statuses: Array[String] = []
 	for button in _shell.buttons:
 		statuses.append(button.baked_skin_status())
+	statuses.append((_shell.alert_bar as AlertCap).baked_skin_status())
+	statuses.append((_shell.maintenance_toggle as MaintenanceCap).baked_skin_status())
 	return statuses
+
+func _slot_crop(slot: int) -> Rect2i:
+	if slot < 10:
+		var button: Control = _shell.buttons[slot]
+		return Profile.crop_for(Profile.project(button),button.size)
+	if slot == 10:
+		var alert := _shell.alert_bar as AlertCap
+		var bounds := alert.register_rect()
+		return Profile.crop_for(Profile.project(alert).translated_local(bounds.position),bounds.size)
+	return Profile.crop_for(Profile.project(_shell.maintenance_toggle),_shell.maintenance_toggle.size)
 
 func _run() -> void:
 	var exact := 0
@@ -211,10 +238,9 @@ func _run() -> void:
 				"footer":Probe.compare_pixels(native.get_region(footer),baked.get_region(footer)),
 				"rail":Probe.compare_pixels(native.get_region(rail),baked.get_region(rail)),"slots":[]}
 			_report.cases.append(row)
-			coverage_ok = coverage_ok and native_status.count("procedural") == 10 and baked_status.count("baked") == 10
-			for slot in range(_shell.buttons.size()):
-				var button: Control = _shell.buttons[slot]
-				var crop := Profile.crop_for(Profile.project(button),button.size)
+			coverage_ok = coverage_ok and native_status.count("procedural") == Profile.SLOT_COUNT and baked_status.count("baked") == Profile.SLOT_COUNT
+			for slot in range(Profile.SLOT_COUNT):
+				var crop := _slot_crop(slot)
 				if not target_rect.encloses(crop):
 					_fail("Actual key outside framebuffer")
 					return
@@ -261,10 +287,9 @@ func _verify_transitions(dims: Vector2i) -> bool:
 		first.convert(Image.FORMAT_RGBA8)
 		var row := {"state":state,"first_status":first_status,"settled_status":_statuses(),"slots":[]}
 		_report.transition_cases.append(row)
-		passed = passed and first_status.count("baked") == 10 and row.settled_status.count("baked") == 10
-		for slot in range(_shell.buttons.size()):
-			var button: Control = _shell.buttons[slot]
-			var crop := Profile.crop_for(Profile.project(button),button.size)
+		passed = passed and first_status.count("baked") == Profile.SLOT_COUNT and row.settled_status.count("baked") == Profile.SLOT_COUNT
+		for slot in range(Profile.SLOT_COUNT):
+			var crop := _slot_crop(slot)
 			if not Rect2i(Vector2i.ZERO,dims).encloses(crop):
 				return false
 			var diff := Probe.compare_pixels(first.get_region(crop),settled.get_region(crop))

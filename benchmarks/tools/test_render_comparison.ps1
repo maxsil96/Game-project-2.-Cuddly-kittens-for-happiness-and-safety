@@ -157,9 +157,13 @@ Write-Host 'Shared-shell benchmark tooling checks passed.'
 
 # A requested baked comparison is not allowed to pass with fallback slots.
 foreach ($r in $sharedRows) {
-    $r.shell_geometry = @{buttons=@(1..10 | ForEach-Object { @{skin='baked'} })}
-    $r | Add-Member -NotePropertyName shell_geometry_end -NotePropertyValue @{buttons=@(1..10 | ForEach-Object { @{skin='baked'} })} -Force
+    $r.shell_geometry = @{buttons=@(1..10 | ForEach-Object { @{skin='baked'} });compact=@(1..2 | ForEach-Object { @{skin='baked'} })}
+    $r | Add-Member -NotePropertyName shell_geometry_end -NotePropertyValue @{buttons=@(1..10 | ForEach-Object { @{skin='baked'} });compact=@(1..2 | ForEach-Object { @{skin='baked'} })} -Force
 }
 Assert-Equal @(Assert-SharedReport $sharedReport 'abc' 'Quick' 'baked').Count 6 'full baked coverage'
 $sharedRows[0].shell_geometry_end.buttons[0].skin = 'geometry_mismatch'
 Assert-Rejected { Assert-SharedReport $sharedReport 'abc' 'Quick' 'baked' } 'baked fallback rejected'
+
+$sharedRows[0].shell_geometry_end.buttons[0].skin = 'baked'
+$sharedRows[0].shell_geometry_end.compact[0].skin = 'geometry_mismatch'
+Assert-Rejected { Assert-SharedReport $sharedReport 'abc' 'Quick' 'baked' } 'compact fallback rejected'

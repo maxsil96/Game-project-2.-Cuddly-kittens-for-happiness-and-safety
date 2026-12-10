@@ -298,8 +298,8 @@ function Assert-SharedReport($Report,[string]$Revision,[string]$Tier,[string]$Sk
         }
         if ($Skin) {
             foreach ($geometry in @($r.shell_geometry,$r.shell_geometry_end)) {
-                if (@($geometry.buttons).Count -ne 10) { throw "Missing skin coverage at case $i" }
-                foreach ($button in $geometry.buttons) {
+                if (@($geometry.buttons).Count -ne 10 -or @($geometry.compact).Count -ne 2) { throw "Missing skin coverage at case $i" }
+                foreach ($button in @($geometry.buttons) + @($geometry.compact)) {
                     if ($button.skin -ne $Skin) { throw "Expected $Skin skin at case $i; observed $($button.skin)" }
                 }
             }

@@ -542,4 +542,8 @@ static func _check_baked_profile(check: Callable) -> void:
 	var crops: Array[Rect2i] = [Rect2i(1,1,6,6)]
 	check.call(BakeGenerator.outside_bank_matches(source,source,crops), "Bank crop audit accepts stable backdrop")
 	check.call(not BakeGenerator.outside_bank_matches(imported,source,crops), "Bank crop audit rejects changes outside reserved crops")
-	check.call(BakedProfile.SCHEMA == 2, "Old local-scaled profiles excluded")
+	check.call(BakedProfile.SCHEMA == 3, "Old local-scaled profiles excluded")
+
+	check.call(BakedProfile.slot_states(10).size() == 4 and BakedProfile.slot_states(11).size() == 5 and BakedProfile.REGION_COUNT == 59, "Compact cap state counts")
+	for state in BakedProfile.STATES:
+		check.call(BakedProfile.compact_state(BakedProfile.compact_mode(state)) == state, "Compact state mapping is reversible")

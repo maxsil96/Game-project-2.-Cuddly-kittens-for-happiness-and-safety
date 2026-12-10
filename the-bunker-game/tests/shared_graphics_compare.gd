@@ -88,6 +88,10 @@ func _capture_shell_geometry() -> Dictionary:
 			"canvas_transform": str(button.get_global_transform_with_canvas()),
 			"screen_transform": str(button.get_screen_transform()),
 			"skin": button.baked_skin_status() if button.has_method("baked_skin_status") else "procedural"})
+	geometry["compact"] = []
+	for control in [app.shell.alert_bar,app.shell.maintenance_toggle]:
+		geometry.compact.append({"size":[control.size.x,control.size.y],"canvas_transform":str(control.get_global_transform_with_canvas()),
+			"skin":control.baked_skin_status() if control.has_method("baked_skin_status") else "procedural"})
 	return geometry
 
 # Reverse all four combinations, not just the timing switch.

@@ -3,6 +3,8 @@ extends Control
 ## extents, explicit physical projection, no app/session/preferences.
 const Shell = preload("res://ui/mfd_shell.gd")
 const ProbeKey = preload("res://tests/shell_bake_probe_key.gd")
+const AlertCap = preload("res://ui/instrumentation/instrument_alert_bar.gd")
+const MaintenanceCap = preload("res://ui/instrumentation/instrument_maintenance_toggle.gd")
 const Profile = preload("res://ui/instrumentation/shell_baked_profile.gd")
 const P = preload("res://ui/palettes.gd")
 const Report = preload("res://simulation/debug/profile_report.gd")
@@ -16,6 +18,10 @@ var _capture_view: SubViewport
 var _background: ColorRect
 var _fascia_background: ColorRect
 var _keys: Array[ProbeKey] = []
+var _compact: Array[Control] = []
+var _compact_bounds: Array[Rect2] = []
+var _compact_palette := "amber"
+var _compact_state := "normal"
 var _label: Label
 var _driver := ""
 var _report := {}
@@ -67,10 +73,18 @@ func _ready() -> void:
 		_capture_view.add_child(key)
 		key.hide()
 		_keys.append(key)
-	_output = Report.directory().path_join("shell_bake_generate_v2_%s_%d" % [Time.get_datetime_string_from_system(true).replace(":","-"),OS.get_process_id()])
+	for slot in range(2):
+		var cap := Control.new()
+		cap.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		_capture_view.add_child(cap)
+		cap.hide()
+		_compact.append(cap)
+		_compact_bounds.append(Rect2())
+		cap.draw.connect(_draw_compact.bind(slot))
+	_output = Report.directory().path_join("shell_bake_generate_v3_%s_%d" % [Time.get_datetime_string_from_system(true).replace(":","-"),OS.get_process_id()])
 	_assets = ProjectSettings.globalize_path(Profile.DIRECTORY)
 	_report = Report.metadata()
-	_report.merge({"protocol":"shell-bake-generate-v2","driver":_driver,"gpu":RenderingServer.get_video_adapter_name(),
+	_report.merge({"protocol":"shell-bake-generate-v3","driver":_driver,"gpu":RenderingServer.get_video_adapter_name(),
 		"sources":Profile.source_hashes(),"generator_sha256":FileAccess.get_sha256("res://tests/shell_bake_generate.gd"),"profiles":[],"complete":false})
 	if DirAccess.make_dir_recursive_absolute(_output) != OK or DirAccess.make_dir_recursive_absolute(_assets) != OK:
 		_fail("Cannot create output directories")
@@ -108,9 +122,19 @@ static func outside_matches(image: Image, backdrop: Image, crop: Rect2i) -> bool
 				return false
 	return true
 
+func _draw_compact(index: int) -> void:
+	var mode := Profile.compact_mode(_compact_state)
+	if index == 0:
+		# ALERTS has no disabled state; skip that crop during packing.
+		AlertCap.paint_register_skin(_compact[index],_compact_bounds[index],_compact_palette,BaseButton.DRAW_NORMAL if mode == BaseButton.DRAW_DISABLED else mode)
+	else:
+		MaintenanceCap.paint_maintenance_skin(_compact[index],_compact_bounds[index],_compact_palette,mode)
+
 func _capture() -> Image:
 	for key in _keys:
 		key.queue_redraw()
+	for cap in _compact:
+		cap.queue_redraw()
 	await get_tree().process_frame
 	await RenderingServer.frame_post_draw
 	var image := _capture_view.get_texture().get_image()
@@ -119,6 +143,7 @@ func _capture() -> Image:
 	return image
 
 func _state(state: String) -> void:
+	_compact_state = state
 	for key in _keys:
 		key.configure("" if state == "disabled" else "MAIN","F15","F15")
 		key.subsystem_active = state in ["selected","selected_pressed"]
@@ -238,12 +263,39 @@ func _run() -> void:
 				entries[str(slot)] = {"axis_x":transform.x,"axis_y":transform.y,"origin":transform.origin,
 					"extent":button.size,"vertical":slot>=7,"crop":crop,"regions":{}}
 				by_slot.append([])
+			# Compact crop geometry is the actual register hit rect and
+			# maintenance control extent; reflow-dependent mismatch falls back.
+			_compact_palette = palette
+			var controls: Array[Control] = [_shell.alert_bar,_shell.maintenance_toggle]
+			for index in range(controls.size()):
+				var control := controls[index]
+				var bounds := (_shell.alert_bar as AlertCap).register_rect() if index == 0 else Rect2(Vector2.ZERO,control.size)
+				var transform := root_projection * control.get_global_transform_with_canvas()
+				var local := transform.translated_local(bounds.position)
+				var crop := Profile.crop_for(local,bounds.size)
+				if not Rect2i(Vector2i.ZERO,physical).encloses(crop) or crop.size.x <= 0 or crop.size.y <= 0 or not Rect2(Vector2.ZERO,control.size).encloses(bounds):
+					_fail("Compact cap outside reserved control")
+					return
+				for other in occupied:
+					if other.intersects(crop):
+						_fail("Compact cap crop overlaps another skin")
+						return
+				occupied.append(crop)
+				_compact[index].position = control.get_global_transform_with_canvas().origin
+				_compact[index].size = control.size
+				_compact[index].hide()
+				_compact_bounds[index] = bounds
+				entries[str(index+10)] = {"axis_x":local.x,"axis_y":local.y,"origin":local.origin,
+					"extent":bounds.size,"vertical":false,"crop":crop,"regions":{}}
+				by_slot.append([])
 			var backdrop := await _capture()
 			if backdrop == null or backdrop.is_empty() or backdrop.get_size() != physical:
 				_fail("Full framebuffer backdrop capture invalid")
 				return
 			for key in _keys:
 				key.show()
+			for cap in _compact:
+				cap.show()
 			for state in Profile.STATES:
 				_label.text = "MERIDIAN // GENERATING MFD ATLAS V2\n%s / %s / %s" % [str(physical),palette,state]
 				_state(state)
@@ -251,7 +303,9 @@ func _run() -> void:
 				if image == null or image.is_empty() or image.get_size() != physical or not outside_bank_matches(image,backdrop,occupied):
 					_fail("Skin exceeded reserved bank or full capture invalid: %s" % state)
 					return
-				for slot in range(_keys.size()):
+				for slot in range(Profile.SLOT_COUNT):
+					if state not in Profile.slot_states(slot):
+						continue
 					var crop: Rect2i = occupied[slot]
 					var clipped := image.get_region(crop)
 					var data := clipped.get_data()
@@ -264,7 +318,7 @@ func _run() -> void:
 							return
 					by_slot[slot].append(clipped)
 			# Preserve existing slot-major packing order.
-			for slot in range(_keys.size()):
+			for slot in range(Profile.SLOT_COUNT):
 				for clipped: Image in by_slot[slot]:
 					captures.append(clipped)
 					sizes.append(clipped.get_size())
@@ -276,12 +330,15 @@ func _run() -> void:
 			# Unused atlas space is opaque too: no importer alpha-edge repair.
 			atlas.fill(Color.BLACK)
 			var n := 0
-			for slot in range(_shell.buttons.size()):
-				for state in Profile.STATES:
+			for slot in range(Profile.SLOT_COUNT):
+				for state in Profile.slot_states(slot):
 					var region: Rect2i = packing.regions[n]
 					blit_padded(atlas,captures[n],region)
 					entries[str(slot)].regions[state] = region
 					n += 1
+			if n != Profile.REGION_COUNT:
+				_fail("Unexpected region count")
+				return
 			var resource_path := Profile.profile_path(_driver,physical,palette)
 			var png_path := resource_path.get_basename()+".png"
 			if atlas.save_png(ProjectSettings.globalize_path(png_path)) != OK:

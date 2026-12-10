@@ -5,6 +5,8 @@ const Palettes = preload("res://ui/palettes.gd")
 const CommandButton = preload("res://ui/command_button.gd")
 const InstrumentDraw = preload("res://ui/instrumentation/instrument_draw.gd")
 const DIRECTORY := "Bunker game media"
+const CONTROL_RAIL_WIDTH := 144.0
+const PROGRESS_HEIGHT := 7.0
 # Provisional development bindings in owner-supplied order. Keys and visible
 # VTR titles must both match; nothing here grants possession of a record.
 const LOCAL_FILES := {
@@ -30,6 +32,9 @@ var _volume := 0.65
 var _video: VideoStreamPlayer
 var _aspect: AspectRatioContainer
 var _aperture: Control
+var _rail: VBoxContainer
+var _provenance: Label
+var _progress_row: HBoxContainer
 var _placeholder: Label
 var _details: Label
 var _state: Label
@@ -75,12 +80,28 @@ func _ready() -> void:
 	add_theme_constant_override("separation", 3)
 	var row := HBoxContainer.new()
 	row.size_flags_vertical = Control.SIZE_EXPAND_FILL
-	row.add_theme_constant_override("separation", 12)
+	row.add_theme_constant_override("separation", 6)
 	row.mouse_filter = Control.MOUSE_FILTER_PASS
 	add_child(row)
+	# Keep all commands and file information in a bounded left rail.
+	# The aperture, not the information rail, takes surplus width/height.
+	_rail = VBoxContainer.new()
+	_rail.custom_minimum_size.x = CONTROL_RAIL_WIDTH
+	_rail.size_flags_horizontal = Control.SIZE_SHRINK_BEGIN
+	_rail.add_theme_constant_override("separation", 3)
+	_rail.mouse_filter = Control.MOUSE_FILTER_PASS
+	row.add_child(_rail)
+	_details = _label(_rail, "", 11, "text_bright")
+	_details.clip_text = true
+	_details.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	_details.max_lines_visible = 2
+	_details.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
+	_state = _label(_rail, "", 11, "accent")
+	_state.clip_text = true
+	_state.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	_state.max_lines_visible = 2
 	var housing := PanelContainer.new()
 	housing.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	housing.size_flags_stretch_ratio = 1.4
 	housing.add_theme_stylebox_override("panel", _aperture_style)
 	housing.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	row.add_child(housing)
@@ -88,44 +109,31 @@ func _ready() -> void:
 	_aperture.clip_contents = true
 	_aperture.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	housing.add_child(_aperture)
-	_placeholder = _label(_aperture, "", 12, "muted")
+	# Letterbox with neutral black in every palette; never tint video.
+	var black := ColorRect.new()
+	black.color = Color.BLACK
+	black.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_aperture.add_child(black)
+	black.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	_placeholder = _label(_aperture, "", 12, "text_bright")
+	_placeholder.add_theme_color_override("font_color", Color(0.75, 0.75, 0.75))
 	_placeholder.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	_placeholder.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	_placeholder.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
 	_placeholder.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	var info := VBoxContainer.new()
-	info.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	info.add_theme_constant_override("separation", 4)
-	info.mouse_filter = Control.MOUSE_FILTER_PASS
-	row.add_child(info)
-	_details = _label(info, "", 11, "text")
-	_details.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	_state = _label(info, "", 11, "accent")
-	_state.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	var volume_row := HBoxContainer.new()
-	volume_row.mouse_filter = Control.MOUSE_FILTER_PASS
-	info.add_child(volume_row)
-	_volume_label = _label(volume_row, "VOL 65%", 10, "muted")
-	_volume_control = HSlider.new()
-	_volume_control.min_value = 0.0
-	_volume_control.max_value = 1.0
-	_volume_control.step = 0.05
-	_volume_control.value = _volume
-	_volume_control.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	_volume_control.custom_minimum_size.x = 45
-	_volume_control.focus_mode = Control.FOCUS_NONE
-	volume_row.add_child(_volume_control)
-	_volume_control.value_changed.connect(_set_volume)
-	# Native progress is observational; seeks happen once per deliberate
-	# ten-second command, not on every pointer movement.
-	var transport := HBoxContainer.new()
-	transport.add_theme_constant_override("separation", 4)
+	# Two rows instead of four keep the rail usable at 1024 x 600
+	# without spending the video height on a separate transport header.
+	var transport := GridContainer.new()
+	transport.columns = 2
+	transport.add_theme_constant_override("h_separation", 3)
+	transport.add_theme_constant_override("v_separation", 3)
 	transport.mouse_filter = Control.MOUSE_FILTER_PASS
-	add_child(transport)
+	_rail.add_child(transport)
 	for action in ["play", "stop", "back", "forward"]:
 		var button := CommandButton.new()
 		button.focus_mode = Control.FOCUS_NONE
-		button.custom_minimum_size = Vector2(52, 23)
+		button.custom_minimum_size = Vector2(58, 23)
+		button.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 		button.add_theme_font_size_override("font_size", 11)
 		for state in ["normal", "hover", "pressed", "hover_pressed", "disabled", "focus"]:
 			button.add_theme_stylebox_override(state, _empty_style)
@@ -143,9 +151,35 @@ func _ready() -> void:
 	_buttons.stop.text = "STOP"
 	_buttons.back.text = "-10 S"
 	_buttons.forward.text = "+10 S"
+	var volume_row := HBoxContainer.new()
+	volume_row.add_theme_constant_override("separation", 4)
+	volume_row.mouse_filter = Control.MOUSE_FILTER_PASS
+	_rail.add_child(volume_row)
+	_volume_label = _label(volume_row, "VOL 65%", 10, "muted")
+	_volume_control = HSlider.new()
+	_volume_control.min_value = 0.0
+	_volume_control.max_value = 1.0
+	_volume_control.step = 0.05
+	_volume_control.value = _volume
+	_volume_control.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_volume_control.custom_minimum_size.x = 45
+	_volume_control.focus_mode = Control.FOCUS_NONE
+	volume_row.add_child(_volume_control)
+	_volume_control.value_changed.connect(_set_volume)
+	_provenance = _label(_rail, "", 10, "muted")
+	_provenance.clip_text = true
+	_provenance.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	_provenance.max_lines_visible = 4
+	_provenance.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
+	# Keep the time readout and observational progress at the bottom,
+	# outside the video aperture. No continuous seek interaction.
+	_progress_row = HBoxContainer.new()
+	_progress_row.add_theme_constant_override("separation", 6)
+	_progress_row.mouse_filter = Control.MOUSE_FILTER_PASS
+	add_child(_progress_row)
 	_progress = ProgressBar.new()
 	_progress.show_percentage = false
-	_progress.custom_minimum_size = Vector2(20, 7)
+	_progress.custom_minimum_size = Vector2(20, PROGRESS_HEIGHT)
 	_progress.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	_progress.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 	_progress.mouse_filter = Control.MOUSE_FILTER_IGNORE
@@ -155,8 +189,8 @@ func _ready() -> void:
 	fill.bg_color = Palettes.color(palette_id, "accent")
 	_progress.add_theme_stylebox_override("background", track)
 	_progress.add_theme_stylebox_override("fill", fill)
-	transport.add_child(_progress)
-	_time = _label(transport, "", 10, "muted")
+	_progress_row.add_child(_progress)
+	_time = _label(_progress_row, "", 10, "muted")
 	_time.custom_minimum_size.x = 87
 	_time.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
 	_time.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
@@ -167,10 +201,16 @@ func _ready() -> void:
 	visibility_changed.connect(_on_visibility_changed)
 	_sync_transport()
 
+func cancel_transport_presses() -> void:
+	for button in _buttons.values():
+		button.cancel_command_press()
+
 func _draw_cap(button: Button) -> void:
 	InstrumentDraw.draw_button(button, Rect2(Vector2.ZERO, button.size), button.text, palette_id, Palettes.technical_font(), 11, int(button.get_draw_mode()), false, false, false, Transform2D.IDENTITY, true)
 
-func bind_record(id: String, title: String) -> void:
+func bind_record(id: String, title: String, provenance: String = "") -> void:
+	if _provenance.text != provenance:
+		_provenance.text = provenance
 	if record_id == id and record_title == title:
 		return
 	_release_decoder()
@@ -180,7 +220,7 @@ func bind_record(id: String, title: String) -> void:
 	_path = resolve_path(id, title, _directory)
 	_elapsed = 0.0
 	_duration = 0.0
-	_details.text = "FILE\n%s\n\nFORMAT\n%s" % [title, "VTR" if title.get_extension().to_upper() == "VTR" else "MEDIA"]
+	_details.text = title
 	_set_status("NO PAYLOAD MAPPING" if filename_for(id, title).is_empty() else ("READY" if not _path.is_empty() and FileAccess.file_exists(_path) else "PAYLOAD UNAVAILABLE"))
 
 func _set_status(value: String) -> void:

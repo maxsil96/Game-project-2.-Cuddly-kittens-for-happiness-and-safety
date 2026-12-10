@@ -100,6 +100,9 @@ var _reader_next: CommandButton
 var _reader_position: Label
 var _reader_status: Label
 var _viewer_package_art: TextureRect
+var _viewer_heading: HBoxContainer
+var _viewer_heading_rule: HSeparator
+var _library_summary_rule: HSeparator
 var _viewer_body_panel: PanelContainer
 var _viewer_body_row: HBoxContainer
 var _media_player: ArchiveMediaPlayer
@@ -424,7 +427,8 @@ func _build_archive() -> void:
 	contents.mouse_filter = Control.MOUSE_FILTER_PASS
 	_library_summary = _label(contents, "", 13, "text_bright")
 	_library_summary.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	contents.add_child(HSeparator.new())
+	_library_summary_rule = HSeparator.new()
+	contents.add_child(_library_summary_rule)
 	if not viewer_id.is_empty():
 		_build_viewer(contents)
 		_shelf_frame.visible = not reader_expanded
@@ -748,6 +752,7 @@ func _build_viewer(parent: Control) -> void:
 	_reader_content.add_theme_constant_override("separation", 3)
 	parent.add_child(_reader_content)
 	var head := HBoxContainer.new()
+	_viewer_heading = head
 	head.add_theme_constant_override("separation", 10)
 	_reader_content.add_child(head)
 	_viewer_package_art = TextureRect.new()
@@ -782,7 +787,8 @@ func _build_viewer(parent: Control) -> void:
 	_viewer_meta.max_lines_visible = 3
 	_viewer_meta.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
 	_viewer_meta.resized.connect(_schedule_overflow_meta)
-	_reader_content.add_child(HSeparator.new())
+	_viewer_heading_rule = HSeparator.new()
+	_reader_content.add_child(_viewer_heading_rule)
 	var body_row := HBoxContainer.new()
 	_viewer_body_row = body_row
 	body_row.size_flags_vertical = Control.SIZE_EXPAND_FILL
@@ -849,7 +855,7 @@ func _schedule_overflow_meta() -> void:
 
 func _sync_overflow_meta() -> void:
 	_overflow_meta_pending = false
-	if not is_instance_valid(_viewer_overflow_meta) or not is_inside_tree():
+	if not is_instance_valid(_viewer_overflow_meta) or not is_inside_tree() or not _viewer_heading.visible:
 		return
 	var lines := PackedStringArray()
 	for label in [_viewer_title, _viewer_sender, _viewer_meta]:
@@ -863,7 +869,14 @@ func _restore_browser_scroll() -> void:
 		_browser_scroll.scroll_vertical = _initial_browser_scroll
 
 func _set_media_layout(media: bool, record: Dictionary = {}) -> void:
+	# Media is a dedicated playback surface in the same fixed contents
+	# frame. Remove the duplicated document headings, but retain reader
+	# navigation and restore ordinary headings for all other record types.
 	_viewer_body_panel.visible = not media
+	_viewer_heading.visible = not media
+	_viewer_heading_rule.visible = not media
+	_library_summary.visible = not media
+	_library_summary_rule.visible = not media
 	if not media:
 		if is_instance_valid(_media_player):
 			_media_player.hide()
@@ -874,7 +887,10 @@ func _set_media_layout(media: bool, record: Dictionary = {}) -> void:
 	if not is_instance_valid(_media_player):
 		_media_player = ArchiveMediaPlayer.new(palette_id, _can_play_media, _binder_styles, _selection_style("background", "border"), media_directory_override)
 		_viewer_body_row.add_child(_media_player)
-	_media_player.bind_record(record.id, record.title)
+	var provenance := "%s%s\n%d SIM B\nISS %s\nRX %s" % [
+		record.source, " / SAMPLE" if record.sample and record.source != "NARRATIVE PREVIEW" else "",
+		record.size, _stamp(record.issued_at), _stamp(record.received_at)]
+	_media_player.bind_record(record.id, record.title, provenance)
 
 func _can_play_media(id: String, title: String) -> bool:
 	if id != viewer_id or not is_inside_tree() or not is_visible_in_tree():
@@ -1417,6 +1433,8 @@ func _toggle_reader_expanded() -> void:
 	for name in _categories:
 		_categories[name].cancel_command_press()
 	_viewer_attachment.cancel_command_press()
+	if is_instance_valid(_media_player):
+		_media_player.cancel_transport_presses()
 	_reader_prev.cancel_command_press()
 	_reader_next.cancel_command_press()
 	_index_button.cancel_command_press()

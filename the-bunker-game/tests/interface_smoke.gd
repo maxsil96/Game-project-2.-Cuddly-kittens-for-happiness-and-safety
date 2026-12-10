@@ -8839,8 +8839,9 @@ func _test_archive_media_playback() -> void:
 		var decoder = player._video
 		_tap_button_signals(player._buttons.play)
 		check(decoder.paused and player._clock.is_stopped(), "Media pause stops presentation clock")
+		player._buttons.play.button_down.emit()
 		view._toggle_reader_expanded()
-		check(view._media_player == player and player._video == decoder and decoder.paused, "Expansion retains native decoder and pause state")
+		check(view._media_player == player and player._video == decoder and decoder.paused and player._buttons.play._active_press == 0, "Expansion retains native decoder and pause state but cancels held transport")
 		view.refresh(state.archive.index_readings(), state.archive.revision + 1, first_record)
 		check(view._media_player == player and player._video == decoder, "Unrelated publication retains decoder")
 		_tap_button_signals(player._buttons.forward)
@@ -8865,7 +8866,7 @@ func _test_archive_media_playback() -> void:
 	view.show_reader_record(first, first_record)
 	_tap_button_signals(player._buttons.play)
 	view.show_reader_record("narrative.entertainment.01.v1", state.archive.record("narrative.entertainment.01.v1"))
-	check(not is_instance_valid(view._media_player) and not player._loaded(), "Non-media reader removes and releases media presentation")
+	check(not is_instance_valid(view._media_player) and not player._loaded() and view._viewer_heading.visible and view._library_summary.visible, "Non-media reader releases media and restores ordinary headings")
 	view.free()
 	await process_frame
 	check(state.archive.export_state() == original, "Media presentation does not mutate archive authority")
@@ -9035,6 +9036,31 @@ func _test_data_archive_layout() -> void:
 			_check_data_fixed_geometry(reader, shell, fixed_geometry, "Correspondence reader")
 			check(reader._viewer_scroll.get_v_scroll_bar().get_theme_stylebox("scroll") == track and reader._viewer_scroll.get_v_scroll_bar().get_theme_stylebox("grabber") == thumb, "Browser and reader share immutable palette scrollbar styles")
 			check(contents.grow(1.0).encloses(reader._viewer_footer.get_global_rect()) and reader._viewer_scroll.size.y > 0, "DATA reader attachment and message remain inside fixed lower panel")
+			var media_id := "narrative.entertainment.media.10.v1"
+			reader.show_reader_record(media_id, state.archive.record(media_id))
+			await process_frame
+			await process_frame
+			_check_data_fixed_geometry(reader, shell, fixed_geometry, "Dedicated media reader")
+			var player = reader._media_player
+			var rail: Rect2 = player._rail.get_global_rect()
+			var aperture: Rect2 = player._aperture.get_global_rect()
+			var bar: Rect2 = player._progress.get_global_rect()
+			var nav: Rect2 = reader._reader_next.get_global_rect()
+			check(not reader._viewer_heading.visible and not reader._library_summary.visible and not reader._viewer_body_panel.visible, "Media removes duplicate document headings")
+			check(absf(rail.size.x - player.CONTROL_RAIL_WIDTH) <= 1.0 and rail.end.x <= aperture.position.x and aperture.size.x > rail.size.x * 2.0, "Fixed left media rail leaves majority width to aperture")
+			check(contents.grow(1.0).encloses(rail) and contents.grow(1.0).encloses(aperture) and aperture.end.y <= bar.position.y and bar.end.y <= nav.position.y and contents.grow(1.0).encloses(nav), "Media rail, aperture, bottom progress and reader navigation fit collapsed contents")
+			check(aperture.size.y >= 120.0 and bar.size.y <= 10.0 and bar.size.x > aperture.size.x * 0.75, "Large video aperture and thin playback strip")
+			for command in player._buttons.values():
+				check(rail.encloses(command.get_global_rect()), "Media transport command stays within left rail")
+			check(rail.encloses(player._volume_control.get_global_rect()) and rail.encloses(player._provenance.get_global_rect()), "Volume and actual metadata stay within left rail")
+			reader._toggle_reader_expanded()
+			await process_frame
+			await process_frame
+			check(reader._media_player == player and player._aperture.size.y > aperture.size.y and reader._register_frame.get_global_rect().is_equal_approx(register), "Expanded media gains video height without changing register")
+			reader._toggle_reader_expanded()
+			await process_frame
+			await process_frame
+			_check_data_fixed_geometry(reader, shell, fixed_geometry, "Collapsed media reader")
 			shell.content.remove_child(reader)
 			reader.free()
 	shell.queue_free()

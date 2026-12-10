@@ -11,6 +11,8 @@ const PROTOCOL := "shared-graphics-v1"
 const TIMING_PROTOCOL := "comms-viewport-cpu-v1"
 const TRACE_PROTOCOL := "comms-etw-frozen-v1"
 const TRACE_SAMPLE_US := 30000000
+const SHARED_PROTOCOL := "shared-shell-compare-v1"
+const QUICK_PAGES := ["home", "communications", "logistics_service"]
 # Only the standalone diagnostic scenes set this. Ordinary graphics
 # comparison and gameplay never enable render timestamps.
 @export_enum("Ordinary", "CPU timing comparison", "ETW frozen capture") var diagnostic_mode: int = 0
@@ -42,6 +44,8 @@ var _cpu_invalid := 0
 var _cpu_duplicates := 0
 var _last_drawn_frame := -1
 var _sample_start_unix := 0.0
+var _shared_tier := ""
+var _shell_geometry: Dictionary = {}
 
 # Reverse both page and mode order on the second pass to reduce systematic
 # warmup/order bias. Every case starts with the same branch-local snapshot.
@@ -53,6 +57,37 @@ static func case_plan() -> Array[Dictionary]:
 			for mode in range(2):
 				result.append({"page": page, "frozen": mode == 1 if repeat == 0 else mode == 0, "repeat": repeat + 1})
 	return result
+
+# The ordinary historical workload remains unchanged when no tier is requested.
+static func shared_case_plan(tier: String) -> Array[Dictionary]:
+	var result: Array[Dictionary] = []
+	if tier not in ["quick", "standard", "full"]:
+		return result
+	var pages: Array = QUICK_PAGES if tier == "quick" else PAGES
+	var modes := [{"frozen": false, "rate": 1}, {"frozen": true, "rate": 1}]
+	if tier == "full":
+		modes.append({"frozen": false, "rate": 5})
+	for repetition in range(1 if tier == "quick" else 2):
+		for step in range(pages.size()):
+			var page: String = pages[step if repetition == 0 else pages.size() - 1 - step]
+			for offset in range(modes.size()):
+				var mode: Dictionary = modes[offset if repetition == 0 else modes.size() - 1 - offset]
+				result.append({"page": page, "frozen": mode.frozen, "rate": mode.rate, "repeat": repetition + 1})
+	return result
+
+func _warmup_duration_us() -> int:
+	return 1000000 if _shared_tier in ["quick", "standard"] else WARMUP_US
+
+# Raw transform observations, not a claim of raster equivalence. Retain
+# physical projection inputs for the generator feasibility experiment.
+func _capture_shell_geometry() -> Dictionary:
+	var geometry := {"viewport_final_transform": str(get_viewport().get_final_transform()),
+		"viewport_screen_transform": str(get_viewport().get_screen_transform()), "buttons": []}
+	for button in app.shell.buttons:
+		geometry.buttons.append({"size": [button.size.x, button.size.y], "vertical": button.vertical,
+			"canvas_transform": str(button.get_global_transform_with_canvas()),
+			"screen_transform": str(button.get_screen_transform())})
+	return geometry
 
 # Reverse all four combinations, not just the timing switch.
 static func timing_case_plan() -> Array[Dictionary]:
@@ -67,10 +102,21 @@ static func trace_case_plan() -> Array[Dictionary]:
 	return [{"page":"communications","frozen":true,"viewport_timing":false,"repeat":1}]
 
 func _sample_duration_us() -> int:
+	if _shared_tier == "quick":
+		return 3000000
+	if _shared_tier == "standard":
+		return 5000000
 	return TRACE_SAMPLE_US if diagnostic_mode == 2 else SAMPLE_US
 
 func _ready() -> void:
 	set_process(false)
+	for arg in OS.get_cmdline_user_args():
+		if arg.begins_with("--shared-tier="):
+			_shared_tier = arg.get_slice("=", 1)
+			if _shared_tier not in ["quick", "standard", "full"] or diagnostic_mode != 0:
+				push_error("Invalid shared-shell benchmark tier or incompatible diagnostic scene")
+				get_tree().quit(2)
+				return
 	app = AppScene.instantiate()
 	add_child(app)
 	app.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
@@ -79,7 +125,7 @@ func _ready() -> void:
 	app.station_session.readings_changed.connect(_published)
 	app.station_session.set_time_rate(1)
 	baseline = app.station_session.state.export_state()
-	_cases = timing_case_plan() if diagnostic_mode == 1 else (trace_case_plan() if diagnostic_mode == 2 else case_plan())
+	_cases = timing_case_plan() if diagnostic_mode == 1 else (trace_case_plan() if diagnostic_mode == 2 else (shared_case_plan(_shared_tier) if not _shared_tier.is_empty() else case_plan()))
 	if test_mode:
 		app.station_session.set_physics_process(false)
 		return
@@ -100,12 +146,16 @@ func _ready() -> void:
 	environment = Report.metadata()
 	environment.merge(app._profile_environment(), true)
 	environment["protocol"] = TIMING_PROTOCOL if diagnostic_mode == 1 else (TRACE_PROTOCOL if diagnostic_mode == 2 else PROTOCOL)
+	if not _shared_tier.is_empty():
+		environment["protocol"] = SHARED_PROTOCOL
+		environment["shared_tier"] = _shared_tier
+		environment["process_id"] = OS.get_process_id()
 	if diagnostic_mode != 0:
 		environment["process_id"] = OS.get_process_id()
 		environment["timing_note"] = "Viewport CPU elapsed (may include driver waits); delayed completed-frame observations, not exclusive CPU work. GPU timing deliberately not queried: ANGLE unsupported. No CPU/GPU subtraction."
 	environment["fixture"] = {"scenario": "fresh production station, baked orbital catalogue",
 		"initial_scenario_second": app.station_session.state.scenario_seconds(),
-		"catalogue": baseline.catalogue.duplicate(true), "warmup_us": WARMUP_US,
+		"catalogue": baseline.catalogue.duplicate(true), "warmup_us": _warmup_duration_us(),
 		"sample_us": _sample_duration_us(), "case_count": _cases.size()}
 	environment["fps_overlay"] = app.preferences.show_fps
 	environment["embedded"] = Engine.is_embedded_in_editor()
@@ -132,6 +182,8 @@ func prepare_case(spec: Dictionary) -> String:
 	if candidate.export_state() != baseline:
 		return "fixture restore mismatch"
 	app.station_session.state = candidate
+	if not _shared_tier.is_empty():
+		app.station_session.set_time_rate(int(spec.rate))
 	app._reset_loaded_workspaces()
 	app.page = spec.page
 	app._notice = "GRAPHICS COMPARE %02d/%02d // ESC CANCEL" % [index + 1, _cases.size()]
@@ -153,7 +205,7 @@ func _start_case() -> void:
 		_cpu_duplicates = 0
 		_last_drawn_frame = -1
 		_set_viewport_timing(bool(_cases[index].get("viewport_timing",false)))
-	_warmup_until = Time.get_ticks_usec() + WARMUP_US
+	_warmup_until = Time.get_ticks_usec() + _warmup_duration_us()
 	_sample_start = -1
 	_gaps.clear()
 	_draw_sum = 0
@@ -227,7 +279,9 @@ func _process(_delta: float) -> void:
 		_first_publications = publications
 		if _cases[index].frozen:
 			_frozen_start = app.station_session.state.export_state()
-		if diagnostic_mode != 0:
+		if not _shared_tier.is_empty():
+			_shell_geometry = _capture_shell_geometry()
+		if diagnostic_mode != 0 or not _shared_tier.is_empty():
 			_sample_start_unix = Time.get_unix_time_from_system()
 			_last_drawn_frame = Engine.get_frames_drawn()
 		_sample_start = Time.get_ticks_usec()
@@ -271,7 +325,9 @@ func _process(_delta: float) -> void:
 		row["canvas_draw_calls_max"] = _draw_max
 		row["canvas_objects_mean"] = float(_object_sum) / _canvas_samples
 		row["canvas_primitives_mean"] = float(_primitive_sum) / _canvas_samples
-	if diagnostic_mode != 0:
+	if not _shared_tier.is_empty():
+		row["shell_geometry"] = _shell_geometry
+	if diagnostic_mode != 0 or not _shared_tier.is_empty():
 		row["sample_start_unix_seconds"] = _sample_start_unix
 		row["sample_end_unix_seconds"] = Time.get_unix_time_from_system()
 		if bool(row.get("viewport_timing",false)):

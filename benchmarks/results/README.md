@@ -75,3 +75,26 @@ G8 separate-render-thread diagnostic (failed at Separate startup, concluded on l
 Optimization investigation closed by owner after G8. The retained game tree matches the measured optimized pre-G7 implementation; use the existing ordinary and sampler results for that runtime, not the retired G7/G9 variants. Residual laptop deficit (~20% vs main) accepted for phase closure, 60 FPS target not achieved. Final correctness/graphical/active review and merge approval separate. See [closure](../../TECHNICAL_BASELINE.md#comms-modernization--paired-rendering-and-hardware-attribution-pr-83-2026-12-09). No raw report modifications.
 
 Historical scene aliases: `the-bunker-game/tests/comms_component_compare.tscn` and `comms_panel_compare.tscn` now use the default ordinary shared graphics protocol; the experimental component/panel modes have been retired. Do not launch them expecting the old comparisons. Use the existing shared graphics comparison or the explicit timing/frozen scenes as appropriate. Kept unchanged for measured game-tree identity. No additional idle benchmark requested during final review.
+
+## Shared-shell offline baking pilot (PR #87)
+
+All evidence below dates from 2026-12-10. [Technical baseline](../../TECHNICAL_BASELINE.md#shared-shell-modernization-and-offline-pilot) owns interpretation and limitations; [rendering guide](../../docs/engineering/RENDERING_GUIDE.md#offline-baked-shared-interface-pilot-pr-86-agreed-scope) owns the retained technique. Preserve historical failures as evidence, not current instructions.
+
+| Capture | Raw reports |
+| --- | --- |
+| QUICK A/B modernization | [Combined JSON](render_sampler_20261210T023110592Z-12936.json) / [TXT](render_sampler_20261210T023110592Z-12936.txt); [A](profile_2026-12-10T02-32-53_9072_40012829.json) / [TXT](profile_2026-12-10T02-32-53_9072_40012829.txt); [B](profile_2026-12-10T02-33-34_15700_39602182.json) / [TXT](profile_2026-12-10T02-33-34_15700_39602182.txt) |
+| Isolated skin probes | [V1](shell_bake_probe_2026-12-10T02-50-07_17848/manifest.json), [V2](shell_bake_probe_v2_2026-12-10T03-01-17_14444/manifest.json) |
+| Initial laptop real-shell failures | [Generation](shell_bake_generate_2026-12-10T03-21-34_10808/manifest.json), [import failure](shell_bake_verify_2026-12-10T03-22-44_11716/manifest.json), [corrected imports / failed fidelity](shell_bake_verify_2026-12-10T03-27-47_10896/manifest.json), [root diagnosis](shell_bake_diagnose_2026-12-10T03-32-22_14812/manifest.json) |
+| Corrected ten-key schema 2 | [Generation](shell_bake_generate_v2_2026-12-10T03-40-42_14768/manifest.json), [verification](shell_bake_verify_2026-12-10T03-41-12_9632/manifest.json) |
+| MFD-only QUICK B/C | [Combined JSON](render_sampler_20261210T034531261Z-14460.json) / [TXT](render_sampler_20261210T034531261Z-14460.txt); [B](profile_2026-12-10T03-47-20_3012_41734235.json), [C](profile_2026-12-10T03-48-03_6532_41830595.json) |
+| Schema 3 compact clipping failure | [Generation](shell_bake_generate_v3_2026-12-10T03-57-09_7648/manifest.json), [verification](shell_bake_verify_2026-12-10T03-57-46_11648/manifest.json) |
+| Schema 4 laptop pass | [Generation](shell_bake_generate_v4_2026-12-10T04-01-18_13056/manifest.json), [verification](shell_bake_verify_2026-12-10T04-02-01_10560/manifest.json) |
+| Twelve-control STANDARD B/C | [Combined JSON](render_sampler_20261210T040620145Z-12552.json) / [TXT](render_sampler_20261210T040620145Z-12552.txt); [C](profile_2026-12-10T04-10-12_6604_164078755.json), [B](profile_2026-12-10T04-12-58_9328_163982943.json) |
+| Desktop projection mismatch | [Generation](shell_bake_generate_v4_2026-12-10T04-28-32_6056/manifest.json), [failed verification](shell_bake_verify_2026-12-10T04-28-45_8492/manifest.json) |
+| Corrected desktop pass | [Generation](shell_bake_generate_v4_2026-12-10T04-34-33_6684/manifest.json), [verification](shell_bake_verify_2026-12-10T04-34-43_17488/manifest.json) |
+| Cyberdeck pass | [Generation](shell_bake_generate_v4_2026-12-10T04-42-41_1623/manifest.json), [verification](shell_bake_verify_2026-12-10T04-43-31_1659/manifest.json) |
+| FULL steady-state laptop B/C (1×/5×) | [Combined JSON](render_sampler_20261210T053422874Z-12136.json) / [TXT](render_sampler_20261210T053422874Z-12136.txt); [B](profile_2026-12-10T05-43-07_12928_453827575.json) / [TXT](profile_2026-12-10T05-43-07_12928_453827575.txt); [C](profile_2026-12-10T05-50-42_7192_453527099.json) / [TXT](profile_2026-12-10T05-50-42_7192_453527099.txt) |
+| ANGLE projection correction / repeat native pass | [Generation](shell_bake_generate_v4_2026-12-10T05-52-44_14044/manifest.json), [verification](shell_bake_verify_2026-12-10T05-53-14_128/manifest.json) |
+| Laptop runtime transition/resource gate | [Acceptance manifest](shell_bake_acceptance_2026-12-10T06-05-33_12052/manifest.json) |
+| Windows exported runtime/resource gate | [Acceptance manifest](shell_bake_acceptance_2026-12-10T06-11-34_11004/manifest.json) |
+| Production default startup / laptop runtime recheck | [V2 acceptance manifest](shell_bake_acceptance_2026-12-10T06-23-46_15452/manifest.json) |

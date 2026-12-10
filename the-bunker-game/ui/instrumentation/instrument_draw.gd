@@ -772,6 +772,21 @@ static func draw_bipolar(target: CanvasItem, track: Rect2, fraction: float, pale
 static func draw_compact_button(target: CanvasItem, rect: Rect2, caption: String, palette_id: String, font: Font, fs: int, mode: int, second_line: String = "", lamp: bool = false, indicator_on: bool = false, shoulders: float = 0.0) -> void:
 	if rect.size.x < 32 or rect.size.y < 28:
 		return
+	draw_compact_skin(target,rect,palette_id,mode,shoulders)
+	draw_compact_foreground(target,rect,caption,palette_id,font,fs,mode,second_line,lamp,indicator_on,shoulders)
+
+static func compact_cap(rect: Rect2, down: bool, shoulders: float) -> Rect2:
+	var cap := rect.grow(-3.0)
+	cap.position.x += shoulders
+	cap.size.x -= 2.0 * shoulders
+	if down:
+		cap.position.y += 1.0
+		cap.size.y -= 1.0
+	return cap
+
+static func draw_compact_skin(target: CanvasItem, rect: Rect2, palette_id: String, mode: int, shoulders: float = 0.0) -> void:
+	if rect.size.x < 32 or rect.size.y < 28:
+		return
 	var unavailable := mode == BaseButton.DRAW_DISABLED
 	var down := mode == BaseButton.DRAW_PRESSED or mode == BaseButton.DRAW_HOVER_PRESSED
 	var hot := mode == BaseButton.DRAW_HOVER or mode == BaseButton.DRAW_HOVER_PRESSED
@@ -786,12 +801,7 @@ static func draw_compact_button(target: CanvasItem, rect: Rect2, caption: String
 		face = face.lerp(bg, 0.18)
 	target.draw_rect(rect, bg)
 	target.draw_rect(rect, edge, false)
-	var cap := rect.grow(-3.0)
-	cap.position.x += shoulders
-	cap.size.x -= 2.0 * shoulders
-	if down:
-		cap.position.y += 1.0
-		cap.size.y -= 1.0
+	var cap := compact_cap(rect,down,shoulders)
 	target.draw_rect(cap, face)
 	var hi := dark if down else light
 	var lo := light if down else dark
@@ -799,6 +809,22 @@ static func draw_compact_button(target: CanvasItem, rect: Rect2, caption: String
 	target.draw_line(cap.position, Vector2(cap.position.x, cap.end.y), hi)
 	target.draw_line(Vector2(cap.position.x, cap.end.y), cap.end, lo)
 	target.draw_line(Vector2(cap.end.x, cap.position.y), cap.end, lo)
+
+static func draw_compact_foreground(target: CanvasItem, rect: Rect2, caption: String, palette_id: String, font: Font, fs: int, mode: int, second_line: String = "", lamp: bool = false, indicator_on: bool = false, shoulders: float = 0.0) -> void:
+	if rect.size.x < 32 or rect.size.y < 28:
+		return
+	var unavailable := mode == BaseButton.DRAW_DISABLED
+	var down := mode == BaseButton.DRAW_PRESSED or mode == BaseButton.DRAW_HOVER_PRESSED
+	var hot := mode == BaseButton.DRAW_HOVER or mode == BaseButton.DRAW_HOVER_PRESSED
+	var bg := P.color(palette_id, "background")
+	var edge := P.color(palette_id, "border")
+	var dark := bg.darkened(0.35)
+	var face := P.color(palette_id, "active_bg" if hot else "panel_alt")
+	if unavailable:
+		face = bg.lerp(face, 0.4)
+	elif down:
+		face = face.lerp(bg, 0.18)
+	var cap := compact_cap(rect,down,shoulders)
 	var label_area := cap.grow(-2.0)
 	if lamp:
 		var lens := Rect2(Vector2(cap.get_center().x - 14.0, cap.position.y + 2.0), Vector2(28, 3))

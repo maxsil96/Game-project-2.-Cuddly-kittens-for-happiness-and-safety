@@ -1,0 +1,1540 @@
+{
+	"all_pixel_exact": false,
+	"comparisons": 60,
+	"complete": true,
+	"cpu": "12th Gen Intel(R) Core(TM) i5-12400F",
+	"display_driver": "Windows",
+	"driver": "opengl3",
+	"engine": "4.7.2-stable (official)",
+	"exact_comparisons": 12,
+	"filter": "linear; integer-aligned destination; opaque fascia crop",
+	"gpu": "AMD Radeon RX 9070",
+	"logical_cpus": 12,
+	"max_fps": 0,
+	"os": "Windows",
+	"palette_mapping": [
+		{
+			"amber_distinct": 5,
+			"ambiguous_amber_colors": 0,
+			"distinct_color_tuples": 5,
+			"fits_8bit_index": true,
+			"state": "disabled",
+			"target": "1024x600",
+			"valid": true
+		},
+		{
+			"amber_distinct": 7,
+			"ambiguous_amber_colors": 0,
+			"distinct_color_tuples": 7,
+			"fits_8bit_index": true,
+			"state": "normal",
+			"target": "1024x600",
+			"valid": true
+		},
+		{
+			"amber_distinct": 7,
+			"ambiguous_amber_colors": 0,
+			"distinct_color_tuples": 7,
+			"fits_8bit_index": true,
+			"state": "selected",
+			"target": "1024x600",
+			"valid": true
+		},
+		{
+			"amber_distinct": 7,
+			"ambiguous_amber_colors": 0,
+			"distinct_color_tuples": 7,
+			"fits_8bit_index": true,
+			"state": "pressed",
+			"target": "1024x600",
+			"valid": true
+		},
+		{
+			"amber_distinct": 7,
+			"ambiguous_amber_colors": 0,
+			"distinct_color_tuples": 7,
+			"fits_8bit_index": true,
+			"state": "selected_pressed",
+			"target": "1024x600",
+			"valid": true
+		},
+		{
+			"amber_distinct": 15,
+			"ambiguous_amber_colors": 0,
+			"distinct_color_tuples": 15,
+			"fits_8bit_index": true,
+			"state": "all_states",
+			"target": "1024x600",
+			"valid": true
+		},
+		{
+			"amber_distinct": 5,
+			"ambiguous_amber_colors": 0,
+			"distinct_color_tuples": 5,
+			"fits_8bit_index": true,
+			"state": "disabled",
+			"target": "1366x768",
+			"valid": true
+		},
+		{
+			"amber_distinct": 7,
+			"ambiguous_amber_colors": 0,
+			"distinct_color_tuples": 7,
+			"fits_8bit_index": true,
+			"state": "normal",
+			"target": "1366x768",
+			"valid": true
+		},
+		{
+			"amber_distinct": 7,
+			"ambiguous_amber_colors": 0,
+			"distinct_color_tuples": 7,
+			"fits_8bit_index": true,
+			"state": "selected",
+			"target": "1366x768",
+			"valid": true
+		},
+		{
+			"amber_distinct": 7,
+			"ambiguous_amber_colors": 0,
+			"distinct_color_tuples": 7,
+			"fits_8bit_index": true,
+			"state": "pressed",
+			"target": "1366x768",
+			"valid": true
+		},
+		{
+			"amber_distinct": 7,
+			"ambiguous_amber_colors": 0,
+			"distinct_color_tuples": 7,
+			"fits_8bit_index": true,
+			"state": "selected_pressed",
+			"target": "1366x768",
+			"valid": true
+		},
+		{
+			"amber_distinct": 15,
+			"ambiguous_amber_colors": 0,
+			"distinct_color_tuples": 15,
+			"fits_8bit_index": true,
+			"state": "all_states",
+			"target": "1366x768",
+			"valid": true
+		},
+		{
+			"amber_distinct": 5,
+			"ambiguous_amber_colors": 0,
+			"distinct_color_tuples": 5,
+			"fits_8bit_index": true,
+			"state": "disabled",
+			"target": "2560x1440",
+			"valid": true
+		},
+		{
+			"amber_distinct": 7,
+			"ambiguous_amber_colors": 0,
+			"distinct_color_tuples": 7,
+			"fits_8bit_index": true,
+			"state": "normal",
+			"target": "2560x1440",
+			"valid": true
+		},
+		{
+			"amber_distinct": 7,
+			"ambiguous_amber_colors": 0,
+			"distinct_color_tuples": 7,
+			"fits_8bit_index": true,
+			"state": "selected",
+			"target": "2560x1440",
+			"valid": true
+		},
+		{
+			"amber_distinct": 7,
+			"ambiguous_amber_colors": 0,
+			"distinct_color_tuples": 7,
+			"fits_8bit_index": true,
+			"state": "pressed",
+			"target": "2560x1440",
+			"valid": true
+		},
+		{
+			"amber_distinct": 7,
+			"ambiguous_amber_colors": 0,
+			"distinct_color_tuples": 7,
+			"fits_8bit_index": true,
+			"state": "selected_pressed",
+			"target": "2560x1440",
+			"valid": true
+		},
+		{
+			"amber_distinct": 15,
+			"ambiguous_amber_colors": 0,
+			"distinct_color_tuples": 15,
+			"fits_8bit_index": true,
+			"state": "all_states",
+			"target": "2560x1440",
+			"valid": true
+		}
+	],
+	"palette_mapping_valid": true,
+	"palette_sha256": "11b569c15e1247ba40353cbb3896a9eb44a37572c5f81b133866b292dca895bd",
+	"protocol": "shell-bake-probe-v1",
+	"renderer": "gl_compatibility",
+	"revision": "27d4b92c7ef68bf7c025d2b8ab9fff53ee124dda",
+	"schema": 1,
+	"source_sha256": "a0a563fa81b07924b062fd78e026d7d8744e00230463f8fa6055b0abae6499be",
+	"states": [
+		"disabled",
+		"normal",
+		"selected",
+		"pressed",
+		"selected_pressed"
+	],
+	"targets": [
+		{
+			"actual_item_transform": "[X: (1.0, 0.0), Y: (0.0, 1.0), O: (4.0, 4.0)]",
+			"actual_viewport_transform": "[X: (1.0, 0.0), Y: (0.0, 1.0), O: (0.0, 0.0)]",
+			"capture_size": "(147, 46)",
+			"destination": "[P: (-4.0, -4.0), S: (147.0, 46.0)]",
+			"extent": "(139.0, 38.0)",
+			"id": "1024x600",
+			"logical": "(1024.0, 600.0)",
+			"observed_laptop_first_slot": false,
+			"palettes": [
+				{
+					"atlas": "1024x600_phosphor.png",
+					"comparison_image": "1024x600_phosphor_compare.png",
+					"id": "phosphor",
+					"png_roundtrip": {
+						"diff_bounds": "",
+						"different_pixels": 0,
+						"exact": true,
+						"max_channel_delta": 0,
+						"mean_absolute_channel_delta": 0.0,
+						"pixels": 33810,
+						"valid": true
+					},
+					"rgba8_bytes": 135240,
+					"sha256": "98a7180c38d91d195480daa3fa0148470a6158354251b99dcc761161f1152096",
+					"states": [
+						{
+							"comparison": {
+								"diff_bounds": "",
+								"different_pixels": 0,
+								"exact": true,
+								"max_channel_delta": 0,
+								"mean_absolute_channel_delta": 0.0,
+								"pixels": 6762,
+								"valid": true
+							},
+							"region": [
+								0,
+								0,
+								147,
+								46
+							],
+							"state": "disabled"
+						},
+						{
+							"comparison": {
+								"diff_bounds": "",
+								"different_pixels": 0,
+								"exact": true,
+								"max_channel_delta": 0,
+								"mean_absolute_channel_delta": 0.0,
+								"pixels": 6762,
+								"valid": true
+							},
+							"region": [
+								0,
+								46,
+								147,
+								46
+							],
+							"state": "normal"
+						},
+						{
+							"comparison": {
+								"diff_bounds": "",
+								"different_pixels": 0,
+								"exact": true,
+								"max_channel_delta": 0,
+								"mean_absolute_channel_delta": 0.0,
+								"pixels": 6762,
+								"valid": true
+							},
+							"region": [
+								0,
+								92,
+								147,
+								46
+							],
+							"state": "selected"
+						},
+						{
+							"comparison": {
+								"diff_bounds": "[P: (11, 11), S: (75, 21)]",
+								"different_pixels": 104,
+								"exact": false,
+								"max_channel_delta": 1,
+								"mean_absolute_channel_delta": 0.00425170068027211,
+								"pixels": 6762,
+								"valid": true
+							},
+							"region": [
+								0,
+								138,
+								147,
+								46
+							],
+							"state": "pressed"
+						},
+						{
+							"comparison": {
+								"diff_bounds": "[P: (11, 11), S: (76, 21)]",
+								"different_pixels": 59,
+								"exact": false,
+								"max_channel_delta": 1,
+								"mean_absolute_channel_delta": 0.0025879917184265,
+								"pixels": 6762,
+								"valid": true
+							},
+							"region": [
+								0,
+								184,
+								147,
+								46
+							],
+							"state": "selected_pressed"
+						}
+					]
+				},
+				{
+					"atlas": "1024x600_amber.png",
+					"comparison_image": "1024x600_amber_compare.png",
+					"id": "amber",
+					"png_roundtrip": {
+						"diff_bounds": "",
+						"different_pixels": 0,
+						"exact": true,
+						"max_channel_delta": 0,
+						"mean_absolute_channel_delta": 0.0,
+						"pixels": 33810,
+						"valid": true
+					},
+					"rgba8_bytes": 135240,
+					"sha256": "1732be3ab5781766c64e03b2e648e05fd0b1a2538ecffc8703d8d62f55e4b770",
+					"states": [
+						{
+							"comparison": {
+								"diff_bounds": "",
+								"different_pixels": 0,
+								"exact": true,
+								"max_channel_delta": 0,
+								"mean_absolute_channel_delta": 0.0,
+								"pixels": 6762,
+								"valid": true
+							},
+							"region": [
+								0,
+								0,
+								147,
+								46
+							],
+							"state": "disabled"
+						},
+						{
+							"comparison": {
+								"diff_bounds": "",
+								"different_pixels": 0,
+								"exact": true,
+								"max_channel_delta": 0,
+								"mean_absolute_channel_delta": 0.0,
+								"pixels": 6762,
+								"valid": true
+							},
+							"region": [
+								0,
+								46,
+								147,
+								46
+							],
+							"state": "normal"
+						},
+						{
+							"comparison": {
+								"diff_bounds": "",
+								"different_pixels": 0,
+								"exact": true,
+								"max_channel_delta": 0,
+								"mean_absolute_channel_delta": 0.0,
+								"pixels": 6762,
+								"valid": true
+							},
+							"region": [
+								0,
+								92,
+								147,
+								46
+							],
+							"state": "selected"
+						},
+						{
+							"comparison": {
+								"diff_bounds": "[P: (11, 11), S: (76, 21)]",
+								"different_pixels": 75,
+								"exact": false,
+								"max_channel_delta": 1,
+								"mean_absolute_channel_delta": 0.0031055900621118,
+								"pixels": 6762,
+								"valid": true
+							},
+							"region": [
+								0,
+								138,
+								147,
+								46
+							],
+							"state": "pressed"
+						},
+						{
+							"comparison": {
+								"diff_bounds": "[P: (11, 11), S: (78, 21)]",
+								"different_pixels": 88,
+								"exact": false,
+								"max_channel_delta": 1,
+								"mean_absolute_channel_delta": 0.00432564330079858,
+								"pixels": 6762,
+								"valid": true
+							},
+							"region": [
+								0,
+								184,
+								147,
+								46
+							],
+							"state": "selected_pressed"
+						}
+					]
+				},
+				{
+					"atlas": "1024x600_spacecraft_blue.png",
+					"comparison_image": "1024x600_spacecraft_blue_compare.png",
+					"id": "spacecraft_blue",
+					"png_roundtrip": {
+						"diff_bounds": "",
+						"different_pixels": 0,
+						"exact": true,
+						"max_channel_delta": 0,
+						"mean_absolute_channel_delta": 0.0,
+						"pixels": 33810,
+						"valid": true
+					},
+					"rgba8_bytes": 135240,
+					"sha256": "5552f1294f4a3cbbff2af5dcd5331374eaad5c8a4afc6fb44474fa3f012f3e87",
+					"states": [
+						{
+							"comparison": {
+								"diff_bounds": "",
+								"different_pixels": 0,
+								"exact": true,
+								"max_channel_delta": 0,
+								"mean_absolute_channel_delta": 0.0,
+								"pixels": 6762,
+								"valid": true
+							},
+							"region": [
+								0,
+								0,
+								147,
+								46
+							],
+							"state": "disabled"
+						},
+						{
+							"comparison": {
+								"diff_bounds": "",
+								"different_pixels": 0,
+								"exact": true,
+								"max_channel_delta": 0,
+								"mean_absolute_channel_delta": 0.0,
+								"pixels": 6762,
+								"valid": true
+							},
+							"region": [
+								0,
+								46,
+								147,
+								46
+							],
+							"state": "normal"
+						},
+						{
+							"comparison": {
+								"diff_bounds": "",
+								"different_pixels": 0,
+								"exact": true,
+								"max_channel_delta": 0,
+								"mean_absolute_channel_delta": 0.0,
+								"pixels": 6762,
+								"valid": true
+							},
+							"region": [
+								0,
+								92,
+								147,
+								46
+							],
+							"state": "selected"
+						},
+						{
+							"comparison": {
+								"diff_bounds": "[P: (11, 11), S: (78, 21)]",
+								"different_pixels": 86,
+								"exact": false,
+								"max_channel_delta": 1,
+								"mean_absolute_channel_delta": 0.00366015971606034,
+								"pixels": 6762,
+								"valid": true
+							},
+							"region": [
+								0,
+								138,
+								147,
+								46
+							],
+							"state": "pressed"
+						},
+						{
+							"comparison": {
+								"diff_bounds": "[P: (11, 11), S: (78, 21)]",
+								"different_pixels": 83,
+								"exact": false,
+								"max_channel_delta": 1,
+								"mean_absolute_channel_delta": 0.00369713102632357,
+								"pixels": 6762,
+								"valid": true
+							},
+							"region": [
+								0,
+								184,
+								147,
+								46
+							],
+							"state": "selected_pressed"
+						}
+					]
+				},
+				{
+					"atlas": "1024x600_avionics_white.png",
+					"comparison_image": "1024x600_avionics_white_compare.png",
+					"id": "avionics_white",
+					"png_roundtrip": {
+						"diff_bounds": "",
+						"different_pixels": 0,
+						"exact": true,
+						"max_channel_delta": 0,
+						"mean_absolute_channel_delta": 0.0,
+						"pixels": 33810,
+						"valid": true
+					},
+					"rgba8_bytes": 135240,
+					"sha256": "e8bc86f14fd87e586bfbdf321e871971ad504560c090bd82ae3436ab3e007650",
+					"states": [
+						{
+							"comparison": {
+								"diff_bounds": "",
+								"different_pixels": 0,
+								"exact": true,
+								"max_channel_delta": 0,
+								"mean_absolute_channel_delta": 0.0,
+								"pixels": 6762,
+								"valid": true
+							},
+							"region": [
+								0,
+								0,
+								147,
+								46
+							],
+							"state": "disabled"
+						},
+						{
+							"comparison": {
+								"diff_bounds": "",
+								"different_pixels": 0,
+								"exact": true,
+								"max_channel_delta": 0,
+								"mean_absolute_channel_delta": 0.0,
+								"pixels": 6762,
+								"valid": true
+							},
+							"region": [
+								0,
+								46,
+								147,
+								46
+							],
+							"state": "normal"
+						},
+						{
+							"comparison": {
+								"diff_bounds": "",
+								"different_pixels": 0,
+								"exact": true,
+								"max_channel_delta": 0,
+								"mean_absolute_channel_delta": 0.0,
+								"pixels": 6762,
+								"valid": true
+							},
+							"region": [
+								0,
+								92,
+								147,
+								46
+							],
+							"state": "selected"
+						},
+						{
+							"comparison": {
+								"diff_bounds": "[P: (15, 11), S: (73, 21)]",
+								"different_pixels": 66,
+								"exact": false,
+								"max_channel_delta": 1,
+								"mean_absolute_channel_delta": 0.00251404909790003,
+								"pixels": 6762,
+								"valid": true
+							},
+							"region": [
+								0,
+								138,
+								147,
+								46
+							],
+							"state": "pressed"
+						},
+						{
+							"comparison": {
+								"diff_bounds": "[P: (11, 11), S: (76, 21)]",
+								"different_pixels": 50,
+								"exact": false,
+								"max_channel_delta": 1,
+								"mean_absolute_channel_delta": 0.00195947944395149,
+								"pixels": 6762,
+								"valid": true
+							},
+							"region": [
+								0,
+								184,
+								147,
+								46
+							],
+							"state": "selected_pressed"
+						}
+					]
+				}
+			],
+			"phase": "(0.0, 0.0)",
+			"physical": "(1024.0, 600.0)",
+			"scale": "(1.0, 1.0)",
+			"source_origin": "(8.0, 557.0)"
+		},
+		{
+			"actual_item_transform": "[X: (1.280225, 0.0), Y: (0.0, 1.28), O: (4.241799, 4.959961)]",
+			"actual_viewport_transform": "[X: (1.0, 0.0), Y: (0.0, 1.0), O: (0.0, 0.0)]",
+			"capture_size": "(194, 58)",
+			"destination": "[P: (-3.313323, -3.874969), S: (151.5359, 45.3125)]",
+			"extent": "(145.0, 38.0)",
+			"id": "1366x768",
+			"logical": "(1067.0, 600.0)",
+			"observed_laptop_first_slot": true,
+			"palettes": [
+				{
+					"atlas": "1366x768_phosphor.png",
+					"comparison_image": "1366x768_phosphor_compare.png",
+					"id": "phosphor",
+					"png_roundtrip": {
+						"diff_bounds": "",
+						"different_pixels": 0,
+						"exact": true,
+						"max_channel_delta": 0,
+						"mean_absolute_channel_delta": 0.0,
+						"pixels": 56260,
+						"valid": true
+					},
+					"rgba8_bytes": 225040,
+					"sha256": "149831b1fd964b9df2f444217980392b5e9ec0c1a1306a189e7b03190029e1c4",
+					"states": [
+						{
+							"comparison": {
+								"diff_bounds": "[P: (3, 5), S: (186, 49)]",
+								"different_pixels": 2383,
+								"exact": false,
+								"max_channel_delta": 21,
+								"mean_absolute_channel_delta": 0.544236580163527,
+								"pixels": 11252,
+								"valid": true
+							},
+							"region": [
+								0,
+								0,
+								194,
+								58
+							],
+							"state": "disabled"
+						},
+						{
+							"comparison": {
+								"diff_bounds": "[P: (3, 5), S: (186, 49)]",
+								"different_pixels": 2793,
+								"exact": false,
+								"max_channel_delta": 35,
+								"mean_absolute_channel_delta": 0.704363668681123,
+								"pixels": 11252,
+								"valid": true
+							},
+							"region": [
+								0,
+								58,
+								194,
+								58
+							],
+							"state": "normal"
+						},
+						{
+							"comparison": {
+								"diff_bounds": "[P: (3, 5), S: (186, 49)]",
+								"different_pixels": 2303,
+								"exact": false,
+								"max_channel_delta": 35,
+								"mean_absolute_channel_delta": 0.631865446142908,
+								"pixels": 11252,
+								"valid": true
+							},
+							"region": [
+								0,
+								116,
+								194,
+								58
+							],
+							"state": "selected"
+						},
+						{
+							"comparison": {
+								"diff_bounds": "[P: (3, 5), S: (186, 49)]",
+								"different_pixels": 2879,
+								"exact": false,
+								"max_channel_delta": 34,
+								"mean_absolute_channel_delta": 0.682012086740135,
+								"pixels": 11252,
+								"valid": true
+							},
+							"region": [
+								0,
+								174,
+								194,
+								58
+							],
+							"state": "pressed"
+						},
+						{
+							"comparison": {
+								"diff_bounds": "[P: (3, 5), S: (186, 49)]",
+								"different_pixels": 2576,
+								"exact": false,
+								"max_channel_delta": 34,
+								"mean_absolute_channel_delta": 0.632998578030572,
+								"pixels": 11252,
+								"valid": true
+							},
+							"region": [
+								0,
+								232,
+								194,
+								58
+							],
+							"state": "selected_pressed"
+						}
+					]
+				},
+				{
+					"atlas": "1366x768_amber.png",
+					"comparison_image": "1366x768_amber_compare.png",
+					"id": "amber",
+					"png_roundtrip": {
+						"diff_bounds": "",
+						"different_pixels": 0,
+						"exact": true,
+						"max_channel_delta": 0,
+						"mean_absolute_channel_delta": 0.0,
+						"pixels": 56260,
+						"valid": true
+					},
+					"rgba8_bytes": 225040,
+					"sha256": "8b75483a07a7d495e80e429ad60869861cd9197154e616bfb87f8c02ba5be5e2",
+					"states": [
+						{
+							"comparison": {
+								"diff_bounds": "[P: (3, 5), S: (186, 49)]",
+								"different_pixels": 2387,
+								"exact": false,
+								"max_channel_delta": 27,
+								"mean_absolute_channel_delta": 0.62391130465695,
+								"pixels": 11252,
+								"valid": true
+							},
+							"region": [
+								0,
+								0,
+								194,
+								58
+							],
+							"state": "disabled"
+						},
+						{
+							"comparison": {
+								"diff_bounds": "[P: (3, 5), S: (186, 49)]",
+								"different_pixels": 2801,
+								"exact": false,
+								"max_channel_delta": 44,
+								"mean_absolute_channel_delta": 0.791081585495912,
+								"pixels": 11252,
+								"valid": true
+							},
+							"region": [
+								0,
+								58,
+								194,
+								58
+							],
+							"state": "normal"
+						},
+						{
+							"comparison": {
+								"diff_bounds": "[P: (3, 5), S: (186, 49)]",
+								"different_pixels": 2299,
+								"exact": false,
+								"max_channel_delta": 44,
+								"mean_absolute_channel_delta": 0.708562922147174,
+								"pixels": 11252,
+								"valid": true
+							},
+							"region": [
+								0,
+								116,
+								194,
+								58
+							],
+							"state": "selected"
+						},
+						{
+							"comparison": {
+								"diff_bounds": "[P: (3, 5), S: (186, 49)]",
+								"different_pixels": 2925,
+								"exact": false,
+								"max_channel_delta": 43,
+								"mean_absolute_channel_delta": 0.759442765730537,
+								"pixels": 11252,
+								"valid": true
+							},
+							"region": [
+								0,
+								174,
+								194,
+								58
+							],
+							"state": "pressed"
+						},
+						{
+							"comparison": {
+								"diff_bounds": "[P: (3, 5), S: (186, 49)]",
+								"different_pixels": 2859,
+								"exact": false,
+								"max_channel_delta": 43,
+								"mean_absolute_channel_delta": 0.707985247067188,
+								"pixels": 11252,
+								"valid": true
+							},
+							"region": [
+								0,
+								232,
+								194,
+								58
+							],
+							"state": "selected_pressed"
+						}
+					]
+				},
+				{
+					"atlas": "1366x768_spacecraft_blue.png",
+					"comparison_image": "1366x768_spacecraft_blue_compare.png",
+					"id": "spacecraft_blue",
+					"png_roundtrip": {
+						"diff_bounds": "",
+						"different_pixels": 0,
+						"exact": true,
+						"max_channel_delta": 0,
+						"mean_absolute_channel_delta": 0.0,
+						"pixels": 56260,
+						"valid": true
+					},
+					"rgba8_bytes": 225040,
+					"sha256": "87e528eaf528f3653a5935a3a7fd6141ee4511528809a83daa565fb707cd2f27",
+					"states": [
+						{
+							"comparison": {
+								"diff_bounds": "[P: (3, 5), S: (186, 49)]",
+								"different_pixels": 2390,
+								"exact": false,
+								"max_channel_delta": 23,
+								"mean_absolute_channel_delta": 0.531927657305368,
+								"pixels": 11252,
+								"valid": true
+							},
+							"region": [
+								0,
+								0,
+								194,
+								58
+							],
+							"state": "disabled"
+						},
+						{
+							"comparison": {
+								"diff_bounds": "[P: (3, 5), S: (186, 49)]",
+								"different_pixels": 2786,
+								"exact": false,
+								"max_channel_delta": 42,
+								"mean_absolute_channel_delta": 0.70158638464273,
+								"pixels": 11252,
+								"valid": true
+							},
+							"region": [
+								0,
+								58,
+								194,
+								58
+							],
+							"state": "normal"
+						},
+						{
+							"comparison": {
+								"diff_bounds": "[P: (3, 5), S: (186, 49)]",
+								"different_pixels": 2299,
+								"exact": false,
+								"max_channel_delta": 41,
+								"mean_absolute_channel_delta": 0.647640419480981,
+								"pixels": 11252,
+								"valid": true
+							},
+							"region": [
+								0,
+								116,
+								194,
+								58
+							],
+							"state": "selected"
+						},
+						{
+							"comparison": {
+								"diff_bounds": "[P: (3, 5), S: (186, 49)]",
+								"different_pixels": 2856,
+								"exact": false,
+								"max_channel_delta": 41,
+								"mean_absolute_channel_delta": 0.684633842872378,
+								"pixels": 11252,
+								"valid": true
+							},
+							"region": [
+								0,
+								174,
+								194,
+								58
+							],
+							"state": "pressed"
+						},
+						{
+							"comparison": {
+								"diff_bounds": "[P: (3, 5), S: (186, 49)]",
+								"different_pixels": 2636,
+								"exact": false,
+								"max_channel_delta": 41,
+								"mean_absolute_channel_delta": 0.642463562033416,
+								"pixels": 11252,
+								"valid": true
+							},
+							"region": [
+								0,
+								232,
+								194,
+								58
+							],
+							"state": "selected_pressed"
+						}
+					]
+				},
+				{
+					"atlas": "1366x768_avionics_white.png",
+					"comparison_image": "1366x768_avionics_white_compare.png",
+					"id": "avionics_white",
+					"png_roundtrip": {
+						"diff_bounds": "",
+						"different_pixels": 0,
+						"exact": true,
+						"max_channel_delta": 0,
+						"mean_absolute_channel_delta": 0.0,
+						"pixels": 56260,
+						"valid": true
+					},
+					"rgba8_bytes": 225040,
+					"sha256": "350709d5a40282b952232ec0bf8ac4ebae1ea33b7d92349361f8bd8f25518419",
+					"states": [
+						{
+							"comparison": {
+								"diff_bounds": "[P: (3, 5), S: (186, 49)]",
+								"different_pixels": 2389,
+								"exact": false,
+								"max_channel_delta": 21,
+								"mean_absolute_channel_delta": 0.618112335584785,
+								"pixels": 11252,
+								"valid": true
+							},
+							"region": [
+								0,
+								0,
+								194,
+								58
+							],
+							"state": "disabled"
+						},
+						{
+							"comparison": {
+								"diff_bounds": "[P: (3, 5), S: (186, 49)]",
+								"different_pixels": 2796,
+								"exact": false,
+								"max_channel_delta": 33,
+								"mean_absolute_channel_delta": 0.844138819765375,
+								"pixels": 11252,
+								"valid": true
+							},
+							"region": [
+								0,
+								58,
+								194,
+								58
+							],
+							"state": "normal"
+						},
+						{
+							"comparison": {
+								"diff_bounds": "[P: (3, 5), S: (186, 49)]",
+								"different_pixels": 2763,
+								"exact": false,
+								"max_channel_delta": 33,
+								"mean_absolute_channel_delta": 0.805812300035549,
+								"pixels": 11252,
+								"valid": true
+							},
+							"region": [
+								0,
+								116,
+								194,
+								58
+							],
+							"state": "selected"
+						},
+						{
+							"comparison": {
+								"diff_bounds": "[P: (3, 5), S: (186, 49)]",
+								"different_pixels": 2837,
+								"exact": false,
+								"max_channel_delta": 30,
+								"mean_absolute_channel_delta": 0.819054390330608,
+								"pixels": 11252,
+								"valid": true
+							},
+							"region": [
+								0,
+								174,
+								194,
+								58
+							],
+							"state": "pressed"
+						},
+						{
+							"comparison": {
+								"diff_bounds": "[P: (3, 5), S: (186, 49)]",
+								"different_pixels": 2763,
+								"exact": false,
+								"max_channel_delta": 30,
+								"mean_absolute_channel_delta": 0.787882154283683,
+								"pixels": 11252,
+								"valid": true
+							},
+							"region": [
+								0,
+								232,
+								194,
+								58
+							],
+							"state": "selected_pressed"
+						}
+					]
+				}
+			],
+			"phase": "(0.241799, 0.959961)",
+			"physical": "(1366.0, 768.0)",
+			"scale": "(1.280225, 1.28)",
+			"source_origin": "(8.0, 557.0)"
+		},
+		{
+			"actual_item_transform": "[X: (2.39925, 0.0), Y: (0.0, 2.4), O: (4.194002, 4.800049)]",
+			"actual_viewport_transform": "[X: (1.0, 0.0), Y: (0.0, 1.0), O: (0.0, 0.0)]",
+			"capture_size": "(357, 101)",
+			"destination": "[P: (-1.748047, -2.00002), S: (148.7965, 42.08333)]",
+			"extent": "(145.0, 38.0)",
+			"id": "2560x1440",
+			"logical": "(1067.0, 600.0)",
+			"observed_laptop_first_slot": false,
+			"palettes": [
+				{
+					"atlas": "2560x1440_phosphor.png",
+					"comparison_image": "2560x1440_phosphor_compare.png",
+					"id": "phosphor",
+					"png_roundtrip": {
+						"diff_bounds": "",
+						"different_pixels": 0,
+						"exact": true,
+						"max_channel_delta": 0,
+						"mean_absolute_channel_delta": 0.0,
+						"pixels": 180285,
+						"valid": true
+					},
+					"rgba8_bytes": 721140,
+					"sha256": "c9da6c46fc3d2e1e75fa1986a48bc53f8d39cea95407d782d97dbf937138413d",
+					"states": [
+						{
+							"comparison": {
+								"diff_bounds": "[P: (4, 6), S: (347, 90)]",
+								"different_pixels": 4884,
+								"exact": false,
+								"max_channel_delta": 27,
+								"mean_absolute_channel_delta": 0.88437751338159,
+								"pixels": 36057,
+								"valid": true
+							},
+							"region": [
+								0,
+								0,
+								357,
+								101
+							],
+							"state": "disabled"
+						},
+						{
+							"comparison": {
+								"diff_bounds": "[P: (4, 6), S: (347, 90)]",
+								"different_pixels": 5652,
+								"exact": false,
+								"max_channel_delta": 30,
+								"mean_absolute_channel_delta": 1.07079069251463,
+								"pixels": 36057,
+								"valid": true
+							},
+							"region": [
+								0,
+								101,
+								357,
+								101
+							],
+							"state": "normal"
+						},
+						{
+							"comparison": {
+								"diff_bounds": "[P: (4, 6), S: (347, 90)]",
+								"different_pixels": 5601,
+								"exact": false,
+								"max_channel_delta": 30,
+								"mean_absolute_channel_delta": 0.996526333305599,
+								"pixels": 36057,
+								"valid": true
+							},
+							"region": [
+								0,
+								202,
+								357,
+								101
+							],
+							"state": "selected"
+						},
+						{
+							"comparison": {
+								"diff_bounds": "[P: (4, 6), S: (347, 90)]",
+								"different_pixels": 6565,
+								"exact": false,
+								"max_channel_delta": 30,
+								"mean_absolute_channel_delta": 1.07490223812297,
+								"pixels": 36057,
+								"valid": true
+							},
+							"region": [
+								0,
+								303,
+								357,
+								101
+							],
+							"state": "pressed"
+						},
+						{
+							"comparison": {
+								"diff_bounds": "[P: (4, 6), S: (347, 90)]",
+								"different_pixels": 6612,
+								"exact": false,
+								"max_channel_delta": 30,
+								"mean_absolute_channel_delta": 1.02410072940067,
+								"pixels": 36057,
+								"valid": true
+							},
+							"region": [
+								0,
+								404,
+								357,
+								101
+							],
+							"state": "selected_pressed"
+						}
+					]
+				},
+				{
+					"atlas": "2560x1440_amber.png",
+					"comparison_image": "2560x1440_amber_compare.png",
+					"id": "amber",
+					"png_roundtrip": {
+						"diff_bounds": "",
+						"different_pixels": 0,
+						"exact": true,
+						"max_channel_delta": 0,
+						"mean_absolute_channel_delta": 0.0,
+						"pixels": 180285,
+						"valid": true
+					},
+					"rgba8_bytes": 721140,
+					"sha256": "6692307b0ffe14c40abe24ce44094f7c22331c727a447ff4a4ccfda40467e608",
+					"states": [
+						{
+							"comparison": {
+								"diff_bounds": "[P: (4, 6), S: (347, 90)]",
+								"different_pixels": 4884,
+								"exact": false,
+								"max_channel_delta": 35,
+								"mean_absolute_channel_delta": 0.999722661341764,
+								"pixels": 36057,
+								"valid": true
+							},
+							"region": [
+								0,
+								0,
+								357,
+								101
+							],
+							"state": "disabled"
+						},
+						{
+							"comparison": {
+								"diff_bounds": "[P: (4, 6), S: (347, 90)]",
+								"different_pixels": 5652,
+								"exact": false,
+								"max_channel_delta": 38,
+								"mean_absolute_channel_delta": 1.19395679063705,
+								"pixels": 36057,
+								"valid": true
+							},
+							"region": [
+								0,
+								101,
+								357,
+								101
+							],
+							"state": "normal"
+						},
+						{
+							"comparison": {
+								"diff_bounds": "[P: (4, 6), S: (347, 90)]",
+								"different_pixels": 5602,
+								"exact": false,
+								"max_channel_delta": 38,
+								"mean_absolute_channel_delta": 1.11985883462296,
+								"pixels": 36057,
+								"valid": true
+							},
+							"region": [
+								0,
+								202,
+								357,
+								101
+							],
+							"state": "selected"
+						},
+						{
+							"comparison": {
+								"diff_bounds": "[P: (4, 6), S: (347, 90)]",
+								"different_pixels": 6630,
+								"exact": false,
+								"max_channel_delta": 38,
+								"mean_absolute_channel_delta": 1.19924702554289,
+								"pixels": 36057,
+								"valid": true
+							},
+							"region": [
+								0,
+								303,
+								357,
+								101
+							],
+							"state": "pressed"
+						},
+						{
+							"comparison": {
+								"diff_bounds": "[P: (4, 6), S: (347, 90)]",
+								"different_pixels": 6585,
+								"exact": false,
+								"max_channel_delta": 38,
+								"mean_absolute_channel_delta": 1.12930914940234,
+								"pixels": 36057,
+								"valid": true
+							},
+							"region": [
+								0,
+								404,
+								357,
+								101
+							],
+							"state": "selected_pressed"
+						}
+					]
+				},
+				{
+					"atlas": "2560x1440_spacecraft_blue.png",
+					"comparison_image": "2560x1440_spacecraft_blue_compare.png",
+					"id": "spacecraft_blue",
+					"png_roundtrip": {
+						"diff_bounds": "",
+						"different_pixels": 0,
+						"exact": true,
+						"max_channel_delta": 0,
+						"mean_absolute_channel_delta": 0.0,
+						"pixels": 180285,
+						"valid": true
+					},
+					"rgba8_bytes": 721140,
+					"sha256": "a7aa7729964c8c98ffb4170cae304e01dfbc85ae457ba31dc5ce0a60cff6c97c",
+					"states": [
+						{
+							"comparison": {
+								"diff_bounds": "[P: (4, 6), S: (347, 90)]",
+								"different_pixels": 4884,
+								"exact": false,
+								"max_channel_delta": 30,
+								"mean_absolute_channel_delta": 0.877083506669995,
+								"pixels": 36057,
+								"valid": true
+							},
+							"region": [
+								0,
+								0,
+								357,
+								101
+							],
+							"state": "disabled"
+						},
+						{
+							"comparison": {
+								"diff_bounds": "[P: (4, 6), S: (347, 90)]",
+								"different_pixels": 5652,
+								"exact": false,
+								"max_channel_delta": 34,
+								"mean_absolute_channel_delta": 1.08056688021743,
+								"pixels": 36057,
+								"valid": true
+							},
+							"region": [
+								0,
+								101,
+								357,
+								101
+							],
+							"state": "normal"
+						},
+						{
+							"comparison": {
+								"diff_bounds": "[P: (4, 6), S: (347, 90)]",
+								"different_pixels": 5602,
+								"exact": false,
+								"max_channel_delta": 34,
+								"mean_absolute_channel_delta": 1.02906509138309,
+								"pixels": 36057,
+								"valid": true
+							},
+							"region": [
+								0,
+								202,
+								357,
+								101
+							],
+							"state": "selected"
+						},
+						{
+							"comparison": {
+								"diff_bounds": "[P: (4, 6), S: (347, 90)]",
+								"different_pixels": 6629,
+								"exact": false,
+								"max_channel_delta": 34,
+								"mean_absolute_channel_delta": 1.08508056688022,
+								"pixels": 36057,
+								"valid": true
+							},
+							"region": [
+								0,
+								303,
+								357,
+								101
+							],
+							"state": "pressed"
+						},
+						{
+							"comparison": {
+								"diff_bounds": "[P: (4, 6), S: (347, 90)]",
+								"different_pixels": 6330,
+								"exact": false,
+								"max_channel_delta": 34,
+								"mean_absolute_channel_delta": 1.04291815736195,
+								"pixels": 36057,
+								"valid": true
+							},
+							"region": [
+								0,
+								404,
+								357,
+								101
+							],
+							"state": "selected_pressed"
+						}
+					]
+				},
+				{
+					"atlas": "2560x1440_avionics_white.png",
+					"comparison_image": "2560x1440_avionics_white_compare.png",
+					"id": "avionics_white",
+					"png_roundtrip": {
+						"diff_bounds": "",
+						"different_pixels": 0,
+						"exact": true,
+						"max_channel_delta": 0,
+						"mean_absolute_channel_delta": 0.0,
+						"pixels": 180285,
+						"valid": true
+					},
+					"rgba8_bytes": 721140,
+					"sha256": "6bb8c0dd5c629312cd064a585c4888b9d68e2fa08e576f88a34a7fb0ef4b35e0",
+					"states": [
+						{
+							"comparison": {
+								"diff_bounds": "[P: (4, 6), S: (347, 90)]",
+								"different_pixels": 4884,
+								"exact": false,
+								"max_channel_delta": 28,
+								"mean_absolute_channel_delta": 1.0000624011981,
+								"pixels": 36057,
+								"valid": true
+							},
+							"region": [
+								0,
+								0,
+								357,
+								101
+							],
+							"state": "disabled"
+						},
+						{
+							"comparison": {
+								"diff_bounds": "[P: (4, 6), S: (347, 90)]",
+								"different_pixels": 5652,
+								"exact": false,
+								"max_channel_delta": 42,
+								"mean_absolute_channel_delta": 1.30464958260532,
+								"pixels": 36057,
+								"valid": true
+							},
+							"region": [
+								0,
+								101,
+								357,
+								101
+							],
+							"state": "normal"
+						},
+						{
+							"comparison": {
+								"diff_bounds": "[P: (4, 6), S: (347, 90)]",
+								"different_pixels": 5604,
+								"exact": false,
+								"max_channel_delta": 40,
+								"mean_absolute_channel_delta": 1.27227722772277,
+								"pixels": 36057,
+								"valid": true
+							},
+							"region": [
+								0,
+								202,
+								357,
+								101
+							],
+							"state": "selected"
+						},
+						{
+							"comparison": {
+								"diff_bounds": "[P: (4, 6), S: (347, 90)]",
+								"different_pixels": 6390,
+								"exact": false,
+								"max_channel_delta": 43,
+								"mean_absolute_channel_delta": 1.31138891200044,
+								"pixels": 36057,
+								"valid": true
+							},
+							"region": [
+								0,
+								303,
+								357,
+								101
+							],
+							"state": "pressed"
+						},
+						{
+							"comparison": {
+								"diff_bounds": "[P: (4, 6), S: (347, 90)]",
+								"different_pixels": 6374,
+								"exact": false,
+								"max_channel_delta": 40,
+								"mean_absolute_channel_delta": 1.28123526638378,
+								"pixels": 36057,
+								"valid": true
+							},
+							"region": [
+								0,
+								404,
+								357,
+								101
+							],
+							"state": "selected_pressed"
+						}
+					]
+				}
+			],
+			"phase": "(0.194002, 0.800049)",
+			"physical": "(2560.0, 1440.0)",
+			"scale": "(2.39925, 2.4)",
+			"source_origin": "(8.0, 557.0)"
+		}
+	],
+	"utc": "2026-12-10T02:50:07"
+}

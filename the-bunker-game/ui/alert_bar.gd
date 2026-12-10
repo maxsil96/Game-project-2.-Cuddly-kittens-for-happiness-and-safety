@@ -81,7 +81,7 @@ func _draw() -> void:
 		draw_string(font, Vector2(8, 30), "NO ACTIVE ALERTS", HORIZONTAL_ALIGNMENT_LEFT, -1, FONT_SIZE, muted)
 	for hit in _hits:
 		var rect: Rect2 = hit.rect
-		if _hover and _hover_key == hit.key:
+		if _hover and _hover_key == hit.key and (hit.key != "" or register_hover_native()):
 			draw_rect(rect, Palettes.color(palette_id, "panel_alt"))
 		if hit.key == "":
 			var label := "ALERTS +%d >" % hidden_count if hidden_count > 0 else "ALERTS >"
@@ -100,7 +100,10 @@ func _draw() -> void:
 		draw_string(font, rect.position + Vector2(19, 15), caption(record), HORIZONTAL_ALIGNMENT_LEFT, -1, FONT_SIZE, color)
 		draw_line(Vector2(rect.end.x - 5, rect.position.y + 4), Vector2(rect.end.x - 5, rect.end.y - 4), border)
 
-# Visual hook; existing production appearance remains the default.
+# Visual hooks; default appearance and input unchanged.
+func register_hover_native() -> bool:
+	return true
+
 func _draw_register(rect: Rect2, label: String, font: Font, ink: Color, border: Color) -> void:
 	draw_rect(rect.grow(-1), border, false)
 	draw_string(font, Vector2(rect.position.x + 5, 25), label, HORIZONTAL_ALIGNMENT_CENTER, rect.size.x - 10, FONT_SIZE, ink)

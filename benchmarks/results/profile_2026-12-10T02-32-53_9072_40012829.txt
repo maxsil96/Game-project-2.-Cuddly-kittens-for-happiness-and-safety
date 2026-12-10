@@ -1,0 +1,13 @@
+MERIDIAN // SHARED GRAPHICS COMPARISON
+Protocol: shared-shell-compare-v1 / revision: c0be50da60813e002459edc131d55aa5c518aafe / host: Intel(R) Pentium(R) CPU N4200 @ 1.10GHz / GPU: ANGLE (Intel, Intel(R) HD Graphics 505 (0x00005A84) Direct3D11 vs_5_0 ps_5_0, D3D11-30.0.101.1003)
+Window: (1366, 768) / cap: 0 / VSync: 0 / palette: amber
+Interrupted: false / 
+Two reversed-order passes; 2 s warmup / 10 s measurement. Frozen suspends simulation and publications, not rendering.
+PAGE | PASS | FROZEN | FPS | p50/p95/p99/max ms | simulated s / publications | draws / primitives
+home | 1 | false | 82.60 | 11.41 / 15.48 / 20.47 / 21.52 | 3 / 3 | 138.0 / 2526.0
+home | 1 | true | 82.44 | 11.32 / 15.61 / 17.30 / 18.15 | 0 / 0 | 138.0 / 2532.0
+communications | 1 | false | 48.99 | 19.82 / 22.42 / 37.14 / 37.22 | 3 / 3 | 343.0 / 5764.0
+communications | 1 | true | 48.79 | 20.01 / 23.68 / 29.22 / 29.47 | 0 / 0 | 340.0 / 5666.0
+logistics_service | 1 | false | 53.82 | 18.02 / 20.62 / 35.67 / 38.92 | 3 / 3 | 313.7 / 3348.4
+logistics_service | 1 | true | 54.47 | 18.15 / 19.91 / 21.03 / 22.12 | 0 / 0 | 310.0 / 3333.0
+Viewport counters are not GPU timings. Compare same page/mode and both repetitions across branches; branch-local installed equipment differs.

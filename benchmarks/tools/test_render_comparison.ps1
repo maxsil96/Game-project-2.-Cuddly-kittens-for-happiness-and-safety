@@ -6,7 +6,7 @@ $tokens = $null; $errors = $null
 $ast = [System.Management.Automation.Language.Parser]::ParseFile($scriptPath,[ref]$tokens,[ref]$errors)
 if ($errors.Count -ne 0) { throw ($errors | Out-String) }
 # Load only pure functions, without executing the runner's desktop startup.
-foreach ($name in @('Assert-Report','Summarize-Samples','Read-Interval','Find-Report','Start-OwnedProcess','Stop-OwnedProcess','Get-BackendOutcome','Get-ComparisonEnvironment','Get-RenderThreadPlan','Get-RenderThreadEvidence','Assert-RenderThreadCase')) {
+foreach ($name in @('Assert-Report','Get-SharedPlan','Assert-SharedReport','Summarize-Samples','Read-Interval','Find-Report','Start-OwnedProcess','Stop-OwnedProcess','Get-BackendOutcome','Get-ComparisonEnvironment','Get-RenderThreadPlan','Get-RenderThreadEvidence','Assert-RenderThreadCase','Get-ShellPolicyArgument')) {
     $def = $ast.Find({param($node) $node -is [System.Management.Automation.Language.FunctionDefinitionAst] -and $node.Name -eq $name},$true)
     if ($null -eq $def) { throw "Missing helper: $name" }
     . ([scriptblock]::Create($def.Extent.Text))
@@ -19,6 +19,10 @@ function Assert-Rejected([scriptblock]$Action,[string]$Label) {
     try { $null = & $Action } catch { $rejected = $true }
     if (-not $rejected) { throw "$Label was accepted" }
 }
+Assert-Equal (Get-ShellPolicyArgument 'baseline' $true) '--shell-procedural' 'baked comparison baseline'
+Assert-Equal (Get-ShellPolicyArgument 'candidate' $true) '--shell-baked' 'baked comparison candidate'
+Assert-Equal (Get-ShellPolicyArgument 'baseline' $false) '--shell-procedural' 'ordinary baseline'
+Assert-Equal (Get-ShellPolicyArgument 'candidate' $false) '--shell-procedural' 'ordinary candidate'
 $logical = 4
 $row = [pscustomobject]@{frozen=$true;viewport_timing=$false;advanced_seconds=0;publications=0;wall_us=30000000;sample_start_unix_seconds=100;sample_end_unix_seconds=130}
 $report = @{file='test.json'; data=[pscustomobject]@{revision='abc';interrupted=$false;error='';comparisons=@($row);max_fps=0;vsync_actual=0;embedded=$false}}
@@ -132,3 +136,38 @@ $case.mode = 'control'
 $case.environment = $native
 Assert-Rejected { Assert-RenderThreadCase $case 'safe' 'abc' } 'unexpected G8 backend'
 Write-Host 'Windows render sampler tooling checks passed.'
+
+# Shared-shell plan coverage and strict report acceptance.
+Assert-Equal @(Get-SharedPlan 'Quick').Count 6 'quick case count'
+Assert-Equal @(Get-SharedPlan 'Standard').Count 24 'standard case count'
+Assert-Equal @(Get-SharedPlan 'Full').Count 36 'full steady case count'
+$sharedPlan = @(Get-SharedPlan 'Quick')
+$sharedRows = @(foreach ($p in $sharedPlan) {
+    [pscustomobject]@{page=$p.page;frozen=$p.frozen;rate=$p.rate;repeat=$p.repeat;wall_us=3000000;frames=100;canvas_samples=6;
+        advanced_seconds=$(if ($p.frozen) {0} else {3});publications=$(if ($p.frozen) {0} else {3});
+        sample_start_unix_seconds=100;sample_end_unix_seconds=103;shell_geometry=@{buttons=@(1..10)}}
+})
+$sharedReport = @{file='shared.json';data=[pscustomobject]@{protocol='shared-shell-compare-v1';shared_tier='quick';revision='abc';interrupted=$false;error='';max_fps=0;vsync_actual=0;embedded=$false;
+    fixture=@{sample_us=3000000;warmup_us=1000000;case_count=6};comparisons=$sharedRows}}
+Assert-Equal @(Assert-SharedReport $sharedReport 'abc' 'Quick').Count 6 'valid shared report'
+$sharedRows[0].rate = 5
+Assert-Rejected { Assert-SharedReport $sharedReport 'abc' 'Quick' } 'wrong shared rate'
+$sharedRows[0].rate = 1
+$sharedRows[1].publications = 1
+Assert-Rejected { Assert-SharedReport $sharedReport 'abc' 'Quick' } 'frozen shared publication'
+$sharedRows[1].publications = 0
+Assert-Rejected { Assert-SharedReport $sharedReport 'abc' 'Standard' } 'wrong shared tier'
+Write-Host 'Shared-shell benchmark tooling checks passed.'
+
+# A requested baked comparison is not allowed to pass with fallback slots.
+foreach ($r in $sharedRows) {
+    $r.shell_geometry = @{buttons=@(1..10 | ForEach-Object { @{skin='baked'} });compact=@(1..2 | ForEach-Object { @{skin='baked'} })}
+    $r | Add-Member -NotePropertyName shell_geometry_end -NotePropertyValue @{buttons=@(1..10 | ForEach-Object { @{skin='baked'} });compact=@(1..2 | ForEach-Object { @{skin='baked'} })} -Force
+}
+Assert-Equal @(Assert-SharedReport $sharedReport 'abc' 'Quick' 'baked').Count 6 'full baked coverage'
+$sharedRows[0].shell_geometry_end.buttons[0].skin = 'geometry_mismatch'
+Assert-Rejected { Assert-SharedReport $sharedReport 'abc' 'Quick' 'baked' } 'baked fallback rejected'
+
+$sharedRows[0].shell_geometry_end.buttons[0].skin = 'baked'
+$sharedRows[0].shell_geometry_end.compact[0].skin = 'geometry_mismatch'
+Assert-Rejected { Assert-SharedReport $sharedReport 'abc' 'Quick' 'baked' } 'compact fallback rejected'

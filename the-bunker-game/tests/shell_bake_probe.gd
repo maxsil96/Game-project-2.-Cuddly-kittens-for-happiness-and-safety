@@ -2,7 +2,7 @@ extends Control
 ## Standalone developer-only experiment. No production capture, no save or
 ## preference changes. Output is evidence, not installed runtime artwork.
 const P = preload("res://ui/palettes.gd")
-const Key = preload("res://tests/shell_bake_probe_key.gd")
+const ProbeKey = preload("res://tests/shell_bake_probe_key.gd")
 const Report = preload("res://simulation/debug/profile_report.gd")
 const STATES := ["disabled", "normal", "selected", "pressed", "selected_pressed"]
 const MARGIN := 4
@@ -15,7 +15,7 @@ const TARGETS := [
 ]
 var _viewport: SubViewport
 var _back: ColorRect
-var _key: Key
+var _key: ProbeKey
 var _label: Label
 var _output := ""
 var _report: Dictionary = {}
@@ -93,7 +93,7 @@ func _ready() -> void:
 	_back = ColorRect.new()
 	_back.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	_viewport.add_child(_back)
-	_key = Key.new()
+	_key = ProbeKey.new()
 	_key.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	_key.texture_filter = CanvasItem.TEXTURE_FILTER_LINEAR
 	_key.theme = P.make_theme("amber")
@@ -220,7 +220,7 @@ func _run() -> void:
 			var skins: Array[Image] = []
 			for i in range(STATES.size()):
 				_setup_state(STATES[i])
-				var skin := await _capture(Key.Path.SKIN_ONLY)
+				var skin := await _capture(ProbeKey.Path.SKIN_ONLY)
 				if not _valid_capture(skin,dims):
 					_fail("Invalid skin capture: %s %s %s" % [target.id,palette,STATES[i]])
 					return
@@ -232,7 +232,7 @@ func _run() -> void:
 				skins.append(skin)
 				atlas.blit_rect(skin,Rect2i(Vector2i.ZERO,dims),Vector2i(0,i*dims.y))
 				by_state[STATES[i]].append(skin)
-				var full := await _capture(Key.Path.NATIVE_FULL)
+				var full := await _capture(ProbeKey.Path.NATIVE_FULL)
 				if not _valid_capture(full,dims):
 					_fail("Invalid native capture")
 					return
@@ -270,7 +270,7 @@ func _run() -> void:
 			for i in range(STATES.size()):
 				_setup_state(STATES[i])
 				_key.region = Rect2(0,i*dims.y,dims.x,dims.y)
-				var replay := await _capture(Key.Path.ATLAS_FULL)
+				var replay := await _capture(ProbeKey.Path.ATLAS_FULL)
 				if not _valid_capture(replay,dims):
 					_fail("Invalid baked replay")
 					return

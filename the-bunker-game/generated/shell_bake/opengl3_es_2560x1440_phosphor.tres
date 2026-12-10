@@ -15,7 +15,7 @@ metadata/sources = {
 "res://ui/instrumentation/instrument_alert_bar.gd": "15d9ca1b53c1205134f465873727c32f7583f1ab82a3e27e49b1c491bec4010f",
 "res://ui/instrumentation/instrument_draw.gd": "3c284d99c24ad9c908c3fa2c0b6133ce0e3ffd8e9b55e9be43b630c805d94032",
 "res://ui/instrumentation/instrument_maintenance_toggle.gd": "965a00ea3ca62e0029d8297f7ce019677633edb8ca1da3236d31b25213eddf4d",
-"res://ui/instrumentation/instrument_softkey.gd": "e3818fc90a51d50a51b9e41a4d63ea59a6c8e86d633143eae6185058256eb779",
+"res://ui/instrumentation/instrument_softkey.gd": "45fb7784f68ebdcee283451fb46166c290a9c9152a2a6e5fff778747d186331f",
 "res://ui/instrumentation/shell_baked_profile.gd": "00d96efe0aacde4e43c6b762c16ceb48364b55f3d920d371a38449a64f5fb918",
 "res://ui/instrumentation/shell_compact_skin.gd": "e4d51fdc4bc29327f9260a0cfa471dbae80996581a3957de3ab66b84985c4818",
 "res://ui/maintenance_style.gd": "c8d1cf870ce88f9788c81af4b0391e8af7c709f06914afa2f8db3354e001cad8",

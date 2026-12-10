@@ -54,7 +54,7 @@ static func cartridge(canvas: CanvasItem, rect: Rect2, palette: String, title: S
 	canvas.draw_set_transform(rect.position + Vector2(33, 63) * scale_factor, -PI * 0.5, scale_factor)
 	canvas.draw_string(font, Vector2.ZERO, title, HORIZONTAL_ALIGNMENT_CENTER, 54, 10, ink)
 	canvas.draw_set_transform(rect.position + Vector2(19, 63) * scale_factor, -PI * 0.5, scale_factor)
-	canvas.draw_string(font, Vector2.ZERO, code, HORIZONTAL_ALIGNMENT_CENTER, 54, 8, ink)
+	canvas.draw_string(font, Vector2.ZERO, code, HORIZONTAL_ALIGNMENT_CENTER, 54, 10, ink)
 	canvas.draw_set_transform(rect.position, 0.0, scale_factor)
 	canvas.draw_string(font, Vector2(8, 78), mark, HORIZONTAL_ALIGNMENT_CENTER, 31, 10, accent)
 	canvas.draw_set_transform(Vector2.ZERO)

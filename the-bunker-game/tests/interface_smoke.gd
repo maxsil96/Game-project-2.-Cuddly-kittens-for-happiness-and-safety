@@ -10,6 +10,8 @@ const ConfigurationPage = preload("res://ui/configuration_page.gd")
 const Alerts = preload("res://simulation/station_alerts.gd")
 const CommsConditions = preload("res://simulation/communications/communications_conditions.gd")
 const CompactCap = preload("res://ui/instrumentation/compact_instrument_button.gd")
+const TactileKey = preload("res://ui/instrumentation/instrument_softkey.gd")
+const ShellProfile = preload("res://ui/instrumentation/shell_baked_profile.gd")
 const InstrumentDraw = preload("res://ui/instrumentation/instrument_draw.gd")
 const State = preload("res://simulation/station_state.gd")
 const Session = preload("res://simulation/station_session.gd")
@@ -5790,6 +5792,26 @@ func _test_footer_station_clock() -> void:
 	await process_frame
 
 func _test_baked_debug_switch() -> void:
+	# The baked skin remains independent of the revised live foreground.
+	var profile_files := DirAccess.get_files_at(ShellProfile.DIRECTORY)
+	var current_hashes := ShellProfile.source_hashes()
+	var profile_count := 0
+	for filename in profile_files:
+		if not filename.ends_with(".tres"):
+			continue
+		profile_count += 1
+		var text := FileAccess.get_file_as_string(ShellProfile.DIRECTORY.path_join(filename))
+		for path in ShellProfile.SOURCES:
+			check(text.contains('"%s": "%s"' % [path, current_hashes[path]]), "Installed shell profile retains current source fingerprint: " + filename + " / " + path)
+	check(profile_count >= 36, "All native shell profiles remain present")
+	for extent in [Vector2(139, 38), Vector2(145, 38)]:
+		for caption in ["UNREAD 1", "UNREAD 22", "UNREAD 999"]:
+			var normal := TactileKey.context_detail_layout(extent, Palettes.technical_font(), caption, false)
+			var pressed := TactileKey.context_detail_layout(extent, Palettes.technical_font(), caption, true)
+			var text_rect: Rect2 = normal.text_area
+			var lamp: Rect2 = normal.lamp
+			check(lamp.position.x >= 32 and lamp.end.x < text_rect.position.x and text_rect.end.x <= extent.x - 7 and text_rect.size.x >= ceilf(Palettes.technical_font().get_string_size(caption, HORIZONTAL_ALIGNMENT_LEFT, -1, 10).x), "Unread lamp and complete count fit right foreground lane")
+			check(pressed.baseline == normal.baseline + 1 and pressed.lamp.position.y == lamp.position.y + 1 and pressed.text_area.position.y == text_rect.position.y + 1, "Unread caption and lamp follow tactile depression")
 	var main_script = preload("res://ui/main.gd")
 	check(main_script.default_baked_rendering(PackedStringArray(),true), "Graphical startup requests baking without CLI flags")
 	check(main_script.default_baked_rendering(PackedStringArray(["--shell-baked"]),true), "Legacy baked flag remains compatible")

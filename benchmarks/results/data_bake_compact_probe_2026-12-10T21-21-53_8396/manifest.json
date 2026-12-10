@@ -1,0 +1,6178 @@
+{
+	"cases": [
+		{
+			"context": "data_dashboard",
+			"first_max_delta": 1,
+			"focus": false,
+			"lamp_on": false,
+			"mode": 0,
+			"outside_exact": true,
+			"palette": "phosphor",
+			"roles": {
+				"header_sort": [
+					1,
+					1
+				],
+				"register_next": [
+					1,
+					1
+				],
+				"register_open": [
+					1,
+					1
+				],
+				"register_prev": [
+					1,
+					1
+				],
+				"workspace_archive": [
+					1,
+					1
+				],
+				"workspace_software": [
+					1,
+					1
+				]
+			},
+			"settled_max_delta": 1
+		},
+		{
+			"context": "data_dashboard",
+			"first_max_delta": 1,
+			"focus": true,
+			"lamp_on": true,
+			"mode": 0,
+			"outside_exact": true,
+			"palette": "phosphor",
+			"roles": {
+				"header_sort": [
+					1,
+					1
+				],
+				"register_next": [
+					1,
+					1
+				],
+				"register_open": [
+					1,
+					1
+				],
+				"register_prev": [
+					1,
+					1
+				],
+				"workspace_archive": [
+					1,
+					1
+				],
+				"workspace_software": [
+					1,
+					1
+				]
+			},
+			"settled_max_delta": 1
+		},
+		{
+			"context": "data_dashboard",
+			"first_max_delta": 1,
+			"focus": false,
+			"lamp_on": false,
+			"mode": 2,
+			"outside_exact": true,
+			"palette": "phosphor",
+			"roles": {
+				"header_sort": [
+					1,
+					1
+				],
+				"register_next": [
+					1,
+					1
+				],
+				"register_open": [
+					1,
+					1
+				],
+				"register_prev": [
+					1,
+					1
+				],
+				"workspace_archive": [
+					1,
+					1
+				],
+				"workspace_software": [
+					1,
+					1
+				]
+			},
+			"settled_max_delta": 1
+		},
+		{
+			"context": "data_dashboard",
+			"first_max_delta": 1,
+			"focus": true,
+			"lamp_on": true,
+			"mode": 2,
+			"outside_exact": true,
+			"palette": "phosphor",
+			"roles": {
+				"header_sort": [
+					1,
+					1
+				],
+				"register_next": [
+					1,
+					1
+				],
+				"register_open": [
+					1,
+					1
+				],
+				"register_prev": [
+					1,
+					1
+				],
+				"workspace_archive": [
+					1,
+					1
+				],
+				"workspace_software": [
+					1,
+					1
+				]
+			},
+			"settled_max_delta": 1
+		},
+		{
+			"context": "data_dashboard",
+			"first_max_delta": 1,
+			"focus": false,
+			"lamp_on": false,
+			"mode": 1,
+			"outside_exact": true,
+			"palette": "phosphor",
+			"roles": {
+				"header_sort": [
+					1,
+					1
+				],
+				"register_next": [
+					1,
+					1
+				],
+				"register_open": [
+					1,
+					1
+				],
+				"register_prev": [
+					1,
+					1
+				],
+				"workspace_archive": [
+					1,
+					1
+				],
+				"workspace_software": [
+					1,
+					1
+				]
+			},
+			"settled_max_delta": 1
+		},
+		{
+			"context": "data_dashboard",
+			"first_max_delta": 1,
+			"focus": true,
+			"lamp_on": true,
+			"mode": 1,
+			"outside_exact": true,
+			"palette": "phosphor",
+			"roles": {
+				"header_sort": [
+					1,
+					1
+				],
+				"register_next": [
+					1,
+					1
+				],
+				"register_open": [
+					1,
+					1
+				],
+				"register_prev": [
+					1,
+					1
+				],
+				"workspace_archive": [
+					1,
+					1
+				],
+				"workspace_software": [
+					1,
+					1
+				]
+			},
+			"settled_max_delta": 1
+		},
+		{
+			"context": "data_dashboard",
+			"first_max_delta": 1,
+			"focus": false,
+			"lamp_on": false,
+			"mode": 4,
+			"outside_exact": true,
+			"palette": "phosphor",
+			"roles": {
+				"header_sort": [
+					1,
+					1
+				],
+				"register_next": [
+					1,
+					1
+				],
+				"register_open": [
+					1,
+					1
+				],
+				"register_prev": [
+					1,
+					1
+				],
+				"workspace_archive": [
+					1,
+					1
+				],
+				"workspace_software": [
+					1,
+					1
+				]
+			},
+			"settled_max_delta": 1
+		},
+		{
+			"context": "data_dashboard",
+			"first_max_delta": 1,
+			"focus": true,
+			"lamp_on": true,
+			"mode": 4,
+			"outside_exact": true,
+			"palette": "phosphor",
+			"roles": {
+				"header_sort": [
+					1,
+					1
+				],
+				"register_next": [
+					1,
+					1
+				],
+				"register_open": [
+					1,
+					1
+				],
+				"register_prev": [
+					1,
+					1
+				],
+				"workspace_archive": [
+					1,
+					1
+				],
+				"workspace_software": [
+					1,
+					1
+				]
+			},
+			"settled_max_delta": 1
+		},
+		{
+			"context": "data_dashboard",
+			"first_max_delta": 1,
+			"focus": false,
+			"lamp_on": false,
+			"mode": 3,
+			"outside_exact": true,
+			"palette": "phosphor",
+			"roles": {
+				"header_sort": [
+					1,
+					1
+				],
+				"register_next": [
+					1,
+					1
+				],
+				"register_open": [
+					1,
+					1
+				],
+				"register_prev": [
+					1,
+					1
+				],
+				"workspace_archive": [
+					1,
+					1
+				],
+				"workspace_software": [
+					1,
+					1
+				]
+			},
+			"settled_max_delta": 1
+		},
+		{
+			"context": "data_dashboard",
+			"first_max_delta": 1,
+			"focus": true,
+			"lamp_on": true,
+			"mode": 3,
+			"outside_exact": true,
+			"palette": "phosphor",
+			"roles": {
+				"header_sort": [
+					1,
+					1
+				],
+				"register_next": [
+					1,
+					1
+				],
+				"register_open": [
+					1,
+					1
+				],
+				"register_prev": [
+					1,
+					1
+				],
+				"workspace_archive": [
+					1,
+					1
+				],
+				"workspace_software": [
+					1,
+					1
+				]
+			},
+			"settled_max_delta": 1
+		},
+		{
+			"context": "data_browser",
+			"first_max_delta": 1,
+			"focus": false,
+			"lamp_on": false,
+			"mode": 0,
+			"outside_exact": true,
+			"palette": "phosphor",
+			"roles": {
+				"header_sort": [
+					1,
+					1
+				],
+				"register_next": [
+					1,
+					1
+				],
+				"register_open": [
+					1,
+					1
+				],
+				"register_prev": [
+					1,
+					1
+				],
+				"workspace_archive": [
+					1,
+					1
+				],
+				"workspace_software": [
+					1,
+					1
+				]
+			},
+			"settled_max_delta": 1
+		},
+		{
+			"context": "data_browser",
+			"first_max_delta": 1,
+			"focus": true,
+			"lamp_on": true,
+			"mode": 0,
+			"outside_exact": true,
+			"palette": "phosphor",
+			"roles": {
+				"header_sort": [
+					1,
+					1
+				],
+				"register_next": [
+					1,
+					1
+				],
+				"register_open": [
+					1,
+					1
+				],
+				"register_prev": [
+					1,
+					1
+				],
+				"workspace_archive": [
+					1,
+					1
+				],
+				"workspace_software": [
+					1,
+					1
+				]
+			},
+			"settled_max_delta": 1
+		},
+		{
+			"context": "data_browser",
+			"first_max_delta": 1,
+			"focus": false,
+			"lamp_on": false,
+			"mode": 2,
+			"outside_exact": true,
+			"palette": "phosphor",
+			"roles": {
+				"header_sort": [
+					1,
+					1
+				],
+				"register_next": [
+					1,
+					1
+				],
+				"register_open": [
+					1,
+					1
+				],
+				"register_prev": [
+					1,
+					1
+				],
+				"workspace_archive": [
+					1,
+					1
+				],
+				"workspace_software": [
+					1,
+					1
+				]
+			},
+			"settled_max_delta": 1
+		},
+		{
+			"context": "data_browser",
+			"first_max_delta": 1,
+			"focus": true,
+			"lamp_on": true,
+			"mode": 2,
+			"outside_exact": true,
+			"palette": "phosphor",
+			"roles": {
+				"header_sort": [
+					1,
+					1
+				],
+				"register_next": [
+					1,
+					1
+				],
+				"register_open": [
+					1,
+					1
+				],
+				"register_prev": [
+					1,
+					1
+				],
+				"workspace_archive": [
+					1,
+					1
+				],
+				"workspace_software": [
+					1,
+					1
+				]
+			},
+			"settled_max_delta": 1
+		},
+		{
+			"context": "data_browser",
+			"first_max_delta": 1,
+			"focus": false,
+			"lamp_on": false,
+			"mode": 1,
+			"outside_exact": true,
+			"palette": "phosphor",
+			"roles": {
+				"header_sort": [
+					1,
+					1
+				],
+				"register_next": [
+					1,
+					1
+				],
+				"register_open": [
+					1,
+					1
+				],
+				"register_prev": [
+					1,
+					1
+				],
+				"workspace_archive": [
+					1,
+					1
+				],
+				"workspace_software": [
+					1,
+					1
+				]
+			},
+			"settled_max_delta": 1
+		},
+		{
+			"context": "data_browser",
+			"first_max_delta": 1,
+			"focus": true,
+			"lamp_on": true,
+			"mode": 1,
+			"outside_exact": true,
+			"palette": "phosphor",
+			"roles": {
+				"header_sort": [
+					1,
+					1
+				],
+				"register_next": [
+					1,
+					1
+				],
+				"register_open": [
+					1,
+					1
+				],
+				"register_prev": [
+					1,
+					1
+				],
+				"workspace_archive": [
+					1,
+					1
+				],
+				"workspace_software": [
+					1,
+					1
+				]
+			},
+			"settled_max_delta": 1
+		},
+		{
+			"context": "data_browser",
+			"first_max_delta": 1,
+			"focus": false,
+			"lamp_on": false,
+			"mode": 4,
+			"outside_exact": true,
+			"palette": "phosphor",
+			"roles": {
+				"header_sort": [
+					1,
+					1
+				],
+				"register_next": [
+					1,
+					1
+				],
+				"register_open": [
+					1,
+					1
+				],
+				"register_prev": [
+					1,
+					1
+				],
+				"workspace_archive": [
+					1,
+					1
+				],
+				"workspace_software": [
+					1,
+					1
+				]
+			},
+			"settled_max_delta": 1
+		},
+		{
+			"context": "data_browser",
+			"first_max_delta": 1,
+			"focus": true,
+			"lamp_on": true,
+			"mode": 4,
+			"outside_exact": true,
+			"palette": "phosphor",
+			"roles": {
+				"header_sort": [
+					1,
+					1
+				],
+				"register_next": [
+					1,
+					1
+				],
+				"register_open": [
+					1,
+					1
+				],
+				"register_prev": [
+					1,
+					1
+				],
+				"workspace_archive": [
+					1,
+					1
+				],
+				"workspace_software": [
+					1,
+					1
+				]
+			},
+			"settled_max_delta": 1
+		},
+		{
+			"context": "data_browser",
+			"first_max_delta": 1,
+			"focus": false,
+			"lamp_on": false,
+			"mode": 3,
+			"outside_exact": true,
+			"palette": "phosphor",
+			"roles": {
+				"header_sort": [
+					1,
+					1
+				],
+				"register_next": [
+					1,
+					1
+				],
+				"register_open": [
+					1,
+					1
+				],
+				"register_prev": [
+					1,
+					1
+				],
+				"workspace_archive": [
+					1,
+					1
+				],
+				"workspace_software": [
+					1,
+					1
+				]
+			},
+			"settled_max_delta": 1
+		},
+		{
+			"context": "data_browser",
+			"first_max_delta": 1,
+			"focus": true,
+			"lamp_on": true,
+			"mode": 3,
+			"outside_exact": true,
+			"palette": "phosphor",
+			"roles": {
+				"header_sort": [
+					1,
+					1
+				],
+				"register_next": [
+					1,
+					1
+				],
+				"register_open": [
+					1,
+					1
+				],
+				"register_prev": [
+					1,
+					1
+				],
+				"workspace_archive": [
+					1,
+					1
+				],
+				"workspace_software": [
+					1,
+					1
+				]
+			},
+			"settled_max_delta": 1
+		},
+		{
+			"context": "data_reader",
+			"first_max_delta": 1,
+			"focus": false,
+			"lamp_on": false,
+			"mode": 0,
+			"outside_exact": true,
+			"palette": "phosphor",
+			"roles": {
+				"header_expand": [
+					1,
+					1
+				],
+				"header_index": [
+					1,
+					1
+				],
+				"register_next": [
+					1,
+					1
+				],
+				"register_open": [
+					1,
+					1
+				],
+				"register_prev": [
+					1,
+					1
+				],
+				"workspace_archive": [
+					1,
+					1
+				],
+				"workspace_software": [
+					1,
+					1
+				]
+			},
+			"settled_max_delta": 1
+		},
+		{
+			"context": "data_reader",
+			"first_max_delta": 1,
+			"focus": true,
+			"lamp_on": true,
+			"mode": 0,
+			"outside_exact": true,
+			"palette": "phosphor",
+			"roles": {
+				"header_expand": [
+					1,
+					1
+				],
+				"header_index": [
+					1,
+					1
+				],
+				"register_next": [
+					1,
+					1
+				],
+				"register_open": [
+					1,
+					1
+				],
+				"register_prev": [
+					1,
+					1
+				],
+				"workspace_archive": [
+					1,
+					1
+				],
+				"workspace_software": [
+					1,
+					1
+				]
+			},
+			"settled_max_delta": 1
+		},
+		{
+			"context": "data_reader",
+			"first_max_delta": 1,
+			"focus": false,
+			"lamp_on": false,
+			"mode": 2,
+			"outside_exact": true,
+			"palette": "phosphor",
+			"roles": {
+				"header_expand": [
+					1,
+					1
+				],
+				"header_index": [
+					1,
+					1
+				],
+				"register_next": [
+					1,
+					1
+				],
+				"register_open": [
+					1,
+					1
+				],
+				"register_prev": [
+					1,
+					1
+				],
+				"workspace_archive": [
+					1,
+					1
+				],
+				"workspace_software": [
+					1,
+					1
+				]
+			},
+			"settled_max_delta": 1
+		},
+		{
+			"context": "data_reader",
+			"first_max_delta": 1,
+			"focus": true,
+			"lamp_on": true,
+			"mode": 2,
+			"outside_exact": true,
+			"palette": "phosphor",
+			"roles": {
+				"header_expand": [
+					1,
+					1
+				],
+				"header_index": [
+					1,
+					1
+				],
+				"register_next": [
+					1,
+					1
+				],
+				"register_open": [
+					1,
+					1
+				],
+				"register_prev": [
+					1,
+					1
+				],
+				"workspace_archive": [
+					1,
+					1
+				],
+				"workspace_software": [
+					1,
+					1
+				]
+			},
+			"settled_max_delta": 1
+		},
+		{
+			"context": "data_reader",
+			"first_max_delta": 1,
+			"focus": false,
+			"lamp_on": false,
+			"mode": 1,
+			"outside_exact": true,
+			"palette": "phosphor",
+			"roles": {
+				"header_expand": [
+					1,
+					1
+				],
+				"header_index": [
+					1,
+					1
+				],
+				"register_next": [
+					1,
+					1
+				],
+				"register_open": [
+					1,
+					1
+				],
+				"register_prev": [
+					1,
+					1
+				],
+				"workspace_archive": [
+					1,
+					1
+				],
+				"workspace_software": [
+					1,
+					1
+				]
+			},
+			"settled_max_delta": 1
+		},
+		{
+			"context": "data_reader",
+			"first_max_delta": 1,
+			"focus": true,
+			"lamp_on": true,
+			"mode": 1,
+			"outside_exact": true,
+			"palette": "phosphor",
+			"roles": {
+				"header_expand": [
+					1,
+					1
+				],
+				"header_index": [
+					1,
+					1
+				],
+				"register_next": [
+					1,
+					1
+				],
+				"register_open": [
+					1,
+					1
+				],
+				"register_prev": [
+					1,
+					1
+				],
+				"workspace_archive": [
+					1,
+					1
+				],
+				"workspace_software": [
+					1,
+					1
+				]
+			},
+			"settled_max_delta": 1
+		},
+		{
+			"context": "data_reader",
+			"first_max_delta": 1,
+			"focus": false,
+			"lamp_on": false,
+			"mode": 4,
+			"outside_exact": true,
+			"palette": "phosphor",
+			"roles": {
+				"header_expand": [
+					1,
+					1
+				],
+				"header_index": [
+					1,
+					1
+				],
+				"register_next": [
+					1,
+					1
+				],
+				"register_open": [
+					1,
+					1
+				],
+				"register_prev": [
+					1,
+					1
+				],
+				"workspace_archive": [
+					1,
+					1
+				],
+				"workspace_software": [
+					1,
+					1
+				]
+			},
+			"settled_max_delta": 1
+		},
+		{
+			"context": "data_reader",
+			"first_max_delta": 1,
+			"focus": true,
+			"lamp_on": true,
+			"mode": 4,
+			"outside_exact": true,
+			"palette": "phosphor",
+			"roles": {
+				"header_expand": [
+					1,
+					1
+				],
+				"header_index": [
+					1,
+					1
+				],
+				"register_next": [
+					1,
+					1
+				],
+				"register_open": [
+					1,
+					1
+				],
+				"register_prev": [
+					1,
+					1
+				],
+				"workspace_archive": [
+					1,
+					1
+				],
+				"workspace_software": [
+					1,
+					1
+				]
+			},
+			"settled_max_delta": 1
+		},
+		{
+			"context": "data_reader",
+			"first_max_delta": 1,
+			"focus": false,
+			"lamp_on": false,
+			"mode": 3,
+			"outside_exact": true,
+			"palette": "phosphor",
+			"roles": {
+				"header_expand": [
+					1,
+					1
+				],
+				"header_index": [
+					1,
+					1
+				],
+				"register_next": [
+					1,
+					1
+				],
+				"register_open": [
+					1,
+					1
+				],
+				"register_prev": [
+					1,
+					1
+				],
+				"workspace_archive": [
+					1,
+					1
+				],
+				"workspace_software": [
+					1,
+					1
+				]
+			},
+			"settled_max_delta": 1
+		},
+		{
+			"context": "data_reader",
+			"first_max_delta": 1,
+			"focus": true,
+			"lamp_on": true,
+			"mode": 3,
+			"outside_exact": true,
+			"palette": "phosphor",
+			"roles": {
+				"header_expand": [
+					1,
+					1
+				],
+				"header_index": [
+					1,
+					1
+				],
+				"register_next": [
+					1,
+					1
+				],
+				"register_open": [
+					1,
+					1
+				],
+				"register_prev": [
+					1,
+					1
+				],
+				"workspace_archive": [
+					1,
+					1
+				],
+				"workspace_software": [
+					1,
+					1
+				]
+			},
+			"settled_max_delta": 1
+		},
+		{
+			"context": "expanded_reader",
+			"first_max_delta": 1,
+			"focus": false,
+			"lamp_on": false,
+			"mode": 0,
+			"outside_exact": true,
+			"palette": "phosphor",
+			"roles": {
+				"header_expand": [
+					1,
+					1
+				],
+				"header_index": [
+					1,
+					1
+				],
+				"register_next": [
+					1,
+					1
+				],
+				"register_open": [
+					1,
+					1
+				],
+				"register_prev": [
+					1,
+					1
+				],
+				"workspace_archive": [
+					1,
+					1
+				],
+				"workspace_software": [
+					1,
+					1
+				]
+			},
+			"settled_max_delta": 1
+		},
+		{
+			"context": "expanded_reader",
+			"first_max_delta": 1,
+			"focus": true,
+			"lamp_on": true,
+			"mode": 0,
+			"outside_exact": true,
+			"palette": "phosphor",
+			"roles": {
+				"header_expand": [
+					1,
+					1
+				],
+				"header_index": [
+					1,
+					1
+				],
+				"register_next": [
+					1,
+					1
+				],
+				"register_open": [
+					1,
+					1
+				],
+				"register_prev": [
+					1,
+					1
+				],
+				"workspace_archive": [
+					1,
+					1
+				],
+				"workspace_software": [
+					1,
+					1
+				]
+			},
+			"settled_max_delta": 1
+		},
+		{
+			"context": "expanded_reader",
+			"first_max_delta": 1,
+			"focus": false,
+			"lamp_on": false,
+			"mode": 2,
+			"outside_exact": true,
+			"palette": "phosphor",
+			"roles": {
+				"header_expand": [
+					1,
+					1
+				],
+				"header_index": [
+					1,
+					1
+				],
+				"register_next": [
+					1,
+					1
+				],
+				"register_open": [
+					1,
+					1
+				],
+				"register_prev": [
+					1,
+					1
+				],
+				"workspace_archive": [
+					1,
+					1
+				],
+				"workspace_software": [
+					1,
+					1
+				]
+			},
+			"settled_max_delta": 1
+		},
+		{
+			"context": "expanded_reader",
+			"first_max_delta": 1,
+			"focus": true,
+			"lamp_on": true,
+			"mode": 2,
+			"outside_exact": true,
+			"palette": "phosphor",
+			"roles": {
+				"header_expand": [
+					1,
+					1
+				],
+				"header_index": [
+					1,
+					1
+				],
+				"register_next": [
+					1,
+					1
+				],
+				"register_open": [
+					1,
+					1
+				],
+				"register_prev": [
+					1,
+					1
+				],
+				"workspace_archive": [
+					1,
+					1
+				],
+				"workspace_software": [
+					1,
+					1
+				]
+			},
+			"settled_max_delta": 1
+		},
+		{
+			"context": "expanded_reader",
+			"first_max_delta": 1,
+			"focus": false,
+			"lamp_on": false,
+			"mode": 1,
+			"outside_exact": true,
+			"palette": "phosphor",
+			"roles": {
+				"header_expand": [
+					1,
+					1
+				],
+				"header_index": [
+					1,
+					1
+				],
+				"register_next": [
+					1,
+					1
+				],
+				"register_open": [
+					1,
+					1
+				],
+				"register_prev": [
+					1,
+					1
+				],
+				"workspace_archive": [
+					1,
+					1
+				],
+				"workspace_software": [
+					1,
+					1
+				]
+			},
+			"settled_max_delta": 1
+		},
+		{
+			"context": "expanded_reader",
+			"first_max_delta": 1,
+			"focus": true,
+			"lamp_on": true,
+			"mode": 1,
+			"outside_exact": true,
+			"palette": "phosphor",
+			"roles": {
+				"header_expand": [
+					1,
+					1
+				],
+				"header_index": [
+					1,
+					1
+				],
+				"register_next": [
+					1,
+					1
+				],
+				"register_open": [
+					1,
+					1
+				],
+				"register_prev": [
+					1,
+					1
+				],
+				"workspace_archive": [
+					1,
+					1
+				],
+				"workspace_software": [
+					1,
+					1
+				]
+			},
+			"settled_max_delta": 1
+		},
+		{
+			"context": "expanded_reader",
+			"first_max_delta": 1,
+			"focus": false,
+			"lamp_on": false,
+			"mode": 4,
+			"outside_exact": true,
+			"palette": "phosphor",
+			"roles": {
+				"header_expand": [
+					1,
+					1
+				],
+				"header_index": [
+					1,
+					1
+				],
+				"register_next": [
+					1,
+					1
+				],
+				"register_open": [
+					1,
+					1
+				],
+				"register_prev": [
+					1,
+					1
+				],
+				"workspace_archive": [
+					1,
+					1
+				],
+				"workspace_software": [
+					1,
+					1
+				]
+			},
+			"settled_max_delta": 1
+		},
+		{
+			"context": "expanded_reader",
+			"first_max_delta": 1,
+			"focus": true,
+			"lamp_on": true,
+			"mode": 4,
+			"outside_exact": true,
+			"palette": "phosphor",
+			"roles": {
+				"header_expand": [
+					1,
+					1
+				],
+				"header_index": [
+					1,
+					1
+				],
+				"register_next": [
+					1,
+					1
+				],
+				"register_open": [
+					1,
+					1
+				],
+				"register_prev": [
+					1,
+					1
+				],
+				"workspace_archive": [
+					1,
+					1
+				],
+				"workspace_software": [
+					1,
+					1
+				]
+			},
+			"settled_max_delta": 1
+		},
+		{
+			"context": "expanded_reader",
+			"first_max_delta": 1,
+			"focus": false,
+			"lamp_on": false,
+			"mode": 3,
+			"outside_exact": true,
+			"palette": "phosphor",
+			"roles": {
+				"header_expand": [
+					1,
+					1
+				],
+				"header_index": [
+					1,
+					1
+				],
+				"register_next": [
+					1,
+					1
+				],
+				"register_open": [
+					1,
+					1
+				],
+				"register_prev": [
+					1,
+					1
+				],
+				"workspace_archive": [
+					1,
+					1
+				],
+				"workspace_software": [
+					1,
+					1
+				]
+			},
+			"settled_max_delta": 1
+		},
+		{
+			"context": "expanded_reader",
+			"first_max_delta": 1,
+			"focus": true,
+			"lamp_on": true,
+			"mode": 3,
+			"outside_exact": true,
+			"palette": "phosphor",
+			"roles": {
+				"header_expand": [
+					1,
+					1
+				],
+				"header_index": [
+					1,
+					1
+				],
+				"register_next": [
+					1,
+					1
+				],
+				"register_open": [
+					1,
+					1
+				],
+				"register_prev": [
+					1,
+					1
+				],
+				"workspace_archive": [
+					1,
+					1
+				],
+				"workspace_software": [
+					1,
+					1
+				]
+			},
+			"settled_max_delta": 1
+		},
+		{
+			"context": "data_dashboard",
+			"first_max_delta": 1,
+			"focus": false,
+			"lamp_on": false,
+			"mode": 0,
+			"outside_exact": true,
+			"palette": "amber",
+			"roles": {
+				"header_sort": [
+					1,
+					1
+				],
+				"register_next": [
+					1,
+					1
+				],
+				"register_open": [
+					1,
+					1
+				],
+				"register_prev": [
+					1,
+					1
+				],
+				"workspace_archive": [
+					1,
+					1
+				],
+				"workspace_software": [
+					1,
+					1
+				]
+			},
+			"settled_max_delta": 1
+		},
+		{
+			"context": "data_dashboard",
+			"first_max_delta": 1,
+			"focus": true,
+			"lamp_on": true,
+			"mode": 0,
+			"outside_exact": true,
+			"palette": "amber",
+			"roles": {
+				"header_sort": [
+					1,
+					1
+				],
+				"register_next": [
+					1,
+					1
+				],
+				"register_open": [
+					1,
+					1
+				],
+				"register_prev": [
+					1,
+					1
+				],
+				"workspace_archive": [
+					1,
+					1
+				],
+				"workspace_software": [
+					1,
+					1
+				]
+			},
+			"settled_max_delta": 1
+		},
+		{
+			"context": "data_dashboard",
+			"first_max_delta": 1,
+			"focus": false,
+			"lamp_on": false,
+			"mode": 2,
+			"outside_exact": true,
+			"palette": "amber",
+			"roles": {
+				"header_sort": [
+					1,
+					1
+				],
+				"register_next": [
+					1,
+					1
+				],
+				"register_open": [
+					1,
+					1
+				],
+				"register_prev": [
+					1,
+					1
+				],
+				"workspace_archive": [
+					1,
+					1
+				],
+				"workspace_software": [
+					1,
+					1
+				]
+			},
+			"settled_max_delta": 1
+		},
+		{
+			"context": "data_dashboard",
+			"first_max_delta": 1,
+			"focus": true,
+			"lamp_on": true,
+			"mode": 2,
+			"outside_exact": true,
+			"palette": "amber",
+			"roles": {
+				"header_sort": [
+					1,
+					1
+				],
+				"register_next": [
+					1,
+					1
+				],
+				"register_open": [
+					1,
+					1
+				],
+				"register_prev": [
+					1,
+					1
+				],
+				"workspace_archive": [
+					1,
+					1
+				],
+				"workspace_software": [
+					1,
+					1
+				]
+			},
+			"settled_max_delta": 1
+		},
+		{
+			"context": "data_dashboard",
+			"first_max_delta": 1,
+			"focus": false,
+			"lamp_on": false,
+			"mode": 1,
+			"outside_exact": true,
+			"palette": "amber",
+			"roles": {
+				"header_sort": [
+					1,
+					1
+				],
+				"register_next": [
+					1,
+					1
+				],
+				"register_open": [
+					1,
+					1
+				],
+				"register_prev": [
+					1,
+					1
+				],
+				"workspace_archive": [
+					1,
+					1
+				],
+				"workspace_software": [
+					1,
+					1
+				]
+			},
+			"settled_max_delta": 1
+		},
+		{
+			"context": "data_dashboard",
+			"first_max_delta": 1,
+			"focus": true,
+			"lamp_on": true,
+			"mode": 1,
+			"outside_exact": true,
+			"palette": "amber",
+			"roles": {
+				"header_sort": [
+					1,
+					1
+				],
+				"register_next": [
+					1,
+					1
+				],
+				"register_open": [
+					1,
+					1
+				],
+				"register_prev": [
+					1,
+					1
+				],
+				"workspace_archive": [
+					1,
+					1
+				],
+				"workspace_software": [
+					1,
+					1
+				]
+			},
+			"settled_max_delta": 1
+		},
+		{
+			"context": "data_dashboard",
+			"first_max_delta": 1,
+			"focus": false,
+			"lamp_on": false,
+			"mode": 4,
+			"outside_exact": true,
+			"palette": "amber",
+			"roles": {
+				"header_sort": [
+					1,
+					1
+				],
+				"register_next": [
+					1,
+					1
+				],
+				"register_open": [
+					1,
+					1
+				],
+				"register_prev": [
+					1,
+					1
+				],
+				"workspace_archive": [
+					1,
+					1
+				],
+				"workspace_software": [
+					1,
+					1
+				]
+			},
+			"settled_max_delta": 1
+		},
+		{
+			"context": "data_dashboard",
+			"first_max_delta": 1,
+			"focus": true,
+			"lamp_on": true,
+			"mode": 4,
+			"outside_exact": true,
+			"palette": "amber",
+			"roles": {
+				"header_sort": [
+					1,
+					1
+				],
+				"register_next": [
+					1,
+					1
+				],
+				"register_open": [
+					1,
+					1
+				],
+				"register_prev": [
+					1,
+					1
+				],
+				"workspace_archive": [
+					1,
+					1
+				],
+				"workspace_software": [
+					1,
+					1
+				]
+			},
+			"settled_max_delta": 1
+		},
+		{
+			"context": "data_dashboard",
+			"first_max_delta": 1,
+			"focus": false,
+			"lamp_on": false,
+			"mode": 3,
+			"outside_exact": true,
+			"palette": "amber",
+			"roles": {
+				"header_sort": [
+					1,
+					1
+				],
+				"register_next": [
+					1,
+					1
+				],
+				"register_open": [
+					1,
+					1
+				],
+				"register_prev": [
+					1,
+					1
+				],
+				"workspace_archive": [
+					1,
+					1
+				],
+				"workspace_software": [
+					1,
+					1
+				]
+			},
+			"settled_max_delta": 1
+		},
+		{
+			"context": "data_dashboard",
+			"first_max_delta": 1,
+			"focus": true,
+			"lamp_on": true,
+			"mode": 3,
+			"outside_exact": true,
+			"palette": "amber",
+			"roles": {
+				"header_sort": [
+					1,
+					1
+				],
+				"register_next": [
+					1,
+					1
+				],
+				"register_open": [
+					1,
+					1
+				],
+				"register_prev": [
+					1,
+					1
+				],
+				"workspace_archive": [
+					1,
+					1
+				],
+				"workspace_software": [
+					1,
+					1
+				]
+			},
+			"settled_max_delta": 1
+		},
+		{
+			"context": "data_browser",
+			"first_max_delta": 1,
+			"focus": false,
+			"lamp_on": false,
+			"mode": 0,
+			"outside_exact": true,
+			"palette": "amber",
+			"roles": {
+				"header_sort": [
+					1,
+					1
+				],
+				"register_next": [
+					1,
+					1
+				],
+				"register_open": [
+					1,
+					1
+				],
+				"register_prev": [
+					1,
+					1
+				],
+				"workspace_archive": [
+					1,
+					1
+				],
+				"workspace_software": [
+					1,
+					1
+				]
+			},
+			"settled_max_delta": 1
+		},
+		{
+			"context": "data_browser",
+			"first_max_delta": 1,
+			"focus": true,
+			"lamp_on": true,
+			"mode": 0,
+			"outside_exact": true,
+			"palette": "amber",
+			"roles": {
+				"header_sort": [
+					1,
+					1
+				],
+				"register_next": [
+					1,
+					1
+				],
+				"register_open": [
+					1,
+					1
+				],
+				"register_prev": [
+					1,
+					1
+				],
+				"workspace_archive": [
+					1,
+					1
+				],
+				"workspace_software": [
+					1,
+					1
+				]
+			},
+			"settled_max_delta": 1
+		},
+		{
+			"context": "data_browser",
+			"first_max_delta": 1,
+			"focus": false,
+			"lamp_on": false,
+			"mode": 2,
+			"outside_exact": true,
+			"palette": "amber",
+			"roles": {
+				"header_sort": [
+					1,
+					1
+				],
+				"register_next": [
+					1,
+					1
+				],
+				"register_open": [
+					1,
+					1
+				],
+				"register_prev": [
+					1,
+					1
+				],
+				"workspace_archive": [
+					1,
+					1
+				],
+				"workspace_software": [
+					1,
+					1
+				]
+			},
+			"settled_max_delta": 1
+		},
+		{
+			"context": "data_browser",
+			"first_max_delta": 1,
+			"focus": true,
+			"lamp_on": true,
+			"mode": 2,
+			"outside_exact": true,
+			"palette": "amber",
+			"roles": {
+				"header_sort": [
+					1,
+					1
+				],
+				"register_next": [
+					1,
+					1
+				],
+				"register_open": [
+					1,
+					1
+				],
+				"register_prev": [
+					1,
+					1
+				],
+				"workspace_archive": [
+					1,
+					1
+				],
+				"workspace_software": [
+					1,
+					1
+				]
+			},
+			"settled_max_delta": 1
+		},
+		{
+			"context": "data_browser",
+			"first_max_delta": 1,
+			"focus": false,
+			"lamp_on": false,
+			"mode": 1,
+			"outside_exact": true,
+			"palette": "amber",
+			"roles": {
+				"header_sort": [
+					1,
+					1
+				],
+				"register_next": [
+					1,
+					1
+				],
+				"register_open": [
+					1,
+					1
+				],
+				"register_prev": [
+					1,
+					1
+				],
+				"workspace_archive": [
+					1,
+					1
+				],
+				"workspace_software": [
+					1,
+					1
+				]
+			},
+			"settled_max_delta": 1
+		},
+		{
+			"context": "data_browser",
+			"first_max_delta": 1,
+			"focus": true,
+			"lamp_on": true,
+			"mode": 1,
+			"outside_exact": true,
+			"palette": "amber",
+			"roles": {
+				"header_sort": [
+					1,
+					1
+				],
+				"register_next": [
+					1,
+					1
+				],
+				"register_open": [
+					1,
+					1
+				],
+				"register_prev": [
+					1,
+					1
+				],
+				"workspace_archive": [
+					1,
+					1
+				],
+				"workspace_software": [
+					1,
+					1
+				]
+			},
+			"settled_max_delta": 1
+		},
+		{
+			"context": "data_browser",
+			"first_max_delta": 1,
+			"focus": false,
+			"lamp_on": false,
+			"mode": 4,
+			"outside_exact": true,
+			"palette": "amber",
+			"roles": {
+				"header_sort": [
+					1,
+					1
+				],
+				"register_next": [
+					1,
+					1
+				],
+				"register_open": [
+					1,
+					1
+				],
+				"register_prev": [
+					1,
+					1
+				],
+				"workspace_archive": [
+					1,
+					1
+				],
+				"workspace_software": [
+					1,
+					1
+				]
+			},
+			"settled_max_delta": 1
+		},
+		{
+			"context": "data_browser",
+			"first_max_delta": 1,
+			"focus": true,
+			"lamp_on": true,
+			"mode": 4,
+			"outside_exact": true,
+			"palette": "amber",
+			"roles": {
+				"header_sort": [
+					1,
+					1
+				],
+				"register_next": [
+					1,
+					1
+				],
+				"register_open": [
+					1,
+					1
+				],
+				"register_prev": [
+					1,
+					1
+				],
+				"workspace_archive": [
+					1,
+					1
+				],
+				"workspace_software": [
+					1,
+					1
+				]
+			},
+			"settled_max_delta": 1
+		},
+		{
+			"context": "data_browser",
+			"first_max_delta": 1,
+			"focus": false,
+			"lamp_on": false,
+			"mode": 3,
+			"outside_exact": true,
+			"palette": "amber",
+			"roles": {
+				"header_sort": [
+					1,
+					1
+				],
+				"register_next": [
+					1,
+					1
+				],
+				"register_open": [
+					1,
+					1
+				],
+				"register_prev": [
+					1,
+					1
+				],
+				"workspace_archive": [
+					1,
+					1
+				],
+				"workspace_software": [
+					1,
+					1
+				]
+			},
+			"settled_max_delta": 1
+		},
+		{
+			"context": "data_browser",
+			"first_max_delta": 1,
+			"focus": true,
+			"lamp_on": true,
+			"mode": 3,
+			"outside_exact": true,
+			"palette": "amber",
+			"roles": {
+				"header_sort": [
+					1,
+					1
+				],
+				"register_next": [
+					1,
+					1
+				],
+				"register_open": [
+					1,
+					1
+				],
+				"register_prev": [
+					1,
+					1
+				],
+				"workspace_archive": [
+					1,
+					1
+				],
+				"workspace_software": [
+					1,
+					1
+				]
+			},
+			"settled_max_delta": 1
+		},
+		{
+			"context": "data_reader",
+			"first_max_delta": 1,
+			"focus": false,
+			"lamp_on": false,
+			"mode": 0,
+			"outside_exact": true,
+			"palette": "amber",
+			"roles": {
+				"header_expand": [
+					1,
+					1
+				],
+				"header_index": [
+					1,
+					1
+				],
+				"register_next": [
+					1,
+					1
+				],
+				"register_open": [
+					1,
+					1
+				],
+				"register_prev": [
+					1,
+					1
+				],
+				"workspace_archive": [
+					1,
+					1
+				],
+				"workspace_software": [
+					1,
+					1
+				]
+			},
+			"settled_max_delta": 1
+		},
+		{
+			"context": "data_reader",
+			"first_max_delta": 1,
+			"focus": true,
+			"lamp_on": true,
+			"mode": 0,
+			"outside_exact": true,
+			"palette": "amber",
+			"roles": {
+				"header_expand": [
+					1,
+					1
+				],
+				"header_index": [
+					1,
+					1
+				],
+				"register_next": [
+					1,
+					1
+				],
+				"register_open": [
+					1,
+					1
+				],
+				"register_prev": [
+					1,
+					1
+				],
+				"workspace_archive": [
+					1,
+					1
+				],
+				"workspace_software": [
+					1,
+					1
+				]
+			},
+			"settled_max_delta": 1
+		},
+		{
+			"context": "data_reader",
+			"first_max_delta": 1,
+			"focus": false,
+			"lamp_on": false,
+			"mode": 2,
+			"outside_exact": true,
+			"palette": "amber",
+			"roles": {
+				"header_expand": [
+					1,
+					1
+				],
+				"header_index": [
+					1,
+					1
+				],
+				"register_next": [
+					1,
+					1
+				],
+				"register_open": [
+					1,
+					1
+				],
+				"register_prev": [
+					1,
+					1
+				],
+				"workspace_archive": [
+					1,
+					1
+				],
+				"workspace_software": [
+					1,
+					1
+				]
+			},
+			"settled_max_delta": 1
+		},
+		{
+			"context": "data_reader",
+			"first_max_delta": 1,
+			"focus": true,
+			"lamp_on": true,
+			"mode": 2,
+			"outside_exact": true,
+			"palette": "amber",
+			"roles": {
+				"header_expand": [
+					1,
+					1
+				],
+				"header_index": [
+					1,
+					1
+				],
+				"register_next": [
+					1,
+					1
+				],
+				"register_open": [
+					1,
+					1
+				],
+				"register_prev": [
+					1,
+					1
+				],
+				"workspace_archive": [
+					1,
+					1
+				],
+				"workspace_software": [
+					1,
+					1
+				]
+			},
+			"settled_max_delta": 1
+		},
+		{
+			"context": "data_reader",
+			"first_max_delta": 1,
+			"focus": false,
+			"lamp_on": false,
+			"mode": 1,
+			"outside_exact": true,
+			"palette": "amber",
+			"roles": {
+				"header_expand": [
+					1,
+					1
+				],
+				"header_index": [
+					1,
+					1
+				],
+				"register_next": [
+					1,
+					1
+				],
+				"register_open": [
+					1,
+					1
+				],
+				"register_prev": [
+					1,
+					1
+				],
+				"workspace_archive": [
+					1,
+					1
+				],
+				"workspace_software": [
+					1,
+					1
+				]
+			},
+			"settled_max_delta": 1
+		},
+		{
+			"context": "data_reader",
+			"first_max_delta": 1,
+			"focus": true,
+			"lamp_on": true,
+			"mode": 1,
+			"outside_exact": true,
+			"palette": "amber",
+			"roles": {
+				"header_expand": [
+					1,
+					1
+				],
+				"header_index": [
+					1,
+					1
+				],
+				"register_next": [
+					1,
+					1
+				],
+				"register_open": [
+					1,
+					1
+				],
+				"register_prev": [
+					1,
+					1
+				],
+				"workspace_archive": [
+					1,
+					1
+				],
+				"workspace_software": [
+					1,
+					1
+				]
+			},
+			"settled_max_delta": 1
+		},
+		{
+			"context": "data_reader",
+			"first_max_delta": 1,
+			"focus": false,
+			"lamp_on": false,
+			"mode": 4,
+			"outside_exact": true,
+			"palette": "amber",
+			"roles": {
+				"header_expand": [
+					1,
+					1
+				],
+				"header_index": [
+					1,
+					1
+				],
+				"register_next": [
+					1,
+					1
+				],
+				"register_open": [
+					1,
+					1
+				],
+				"register_prev": [
+					1,
+					1
+				],
+				"workspace_archive": [
+					1,
+					1
+				],
+				"workspace_software": [
+					1,
+					1
+				]
+			},
+			"settled_max_delta": 1
+		},
+		{
+			"context": "data_reader",
+			"first_max_delta": 1,
+			"focus": true,
+			"lamp_on": true,
+			"mode": 4,
+			"outside_exact": true,
+			"palette": "amber",
+			"roles": {
+				"header_expand": [
+					1,
+					1
+				],
+				"header_index": [
+					1,
+					1
+				],
+				"register_next": [
+					1,
+					1
+				],
+				"register_open": [
+					1,
+					1
+				],
+				"register_prev": [
+					1,
+					1
+				],
+				"workspace_archive": [
+					1,
+					1
+				],
+				"workspace_software": [
+					1,
+					1
+				]
+			},
+			"settled_max_delta": 1
+		},
+		{
+			"context": "data_reader",
+			"first_max_delta": 1,
+			"focus": false,
+			"lamp_on": false,
+			"mode": 3,
+			"outside_exact": true,
+			"palette": "amber",
+			"roles": {
+				"header_expand": [
+					1,
+					1
+				],
+				"header_index": [
+					1,
+					1
+				],
+				"register_next": [
+					1,
+					1
+				],
+				"register_open": [
+					1,
+					1
+				],
+				"register_prev": [
+					1,
+					1
+				],
+				"workspace_archive": [
+					1,
+					1
+				],
+				"workspace_software": [
+					1,
+					1
+				]
+			},
+			"settled_max_delta": 1
+		},
+		{
+			"context": "data_reader",
+			"first_max_delta": 1,
+			"focus": true,
+			"lamp_on": true,
+			"mode": 3,
+			"outside_exact": true,
+			"palette": "amber",
+			"roles": {
+				"header_expand": [
+					1,
+					1
+				],
+				"header_index": [
+					1,
+					1
+				],
+				"register_next": [
+					1,
+					1
+				],
+				"register_open": [
+					1,
+					1
+				],
+				"register_prev": [
+					1,
+					1
+				],
+				"workspace_archive": [
+					1,
+					1
+				],
+				"workspace_software": [
+					1,
+					1
+				]
+			},
+			"settled_max_delta": 1
+		},
+		{
+			"context": "expanded_reader",
+			"first_max_delta": 1,
+			"focus": false,
+			"lamp_on": false,
+			"mode": 0,
+			"outside_exact": true,
+			"palette": "amber",
+			"roles": {
+				"header_expand": [
+					1,
+					1
+				],
+				"header_index": [
+					1,
+					1
+				],
+				"register_next": [
+					1,
+					1
+				],
+				"register_open": [
+					1,
+					1
+				],
+				"register_prev": [
+					1,
+					1
+				],
+				"workspace_archive": [
+					1,
+					1
+				],
+				"workspace_software": [
+					1,
+					1
+				]
+			},
+			"settled_max_delta": 1
+		},
+		{
+			"context": "expanded_reader",
+			"first_max_delta": 1,
+			"focus": true,
+			"lamp_on": true,
+			"mode": 0,
+			"outside_exact": true,
+			"palette": "amber",
+			"roles": {
+				"header_expand": [
+					1,
+					1
+				],
+				"header_index": [
+					1,
+					1
+				],
+				"register_next": [
+					1,
+					1
+				],
+				"register_open": [
+					1,
+					1
+				],
+				"register_prev": [
+					1,
+					1
+				],
+				"workspace_archive": [
+					1,
+					1
+				],
+				"workspace_software": [
+					1,
+					1
+				]
+			},
+			"settled_max_delta": 1
+		},
+		{
+			"context": "expanded_reader",
+			"first_max_delta": 1,
+			"focus": false,
+			"lamp_on": false,
+			"mode": 2,
+			"outside_exact": true,
+			"palette": "amber",
+			"roles": {
+				"header_expand": [
+					1,
+					1
+				],
+				"header_index": [
+					1,
+					1
+				],
+				"register_next": [
+					1,
+					1
+				],
+				"register_open": [
+					1,
+					1
+				],
+				"register_prev": [
+					1,
+					1
+				],
+				"workspace_archive": [
+					1,
+					1
+				],
+				"workspace_software": [
+					1,
+					1
+				]
+			},
+			"settled_max_delta": 1
+		},
+		{
+			"context": "expanded_reader",
+			"first_max_delta": 1,
+			"focus": true,
+			"lamp_on": true,
+			"mode": 2,
+			"outside_exact": true,
+			"palette": "amber",
+			"roles": {
+				"header_expand": [
+					1,
+					1
+				],
+				"header_index": [
+					1,
+					1
+				],
+				"register_next": [
+					1,
+					1
+				],
+				"register_open": [
+					1,
+					1
+				],
+				"register_prev": [
+					1,
+					1
+				],
+				"workspace_archive": [
+					1,
+					1
+				],
+				"workspace_software": [
+					1,
+					1
+				]
+			},
+			"settled_max_delta": 1
+		},
+		{
+			"context": "expanded_reader",
+			"first_max_delta": 1,
+			"focus": false,
+			"lamp_on": false,
+			"mode": 1,
+			"outside_exact": true,
+			"palette": "amber",
+			"roles": {
+				"header_expand": [
+					1,
+					1
+				],
+				"header_index": [
+					1,
+					1
+				],
+				"register_next": [
+					1,
+					1
+				],
+				"register_open": [
+					1,
+					1
+				],
+				"register_prev": [
+					1,
+					1
+				],
+				"workspace_archive": [
+					1,
+					1
+				],
+				"workspace_software": [
+					1,
+					1
+				]
+			},
+			"settled_max_delta": 1
+		},
+		{
+			"context": "expanded_reader",
+			"first_max_delta": 1,
+			"focus": true,
+			"lamp_on": true,
+			"mode": 1,
+			"outside_exact": true,
+			"palette": "amber",
+			"roles": {
+				"header_expand": [
+					1,
+					1
+				],
+				"header_index": [
+					1,
+					1
+				],
+				"register_next": [
+					1,
+					1
+				],
+				"register_open": [
+					1,
+					1
+				],
+				"register_prev": [
+					1,
+					1
+				],
+				"workspace_archive": [
+					1,
+					1
+				],
+				"workspace_software": [
+					1,
+					1
+				]
+			},
+			"settled_max_delta": 1
+		},
+		{
+			"context": "expanded_reader",
+			"first_max_delta": 1,
+			"focus": false,
+			"lamp_on": false,
+			"mode": 4,
+			"outside_exact": true,
+			"palette": "amber",
+			"roles": {
+				"header_expand": [
+					1,
+					1
+				],
+				"header_index": [
+					1,
+					1
+				],
+				"register_next": [
+					1,
+					1
+				],
+				"register_open": [
+					1,
+					1
+				],
+				"register_prev": [
+					1,
+					1
+				],
+				"workspace_archive": [
+					1,
+					1
+				],
+				"workspace_software": [
+					1,
+					1
+				]
+			},
+			"settled_max_delta": 1
+		},
+		{
+			"context": "expanded_reader",
+			"first_max_delta": 1,
+			"focus": true,
+			"lamp_on": true,
+			"mode": 4,
+			"outside_exact": true,
+			"palette": "amber",
+			"roles": {
+				"header_expand": [
+					1,
+					1
+				],
+				"header_index": [
+					1,
+					1
+				],
+				"register_next": [
+					1,
+					1
+				],
+				"register_open": [
+					1,
+					1
+				],
+				"register_prev": [
+					1,
+					1
+				],
+				"workspace_archive": [
+					1,
+					1
+				],
+				"workspace_software": [
+					1,
+					1
+				]
+			},
+			"settled_max_delta": 1
+		},
+		{
+			"context": "expanded_reader",
+			"first_max_delta": 1,
+			"focus": false,
+			"lamp_on": false,
+			"mode": 3,
+			"outside_exact": true,
+			"palette": "amber",
+			"roles": {
+				"header_expand": [
+					1,
+					1
+				],
+				"header_index": [
+					1,
+					1
+				],
+				"register_next": [
+					1,
+					1
+				],
+				"register_open": [
+					1,
+					1
+				],
+				"register_prev": [
+					1,
+					1
+				],
+				"workspace_archive": [
+					1,
+					1
+				],
+				"workspace_software": [
+					1,
+					1
+				]
+			},
+			"settled_max_delta": 1
+		},
+		{
+			"context": "expanded_reader",
+			"first_max_delta": 1,
+			"focus": true,
+			"lamp_on": true,
+			"mode": 3,
+			"outside_exact": true,
+			"palette": "amber",
+			"roles": {
+				"header_expand": [
+					1,
+					1
+				],
+				"header_index": [
+					1,
+					1
+				],
+				"register_next": [
+					1,
+					1
+				],
+				"register_open": [
+					1,
+					1
+				],
+				"register_prev": [
+					1,
+					1
+				],
+				"workspace_archive": [
+					1,
+					1
+				],
+				"workspace_software": [
+					1,
+					1
+				]
+			},
+			"settled_max_delta": 1
+		},
+		{
+			"context": "data_dashboard",
+			"first_max_delta": 1,
+			"focus": false,
+			"lamp_on": false,
+			"mode": 0,
+			"outside_exact": true,
+			"palette": "spacecraft_blue",
+			"roles": {
+				"header_sort": [
+					1,
+					1
+				],
+				"register_next": [
+					1,
+					1
+				],
+				"register_open": [
+					1,
+					1
+				],
+				"register_prev": [
+					1,
+					1
+				],
+				"workspace_archive": [
+					1,
+					1
+				],
+				"workspace_software": [
+					1,
+					1
+				]
+			},
+			"settled_max_delta": 1
+		},
+		{
+			"context": "data_dashboard",
+			"first_max_delta": 1,
+			"focus": true,
+			"lamp_on": true,
+			"mode": 0,
+			"outside_exact": true,
+			"palette": "spacecraft_blue",
+			"roles": {
+				"header_sort": [
+					1,
+					1
+				],
+				"register_next": [
+					1,
+					1
+				],
+				"register_open": [
+					1,
+					1
+				],
+				"register_prev": [
+					1,
+					1
+				],
+				"workspace_archive": [
+					1,
+					1
+				],
+				"workspace_software": [
+					1,
+					1
+				]
+			},
+			"settled_max_delta": 1
+		},
+		{
+			"context": "data_dashboard",
+			"first_max_delta": 1,
+			"focus": false,
+			"lamp_on": false,
+			"mode": 2,
+			"outside_exact": true,
+			"palette": "spacecraft_blue",
+			"roles": {
+				"header_sort": [
+					1,
+					1
+				],
+				"register_next": [
+					1,
+					1
+				],
+				"register_open": [
+					1,
+					1
+				],
+				"register_prev": [
+					1,
+					1
+				],
+				"workspace_archive": [
+					1,
+					1
+				],
+				"workspace_software": [
+					1,
+					1
+				]
+			},
+			"settled_max_delta": 1
+		},
+		{
+			"context": "data_dashboard",
+			"first_max_delta": 1,
+			"focus": true,
+			"lamp_on": true,
+			"mode": 2,
+			"outside_exact": true,
+			"palette": "spacecraft_blue",
+			"roles": {
+				"header_sort": [
+					1,
+					1
+				],
+				"register_next": [
+					1,
+					1
+				],
+				"register_open": [
+					1,
+					1
+				],
+				"register_prev": [
+					1,
+					1
+				],
+				"workspace_archive": [
+					1,
+					1
+				],
+				"workspace_software": [
+					1,
+					1
+				]
+			},
+			"settled_max_delta": 1
+		},
+		{
+			"context": "data_dashboard",
+			"first_max_delta": 1,
+			"focus": false,
+			"lamp_on": false,
+			"mode": 1,
+			"outside_exact": true,
+			"palette": "spacecraft_blue",
+			"roles": {
+				"header_sort": [
+					1,
+					1
+				],
+				"register_next": [
+					1,
+					1
+				],
+				"register_open": [
+					1,
+					1
+				],
+				"register_prev": [
+					1,
+					1
+				],
+				"workspace_archive": [
+					1,
+					1
+				],
+				"workspace_software": [
+					1,
+					1
+				]
+			},
+			"settled_max_delta": 1
+		},
+		{
+			"context": "data_dashboard",
+			"first_max_delta": 1,
+			"focus": true,
+			"lamp_on": true,
+			"mode": 1,
+			"outside_exact": true,
+			"palette": "spacecraft_blue",
+			"roles": {
+				"header_sort": [
+					1,
+					1
+				],
+				"register_next": [
+					1,
+					1
+				],
+				"register_open": [
+					1,
+					1
+				],
+				"register_prev": [
+					1,
+					1
+				],
+				"workspace_archive": [
+					1,
+					1
+				],
+				"workspace_software": [
+					1,
+					1
+				]
+			},
+			"settled_max_delta": 1
+		},
+		{
+			"context": "data_dashboard",
+			"first_max_delta": 1,
+			"focus": false,
+			"lamp_on": false,
+			"mode": 4,
+			"outside_exact": true,
+			"palette": "spacecraft_blue",
+			"roles": {
+				"header_sort": [
+					1,
+					1
+				],
+				"register_next": [
+					1,
+					1
+				],
+				"register_open": [
+					1,
+					1
+				],
+				"register_prev": [
+					1,
+					1
+				],
+				"workspace_archive": [
+					1,
+					1
+				],
+				"workspace_software": [
+					1,
+					1
+				]
+			},
+			"settled_max_delta": 1
+		},
+		{
+			"context": "data_dashboard",
+			"first_max_delta": 1,
+			"focus": true,
+			"lamp_on": true,
+			"mode": 4,
+			"outside_exact": true,
+			"palette": "spacecraft_blue",
+			"roles": {
+				"header_sort": [
+					1,
+					1
+				],
+				"register_next": [
+					1,
+					1
+				],
+				"register_open": [
+					1,
+					1
+				],
+				"register_prev": [
+					1,
+					1
+				],
+				"workspace_archive": [
+					1,
+					1
+				],
+				"workspace_software": [
+					1,
+					1
+				]
+			},
+			"settled_max_delta": 1
+		},
+		{
+			"context": "data_dashboard",
+			"first_max_delta": 1,
+			"focus": false,
+			"lamp_on": false,
+			"mode": 3,
+			"outside_exact": true,
+			"palette": "spacecraft_blue",
+			"roles": {
+				"header_sort": [
+					1,
+					1
+				],
+				"register_next": [
+					1,
+					1
+				],
+				"register_open": [
+					1,
+					1
+				],
+				"register_prev": [
+					1,
+					1
+				],
+				"workspace_archive": [
+					1,
+					1
+				],
+				"workspace_software": [
+					1,
+					1
+				]
+			},
+			"settled_max_delta": 1
+		},
+		{
+			"context": "data_dashboard",
+			"first_max_delta": 1,
+			"focus": true,
+			"lamp_on": true,
+			"mode": 3,
+			"outside_exact": true,
+			"palette": "spacecraft_blue",
+			"roles": {
+				"header_sort": [
+					1,
+					1
+				],
+				"register_next": [
+					1,
+					1
+				],
+				"register_open": [
+					1,
+					1
+				],
+				"register_prev": [
+					1,
+					1
+				],
+				"workspace_archive": [
+					1,
+					1
+				],
+				"workspace_software": [
+					1,
+					1
+				]
+			},
+			"settled_max_delta": 1
+		},
+		{
+			"context": "data_browser",
+			"first_max_delta": 1,
+			"focus": false,
+			"lamp_on": false,
+			"mode": 0,
+			"outside_exact": true,
+			"palette": "spacecraft_blue",
+			"roles": {
+				"header_sort": [
+					1,
+					1
+				],
+				"register_next": [
+					1,
+					1
+				],
+				"register_open": [
+					1,
+					1
+				],
+				"register_prev": [
+					1,
+					1
+				],
+				"workspace_archive": [
+					1,
+					1
+				],
+				"workspace_software": [
+					1,
+					1
+				]
+			},
+			"settled_max_delta": 1
+		},
+		{
+			"context": "data_browser",
+			"first_max_delta": 1,
+			"focus": true,
+			"lamp_on": true,
+			"mode": 0,
+			"outside_exact": true,
+			"palette": "spacecraft_blue",
+			"roles": {
+				"header_sort": [
+					1,
+					1
+				],
+				"register_next": [
+					1,
+					1
+				],
+				"register_open": [
+					1,
+					1
+				],
+				"register_prev": [
+					1,
+					1
+				],
+				"workspace_archive": [
+					1,
+					1
+				],
+				"workspace_software": [
+					1,
+					1
+				]
+			},
+			"settled_max_delta": 1
+		},
+		{
+			"context": "data_browser",
+			"first_max_delta": 1,
+			"focus": false,
+			"lamp_on": false,
+			"mode": 2,
+			"outside_exact": true,
+			"palette": "spacecraft_blue",
+			"roles": {
+				"header_sort": [
+					1,
+					1
+				],
+				"register_next": [
+					1,
+					1
+				],
+				"register_open": [
+					1,
+					1
+				],
+				"register_prev": [
+					1,
+					1
+				],
+				"workspace_archive": [
+					1,
+					1
+				],
+				"workspace_software": [
+					1,
+					1
+				]
+			},
+			"settled_max_delta": 1
+		},
+		{
+			"context": "data_browser",
+			"first_max_delta": 1,
+			"focus": true,
+			"lamp_on": true,
+			"mode": 2,
+			"outside_exact": true,
+			"palette": "spacecraft_blue",
+			"roles": {
+				"header_sort": [
+					1,
+					1
+				],
+				"register_next": [
+					1,
+					1
+				],
+				"register_open": [
+					1,
+					1
+				],
+				"register_prev": [
+					1,
+					1
+				],
+				"workspace_archive": [
+					1,
+					1
+				],
+				"workspace_software": [
+					1,
+					1
+				]
+			},
+			"settled_max_delta": 1
+		},
+		{
+			"context": "data_browser",
+			"first_max_delta": 1,
+			"focus": false,
+			"lamp_on": false,
+			"mode": 1,
+			"outside_exact": true,
+			"palette": "spacecraft_blue",
+			"roles": {
+				"header_sort": [
+					1,
+					1
+				],
+				"register_next": [
+					1,
+					1
+				],
+				"register_open": [
+					1,
+					1
+				],
+				"register_prev": [
+					1,
+					1
+				],
+				"workspace_archive": [
+					1,
+					1
+				],
+				"workspace_software": [
+					1,
+					1
+				]
+			},
+			"settled_max_delta": 1
+		},
+		{
+			"context": "data_browser",
+			"first_max_delta": 1,
+			"focus": true,
+			"lamp_on": true,
+			"mode": 1,
+			"outside_exact": true,
+			"palette": "spacecraft_blue",
+			"roles": {
+				"header_sort": [
+					1,
+					1
+				],
+				"register_next": [
+					1,
+					1
+				],
+				"register_open": [
+					1,
+					1
+				],
+				"register_prev": [
+					1,
+					1
+				],
+				"workspace_archive": [
+					1,
+					1
+				],
+				"workspace_software": [
+					1,
+					1
+				]
+			},
+			"settled_max_delta": 1
+		},
+		{
+			"context": "data_browser",
+			"first_max_delta": 1,
+			"focus": false,
+			"lamp_on": false,
+			"mode": 4,
+			"outside_exact": true,
+			"palette": "spacecraft_blue",
+			"roles": {
+				"header_sort": [
+					1,
+					1
+				],
+				"register_next": [
+					1,
+					1
+				],
+				"register_open": [
+					1,
+					1
+				],
+				"register_prev": [
+					1,
+					1
+				],
+				"workspace_archive": [
+					1,
+					1
+				],
+				"workspace_software": [
+					1,
+					1
+				]
+			},
+			"settled_max_delta": 1
+		},
+		{
+			"context": "data_browser",
+			"first_max_delta": 1,
+			"focus": true,
+			"lamp_on": true,
+			"mode": 4,
+			"outside_exact": true,
+			"palette": "spacecraft_blue",
+			"roles": {
+				"header_sort": [
+					1,
+					1
+				],
+				"register_next": [
+					1,
+					1
+				],
+				"register_open": [
+					1,
+					1
+				],
+				"register_prev": [
+					1,
+					1
+				],
+				"workspace_archive": [
+					1,
+					1
+				],
+				"workspace_software": [
+					1,
+					1
+				]
+			},
+			"settled_max_delta": 1
+		},
+		{
+			"context": "data_browser",
+			"first_max_delta": 1,
+			"focus": false,
+			"lamp_on": false,
+			"mode": 3,
+			"outside_exact": true,
+			"palette": "spacecraft_blue",
+			"roles": {
+				"header_sort": [
+					1,
+					1
+				],
+				"register_next": [
+					1,
+					1
+				],
+				"register_open": [
+					1,
+					1
+				],
+				"register_prev": [
+					1,
+					1
+				],
+				"workspace_archive": [
+					1,
+					1
+				],
+				"workspace_software": [
+					1,
+					1
+				]
+			},
+			"settled_max_delta": 1
+		},
+		{
+			"context": "data_browser",
+			"first_max_delta": 1,
+			"focus": true,
+			"lamp_on": true,
+			"mode": 3,
+			"outside_exact": true,
+			"palette": "spacecraft_blue",
+			"roles": {
+				"header_sort": [
+					1,
+					1
+				],
+				"register_next": [
+					1,
+					1
+				],
+				"register_open": [
+					1,
+					1
+				],
+				"register_prev": [
+					1,
+					1
+				],
+				"workspace_archive": [
+					1,
+					1
+				],
+				"workspace_software": [
+					1,
+					1
+				]
+			},
+			"settled_max_delta": 1
+		},
+		{
+			"context": "data_reader",
+			"first_max_delta": 1,
+			"focus": false,
+			"lamp_on": false,
+			"mode": 0,
+			"outside_exact": true,
+			"palette": "spacecraft_blue",
+			"roles": {
+				"header_expand": [
+					1,
+					1
+				],
+				"header_index": [
+					1,
+					1
+				],
+				"register_next": [
+					1,
+					1
+				],
+				"register_open": [
+					1,
+					1
+				],
+				"register_prev": [
+					1,
+					1
+				],
+				"workspace_archive": [
+					1,
+					1
+				],
+				"workspace_software": [
+					1,
+					1
+				]
+			},
+			"settled_max_delta": 1
+		},
+		{
+			"context": "data_reader",
+			"first_max_delta": 1,
+			"focus": true,
+			"lamp_on": true,
+			"mode": 0,
+			"outside_exact": true,
+			"palette": "spacecraft_blue",
+			"roles": {
+				"header_expand": [
+					1,
+					1
+				],
+				"header_index": [
+					1,
+					1
+				],
+				"register_next": [
+					1,
+					1
+				],
+				"register_open": [
+					1,
+					1
+				],
+				"register_prev": [
+					1,
+					1
+				],
+				"workspace_archive": [
+					1,
+					1
+				],
+				"workspace_software": [
+					1,
+					1
+				]
+			},
+			"settled_max_delta": 1
+		},
+		{
+			"context": "data_reader",
+			"first_max_delta": 1,
+			"focus": false,
+			"lamp_on": false,
+			"mode": 2,
+			"outside_exact": true,
+			"palette": "spacecraft_blue",
+			"roles": {
+				"header_expand": [
+					1,
+					1
+				],
+				"header_index": [
+					1,
+					1
+				],
+				"register_next": [
+					1,
+					1
+				],
+				"register_open": [
+					1,
+					1
+				],
+				"register_prev": [
+					1,
+					1
+				],
+				"workspace_archive": [
+					1,
+					1
+				],
+				"workspace_software": [
+					1,
+					1
+				]
+			},
+			"settled_max_delta": 1
+		},
+		{
+			"context": "data_reader",
+			"first_max_delta": 1,
+			"focus": true,
+			"lamp_on": true,
+			"mode": 2,
+			"outside_exact": true,
+			"palette": "spacecraft_blue",
+			"roles": {
+				"header_expand": [
+					1,
+					1
+				],
+				"header_index": [
+					1,
+					1
+				],
+				"register_next": [
+					1,
+					1
+				],
+				"register_open": [
+					1,
+					1
+				],
+				"register_prev": [
+					1,
+					1
+				],
+				"workspace_archive": [
+					1,
+					1
+				],
+				"workspace_software": [
+					1,
+					1
+				]
+			},
+			"settled_max_delta": 1
+		},
+		{
+			"context": "data_reader",
+			"first_max_delta": 1,
+			"focus": false,
+			"lamp_on": false,
+			"mode": 1,
+			"outside_exact": true,
+			"palette": "spacecraft_blue",
+			"roles": {
+				"header_expand": [
+					1,
+					1
+				],
+				"header_index": [
+					1,
+					1
+				],
+				"register_next": [
+					1,
+					1
+				],
+				"register_open": [
+					1,
+					1
+				],
+				"register_prev": [
+					1,
+					1
+				],
+				"workspace_archive": [
+					1,
+					1
+				],
+				"workspace_software": [
+					1,
+					1
+				]
+			},
+			"settled_max_delta": 1
+		},
+		{
+			"context": "data_reader",
+			"first_max_delta": 1,
+			"focus": true,
+			"lamp_on": true,
+			"mode": 1,
+			"outside_exact": true,
+			"palette": "spacecraft_blue",
+			"roles": {
+				"header_expand": [
+					1,
+					1
+				],
+				"header_index": [
+					1,
+					1
+				],
+				"register_next": [
+					1,
+					1
+				],
+				"register_open": [
+					1,
+					1
+				],
+				"register_prev": [
+					1,
+					1
+				],
+				"workspace_archive": [
+					1,
+					1
+				],
+				"workspace_software": [
+					1,
+					1
+				]
+			},
+			"settled_max_delta": 1
+		},
+		{
+			"context": "data_reader",
+			"first_max_delta": 1,
+			"focus": false,
+			"lamp_on": false,
+			"mode": 4,
+			"outside_exact": true,
+			"palette": "spacecraft_blue",
+			"roles": {
+				"header_expand": [
+					1,
+					1
+				],
+				"header_index": [
+					1,
+					1
+				],
+				"register_next": [
+					1,
+					1
+				],
+				"register_open": [
+					1,
+					1
+				],
+				"register_prev": [
+					1,
+					1
+				],
+				"workspace_archive": [
+					1,
+					1
+				],
+				"workspace_software": [
+					1,
+					1
+				]
+			},
+			"settled_max_delta": 1
+		},
+		{
+			"context": "data_reader",
+			"first_max_delta": 1,
+			"focus": true,
+			"lamp_on": true,
+			"mode": 4,
+			"outside_exact": true,
+			"palette": "spacecraft_blue",
+			"roles": {
+				"header_expand": [
+					1,
+					1
+				],
+				"header_index": [
+					1,
+					1
+				],
+				"register_next": [
+					1,
+					1
+				],
+				"register_open": [
+					1,
+					1
+				],
+				"register_prev": [
+					1,
+					1
+				],
+				"workspace_archive": [
+					1,
+					1
+				],
+				"workspace_software": [
+					1,
+					1
+				]
+			},
+			"settled_max_delta": 1
+		},
+		{
+			"context": "data_reader",
+			"first_max_delta": 1,
+			"focus": false,
+			"lamp_on": false,
+			"mode": 3,
+			"outside_exact": true,
+			"palette": "spacecraft_blue",
+			"roles": {
+				"header_expand": [
+					1,
+					1
+				],
+				"header_index": [
+					1,
+					1
+				],
+				"register_next": [
+					1,
+					1
+				],
+				"register_open": [
+					1,
+					1
+				],
+				"register_prev": [
+					1,
+					1
+				],
+				"workspace_archive": [
+					1,
+					1
+				],
+				"workspace_software": [
+					1,
+					1
+				]
+			},
+			"settled_max_delta": 1
+		},
+		{
+			"context": "data_reader",
+			"first_max_delta": 1,
+			"focus": true,
+			"lamp_on": true,
+			"mode": 3,
+			"outside_exact": true,
+			"palette": "spacecraft_blue",
+			"roles": {
+				"header_expand": [
+					1,
+					1
+				],
+				"header_index": [
+					1,
+					1
+				],
+				"register_next": [
+					1,
+					1
+				],
+				"register_open": [
+					1,
+					1
+				],
+				"register_prev": [
+					1,
+					1
+				],
+				"workspace_archive": [
+					1,
+					1
+				],
+				"workspace_software": [
+					1,
+					1
+				]
+			},
+			"settled_max_delta": 1
+		},
+		{
+			"context": "expanded_reader",
+			"first_max_delta": 1,
+			"focus": false,
+			"lamp_on": false,
+			"mode": 0,
+			"outside_exact": true,
+			"palette": "spacecraft_blue",
+			"roles": {
+				"header_expand": [
+					1,
+					1
+				],
+				"header_index": [
+					1,
+					1
+				],
+				"register_next": [
+					1,
+					1
+				],
+				"register_open": [
+					1,
+					1
+				],
+				"register_prev": [
+					1,
+					1
+				],
+				"workspace_archive": [
+					1,
+					1
+				],
+				"workspace_software": [
+					1,
+					1
+				]
+			},
+			"settled_max_delta": 1
+		},
+		{
+			"context": "expanded_reader",
+			"first_max_delta": 1,
+			"focus": true,
+			"lamp_on": true,
+			"mode": 0,
+			"outside_exact": true,
+			"palette": "spacecraft_blue",
+			"roles": {
+				"header_expand": [
+					1,
+					1
+				],
+				"header_index": [
+					1,
+					1
+				],
+				"register_next": [
+					1,
+					1
+				],
+				"register_open": [
+					1,
+					1
+				],
+				"register_prev": [
+					1,
+					1
+				],
+				"workspace_archive": [
+					1,
+					1
+				],
+				"workspace_software": [
+					1,
+					1
+				]
+			},
+			"settled_max_delta": 1
+		},
+		{
+			"context": "expanded_reader",
+			"first_max_delta": 1,
+			"focus": false,
+			"lamp_on": false,
+			"mode": 2,
+			"outside_exact": true,
+			"palette": "spacecraft_blue",
+			"roles": {
+				"header_expand": [
+					1,
+					1
+				],
+				"header_index": [
+					1,
+					1
+				],
+				"register_next": [
+					1,
+					1
+				],
+				"register_open": [
+					1,
+					1
+				],
+				"register_prev": [
+					1,
+					1
+				],
+				"workspace_archive": [
+					1,
+					1
+				],
+				"workspace_software": [
+					1,
+					1
+				]
+			},
+			"settled_max_delta": 1
+		},
+		{
+			"context": "expanded_reader",
+			"first_max_delta": 1,
+			"focus": true,
+			"lamp_on": true,
+			"mode": 2,
+			"outside_exact": true,
+			"palette": "spacecraft_blue",
+			"roles": {
+				"header_expand": [
+					1,
+					1
+				],
+				"header_index": [
+					1,
+					1
+				],
+				"register_next": [
+					1,
+					1
+				],
+				"register_open": [
+					1,
+					1
+				],
+				"register_prev": [
+					1,
+					1
+				],
+				"workspace_archive": [
+					1,
+					1
+				],
+				"workspace_software": [
+					1,
+					1
+				]
+			},
+			"settled_max_delta": 1
+		},
+		{
+			"context": "expanded_reader",
+			"first_max_delta": 1,
+			"focus": false,
+			"lamp_on": false,
+			"mode": 1,
+			"outside_exact": true,
+			"palette": "spacecraft_blue",
+			"roles": {
+				"header_expand": [
+					1,
+					1
+				],
+				"header_index": [
+					1,
+					1
+				],
+				"register_next": [
+					1,
+					1
+				],
+				"register_open": [
+					1,
+					1
+				],
+				"register_prev": [
+					1,
+					1
+				],
+				"workspace_archive": [
+					1,
+					1
+				],
+				"workspace_software": [
+					1,
+					1
+				]
+			},
+			"settled_max_delta": 1
+		},
+		{
+			"context": "expanded_reader",
+			"first_max_delta": 1,
+			"focus": true,
+			"lamp_on": true,
+			"mode": 1,
+			"outside_exact": true,
+			"palette": "spacecraft_blue",
+			"roles": {
+				"header_expand": [
+					1,
+					1
+				],
+				"header_index": [
+					1,
+					1
+				],
+				"register_next": [
+					1,
+					1
+				],
+				"register_open": [
+					1,
+					1
+				],
+				"register_prev": [
+					1,
+					1
+				],
+				"workspace_archive": [
+					1,
+					1
+				],
+				"workspace_software": [
+					1,
+					1
+				]
+			},
+			"settled_max_delta": 1
+		},
+		{
+			"context": "expanded_reader",
+			"first_max_delta": 1,
+			"focus": false,
+			"lamp_on": false,
+			"mode": 4,
+			"outside_exact": true,
+			"palette": "spacecraft_blue",
+			"roles": {
+				"header_expand": [
+					1,
+					1
+				],
+				"header_index": [
+					1,
+					1
+				],
+				"register_next": [
+					1,
+					1
+				],
+				"register_open": [
+					1,
+					1
+				],
+				"register_prev": [
+					1,
+					1
+				],
+				"workspace_archive": [
+					1,
+					1
+				],
+				"workspace_software": [
+					1,
+					1
+				]
+			},
+			"settled_max_delta": 1
+		},
+		{
+			"context": "expanded_reader",
+			"first_max_delta": 1,
+			"focus": true,
+			"lamp_on": true,
+			"mode": 4,
+			"outside_exact": true,
+			"palette": "spacecraft_blue",
+			"roles": {
+				"header_expand": [
+					1,
+					1
+				],
+				"header_index": [
+					1,
+					1
+				],
+				"register_next": [
+					1,
+					1
+				],
+				"register_open": [
+					1,
+					1
+				],
+				"register_prev": [
+					1,
+					1
+				],
+				"workspace_archive": [
+					1,
+					1
+				],
+				"workspace_software": [
+					1,
+					1
+				]
+			},
+			"settled_max_delta": 1
+		},
+		{
+			"context": "expanded_reader",
+			"first_max_delta": 1,
+			"focus": false,
+			"lamp_on": false,
+			"mode": 3,
+			"outside_exact": true,
+			"palette": "spacecraft_blue",
+			"roles": {
+				"header_expand": [
+					1,
+					1
+				],
+				"header_index": [
+					1,
+					1
+				],
+				"register_next": [
+					1,
+					1
+				],
+				"register_open": [
+					1,
+					1
+				],
+				"register_prev": [
+					1,
+					1
+				],
+				"workspace_archive": [
+					1,
+					1
+				],
+				"workspace_software": [
+					1,
+					1
+				]
+			},
+			"settled_max_delta": 1
+		},
+		{
+			"context": "expanded_reader",
+			"first_max_delta": 1,
+			"focus": true,
+			"lamp_on": true,
+			"mode": 3,
+			"outside_exact": true,
+			"palette": "spacecraft_blue",
+			"roles": {
+				"header_expand": [
+					1,
+					1
+				],
+				"header_index": [
+					1,
+					1
+				],
+				"register_next": [
+					1,
+					1
+				],
+				"register_open": [
+					1,
+					1
+				],
+				"register_prev": [
+					1,
+					1
+				],
+				"workspace_archive": [
+					1,
+					1
+				],
+				"workspace_software": [
+					1,
+					1
+				]
+			},
+			"settled_max_delta": 1
+		},
+		{
+			"context": "data_dashboard",
+			"first_max_delta": 1,
+			"focus": false,
+			"lamp_on": false,
+			"mode": 0,
+			"outside_exact": true,
+			"palette": "avionics_white",
+			"roles": {
+				"header_sort": [
+					1,
+					1
+				],
+				"register_next": [
+					1,
+					1
+				],
+				"register_open": [
+					1,
+					1
+				],
+				"register_prev": [
+					1,
+					1
+				],
+				"workspace_archive": [
+					1,
+					1
+				],
+				"workspace_software": [
+					1,
+					1
+				]
+			},
+			"settled_max_delta": 1
+		},
+		{
+			"context": "data_dashboard",
+			"first_max_delta": 1,
+			"focus": true,
+			"lamp_on": true,
+			"mode": 0,
+			"outside_exact": true,
+			"palette": "avionics_white",
+			"roles": {
+				"header_sort": [
+					1,
+					1
+				],
+				"register_next": [
+					1,
+					1
+				],
+				"register_open": [
+					1,
+					1
+				],
+				"register_prev": [
+					1,
+					1
+				],
+				"workspace_archive": [
+					1,
+					1
+				],
+				"workspace_software": [
+					1,
+					1
+				]
+			},
+			"settled_max_delta": 1
+		},
+		{
+			"context": "data_dashboard",
+			"first_max_delta": 1,
+			"focus": false,
+			"lamp_on": false,
+			"mode": 2,
+			"outside_exact": true,
+			"palette": "avionics_white",
+			"roles": {
+				"header_sort": [
+					1,
+					1
+				],
+				"register_next": [
+					1,
+					1
+				],
+				"register_open": [
+					1,
+					1
+				],
+				"register_prev": [
+					1,
+					1
+				],
+				"workspace_archive": [
+					1,
+					1
+				],
+				"workspace_software": [
+					1,
+					1
+				]
+			},
+			"settled_max_delta": 1
+		},
+		{
+			"context": "data_dashboard",
+			"first_max_delta": 1,
+			"focus": true,
+			"lamp_on": true,
+			"mode": 2,
+			"outside_exact": true,
+			"palette": "avionics_white",
+			"roles": {
+				"header_sort": [
+					1,
+					1
+				],
+				"register_next": [
+					1,
+					1
+				],
+				"register_open": [
+					1,
+					1
+				],
+				"register_prev": [
+					1,
+					1
+				],
+				"workspace_archive": [
+					1,
+					1
+				],
+				"workspace_software": [
+					1,
+					1
+				]
+			},
+			"settled_max_delta": 1
+		},
+		{
+			"context": "data_dashboard",
+			"first_max_delta": 1,
+			"focus": false,
+			"lamp_on": false,
+			"mode": 1,
+			"outside_exact": true,
+			"palette": "avionics_white",
+			"roles": {
+				"header_sort": [
+					1,
+					1
+				],
+				"register_next": [
+					1,
+					1
+				],
+				"register_open": [
+					1,
+					1
+				],
+				"register_prev": [
+					1,
+					1
+				],
+				"workspace_archive": [
+					1,
+					1
+				],
+				"workspace_software": [
+					1,
+					1
+				]
+			},
+			"settled_max_delta": 1
+		},
+		{
+			"context": "data_dashboard",
+			"first_max_delta": 1,
+			"focus": true,
+			"lamp_on": true,
+			"mode": 1,
+			"outside_exact": true,
+			"palette": "avionics_white",
+			"roles": {
+				"header_sort": [
+					1,
+					1
+				],
+				"register_next": [
+					1,
+					1
+				],
+				"register_open": [
+					1,
+					1
+				],
+				"register_prev": [
+					1,
+					1
+				],
+				"workspace_archive": [
+					1,
+					1
+				],
+				"workspace_software": [
+					1,
+					1
+				]
+			},
+			"settled_max_delta": 1
+		},
+		{
+			"context": "data_dashboard",
+			"first_max_delta": 1,
+			"focus": false,
+			"lamp_on": false,
+			"mode": 4,
+			"outside_exact": true,
+			"palette": "avionics_white",
+			"roles": {
+				"header_sort": [
+					1,
+					1
+				],
+				"register_next": [
+					1,
+					1
+				],
+				"register_open": [
+					1,
+					1
+				],
+				"register_prev": [
+					1,
+					1
+				],
+				"workspace_archive": [
+					1,
+					1
+				],
+				"workspace_software": [
+					1,
+					1
+				]
+			},
+			"settled_max_delta": 1
+		},
+		{
+			"context": "data_dashboard",
+			"first_max_delta": 1,
+			"focus": true,
+			"lamp_on": true,
+			"mode": 4,
+			"outside_exact": true,
+			"palette": "avionics_white",
+			"roles": {
+				"header_sort": [
+					1,
+					1
+				],
+				"register_next": [
+					1,
+					1
+				],
+				"register_open": [
+					1,
+					1
+				],
+				"register_prev": [
+					1,
+					1
+				],
+				"workspace_archive": [
+					1,
+					1
+				],
+				"workspace_software": [
+					1,
+					1
+				]
+			},
+			"settled_max_delta": 1
+		},
+		{
+			"context": "data_dashboard",
+			"first_max_delta": 1,
+			"focus": false,
+			"lamp_on": false,
+			"mode": 3,
+			"outside_exact": true,
+			"palette": "avionics_white",
+			"roles": {
+				"header_sort": [
+					1,
+					1
+				],
+				"register_next": [
+					1,
+					1
+				],
+				"register_open": [
+					1,
+					1
+				],
+				"register_prev": [
+					1,
+					1
+				],
+				"workspace_archive": [
+					1,
+					1
+				],
+				"workspace_software": [
+					1,
+					1
+				]
+			},
+			"settled_max_delta": 1
+		},
+		{
+			"context": "data_dashboard",
+			"first_max_delta": 1,
+			"focus": true,
+			"lamp_on": true,
+			"mode": 3,
+			"outside_exact": true,
+			"palette": "avionics_white",
+			"roles": {
+				"header_sort": [
+					1,
+					1
+				],
+				"register_next": [
+					1,
+					1
+				],
+				"register_open": [
+					1,
+					1
+				],
+				"register_prev": [
+					1,
+					1
+				],
+				"workspace_archive": [
+					1,
+					1
+				],
+				"workspace_software": [
+					1,
+					1
+				]
+			},
+			"settled_max_delta": 1
+		},
+		{
+			"context": "data_browser",
+			"first_max_delta": 1,
+			"focus": false,
+			"lamp_on": false,
+			"mode": 0,
+			"outside_exact": true,
+			"palette": "avionics_white",
+			"roles": {
+				"header_sort": [
+					1,
+					1
+				],
+				"register_next": [
+					1,
+					1
+				],
+				"register_open": [
+					1,
+					1
+				],
+				"register_prev": [
+					1,
+					1
+				],
+				"workspace_archive": [
+					1,
+					1
+				],
+				"workspace_software": [
+					1,
+					1
+				]
+			},
+			"settled_max_delta": 1
+		},
+		{
+			"context": "data_browser",
+			"first_max_delta": 1,
+			"focus": true,
+			"lamp_on": true,
+			"mode": 0,
+			"outside_exact": true,
+			"palette": "avionics_white",
+			"roles": {
+				"header_sort": [
+					1,
+					1
+				],
+				"register_next": [
+					1,
+					1
+				],
+				"register_open": [
+					1,
+					1
+				],
+				"register_prev": [
+					1,
+					1
+				],
+				"workspace_archive": [
+					1,
+					1
+				],
+				"workspace_software": [
+					1,
+					1
+				]
+			},
+			"settled_max_delta": 1
+		},
+		{
+			"context": "data_browser",
+			"first_max_delta": 1,
+			"focus": false,
+			"lamp_on": false,
+			"mode": 2,
+			"outside_exact": true,
+			"palette": "avionics_white",
+			"roles": {
+				"header_sort": [
+					1,
+					1
+				],
+				"register_next": [
+					1,
+					1
+				],
+				"register_open": [
+					1,
+					1
+				],
+				"register_prev": [
+					1,
+					1
+				],
+				"workspace_archive": [
+					1,
+					1
+				],
+				"workspace_software": [
+					1,
+					1
+				]
+			},
+			"settled_max_delta": 1
+		},
+		{
+			"context": "data_browser",
+			"first_max_delta": 1,
+			"focus": true,
+			"lamp_on": true,
+			"mode": 2,
+			"outside_exact": true,
+			"palette": "avionics_white",
+			"roles": {
+				"header_sort": [
+					1,
+					1
+				],
+				"register_next": [
+					1,
+					1
+				],
+				"register_open": [
+					1,
+					1
+				],
+				"register_prev": [
+					1,
+					1
+				],
+				"workspace_archive": [
+					1,
+					1
+				],
+				"workspace_software": [
+					1,
+					1
+				]
+			},
+			"settled_max_delta": 1
+		},
+		{
+			"context": "data_browser",
+			"first_max_delta": 1,
+			"focus": false,
+			"lamp_on": false,
+			"mode": 1,
+			"outside_exact": true,
+			"palette": "avionics_white",
+			"roles": {
+				"header_sort": [
+					1,
+					1
+				],
+				"register_next": [
+					1,
+					1
+				],
+				"register_open": [
+					1,
+					1
+				],
+				"register_prev": [
+					1,
+					1
+				],
+				"workspace_archive": [
+					1,
+					1
+				],
+				"workspace_software": [
+					1,
+					1
+				]
+			},
+			"settled_max_delta": 1
+		},
+		{
+			"context": "data_browser",
+			"first_max_delta": 1,
+			"focus": true,
+			"lamp_on": true,
+			"mode": 1,
+			"outside_exact": true,
+			"palette": "avionics_white",
+			"roles": {
+				"header_sort": [
+					1,
+					1
+				],
+				"register_next": [
+					1,
+					1
+				],
+				"register_open": [
+					1,
+					1
+				],
+				"register_prev": [
+					1,
+					1
+				],
+				"workspace_archive": [
+					1,
+					1
+				],
+				"workspace_software": [
+					1,
+					1
+				]
+			},
+			"settled_max_delta": 1
+		},
+		{
+			"context": "data_browser",
+			"first_max_delta": 1,
+			"focus": false,
+			"lamp_on": false,
+			"mode": 4,
+			"outside_exact": true,
+			"palette": "avionics_white",
+			"roles": {
+				"header_sort": [
+					1,
+					1
+				],
+				"register_next": [
+					1,
+					1
+				],
+				"register_open": [
+					1,
+					1
+				],
+				"register_prev": [
+					1,
+					1
+				],
+				"workspace_archive": [
+					1,
+					1
+				],
+				"workspace_software": [
+					1,
+					1
+				]
+			},
+			"settled_max_delta": 1
+		},
+		{
+			"context": "data_browser",
+			"first_max_delta": 1,
+			"focus": true,
+			"lamp_on": true,
+			"mode": 4,
+			"outside_exact": true,
+			"palette": "avionics_white",
+			"roles": {
+				"header_sort": [
+					1,
+					1
+				],
+				"register_next": [
+					1,
+					1
+				],
+				"register_open": [
+					1,
+					1
+				],
+				"register_prev": [
+					1,
+					1
+				],
+				"workspace_archive": [
+					1,
+					1
+				],
+				"workspace_software": [
+					1,
+					1
+				]
+			},
+			"settled_max_delta": 1
+		},
+		{
+			"context": "data_browser",
+			"first_max_delta": 1,
+			"focus": false,
+			"lamp_on": false,
+			"mode": 3,
+			"outside_exact": true,
+			"palette": "avionics_white",
+			"roles": {
+				"header_sort": [
+					1,
+					1
+				],
+				"register_next": [
+					1,
+					1
+				],
+				"register_open": [
+					1,
+					1
+				],
+				"register_prev": [
+					1,
+					1
+				],
+				"workspace_archive": [
+					1,
+					1
+				],
+				"workspace_software": [
+					1,
+					1
+				]
+			},
+			"settled_max_delta": 1
+		},
+		{
+			"context": "data_browser",
+			"first_max_delta": 1,
+			"focus": true,
+			"lamp_on": true,
+			"mode": 3,
+			"outside_exact": true,
+			"palette": "avionics_white",
+			"roles": {
+				"header_sort": [
+					1,
+					1
+				],
+				"register_next": [
+					1,
+					1
+				],
+				"register_open": [
+					1,
+					1
+				],
+				"register_prev": [
+					1,
+					1
+				],
+				"workspace_archive": [
+					1,
+					1
+				],
+				"workspace_software": [
+					1,
+					1
+				]
+			},
+			"settled_max_delta": 1
+		},
+		{
+			"context": "data_reader",
+			"first_max_delta": 1,
+			"focus": false,
+			"lamp_on": false,
+			"mode": 0,
+			"outside_exact": true,
+			"palette": "avionics_white",
+			"roles": {
+				"header_expand": [
+					1,
+					1
+				],
+				"header_index": [
+					1,
+					1
+				],
+				"register_next": [
+					1,
+					1
+				],
+				"register_open": [
+					1,
+					1
+				],
+				"register_prev": [
+					1,
+					1
+				],
+				"workspace_archive": [
+					1,
+					1
+				],
+				"workspace_software": [
+					1,
+					1
+				]
+			},
+			"settled_max_delta": 1
+		},
+		{
+			"context": "data_reader",
+			"first_max_delta": 1,
+			"focus": true,
+			"lamp_on": true,
+			"mode": 0,
+			"outside_exact": true,
+			"palette": "avionics_white",
+			"roles": {
+				"header_expand": [
+					1,
+					1
+				],
+				"header_index": [
+					1,
+					1
+				],
+				"register_next": [
+					1,
+					1
+				],
+				"register_open": [
+					1,
+					1
+				],
+				"register_prev": [
+					1,
+					1
+				],
+				"workspace_archive": [
+					1,
+					1
+				],
+				"workspace_software": [
+					1,
+					1
+				]
+			},
+			"settled_max_delta": 1
+		},
+		{
+			"context": "data_reader",
+			"first_max_delta": 1,
+			"focus": false,
+			"lamp_on": false,
+			"mode": 2,
+			"outside_exact": true,
+			"palette": "avionics_white",
+			"roles": {
+				"header_expand": [
+					1,
+					1
+				],
+				"header_index": [
+					1,
+					1
+				],
+				"register_next": [
+					1,
+					1
+				],
+				"register_open": [
+					1,
+					1
+				],
+				"register_prev": [
+					1,
+					1
+				],
+				"workspace_archive": [
+					1,
+					1
+				],
+				"workspace_software": [
+					1,
+					1
+				]
+			},
+			"settled_max_delta": 1
+		},
+		{
+			"context": "data_reader",
+			"first_max_delta": 1,
+			"focus": true,
+			"lamp_on": true,
+			"mode": 2,
+			"outside_exact": true,
+			"palette": "avionics_white",
+			"roles": {
+				"header_expand": [
+					1,
+					1
+				],
+				"header_index": [
+					1,
+					1
+				],
+				"register_next": [
+					1,
+					1
+				],
+				"register_open": [
+					1,
+					1
+				],
+				"register_prev": [
+					1,
+					1
+				],
+				"workspace_archive": [
+					1,
+					1
+				],
+				"workspace_software": [
+					1,
+					1
+				]
+			},
+			"settled_max_delta": 1
+		},
+		{
+			"context": "data_reader",
+			"first_max_delta": 1,
+			"focus": false,
+			"lamp_on": false,
+			"mode": 1,
+			"outside_exact": true,
+			"palette": "avionics_white",
+			"roles": {
+				"header_expand": [
+					1,
+					1
+				],
+				"header_index": [
+					1,
+					1
+				],
+				"register_next": [
+					1,
+					1
+				],
+				"register_open": [
+					1,
+					1
+				],
+				"register_prev": [
+					1,
+					1
+				],
+				"workspace_archive": [
+					1,
+					1
+				],
+				"workspace_software": [
+					1,
+					1
+				]
+			},
+			"settled_max_delta": 1
+		},
+		{
+			"context": "data_reader",
+			"first_max_delta": 1,
+			"focus": true,
+			"lamp_on": true,
+			"mode": 1,
+			"outside_exact": true,
+			"palette": "avionics_white",
+			"roles": {
+				"header_expand": [
+					1,
+					1
+				],
+				"header_index": [
+					1,
+					1
+				],
+				"register_next": [
+					1,
+					1
+				],
+				"register_open": [
+					1,
+					1
+				],
+				"register_prev": [
+					1,
+					1
+				],
+				"workspace_archive": [
+					1,
+					1
+				],
+				"workspace_software": [
+					1,
+					1
+				]
+			},
+			"settled_max_delta": 1
+		},
+		{
+			"context": "data_reader",
+			"first_max_delta": 1,
+			"focus": false,
+			"lamp_on": false,
+			"mode": 4,
+			"outside_exact": true,
+			"palette": "avionics_white",
+			"roles": {
+				"header_expand": [
+					1,
+					1
+				],
+				"header_index": [
+					1,
+					1
+				],
+				"register_next": [
+					1,
+					1
+				],
+				"register_open": [
+					1,
+					1
+				],
+				"register_prev": [
+					1,
+					1
+				],
+				"workspace_archive": [
+					1,
+					1
+				],
+				"workspace_software": [
+					1,
+					1
+				]
+			},
+			"settled_max_delta": 1
+		},
+		{
+			"context": "data_reader",
+			"first_max_delta": 1,
+			"focus": true,
+			"lamp_on": true,
+			"mode": 4,
+			"outside_exact": true,
+			"palette": "avionics_white",
+			"roles": {
+				"header_expand": [
+					1,
+					1
+				],
+				"header_index": [
+					1,
+					1
+				],
+				"register_next": [
+					1,
+					1
+				],
+				"register_open": [
+					1,
+					1
+				],
+				"register_prev": [
+					1,
+					1
+				],
+				"workspace_archive": [
+					1,
+					1
+				],
+				"workspace_software": [
+					1,
+					1
+				]
+			},
+			"settled_max_delta": 1
+		},
+		{
+			"context": "data_reader",
+			"first_max_delta": 1,
+			"focus": false,
+			"lamp_on": false,
+			"mode": 3,
+			"outside_exact": true,
+			"palette": "avionics_white",
+			"roles": {
+				"header_expand": [
+					1,
+					1
+				],
+				"header_index": [
+					1,
+					1
+				],
+				"register_next": [
+					1,
+					1
+				],
+				"register_open": [
+					1,
+					1
+				],
+				"register_prev": [
+					1,
+					1
+				],
+				"workspace_archive": [
+					1,
+					1
+				],
+				"workspace_software": [
+					1,
+					1
+				]
+			},
+			"settled_max_delta": 1
+		},
+		{
+			"context": "data_reader",
+			"first_max_delta": 1,
+			"focus": true,
+			"lamp_on": true,
+			"mode": 3,
+			"outside_exact": true,
+			"palette": "avionics_white",
+			"roles": {
+				"header_expand": [
+					1,
+					1
+				],
+				"header_index": [
+					1,
+					1
+				],
+				"register_next": [
+					1,
+					1
+				],
+				"register_open": [
+					1,
+					1
+				],
+				"register_prev": [
+					1,
+					1
+				],
+				"workspace_archive": [
+					1,
+					1
+				],
+				"workspace_software": [
+					1,
+					1
+				]
+			},
+			"settled_max_delta": 1
+		},
+		{
+			"context": "expanded_reader",
+			"first_max_delta": 1,
+			"focus": false,
+			"lamp_on": false,
+			"mode": 0,
+			"outside_exact": true,
+			"palette": "avionics_white",
+			"roles": {
+				"header_expand": [
+					1,
+					1
+				],
+				"header_index": [
+					1,
+					1
+				],
+				"register_next": [
+					1,
+					1
+				],
+				"register_open": [
+					1,
+					1
+				],
+				"register_prev": [
+					1,
+					1
+				],
+				"workspace_archive": [
+					1,
+					1
+				],
+				"workspace_software": [
+					1,
+					1
+				]
+			},
+			"settled_max_delta": 1
+		},
+		{
+			"context": "expanded_reader",
+			"first_max_delta": 1,
+			"focus": true,
+			"lamp_on": true,
+			"mode": 0,
+			"outside_exact": true,
+			"palette": "avionics_white",
+			"roles": {
+				"header_expand": [
+					1,
+					1
+				],
+				"header_index": [
+					1,
+					1
+				],
+				"register_next": [
+					1,
+					1
+				],
+				"register_open": [
+					1,
+					1
+				],
+				"register_prev": [
+					1,
+					1
+				],
+				"workspace_archive": [
+					1,
+					1
+				],
+				"workspace_software": [
+					1,
+					1
+				]
+			},
+			"settled_max_delta": 1
+		},
+		{
+			"context": "expanded_reader",
+			"first_max_delta": 1,
+			"focus": false,
+			"lamp_on": false,
+			"mode": 2,
+			"outside_exact": true,
+			"palette": "avionics_white",
+			"roles": {
+				"header_expand": [
+					1,
+					1
+				],
+				"header_index": [
+					1,
+					1
+				],
+				"register_next": [
+					1,
+					1
+				],
+				"register_open": [
+					1,
+					1
+				],
+				"register_prev": [
+					1,
+					1
+				],
+				"workspace_archive": [
+					1,
+					1
+				],
+				"workspace_software": [
+					1,
+					1
+				]
+			},
+			"settled_max_delta": 1
+		},
+		{
+			"context": "expanded_reader",
+			"first_max_delta": 1,
+			"focus": true,
+			"lamp_on": true,
+			"mode": 2,
+			"outside_exact": true,
+			"palette": "avionics_white",
+			"roles": {
+				"header_expand": [
+					1,
+					1
+				],
+				"header_index": [
+					1,
+					1
+				],
+				"register_next": [
+					1,
+					1
+				],
+				"register_open": [
+					1,
+					1
+				],
+				"register_prev": [
+					1,
+					1
+				],
+				"workspace_archive": [
+					1,
+					1
+				],
+				"workspace_software": [
+					1,
+					1
+				]
+			},
+			"settled_max_delta": 1
+		},
+		{
+			"context": "expanded_reader",
+			"first_max_delta": 1,
+			"focus": false,
+			"lamp_on": false,
+			"mode": 1,
+			"outside_exact": true,
+			"palette": "avionics_white",
+			"roles": {
+				"header_expand": [
+					1,
+					1
+				],
+				"header_index": [
+					1,
+					1
+				],
+				"register_next": [
+					1,
+					1
+				],
+				"register_open": [
+					1,
+					1
+				],
+				"register_prev": [
+					1,
+					1
+				],
+				"workspace_archive": [
+					1,
+					1
+				],
+				"workspace_software": [
+					1,
+					1
+				]
+			},
+			"settled_max_delta": 1
+		},
+		{
+			"context": "expanded_reader",
+			"first_max_delta": 1,
+			"focus": true,
+			"lamp_on": true,
+			"mode": 1,
+			"outside_exact": true,
+			"palette": "avionics_white",
+			"roles": {
+				"header_expand": [
+					1,
+					1
+				],
+				"header_index": [
+					1,
+					1
+				],
+				"register_next": [
+					1,
+					1
+				],
+				"register_open": [
+					1,
+					1
+				],
+				"register_prev": [
+					1,
+					1
+				],
+				"workspace_archive": [
+					1,
+					1
+				],
+				"workspace_software": [
+					1,
+					1
+				]
+			},
+			"settled_max_delta": 1
+		},
+		{
+			"context": "expanded_reader",
+			"first_max_delta": 1,
+			"focus": false,
+			"lamp_on": false,
+			"mode": 4,
+			"outside_exact": true,
+			"palette": "avionics_white",
+			"roles": {
+				"header_expand": [
+					1,
+					1
+				],
+				"header_index": [
+					1,
+					1
+				],
+				"register_next": [
+					1,
+					1
+				],
+				"register_open": [
+					1,
+					1
+				],
+				"register_prev": [
+					1,
+					1
+				],
+				"workspace_archive": [
+					1,
+					1
+				],
+				"workspace_software": [
+					1,
+					1
+				]
+			},
+			"settled_max_delta": 1
+		},
+		{
+			"context": "expanded_reader",
+			"first_max_delta": 1,
+			"focus": true,
+			"lamp_on": true,
+			"mode": 4,
+			"outside_exact": true,
+			"palette": "avionics_white",
+			"roles": {
+				"header_expand": [
+					1,
+					1
+				],
+				"header_index": [
+					1,
+					1
+				],
+				"register_next": [
+					1,
+					1
+				],
+				"register_open": [
+					1,
+					1
+				],
+				"register_prev": [
+					1,
+					1
+				],
+				"workspace_archive": [
+					1,
+					1
+				],
+				"workspace_software": [
+					1,
+					1
+				]
+			},
+			"settled_max_delta": 1
+		},
+		{
+			"context": "expanded_reader",
+			"first_max_delta": 1,
+			"focus": false,
+			"lamp_on": false,
+			"mode": 3,
+			"outside_exact": true,
+			"palette": "avionics_white",
+			"roles": {
+				"header_expand": [
+					1,
+					1
+				],
+				"header_index": [
+					1,
+					1
+				],
+				"register_next": [
+					1,
+					1
+				],
+				"register_open": [
+					1,
+					1
+				],
+				"register_prev": [
+					1,
+					1
+				],
+				"workspace_archive": [
+					1,
+					1
+				],
+				"workspace_software": [
+					1,
+					1
+				]
+			},
+			"settled_max_delta": 1
+		},
+		{
+			"context": "expanded_reader",
+			"first_max_delta": 1,
+			"focus": true,
+			"lamp_on": true,
+			"mode": 3,
+			"outside_exact": true,
+			"palette": "avionics_white",
+			"roles": {
+				"header_expand": [
+					1,
+					1
+				],
+				"header_index": [
+					1,
+					1
+				],
+				"register_next": [
+					1,
+					1
+				],
+				"register_open": [
+					1,
+					1
+				],
+				"register_prev": [
+					1,
+					1
+				],
+				"workspace_archive": [
+					1,
+					1
+				],
+				"workspace_software": [
+					1,
+					1
+				]
+			},
+			"settled_max_delta": 1
+		}
+	],
+	"compact_inventory": [],
+	"complete": true,
+	"cpu": "Intel(R) Pentium(R) CPU N4200 @ 1.10GHz",
+	"display_driver": "Windows",
+	"driver": "opengl3_angle",
+	"engine": "4.7.2-stable (official)",
+	"gpu": "ANGLE (Intel, Intel(R) HD Graphics 505 (0x00005A84) Direct3D11 vs_5_0 ps_5_0, D3D11-30.0.101.1003)",
+	"inventory": [],
+	"logical": "(1067.0, 600.0)",
+	"logical_cpus": 4,
+	"max_fps": 0,
+	"os": "Windows",
+	"physical": "(1366, 768)",
+	"profiles": [
+		{
+			"estimated_atlas_size": "(2042, 147)",
+			"palette": "phosphor",
+			"regions": 40,
+			"rgba8_bytes": 1200696,
+			"roles": {
+				"header_expand": "{\n\"axis_x\": Vector2(1.2802249, 0),\n\"axis_y\": Vector2(0, 1.28),\n\"clip_contents\": false,\n\"crop\": Rect2i(473, 21, 114, 45),\n\"extent\": Vector2(88, 34),\n\"origin\": Vector2(473.68323, 21.76),\n\"vertical\": false\n}",
+				"header_index": "{\n\"axis_x\": Vector2(1.2802249, 0),\n\"axis_y\": Vector2(0, 1.28),\n\"clip_contents\": false,\n\"crop\": Rect2i(1184, 21, 134, 45),\n\"extent\": Vector2(104, 34),\n\"origin\": Vector2(1184.208, 21.76),\n\"vertical\": false\n}",
+				"header_sort": "{\n\"axis_x\": Vector2(1.2802249, 0),\n\"axis_y\": Vector2(0, 1.28),\n\"clip_contents\": false,\n\"crop\": Rect2i(1189, 21, 129, 45),\n\"extent\": Vector2(100, 34),\n\"origin\": Vector2(1189.329, 21.76),\n\"vertical\": false\n}",
+				"register_next": "{\n\"axis_x\": Vector2(1.2802249, 0),\n\"axis_y\": Vector2(0, 1.28),\n\"clip_contents\": false,\n\"crop\": Rect2i(104, 582, 68, 30),\n\"extent\": Vector2(52, 23),\n\"origin\": Vector2(104.97845, 582.39996),\n\"vertical\": false\n}",
+				"register_open": "{\n\"axis_x\": Vector2(1.2802249, 0),\n\"axis_y\": Vector2(0, 1.28),\n\"clip_contents\": false,\n\"crop\": Rect2i(176, 582, 68, 30),\n\"extent\": Vector2(52, 23),\n\"origin\": Vector2(176.67104, 582.39996),\n\"vertical\": false\n}",
+				"register_prev": "{\n\"axis_x\": Vector2(1.2802249, 0),\n\"axis_y\": Vector2(0, 1.28),\n\"clip_contents\": false,\n\"crop\": Rect2i(33, 582, 67, 30),\n\"extent\": Vector2(52, 23),\n\"origin\": Vector2(33.285847, 582.39996),\n\"vertical\": false\n}",
+				"workspace_archive": "{\n\"axis_x\": Vector2(1.2802249, 0),\n\"axis_y\": Vector2(0, 1.28),\n\"clip_contents\": false,\n\"crop\": Rect2i(217, 21, 121, 45),\n\"extent\": Vector2(94, 34),\n\"origin\": Vector2(217.63823, 21.76),\n\"vertical\": false\n}",
+				"workspace_software": "{\n\"axis_x\": Vector2(1.2802249, 0),\n\"axis_y\": Vector2(0, 1.28),\n\"clip_contents\": false,\n\"crop\": Rect2i(345, 21, 122, 45),\n\"extent\": Vector2(94, 34),\n\"origin\": Vector2(345.66074, 21.76),\n\"vertical\": false\n}"
+			}
+		},
+		{
+			"estimated_atlas_size": "(2042, 147)",
+			"palette": "amber",
+			"regions": 40,
+			"rgba8_bytes": 1200696,
+			"roles": {
+				"header_expand": "{\n\"axis_x\": Vector2(1.2802249, 0),\n\"axis_y\": Vector2(0, 1.28),\n\"clip_contents\": false,\n\"crop\": Rect2i(473, 21, 114, 45),\n\"extent\": Vector2(88, 34),\n\"origin\": Vector2(473.68323, 21.76),\n\"vertical\": false\n}",
+				"header_index": "{\n\"axis_x\": Vector2(1.2802249, 0),\n\"axis_y\": Vector2(0, 1.28),\n\"clip_contents\": false,\n\"crop\": Rect2i(1184, 21, 134, 45),\n\"extent\": Vector2(104, 34),\n\"origin\": Vector2(1184.208, 21.76),\n\"vertical\": false\n}",
+				"header_sort": "{\n\"axis_x\": Vector2(1.2802249, 0),\n\"axis_y\": Vector2(0, 1.28),\n\"clip_contents\": false,\n\"crop\": Rect2i(1189, 21, 129, 45),\n\"extent\": Vector2(100, 34),\n\"origin\": Vector2(1189.329, 21.76),\n\"vertical\": false\n}",
+				"register_next": "{\n\"axis_x\": Vector2(1.2802249, 0),\n\"axis_y\": Vector2(0, 1.28),\n\"clip_contents\": false,\n\"crop\": Rect2i(104, 582, 68, 30),\n\"extent\": Vector2(52, 23),\n\"origin\": Vector2(104.97845, 582.39996),\n\"vertical\": false\n}",
+				"register_open": "{\n\"axis_x\": Vector2(1.2802249, 0),\n\"axis_y\": Vector2(0, 1.28),\n\"clip_contents\": false,\n\"crop\": Rect2i(176, 582, 68, 30),\n\"extent\": Vector2(52, 23),\n\"origin\": Vector2(176.67104, 582.39996),\n\"vertical\": false\n}",
+				"register_prev": "{\n\"axis_x\": Vector2(1.2802249, 0),\n\"axis_y\": Vector2(0, 1.28),\n\"clip_contents\": false,\n\"crop\": Rect2i(33, 582, 67, 30),\n\"extent\": Vector2(52, 23),\n\"origin\": Vector2(33.285847, 582.39996),\n\"vertical\": false\n}",
+				"workspace_archive": "{\n\"axis_x\": Vector2(1.2802249, 0),\n\"axis_y\": Vector2(0, 1.28),\n\"clip_contents\": false,\n\"crop\": Rect2i(217, 21, 121, 45),\n\"extent\": Vector2(94, 34),\n\"origin\": Vector2(217.63823, 21.76),\n\"vertical\": false\n}",
+				"workspace_software": "{\n\"axis_x\": Vector2(1.2802249, 0),\n\"axis_y\": Vector2(0, 1.28),\n\"clip_contents\": false,\n\"crop\": Rect2i(345, 21, 122, 45),\n\"extent\": Vector2(94, 34),\n\"origin\": Vector2(345.66074, 21.76),\n\"vertical\": false\n}"
+			}
+		},
+		{
+			"estimated_atlas_size": "(2042, 147)",
+			"palette": "spacecraft_blue",
+			"regions": 40,
+			"rgba8_bytes": 1200696,
+			"roles": {
+				"header_expand": "{\n\"axis_x\": Vector2(1.2802249, 0),\n\"axis_y\": Vector2(0, 1.28),\n\"clip_contents\": false,\n\"crop\": Rect2i(473, 21, 114, 45),\n\"extent\": Vector2(88, 34),\n\"origin\": Vector2(473.68323, 21.76),\n\"vertical\": false\n}",
+				"header_index": "{\n\"axis_x\": Vector2(1.2802249, 0),\n\"axis_y\": Vector2(0, 1.28),\n\"clip_contents\": false,\n\"crop\": Rect2i(1184, 21, 134, 45),\n\"extent\": Vector2(104, 34),\n\"origin\": Vector2(1184.208, 21.76),\n\"vertical\": false\n}",
+				"header_sort": "{\n\"axis_x\": Vector2(1.2802249, 0),\n\"axis_y\": Vector2(0, 1.28),\n\"clip_contents\": false,\n\"crop\": Rect2i(1189, 21, 129, 45),\n\"extent\": Vector2(100, 34),\n\"origin\": Vector2(1189.329, 21.76),\n\"vertical\": false\n}",
+				"register_next": "{\n\"axis_x\": Vector2(1.2802249, 0),\n\"axis_y\": Vector2(0, 1.28),\n\"clip_contents\": false,\n\"crop\": Rect2i(104, 582, 68, 30),\n\"extent\": Vector2(52, 23),\n\"origin\": Vector2(104.97845, 582.39996),\n\"vertical\": false\n}",
+				"register_open": "{\n\"axis_x\": Vector2(1.2802249, 0),\n\"axis_y\": Vector2(0, 1.28),\n\"clip_contents\": false,\n\"crop\": Rect2i(176, 582, 68, 30),\n\"extent\": Vector2(52, 23),\n\"origin\": Vector2(176.67104, 582.39996),\n\"vertical\": false\n}",
+				"register_prev": "{\n\"axis_x\": Vector2(1.2802249, 0),\n\"axis_y\": Vector2(0, 1.28),\n\"clip_contents\": false,\n\"crop\": Rect2i(33, 582, 67, 30),\n\"extent\": Vector2(52, 23),\n\"origin\": Vector2(33.285847, 582.39996),\n\"vertical\": false\n}",
+				"workspace_archive": "{\n\"axis_x\": Vector2(1.2802249, 0),\n\"axis_y\": Vector2(0, 1.28),\n\"clip_contents\": false,\n\"crop\": Rect2i(217, 21, 121, 45),\n\"extent\": Vector2(94, 34),\n\"origin\": Vector2(217.63823, 21.76),\n\"vertical\": false\n}",
+				"workspace_software": "{\n\"axis_x\": Vector2(1.2802249, 0),\n\"axis_y\": Vector2(0, 1.28),\n\"clip_contents\": false,\n\"crop\": Rect2i(345, 21, 122, 45),\n\"extent\": Vector2(94, 34),\n\"origin\": Vector2(345.66074, 21.76),\n\"vertical\": false\n}"
+			}
+		},
+		{
+			"estimated_atlas_size": "(2042, 147)",
+			"palette": "avionics_white",
+			"regions": 40,
+			"rgba8_bytes": 1200696,
+			"roles": {
+				"header_expand": "{\n\"axis_x\": Vector2(1.2802249, 0),\n\"axis_y\": Vector2(0, 1.28),\n\"clip_contents\": false,\n\"crop\": Rect2i(473, 21, 114, 45),\n\"extent\": Vector2(88, 34),\n\"origin\": Vector2(473.68323, 21.76),\n\"vertical\": false\n}",
+				"header_index": "{\n\"axis_x\": Vector2(1.2802249, 0),\n\"axis_y\": Vector2(0, 1.28),\n\"clip_contents\": false,\n\"crop\": Rect2i(1184, 21, 134, 45),\n\"extent\": Vector2(104, 34),\n\"origin\": Vector2(1184.208, 21.76),\n\"vertical\": false\n}",
+				"header_sort": "{\n\"axis_x\": Vector2(1.2802249, 0),\n\"axis_y\": Vector2(0, 1.28),\n\"clip_contents\": false,\n\"crop\": Rect2i(1189, 21, 129, 45),\n\"extent\": Vector2(100, 34),\n\"origin\": Vector2(1189.329, 21.76),\n\"vertical\": false\n}",
+				"register_next": "{\n\"axis_x\": Vector2(1.2802249, 0),\n\"axis_y\": Vector2(0, 1.28),\n\"clip_contents\": false,\n\"crop\": Rect2i(104, 582, 68, 30),\n\"extent\": Vector2(52, 23),\n\"origin\": Vector2(104.97845, 582.39996),\n\"vertical\": false\n}",
+				"register_open": "{\n\"axis_x\": Vector2(1.2802249, 0),\n\"axis_y\": Vector2(0, 1.28),\n\"clip_contents\": false,\n\"crop\": Rect2i(176, 582, 68, 30),\n\"extent\": Vector2(52, 23),\n\"origin\": Vector2(176.67104, 582.39996),\n\"vertical\": false\n}",
+				"register_prev": "{\n\"axis_x\": Vector2(1.2802249, 0),\n\"axis_y\": Vector2(0, 1.28),\n\"clip_contents\": false,\n\"crop\": Rect2i(33, 582, 67, 30),\n\"extent\": Vector2(52, 23),\n\"origin\": Vector2(33.285847, 582.39996),\n\"vertical\": false\n}",
+				"workspace_archive": "{\n\"axis_x\": Vector2(1.2802249, 0),\n\"axis_y\": Vector2(0, 1.28),\n\"clip_contents\": false,\n\"crop\": Rect2i(217, 21, 121, 45),\n\"extent\": Vector2(94, 34),\n\"origin\": Vector2(217.63823, 21.76),\n\"vertical\": false\n}",
+				"workspace_software": "{\n\"axis_x\": Vector2(1.2802249, 0),\n\"axis_y\": Vector2(0, 1.28),\n\"clip_contents\": false,\n\"crop\": Rect2i(345, 21, 122, 45),\n\"extent\": Vector2(94, 34),\n\"origin\": Vector2(345.66074, 21.76),\n\"vertical\": false\n}"
+			}
+		}
+	],
+	"projection": "[X: (1.280225, 0.0), Y: (0.0, 1.28), O: (0.0, 0.0)]",
+	"protocol": "data-compact-bake-probe-v1",
+	"revision": "f73eb111cf00bfa840fc6974a9c9e2312ff1486a",
+	"schema": 1,
+	"sources": {
+		"res://project.godot": "2fbc1e286ee73f09eaf927802154b0422b493219aecdfa7565961092a0b633fd",
+		"res://ui/data_page.gd": "3fab6bcf560db4c9aefef3240c59cd599b97f630e5f76f590a482e483bffb77d",
+		"res://ui/instrumentation/archive_art.gd": "670a092a01e1a60db8216de7421c1b0e8fdfcafd5fc1675a1574fc331f3ba47a",
+		"res://ui/instrumentation/archive_cartridge_button.gd": "ff96471d39c0efddaa5c5dddef23595df788c76ec7b03418a8b822f296ec39ab",
+		"res://ui/instrumentation/data_baked_profile.gd": "5567d697e15b92be37214884efc6131c9963a3663e5305918d7839e5dc4d7020",
+		"res://ui/mfd_shell.gd": "8243e44e90c24c65a292434b195f32280244a1abf3d7e08e0c8a4bfa9e67db82",
+		"res://ui/palettes.gd": "11b569c15e1247ba40353cbb3896a9eb44a37572c5f81b133866b292dca895bd",
+		"res://ui/technical_font.tres": "c3514e65b65d3de188cd411b033e9bcf85e838fd280a72237cce47afc779fbae"
+	},
+	"utc": "2026-12-10T21:21:53"
+}

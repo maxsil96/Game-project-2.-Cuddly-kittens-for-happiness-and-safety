@@ -97,3 +97,4 @@ All evidence below dates from 2026-12-10. [Technical baseline](../../TECHNICAL_B
 | ANGLE projection correction / repeat native pass | [Generation](shell_bake_generate_v4_2026-12-10T05-52-44_14044/manifest.json), [verification](shell_bake_verify_2026-12-10T05-53-14_128/manifest.json) |
 | Laptop runtime transition/resource gate | [Acceptance manifest](shell_bake_acceptance_2026-12-10T06-05-33_12052/manifest.json) |
 | Windows exported runtime/resource gate | [Acceptance manifest](shell_bake_acceptance_2026-12-10T06-11-34_11004/manifest.json) |
+| Production default startup / laptop runtime recheck | [V2 acceptance manifest](shell_bake_acceptance_2026-12-10T06-23-46_15452/manifest.json) |

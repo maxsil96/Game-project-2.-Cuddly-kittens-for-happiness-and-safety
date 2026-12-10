@@ -139,7 +139,8 @@ The [MFD shell](../../the-bunker-game/ui/mfd_shell.gd) and synthetic workshops s
 
 No new per-frame script loop, simulation steps, readings publications, shaders or runtime raster caches. Follow [MFD layout and verification](../../MFD_INTERFACE.md#layout). Frozen samples must show a frozen clock and word. Headless checks do not establish rendered fidelity or hardware cost.
 
-## Offline-baked shared interface pilot (PR #86, agreed scope)
+<a name="offline-baked-shared-interface-pilot-pr-86-agreed-scope"></a>
+## Offline baked artwork — current production scope
 
 **Current status:** the shared shell (ten MFD keys plus ALERTS and MAINTENANCE) and the approved ARCHIVE cartridge/compact banks are migrated. Native painters remain the editable source and mandatory fallback. Shell profiles are verified on all three native target machines, with laptop Windows export accepted; DATA laptop standalone and Windows export are accepted, other DATA profiles and ARM64 export deferred.
 
@@ -230,7 +231,8 @@ Ten fewer draws did not yield robust FPS improvement. Reverted; do not revive on
 
 Reduced primitive instances but not draws; opposite control/sampled FPS directions and unestablished raster equivalence. Reverted to the native metric-keyed masks.
 
-#### G8 next authorized diagnostic — separate rendering thread
+<a name="g8-next-authorized-diagnostic--separate-rendering-thread"></a>
+#### G8 outcome: separate rendering thread
 
 Concluded, not pending: `run_render_comparison.ps1 -CompareRenderThreads` remains an opt-in historical tool. Separate failed during GL initialization on the laptop (GLAD error/access violation); no Separate throughput observation. Safe remains production. The [preserved procedure and source audit](https://github.com/maxsil96/Game-project-2.-Cuddly-kittens-for-happiness-and-safety/blob/f5a12934eabc3311ba231507ad072b0615c6dfc4/docs/engineering/RENDERING_GUIDE.md#g8-next-authorized-diagnostic--separate-rendering-thread) explain ABBA mode-only controls, effective-mode evidence and the failed run. Do not repeat this configuration or change production thread mode without concrete new evidence and owner agreement.
 

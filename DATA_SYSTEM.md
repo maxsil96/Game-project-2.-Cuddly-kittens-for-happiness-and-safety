@@ -6,6 +6,7 @@
 
 Follow [DESIGN_PRINCIPLES.md](DESIGN_PRINCIPLES.md) and the [simulation development contract](ARCHITECTURE.md#simulation-development-contract). The archive should support meaningful investigation and operational decisions rather than require routine administrative work. The exact narrative, threat, station equipment and progression sequence remain open.
 
+<a name="agreed-next-development-scope"></a>
 ## Installed baseline and next scope
 
 ARCHIVE is the current production instrument: generated register, six authored-library cartridges, shared browser/dashboard, type-specific contextual reader, in-place expansion, sequential navigation, attachment reveal and native local media player. SOFTWARE is only the shared header and workspace selectors. The starting library and four explicit entertainment media bindings are implemented; owner accepted ordinary gameplay, playback, visual design and the laptop's guarded baked renderer (including Windows export). Manual contents, final simulated sizes, further narrative placement, installed SOFTWARE and processing remain deferred. Desktop/cyberdeck DATA profiles and ARM64 export are deferred; the native interface remains available on those targets. See the relevant owning sections below for details. Fixtures are explicit developer actions, not normal starting content.

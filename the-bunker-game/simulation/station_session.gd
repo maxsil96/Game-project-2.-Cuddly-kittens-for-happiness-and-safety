@@ -17,8 +17,12 @@ var _logistics_debug_original: StationState
 var _logistics_debug_preset := ""
 var _warehouse_traversal_preview: WarehouseTraversalPreview
 
-func _init(scenario_fixture: RefCounted = null) -> void:
+func _init(scenario_fixture: RefCounted = null, starting_library: bool = false) -> void:
 	state = StationState.new(scenario_fixture)
+	# Explicit new-game composition; raw states, controlled tests and restore
+	# candidates remain unseeded. Loading replaces the archive exactly.
+	if starting_library:
+		state.archive.provision_starting_library(state.scenario_seconds())
 
 func _physics_process(delta: float) -> void:
 	advance_realtime(delta)

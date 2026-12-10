@@ -143,8 +143,10 @@ var _profile_start_second := 0
 var _profile_frame_us := 0
 # Developer-only presentation state, independent of preferences and station saves.
 var _graphics_uncapped := false
-# Developer-only presentation policy, retained across navigation/session changes.
+# Application presentation policy, retained across navigation/session changes.
 var _baked_rendering_requested := false
+var _data_baking_pilot := false
+var _data_compact_pilot := false
 var _baked_switch_generation := 0
 var _baked_rendering_notice := ""
 var _graphics_isolation: GraphicsIsolation
@@ -176,6 +178,11 @@ var _vsync_notice := ""
 static func default_baked_rendering(args: PackedStringArray, graphical: bool) -> bool:
 	return graphical and not args.has("--shell-procedural")
 
+# DATA shares the graphical startup policy; unsupported/stale/missing
+# profiles fall back independently. Explicit DATA override is session-only.
+static func default_data_baking(args: PackedStringArray, graphical: bool) -> bool:
+	return graphical and not args.has("--data-procedural")
+
 func _ready() -> void:
 	set_process(false)
 	_previous_max_fps = Engine.max_fps
@@ -184,14 +191,20 @@ func _ready() -> void:
 	if get_parent() == get_tree().root and OS.get_cmdline_user_args().has("--shell-bake-acceptance"):
 		get_tree().change_scene_to_file.call_deferred("res://tests/shell_bake_acceptance.tscn")
 		return
+	if get_parent() == get_tree().root and OS.get_cmdline_user_args().has("--data-bake-acceptance"):
+		get_tree().change_scene_to_file.call_deferred("res://tests/data_bake_acceptance.tscn")
+		return
 	var error: Error = preferences.load_settings()
 	if error != OK and error != ERR_FILE_NOT_FOUND:
 		_notice = "PREFERENCES UNREADABLE — DEFAULTS LOADED"
 	if station_session == null:
-		station_session = Session.new()
+		station_session = Session.new(null, true)
 	add_child(station_session)
 	station_session.readings_changed.connect(_refresh_overview)
 	_baked_rendering_requested = default_baked_rendering(OS.get_cmdline_user_args(), DisplayServer.get_name() != "headless")
+	var data_graphical := DisplayServer.get_name() != "headless" and not Engine.is_embedded_in_editor() and RenderingServer.get_current_rendering_method() == "gl_compatibility"
+	_data_baking_pilot = default_data_baking(OS.get_cmdline_user_args(), data_graphical)
+	_data_compact_pilot = _data_baking_pilot
 	shell = Shell.new()
 	add_child(shell)
 	# The shell retains its original standalone/legacy opt-in path so the
@@ -300,7 +313,7 @@ func _input(event: InputEvent) -> void:
 
 # Single application-level selector for migrated instruments. New baked
 # renderers should receive this policy here and at construction, not own
-# competing hotkeys or preferences. The shell is the only consumer today.
+# competing hotkeys or preferences. DATA banks use the same requested switch.
 func _set_debug_baked_rendering(enabled: bool) -> void:
 	if not is_instance_valid(shell) or _graphics_isolation != null or _profile_benchmark.running or _profile_capture != null:
 		return
@@ -308,6 +321,9 @@ func _set_debug_baked_rendering(enabled: bool) -> void:
 		return
 	_baked_rendering_requested = enabled
 	shell.set_baked_pilot_enabled(enabled)
+	if is_instance_valid(_archive_page):
+		_archive_page.set_cartridge_baking(enabled and _data_baking_pilot)
+		_archive_page.set_compact_baking(enabled and _data_compact_pilot)
 	_baked_switch_generation += 1
 	_update_baked_debug_menu()
 	_report_baked_switch(_baked_switch_generation)
@@ -343,7 +359,17 @@ func _report_baked_switch(generation: int) -> void:
 	var status := _baked_rendering_status()
 	_update_baked_debug_menu()
 	print("DEBUG RENDERER: %s | %d/%d baked | %s" % ["BAKED" if status.requested else "PROCEDURAL",status.baked,status.total,str(status.counts)])
+	if _data_baking_pilot and is_instance_valid(_archive_page):
+		print("DEBUG DATA CARTRIDGES: ", _archive_page.cartridge_bake_status())
+	if _data_compact_pilot and is_instance_valid(_archive_page):
+		print("DEBUG DATA COMPACT: ", _archive_page.compact_bake_status())
 	_baked_rendering_notice = "BAKED %d/%d" % [status.baked,status.total] if status.requested else "PROCEDURAL"
+	if status.requested and is_instance_valid(_archive_page):
+		var cartridges: Dictionary = _archive_page.cartridge_bake_status()
+		var compact: Dictionary = _archive_page.compact_bake_status()
+		var data_total := int(cartridges.total) + int(compact.total)
+		if data_total > 0:
+			_baked_rendering_notice = "BAKED S%d/%d D%d/%d" % [status.baked,status.total,int(cartridges.baked)+int(compact.baked),data_total]
 	_update_status()
 	await get_tree().create_timer(3.0, true, false, true).timeout
 	if generation != _baked_switch_generation or not is_inside_tree():
@@ -801,8 +827,13 @@ func _render_page() -> void:
 	elif page in ["data", "data_record", "data_software"]:
 		_archive_page = DataPage.new(preferences.palette, _data_position, _data_view_id if page == "data_record" else "", page == "data_software", _data_software_selection)
 		_archive_page.shared_resources = _presentation_resources
+		_archive_page.media_record_allowed = _archive_media_allowed.bind(_archive_page)
 		_archive_page.size_flags_vertical = Control.SIZE_EXPAND_FILL
 		shell.content.add_child(_archive_page)
+		if _data_baking_pilot:
+			_archive_page.set_cartridge_baking(_baked_rendering_requested)
+		if _data_compact_pilot:
+			_archive_page.set_compact_baking(_baked_rendering_requested)
 		_archive_page.open_requested.connect(_open_data_record.bind(_archive_page))
 		_archive_page.workspace_requested.connect(_switch_data_workspace.bind(_archive_page))
 		_archive_page.index_requested.connect(_open_data_index.bind(_archive_page))
@@ -1423,6 +1454,12 @@ func _refresh_archive() -> void:
 		var content: Dictionary = archive.record(_archive_page.viewer_id) if not _archive_page.viewer_id.is_empty() else {}
 		_archive_page.refresh(archive.index_readings(), archive.revision, content)
 
+func _archive_media_allowed(id: String, title: String, source: DataPage) -> bool:
+	if page != "data_record" or source != _archive_page or source.viewer_id != id:
+		return false
+	var record: Dictionary = station_session.state.archive.record(id)
+	return record.get("category", "") == "MEDIA" and record.get("title", "") == title
+
 func _update_data_indicator() -> void:
 	if not is_instance_valid(shell) or shell.buttons.size() < 7:
 		return
@@ -1461,9 +1498,23 @@ func _open_data_index(source: DataPage) -> void:
 		_render()
 
 func _open_data_record(id: String, source: DataPage) -> void:
-	if page != "data" or source != _archive_page or not station_session.open_archive_record(id):
+	if page not in ["data", "data_record"] or source != _archive_page:
+		return
+	if page == "data_record":
+		# Revalidate against the current owner revision even if a receipt has
+		# not yet reached the ordinary visible publication cadence.
+		_refresh_archive()
+		if not source.can_open_reader_target(id):
+			return
+	if not station_session.open_archive_record(id):
 		return
 	_data_view_id = id
+	if page == "data_record":
+		# The same reader and expansion/layout survive adjacent navigation.
+		# Marking an already read record need not publish a new revision.
+		_refresh_archive()
+		source.show_reader_record(id, station_session.state.archive.record(id))
+		return
 	page = "data_record"
 	_render()
 
@@ -2904,6 +2955,8 @@ func _remote_view_local(id: String, source: RemoteNodePage) -> void:
 	_data_position["library_id"] = id
 	_data_position["library_page"] = 0
 	_data_position["scroll"] = 0
+	_data_position["browser_scroll"] = 0
+	_data_position["expanded"] = false
 	_data_view_id = id
 	if not station_session.open_archive_record(id):
 		return

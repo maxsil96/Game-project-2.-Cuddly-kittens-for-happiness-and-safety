@@ -36,8 +36,46 @@ func compact_digit_atlas(metrics: Vector3i, bitmap_factory: Callable) -> ImageTe
 var logistics_geometry: Dictionary = {}
 var logistics_hit_styles: Dictionary = {}
 
-# DATA native selection and scrollbar style variants; no record data or view state.
+# DATA native selection, scrollbar and volume skin variants; no record data or view state.
 var data_styles: Dictionary = {}
+var data_volume_skins: Dictionary = {}
+
+# Only the immutable loaded-script source identity is retained across DATA
+# navigation. The visible page owns each atlas; no texture/profile cache.
+const DataBakeProfile = preload("res://ui/instrumentation/data_baked_profile.gd")
+var _data_cartridge_hashes: Dictionary = {}
+var _data_cartridge_hashes_checked := false
+
+func _data_cartridge_source_hashes() -> Dictionary:
+	if not _data_cartridge_hashes_checked:
+		_data_cartridge_hashes_checked = true
+		_data_cartridge_hashes = DataBakeProfile.source_hashes()
+	return _data_cartridge_hashes
+
+func acquire_data_cartridge_profile(driver: String, physical: Vector2i, palette: String, timing: Dictionary) -> Resource:
+	var was_checked := _data_cartridge_hashes_checked
+	var profile := DataBakeProfile.load_profile(driver, physical, palette, _data_cartridge_source_hashes, timing)
+	if timing.has("hash_us"):
+		timing["hash_cache_hit"] = was_checked
+	return profile
+
+# Compact profiles use independent source identities and local page ownership.
+const DataCompactProfile = preload("res://ui/instrumentation/data_compact_profile.gd")
+var _data_compact_hashes: Dictionary = {}
+var _data_compact_hashes_checked := false
+
+func _data_compact_source_hashes() -> Dictionary:
+	if not _data_compact_hashes_checked:
+		_data_compact_hashes_checked = true
+		_data_compact_hashes = DataCompactProfile.source_hashes()
+	return _data_compact_hashes
+
+func acquire_data_compact_profile(driver: String, physical: Vector2i, palette: String, timing: Dictionary) -> Resource:
+	var was_checked := _data_compact_hashes_checked
+	var profile := DataCompactProfile.load_profile(driver, physical, palette, _data_compact_source_hashes, timing)
+	if timing.has("hash_us"):
+		timing["hash_cache_hit"] = was_checked
+	return profile
 
 # Use actual platform font bounds when deciding whether it is safe to
 # move a fixed caption past another caption. If any reordered pair may

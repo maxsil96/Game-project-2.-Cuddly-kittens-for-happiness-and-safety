@@ -9,7 +9,7 @@ param(
     [switch]$CpuOnly,
     [switch]$CompareBackends,
     [switch]$CompareRenderThreads,
-    [ValidateSet('Quick','Standard','Full')][string]$SharedTier,
+    [ValidateSet('Quick','Standard','Full','Data')][string]$SharedTier,
     [switch]$ReverseSharedOrder,
     [switch]$BakedCandidate,
     [ValidateRange(60,600)][int]$RunTimeoutSeconds = 120,
@@ -21,8 +21,9 @@ if ($SharedTier -and ($CompareBackends -or $CompareRenderThreads)) { throw 'Shar
 if ($ReverseSharedOrder -and -not $SharedTier) { throw 'ReverseSharedOrder requires SharedTier.' }
 if ($BakedCandidate -and -not $SharedTier) { throw 'BakedCandidate requires SharedTier.' }
 if ($SharedTier) {
-    if (-not $PSBoundParameters.ContainsKey('BaselineRef')) { $BaselineRef = if ($BakedCandidate) { 'b8677c1d03825911612b38624a0f21fd0bf5a8b7' } else { 'c0be50da60813e002459edc131d55aa5c518aafe' } }
-    if (-not $PSBoundParameters.ContainsKey('RunTimeoutSeconds')) { $RunTimeoutSeconds = switch ($SharedTier) { Quick { 90 } Standard { 240 } Full { 600 } } }
+    if ($SharedTier -eq 'Data' -and $BakedCandidate) { throw 'Data compares both revisions with production baked shell; do not use BakedCandidate.' }
+    if (-not $PSBoundParameters.ContainsKey('BaselineRef')) { $BaselineRef = if ($SharedTier -eq 'Data') { '5e46531607ad67c095cbc6894811e629085dbae0' } elseif ($BakedCandidate) { 'b8677c1d03825911612b38624a0f21fd0bf5a8b7' } else { 'c0be50da60813e002459edc131d55aa5c518aafe' } }
+    if (-not $PSBoundParameters.ContainsKey('RunTimeoutSeconds')) { $RunTimeoutSeconds = switch ($SharedTier) { Quick { 90 } Standard { 240 } Full { 600 } Data { 240 } } }
 }
 if ($CompareRenderThreads -and ($CompareBackends -or $PSBoundParameters.ContainsKey('BaselineRef'))) {
     throw '-CompareRenderThreads uses CandidateRef for both modes; do not combine with CompareBackends or BaselineRef.'
@@ -265,9 +266,9 @@ function Assert-Report($Report,[string]$Revision) {
 }
 # Mirror the scene's exact plan; validate independently, including order.
 function Get-SharedPlan([string]$Tier) {
-    $pages = if ($Tier -eq 'Quick') { @('home','communications','logistics_service') } else { @('home','data','electrical','communications','logistics','logistics_service') }
+    $pages = if ($Tier -eq 'Data') { @('data_dashboard','data_browser','data_reader') } elseif ($Tier -eq 'Quick') { @('home','communications','logistics_service') } else { @('home','data','electrical','communications','logistics','logistics_service') }
     $modes = @(@{frozen=$false;rate=1},@{frozen=$true;rate=1})
-    if ($Tier -eq 'Full') { $modes += @{frozen=$false;rate=5} }
+    if ($Tier -in @('Full','Data')) { $modes += @{frozen=$false;rate=5} }
     $passes = if ($Tier -eq 'Quick') { 1 } else { 2 }
     for ($rep=0; $rep -lt $passes; $rep++) {
         for ($i=0; $i -lt $pages.Count; $i++) {
@@ -282,19 +283,29 @@ function Get-SharedPlan([string]$Tier) {
 function Assert-SharedReport($Report,[string]$Revision,[string]$Tier,[string]$Skin = '') {
     $d = $Report.data
     $plan = @(Get-SharedPlan $Tier)
-    $sample = switch ($Tier) { Quick { 3000000 } Standard { 5000000 } Full { 10000000 } }
+    $sample = switch ($Tier) { Quick { 3000000 } Standard { 5000000 } Full { 10000000 } Data { 5000000 } }
     $warmup = if ($Tier -eq 'Full') { 2000000 } else { 1000000 }
     if ($d.protocol -ne 'shared-shell-compare-v1' -or $d.shared_tier -ne $Tier.ToLowerInvariant() -or
         $d.revision -ne $Revision -or $d.interrupted -or $d.error -or $d.max_fps -ne 0 -or $d.vsync_actual -ne 0 -or $d.embedded -or
         $d.fixture.sample_us -ne $sample -or $d.fixture.warmup_us -ne $warmup -or $d.fixture.case_count -ne $plan.Count -or @($d.comparisons).Count -ne $plan.Count) {
         throw "Unexpected shared-shell report/fixture: $($Report.file)"
     }
+    if ($Tier -eq 'Data' -and ($d.fixture.archive_records -ne 35 -or $d.fixture.archive_generated -ne 8 -or $d.fixture.archive_authored -ne 27)) { throw 'DATA archive fixture count mismatch.' }
     for ($i=0; $i -lt $plan.Count; $i++) {
         $r = $d.comparisons[$i]; $p = $plan[$i]
         if ($r.page -ne $p.page -or $r.frozen -ne $p.frozen -or $r.rate -ne $p.rate -or $r.repeat -ne $p.repeat -or
             $r.wall_us -lt $sample -or $r.frames -le 0 -or $r.canvas_samples -le 0 -or
             $r.sample_end_unix_seconds -le $r.sample_start_unix_seconds -or @($r.shell_geometry.buttons).Count -ne 10) {
             throw "Unexpected shared-shell workload at case $i"
+        }
+        if ($Tier -eq 'Data') {
+            $context = $r.data_context
+            $expectedCategory = switch ($p.page) { data_dashboard { '' } data_browser { 'CORRESPONDENCE' } data_reader { 'DOCUMENTS' } }
+            $expectedSelection = switch ($p.page) { data_dashboard { '' } data_browser { 'narrative.entertainment.01.v1' } data_reader { 'narrative.sentryguns.entry.v1' } }
+            $expectedViewer = if ($p.page -eq 'data_reader') { $expectedSelection } else { '' }
+            if ($context.archive_records -ne 35 -or $context.generated -ne 8 -or $context.category -ne $expectedCategory -or $context.library_id -ne $expectedSelection -or $context.viewer_id -ne $expectedViewer) {
+                throw "Incorrect DATA context at case $i"
+            }
         }
         if ($Skin) {
             foreach ($geometry in @($r.shell_geometry,$r.shell_geometry_end)) {
@@ -405,8 +416,8 @@ function Assert-RenderThreadCase($Case,[string]$Requested,[string]$Revision) {
 }
 # Preserve procedural controls independently of the game's production default.
 # Historical revisions ignore the new override; --shell-baked remains valid.
-function Get-ShellPolicyArgument([string]$Label,[bool]$UseBakedCandidate) {
-    if ($UseBakedCandidate -and $Label -eq 'candidate') { return '--shell-baked' }
+function Get-ShellPolicyArgument([string]$Label,[bool]$UseBakedCandidate,[bool]$UseBakedBoth = $false) {
+    if ($UseBakedBoth -or ($UseBakedCandidate -and $Label -eq 'candidate')) { return '--shell-baked' }
     return '--shell-procedural'
 }
 function Run-Case([string]$Label,[string]$Worktree,[string]$Revision,[bool]$Sample,[string]$Driver = '',[string]$ThreadMode = '') {
@@ -416,7 +427,7 @@ function Run-Case([string]$Label,[string]$Worktree,[string]$Revision,[bool]$Samp
     $backendName = if ($Driver) { $Driver } else { 'default' }
     Write-Host "Running $Label / $mode / $backendName. Do not change focus until the game closes."
     $launchArgs = if ($Driver) { "--rendering-method gl_compatibility --rendering-driver $Driver $scene" } else { $scene }
-    $launchArgs += " -- $(Get-ShellPolicyArgument $Label ([bool]$BakedCandidate))"
+    $launchArgs += " -- $(Get-ShellPolicyArgument $Label ([bool]$BakedCandidate) ($SharedTier -eq 'Data'))"
     if ($SharedTier) { $launchArgs += " --shared-tier=$($SharedTier.ToLowerInvariant())" }
     if ($ThreadMode) {
         if ($Sample -or $Driver -or $ThreadMode -notin @('safe','separate')) { throw 'Invalid G8 case arguments.' }
@@ -454,7 +465,7 @@ function Run-Case([string]$Label,[string]$Worktree,[string]$Revision,[bool]$Samp
         # Keep interrupted/invalid raw reports locally for failure diagnosis.
         try {
             if ($SharedTier) {
-                $skin = if ($BakedCandidate) { if ($Label -eq 'candidate') { 'baked' } else { 'procedural' } } else { '' }
+                $skin = if ($SharedTier -eq 'Data') { 'baked' } elseif ($BakedCandidate) { if ($Label -eq 'candidate') { 'baked' } else { 'procedural' } } else { '' }
                 $sharedRows = @(Assert-SharedReport $report $Revision $SharedTier $skin); $row = $sharedRows[0]
             }
             else { $row = Assert-Report $report $Revision }
@@ -645,7 +656,7 @@ try {
     # Export first: cancellation during cleanup must not lose the summary.
     $bundle = @{
         schema=1; protocol=$(if ($SharedTier) { 'windows-shared-shell-v1' } elseif ($CompareRenderThreads) { 'windows-comms-render-threads-v1' } elseif ($CompareBackends) { 'windows-comms-backends-v1' } else { 'windows-comms-sampler-v1' })
-        shared_tier=$SharedTier; shared_fixture_hashes=$sharedFixtureHashes; reverse_shared_order=[bool]$ReverseSharedOrder; baked_candidate=[bool]$BakedCandidate
+        shared_tier=$SharedTier; shared_fixture_hashes=$sharedFixtureHashes; reverse_shared_order=[bool]$ReverseSharedOrder; baked_candidate=[bool]$BakedCandidate; baked_both=($SharedTier -eq 'Data')
         complete=$success; backend_comparison_status=$backendStatus; render_thread_comparison_status=$threadStatus; baseline_revision=$baseline; candidate_revision=$candidate
         requested_sample_seconds=$SampleSeconds; logical_processors=$logical; gpu_counter_class=$gpuClass
         gpu_class_available=($gpuSource -eq 'cim'); gpu_counter_available=$gpuSupported; gpu_counter_source=$gpuSource

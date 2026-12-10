@@ -1,0 +1,124 @@
+{
+	"args": [
+		"--data-bake-acceptance"
+	],
+	"cartridge_identity": {
+		"res://project.godot": "f982c4b6bed107e39c9f8d9c5b68e576e763e50cd091b8f903cac0f307c11a18",
+		"res://ui/data_page.gd": "f88ddeb9f07f89d3e76a8123bb019e679536d073b04389cedb45520d41467e3d",
+		"res://ui/instrumentation/archive_art.gd": "670a092a01e1a60db8216de7421c1b0e8fdfcafd5fc1675a1574fc331f3ba47a",
+		"res://ui/instrumentation/archive_cartridge_button.gd": "ff96471d39c0efddaa5c5dddef23595df788c76ec7b03418a8b822f296ec39ab",
+		"res://ui/instrumentation/data_bake_identity.gd": "ce74e7abd0724fbb3d2b879894e0366c0904829f4f0571673c0b0529e0e98ecc",
+		"res://ui/instrumentation/data_baked_profile.gd": "94e1b0777f4bfc2cdbcd02b26b0352deae613e032caf72fe8b61b2c7e382b3fc",
+		"res://ui/mfd_shell.gd": "8243e44e90c24c65a292434b195f32280244a1abf3d7e08e0c8a4bfa9e67db82",
+		"res://ui/palettes.gd": "11b569c15e1247ba40353cbb3896a9eb44a37572c5f81b133866b292dca895bd",
+		"res://ui/technical_font.tres": "c3514e65b65d3de188cd411b033e9bcf85e838fd280a72237cce47afc779fbae"
+	},
+	"cases": [
+		{
+			"cartridges": {
+				"baked": 0,
+				"total": 0
+			},
+			"compact": {
+				"baked": 0,
+				"total": 0
+			},
+			"expected_resources": [
+				1,
+				1,
+				1,
+				1
+			],
+			"live_resources": [
+				0,
+				0,
+				0,
+				0
+			],
+			"name": "default_DATA",
+			"page": "home",
+			"pass": false,
+			"shell": {
+				"baked": 12,
+				"counts": {
+					"baked": 12
+				},
+				"requested": true,
+				"total": 12
+			},
+			"window": "(1366, 768)"
+		}
+	],
+	"compact_identity": {
+		"res://project.godot": "f982c4b6bed107e39c9f8d9c5b68e576e763e50cd091b8f903cac0f307c11a18",
+		"res://ui/data_page.gd": "f88ddeb9f07f89d3e76a8123bb019e679536d073b04389cedb45520d41467e3d",
+		"res://ui/instrumentation/archive_art.gd": "670a092a01e1a60db8216de7421c1b0e8fdfcafd5fc1675a1574fc331f3ba47a",
+		"res://ui/instrumentation/data_bake_identity.gd": "ce74e7abd0724fbb3d2b879894e0366c0904829f4f0571673c0b0529e0e98ecc",
+		"res://ui/instrumentation/data_baked_profile.gd": "94e1b0777f4bfc2cdbcd02b26b0352deae613e032caf72fe8b61b2c7e382b3fc",
+		"res://ui/instrumentation/data_compact_profile.gd": "b9d151488a7a5f05ecd01fda7ebd17fb200cafa627a5c3207670cbbe8daa5eac",
+		"res://ui/instrumentation/data_compact_replay.gd": "ea8cc31a2537a9deec054aa8667a643d6e5b587f5dcf76a0a164633bed772622",
+		"res://ui/instrumentation/instrument_draw.gd": "3c284d99c24ad9c908c3fa2c0b6133ce0e3ffd8e9b55e9be43b630c805d94032",
+		"res://ui/main.gd": "1951154c818e0a581981ba7ec739754723bde0fbbcabaacf7f8fa3d5a4c14ee2",
+		"res://ui/mfd_shell.gd": "8243e44e90c24c65a292434b195f32280244a1abf3d7e08e0c8a4bfa9e67db82",
+		"res://ui/palettes.gd": "11b569c15e1247ba40353cbb3896a9eb44a37572c5f81b133866b292dca895bd",
+		"res://ui/technical_font.tres": "c3514e65b65d3de188cd411b033e9bcf85e838fd280a72237cce47afc779fbae"
+	},
+	"complete": false,
+	"cpu": "Intel(R) Pentium(R) CPU N4200 @ 1.10GHz",
+	"display_driver": "Windows",
+	"driver": "opengl3_angle",
+	"engine": "4.7.2-stable (official)",
+	"errors": [
+		"Default DATA coverage mismatch"
+	],
+	"exported": true,
+	"gpu": "ANGLE (Intel, Intel(R) HD Graphics 505 (0x00005A84) Direct3D11 vs_5_0 ps_5_0, D3D11-30.0.101.1003)",
+	"identity_origin": "export-time packed manifest",
+	"initial_palette": "amber",
+	"inventory": [
+		{
+			"available": true,
+			"profile": "res://generated/data_bake/opengl3_angle_1366x768_phosphor.tres"
+		},
+		{
+			"available": true,
+			"profile": "res://generated/data_compact_bake/opengl3_angle_1366x768_phosphor.tres"
+		},
+		{
+			"available": true,
+			"profile": "res://generated/data_bake/opengl3_angle_1366x768_amber.tres"
+		},
+		{
+			"available": true,
+			"profile": "res://generated/data_compact_bake/opengl3_angle_1366x768_amber.tres"
+		},
+		{
+			"available": true,
+			"profile": "res://generated/data_bake/opengl3_angle_1366x768_spacecraft_blue.tres"
+		},
+		{
+			"available": true,
+			"profile": "res://generated/data_compact_bake/opengl3_angle_1366x768_spacecraft_blue.tres"
+		},
+		{
+			"available": true,
+			"profile": "res://generated/data_bake/opengl3_angle_1366x768_avionics_white.tres"
+		},
+		{
+			"available": true,
+			"profile": "res://generated/data_compact_bake/opengl3_angle_1366x768_avionics_white.tres"
+		}
+	],
+	"logical": "(1067.0, 600.0)",
+	"logical_cpus": 4,
+	"max_fps": 0,
+	"os": "Windows",
+	"packed_identity_present": true,
+	"pass": false,
+	"physical": "(1366, 768)",
+	"protocol": "data-bake-acceptance-v1",
+	"resource_note": "Weak references track Resource objects, not physical VRAM.",
+	"revision": "unknown",
+	"schema": 1,
+	"utc": "2026-12-10T22:14:01"
+}

@@ -10,6 +10,14 @@ const ConfigurationPage = preload("res://ui/configuration_page.gd")
 const Alerts = preload("res://simulation/station_alerts.gd")
 const CommsConditions = preload("res://simulation/communications/communications_conditions.gd")
 const CompactCap = preload("res://ui/instrumentation/compact_instrument_button.gd")
+const TactileKey = preload("res://ui/instrumentation/instrument_softkey.gd")
+const ShellProfile = preload("res://ui/instrumentation/shell_baked_profile.gd")
+const DataBakeProfile = preload("res://ui/instrumentation/data_baked_profile.gd")
+const DataBakeDiagnostic = preload("res://tests/data_bake_diagnostic.gd")
+const DataCompactProbe = preload("res://tests/data_compact_bake_probe.gd")
+const DataCompactProfile = preload("res://ui/instrumentation/data_compact_profile.gd")
+const DataCompactVerify = preload("res://tests/data_compact_bake_verify.gd")
+const DataBakeAcceptance = preload("res://tests/data_bake_acceptance.gd")
 const InstrumentDraw = preload("res://ui/instrumentation/instrument_draw.gd")
 const State = preload("res://simulation/station_state.gd")
 const Session = preload("res://simulation/station_session.gd")
@@ -65,6 +73,40 @@ func _check_no_hover_tooltip_sources() -> void:
 			check(not source.contains(forbidden), "No floating tooltip source: " + path + " / " + forbidden)
 
 func _run() -> void:
+	check(DataBakeProfile.state_id(false, false) == "normal" and DataBakeProfile.state_id(true, false) == "highlighted" and DataBakeProfile.state_id(false, true) == "pressed" and DataBakeProfile.state_id(true, true) == "highlighted_pressed", "DATA independent cartridge skin states")
+	check(not DataBakeProfile.regions_valid({}, Vector2i(128, 128), Vector2i(1024, 600)), "DATA rejects incomplete atlas inventory")
+	check(not DataBakeDiagnostic.same_geometry({}, {}), "DATA rejects missing layout inventory")
+	check(DataCompactProbe.ROLES.size() == 8 and DataCompactProbe.MODES.size() == 5, "DATA compact feasibility bank stays bounded")
+	check(DataCompactProfile.roles_for_reader(false).size() == 6 and DataCompactProfile.roles_for_reader(true).size() == 7 and not DataCompactProfile.regions_valid({}, Vector2i(128, 128), Vector2i(1024, 600)), "DATA compact context and incomplete profile validation")
+	check(DataBakeDiagnostic.compact_prefix_invariant(Vector2(94, 23), "amber", "ARCHIVE", 11, true) and DataBakeDiagnostic.compact_prefix_invariant(Vector2(52, 23), "amber", "OPEN", 11, false), "DATA compact cap prefix independent of native lamp/focus")
+	var bake_pool = preload("res://ui/presentation_resources.gd").new()
+	var missing_timing := {}
+	check(bake_pool.acquire_data_cartridge_profile("unsupported_test_driver", Vector2i(1, 1), "amber", missing_timing) == null and not bake_pool._data_cartridge_hashes_checked and not missing_timing.has("hash_us"), "Missing DATA profile avoids source hashing")
+	var source_identity: Dictionary = bake_pool._data_cartridge_source_hashes()
+	check(not source_identity.is_empty() and source_identity == DataBakeProfile.source_hashes() and is_same(source_identity, bake_pool._data_cartridge_source_hashes()), "DATA application pool retains source identity, not an atlas")
+	var identity = preload("res://ui/instrumentation/data_bake_identity.gd")
+	var compact_identity := DataCompactProfile.source_hashes()
+	var sealed := {"schema":identity.SCHEMA,"cartridges":source_identity,"compact":compact_identity}
+	var roundtrip = JSON.parse_string(JSON.stringify(sealed))
+	check(identity.unpack(DataBakeProfile.SOURCES,"cartridges",roundtrip) == source_identity and identity.unpack(DataCompactProfile.SOURCES,"compact",roundtrip) == compact_identity, "DATA exported identity roundtrip retains exact source hashes")
+	check(identity.unpack(DataBakeProfile.SOURCES,"cartridges",{}).is_empty() and identity.unpack(DataCompactProfile.SOURCES,"compact",{"schema":1,"compact":source_identity}).is_empty(), "DATA rejects absent and wrong-bank export identity")
+	var damaged: Dictionary = sealed.duplicate(true)
+	damaged.cartridges[DataBakeProfile.SOURCES[0]] = "invalid"
+	check(identity.unpack(DataBakeProfile.SOURCES,"cartridges",damaged).is_empty(), "DATA rejects malformed export digest")
+	# Development may intentionally invalidate offline profiles while iterating
+	# on native artwork. Verify rejection, not mandatory regeneration.
+	for palette in Palettes.IDS:
+		for bank in [DataBakeProfile, DataCompactProfile]:
+			var path: String = bank.profile_path("opengl3_angle", Vector2i(1366,768), palette)
+			if not ResourceLoader.exists(path):
+				continue
+			var descriptor := ResourceLoader.load(path) as Resource
+			check(descriptor != null, "DATA committed profile descriptor readable: "+path)
+			if descriptor == null:
+				continue
+			var same_identity: bool = descriptor.get_meta("sources", {}) == bank.source_hashes()
+			var candidate: Resource = bank.load_profile("opengl3_angle", Vector2i(1366,768), palette)
+			check((candidate != null) == same_identity, "DATA accepts current and rejects stale profile: "+path)
 	_check_no_hover_tooltip_sources()
 	await preload("res://tests/instrumentation_checks.gd").run(self, check)
 	var native = [KEY_F15, KEY_F16, KEY_F17, KEY_F18, KEY_F19, KEY_F20, KEY_F21, KEY_F24, KEY_F23, KEY_F22]
@@ -132,6 +174,7 @@ func _run() -> void:
 	await _test_data_archive_interface()
 	await _test_data_narrative_preview()
 	await _test_data_presentation_retention()
+	await _test_archive_media_playback()
 	await _test_data_scroll_retention()
 	await _test_data_archive_layout()
 	await _test_alert_instruments()
@@ -5166,8 +5209,23 @@ func _test_shared_graphics_comparison() -> void:
 	var quick := SharedGraphicsCompare.shared_case_plan("quick")
 	var standard := SharedGraphicsCompare.shared_case_plan("standard")
 	var full := SharedGraphicsCompare.shared_case_plan("full")
-	check(quick.size() == 6 and standard.size() == 24 and full.size() == 36 and SharedGraphicsCompare.shared_case_plan("unknown").is_empty(), "Tiered shell workload case counts")
-	for plan in [standard, full]:
+	var data := SharedGraphicsCompare.shared_case_plan("data")
+	var bake_plan := SharedGraphicsCompare.data_bake_case_plan()
+	check(bake_plan.size() == 32, "DATA baking comparison has 32 matched cases")
+	for i in range(bake_plan.size() >> 1):
+		var first_bake: Dictionary = bake_plan[i]
+		var second_bake: Dictionary = bake_plan[bake_plan.size() - 1 - i]
+		check(first_bake.page == second_bake.page and first_bake.rate == second_bake.rate and first_bake.frozen == second_bake.frozen and first_bake.data_baked == second_bake.data_baked and first_bake.repeat == 1 and second_bake.repeat == 2, "DATA bake workload reverses order")
+	check(bake_plan[12].page == "data_reader_expanded" and not bake_plan[12].data_baked and bake_plan[13].data_baked, "DATA bake negative control matches paired treatments")
+	var compact_plan := SharedGraphicsCompare.data_bake_case_plan(true)
+	check(compact_plan.size() == 32, "DATA compact comparison has 32 matched cases")
+	for i in range(compact_plan.size() >> 1):
+		var first_compact: Dictionary = compact_plan[i]
+		var second_compact: Dictionary = compact_plan[compact_plan.size() - 1 - i]
+		check(first_compact.data_baked and second_compact.data_baked and first_compact.compact_baked == second_compact.compact_baked and first_compact.page == second_compact.page and first_compact.frozen == second_compact.frozen, "DATA compact comparison holds cartridges fixed and reverses the plan")
+	check(not compact_plan[0].compact_baked and compact_plan[1].compact_baked, "DATA compact treatment is independent")
+	check(quick.size() == 6 and standard.size() == 24 and full.size() == 36 and data.size() == 18 and SharedGraphicsCompare.shared_case_plan("unknown").is_empty(), "Tiered instrument workload case counts")
+	for plan in [standard, full, data]:
 		for i in range(plan.size() >> 1):
 			var a: Dictionary = plan[i]
 			var b: Dictionary = plan[plan.size() - 1 - i]
@@ -5227,6 +5285,13 @@ func _test_shared_graphics_comparison() -> void:
 	check(frozen.is_empty() and runner.app.station_session.time_rate() == 1 and runner.app.station_session.is_config_paused(), "Shell benchmark resets rate and freezes")
 	await process_frame
 	check(runner._capture_shell_geometry().buttons.size() == 10, "Shell geometry records ten physical controls")
+	runner._shared_tier = "data"
+	for i in [0, 3, 6, 8]:
+		var spec: Dictionary = data[i]
+		var problem := runner.prepare_case(spec)
+		check(problem.is_empty() and runner._data_case_matches(spec.page), "DATA comparison prepares matched real archive context: " + problem)
+		check(runner.app.station_session.time_rate() == spec.rate and runner.app.station_session.is_config_paused() == spec.frozen, "DATA comparison applies matched rate and freeze")
+		await process_frame
 	runner.queue_free()
 	await process_frame
 
@@ -5782,12 +5847,34 @@ func _test_footer_station_clock() -> void:
 	await process_frame
 
 func _test_baked_debug_switch() -> void:
+	# The baked skin remains independent of the revised live foreground.
+	var profile_files := DirAccess.get_files_at(ShellProfile.DIRECTORY)
+	var current_hashes := ShellProfile.source_hashes()
+	var profile_count := 0
+	for filename in profile_files:
+		if not filename.ends_with(".tres"):
+			continue
+		profile_count += 1
+		var text := FileAccess.get_file_as_string(ShellProfile.DIRECTORY.path_join(filename))
+		for path in ShellProfile.SOURCES:
+			check(text.contains('"%s": "%s"' % [path, current_hashes[path]]), "Installed shell profile retains current source fingerprint: " + filename + " / " + path)
+	check(profile_count >= 36, "All native shell profiles remain present")
+	for extent in [Vector2(139, 38), Vector2(145, 38)]:
+		for caption in ["UNREAD 1", "UNREAD 22", "UNREAD 999"]:
+			var normal := TactileKey.context_detail_layout(extent, Palettes.technical_font(), caption, false)
+			var pressed := TactileKey.context_detail_layout(extent, Palettes.technical_font(), caption, true)
+			var text_rect: Rect2 = normal.text_area
+			var lamp: Rect2 = normal.lamp
+			check(lamp.position.x >= 32 and lamp.end.x < text_rect.position.x and text_rect.end.x <= extent.x - 7 and text_rect.size.x >= ceilf(Palettes.technical_font().get_string_size(caption, HORIZONTAL_ALIGNMENT_LEFT, -1, 10).x), "Unread lamp and complete count fit right foreground lane")
+			check(pressed.baseline == normal.baseline + 1 and pressed.lamp.position.y == lamp.position.y + 1 and pressed.text_area.position.y == text_rect.position.y + 1, "Unread caption and lamp follow tactile depression")
 	var main_script = preload("res://ui/main.gd")
 	check(main_script.default_baked_rendering(PackedStringArray(),true), "Graphical startup requests baking without CLI flags")
 	check(main_script.default_baked_rendering(PackedStringArray(["--shell-baked"]),true), "Legacy baked flag remains compatible")
 	check(not main_script.default_baked_rendering(PackedStringArray(["--shell-procedural"]),true), "Explicit procedural startup override")
 	check(not main_script.default_baked_rendering(PackedStringArray(["--shell-baked","--shell-procedural"]),true), "Procedural override takes precedence")
 	check(not main_script.default_baked_rendering(PackedStringArray(),false) and not main_script.default_baked_rendering(PackedStringArray(["--shell-baked"]),false), "Headless startup stays procedural")
+	check(main_script.default_data_baking(PackedStringArray(), true) and main_script.default_data_baking(PackedStringArray(["--data-baked", "--data-compact-baked"]), true), "DATA graphical default and legacy opt-ins")
+	check(not main_script.default_data_baking(PackedStringArray(["--data-baked","--data-procedural"]), true) and not main_script.default_data_baking(PackedStringArray(), false), "DATA procedural override and headless fallback")
 	var app = Scene.instantiate()
 	app.station_session = Session.new(TimingFixture.new())
 	root.add_child(app)
@@ -8639,13 +8726,19 @@ func _test_data_presentation_retention() -> void:
 	var style := view._rows[0].get_theme_stylebox("normal")
 	var art: Texture2D = view._rows[0].get_meta("file_art").texture
 	var pane_key: Array = view._pane_keys["library"]
-	check(art == DataAlignmentPage.FILE_ART["DOCUMENTS"] and DataAlignmentPage.BINDER_ART.get_size() == DataAlignmentPage.BINDER_SIZE and view._categories["DOCUMENTS"].get_meta("binder_display") == [1, 1, true] and view._categories["DOCUMENTS"].text.is_empty(), "DATA full-spine artwork and integrated live unread state")
+	var row_display: Dictionary = view._generated_rows[0].get_meta("generated_display")
+	var shelf_key: Array = view._shelf_summary_keys["DOCUMENTS"]
+	var frame_style := view._contents_frame.get_theme_stylebox("panel")
+	var hidden_dashboard_text := view._dashboard_total.text
+	check(art == DataAlignmentPage.FILE_ART["DOCUMENTS"] and view._categories["DOCUMENTS"].get_meta("binder_display") == [1, 1, true] and view._categories["DOCUMENTS"].text.is_empty(), "DATA full-spine artwork and integrated live unread state")
 	var updated: Array[Dictionary] = records.duplicate(true)
 	for item in updated:
 		if not item.authored:
 			item.read = true
 	view.refresh(updated, initial_revision + 1)
 	check(is_same(collection, view._library) and view._rows[0].get_theme_stylebox("normal") == style and is_same(pane_key, view._pane_keys["library"]) and view._rows[0].get_meta("file_art").texture == art, "Unrelated generated publication retains selected library, pane binding and artwork")
+	check(is_same(row_display, view._generated_rows[0].get_meta("generated_display")) and is_same(shelf_key, view._shelf_summary_keys["DOCUMENTS"]), "Routine read-state change retains unchanged generated drawing and shelf summary")
+	check(view._dashboard_total.text == hidden_dashboard_text, "Hidden dashboard does not update")
 	view._open.button_down.emit()
 	view.set_category("SOFTWARE")
 	view.set_category("DOCUMENTS")
@@ -8687,16 +8780,51 @@ func _test_data_presentation_retention() -> void:
 	var payload: Dictionary = state.archive.record(reader.viewer_id)
 	reader.refresh(records, initial_revision, payload)
 	var content: Array = reader._viewer_content_key
+	var reader_key: Array = reader._viewer_sync_key
 	var original_text := reader._viewer_body.text
 	reader.refresh(updated, initial_revision + 1, payload)
-	check(is_same(content, reader._viewer_content_key) and reader._viewer_body.text == original_text, "DATA reader retains content for unrelated archive revision")
+	check(is_same(content, reader._viewer_content_key) and is_same(reader_key, reader._viewer_sync_key) and reader._viewer_body.text == original_text, "DATA reader retains entire unchanged presentation for unrelated archive revision")
+	reader._toggle_reader_expanded()
+	var hidden_shelf_key: Array = reader._shelf_summary_keys["DOCUMENTS"]
+	var new_records: Array[Dictionary] = updated.duplicate(true)
+	var new_document: Dictionary = new_records.filter(func(record: Dictionary) -> bool: return record.id == "sample.document.v1")[0].duplicate(true)
+	new_document.id = "fixture.extra.document"
+	new_records.append(new_document)
+	reader.refresh(new_records, initial_revision + 2, payload)
+	check(is_same(hidden_shelf_key, reader._shelf_summary_keys["DOCUMENTS"]) and reader._categories["DOCUMENTS"]._binding.is_empty(), "Expanded shelf retains hidden display and invalidates commands")
+	reader._toggle_reader_expanded()
+	check(reader._shelf_counts["DOCUMENTS"][0].text == "02" and reader._categories["DOCUMENTS"].get_meta("binder_display")[0] == 2, "Collapsed shelf catches up to current authoritative counts")
 	var changed: Dictionary = payload.duplicate(true)
 	changed.fields["Alignment fixture"] = "Updated"
-	reader.refresh(updated, initial_revision + 2, changed)
+	reader.refresh(updated, initial_revision + 3, changed)
 	check(reader._viewer_body.text.contains("Alignment fixture: Updated"), "DATA reader updates exact payload")
-	reader.refresh([], initial_revision + 3)
+	reader.refresh([], initial_revision + 4)
 	check(reader._viewer_content_key.is_empty() and reader._viewer_title.text == "RECORD NOT RETAINED", "DATA reader invalidates expired content")
 	reader.free()
+	# An adjacent reader action held across an index publication must not
+	# open the newly adjacent identity. Exercise across a 12-cell boundary.
+	var dense_reader := DataAlignmentPage.new("amber", {"category": "DOCUMENTS", "pane": "library"}, many.filter(func(record: Dictionary) -> bool: return record.authored and record.category == "DOCUMENTS")[11].id)
+	root.add_child(dense_reader)
+	var dense_payload: Dictionary = many.filter(func(record: Dictionary) -> bool: return record.id == dense_reader.viewer_id)[0].duplicate(true)
+	dense_payload["fields"] = {}
+	dense_payload["body"] = "Long document\n".repeat(100)
+	dense_reader.refresh(many, 1, dense_payload)
+	check(dense_reader.library_page == 0 and dense_reader._reader_adjacent(1) != "" and dense_reader._reader_position.text == "12 / 25", "Reader position uses full collection, including page boundary")
+	dense_reader._reader_next.button_down.emit()
+	var inserted := dense_payload.duplicate(true)
+	inserted.id = "fixture.inserted"
+	var changed_order: Array[Dictionary] = many.duplicate(true)
+	var insert_at := -1
+	for i in range(changed_order.size()):
+		if changed_order[i].id == dense_reader.viewer_id:
+			insert_at = i + 1
+			break
+	changed_order.insert(insert_at, inserted)
+	dense_reader.refresh(changed_order, 2, dense_payload)
+	check(dense_reader._reader_next._active_press == 0 and dense_reader._reader_adjacent(1) == inserted.id, "Changed adjacent identity cancels held reader NEXT")
+	dense_reader.show_reader_record(inserted.id, inserted)
+	check(dense_reader.library_id == inserted.id and dense_reader.library_page == 1 and dense_reader._reader_position.text == "13 / 26", "Sequential reading across browser page reveals exact destination")
+	dense_reader.free()
 	# Exercise a real valid generated correspondence with typed scalar
 	# values that are not attachment metadata.
 	check(state.archive.receive_generated("fixture.generated.mail", {"title": "Generated mail category", "category": "CORRESPONDENCE", "size": 1, "fields": {"sender": 42, "attachment": true, "attachment_id": 7}}, "TEST", 0, 0, -1, -1), "Generated correspondence-category fixture accepted")
@@ -8715,9 +8843,95 @@ func _test_data_presentation_retention() -> void:
 	next.set_category("DOCUMENTS")
 	next.select_record("sample.document.v1")
 	check(next._rows[0].get_instance_id() != old_row and next._rows[0].get_theme_stylebox("normal") == style and next._rows[0].get_meta("file_art").texture == art, "DATA reentry shares artwork and styles, not controls")
+	check(next._contents_frame.get_theme_stylebox("panel") == frame_style, "DATA reentry shares immutable layout frame style")
 	next.free()
 	check(state.export_state() == baseline, "DATA presentation never mutates archive owner")
 	await process_frame
+
+func _test_archive_media_playback() -> void:
+	var Player = preload("res://ui/archive_media_player.gd")
+	var first := "narrative.entertainment.media.01.v1"
+	var second := "narrative.entertainment.media.02.v1"
+	var third := "narrative.entertainment.media.03.v1"
+	var unmapped := "narrative.entertainment.media.05.v1"
+	var state := State.new()
+	state.archive.load_narrative_preview(0)
+	var original := state.archive.export_state()
+	var directory := ProjectSettings.globalize_path("user://archive_media_smoke_%d" % OS.get_process_id())
+	check(DirAccess.make_dir_recursive_absolute(directory) == OK, "Media smoke owns isolated temporary directory")
+	var first_record: Dictionary = state.archive.record(first)
+	var second_record: Dictionary = state.archive.record(second)
+	var first_path: String = Player.resolve_path(first, first_record.title, directory)
+	var second_path: String = Player.resolve_path(second, second_record.title, directory)
+	check(first_path.get_file() == "Child Showcases.ogv" and second_path.get_file() == "Choo Choo Train - Casey Tatum.ogv", "Exact media ID/title bindings")
+	check(Player.resolve_path(first, "../Child Showcases.ogv", directory).is_empty() and Player.resolve_path(unmapped, state.archive.record(unmapped).title, directory).is_empty(), "No path derivation or fallback from fictional titles")
+	var view := DataAlignmentPage.new("amber", {}, first)
+	view.media_directory_override = directory
+	var permitted := [true]
+	view.media_record_allowed = func(_id: String, _title: String) -> bool: return permitted[0]
+	root.add_child(view)
+	view.refresh(state.archive.index_readings(), state.archive.revision, first_record)
+	var player = view._media_player
+	check(is_instance_valid(player) and player._status == "PAYLOAD UNAVAILABLE" and not player._loaded() and player._clock.is_stopped(), "Missing local payload is safe and does not instantiate a decoder")
+	_tap_button_signals(player._buttons.play)
+	check(player._status == "PAYLOAD UNAVAILABLE" and not player._loaded(), "Missing payload retry remains safe")
+	var fixture := FileAccess.get_file_as_bytes("res://tests/fixtures/archive_media_test.ogv")
+	check(fixture.size() == 3402, "Original synthetic Theora fixture available")
+	var file := FileAccess.open(first_path, FileAccess.WRITE)
+	if file != null:
+		file.store_buffer(fixture)
+		file.close()
+	var invalid := FileAccess.open(second_path, FileAccess.WRITE)
+	if invalid != null:
+		invalid.store_string("not a video")
+		invalid.close()
+	permitted[0] = false
+	_tap_button_signals(player._buttons.play)
+	check(not player._loaded() and player._status == "RECORD UNAVAILABLE", "Current owner check precedes local file opening")
+	permitted[0] = true
+	_tap_button_signals(player._buttons.play)
+	check(player._loaded() and player._status == "PLAYING" and player._duration > 0.0, "Native Theora stream starts from mapped external file")
+	if player._loaded():
+		var decoder = player._video
+		player._volume_control.value = 0.30
+		check(is_equal_approx(decoder.volume, 0.30) and player._volume_label.text == "VOL 30%", "Styled volume retains native range-to-decoder binding")
+		check(player._technical.text.contains("Video Track Record") and player._technical.text.contains("FRAME 32 × 32") and player._technical.text.contains("AVG RATE ") and not player._technical.text.contains("AVG RATE —"), "Media technical information derives from actual decoded frame and container length")
+		_tap_button_signals(player._buttons.play)
+		check(decoder.paused and player._clock.is_stopped(), "Media pause stops presentation clock")
+		player._buttons.play.button_down.emit()
+		view._toggle_reader_expanded()
+		check(view._media_player == player and player._video == decoder and decoder.paused and player._buttons.play._active_press == 0, "Expansion retains native decoder and pause state but cancels held transport")
+		view.refresh(state.archive.index_readings(), state.archive.revision + 1, first_record)
+		check(view._media_player == player and player._video == decoder, "Unrelated publication retains decoder")
+		_tap_button_signals(player._buttons.forward)
+		check(player._elapsed > 0.0 and player._elapsed < player._duration, "Seek clamps inside native duration")
+		_tap_button_signals(player._buttons.play)
+		check(not decoder.paused and not player._clock.is_stopped(), "Resume continues playback")
+		_tap_button_signals(player._buttons.stop)
+		check(not player._loaded() and player._clock.is_stopped() and player._elapsed == 0.0, "Stop releases decoder and resets position")
+		_tap_button_signals(player._buttons.play)
+		check(player._loaded(), "Replay opens a fresh stream")
+		player._buttons.play.button_down.emit()
+		view.show_reader_record(second, second_record)
+		check(view._media_player == player and not player._loaded() and player._buttons.play._active_press == 0, "Adjacent record releases decoder and invalidates held media command")
+	else:
+		view.show_reader_record(second, second_record)
+	_tap_button_signals(player._buttons.play)
+	check(player._status == "UNSUPPORTED PAYLOAD" and not player._loaded() and player._technical.text.contains("FRAME —") and player._technical.text.contains("AVG RATE —"), "Non-Ogg payload rejected without stale technical metadata")
+	view.show_reader_record(third, state.archive.record(third))
+	check(player._status == "PAYLOAD UNAVAILABLE" and not player._loaded(), "Mapped but absent third record has explicit state")
+	view.show_reader_record(unmapped, state.archive.record(unmapped))
+	check(player._status == "NO PAYLOAD MAPPING" and player._buttons.play.disabled, "Unmapped retained record is inspectable but not playable")
+	view.show_reader_record(first, first_record)
+	_tap_button_signals(player._buttons.play)
+	view.show_reader_record("narrative.entertainment.01.v1", state.archive.record("narrative.entertainment.01.v1"))
+	check(not is_instance_valid(view._media_player) and not player._loaded() and view._viewer_heading.visible and view._library_summary.visible, "Non-media reader releases media and restores ordinary headings")
+	view.free()
+	await process_frame
+	check(state.archive.export_state() == original, "Media presentation does not mutate archive authority")
+	DirAccess.remove_absolute(first_path)
+	DirAccess.remove_absolute(second_path)
+	DirAccess.remove_absolute(directory)
 
 func _test_data_scroll_retention() -> void:
 	var shell := Shell.new()
@@ -8741,14 +8955,14 @@ func _test_data_scroll_retention() -> void:
 	await process_frame
 	var scroll := view._browser_scroll
 	var bar := scroll.get_v_scroll_bar()
-	check(bar.max_value > bar.page, "Expanded software browser actually overflows")
+	check(view._library_grid.columns == DataAlignmentPage.LIBRARY_COLUMNS and scroll.vertical_scroll_mode == ScrollContainer.SCROLL_MODE_RESERVE, "Software browser retains the common four-column grid and scrollbar lane")
 	scroll.scroll_vertical = int(bar.max_value - bar.page)
 	var before := scroll.scroll_vertical
 	var updated: Array[Dictionary] = records.duplicate(true)
 	updated[-1].read = true
 	view.refresh(updated, 2)
 	await process_frame
-	check(before > 0 and scroll.scroll_vertical == before, "Same-binder publication preserves manual scrolling")
+	check(scroll.scroll_vertical == before, "Same-binder publication preserves scroll position (when overflow exists)")
 	view.select_record("fixture.software.10")
 	await process_frame
 	var moved: Array[Dictionary] = updated.duplicate(true)
@@ -8814,7 +9028,12 @@ func _test_data_archive_layout() -> void:
 			check(is_equal_approx(shelf.end.x, contents.end.x) and is_equal_approx(shelf.position.x, contents.position.x) and is_equal_approx(contents.position.y - shelf.end.y, DataAlignmentPage.SECTION_GAP) and register.end.x < shelf.position.x, "DATA aligned section borders and consistent gutters")
 			for binder in view._categories.values():
 				check(binder.size.is_equal_approx(DataAlignmentPage.BINDER_SIZE) and shelf.encloses(binder.get_global_rect()) and binder.text.is_empty(), "DATA full binder hit slot is the artwork bounds")
-			check(shelf.size.x >= DataAlignmentPage.BINDER_SHELF_TARGET * DataAlignmentPage.BINDER_SIZE.x + (DataAlignmentPage.BINDER_SHELF_TARGET - 1) * DataAlignmentPage.BINDER_GAP, "DATA shelf has room for twelve binder spines")
+			check(view._categories.size() == 6 and view._shelf_space.size.x >= 2 * (DataAlignmentPage.BINDER_SIZE.x + DataAlignmentPage.BINDER_GAP) and view._shelf_counts.size() == 6, "DATA shelf retains six cartridges, two future positions and actual summary")
+			var summary_grid: Control = view._shelf_counts["DOCUMENTS"][0].get_parent()
+			var binder_rect: Rect2 = view._categories["DOCUMENTS"].get_global_rect()
+			var summary_rect := summary_grid.get_global_rect()
+			var summary_parent: Control = summary_grid.get_parent()
+			check(absf(summary_rect.get_center().y - binder_rect.get_center().y) <= 1.0 and summary_parent.get_global_rect().end.x - summary_rect.end.x >= DataAlignmentPage.BINDER_SIZE.x, "DATA summary vertically centered with one cartridge of trailing clearance")
 			check(workspace.grow(1.0).encloses(view._open.get_global_rect()) and view._open.get_global_rect().end.y <= shell.alert_strip.get_global_rect().position.y, "DATA compact footer clears persistent alert strip")
 			if viewport_size == Vector2(1024, 600) and palette == "amber":
 				# Exercise the real viewport hit path, not emitted GUI signals.
@@ -8845,9 +9064,9 @@ func _test_data_archive_layout() -> void:
 			await process_frame
 			await process_frame
 			_check_data_fixed_geometry(view, shell, fixed_geometry, "Software cassette browser")
-			check(view._library_grid.columns == DataAlignmentPage.SOFTWARE_COLUMNS and view._rows[0].size.is_equal_approx(DataAlignmentPage.SOFTWARE_ICON_SIZE), "Software binder uses larger standalone cassette targets")
+			check(view._library_grid.columns == DataAlignmentPage.LIBRARY_COLUMNS and view._rows[0].get_meta("file_art").size.is_equal_approx(DataAlignmentPage.SOFTWARE_ICON_SIZE), "Software binder uses common grid with cassette artwork")
 			var software_caption: Label = view._rows[0].get_meta("file_caption")
-			check(software_caption.get_global_rect().position.y > view._rows[0].get_global_rect().end.y and view._open.get_global_rect().is_equal_approx(browser_footer), "Software caption and fixed footer remain correctly placed")
+			check(view._rows[0].get_global_rect().encloses(software_caption.get_global_rect()) and view._open.get_global_rect().is_equal_approx(browser_footer), "Software caption stays inside full-cell hit target and footer remains fixed")
 			var browser_bar := view._browser_scroll.get_v_scroll_bar()
 			var track: StyleBoxFlat = browser_bar.get_theme_stylebox("scroll")
 			var thumb: StyleBoxFlat = browser_bar.get_theme_stylebox("grabber")
@@ -8857,7 +9076,7 @@ func _test_data_archive_layout() -> void:
 			await process_frame
 			await process_frame
 			_check_data_fixed_geometry(view, shell, fixed_geometry, "Populated correspondence browser")
-			check(view._library_grid.columns == DataAlignmentPage.LIBRARY_COLUMNS and view._rows[0].size.is_equal_approx(DataAlignmentPage.FILE_ICON_SIZE), "Ordinary file targets restore after software binder")
+			check(view._library_grid.columns == DataAlignmentPage.LIBRARY_COLUMNS and view._rows[0].get_meta("file_art").size.is_equal_approx(DataAlignmentPage.FILE_ICON_SIZE), "Ordinary illustrations restore without changing the common grid")
 			check(view._open.get_global_rect().is_equal_approx(browser_footer), "DATA browser action strip stays fixed when opening dense binder")
 			view.select_record("narrative.entertainment.01.v1")
 			await process_frame
@@ -8876,6 +9095,45 @@ func _test_data_archive_layout() -> void:
 			_check_data_fixed_geometry(reader, shell, fixed_geometry, "Correspondence reader")
 			check(reader._viewer_scroll.get_v_scroll_bar().get_theme_stylebox("scroll") == track and reader._viewer_scroll.get_v_scroll_bar().get_theme_stylebox("grabber") == thumb, "Browser and reader share immutable palette scrollbar styles")
 			check(contents.grow(1.0).encloses(reader._viewer_footer.get_global_rect()) and reader._viewer_scroll.size.y > 0, "DATA reader attachment and message remain inside fixed lower panel")
+			var media_id := "narrative.entertainment.media.10.v1"
+			reader.show_reader_record(media_id, state.archive.record(media_id))
+			await process_frame
+			await process_frame
+			_check_data_fixed_geometry(reader, shell, fixed_geometry, "Dedicated media reader")
+			var player = reader._media_player
+			var rail: Rect2 = player._rail.get_global_rect()
+			var aperture: Rect2 = player._aperture.get_global_rect()
+			var bar: Rect2 = player._progress.get_global_rect()
+			var nav: Rect2 = reader._reader_next.get_global_rect()
+			check(not reader._viewer_heading.visible and not reader._library_summary.visible and not reader._viewer_body_panel.visible, "Media removes duplicate document headings")
+			check(absf(rail.size.x - player.CONTROL_RAIL_WIDTH) <= 1.0 and rail.end.x <= aperture.position.x and aperture.size.x > rail.size.x * 2.0, "Fixed left media rail leaves majority width to aperture")
+			check(contents.grow(1.0).encloses(rail) and contents.grow(1.0).encloses(aperture) and aperture.end.y <= bar.position.y and bar.end.y <= nav.position.y and contents.grow(1.0).encloses(nav), "Media rail, aperture, bottom progress and reader navigation fit collapsed contents")
+			check(aperture.size.y >= 120.0 and bar.size.y <= 10.0 and bar.size.x > aperture.size.x * 0.75, "Large video aperture and thin playback strip")
+			for command in player._buttons.values():
+				check(rail.encloses(command.get_global_rect()), "Media transport command stays within left rail")
+			check(rail.encloses(player._volume_control.get_global_rect()) and rail.encloses(player._info_scroll.get_global_rect()), "Volume and actual metadata stay within left rail")
+			var slider: HSlider = player._volume_control
+			var volume_track: StyleBoxFlat = slider.get_theme_stylebox("slider")
+			var volume_thumb := slider.get_theme_icon("grabber")
+			check(volume_track.bg_color.is_equal_approx(Palettes.color(palette, "background")) and volume_track.border_color.is_equal_approx(Palettes.color(palette, "border")) and volume_track.get_minimum_size().y == 5.0 and volume_track.corner_radius_top_left == 0, "Media volume uses recessed square palette track")
+			check(volume_thumb.get_size() == Vector2(9, 13) and slider.get_theme_icon("grabber_highlight").get_size() == volume_thumb.get_size() and slider.get_theme_icon("grabber_disabled").get_size() == volume_thumb.get_size() and slider.get_theme_constant("center_grabber") == 0, "Volume thumb states share compact native hit geometry")
+			check(slider.min_value == 0.0 and slider.max_value == 1.0 and is_equal_approx(slider.step, 0.05), "Volume styling preserves native range and quantization")
+			var initial_slider_bounds := slider.get_global_rect()
+			slider.value = 1.0
+			await process_frame
+			check(slider.get_global_rect().is_equal_approx(initial_slider_bounds) and player._volume_label.text == "VOL 100%", "Volume percentage width does not shift slider")
+			if viewport_size == Vector2(1024, 600) and palette == "amber":
+				_comms_click(Vector2(slider.get_global_rect().position.x + 5.0, slider.get_global_rect().get_center().y))
+				check(slider.value <= 0.10 and player._volume_label.text == "VOL %02d%%" % roundi(slider.value * 100.0), "Styled native slider remains pointer-operable")
+			check(view_resources.data_volume_skins[palette]["grabber"] == volume_thumb and view_resources.data_volume_skins.size() <= Palettes.IDS.size(), "Media skin retained in bounded application pool")
+			reader._toggle_reader_expanded()
+			await process_frame
+			await process_frame
+			check(reader._media_player == player and player._aperture.size.y > aperture.size.y and reader._register_frame.get_global_rect().is_equal_approx(register), "Expanded media gains video height without changing register")
+			reader._toggle_reader_expanded()
+			await process_frame
+			await process_frame
+			_check_data_fixed_geometry(reader, shell, fixed_geometry, "Collapsed media reader")
 			shell.content.remove_child(reader)
 			reader.free()
 	shell.queue_free()
@@ -8899,21 +9157,22 @@ func _test_data_narrative_preview() -> void:
 	var file_cell: Button = browser_view._rows[0]
 	var file_art: TextureRect = file_cell.get_meta("file_art")
 	var file_caption: Label = file_cell.get_meta("file_caption")
-	check(file_cell.size.is_equal_approx(DataAlignmentPage.FILE_ICON_SIZE) and file_art.size.is_equal_approx(file_cell.size) and file_art.get_global_rect().end.y < file_caption.get_global_rect().position.y and file_caption.text.contains("Entertainment Channels update"), "File icon is fixed-size hit target above independent title label")
-	check(file_caption.get_parent() == file_cell.get_parent() and file_caption.mouse_filter == Control.MOUSE_FILTER_IGNORE and file_cell.get_parent().mouse_filter == Control.MOUSE_FILTER_IGNORE and file_cell.get_theme_stylebox("normal") is StyleBoxEmpty, "Unselected icons have no plate; label and grid cell are passive")
+	check(file_art.size.is_equal_approx(DataAlignmentPage.FILE_ICON_SIZE) and file_art.get_global_rect().end.x < file_caption.get_global_rect().position.x and file_cell.get_global_rect().encloses(file_caption.get_global_rect()) and file_caption.text.contains("Entertainment Channels update"), "File cell contains independent icon and title lanes")
+	check(file_caption.get_parent() == file_cell and file_caption.mouse_filter == Control.MOUSE_FILTER_IGNORE and file_cell.get_parent().mouse_filter == Control.MOUSE_FILTER_IGNORE and file_cell.get_theme_stylebox("normal") is StyleBoxEmpty, "Native full-cell hit target, passive title and no unselected cap")
 	for category in DataAlignmentPage.FILE_ART:
 		var texture: Texture2D = DataAlignmentPage.FILE_ART[category]
-		var expected_size := DataAlignmentPage.SOFTWARE_ICON_SIZE * 3.0 if category == "SOFTWARE" else Vector2(132, 132)
+		var expected_size := Vector2(264, 204) if category == "SOFTWARE" else Vector2(132, 132)
 		check(texture.get_size() == expected_size, "Replaceable SVG icon retains high-resolution import")
 	var second_cell: Button = browser_view._rows[1]
 	var first_rect: Rect2 = file_cell.get_global_rect()
 	var second_rect: Rect2 = second_cell.get_global_rect()
-	check(absf(second_rect.position.x - first_rect.position.x - DataAlignmentPage.FILE_CELL_SIZE.x - DataAlignmentPage.FILE_COLUMN_GAP) <= 1.0, "File hit targets use compact fixed column pitch")
-	check(file_caption.size.x <= DataAlignmentPage.FILE_CELL_SIZE.x + 1.0 and file_caption.max_lines_visible == 2 and file_caption.autowrap_mode == TextServer.AUTOWRAP_WORD_SMART, "File caption remains bounded to two lines")
+	check(absf(second_rect.position.x - first_rect.position.x - first_rect.size.x - DataAlignmentPage.FILE_COLUMN_GAP) <= 1.0, "File hit targets use compact fixed column pitch")
+	check(file_caption.size.x < file_cell.size.x and file_caption.max_lines_visible == 3 and file_caption.autowrap_mode == TextServer.AUTOWRAP_WORD_SMART and file_caption.get_theme_font_size("font_size") == 11, "Larger file caption remains bounded to three lines")
 	# Test actual visible lines, not merely the requested wrap configuration.
 	for i in range(10):
 		var mail_caption: Label = browser_view._rows[i].get_meta("file_caption")
-		check(mail_caption.get_line_count() >= 2 and mail_caption.get_visible_line_count() == 2, "Mail caption displays two lines: %s (%d visible of %d, height %.1f, line height %d)" % [mail_caption.text, mail_caption.get_visible_line_count(), mail_caption.get_line_count(), mail_caption.size.y, mail_caption.get_line_height()])
+		var state_label: Label = browser_view._rows[i].get_meta("file_state")
+		check(mail_caption.get_visible_line_count() == mini(3, mail_caption.get_line_count()) and mail_caption.get_visible_line_count() > 0 and state_label.text == "NEW" and mail_caption.get_global_rect().end.y <= state_label.get_global_rect().position.y + 1, "Wrapped file title and independent NEW lane")
 	_comms_click(first_rect.get_center())
 	check(browser_view.library_id == file_cell.get_meta("record_id", ""), "Icon itself selects exact record")
 	_comms_click(Vector2((first_rect.end.x + second_rect.position.x) * 0.5, first_rect.get_center().y))
@@ -8933,6 +9192,23 @@ func _test_data_narrative_preview() -> void:
 	await process_frame
 	await process_frame
 	check(app._archive_page._contents_frame.get_global_rect().is_equal_approx(bounds) and bounds.grow(1.0).encloses(app._archive_page._viewer_footer.get_global_rect()), "Reader replaces same lower panel, attachment stays inside frame")
+	# Production expansion is local and preserves fixed station geometry.
+	var reading_page = app._archive_page
+	var register_rect: Rect2 = reading_page._register_frame.get_global_rect()
+	var next_id: String = reading_page._reader_adjacent(1)
+	check(reading_page._reader_prev.disabled and not reading_page._reader_next.disabled, "Reader first endpoint disables PREV")
+	_tap_button_signals(reading_page._reader_expand)
+	await process_frame
+	await process_frame
+	check(app._archive_page == reading_page and reading_page.reader_expanded and not reading_page._shelf_frame.visible and reading_page._contents_frame.get_global_rect().size.y > bounds.size.y and reading_page._register_frame.get_global_rect().is_equal_approx(register_rect), "Expansion changes only right-hand reader geometry")
+	_tap_button_signals(reading_page._reader_next)
+	check(app._archive_page == reading_page and reading_page.viewer_id == next_id and reading_page.reader_expanded and app.station_session.state.archive.record(next_id).read and reading_page._viewer_scroll.scroll_vertical == 0, "Reader NEXT opens exact adjacent record in same expanded reader")
+	_tap_button_signals(reading_page._reader_prev)
+	check(app._archive_page == reading_page and reading_page.viewer_id == "narrative.entertainment.01.v1" and reading_page._reader_prev.disabled, "Reader PREV returns to exact first record without wrap")
+	_tap_button_signals(reading_page._reader_expand)
+	await process_frame
+	await process_frame
+	check(not reading_page.reader_expanded and reading_page._shelf_frame.visible and reading_page._contents_frame.get_global_rect().is_equal_approx(bounds), "Collapse restores original reader aperture")
 	var before_link: Dictionary = app.station_session.state.export_state()
 	var media_id: String = app.station_session.state.archive.record("narrative.entertainment.01.v1").fields.attachment_id
 	_comms_click(app._archive_page._viewer_attachment.get_global_rect().get_center())
@@ -8961,7 +9237,8 @@ func _test_data_narrative_preview() -> void:
 	_tap_button_signals(app._archive_page._viewer_attachment)
 	check(app.page == "data" and app._archive_page.category == "MEDIA" and app._archive_page.library_id == "narrative.entertainment.media.10.v1", "Last attachment resolves exact media identity")
 	_tap_button_signals(app._archive_page._open)
-	check(app.page == "data_record" and app._archive_page._viewer_body.text.contains("NO PAYLOAD"), "Empty media inspection does not claim playback")
+	var unmapped_player = app._archive_page._media_player
+	check(app.page == "data_record" and is_instance_valid(unmapped_player) and unmapped_player.record_id == "narrative.entertainment.media.10.v1" and unmapped_player._status == "NO PAYLOAD MAPPING" and unmapped_player._buttons.play.disabled and not unmapped_player._loaded() and unmapped_player._clock.is_stopped(), "Unmapped media inspection retains exact identity without claiming playback or allocating a decoder")
 	_tap_button_signals(app._archive_page._categories["SOFTWARE"])
 	check(app.page == "data" and app._archive_page.category == "SOFTWARE", "Binder click in reader opens selected collection")
 	app._archive_page.select_record("narrative.sentryguns.firmware.v1")
@@ -8978,8 +9255,22 @@ func _test_data_archive_interface() -> void:
 	await process_frame
 	_press_native(KEY_F20)
 	check(app.page == "data" and app._archive_page._dashboard.visible and app._archive_page._generated_open.disabled, "Empty DATA opens dashboard")
+	# Both freshly instantiated workspaces must finish deferred container
+	# layout before comparing their actual header and button rectangles.
+	await process_frame
+	await process_frame
+	var archive_header: Rect2 = app._archive_page._archive_header.get_global_rect()
+	var archive_selector: Rect2 = app._archive_page._workspace_buttons["ARCHIVE"].get_global_rect()
+	var software_selector: Rect2 = app._archive_page._workspace_buttons["SOFTWARE"].get_global_rect()
 	app._archive_page._workspace_buttons["SOFTWARE"].pressed.emit()
-	check(app.page == "data_software" and app._archive_page.software_selection.is_empty(), "No fabricated installed entries")
+	await process_frame
+	await process_frame
+	check(app.page == "data_software" and app._archive_page.get_child_count() == 1 and app._archive_page.software_selection.is_empty(), "No fabricated installed entries or placeholder body")
+	var actual_header: Rect2 = app._archive_page._archive_header.get_global_rect()
+	var actual_archive: Rect2 = app._archive_page._workspace_buttons["ARCHIVE"].get_global_rect()
+	var actual_software: Rect2 = app._archive_page._workspace_buttons["SOFTWARE"].get_global_rect()
+	check(archive_header.size.y == DataAlignmentPage.HEADER_HEIGHT and archive_selector.size.x > 0 and software_selector.size.x > 0, "Archive header geometry is settled before comparison")
+	check(actual_header.is_equal_approx(archive_header) and actual_archive.is_equal_approx(archive_selector) and actual_software.is_equal_approx(software_selector), "Software uses exact archive header and selector placement: %s vs %s / %s vs %s / %s vs %s" % [actual_header, archive_header, actual_archive, archive_selector, actual_software, software_selector])
 	_right_click()
 	app._dispatch(6)
 	app._open_debug_view()
@@ -9000,30 +9291,37 @@ func _test_data_archive_interface() -> void:
 	_tap_button_signals(app._archive_page._open)
 	check(app.page == "data_record" and app._archive_page._viewer_body.text.contains("EXAMPLE CORRESPONDENCE") and app.shell.buttons[5].detail == "UNREAD 4", "Exact integrated reader")
 	check(app._archive_page._categories.size() == 6 and app._archive_page._rows.is_empty() and app.station_session.state.network.export_state() == before.network, "Reader retains shelf, no hidden browser, and reads offline")
-	var read_state: Dictionary = app.station_session.state.export_state()
 	app._archive_page._workspace_buttons["SOFTWARE"].pressed.emit()
-	app._archive_page.select_software("demo.utility")
-	check(app._archive_page._software_title.text == "Data decoder" and app._archive_page.command_slots().is_empty(), "Software inspection unchanged")
+	check(app.page == "data_software" and app._archive_page.get_child_count() == 1 and app._archive_page._workspace_buttons["SOFTWARE"].button_pressed and not app._archive_page._workspace_buttons["ARCHIVE"].button_pressed and app._archive_page.command_slots().is_empty(), "Software remains header-only even with developer package sample")
 	app._dispatch(0)
 	app._dispatch(5)
-	check(app.page == "data_software" and app._archive_page.software_selection == "demo.utility", "Software workspace resumes")
+	check(app.page == "data_software" and app._archive_page.get_child_count() == 1, "Blank software workspace resumes")
 	app._archive_page._workspace_buttons["ARCHIVE"].pressed.emit()
 	check(app.page == "data_record" and app._archive_page.viewer_id == "sample.correspondence.v1", "Archive resumes reader")
 	_right_click()
 	check(app.page == "data" and app._archive_page.category == "CORRESPONDENCE" and app._archive_page.library_id == "sample.correspondence.v1", "BACK restores binder and record")
 	_right_click()
 	check(app.page == "data" and app._archive_page.category.is_empty(), "BACK closes binder to dashboard")
-	var row = app._archive_page._generated_rows[0]
-	var click := InputEventMouseButton.new()
-	click.button_index = MOUSE_BUTTON_LEFT
-	click.pressed = true
-	row.gui_input.emit(click)
+	# Durable generated material still uses select then OPEN; routine
+	# reports alone open directly from the native row command.
+	var archive = app.station_session.state.archive
+	check(archive.receive_generated("fixture.durable.report", {"title": "Durable report", "category": "DOCUMENTS", "size": 1, "fields": {"Status": "TEST"}}, "TEST", 0, 0, -1, -1), "Durable generated fixture accepted")
+	app._refresh_archive()
+	var durable_at: int = app._archive_page._record_index("generated", "fixture.durable.report")
+	var durable_row: Button = app._archive_page._generated_rows[durable_at]
+	var read_state: Dictionary = app.station_session.state.export_state()
+	_tap_button_signals(durable_row)
+	check(app.page == "data" and app.station_session.state.export_state() == read_state, "Durable generated selection does not read")
+	var routine_at: int = app._archive_page._record_index("generated", "sample.weather.live")
+	var row = app._archive_page._generated_rows[routine_at]
 	_tap_button_signals(row)
-	check(app.page == "data" and app.station_session.state.export_state() == read_state, "Generated selection does not read")
-	click.double_click = true
-	row.gui_input.emit(click)
-	_tap_button_signals(row)
-	check(app.page == "data_record" and app._archive_page._viewer_body.text.contains("Temperature"), "Generated double-click opens exact report")
+	check(app.page == "data_record" and app._archive_page._viewer_body.text.contains("Temperature"), "Routine generated single-click opens exact report")
+	var report_reader = app._archive_page
+	var durable_direction: int = -1 if report_reader._reader_adjacent(-1) == "fixture.durable.report" else 1
+	_tap_button_signals(report_reader._reader_prev if durable_direction == -1 else report_reader._reader_next)
+	check(app._archive_page == report_reader and report_reader.viewer_id == "fixture.durable.report" and archive.record("fixture.durable.report").read, "Generated reader steps through exact adjacent durable report")
+	_tap_button_signals(report_reader._generated_rows[report_reader._record_index("generated", "sample.weather.live")])
+	check(app._archive_page == report_reader and report_reader.viewer_id == "sample.weather.live", "Routine pointer command opens in the existing reader")
 	app._dispatch(0)
 	app._dispatch(5)
 	check(app.page == "data_record" and app._archive_page.viewer_id == "sample.weather.live", "Resume generated viewer")

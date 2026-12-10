@@ -207,16 +207,22 @@ static func _isolation_summary(result: Dictionary) -> String:
 	return "\n".join(lines) + "\n"
 
 static func _shared_graphics_summary(result: Dictionary) -> String:
-	var lines: Array[String] = ["MERIDIAN // SHARED GRAPHICS COMPARISON",
+	var compact: bool = result.get("protocol", "") == "data-compact-compare-v1"
+	var data_bake: bool = compact or result.get("protocol", "") == "data-cartridge-compare-v1"
+	var lines: Array[String] = ["MERIDIAN // DATA COMPACT COMPARISON" if compact else ("MERIDIAN // DATA CARTRIDGE COMPARISON" if data_bake else "MERIDIAN // SHARED GRAPHICS COMPARISON"),
 		"Protocol: %s / revision: %s / host: %s / GPU: %s" % [result.get("protocol", ""), result.get("revision", ""), result.get("cpu", ""), result.get("gpu", "")],
 		"Window: %s / cap: %s / VSync: %s / palette: %s" % [result.get("window_size", ""), result.get("max_fps", ""), result.get("vsync_actual", ""), result.get("palette", "")],
 		"Interrupted: %s / %s" % [result.get("interrupted", true), result.get("error", "")],
-		("One frozen 30 s capture; 2 s warmup. No viewport timing enabled." if result.get("case") == "comms_etw_trace" else "Two reversed-order passes; 2 s warmup / 10 s measurement. Frozen suspends simulation and publications, not rendering."),
+		("Same revision; two reversed-order passes; 1 s warmup / 3 s sample; shell baked in both treatments." if data_bake else ("One frozen 30 s capture; 2 s warmup. No viewport timing enabled." if result.get("case") == "comms_etw_trace" else "Two reversed-order passes; 2 s warmup / 10 s measurement. Frozen suspends simulation and publications, not rendering.")),
 		"PAGE | PASS | FROZEN | FPS | p50/p95/p99/max ms | simulated s / publications | draws / primitives"]
 	for row in result.get("comparisons", []):
 		lines.append("%s | %d | %s | %.2f | %.2f / %.2f / %.2f / %.2f | %d / %d | %s" % [
 			row.page, row.repeat, row.frozen, row.mean_fps, row.p50_us / 1000.0, row.p95_us / 1000.0, row.p99_us / 1000.0, row.max_gap_us / 1000.0,
 			row.advanced_seconds, row.publications, "%.1f / %.1f" % [row.get("canvas_draw_calls_mean", 0.0), row.get("canvas_primitives_mean", 0.0)] if row.canvas_samples > 0 else "unavailable"])
+		if data_bake:
+			lines.append("  DATA %s | entry setup %.3f ms | next process %.3f ms | coverage %s" % ["BAKED" if row.data_baked else "PROCEDURAL", row.entry_prepare_us / 1000.0, row.entry_first_process_us / 1000.0, str(row.coverage_end.data)])
+			if compact:
+				lines.append("  COMPACT %s | coverage %s | acquisition %s" % ["BAKED" if row.compact_baked else "PROCEDURAL", str(row.coverage_end.compact), str(row.compact_acquisition)])
 		if row.has("viewport_timing"):
 			lines.append("  Viewport timing: %s / UTC Unix seconds %.6f–%.6f / PID %s" % ["ON" if row.viewport_timing else "OFF",row.sample_start_unix_seconds,row.sample_end_unix_seconds,result.get("process_id","unknown")])
 			if row.has("viewport_cpu"):
@@ -228,7 +234,7 @@ static func _shared_graphics_summary(result: Dictionary) -> String:
 					lines.append("  CPU elapsed unavailable (no positive finite samples)")
 	if result.has("timing_note"):
 		lines.append(str(result.timing_note))
-	lines.append("Viewport counters are not GPU timings. Compare same page/mode and both repetitions across branches; branch-local installed equipment differs.")
+	lines.append("Viewport counters are not GPU timings. Compare paired compact treatments with cartridges held fixed; expanded reader retains seven compact controls." if compact else ("Viewport counters are not GPU timings. Compare paired DATA treatments within the same page/mode and both repetitions; expanded reader is the negative control." if data_bake else "Viewport counters are not GPU timings. Compare same page/mode and both repetitions across branches; branch-local installed equipment differs."))
 	return "\n".join(lines) + "\n"
 
 static func write(result: Dictionary, override_directory: String = "") -> Dictionary:

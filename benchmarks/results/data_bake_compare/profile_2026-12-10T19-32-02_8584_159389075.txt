@@ -1,0 +1,71 @@
+MERIDIAN // DATA CARTRIDGE COMPARISON
+Protocol: data-cartridge-compare-v1 / revision: c0ead31073a6c6eae2228f580e0be3004644e8f5 / host: Intel(R) Pentium(R) CPU N4200 @ 1.10GHz / GPU: ANGLE (Intel, Intel(R) HD Graphics 505 (0x00005A84) Direct3D11 vs_5_0 ps_5_0, D3D11-30.0.101.1003)
+Window: (1366, 768) / cap: 0 / VSync: 0 / palette: amber
+Interrupted: false / 
+Same revision; two reversed-order passes; 1 s warmup / 3 s sample; shell baked in both treatments.
+PAGE | PASS | FROZEN | FPS | p50/p95/p99/max ms | simulated s / publications | draws / primitives
+data_dashboard | 1 | false | 52.29 | 18.74 / 22.33 / 29.03 / 29.70 | 3 / 3 | 229.0 / 3465.0
+  DATA PROCEDURAL | entry setup 135.855 ms | next process 321.060 ms | coverage { "requested": false, "baked": 0, "total": 6, "counts": { "procedural": 6 } }
+data_dashboard | 1 | false | 63.18 | 15.38 / 18.27 / 26.22 / 27.02 | 3 / 3 | 193.0 / 3351.0
+  DATA BAKED | entry setup 192.386 ms | next process 260.727 ms | coverage { "requested": true, "baked": 6, "total": 6, "counts": { "baked": 6 } }
+data_dashboard | 1 | true | 53.74 | 18.34 / 20.66 / 23.81 / 23.99 | 0 / 0 | 229.0 / 3471.0
+  DATA PROCEDURAL | entry setup 125.573 ms | next process 208.885 ms | coverage { "requested": false, "baked": 0, "total": 6, "counts": { "procedural": 6 } }
+data_dashboard | 1 | true | 63.97 | 15.54 / 17.28 / 18.17 / 20.04 | 0 / 0 | 193.0 / 3357.0
+  DATA BAKED | entry setup 144.386 ms | next process 217.619 ms | coverage { "requested": true, "baked": 6, "total": 6, "counts": { "baked": 6 } }
+data_browser | 1 | false | 43.92 | 22.42 / 24.61 / 33.14 / 33.64 | 3 / 3 | 295.0 / 4338.0
+  DATA PROCEDURAL | entry setup 118.778 ms | next process 250.134 ms | coverage { "requested": false, "baked": 0, "total": 6, "counts": { "procedural": 6 } }
+data_browser | 1 | false | 49.61 | 19.78 / 22.53 / 30.04 / 30.25 | 3 / 3 | 259.0 / 4224.0
+  DATA BAKED | entry setup 145.876 ms | next process 233.250 ms | coverage { "requested": true, "baked": 6, "total": 6, "counts": { "baked": 6 } }
+data_browser | 1 | true | 44.04 | 22.52 / 24.82 / 26.06 / 26.50 | 0 / 0 | 295.0 / 4344.0
+  DATA PROCEDURAL | entry setup 119.082 ms | next process 223.704 ms | coverage { "requested": false, "baked": 0, "total": 6, "counts": { "procedural": 6 } }
+data_browser | 1 | true | 49.21 | 19.67 / 24.70 / 28.69 / 30.16 | 0 / 0 | 259.0 / 4230.0
+  DATA BAKED | entry setup 138.661 ms | next process 230.214 ms | coverage { "requested": true, "baked": 6, "total": 6, "counts": { "baked": 6 } }
+data_reader | 1 | false | 46.99 | 20.98 / 23.12 / 31.47 / 33.77 | 3 / 3 | 260.0 / 7295.0
+  DATA PROCEDURAL | entry setup 75.426 ms | next process 219.056 ms | coverage { "requested": false, "baked": 0, "total": 6, "counts": { "procedural": 6 } }
+data_reader | 1 | false | 54.09 | 18.18 / 20.38 / 27.88 / 29.41 | 3 / 3 | 224.0 / 7181.0
+  DATA BAKED | entry setup 99.059 ms | next process 209.626 ms | coverage { "requested": true, "baked": 6, "total": 6, "counts": { "baked": 6 } }
+data_reader | 1 | true | 47.57 | 20.97 / 22.80 / 23.30 / 24.00 | 0 / 0 | 260.0 / 7301.0
+  DATA PROCEDURAL | entry setup 73.122 ms | next process 198.128 ms | coverage { "requested": false, "baked": 0, "total": 6, "counts": { "procedural": 6 } }
+data_reader | 1 | true | 54.98 | 18.06 / 19.89 / 21.02 / 21.12 | 0 / 0 | 224.0 / 7187.0
+  DATA BAKED | entry setup 101.047 ms | next process 214.851 ms | coverage { "requested": true, "baked": 6, "total": 6, "counts": { "baked": 6 } }
+data_reader_expanded | 1 | false | 58.34 | 16.78 / 18.82 / 27.37 / 27.57 | 3 / 3 | 204.0 / 6793.0
+  DATA PROCEDURAL | entry setup 72.759 ms | next process 178.189 ms | coverage { "requested": false, "baked": 0, "total": 0, "counts": {  } }
+data_reader_expanded | 1 | false | 59.10 | 16.70 / 17.97 / 26.49 / 27.03 | 3 / 3 | 204.0 / 6793.0
+  DATA BAKED | entry setup 92.245 ms | next process 176.907 ms | coverage { "requested": true, "baked": 0, "total": 0, "counts": {  } }
+data_reader_expanded | 1 | true | 59.69 | 16.64 / 18.15 / 20.08 / 20.19 | 0 / 0 | 204.0 / 6799.0
+  DATA PROCEDURAL | entry setup 68.765 ms | next process 159.530 ms | coverage { "requested": false, "baked": 0, "total": 0, "counts": {  } }
+data_reader_expanded | 1 | true | 59.47 | 16.63 / 18.38 / 19.72 / 20.00 | 0 / 0 | 204.0 / 6799.0
+  DATA BAKED | entry setup 91.097 ms | next process 186.323 ms | coverage { "requested": true, "baked": 0, "total": 0, "counts": {  } }
+data_reader_expanded | 2 | true | 57.09 | 17.15 / 20.57 / 21.86 / 22.87 | 0 / 0 | 204.0 / 6799.0
+  DATA BAKED | entry setup 89.657 ms | next process 183.210 ms | coverage { "requested": true, "baked": 0, "total": 0, "counts": {  } }
+data_reader_expanded | 2 | true | 59.78 | 16.71 / 18.03 / 19.07 / 19.20 | 0 / 0 | 204.0 / 6799.0
+  DATA PROCEDURAL | entry setup 68.878 ms | next process 163.583 ms | coverage { "requested": false, "baked": 0, "total": 0, "counts": {  } }
+data_reader_expanded | 2 | false | 59.18 | 16.59 / 18.19 / 26.67 / 26.87 | 3 / 3 | 204.0 / 6793.0
+  DATA BAKED | entry setup 91.078 ms | next process 187.020 ms | coverage { "requested": true, "baked": 0, "total": 0, "counts": {  } }
+data_reader_expanded | 2 | false | 58.05 | 16.77 / 21.12 / 27.55 / 27.62 | 3 / 3 | 204.0 / 6793.0
+  DATA PROCEDURAL | entry setup 72.997 ms | next process 159.025 ms | coverage { "requested": false, "baked": 0, "total": 0, "counts": {  } }
+data_reader | 2 | true | 54.16 | 18.05 / 22.23 / 26.21 / 28.51 | 0 / 0 | 224.0 / 7187.0
+  DATA BAKED | entry setup 93.443 ms | next process 194.135 ms | coverage { "requested": true, "baked": 6, "total": 6, "counts": { "baked": 6 } }
+data_reader | 2 | true | 45.37 | 21.70 / 25.17 / 26.71 / 28.20 | 0 / 0 | 260.0 / 7301.0
+  DATA PROCEDURAL | entry setup 70.771 ms | next process 190.271 ms | coverage { "requested": false, "baked": 0, "total": 6, "counts": { "procedural": 6 } }
+data_reader | 2 | false | 54.42 | 18.00 / 20.32 / 28.17 / 28.79 | 3 / 3 | 224.0 / 7181.0
+  DATA BAKED | entry setup 99.479 ms | next process 212.062 ms | coverage { "requested": true, "baked": 6, "total": 6, "counts": { "baked": 6 } }
+data_reader | 2 | false | 46.80 | 20.63 / 27.30 / 31.11 / 34.88 | 3 / 3 | 260.0 / 7295.0
+  DATA PROCEDURAL | entry setup 75.197 ms | next process 202.744 ms | coverage { "requested": false, "baked": 0, "total": 6, "counts": { "procedural": 6 } }
+data_browser | 2 | true | 49.87 | 19.77 / 22.29 / 24.76 / 28.14 | 0 / 0 | 259.0 / 4230.0
+  DATA BAKED | entry setup 141.917 ms | next process 227.671 ms | coverage { "requested": true, "baked": 6, "total": 6, "counts": { "baked": 6 } }
+data_browser | 2 | true | 43.21 | 22.88 / 25.55 / 26.82 / 27.03 | 0 / 0 | 295.0 / 4344.0
+  DATA PROCEDURAL | entry setup 115.037 ms | next process 218.817 ms | coverage { "requested": false, "baked": 0, "total": 6, "counts": { "procedural": 6 } }
+data_browser | 2 | false | 47.86 | 20.38 / 24.08 / 30.73 / 31.11 | 3 / 3 | 259.0 / 4224.0
+  DATA BAKED | entry setup 141.028 ms | next process 229.380 ms | coverage { "requested": true, "baked": 6, "total": 6, "counts": { "baked": 6 } }
+data_browser | 2 | false | 39.04 | 22.91 / 36.88 / 38.87 / 51.10 | 3 / 3 | 295.0 / 4338.0
+  DATA PROCEDURAL | entry setup 119.039 ms | next process 225.198 ms | coverage { "requested": false, "baked": 0, "total": 6, "counts": { "procedural": 6 } }
+data_dashboard | 2 | true | 65.44 | 15.23 / 16.45 / 16.81 / 17.49 | 0 / 0 | 193.0 / 3357.0
+  DATA BAKED | entry setup 141.031 ms | next process 212.446 ms | coverage { "requested": true, "baked": 6, "total": 6, "counts": { "baked": 6 } }
+data_dashboard | 2 | true | 53.51 | 18.57 / 20.26 / 21.94 / 22.40 | 0 / 0 | 229.0 / 3471.0
+  DATA PROCEDURAL | entry setup 116.712 ms | next process 207.863 ms | coverage { "requested": false, "baked": 0, "total": 6, "counts": { "procedural": 6 } }
+data_dashboard | 2 | false | 64.61 | 15.29 / 16.60 / 24.65 / 25.97 | 3 / 3 | 193.0 / 3351.0
+  DATA BAKED | entry setup 141.744 ms | next process 214.332 ms | coverage { "requested": true, "baked": 6, "total": 6, "counts": { "baked": 6 } }
+data_dashboard | 2 | false | 51.91 | 18.93 / 21.57 / 30.29 / 30.30 | 3 / 3 | 229.0 / 3465.0
+  DATA PROCEDURAL | entry setup 110.907 ms | next process 185.554 ms | coverage { "requested": false, "baked": 0, "total": 6, "counts": { "procedural": 6 } }
+Viewport counters are not GPU timings. Compare paired DATA treatments within the same page/mode and both repetitions; expanded reader is the negative control.

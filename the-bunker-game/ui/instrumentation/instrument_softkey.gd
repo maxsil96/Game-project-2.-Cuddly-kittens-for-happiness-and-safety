@@ -183,7 +183,12 @@ func _paint_foreground(extent: Vector2, active: bool, down: bool) -> void:
 				if subsystem_active or down:
 					draw_line(lamp.position + Vector2(1, 0), Vector2(lamp.end.x - 1, lamp.position.y), accent.lightened(0.35))
 			else:
-				draw_string(font, Vector2(32, hint_baseline + y_shift), detail, HORIZONTAL_ALIGNMENT_RIGHT, maxf(0, extent.x - 41), 10, accent)
+				var layout := context_detail_layout(extent, font, detail, down)
+				var lamp: Rect2 = layout.lamp
+				draw_rect(lamp.grow(1.0), dark)
+				draw_rect(lamp, accent)
+				var text_area: Rect2 = layout.text_area
+				draw_string(font, Vector2(text_area.position.x, layout.baseline), detail, HORIZONTAL_ALIGNMENT_RIGHT, text_area.size.x, 10, accent)
 			var baseline := extent.y - 7.0 - font.get_descent(14) + y_shift
 			draw_string(font, Vector2(5, baseline), command, HORIZONTAL_ALIGNMENT_CENTER, extent.x - 10, 14, ink)
 			if subsystem_active:
@@ -194,6 +199,18 @@ func _paint_foreground(extent: Vector2, active: bool, down: bool) -> void:
 		else:
 			var cy := extent.y - 6.0 - font.get_height(14) * 0.5
 			draw_line(Vector2(extent.x * 0.5 - 8, cy), Vector2(extent.x * 0.5 + 8, cy), border)
+
+# Contextual details share the top-right live foreground lane, not the
+# baked skin. Fit within the inset cap, leaving the physical hint clear.
+static func context_detail_layout(extent: Vector2, font: Font, value: String, down: bool) -> Dictionary:
+	var fs := 10
+	var shift := 1.0 if down else 0.0
+	var baseline := 5.0 + font.get_ascent(fs) + shift
+	var right := extent.x - 7.0
+	var width := minf(ceilf(font.get_string_size(value, HORIZONTAL_ALIGNMENT_LEFT, -1, fs).x), maxf(0.0, right - 41.0))
+	var left := right - width
+	return {"text_area": Rect2(left, baseline - font.get_ascent(fs), width, font.get_height(fs)),
+		"baseline": baseline, "lamp": Rect2(left - 9.0, floorf(baseline - font.get_ascent(fs) * 0.5 - 2.0), 5, 4)}
 
 func _edges(rect: Rect2, top: Color, bottom: Color, width: float) -> void:
 	draw_line(rect.position, Vector2(rect.end.x, rect.position.y), top, width)

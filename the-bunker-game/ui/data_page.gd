@@ -886,6 +886,7 @@ func _set_media_layout(media: bool, record: Dictionary = {}) -> void:
 		return
 	if not is_instance_valid(_media_player):
 		_media_player = ArchiveMediaPlayer.new(palette_id, _can_play_media, _binder_styles, _selection_style("background", "border"), media_directory_override)
+		_media_player.shared_resources = shared_resources
 		_viewer_body_row.add_child(_media_player)
 	var provenance := "%s%s\n%d SIM B\nISS %s\nRX %s" % [
 		record.source, " / SAMPLE" if record.sample and record.source != "NARRATIVE PREVIEW" else "",

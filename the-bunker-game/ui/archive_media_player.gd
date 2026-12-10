@@ -4,9 +4,11 @@ extends VBoxContainer
 const Palettes = preload("res://ui/palettes.gd")
 const CommandButton = preload("res://ui/command_button.gd")
 const InstrumentDraw = preload("res://ui/instrumentation/instrument_draw.gd")
+const PresentationResources = preload("res://ui/presentation_resources.gd")
 const DIRECTORY := "Bunker game media"
 const CONTROL_RAIL_WIDTH := 144.0
 const PROGRESS_HEIGHT := 7.0
+const VOLUME_THUMB_SIZE := Vector2i(9, 13)
 # Provisional development bindings in owner-supplied order. Keys and visible
 # VTR titles must both match; nothing here grants possession of a record.
 const LOCAL_FILES := {
@@ -17,6 +19,7 @@ const LOCAL_FILES := {
 }
 
 var palette_id: String
+var shared_resources: PresentationResources
 var _empty_style: StyleBox
 var _aperture_style: StyleBox
 var _eligible: Callable
@@ -74,6 +77,8 @@ func _label(parent: Control, value: String, pixels: int, role: String) -> Label:
 	return label
 
 func _ready() -> void:
+	if shared_resources == null:
+		shared_resources = PresentationResources.new()
 	size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	size_flags_vertical = Control.SIZE_EXPAND_FILL
 	mouse_filter = Control.MOUSE_FILTER_PASS
@@ -156,6 +161,8 @@ func _ready() -> void:
 	volume_row.mouse_filter = Control.MOUSE_FILTER_PASS
 	_rail.add_child(volume_row)
 	_volume_label = _label(volume_row, "VOL 65%", 10, "muted")
+	# Stable caption lane so changing 0–100% cannot move the thumb track.
+	_volume_label.custom_minimum_size.x = ceilf(Palettes.technical_font().get_string_size("VOL 100%", HORIZONTAL_ALIGNMENT_LEFT, -1, 10).x)
 	_volume_control = HSlider.new()
 	_volume_control.min_value = 0.0
 	_volume_control.max_value = 1.0
@@ -164,6 +171,7 @@ func _ready() -> void:
 	_volume_control.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	_volume_control.custom_minimum_size.x = 45
 	_volume_control.focus_mode = Control.FOCUS_NONE
+	_style_volume_slider()
 	volume_row.add_child(_volume_control)
 	_volume_control.value_changed.connect(_set_volume)
 	_provenance = _label(_rail, "", 10, "muted")
@@ -200,6 +208,43 @@ func _ready() -> void:
 	add_child(_clock)
 	visibility_changed.connect(_on_visibility_changed)
 	_sync_transport()
+
+# Native HSlider retains hit testing, drag, wheel, range and quantization.
+# All three thumb states have identical geometry; cache only immutable
+# palette variants (four possible keys), never a rendered panel or value.
+func _style_volume_slider() -> void:
+	if not shared_resources.data_volume_skins.has(palette_id):
+		var track := Palettes.style(palette_id, "background", "border")
+		track.content_margin_left = 0
+		track.content_margin_right = 0
+		track.content_margin_top = 2
+		track.content_margin_bottom = 3
+		var active := track.duplicate() as StyleBoxFlat
+		active.bg_color = Palettes.color(palette_id, "active_bg")
+		var active_hover := active.duplicate() as StyleBoxFlat
+		active_hover.border_color = Palettes.color(palette_id, "border_bright")
+		shared_resources.data_volume_skins[palette_id] = {
+			"slider": track, "grabber_area": active, "grabber_area_highlight": active_hover,
+			"grabber": _volume_thumb("panel_alt", "accent", "border_bright"),
+			"grabber_highlight": _volume_thumb("active_bg", "text_bright", "accent"),
+			"grabber_disabled": _volume_thumb("panel", "border", "muted")}
+	var skin: Dictionary = shared_resources.data_volume_skins[palette_id]
+	for style in ["slider", "grabber_area", "grabber_area_highlight"]:
+		_volume_control.add_theme_stylebox_override(style, skin[style])
+	for icon in ["grabber", "grabber_highlight", "grabber_disabled"]:
+		_volume_control.add_theme_icon_override(icon, skin[icon])
+	_volume_control.add_theme_constant_override("center_grabber", 0)
+	_volume_control.add_theme_constant_override("grabber_offset", 0)
+	_volume_control.texture_filter = CanvasItem.TEXTURE_FILTER_NEAREST
+
+# Small authored coverage at logical pixel size, not a capture of UI.
+func _volume_thumb(face: String, edge: String, mark: String) -> ImageTexture:
+	var image := Image.create_empty(VOLUME_THUMB_SIZE.x, VOLUME_THUMB_SIZE.y, false, Image.FORMAT_RGBA8)
+	image.fill(Palettes.color(palette_id, "background"))
+	image.fill_rect(Rect2i(1, 0, 7, 12), Palettes.color(palette_id, edge))
+	image.fill_rect(Rect2i(2, 1, 5, 10), Palettes.color(palette_id, face))
+	image.fill_rect(Rect2i(4, 3, 1, 6), Palettes.color(palette_id, mark))
+	return ImageTexture.create_from_image(image)
 
 func cancel_transport_presses() -> void:
 	for button in _buttons.values():

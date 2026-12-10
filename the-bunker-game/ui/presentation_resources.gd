@@ -36,8 +36,9 @@ func compact_digit_atlas(metrics: Vector3i, bitmap_factory: Callable) -> ImageTe
 var logistics_geometry: Dictionary = {}
 var logistics_hit_styles: Dictionary = {}
 
-# DATA native selection and scrollbar style variants; no record data or view state.
+# DATA native selection, scrollbar and volume skin variants; no record data or view state.
 var data_styles: Dictionary = {}
+var data_volume_skins: Dictionary = {}
 
 # Use actual platform font bounds when deciding whether it is safe to
 # move a fixed caption past another caption. If any reordered pair may

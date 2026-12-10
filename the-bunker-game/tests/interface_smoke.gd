@@ -8837,6 +8837,8 @@ func _test_archive_media_playback() -> void:
 	check(player._loaded() and player._status == "PLAYING" and player._duration > 0.0, "Native Theora stream starts from mapped external file")
 	if player._loaded():
 		var decoder = player._video
+		player._volume_control.value = 0.30
+		check(is_equal_approx(decoder.volume, 0.30) and player._volume_label.text == "VOL 30%", "Styled volume retains native range-to-decoder binding")
 		_tap_button_signals(player._buttons.play)
 		check(decoder.paused and player._clock.is_stopped(), "Media pause stops presentation clock")
 		player._buttons.play.button_down.emit()
@@ -9053,6 +9055,20 @@ func _test_data_archive_layout() -> void:
 			for command in player._buttons.values():
 				check(rail.encloses(command.get_global_rect()), "Media transport command stays within left rail")
 			check(rail.encloses(player._volume_control.get_global_rect()) and rail.encloses(player._provenance.get_global_rect()), "Volume and actual metadata stay within left rail")
+			var slider: HSlider = player._volume_control
+			var volume_track: StyleBoxFlat = slider.get_theme_stylebox("slider")
+			var thumb := slider.get_theme_icon("grabber")
+			check(volume_track.bg_color.is_equal_approx(Palettes.color(palette, "background")) and volume_track.border_color.is_equal_approx(Palettes.color(palette, "border")) and volume_track.get_minimum_size().y == 5.0 and volume_track.corner_radius_top_left == 0, "Media volume uses recessed square palette track")
+			check(thumb.get_size() == Vector2(9, 13) and slider.get_theme_icon("grabber_highlight").get_size() == thumb.get_size() and slider.get_theme_icon("grabber_disabled").get_size() == thumb.get_size() and slider.get_theme_constant("center_grabber") == 0, "Volume thumb states share compact native hit geometry")
+			check(slider.min_value == 0.0 and slider.max_value == 1.0 and is_equal_approx(slider.step, 0.05), "Volume styling preserves native range and quantization")
+			var initial_slider_bounds := slider.get_global_rect()
+			slider.value = 1.0
+			await process_frame
+			check(slider.get_global_rect().is_equal_approx(initial_slider_bounds) and player._volume_label.text == "VOL 100%", "Volume percentage width does not shift slider")
+			if viewport_size == Vector2(1024, 600) and palette == "amber":
+				_comms_click(Vector2(slider.get_global_rect().position.x + 5.0, slider.get_global_rect().get_center().y))
+				check(slider.value <= 0.10 and player._volume_label.text == "VOL %02d%%" % roundi(slider.value * 100.0), "Styled native slider remains pointer-operable")
+			check(view_resources.data_volume_skins[palette]["grabber"] == thumb and view_resources.data_volume_skins.size() <= Palettes.IDS.size(), "Media skin retained in bounded application pool")
 			reader._toggle_reader_expanded()
 			await process_frame
 			await process_frame

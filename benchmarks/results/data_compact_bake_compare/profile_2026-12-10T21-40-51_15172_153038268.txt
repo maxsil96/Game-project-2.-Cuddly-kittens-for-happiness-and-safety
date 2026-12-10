@@ -1,0 +1,103 @@
+MERIDIAN // DATA COMPACT COMPARISON
+Protocol: data-compact-compare-v1 / revision: 29b009724e3f8754bd48f493ad50185a656fb1f6 / host: Intel(R) Pentium(R) CPU N4200 @ 1.10GHz / GPU: ANGLE (Intel, Intel(R) HD Graphics 505 (0x00005A84) Direct3D11 vs_5_0 ps_5_0, D3D11-30.0.101.1003)
+Window: (1366, 768) / cap: 0 / VSync: 0 / palette: amber
+Interrupted: false / 
+Same revision; two reversed-order passes; 1 s warmup / 3 s sample; shell baked in both treatments.
+PAGE | PASS | FROZEN | FPS | p50/p95/p99/max ms | simulated s / publications | draws / primitives
+data_dashboard | 1 | false | 73.07 | 13.35 / 14.97 / 25.23 / 31.77 | 3 / 3 | 193.0 / 3351.0
+  DATA BAKED | entry setup 158.740 ms | next process 277.044 ms | coverage { "requested": true, "baked": 6, "total": 6, "counts": { "baked": 6 } }
+  COMPACT PROCEDURAL | coverage { "requested": false, "baked": 0, "total": 6, "counts": { "procedural": 6 } } | acquisition { "attempts": 0, "last": {  }, "retained_slots": 0 }
+data_dashboard | 1 | false | 79.94 | 12.12 / 14.25 / 21.97 / 40.81 | 3 / 3 | 162.0 / 3183.0
+  DATA BAKED | entry setup 158.777 ms | next process 213.317 ms | coverage { "requested": true, "baked": 6, "total": 6, "counts": { "baked": 6 } }
+  COMPACT BAKED | coverage { "requested": true, "baked": 6, "total": 6, "counts": { "baked": 6 } } | acquisition { "attempts": 1, "last": { "exists_us": 453, "resource_us": 12721, "hash_us": 16324, "regions_us": 503, "hash_cache_hit": false, "bind_us": 748, "total_us": 30838, "valid": true }, "retained_slots": 6 }
+data_dashboard | 1 | true | 63.06 | 15.65 / 16.99 / 21.31 / 22.20 | 0 / 0 | 193.0 / 3357.0
+  DATA BAKED | entry setup 123.468 ms | next process 190.114 ms | coverage { "requested": true, "baked": 6, "total": 6, "counts": { "baked": 6 } }
+  COMPACT PROCEDURAL | coverage { "requested": false, "baked": 0, "total": 6, "counts": { "procedural": 6 } } | acquisition { "attempts": 0, "last": {  }, "retained_slots": 0 }
+data_dashboard | 1 | true | 74.14 | 13.36 / 14.44 / 14.93 / 15.46 | 0 / 0 | 162.0 / 3189.0
+  DATA BAKED | entry setup 138.721 ms | next process 206.068 ms | coverage { "requested": true, "baked": 6, "total": 6, "counts": { "baked": 6 } }
+  COMPACT BAKED | coverage { "requested": true, "baked": 6, "total": 6, "counts": { "baked": 6 } } | acquisition { "attempts": 1, "last": { "exists_us": 467, "resource_us": 13850, "hash_us": 16, "regions_us": 419, "hash_cache_hit": true, "bind_us": 731, "total_us": 15559, "valid": true }, "retained_slots": 6 }
+data_browser | 1 | false | 50.73 | 19.39 / 21.02 / 30.50 / 30.55 | 3 / 3 | 259.0 / 4224.0
+  DATA BAKED | entry setup 133.197 ms | next process 228.543 ms | coverage { "requested": true, "baked": 6, "total": 6, "counts": { "baked": 6 } }
+  COMPACT PROCEDURAL | coverage { "requested": false, "baked": 0, "total": 6, "counts": { "procedural": 6 } } | acquisition { "attempts": 0, "last": {  }, "retained_slots": 0 }
+data_browser | 1 | false | 55.87 | 17.45 / 19.93 / 30.46 / 31.41 | 3 / 3 | 228.0 / 4056.0
+  DATA BAKED | entry setup 161.066 ms | next process 227.059 ms | coverage { "requested": true, "baked": 6, "total": 6, "counts": { "baked": 6 } }
+  COMPACT BAKED | coverage { "requested": true, "baked": 6, "total": 6, "counts": { "baked": 6 } } | acquisition { "attempts": 1, "last": { "exists_us": 466, "resource_us": 13323, "hash_us": 16, "regions_us": 415, "hash_cache_hit": true, "bind_us": 836, "total_us": 15152, "valid": true }, "retained_slots": 6 }
+data_browser | 1 | true | 50.84 | 19.50 / 20.97 / 21.64 / 21.79 | 0 / 0 | 259.0 / 4230.0
+  DATA BAKED | entry setup 120.082 ms | next process 196.565 ms | coverage { "requested": true, "baked": 6, "total": 6, "counts": { "baked": 6 } }
+  COMPACT PROCEDURAL | coverage { "requested": false, "baked": 0, "total": 6, "counts": { "procedural": 6 } } | acquisition { "attempts": 0, "last": {  }, "retained_slots": 0 }
+data_browser | 1 | true | 57.03 | 17.50 / 18.54 / 19.17 / 19.70 | 0 / 0 | 228.0 / 4062.0
+  DATA BAKED | entry setup 141.215 ms | next process 218.951 ms | coverage { "requested": true, "baked": 6, "total": 6, "counts": { "baked": 6 } }
+  COMPACT BAKED | coverage { "requested": true, "baked": 6, "total": 6, "counts": { "baked": 6 } } | acquisition { "attempts": 1, "last": { "exists_us": 472, "resource_us": 13187, "hash_us": 16, "regions_us": 418, "hash_cache_hit": true, "bind_us": 698, "total_us": 14863, "valid": true }, "retained_slots": 6 }
+data_reader | 1 | false | 50.92 | 19.32 / 22.13 / 34.40 / 39.92 | 3 / 3 | 224.0 / 7181.0
+  DATA BAKED | entry setup 83.156 ms | next process 195.057 ms | coverage { "requested": true, "baked": 6, "total": 6, "counts": { "baked": 6 } }
+  COMPACT PROCEDURAL | coverage { "requested": false, "baked": 0, "total": 7, "counts": { "procedural": 7 } } | acquisition { "attempts": 0, "last": {  }, "retained_slots": 0 }
+data_reader | 1 | false | 62.99 | 15.62 / 16.70 / 28.03 / 28.86 | 3 / 3 | 187.0 / 6985.0
+  DATA BAKED | entry setup 98.441 ms | next process 182.765 ms | coverage { "requested": true, "baked": 6, "total": 6, "counts": { "baked": 6 } }
+  COMPACT BAKED | coverage { "requested": true, "baked": 7, "total": 7, "counts": { "baked": 7 } } | acquisition { "attempts": 1, "last": { "exists_us": 472, "resource_us": 12897, "hash_us": 15, "regions_us": 400, "hash_cache_hit": true, "bind_us": 804, "total_us": 14665, "valid": true }, "retained_slots": 7 }
+data_reader | 1 | true | 54.42 | 18.32 / 19.55 / 19.91 / 19.93 | 0 / 0 | 224.0 / 7187.0
+  DATA BAKED | entry setup 82.881 ms | next process 175.528 ms | coverage { "requested": true, "baked": 6, "total": 6, "counts": { "baked": 6 } }
+  COMPACT PROCEDURAL | coverage { "requested": false, "baked": 0, "total": 7, "counts": { "procedural": 7 } } | acquisition { "attempts": 0, "last": {  }, "retained_slots": 0 }
+data_reader | 1 | true | 63.61 | 15.69 / 16.56 / 16.96 / 17.76 | 0 / 0 | 187.0 / 6991.0
+  DATA BAKED | entry setup 106.479 ms | next process 201.718 ms | coverage { "requested": true, "baked": 6, "total": 6, "counts": { "baked": 6 } }
+  COMPACT BAKED | coverage { "requested": true, "baked": 7, "total": 7, "counts": { "baked": 7 } } | acquisition { "attempts": 1, "last": { "exists_us": 445, "resource_us": 13132, "hash_us": 16, "regions_us": 419, "hash_cache_hit": true, "bind_us": 779, "total_us": 14916, "valid": true }, "retained_slots": 7 }
+data_reader_expanded | 1 | false | 57.20 | 17.19 / 18.42 / 29.55 / 29.93 | 3 / 3 | 204.0 / 6793.0
+  DATA BAKED | entry setup 74.151 ms | next process 166.165 ms | coverage { "requested": true, "baked": 0, "total": 0, "counts": {  } }
+  COMPACT PROCEDURAL | coverage { "requested": false, "baked": 0, "total": 7, "counts": { "procedural": 7 } } | acquisition { "attempts": 0, "last": {  }, "retained_slots": 0 }
+data_reader_expanded | 1 | false | 64.87 | 14.86 / 16.25 / 45.32 / 47.13 | 3 / 3 | 167.0 / 6597.0
+  DATA BAKED | entry setup 87.150 ms | next process 170.605 ms | coverage { "requested": true, "baked": 0, "total": 0, "counts": {  } }
+  COMPACT BAKED | coverage { "requested": true, "baked": 7, "total": 7, "counts": { "baked": 7 } } | acquisition { "attempts": 1, "last": { "exists_us": 474, "resource_us": 13182, "hash_us": 15, "regions_us": 417, "hash_cache_hit": true, "bind_us": 787, "total_us": 14958, "valid": true }, "retained_slots": 7 }
+data_reader_expanded | 1 | true | 58.12 | 17.12 / 18.06 / 18.88 / 19.20 | 0 / 0 | 204.0 / 6799.0
+  DATA BAKED | entry setup 71.212 ms | next process 153.797 ms | coverage { "requested": true, "baked": 0, "total": 0, "counts": {  } }
+  COMPACT PROCEDURAL | coverage { "requested": false, "baked": 0, "total": 7, "counts": { "procedural": 7 } } | acquisition { "attempts": 0, "last": {  }, "retained_slots": 0 }
+data_reader_expanded | 1 | true | 65.52 | 15.01 / 16.98 / 17.72 / 18.28 | 0 / 0 | 167.0 / 6603.0
+  DATA BAKED | entry setup 85.324 ms | next process 169.117 ms | coverage { "requested": true, "baked": 0, "total": 0, "counts": {  } }
+  COMPACT BAKED | coverage { "requested": true, "baked": 7, "total": 7, "counts": { "baked": 7 } } | acquisition { "attempts": 1, "last": { "exists_us": 476, "resource_us": 12742, "hash_us": 16, "regions_us": 409, "hash_cache_hit": true, "bind_us": 785, "total_us": 14510, "valid": true }, "retained_slots": 7 }
+data_reader_expanded | 2 | true | 68.37 | 14.56 / 15.45 / 15.79 / 16.27 | 0 / 0 | 167.0 / 6603.0
+  DATA BAKED | entry setup 105.887 ms | next process 229.357 ms | coverage { "requested": true, "baked": 0, "total": 0, "counts": {  } }
+  COMPACT BAKED | coverage { "requested": true, "baked": 7, "total": 7, "counts": { "baked": 7 } } | acquisition { "attempts": 1, "last": { "exists_us": 625, "resource_us": 19637, "hash_us": 18, "regions_us": 481, "hash_cache_hit": true, "bind_us": 932, "total_us": 21797, "valid": true }, "retained_slots": 7 }
+data_reader_expanded | 2 | true | 57.59 | 17.22 / 18.29 / 18.65 / 18.66 | 0 / 0 | 204.0 / 6799.0
+  DATA BAKED | entry setup 74.810 ms | next process 163.303 ms | coverage { "requested": true, "baked": 0, "total": 0, "counts": {  } }
+  COMPACT PROCEDURAL | coverage { "requested": false, "baked": 0, "total": 7, "counts": { "procedural": 7 } } | acquisition { "attempts": 0, "last": {  }, "retained_slots": 0 }
+data_reader_expanded | 2 | false | 66.72 | 14.72 / 15.97 / 25.56 / 26.74 | 3 / 3 | 167.0 / 6597.0
+  DATA BAKED | entry setup 84.974 ms | next process 172.310 ms | coverage { "requested": true, "baked": 0, "total": 0, "counts": {  } }
+  COMPACT BAKED | coverage { "requested": true, "baked": 7, "total": 7, "counts": { "baked": 7 } } | acquisition { "attempts": 1, "last": { "exists_us": 477, "resource_us": 13010, "hash_us": 16, "regions_us": 414, "hash_cache_hit": true, "bind_us": 793, "total_us": 14820, "valid": true }, "retained_slots": 7 }
+data_reader_expanded | 2 | false | 57.26 | 17.16 / 18.40 / 29.46 / 29.59 | 3 / 3 | 204.0 / 6793.0
+  DATA BAKED | entry setup 71.431 ms | next process 154.352 ms | coverage { "requested": true, "baked": 0, "total": 0, "counts": {  } }
+  COMPACT PROCEDURAL | coverage { "requested": false, "baked": 0, "total": 7, "counts": { "procedural": 7 } } | acquisition { "attempts": 0, "last": {  }, "retained_slots": 0 }
+data_reader | 2 | true | 62.94 | 15.80 / 16.92 / 17.76 / 18.46 | 0 / 0 | 187.0 / 6991.0
+  DATA BAKED | entry setup 114.518 ms | next process 200.453 ms | coverage { "requested": true, "baked": 6, "total": 6, "counts": { "baked": 6 } }
+  COMPACT BAKED | coverage { "requested": true, "baked": 7, "total": 7, "counts": { "baked": 7 } } | acquisition { "attempts": 1, "last": { "exists_us": 455, "resource_us": 12181, "hash_us": 16, "regions_us": 399, "hash_cache_hit": true, "bind_us": 800, "total_us": 13923, "valid": true }, "retained_slots": 7 }
+data_reader | 2 | true | 54.32 | 18.27 / 19.55 / 21.05 / 21.56 | 0 / 0 | 224.0 / 7187.0
+  DATA BAKED | entry setup 83.977 ms | next process 185.378 ms | coverage { "requested": true, "baked": 6, "total": 6, "counts": { "baked": 6 } }
+  COMPACT PROCEDURAL | coverage { "requested": false, "baked": 0, "total": 7, "counts": { "procedural": 7 } } | acquisition { "attempts": 0, "last": {  }, "retained_slots": 0 }
+data_reader | 2 | false | 62.82 | 15.65 / 16.72 / 28.00 / 28.25 | 3 / 3 | 187.0 / 6985.0
+  DATA BAKED | entry setup 95.156 ms | next process 185.183 ms | coverage { "requested": true, "baked": 6, "total": 6, "counts": { "baked": 6 } }
+  COMPACT BAKED | coverage { "requested": true, "baked": 7, "total": 7, "counts": { "baked": 7 } } | acquisition { "attempts": 1, "last": { "exists_us": 447, "resource_us": 11979, "hash_us": 16, "regions_us": 402, "hash_cache_hit": true, "bind_us": 781, "total_us": 13695, "valid": true }, "retained_slots": 7 }
+data_reader | 2 | false | 52.10 | 18.60 / 21.54 / 29.71 / 33.21 | 3 / 3 | 224.0 / 7181.0
+  DATA BAKED | entry setup 83.758 ms | next process 175.699 ms | coverage { "requested": true, "baked": 6, "total": 6, "counts": { "baked": 6 } }
+  COMPACT PROCEDURAL | coverage { "requested": false, "baked": 0, "total": 7, "counts": { "procedural": 7 } } | acquisition { "attempts": 0, "last": {  }, "retained_slots": 0 }
+data_browser | 2 | true | 57.06 | 17.36 / 18.64 / 18.94 / 19.30 | 0 / 0 | 228.0 / 4062.0
+  DATA BAKED | entry setup 161.770 ms | next process 228.765 ms | coverage { "requested": true, "baked": 6, "total": 6, "counts": { "baked": 6 } }
+  COMPACT BAKED | coverage { "requested": true, "baked": 6, "total": 6, "counts": { "baked": 6 } } | acquisition { "attempts": 1, "last": { "exists_us": 453, "resource_us": 12933, "hash_us": 17, "regions_us": 429, "hash_cache_hit": true, "bind_us": 740, "total_us": 14645, "valid": true }, "retained_slots": 6 }
+data_browser | 2 | true | 50.78 | 19.67 / 20.73 / 21.17 / 22.06 | 0 / 0 | 259.0 / 4230.0
+  DATA BAKED | entry setup 120.705 ms | next process 202.868 ms | coverage { "requested": true, "baked": 6, "total": 6, "counts": { "baked": 6 } }
+  COMPACT PROCEDURAL | coverage { "requested": false, "baked": 0, "total": 6, "counts": { "procedural": 6 } } | acquisition { "attempts": 0, "last": {  }, "retained_slots": 0 }
+data_browser | 2 | false | 55.73 | 17.66 / 19.09 / 30.40 / 30.55 | 3 / 3 | 228.0 / 4056.0
+  DATA BAKED | entry setup 151.306 ms | next process 224.506 ms | coverage { "requested": true, "baked": 6, "total": 6, "counts": { "baked": 6 } }
+  COMPACT BAKED | coverage { "requested": true, "baked": 6, "total": 6, "counts": { "baked": 6 } } | acquisition { "attempts": 1, "last": { "exists_us": 453, "resource_us": 12399, "hash_us": 16, "regions_us": 403, "hash_cache_hit": true, "bind_us": 735, "total_us": 14096, "valid": true }, "retained_slots": 6 }
+data_browser | 2 | false | 50.62 | 19.37 / 20.97 / 30.25 / 30.57 | 3 / 3 | 259.0 / 4224.0
+  DATA BAKED | entry setup 127.052 ms | next process 198.202 ms | coverage { "requested": true, "baked": 6, "total": 6, "counts": { "baked": 6 } }
+  COMPACT PROCEDURAL | coverage { "requested": false, "baked": 0, "total": 6, "counts": { "procedural": 6 } } | acquisition { "attempts": 0, "last": {  }, "retained_slots": 0 }
+data_dashboard | 2 | true | 73.81 | 13.50 / 14.23 / 14.56 / 14.79 | 0 / 0 | 162.0 / 3189.0
+  DATA BAKED | entry setup 136.545 ms | next process 189.601 ms | coverage { "requested": true, "baked": 6, "total": 6, "counts": { "baked": 6 } }
+  COMPACT BAKED | coverage { "requested": true, "baked": 6, "total": 6, "counts": { "baked": 6 } } | acquisition { "attempts": 1, "last": { "exists_us": 433, "resource_us": 12766, "hash_us": 16, "regions_us": 404, "hash_cache_hit": true, "bind_us": 703, "total_us": 14403, "valid": true }, "retained_slots": 6 }
+data_dashboard | 2 | true | 63.35 | 15.65 / 16.77 / 17.14 / 17.57 | 0 / 0 | 193.0 / 3357.0
+  DATA BAKED | entry setup 123.560 ms | next process 190.114 ms | coverage { "requested": true, "baked": 6, "total": 6, "counts": { "baked": 6 } }
+  COMPACT PROCEDURAL | coverage { "requested": false, "baked": 0, "total": 6, "counts": { "procedural": 6 } } | acquisition { "attempts": 0, "last": {  }, "retained_slots": 0 }
+data_dashboard | 2 | false | 73.19 | 13.43 / 14.41 / 25.92 / 27.00 | 3 / 3 | 162.0 / 3183.0
+  DATA BAKED | entry setup 150.007 ms | next process 208.001 ms | coverage { "requested": true, "baked": 6, "total": 6, "counts": { "baked": 6 } }
+  COMPACT BAKED | coverage { "requested": true, "baked": 6, "total": 6, "counts": { "baked": 6 } } | acquisition { "attempts": 1, "last": { "exists_us": 791, "resource_us": 16084, "hash_us": 16, "regions_us": 404, "hash_cache_hit": true, "bind_us": 708, "total_us": 18096, "valid": true }, "retained_slots": 6 }
+data_dashboard | 2 | false | 59.09 | 16.42 / 18.88 / 31.95 / 47.01 | 3 / 3 | 193.0 / 3351.0
+  DATA BAKED | entry setup 126.424 ms | next process 181.337 ms | coverage { "requested": true, "baked": 6, "total": 6, "counts": { "baked": 6 } }
+  COMPACT PROCEDURAL | coverage { "requested": false, "baked": 0, "total": 6, "counts": { "procedural": 6 } } | acquisition { "attempts": 0, "last": {  }, "retained_slots": 0 }
+Viewport counters are not GPU timings. Compare paired compact treatments with cartridges held fixed; expanded reader retains seven compact controls.

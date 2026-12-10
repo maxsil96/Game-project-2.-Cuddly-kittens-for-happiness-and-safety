@@ -1,0 +1,4704 @@
+{
+	"cases": [
+		{
+			"cache": {
+				"atlases": [
+					"res://generated/shell_bake/opengl3_angle_1366x768_amber.png"
+				],
+				"profiles": [
+					"res://generated/shell_bake/opengl3_angle_1366x768_amber.tres"
+				]
+			},
+			"expected_baked": 12,
+			"first_expected_frame": 1,
+			"frames": [
+				{
+					"coverage": {
+						"baked": 12,
+						"counts": {
+							"baked": 12
+						},
+						"requested": true,
+						"total": 12
+					},
+					"elapsed_us": 99836,
+					"gap_us": 99836,
+					"window": "(1366, 768)"
+				},
+				{
+					"coverage": {
+						"baked": 12,
+						"counts": {
+							"baked": 12
+						},
+						"requested": true,
+						"total": 12
+					},
+					"elapsed_us": 116318,
+					"gap_us": 16482,
+					"window": "(1366, 768)"
+				},
+				{
+					"coverage": {
+						"baked": 12,
+						"counts": {
+							"baked": 12
+						},
+						"requested": true,
+						"total": 12
+					},
+					"elapsed_us": 132791,
+					"gap_us": 16473,
+					"window": "(1366, 768)"
+				},
+				{
+					"coverage": {
+						"baked": 12,
+						"counts": {
+							"baked": 12
+						},
+						"requested": true,
+						"total": 12
+					},
+					"elapsed_us": 149258,
+					"gap_us": 16467,
+					"window": "(1366, 768)"
+				},
+				{
+					"coverage": {
+						"baked": 12,
+						"counts": {
+							"baked": 12
+						},
+						"requested": true,
+						"total": 12
+					},
+					"elapsed_us": 165856,
+					"gap_us": 16598,
+					"window": "(1366, 768)"
+				},
+				{
+					"coverage": {
+						"baked": 12,
+						"counts": {
+							"baked": 12
+						},
+						"requested": true,
+						"total": 12
+					},
+					"elapsed_us": 184295,
+					"gap_us": 18439,
+					"window": "(1366, 768)"
+				},
+				{
+					"coverage": {
+						"baked": 12,
+						"counts": {
+							"baked": 12
+						},
+						"requested": true,
+						"total": 12
+					},
+					"elapsed_us": 201374,
+					"gap_us": 17079,
+					"window": "(1366, 768)"
+				},
+				{
+					"coverage": {
+						"baked": 12,
+						"counts": {
+							"baked": 12
+						},
+						"requested": true,
+						"total": 12
+					},
+					"elapsed_us": 219821,
+					"gap_us": 18447,
+					"window": "(1366, 768)"
+				}
+			],
+			"live_atlas_objects": 1,
+			"live_profile_objects": 1,
+			"name": "default_startup",
+			"pass": true,
+			"sync_action_us": 3,
+			"texture_bytes_counter": 40147047
+		},
+		{
+			"cache": {
+				"atlases": [],
+				"profiles": []
+			},
+			"expected_baked": 0,
+			"first_expected_frame": 1,
+			"frames": [
+				{
+					"coverage": {
+						"baked": 0,
+						"counts": {
+							"procedural": 12
+						},
+						"requested": false,
+						"total": 12
+					},
+					"elapsed_us": 64781,
+					"gap_us": 64781,
+					"window": "(1366, 768)"
+				},
+				{
+					"coverage": {
+						"baked": 0,
+						"counts": {
+							"procedural": 12
+						},
+						"requested": false,
+						"total": 12
+					},
+					"elapsed_us": 86515,
+					"gap_us": 21734,
+					"window": "(1366, 768)"
+				},
+				{
+					"coverage": {
+						"baked": 0,
+						"counts": {
+							"procedural": 12
+						},
+						"requested": false,
+						"total": 12
+					},
+					"elapsed_us": 110905,
+					"gap_us": 24390,
+					"window": "(1366, 768)"
+				},
+				{
+					"coverage": {
+						"baked": 0,
+						"counts": {
+							"procedural": 12
+						},
+						"requested": false,
+						"total": 12
+					},
+					"elapsed_us": 132729,
+					"gap_us": 21824,
+					"window": "(1366, 768)"
+				},
+				{
+					"coverage": {
+						"baked": 0,
+						"counts": {
+							"procedural": 12
+						},
+						"requested": false,
+						"total": 12
+					},
+					"elapsed_us": 159802,
+					"gap_us": 27073,
+					"window": "(1366, 768)"
+				},
+				{
+					"coverage": {
+						"baked": 0,
+						"counts": {
+							"procedural": 12
+						},
+						"requested": false,
+						"total": 12
+					},
+					"elapsed_us": 182197,
+					"gap_us": 22395,
+					"window": "(1366, 768)"
+				},
+				{
+					"coverage": {
+						"baked": 0,
+						"counts": {
+							"procedural": 12
+						},
+						"requested": false,
+						"total": 12
+					},
+					"elapsed_us": 198301,
+					"gap_us": 16104,
+					"window": "(1366, 768)"
+				},
+				{
+					"coverage": {
+						"baked": 0,
+						"counts": {
+							"procedural": 12
+						},
+						"requested": false,
+						"total": 12
+					},
+					"elapsed_us": 215239,
+					"gap_us": 16938,
+					"window": "(1366, 768)"
+				}
+			],
+			"live_atlas_objects": 0,
+			"live_profile_objects": 0,
+			"name": "initial_procedural",
+			"pass": true,
+			"sync_action_us": 79,
+			"texture_bytes_counter": 36911095
+		},
+		{
+			"cache": {
+				"atlases": [
+					"res://generated/shell_bake/opengl3_angle_1366x768_amber.png"
+				],
+				"profiles": [
+					"res://generated/shell_bake/opengl3_angle_1366x768_amber.tres"
+				]
+			},
+			"expected_baked": 12,
+			"first_expected_frame": 1,
+			"frames": [
+				{
+					"coverage": {
+						"baked": 12,
+						"counts": {
+							"baked": 12
+						},
+						"requested": true,
+						"total": 12
+					},
+					"elapsed_us": 54127,
+					"gap_us": 54127,
+					"window": "(1366, 768)"
+				},
+				{
+					"coverage": {
+						"baked": 12,
+						"counts": {
+							"baked": 12
+						},
+						"requested": true,
+						"total": 12
+					},
+					"elapsed_us": 71691,
+					"gap_us": 17564,
+					"window": "(1366, 768)"
+				},
+				{
+					"coverage": {
+						"baked": 12,
+						"counts": {
+							"baked": 12
+						},
+						"requested": true,
+						"total": 12
+					},
+					"elapsed_us": 90561,
+					"gap_us": 18870,
+					"window": "(1366, 768)"
+				},
+				{
+					"coverage": {
+						"baked": 12,
+						"counts": {
+							"baked": 12
+						},
+						"requested": true,
+						"total": 12
+					},
+					"elapsed_us": 103644,
+					"gap_us": 13083,
+					"window": "(1366, 768)"
+				},
+				{
+					"coverage": {
+						"baked": 12,
+						"counts": {
+							"baked": 12
+						},
+						"requested": true,
+						"total": 12
+					},
+					"elapsed_us": 116427,
+					"gap_us": 12783,
+					"window": "(1366, 768)"
+				},
+				{
+					"coverage": {
+						"baked": 12,
+						"counts": {
+							"baked": 12
+						},
+						"requested": true,
+						"total": 12
+					},
+					"elapsed_us": 130547,
+					"gap_us": 14120,
+					"window": "(1366, 768)"
+				},
+				{
+					"coverage": {
+						"baked": 12,
+						"counts": {
+							"baked": 12
+						},
+						"requested": true,
+						"total": 12
+					},
+					"elapsed_us": 145094,
+					"gap_us": 14547,
+					"window": "(1366, 768)"
+				},
+				{
+					"coverage": {
+						"baked": 12,
+						"counts": {
+							"baked": 12
+						},
+						"requested": true,
+						"total": 12
+					},
+					"elapsed_us": 155946,
+					"gap_us": 10852,
+					"window": "(1366, 768)"
+				}
+			],
+			"live_atlas_objects": 1,
+			"live_profile_objects": 1,
+			"name": "first_enable",
+			"pass": true,
+			"sync_action_us": 84,
+			"texture_bytes_counter": 40147047
+		},
+		{
+			"cache": {
+				"atlases": [
+					"res://generated/shell_bake/opengl3_angle_1366x768_phosphor.png"
+				],
+				"profiles": [
+					"res://generated/shell_bake/opengl3_angle_1366x768_phosphor.tres"
+				]
+			},
+			"expected_baked": 12,
+			"first_expected_frame": 1,
+			"frames": [
+				{
+					"coverage": {
+						"baked": 12,
+						"counts": {
+							"baked": 12
+						},
+						"requested": true,
+						"total": 12
+					},
+					"elapsed_us": 111554,
+					"gap_us": 111554,
+					"window": "(1366, 768)"
+				},
+				{
+					"coverage": {
+						"baked": 12,
+						"counts": {
+							"baked": 12
+						},
+						"requested": true,
+						"total": 12
+					},
+					"elapsed_us": 120666,
+					"gap_us": 9112,
+					"window": "(1366, 768)"
+				},
+				{
+					"coverage": {
+						"baked": 12,
+						"counts": {
+							"baked": 12
+						},
+						"requested": true,
+						"total": 12
+					},
+					"elapsed_us": 130037,
+					"gap_us": 9371,
+					"window": "(1366, 768)"
+				},
+				{
+					"coverage": {
+						"baked": 12,
+						"counts": {
+							"baked": 12
+						},
+						"requested": true,
+						"total": 12
+					},
+					"elapsed_us": 139911,
+					"gap_us": 9874,
+					"window": "(1366, 768)"
+				},
+				{
+					"coverage": {
+						"baked": 12,
+						"counts": {
+							"baked": 12
+						},
+						"requested": true,
+						"total": 12
+					},
+					"elapsed_us": 154285,
+					"gap_us": 14374,
+					"window": "(1366, 768)"
+				},
+				{
+					"coverage": {
+						"baked": 12,
+						"counts": {
+							"baked": 12
+						},
+						"requested": true,
+						"total": 12
+					},
+					"elapsed_us": 171073,
+					"gap_us": 16788,
+					"window": "(1366, 768)"
+				},
+				{
+					"coverage": {
+						"baked": 12,
+						"counts": {
+							"baked": 12
+						},
+						"requested": true,
+						"total": 12
+					},
+					"elapsed_us": 187111,
+					"gap_us": 16038,
+					"window": "(1366, 768)"
+				},
+				{
+					"coverage": {
+						"baked": 12,
+						"counts": {
+							"baked": 12
+						},
+						"requested": true,
+						"total": 12
+					},
+					"elapsed_us": 210349,
+					"gap_us": 23238,
+					"window": "(1366, 768)"
+				}
+			],
+			"live_atlas_objects": 1,
+			"live_profile_objects": 1,
+			"name": "palette_0_phosphor",
+			"pass": true,
+			"sync_action_us": 26360,
+			"texture_bytes_counter": 40147047
+		},
+		{
+			"cache": {
+				"atlases": [
+					"res://generated/shell_bake/opengl3_angle_1366x768_amber.png"
+				],
+				"profiles": [
+					"res://generated/shell_bake/opengl3_angle_1366x768_amber.tres"
+				]
+			},
+			"expected_baked": 12,
+			"first_expected_frame": 1,
+			"frames": [
+				{
+					"coverage": {
+						"baked": 12,
+						"counts": {
+							"baked": 12
+						},
+						"requested": true,
+						"total": 12
+					},
+					"elapsed_us": 105002,
+					"gap_us": 105002,
+					"window": "(1366, 768)"
+				},
+				{
+					"coverage": {
+						"baked": 12,
+						"counts": {
+							"baked": 12
+						},
+						"requested": true,
+						"total": 12
+					},
+					"elapsed_us": 115101,
+					"gap_us": 10099,
+					"window": "(1366, 768)"
+				},
+				{
+					"coverage": {
+						"baked": 12,
+						"counts": {
+							"baked": 12
+						},
+						"requested": true,
+						"total": 12
+					},
+					"elapsed_us": 124914,
+					"gap_us": 9813,
+					"window": "(1366, 768)"
+				},
+				{
+					"coverage": {
+						"baked": 12,
+						"counts": {
+							"baked": 12
+						},
+						"requested": true,
+						"total": 12
+					},
+					"elapsed_us": 134753,
+					"gap_us": 9839,
+					"window": "(1366, 768)"
+				},
+				{
+					"coverage": {
+						"baked": 12,
+						"counts": {
+							"baked": 12
+						},
+						"requested": true,
+						"total": 12
+					},
+					"elapsed_us": 147920,
+					"gap_us": 13167,
+					"window": "(1366, 768)"
+				},
+				{
+					"coverage": {
+						"baked": 12,
+						"counts": {
+							"baked": 12
+						},
+						"requested": true,
+						"total": 12
+					},
+					"elapsed_us": 164110,
+					"gap_us": 16190,
+					"window": "(1366, 768)"
+				},
+				{
+					"coverage": {
+						"baked": 12,
+						"counts": {
+							"baked": 12
+						},
+						"requested": true,
+						"total": 12
+					},
+					"elapsed_us": 181873,
+					"gap_us": 17763,
+					"window": "(1366, 768)"
+				},
+				{
+					"coverage": {
+						"baked": 12,
+						"counts": {
+							"baked": 12
+						},
+						"requested": true,
+						"total": 12
+					},
+					"elapsed_us": 203314,
+					"gap_us": 21441,
+					"window": "(1366, 768)"
+				}
+			],
+			"live_atlas_objects": 1,
+			"live_profile_objects": 1,
+			"name": "palette_0_amber",
+			"pass": true,
+			"sync_action_us": 26547,
+			"texture_bytes_counter": 40147047
+		},
+		{
+			"cache": {
+				"atlases": [
+					"res://generated/shell_bake/opengl3_angle_1366x768_spacecraft_blue.png"
+				],
+				"profiles": [
+					"res://generated/shell_bake/opengl3_angle_1366x768_spacecraft_blue.tres"
+				]
+			},
+			"expected_baked": 12,
+			"first_expected_frame": 1,
+			"frames": [
+				{
+					"coverage": {
+						"baked": 12,
+						"counts": {
+							"baked": 12
+						},
+						"requested": true,
+						"total": 12
+					},
+					"elapsed_us": 102160,
+					"gap_us": 102160,
+					"window": "(1366, 768)"
+				},
+				{
+					"coverage": {
+						"baked": 12,
+						"counts": {
+							"baked": 12
+						},
+						"requested": true,
+						"total": 12
+					},
+					"elapsed_us": 113086,
+					"gap_us": 10926,
+					"window": "(1366, 768)"
+				},
+				{
+					"coverage": {
+						"baked": 12,
+						"counts": {
+							"baked": 12
+						},
+						"requested": true,
+						"total": 12
+					},
+					"elapsed_us": 123779,
+					"gap_us": 10693,
+					"window": "(1366, 768)"
+				},
+				{
+					"coverage": {
+						"baked": 12,
+						"counts": {
+							"baked": 12
+						},
+						"requested": true,
+						"total": 12
+					},
+					"elapsed_us": 134067,
+					"gap_us": 10288,
+					"window": "(1366, 768)"
+				},
+				{
+					"coverage": {
+						"baked": 12,
+						"counts": {
+							"baked": 12
+						},
+						"requested": true,
+						"total": 12
+					},
+					"elapsed_us": 144738,
+					"gap_us": 10671,
+					"window": "(1366, 768)"
+				},
+				{
+					"coverage": {
+						"baked": 12,
+						"counts": {
+							"baked": 12
+						},
+						"requested": true,
+						"total": 12
+					},
+					"elapsed_us": 161278,
+					"gap_us": 16540,
+					"window": "(1366, 768)"
+				},
+				{
+					"coverage": {
+						"baked": 12,
+						"counts": {
+							"baked": 12
+						},
+						"requested": true,
+						"total": 12
+					},
+					"elapsed_us": 177736,
+					"gap_us": 16458,
+					"window": "(1366, 768)"
+				},
+				{
+					"coverage": {
+						"baked": 12,
+						"counts": {
+							"baked": 12
+						},
+						"requested": true,
+						"total": 12
+					},
+					"elapsed_us": 194490,
+					"gap_us": 16754,
+					"window": "(1366, 768)"
+				}
+			],
+			"live_atlas_objects": 1,
+			"live_profile_objects": 1,
+			"name": "palette_0_spacecraft_blue",
+			"pass": true,
+			"sync_action_us": 24977,
+			"texture_bytes_counter": 40147047
+		},
+		{
+			"cache": {
+				"atlases": [
+					"res://generated/shell_bake/opengl3_angle_1366x768_avionics_white.png"
+				],
+				"profiles": [
+					"res://generated/shell_bake/opengl3_angle_1366x768_avionics_white.tres"
+				]
+			},
+			"expected_baked": 12,
+			"first_expected_frame": 1,
+			"frames": [
+				{
+					"coverage": {
+						"baked": 12,
+						"counts": {
+							"baked": 12
+						},
+						"requested": true,
+						"total": 12
+					},
+					"elapsed_us": 108747,
+					"gap_us": 108747,
+					"window": "(1366, 768)"
+				},
+				{
+					"coverage": {
+						"baked": 12,
+						"counts": {
+							"baked": 12
+						},
+						"requested": true,
+						"total": 12
+					},
+					"elapsed_us": 121454,
+					"gap_us": 12707,
+					"window": "(1366, 768)"
+				},
+				{
+					"coverage": {
+						"baked": 12,
+						"counts": {
+							"baked": 12
+						},
+						"requested": true,
+						"total": 12
+					},
+					"elapsed_us": 131369,
+					"gap_us": 9915,
+					"window": "(1366, 768)"
+				},
+				{
+					"coverage": {
+						"baked": 12,
+						"counts": {
+							"baked": 12
+						},
+						"requested": true,
+						"total": 12
+					},
+					"elapsed_us": 141292,
+					"gap_us": 9923,
+					"window": "(1366, 768)"
+				},
+				{
+					"coverage": {
+						"baked": 12,
+						"counts": {
+							"baked": 12
+						},
+						"requested": true,
+						"total": 12
+					},
+					"elapsed_us": 150948,
+					"gap_us": 9656,
+					"window": "(1366, 768)"
+				},
+				{
+					"coverage": {
+						"baked": 12,
+						"counts": {
+							"baked": 12
+						},
+						"requested": true,
+						"total": 12
+					},
+					"elapsed_us": 167774,
+					"gap_us": 16826,
+					"window": "(1366, 768)"
+				},
+				{
+					"coverage": {
+						"baked": 12,
+						"counts": {
+							"baked": 12
+						},
+						"requested": true,
+						"total": 12
+					},
+					"elapsed_us": 184016,
+					"gap_us": 16242,
+					"window": "(1366, 768)"
+				},
+				{
+					"coverage": {
+						"baked": 12,
+						"counts": {
+							"baked": 12
+						},
+						"requested": true,
+						"total": 12
+					},
+					"elapsed_us": 206234,
+					"gap_us": 22218,
+					"window": "(1366, 768)"
+				}
+			],
+			"live_atlas_objects": 1,
+			"live_profile_objects": 1,
+			"name": "palette_0_avionics_white",
+			"pass": true,
+			"sync_action_us": 30302,
+			"texture_bytes_counter": 40147047
+		},
+		{
+			"cache": {
+				"atlases": [
+					"res://generated/shell_bake/opengl3_angle_1366x768_phosphor.png"
+				],
+				"profiles": [
+					"res://generated/shell_bake/opengl3_angle_1366x768_phosphor.tres"
+				]
+			},
+			"expected_baked": 12,
+			"first_expected_frame": 1,
+			"frames": [
+				{
+					"coverage": {
+						"baked": 12,
+						"counts": {
+							"baked": 12
+						},
+						"requested": true,
+						"total": 12
+					},
+					"elapsed_us": 104618,
+					"gap_us": 104618,
+					"window": "(1366, 768)"
+				},
+				{
+					"coverage": {
+						"baked": 12,
+						"counts": {
+							"baked": 12
+						},
+						"requested": true,
+						"total": 12
+					},
+					"elapsed_us": 114712,
+					"gap_us": 10094,
+					"window": "(1366, 768)"
+				},
+				{
+					"coverage": {
+						"baked": 12,
+						"counts": {
+							"baked": 12
+						},
+						"requested": true,
+						"total": 12
+					},
+					"elapsed_us": 125381,
+					"gap_us": 10669,
+					"window": "(1366, 768)"
+				},
+				{
+					"coverage": {
+						"baked": 12,
+						"counts": {
+							"baked": 12
+						},
+						"requested": true,
+						"total": 12
+					},
+					"elapsed_us": 134820,
+					"gap_us": 9439,
+					"window": "(1366, 768)"
+				},
+				{
+					"coverage": {
+						"baked": 12,
+						"counts": {
+							"baked": 12
+						},
+						"requested": true,
+						"total": 12
+					},
+					"elapsed_us": 147053,
+					"gap_us": 12233,
+					"window": "(1366, 768)"
+				},
+				{
+					"coverage": {
+						"baked": 12,
+						"counts": {
+							"baked": 12
+						},
+						"requested": true,
+						"total": 12
+					},
+					"elapsed_us": 163793,
+					"gap_us": 16740,
+					"window": "(1366, 768)"
+				},
+				{
+					"coverage": {
+						"baked": 12,
+						"counts": {
+							"baked": 12
+						},
+						"requested": true,
+						"total": 12
+					},
+					"elapsed_us": 180547,
+					"gap_us": 16754,
+					"window": "(1366, 768)"
+				},
+				{
+					"coverage": {
+						"baked": 12,
+						"counts": {
+							"baked": 12
+						},
+						"requested": true,
+						"total": 12
+					},
+					"elapsed_us": 203025,
+					"gap_us": 22478,
+					"window": "(1366, 768)"
+				}
+			],
+			"live_atlas_objects": 1,
+			"live_profile_objects": 1,
+			"name": "palette_1_phosphor",
+			"pass": true,
+			"sync_action_us": 26103,
+			"texture_bytes_counter": 40147047
+		},
+		{
+			"cache": {
+				"atlases": [
+					"res://generated/shell_bake/opengl3_angle_1366x768_amber.png"
+				],
+				"profiles": [
+					"res://generated/shell_bake/opengl3_angle_1366x768_amber.tres"
+				]
+			},
+			"expected_baked": 12,
+			"first_expected_frame": 1,
+			"frames": [
+				{
+					"coverage": {
+						"baked": 12,
+						"counts": {
+							"baked": 12
+						},
+						"requested": true,
+						"total": 12
+					},
+					"elapsed_us": 106082,
+					"gap_us": 106082,
+					"window": "(1366, 768)"
+				},
+				{
+					"coverage": {
+						"baked": 12,
+						"counts": {
+							"baked": 12
+						},
+						"requested": true,
+						"total": 12
+					},
+					"elapsed_us": 116089,
+					"gap_us": 10007,
+					"window": "(1366, 768)"
+				},
+				{
+					"coverage": {
+						"baked": 12,
+						"counts": {
+							"baked": 12
+						},
+						"requested": true,
+						"total": 12
+					},
+					"elapsed_us": 125694,
+					"gap_us": 9605,
+					"window": "(1366, 768)"
+				},
+				{
+					"coverage": {
+						"baked": 12,
+						"counts": {
+							"baked": 12
+						},
+						"requested": true,
+						"total": 12
+					},
+					"elapsed_us": 135380,
+					"gap_us": 9686,
+					"window": "(1366, 768)"
+				},
+				{
+					"coverage": {
+						"baked": 12,
+						"counts": {
+							"baked": 12
+						},
+						"requested": true,
+						"total": 12
+					},
+					"elapsed_us": 149319,
+					"gap_us": 13939,
+					"window": "(1366, 768)"
+				},
+				{
+					"coverage": {
+						"baked": 12,
+						"counts": {
+							"baked": 12
+						},
+						"requested": true,
+						"total": 12
+					},
+					"elapsed_us": 165323,
+					"gap_us": 16004,
+					"window": "(1366, 768)"
+				},
+				{
+					"coverage": {
+						"baked": 12,
+						"counts": {
+							"baked": 12
+						},
+						"requested": true,
+						"total": 12
+					},
+					"elapsed_us": 181700,
+					"gap_us": 16377,
+					"window": "(1366, 768)"
+				},
+				{
+					"coverage": {
+						"baked": 12,
+						"counts": {
+							"baked": 12
+						},
+						"requested": true,
+						"total": 12
+					},
+					"elapsed_us": 204249,
+					"gap_us": 22549,
+					"window": "(1366, 768)"
+				}
+			],
+			"live_atlas_objects": 1,
+			"live_profile_objects": 1,
+			"name": "palette_1_amber",
+			"pass": true,
+			"sync_action_us": 26707,
+			"texture_bytes_counter": 40147047
+		},
+		{
+			"cache": {
+				"atlases": [
+					"res://generated/shell_bake/opengl3_angle_1366x768_spacecraft_blue.png"
+				],
+				"profiles": [
+					"res://generated/shell_bake/opengl3_angle_1366x768_spacecraft_blue.tres"
+				]
+			},
+			"expected_baked": 12,
+			"first_expected_frame": 1,
+			"frames": [
+				{
+					"coverage": {
+						"baked": 12,
+						"counts": {
+							"baked": 12
+						},
+						"requested": true,
+						"total": 12
+					},
+					"elapsed_us": 108217,
+					"gap_us": 108217,
+					"window": "(1366, 768)"
+				},
+				{
+					"coverage": {
+						"baked": 12,
+						"counts": {
+							"baked": 12
+						},
+						"requested": true,
+						"total": 12
+					},
+					"elapsed_us": 118070,
+					"gap_us": 9853,
+					"window": "(1366, 768)"
+				},
+				{
+					"coverage": {
+						"baked": 12,
+						"counts": {
+							"baked": 12
+						},
+						"requested": true,
+						"total": 12
+					},
+					"elapsed_us": 128523,
+					"gap_us": 10453,
+					"window": "(1366, 768)"
+				},
+				{
+					"coverage": {
+						"baked": 12,
+						"counts": {
+							"baked": 12
+						},
+						"requested": true,
+						"total": 12
+					},
+					"elapsed_us": 138107,
+					"gap_us": 9584,
+					"window": "(1366, 768)"
+				},
+				{
+					"coverage": {
+						"baked": 12,
+						"counts": {
+							"baked": 12
+						},
+						"requested": true,
+						"total": 12
+					},
+					"elapsed_us": 151273,
+					"gap_us": 13166,
+					"window": "(1366, 768)"
+				},
+				{
+					"coverage": {
+						"baked": 12,
+						"counts": {
+							"baked": 12
+						},
+						"requested": true,
+						"total": 12
+					},
+					"elapsed_us": 167192,
+					"gap_us": 15919,
+					"window": "(1366, 768)"
+				},
+				{
+					"coverage": {
+						"baked": 12,
+						"counts": {
+							"baked": 12
+						},
+						"requested": true,
+						"total": 12
+					},
+					"elapsed_us": 183549,
+					"gap_us": 16357,
+					"window": "(1366, 768)"
+				},
+				{
+					"coverage": {
+						"baked": 12,
+						"counts": {
+							"baked": 12
+						},
+						"requested": true,
+						"total": 12
+					},
+					"elapsed_us": 206511,
+					"gap_us": 22962,
+					"window": "(1366, 768)"
+				}
+			],
+			"live_atlas_objects": 1,
+			"live_profile_objects": 1,
+			"name": "palette_1_spacecraft_blue",
+			"pass": true,
+			"sync_action_us": 31205,
+			"texture_bytes_counter": 40147047
+		},
+		{
+			"cache": {
+				"atlases": [
+					"res://generated/shell_bake/opengl3_angle_1366x768_avionics_white.png"
+				],
+				"profiles": [
+					"res://generated/shell_bake/opengl3_angle_1366x768_avionics_white.tres"
+				]
+			},
+			"expected_baked": 12,
+			"first_expected_frame": 1,
+			"frames": [
+				{
+					"coverage": {
+						"baked": 12,
+						"counts": {
+							"baked": 12
+						},
+						"requested": true,
+						"total": 12
+					},
+					"elapsed_us": 104255,
+					"gap_us": 104255,
+					"window": "(1366, 768)"
+				},
+				{
+					"coverage": {
+						"baked": 12,
+						"counts": {
+							"baked": 12
+						},
+						"requested": true,
+						"total": 12
+					},
+					"elapsed_us": 115335,
+					"gap_us": 11080,
+					"window": "(1366, 768)"
+				},
+				{
+					"coverage": {
+						"baked": 12,
+						"counts": {
+							"baked": 12
+						},
+						"requested": true,
+						"total": 12
+					},
+					"elapsed_us": 125225,
+					"gap_us": 9890,
+					"window": "(1366, 768)"
+				},
+				{
+					"coverage": {
+						"baked": 12,
+						"counts": {
+							"baked": 12
+						},
+						"requested": true,
+						"total": 12
+					},
+					"elapsed_us": 135657,
+					"gap_us": 10432,
+					"window": "(1366, 768)"
+				},
+				{
+					"coverage": {
+						"baked": 12,
+						"counts": {
+							"baked": 12
+						},
+						"requested": true,
+						"total": 12
+					},
+					"elapsed_us": 146996,
+					"gap_us": 11339,
+					"window": "(1366, 768)"
+				},
+				{
+					"coverage": {
+						"baked": 12,
+						"counts": {
+							"baked": 12
+						},
+						"requested": true,
+						"total": 12
+					},
+					"elapsed_us": 163565,
+					"gap_us": 16569,
+					"window": "(1366, 768)"
+				},
+				{
+					"coverage": {
+						"baked": 12,
+						"counts": {
+							"baked": 12
+						},
+						"requested": true,
+						"total": 12
+					},
+					"elapsed_us": 180432,
+					"gap_us": 16867,
+					"window": "(1366, 768)"
+				},
+				{
+					"coverage": {
+						"baked": 12,
+						"counts": {
+							"baked": 12
+						},
+						"requested": true,
+						"total": 12
+					},
+					"elapsed_us": 202671,
+					"gap_us": 22239,
+					"window": "(1366, 768)"
+				}
+			],
+			"live_atlas_objects": 1,
+			"live_profile_objects": 1,
+			"name": "palette_1_avionics_white",
+			"pass": true,
+			"sync_action_us": 25592,
+			"texture_bytes_counter": 40147047
+		},
+		{
+			"cache": {
+				"atlases": [
+					"res://generated/shell_bake/opengl3_angle_1366x768_avionics_white.png"
+				],
+				"profiles": [
+					"res://generated/shell_bake/opengl3_angle_1366x768_avionics_white.tres"
+				]
+			},
+			"expected_baked": 12,
+			"first_expected_frame": 1,
+			"frames": [
+				{
+					"coverage": {
+						"baked": 12,
+						"counts": {
+							"baked": 12
+						},
+						"requested": true,
+						"total": 12
+					},
+					"elapsed_us": 43235,
+					"gap_us": 43235,
+					"window": "(1366, 768)"
+				},
+				{
+					"coverage": {
+						"baked": 12,
+						"counts": {
+							"baked": 12
+						},
+						"requested": true,
+						"total": 12
+					},
+					"elapsed_us": 52660,
+					"gap_us": 9425,
+					"window": "(1366, 768)"
+				},
+				{
+					"coverage": {
+						"baked": 12,
+						"counts": {
+							"baked": 12
+						},
+						"requested": true,
+						"total": 12
+					},
+					"elapsed_us": 63120,
+					"gap_us": 10460,
+					"window": "(1366, 768)"
+				},
+				{
+					"coverage": {
+						"baked": 12,
+						"counts": {
+							"baked": 12
+						},
+						"requested": true,
+						"total": 12
+					},
+					"elapsed_us": 73362,
+					"gap_us": 10242,
+					"window": "(1366, 768)"
+				},
+				{
+					"coverage": {
+						"baked": 12,
+						"counts": {
+							"baked": 12
+						},
+						"requested": true,
+						"total": 12
+					},
+					"elapsed_us": 85735,
+					"gap_us": 12373,
+					"window": "(1366, 768)"
+				},
+				{
+					"coverage": {
+						"baked": 12,
+						"counts": {
+							"baked": 12
+						},
+						"requested": true,
+						"total": 12
+					},
+					"elapsed_us": 102510,
+					"gap_us": 16775,
+					"window": "(1366, 768)"
+				},
+				{
+					"coverage": {
+						"baked": 12,
+						"counts": {
+							"baked": 12
+						},
+						"requested": true,
+						"total": 12
+					},
+					"elapsed_us": 119098,
+					"gap_us": 16588,
+					"window": "(1366, 768)"
+				},
+				{
+					"coverage": {
+						"baked": 12,
+						"counts": {
+							"baked": 12
+						},
+						"requested": true,
+						"total": 12
+					},
+					"elapsed_us": 135832,
+					"gap_us": 16734,
+					"window": "(1366, 768)"
+				}
+			],
+			"live_atlas_objects": 1,
+			"live_profile_objects": 1,
+			"name": "entry_home",
+			"pass": true,
+			"sync_action_us": 18616,
+			"texture_bytes_counter": 40147047
+		},
+		{
+			"cache": {
+				"atlases": [
+					"res://generated/shell_bake/opengl3_angle_1366x768_avionics_white.png"
+				],
+				"profiles": [
+					"res://generated/shell_bake/opengl3_angle_1366x768_avionics_white.tres"
+				]
+			},
+			"expected_baked": 12,
+			"first_expected_frame": 1,
+			"frames": [
+				{
+					"coverage": {
+						"baked": 12,
+						"counts": {
+							"baked": 12
+						},
+						"requested": true,
+						"total": 12
+					},
+					"elapsed_us": 155025,
+					"gap_us": 155025,
+					"window": "(1366, 768)"
+				},
+				{
+					"coverage": {
+						"baked": 12,
+						"counts": {
+							"baked": 12
+						},
+						"requested": true,
+						"total": 12
+					},
+					"elapsed_us": 166162,
+					"gap_us": 11137,
+					"window": "(1366, 768)"
+				},
+				{
+					"coverage": {
+						"baked": 12,
+						"counts": {
+							"baked": 12
+						},
+						"requested": true,
+						"total": 12
+					},
+					"elapsed_us": 176977,
+					"gap_us": 10815,
+					"window": "(1366, 768)"
+				},
+				{
+					"coverage": {
+						"baked": 12,
+						"counts": {
+							"baked": 12
+						},
+						"requested": true,
+						"total": 12
+					},
+					"elapsed_us": 190117,
+					"gap_us": 13140,
+					"window": "(1366, 768)"
+				},
+				{
+					"coverage": {
+						"baked": 12,
+						"counts": {
+							"baked": 12
+						},
+						"requested": true,
+						"total": 12
+					},
+					"elapsed_us": 202089,
+					"gap_us": 11972,
+					"window": "(1366, 768)"
+				},
+				{
+					"coverage": {
+						"baked": 12,
+						"counts": {
+							"baked": 12
+						},
+						"requested": true,
+						"total": 12
+					},
+					"elapsed_us": 217779,
+					"gap_us": 15690,
+					"window": "(1366, 768)"
+				},
+				{
+					"coverage": {
+						"baked": 12,
+						"counts": {
+							"baked": 12
+						},
+						"requested": true,
+						"total": 12
+					},
+					"elapsed_us": 232389,
+					"gap_us": 14610,
+					"window": "(1366, 768)"
+				},
+				{
+					"coverage": {
+						"baked": 12,
+						"counts": {
+							"baked": 12
+						},
+						"requested": true,
+						"total": 12
+					},
+					"elapsed_us": 249130,
+					"gap_us": 16741,
+					"window": "(1366, 768)"
+				}
+			],
+			"live_atlas_objects": 1,
+			"live_profile_objects": 1,
+			"name": "entry_data",
+			"pass": true,
+			"sync_action_us": 80324,
+			"texture_bytes_counter": 40548447
+		},
+		{
+			"cache": {
+				"atlases": [
+					"res://generated/shell_bake/opengl3_angle_1366x768_avionics_white.png"
+				],
+				"profiles": [
+					"res://generated/shell_bake/opengl3_angle_1366x768_avionics_white.tres"
+				]
+			},
+			"expected_baked": 12,
+			"first_expected_frame": 1,
+			"frames": [
+				{
+					"coverage": {
+						"baked": 12,
+						"counts": {
+							"baked": 12
+						},
+						"requested": true,
+						"total": 12
+					},
+					"elapsed_us": 185804,
+					"gap_us": 185804,
+					"window": "(1366, 768)"
+				},
+				{
+					"coverage": {
+						"baked": 12,
+						"counts": {
+							"baked": 12
+						},
+						"requested": true,
+						"total": 12
+					},
+					"elapsed_us": 203579,
+					"gap_us": 17775,
+					"window": "(1366, 768)"
+				},
+				{
+					"coverage": {
+						"baked": 12,
+						"counts": {
+							"baked": 12
+						},
+						"requested": true,
+						"total": 12
+					},
+					"elapsed_us": 220595,
+					"gap_us": 17016,
+					"window": "(1366, 768)"
+				},
+				{
+					"coverage": {
+						"baked": 12,
+						"counts": {
+							"baked": 12
+						},
+						"requested": true,
+						"total": 12
+					},
+					"elapsed_us": 236846,
+					"gap_us": 16251,
+					"window": "(1366, 768)"
+				},
+				{
+					"coverage": {
+						"baked": 12,
+						"counts": {
+							"baked": 12
+						},
+						"requested": true,
+						"total": 12
+					},
+					"elapsed_us": 254514,
+					"gap_us": 17668,
+					"window": "(1366, 768)"
+				},
+				{
+					"coverage": {
+						"baked": 12,
+						"counts": {
+							"baked": 12
+						},
+						"requested": true,
+						"total": 12
+					},
+					"elapsed_us": 271027,
+					"gap_us": 16513,
+					"window": "(1366, 768)"
+				},
+				{
+					"coverage": {
+						"baked": 12,
+						"counts": {
+							"baked": 12
+						},
+						"requested": true,
+						"total": 12
+					},
+					"elapsed_us": 287698,
+					"gap_us": 16671,
+					"window": "(1366, 768)"
+				},
+				{
+					"coverage": {
+						"baked": 12,
+						"counts": {
+							"baked": 12
+						},
+						"requested": true,
+						"total": 12
+					},
+					"elapsed_us": 305414,
+					"gap_us": 17716,
+					"window": "(1366, 768)"
+				}
+			],
+			"live_atlas_objects": 1,
+			"live_profile_objects": 1,
+			"name": "entry_electrical",
+			"pass": true,
+			"sync_action_us": 9960,
+			"texture_bytes_counter": 40686199
+		},
+		{
+			"cache": {
+				"atlases": [
+					"res://generated/shell_bake/opengl3_angle_1366x768_avionics_white.png"
+				],
+				"profiles": [
+					"res://generated/shell_bake/opengl3_angle_1366x768_avionics_white.tres"
+				]
+			},
+			"expected_baked": 12,
+			"first_expected_frame": 1,
+			"frames": [
+				{
+					"coverage": {
+						"baked": 12,
+						"counts": {
+							"baked": 12
+						},
+						"requested": true,
+						"total": 12
+					},
+					"elapsed_us": 452031,
+					"gap_us": 452031,
+					"window": "(1366, 768)"
+				},
+				{
+					"coverage": {
+						"baked": 12,
+						"counts": {
+							"baked": 12
+						},
+						"requested": true,
+						"total": 12
+					},
+					"elapsed_us": 476101,
+					"gap_us": 24070,
+					"window": "(1366, 768)"
+				},
+				{
+					"coverage": {
+						"baked": 12,
+						"counts": {
+							"baked": 12
+						},
+						"requested": true,
+						"total": 12
+					},
+					"elapsed_us": 497397,
+					"gap_us": 21296,
+					"window": "(1366, 768)"
+				},
+				{
+					"coverage": {
+						"baked": 12,
+						"counts": {
+							"baked": 12
+						},
+						"requested": true,
+						"total": 12
+					},
+					"elapsed_us": 520291,
+					"gap_us": 22894,
+					"window": "(1366, 768)"
+				},
+				{
+					"coverage": {
+						"baked": 12,
+						"counts": {
+							"baked": 12
+						},
+						"requested": true,
+						"total": 12
+					},
+					"elapsed_us": 544210,
+					"gap_us": 23919,
+					"window": "(1366, 768)"
+				},
+				{
+					"coverage": {
+						"baked": 12,
+						"counts": {
+							"baked": 12
+						},
+						"requested": true,
+						"total": 12
+					},
+					"elapsed_us": 566310,
+					"gap_us": 22100,
+					"window": "(1366, 768)"
+				},
+				{
+					"coverage": {
+						"baked": 12,
+						"counts": {
+							"baked": 12
+						},
+						"requested": true,
+						"total": 12
+					},
+					"elapsed_us": 587882,
+					"gap_us": 21572,
+					"window": "(1366, 768)"
+				},
+				{
+					"coverage": {
+						"baked": 12,
+						"counts": {
+							"baked": 12
+						},
+						"requested": true,
+						"total": 12
+					},
+					"elapsed_us": 607978,
+					"gap_us": 20096,
+					"window": "(1366, 768)"
+				}
+			],
+			"live_atlas_objects": 1,
+			"live_profile_objects": 1,
+			"name": "entry_communications",
+			"pass": true,
+			"sync_action_us": 130958,
+			"texture_bytes_counter": 40736927
+		},
+		{
+			"cache": {
+				"atlases": [
+					"res://generated/shell_bake/opengl3_angle_1366x768_avionics_white.png"
+				],
+				"profiles": [
+					"res://generated/shell_bake/opengl3_angle_1366x768_avionics_white.tres"
+				]
+			},
+			"expected_baked": 12,
+			"first_expected_frame": 1,
+			"frames": [
+				{
+					"coverage": {
+						"baked": 12,
+						"counts": {
+							"baked": 12
+						},
+						"requested": true,
+						"total": 12
+					},
+					"elapsed_us": 115301,
+					"gap_us": 115301,
+					"window": "(1366, 768)"
+				},
+				{
+					"coverage": {
+						"baked": 12,
+						"counts": {
+							"baked": 12
+						},
+						"requested": true,
+						"total": 12
+					},
+					"elapsed_us": 130731,
+					"gap_us": 15430,
+					"window": "(1366, 768)"
+				},
+				{
+					"coverage": {
+						"baked": 12,
+						"counts": {
+							"baked": 12
+						},
+						"requested": true,
+						"total": 12
+					},
+					"elapsed_us": 148257,
+					"gap_us": 17526,
+					"window": "(1366, 768)"
+				},
+				{
+					"coverage": {
+						"baked": 12,
+						"counts": {
+							"baked": 12
+						},
+						"requested": true,
+						"total": 12
+					},
+					"elapsed_us": 165057,
+					"gap_us": 16800,
+					"window": "(1366, 768)"
+				},
+				{
+					"coverage": {
+						"baked": 12,
+						"counts": {
+							"baked": 12
+						},
+						"requested": true,
+						"total": 12
+					},
+					"elapsed_us": 181803,
+					"gap_us": 16746,
+					"window": "(1366, 768)"
+				},
+				{
+					"coverage": {
+						"baked": 12,
+						"counts": {
+							"baked": 12
+						},
+						"requested": true,
+						"total": 12
+					},
+					"elapsed_us": 198857,
+					"gap_us": 17054,
+					"window": "(1366, 768)"
+				},
+				{
+					"coverage": {
+						"baked": 12,
+						"counts": {
+							"baked": 12
+						},
+						"requested": true,
+						"total": 12
+					},
+					"elapsed_us": 214904,
+					"gap_us": 16047,
+					"window": "(1366, 768)"
+				},
+				{
+					"coverage": {
+						"baked": 12,
+						"counts": {
+							"baked": 12
+						},
+						"requested": true,
+						"total": 12
+					},
+					"elapsed_us": 231734,
+					"gap_us": 16830,
+					"window": "(1366, 768)"
+				}
+			],
+			"live_atlas_objects": 1,
+			"live_profile_objects": 1,
+			"name": "entry_logistics",
+			"pass": true,
+			"sync_action_us": 7360,
+			"texture_bytes_counter": 40736927
+		},
+		{
+			"cache": {
+				"atlases": [
+					"res://generated/shell_bake/opengl3_angle_1366x768_avionics_white.png"
+				],
+				"profiles": [
+					"res://generated/shell_bake/opengl3_angle_1366x768_avionics_white.tres"
+				]
+			},
+			"expected_baked": 12,
+			"first_expected_frame": 1,
+			"frames": [
+				{
+					"coverage": {
+						"baked": 12,
+						"counts": {
+							"baked": 12
+						},
+						"requested": true,
+						"total": 12
+					},
+					"elapsed_us": 134094,
+					"gap_us": 134094,
+					"window": "(1366, 768)"
+				},
+				{
+					"coverage": {
+						"baked": 12,
+						"counts": {
+							"baked": 12
+						},
+						"requested": true,
+						"total": 12
+					},
+					"elapsed_us": 155136,
+					"gap_us": 21042,
+					"window": "(1366, 768)"
+				},
+				{
+					"coverage": {
+						"baked": 12,
+						"counts": {
+							"baked": 12
+						},
+						"requested": true,
+						"total": 12
+					},
+					"elapsed_us": 175594,
+					"gap_us": 20458,
+					"window": "(1366, 768)"
+				},
+				{
+					"coverage": {
+						"baked": 12,
+						"counts": {
+							"baked": 12
+						},
+						"requested": true,
+						"total": 12
+					},
+					"elapsed_us": 192486,
+					"gap_us": 16892,
+					"window": "(1366, 768)"
+				},
+				{
+					"coverage": {
+						"baked": 12,
+						"counts": {
+							"baked": 12
+						},
+						"requested": true,
+						"total": 12
+					},
+					"elapsed_us": 211964,
+					"gap_us": 19478,
+					"window": "(1366, 768)"
+				},
+				{
+					"coverage": {
+						"baked": 12,
+						"counts": {
+							"baked": 12
+						},
+						"requested": true,
+						"total": 12
+					},
+					"elapsed_us": 231225,
+					"gap_us": 19261,
+					"window": "(1366, 768)"
+				},
+				{
+					"coverage": {
+						"baked": 12,
+						"counts": {
+							"baked": 12
+						},
+						"requested": true,
+						"total": 12
+					},
+					"elapsed_us": 250887,
+					"gap_us": 19662,
+					"window": "(1366, 768)"
+				},
+				{
+					"coverage": {
+						"baked": 12,
+						"counts": {
+							"baked": 12
+						},
+						"requested": true,
+						"total": 12
+					},
+					"elapsed_us": 269351,
+					"gap_us": 18464,
+					"window": "(1366, 768)"
+				}
+			],
+			"live_atlas_objects": 1,
+			"live_profile_objects": 1,
+			"name": "entry_logistics_service",
+			"pass": true,
+			"sync_action_us": 21113,
+			"texture_bytes_counter": 40914241
+		},
+		{
+			"cache": {
+				"atlases": [
+					"res://generated/shell_bake/opengl3_angle_1366x768_avionics_white.png"
+				],
+				"profiles": [
+					"res://generated/shell_bake/opengl3_angle_1366x768_avionics_white.tres"
+				]
+			},
+			"expected_baked": 12,
+			"first_expected_frame": 1,
+			"frames": [
+				{
+					"coverage": {
+						"baked": 12,
+						"counts": {
+							"baked": 12
+						},
+						"requested": true,
+						"total": 12
+					},
+					"elapsed_us": 54156,
+					"gap_us": 54156,
+					"window": "(1366, 768)"
+				},
+				{
+					"coverage": {
+						"baked": 12,
+						"counts": {
+							"baked": 12
+						},
+						"requested": true,
+						"total": 12
+					},
+					"elapsed_us": 65038,
+					"gap_us": 10882,
+					"window": "(1366, 768)"
+				},
+				{
+					"coverage": {
+						"baked": 12,
+						"counts": {
+							"baked": 12
+						},
+						"requested": true,
+						"total": 12
+					},
+					"elapsed_us": 76546,
+					"gap_us": 11508,
+					"window": "(1366, 768)"
+				},
+				{
+					"coverage": {
+						"baked": 12,
+						"counts": {
+							"baked": 12
+						},
+						"requested": true,
+						"total": 12
+					},
+					"elapsed_us": 86955,
+					"gap_us": 10409,
+					"window": "(1366, 768)"
+				},
+				{
+					"coverage": {
+						"baked": 12,
+						"counts": {
+							"baked": 12
+						},
+						"requested": true,
+						"total": 12
+					},
+					"elapsed_us": 97477,
+					"gap_us": 10522,
+					"window": "(1366, 768)"
+				},
+				{
+					"coverage": {
+						"baked": 12,
+						"counts": {
+							"baked": 12
+						},
+						"requested": true,
+						"total": 12
+					},
+					"elapsed_us": 114121,
+					"gap_us": 16644,
+					"window": "(1366, 768)"
+				},
+				{
+					"coverage": {
+						"baked": 12,
+						"counts": {
+							"baked": 12
+						},
+						"requested": true,
+						"total": 12
+					},
+					"elapsed_us": 130569,
+					"gap_us": 16448,
+					"window": "(1366, 768)"
+				},
+				{
+					"coverage": {
+						"baked": 12,
+						"counts": {
+							"baked": 12
+						},
+						"requested": true,
+						"total": 12
+					},
+					"elapsed_us": 148027,
+					"gap_us": 17458,
+					"window": "(1366, 768)"
+				}
+			],
+			"live_atlas_objects": 1,
+			"live_profile_objects": 1,
+			"name": "entry_home",
+			"pass": true,
+			"sync_action_us": 21822,
+			"texture_bytes_counter": 40914241
+		},
+		{
+			"cache": {
+				"atlases": [
+					"res://generated/shell_bake/opengl3_angle_1366x768_avionics_white.png"
+				],
+				"profiles": [
+					"res://generated/shell_bake/opengl3_angle_1366x768_avionics_white.tres"
+				]
+			},
+			"expected_baked": 12,
+			"first_expected_frame": 1,
+			"frames": [
+				{
+					"coverage": {
+						"baked": 12,
+						"counts": {
+							"baked": 12
+						},
+						"requested": true,
+						"total": 12
+					},
+					"elapsed_us": 422314,
+					"gap_us": 422314,
+					"window": "(1366, 768)"
+				},
+				{
+					"coverage": {
+						"baked": 12,
+						"counts": {
+							"baked": 12
+						},
+						"requested": true,
+						"total": 12
+					},
+					"elapsed_us": 443624,
+					"gap_us": 21310,
+					"window": "(1366, 768)"
+				},
+				{
+					"coverage": {
+						"baked": 12,
+						"counts": {
+							"baked": 12
+						},
+						"requested": true,
+						"total": 12
+					},
+					"elapsed_us": 467557,
+					"gap_us": 23933,
+					"window": "(1366, 768)"
+				},
+				{
+					"coverage": {
+						"baked": 12,
+						"counts": {
+							"baked": 12
+						},
+						"requested": true,
+						"total": 12
+					},
+					"elapsed_us": 490946,
+					"gap_us": 23389,
+					"window": "(1366, 768)"
+				},
+				{
+					"coverage": {
+						"baked": 12,
+						"counts": {
+							"baked": 12
+						},
+						"requested": true,
+						"total": 12
+					},
+					"elapsed_us": 511543,
+					"gap_us": 20597,
+					"window": "(1366, 768)"
+				},
+				{
+					"coverage": {
+						"baked": 12,
+						"counts": {
+							"baked": 12
+						},
+						"requested": true,
+						"total": 12
+					},
+					"elapsed_us": 534909,
+					"gap_us": 23366,
+					"window": "(1366, 768)"
+				},
+				{
+					"coverage": {
+						"baked": 12,
+						"counts": {
+							"baked": 12
+						},
+						"requested": true,
+						"total": 12
+					},
+					"elapsed_us": 558136,
+					"gap_us": 23227,
+					"window": "(1366, 768)"
+				},
+				{
+					"coverage": {
+						"baked": 12,
+						"counts": {
+							"baked": 12
+						},
+						"requested": true,
+						"total": 12
+					},
+					"elapsed_us": 580014,
+					"gap_us": 21878,
+					"window": "(1366, 768)"
+				}
+			],
+			"live_atlas_objects": 1,
+			"live_profile_objects": 1,
+			"name": "entry_communications",
+			"pass": true,
+			"sync_action_us": 136157,
+			"texture_bytes_counter": 40914241
+		},
+		{
+			"cache": {
+				"atlases": [
+					"res://generated/shell_bake/opengl3_angle_1366x768_avionics_white.png"
+				],
+				"profiles": [
+					"res://generated/shell_bake/opengl3_angle_1366x768_avionics_white.tres"
+				]
+			},
+			"expected_baked": 12,
+			"first_expected_frame": 1,
+			"frames": [
+				{
+					"coverage": {
+						"baked": 12,
+						"counts": {
+							"baked": 12
+						},
+						"requested": true,
+						"total": 12
+					},
+					"elapsed_us": 66172,
+					"gap_us": 66172,
+					"window": "(1366, 768)"
+				},
+				{
+					"coverage": {
+						"baked": 12,
+						"counts": {
+							"baked": 12
+						},
+						"requested": true,
+						"total": 12
+					},
+					"elapsed_us": 78882,
+					"gap_us": 12710,
+					"window": "(1366, 768)"
+				},
+				{
+					"coverage": {
+						"baked": 12,
+						"counts": {
+							"baked": 12
+						},
+						"requested": true,
+						"total": 12
+					},
+					"elapsed_us": 91631,
+					"gap_us": 12749,
+					"window": "(1366, 768)"
+				},
+				{
+					"coverage": {
+						"baked": 12,
+						"counts": {
+							"baked": 12
+						},
+						"requested": true,
+						"total": 12
+					},
+					"elapsed_us": 103638,
+					"gap_us": 12007,
+					"window": "(1366, 768)"
+				},
+				{
+					"coverage": {
+						"baked": 12,
+						"counts": {
+							"baked": 12
+						},
+						"requested": true,
+						"total": 12
+					},
+					"elapsed_us": 115438,
+					"gap_us": 11800,
+					"window": "(1366, 768)"
+				},
+				{
+					"coverage": {
+						"baked": 12,
+						"counts": {
+							"baked": 12
+						},
+						"requested": true,
+						"total": 12
+					},
+					"elapsed_us": 128387,
+					"gap_us": 12949,
+					"window": "(1366, 768)"
+				},
+				{
+					"coverage": {
+						"baked": 12,
+						"counts": {
+							"baked": 12
+						},
+						"requested": true,
+						"total": 12
+					},
+					"elapsed_us": 143338,
+					"gap_us": 14951,
+					"window": "(1366, 768)"
+				},
+				{
+					"coverage": {
+						"baked": 12,
+						"counts": {
+							"baked": 12
+						},
+						"requested": true,
+						"total": 12
+					},
+					"elapsed_us": 160941,
+					"gap_us": 17603,
+					"window": "(1366, 768)"
+				}
+			],
+			"live_atlas_objects": 1,
+			"live_profile_objects": 1,
+			"name": "entry_home",
+			"pass": true,
+			"sync_action_us": 22809,
+			"texture_bytes_counter": 40914241
+		},
+		{
+			"cache": {
+				"atlases": [],
+				"profiles": []
+			},
+			"expected_baked": 0,
+			"first_expected_frame": 1,
+			"frames": [
+				{
+					"coverage": {
+						"baked": 0,
+						"counts": {
+							"missing_profile": 12
+						},
+						"requested": true,
+						"total": 12
+					},
+					"elapsed_us": 352707,
+					"gap_us": 352707,
+					"window": "(900, 540)"
+				},
+				{
+					"coverage": {
+						"baked": 0,
+						"counts": {
+							"missing_profile": 12
+						},
+						"requested": true,
+						"total": 12
+					},
+					"elapsed_us": 376016,
+					"gap_us": 23309,
+					"window": "(900, 540)"
+				},
+				{
+					"coverage": {
+						"baked": 0,
+						"counts": {
+							"missing_profile": 12
+						},
+						"requested": true,
+						"total": 12
+					},
+					"elapsed_us": 397030,
+					"gap_us": 21014,
+					"window": "(900, 540)"
+				},
+				{
+					"coverage": {
+						"baked": 0,
+						"counts": {
+							"missing_profile": 12
+						},
+						"requested": true,
+						"total": 12
+					},
+					"elapsed_us": 417162,
+					"gap_us": 20132,
+					"window": "(900, 540)"
+				},
+				{
+					"coverage": {
+						"baked": 0,
+						"counts": {
+							"missing_profile": 12
+						},
+						"requested": true,
+						"total": 12
+					},
+					"elapsed_us": 437484,
+					"gap_us": 20322,
+					"window": "(900, 540)"
+				},
+				{
+					"coverage": {
+						"baked": 0,
+						"counts": {
+							"missing_profile": 12
+						},
+						"requested": true,
+						"total": 12
+					},
+					"elapsed_us": 459501,
+					"gap_us": 22017,
+					"window": "(900, 540)"
+				},
+				{
+					"coverage": {
+						"baked": 0,
+						"counts": {
+							"missing_profile": 12
+						},
+						"requested": true,
+						"total": 12
+					},
+					"elapsed_us": 480002,
+					"gap_us": 20501,
+					"window": "(900, 540)"
+				},
+				{
+					"coverage": {
+						"baked": 0,
+						"counts": {
+							"missing_profile": 12
+						},
+						"requested": true,
+						"total": 12
+					},
+					"elapsed_us": 501306,
+					"gap_us": 21304,
+					"window": "(900, 540)"
+				},
+				{
+					"coverage": {
+						"baked": 0,
+						"counts": {
+							"missing_profile": 12
+						},
+						"requested": true,
+						"total": 12
+					},
+					"elapsed_us": 523772,
+					"gap_us": 22466,
+					"window": "(900, 540)"
+				},
+				{
+					"coverage": {
+						"baked": 0,
+						"counts": {
+							"missing_profile": 12
+						},
+						"requested": true,
+						"total": 12
+					},
+					"elapsed_us": 544361,
+					"gap_us": 20589,
+					"window": "(900, 540)"
+				},
+				{
+					"coverage": {
+						"baked": 0,
+						"counts": {
+							"missing_profile": 12
+						},
+						"requested": true,
+						"total": 12
+					},
+					"elapsed_us": 559311,
+					"gap_us": 14950,
+					"window": "(900, 540)"
+				},
+				{
+					"coverage": {
+						"baked": 0,
+						"counts": {
+							"missing_profile": 12
+						},
+						"requested": true,
+						"total": 12
+					},
+					"elapsed_us": 574276,
+					"gap_us": 14965,
+					"window": "(900, 540)"
+				},
+				{
+					"coverage": {
+						"baked": 0,
+						"counts": {
+							"missing_profile": 12
+						},
+						"requested": true,
+						"total": 12
+					},
+					"elapsed_us": 588355,
+					"gap_us": 14079,
+					"window": "(900, 540)"
+				},
+				{
+					"coverage": {
+						"baked": 0,
+						"counts": {
+							"missing_profile": 12
+						},
+						"requested": true,
+						"total": 12
+					},
+					"elapsed_us": 607991,
+					"gap_us": 19636,
+					"window": "(900, 540)"
+				},
+				{
+					"coverage": {
+						"baked": 0,
+						"counts": {
+							"missing_profile": 12
+						},
+						"requested": true,
+						"total": 12
+					},
+					"elapsed_us": 628890,
+					"gap_us": 20899,
+					"window": "(900, 540)"
+				},
+				{
+					"coverage": {
+						"baked": 0,
+						"counts": {
+							"missing_profile": 12
+						},
+						"requested": true,
+						"total": 12
+					},
+					"elapsed_us": 649604,
+					"gap_us": 20714,
+					"window": "(900, 540)"
+				},
+				{
+					"coverage": {
+						"baked": 0,
+						"counts": {
+							"missing_profile": 12
+						},
+						"requested": true,
+						"total": 12
+					},
+					"elapsed_us": 670425,
+					"gap_us": 20821,
+					"window": "(900, 540)"
+				},
+				{
+					"coverage": {
+						"baked": 0,
+						"counts": {
+							"missing_profile": 12
+						},
+						"requested": true,
+						"total": 12
+					},
+					"elapsed_us": 684955,
+					"gap_us": 14530,
+					"window": "(900, 540)"
+				},
+				{
+					"coverage": {
+						"baked": 0,
+						"counts": {
+							"missing_profile": 12
+						},
+						"requested": true,
+						"total": 12
+					},
+					"elapsed_us": 699980,
+					"gap_us": 15025,
+					"window": "(900, 540)"
+				},
+				{
+					"coverage": {
+						"baked": 0,
+						"counts": {
+							"missing_profile": 12
+						},
+						"requested": true,
+						"total": 12
+					},
+					"elapsed_us": 715167,
+					"gap_us": 15187,
+					"window": "(900, 540)"
+				},
+				{
+					"coverage": {
+						"baked": 0,
+						"counts": {
+							"missing_profile": 12
+						},
+						"requested": true,
+						"total": 12
+					},
+					"elapsed_us": 730152,
+					"gap_us": 14985,
+					"window": "(900, 540)"
+				},
+				{
+					"coverage": {
+						"baked": 0,
+						"counts": {
+							"missing_profile": 12
+						},
+						"requested": true,
+						"total": 12
+					},
+					"elapsed_us": 751156,
+					"gap_us": 21004,
+					"window": "(900, 540)"
+				},
+				{
+					"coverage": {
+						"baked": 0,
+						"counts": {
+							"missing_profile": 12
+						},
+						"requested": true,
+						"total": 12
+					},
+					"elapsed_us": 771845,
+					"gap_us": 20689,
+					"window": "(900, 540)"
+				},
+				{
+					"coverage": {
+						"baked": 0,
+						"counts": {
+							"missing_profile": 12
+						},
+						"requested": true,
+						"total": 12
+					},
+					"elapsed_us": 793027,
+					"gap_us": 21182,
+					"window": "(900, 540)"
+				},
+				{
+					"coverage": {
+						"baked": 0,
+						"counts": {
+							"missing_profile": 12
+						},
+						"requested": true,
+						"total": 12
+					},
+					"elapsed_us": 814942,
+					"gap_us": 21915,
+					"window": "(900, 540)"
+				},
+				{
+					"coverage": {
+						"baked": 0,
+						"counts": {
+							"missing_profile": 12
+						},
+						"requested": true,
+						"total": 12
+					},
+					"elapsed_us": 829730,
+					"gap_us": 14788,
+					"window": "(900, 540)"
+				},
+				{
+					"coverage": {
+						"baked": 0,
+						"counts": {
+							"missing_profile": 12
+						},
+						"requested": true,
+						"total": 12
+					},
+					"elapsed_us": 844734,
+					"gap_us": 15004,
+					"window": "(900, 540)"
+				},
+				{
+					"coverage": {
+						"baked": 0,
+						"counts": {
+							"missing_profile": 12
+						},
+						"requested": true,
+						"total": 12
+					},
+					"elapsed_us": 858306,
+					"gap_us": 13572,
+					"window": "(900, 540)"
+				},
+				{
+					"coverage": {
+						"baked": 0,
+						"counts": {
+							"missing_profile": 12
+						},
+						"requested": true,
+						"total": 12
+					},
+					"elapsed_us": 871786,
+					"gap_us": 13480,
+					"window": "(900, 540)"
+				},
+				{
+					"coverage": {
+						"baked": 0,
+						"counts": {
+							"missing_profile": 12
+						},
+						"requested": true,
+						"total": 12
+					},
+					"elapsed_us": 884823,
+					"gap_us": 13037,
+					"window": "(900, 540)"
+				},
+				{
+					"coverage": {
+						"baked": 0,
+						"counts": {
+							"missing_profile": 12
+						},
+						"requested": true,
+						"total": 12
+					},
+					"elapsed_us": 898987,
+					"gap_us": 14164,
+					"window": "(900, 540)"
+				},
+				{
+					"coverage": {
+						"baked": 0,
+						"counts": {
+							"missing_profile": 12
+						},
+						"requested": true,
+						"total": 12
+					},
+					"elapsed_us": 911994,
+					"gap_us": 13007,
+					"window": "(900, 540)"
+				}
+			],
+			"live_atlas_objects": 0,
+			"live_profile_objects": 0,
+			"name": "unsupported_resize",
+			"pass": true,
+			"sync_action_us": 72638,
+			"texture_bytes_counter": 33566801
+		},
+		{
+			"cache": {
+				"atlases": [
+					"res://generated/shell_bake/opengl3_angle_1366x768_avionics_white.png"
+				],
+				"profiles": [
+					"res://generated/shell_bake/opengl3_angle_1366x768_avionics_white.tres"
+				]
+			},
+			"expected_baked": 12,
+			"first_expected_frame": 1,
+			"frames": [
+				{
+					"coverage": {
+						"baked": 12,
+						"counts": {
+							"baked": 12
+						},
+						"requested": true,
+						"total": 12
+					},
+					"elapsed_us": 193780,
+					"gap_us": 193780,
+					"window": "(1366, 768)"
+				},
+				{
+					"coverage": {
+						"baked": 12,
+						"counts": {
+							"baked": 12
+						},
+						"requested": true,
+						"total": 12
+					},
+					"elapsed_us": 206755,
+					"gap_us": 12975,
+					"window": "(1366, 768)"
+				},
+				{
+					"coverage": {
+						"baked": 12,
+						"counts": {
+							"baked": 12
+						},
+						"requested": true,
+						"total": 12
+					},
+					"elapsed_us": 217942,
+					"gap_us": 11187,
+					"window": "(1366, 768)"
+				},
+				{
+					"coverage": {
+						"baked": 12,
+						"counts": {
+							"baked": 12
+						},
+						"requested": true,
+						"total": 12
+					},
+					"elapsed_us": 228591,
+					"gap_us": 10649,
+					"window": "(1366, 768)"
+				},
+				{
+					"coverage": {
+						"baked": 12,
+						"counts": {
+							"baked": 12
+						},
+						"requested": true,
+						"total": 12
+					},
+					"elapsed_us": 238794,
+					"gap_us": 10203,
+					"window": "(1366, 768)"
+				},
+				{
+					"coverage": {
+						"baked": 12,
+						"counts": {
+							"baked": 12
+						},
+						"requested": true,
+						"total": 12
+					},
+					"elapsed_us": 258828,
+					"gap_us": 20034,
+					"window": "(1366, 768)"
+				},
+				{
+					"coverage": {
+						"baked": 12,
+						"counts": {
+							"baked": 12
+						},
+						"requested": true,
+						"total": 12
+					},
+					"elapsed_us": 276457,
+					"gap_us": 17629,
+					"window": "(1366, 768)"
+				},
+				{
+					"coverage": {
+						"baked": 12,
+						"counts": {
+							"baked": 12
+						},
+						"requested": true,
+						"total": 12
+					},
+					"elapsed_us": 292470,
+					"gap_us": 16013,
+					"window": "(1366, 768)"
+				},
+				{
+					"coverage": {
+						"baked": 12,
+						"counts": {
+							"baked": 12
+						},
+						"requested": true,
+						"total": 12
+					},
+					"elapsed_us": 309682,
+					"gap_us": 17212,
+					"window": "(1366, 768)"
+				},
+				{
+					"coverage": {
+						"baked": 12,
+						"counts": {
+							"baked": 12
+						},
+						"requested": true,
+						"total": 12
+					},
+					"elapsed_us": 326405,
+					"gap_us": 16723,
+					"window": "(1366, 768)"
+				},
+				{
+					"coverage": {
+						"baked": 12,
+						"counts": {
+							"baked": 12
+						},
+						"requested": true,
+						"total": 12
+					},
+					"elapsed_us": 342786,
+					"gap_us": 16381,
+					"window": "(1366, 768)"
+				},
+				{
+					"coverage": {
+						"baked": 12,
+						"counts": {
+							"baked": 12
+						},
+						"requested": true,
+						"total": 12
+					},
+					"elapsed_us": 359000,
+					"gap_us": 16214,
+					"window": "(1366, 768)"
+				},
+				{
+					"coverage": {
+						"baked": 12,
+						"counts": {
+							"baked": 12
+						},
+						"requested": true,
+						"total": 12
+					},
+					"elapsed_us": 375837,
+					"gap_us": 16837,
+					"window": "(1366, 768)"
+				},
+				{
+					"coverage": {
+						"baked": 12,
+						"counts": {
+							"baked": 12
+						},
+						"requested": true,
+						"total": 12
+					},
+					"elapsed_us": 392297,
+					"gap_us": 16460,
+					"window": "(1366, 768)"
+				},
+				{
+					"coverage": {
+						"baked": 12,
+						"counts": {
+							"baked": 12
+						},
+						"requested": true,
+						"total": 12
+					},
+					"elapsed_us": 409125,
+					"gap_us": 16828,
+					"window": "(1366, 768)"
+				},
+				{
+					"coverage": {
+						"baked": 12,
+						"counts": {
+							"baked": 12
+						},
+						"requested": true,
+						"total": 12
+					},
+					"elapsed_us": 426156,
+					"gap_us": 17031,
+					"window": "(1366, 768)"
+				},
+				{
+					"coverage": {
+						"baked": 12,
+						"counts": {
+							"baked": 12
+						},
+						"requested": true,
+						"total": 12
+					},
+					"elapsed_us": 443091,
+					"gap_us": 16935,
+					"window": "(1366, 768)"
+				},
+				{
+					"coverage": {
+						"baked": 12,
+						"counts": {
+							"baked": 12
+						},
+						"requested": true,
+						"total": 12
+					},
+					"elapsed_us": 459333,
+					"gap_us": 16242,
+					"window": "(1366, 768)"
+				},
+				{
+					"coverage": {
+						"baked": 12,
+						"counts": {
+							"baked": 12
+						},
+						"requested": true,
+						"total": 12
+					},
+					"elapsed_us": 476591,
+					"gap_us": 17258,
+					"window": "(1366, 768)"
+				},
+				{
+					"coverage": {
+						"baked": 12,
+						"counts": {
+							"baked": 12
+						},
+						"requested": true,
+						"total": 12
+					},
+					"elapsed_us": 493088,
+					"gap_us": 16497,
+					"window": "(1366, 768)"
+				},
+				{
+					"coverage": {
+						"baked": 12,
+						"counts": {
+							"baked": 12
+						},
+						"requested": true,
+						"total": 12
+					},
+					"elapsed_us": 509826,
+					"gap_us": 16738,
+					"window": "(1366, 768)"
+				},
+				{
+					"coverage": {
+						"baked": 12,
+						"counts": {
+							"baked": 12
+						},
+						"requested": true,
+						"total": 12
+					},
+					"elapsed_us": 526174,
+					"gap_us": 16348,
+					"window": "(1366, 768)"
+				},
+				{
+					"coverage": {
+						"baked": 12,
+						"counts": {
+							"baked": 12
+						},
+						"requested": true,
+						"total": 12
+					},
+					"elapsed_us": 542522,
+					"gap_us": 16348,
+					"window": "(1366, 768)"
+				},
+				{
+					"coverage": {
+						"baked": 12,
+						"counts": {
+							"baked": 12
+						},
+						"requested": true,
+						"total": 12
+					},
+					"elapsed_us": 559118,
+					"gap_us": 16596,
+					"window": "(1366, 768)"
+				},
+				{
+					"coverage": {
+						"baked": 12,
+						"counts": {
+							"baked": 12
+						},
+						"requested": true,
+						"total": 12
+					},
+					"elapsed_us": 575717,
+					"gap_us": 16599,
+					"window": "(1366, 768)"
+				},
+				{
+					"coverage": {
+						"baked": 12,
+						"counts": {
+							"baked": 12
+						},
+						"requested": true,
+						"total": 12
+					},
+					"elapsed_us": 592819,
+					"gap_us": 17102,
+					"window": "(1366, 768)"
+				},
+				{
+					"coverage": {
+						"baked": 12,
+						"counts": {
+							"baked": 12
+						},
+						"requested": true,
+						"total": 12
+					},
+					"elapsed_us": 609328,
+					"gap_us": 16509,
+					"window": "(1366, 768)"
+				},
+				{
+					"coverage": {
+						"baked": 12,
+						"counts": {
+							"baked": 12
+						},
+						"requested": true,
+						"total": 12
+					},
+					"elapsed_us": 626679,
+					"gap_us": 17351,
+					"window": "(1366, 768)"
+				},
+				{
+					"coverage": {
+						"baked": 12,
+						"counts": {
+							"baked": 12
+						},
+						"requested": true,
+						"total": 12
+					},
+					"elapsed_us": 637156,
+					"gap_us": 10477,
+					"window": "(1366, 768)"
+				},
+				{
+					"coverage": {
+						"baked": 12,
+						"counts": {
+							"baked": 12
+						},
+						"requested": true,
+						"total": 12
+					},
+					"elapsed_us": 653461,
+					"gap_us": 16305,
+					"window": "(1366, 768)"
+				},
+				{
+					"coverage": {
+						"baked": 12,
+						"counts": {
+							"baked": 12
+						},
+						"requested": true,
+						"total": 12
+					},
+					"elapsed_us": 670265,
+					"gap_us": 16804,
+					"window": "(1366, 768)"
+				},
+				{
+					"coverage": {
+						"baked": 12,
+						"counts": {
+							"baked": 12
+						},
+						"requested": true,
+						"total": 12
+					},
+					"elapsed_us": 687437,
+					"gap_us": 17172,
+					"window": "(1366, 768)"
+				}
+			],
+			"live_atlas_objects": 1,
+			"live_profile_objects": 1,
+			"name": "restore_native",
+			"pass": true,
+			"sync_action_us": 32527,
+			"texture_bytes_counter": 41438529
+		},
+		{
+			"cache": {
+				"atlases": [
+					"res://generated/shell_bake/opengl3_angle_1366x768_amber.png"
+				],
+				"profiles": [
+					"res://generated/shell_bake/opengl3_angle_1366x768_amber.tres"
+				]
+			},
+			"expected_baked": 12,
+			"first_expected_frame": 1,
+			"frames": [
+				{
+					"coverage": {
+						"baked": 12,
+						"counts": {
+							"baked": 12
+						},
+						"requested": true,
+						"total": 12
+					},
+					"elapsed_us": 130404,
+					"gap_us": 130404,
+					"window": "(1366, 768)"
+				},
+				{
+					"coverage": {
+						"baked": 12,
+						"counts": {
+							"baked": 12
+						},
+						"requested": true,
+						"total": 12
+					},
+					"elapsed_us": 142689,
+					"gap_us": 12285,
+					"window": "(1366, 768)"
+				},
+				{
+					"coverage": {
+						"baked": 12,
+						"counts": {
+							"baked": 12
+						},
+						"requested": true,
+						"total": 12
+					},
+					"elapsed_us": 152824,
+					"gap_us": 10135,
+					"window": "(1366, 768)"
+				},
+				{
+					"coverage": {
+						"baked": 12,
+						"counts": {
+							"baked": 12
+						},
+						"requested": true,
+						"total": 12
+					},
+					"elapsed_us": 163464,
+					"gap_us": 10640,
+					"window": "(1366, 768)"
+				},
+				{
+					"coverage": {
+						"baked": 12,
+						"counts": {
+							"baked": 12
+						},
+						"requested": true,
+						"total": 12
+					},
+					"elapsed_us": 174294,
+					"gap_us": 10830,
+					"window": "(1366, 768)"
+				},
+				{
+					"coverage": {
+						"baked": 12,
+						"counts": {
+							"baked": 12
+						},
+						"requested": true,
+						"total": 12
+					},
+					"elapsed_us": 191026,
+					"gap_us": 16732,
+					"window": "(1366, 768)"
+				},
+				{
+					"coverage": {
+						"baked": 12,
+						"counts": {
+							"baked": 12
+						},
+						"requested": true,
+						"total": 12
+					},
+					"elapsed_us": 212964,
+					"gap_us": 21938,
+					"window": "(1366, 768)"
+				},
+				{
+					"coverage": {
+						"baked": 12,
+						"counts": {
+							"baked": 12
+						},
+						"requested": true,
+						"total": 12
+					},
+					"elapsed_us": 229934,
+					"gap_us": 16970,
+					"window": "(1366, 768)"
+				}
+			],
+			"live_atlas_objects": 1,
+			"live_profile_objects": 1,
+			"name": "restore_palette",
+			"pass": true,
+			"sync_action_us": 35073,
+			"texture_bytes_counter": 41438529
+		},
+		{
+			"cache": {
+				"atlases": [
+					"res://generated/shell_bake/opengl3_angle_1366x768_amber.png"
+				],
+				"profiles": [
+					"res://generated/shell_bake/opengl3_angle_1366x768_amber.tres"
+				]
+			},
+			"expected_baked": 12,
+			"first_expected_frame": 1,
+			"frames": [
+				{
+					"coverage": {
+						"baked": 12,
+						"counts": {
+							"baked": 12
+						},
+						"requested": true,
+						"total": 12
+					},
+					"elapsed_us": 110417,
+					"gap_us": 110417,
+					"window": "(1366, 768)"
+				},
+				{
+					"coverage": {
+						"baked": 12,
+						"counts": {
+							"baked": 12
+						},
+						"requested": true,
+						"total": 12
+					},
+					"elapsed_us": 121780,
+					"gap_us": 11363,
+					"window": "(1366, 768)"
+				},
+				{
+					"coverage": {
+						"baked": 12,
+						"counts": {
+							"baked": 12
+						},
+						"requested": true,
+						"total": 12
+					},
+					"elapsed_us": 132301,
+					"gap_us": 10521,
+					"window": "(1366, 768)"
+				},
+				{
+					"coverage": {
+						"baked": 12,
+						"counts": {
+							"baked": 12
+						},
+						"requested": true,
+						"total": 12
+					},
+					"elapsed_us": 142520,
+					"gap_us": 10219,
+					"window": "(1366, 768)"
+				},
+				{
+					"coverage": {
+						"baked": 12,
+						"counts": {
+							"baked": 12
+						},
+						"requested": true,
+						"total": 12
+					},
+					"elapsed_us": 153769,
+					"gap_us": 11249,
+					"window": "(1366, 768)"
+				},
+				{
+					"coverage": {
+						"baked": 12,
+						"counts": {
+							"baked": 12
+						},
+						"requested": true,
+						"total": 12
+					},
+					"elapsed_us": 170299,
+					"gap_us": 16530,
+					"window": "(1366, 768)"
+				},
+				{
+					"coverage": {
+						"baked": 12,
+						"counts": {
+							"baked": 12
+						},
+						"requested": true,
+						"total": 12
+					},
+					"elapsed_us": 187626,
+					"gap_us": 17327,
+					"window": "(1366, 768)"
+				},
+				{
+					"coverage": {
+						"baked": 12,
+						"counts": {
+							"baked": 12
+						},
+						"requested": true,
+						"total": 12
+					},
+					"elapsed_us": 203561,
+					"gap_us": 15935,
+					"window": "(1366, 768)"
+				}
+			],
+			"live_atlas_objects": 1,
+			"live_profile_objects": 1,
+			"name": "config_entry",
+			"pass": true,
+			"sync_action_us": 32116,
+			"texture_bytes_counter": 41569601
+		},
+		{
+			"cache": {
+				"atlases": [
+					"res://generated/shell_bake/opengl3_angle_1366x768_amber.png"
+				],
+				"profiles": [
+					"res://generated/shell_bake/opengl3_angle_1366x768_amber.tres"
+				]
+			},
+			"expected_baked": 12,
+			"first_expected_frame": 1,
+			"frames": [
+				{
+					"coverage": {
+						"baked": 12,
+						"counts": {
+							"baked": 12
+						},
+						"requested": true,
+						"total": 12
+					},
+					"elapsed_us": 224296,
+					"gap_us": 224296,
+					"window": "(1366, 768)"
+				},
+				{
+					"coverage": {
+						"baked": 12,
+						"counts": {
+							"baked": 12
+						},
+						"requested": true,
+						"total": 12
+					},
+					"elapsed_us": 234841,
+					"gap_us": 10545,
+					"window": "(1366, 768)"
+				},
+				{
+					"coverage": {
+						"baked": 12,
+						"counts": {
+							"baked": 12
+						},
+						"requested": true,
+						"total": 12
+					},
+					"elapsed_us": 246763,
+					"gap_us": 11922,
+					"window": "(1366, 768)"
+				},
+				{
+					"coverage": {
+						"baked": 12,
+						"counts": {
+							"baked": 12
+						},
+						"requested": true,
+						"total": 12
+					},
+					"elapsed_us": 257949,
+					"gap_us": 11186,
+					"window": "(1366, 768)"
+				},
+				{
+					"coverage": {
+						"baked": 12,
+						"counts": {
+							"baked": 12
+						},
+						"requested": true,
+						"total": 12
+					},
+					"elapsed_us": 269052,
+					"gap_us": 11103,
+					"window": "(1366, 768)"
+				},
+				{
+					"coverage": {
+						"baked": 12,
+						"counts": {
+							"baked": 12
+						},
+						"requested": true,
+						"total": 12
+					},
+					"elapsed_us": 285116,
+					"gap_us": 16064,
+					"window": "(1366, 768)"
+				},
+				{
+					"coverage": {
+						"baked": 12,
+						"counts": {
+							"baked": 12
+						},
+						"requested": true,
+						"total": 12
+					},
+					"elapsed_us": 301413,
+					"gap_us": 16297,
+					"window": "(1366, 768)"
+				},
+				{
+					"coverage": {
+						"baked": 12,
+						"counts": {
+							"baked": 12
+						},
+						"requested": true,
+						"total": 12
+					},
+					"elapsed_us": 317659,
+					"gap_us": 16246,
+					"window": "(1366, 768)"
+				},
+				{
+					"coverage": {
+						"baked": 12,
+						"counts": {
+							"baked": 12
+						},
+						"requested": true,
+						"total": 12
+					},
+					"elapsed_us": 340440,
+					"gap_us": 22781,
+					"window": "(1366, 768)"
+				},
+				{
+					"coverage": {
+						"baked": 12,
+						"counts": {
+							"baked": 12
+						},
+						"requested": true,
+						"total": 12
+					},
+					"elapsed_us": 353228,
+					"gap_us": 12788,
+					"window": "(1366, 768)"
+				},
+				{
+					"coverage": {
+						"baked": 12,
+						"counts": {
+							"baked": 12
+						},
+						"requested": true,
+						"total": 12
+					},
+					"elapsed_us": 369109,
+					"gap_us": 15881,
+					"window": "(1366, 768)"
+				},
+				{
+					"coverage": {
+						"baked": 12,
+						"counts": {
+							"baked": 12
+						},
+						"requested": true,
+						"total": 12
+					},
+					"elapsed_us": 386010,
+					"gap_us": 16901,
+					"window": "(1366, 768)"
+				},
+				{
+					"coverage": {
+						"baked": 12,
+						"counts": {
+							"baked": 12
+						},
+						"requested": true,
+						"total": 12
+					},
+					"elapsed_us": 403100,
+					"gap_us": 17090,
+					"window": "(1366, 768)"
+				},
+				{
+					"coverage": {
+						"baked": 12,
+						"counts": {
+							"baked": 12
+						},
+						"requested": true,
+						"total": 12
+					},
+					"elapsed_us": 418305,
+					"gap_us": 15205,
+					"window": "(1366, 768)"
+				},
+				{
+					"coverage": {
+						"baked": 12,
+						"counts": {
+							"baked": 12
+						},
+						"requested": true,
+						"total": 12
+					},
+					"elapsed_us": 434281,
+					"gap_us": 15976,
+					"window": "(1366, 768)"
+				},
+				{
+					"coverage": {
+						"baked": 12,
+						"counts": {
+							"baked": 12
+						},
+						"requested": true,
+						"total": 12
+					},
+					"elapsed_us": 450184,
+					"gap_us": 15903,
+					"window": "(1366, 768)"
+				},
+				{
+					"coverage": {
+						"baked": 12,
+						"counts": {
+							"baked": 12
+						},
+						"requested": true,
+						"total": 12
+					},
+					"elapsed_us": 468122,
+					"gap_us": 17938,
+					"window": "(1366, 768)"
+				},
+				{
+					"coverage": {
+						"baked": 12,
+						"counts": {
+							"baked": 12
+						},
+						"requested": true,
+						"total": 12
+					},
+					"elapsed_us": 484166,
+					"gap_us": 16044,
+					"window": "(1366, 768)"
+				},
+				{
+					"coverage": {
+						"baked": 12,
+						"counts": {
+							"baked": 12
+						},
+						"requested": true,
+						"total": 12
+					},
+					"elapsed_us": 500469,
+					"gap_us": 16303,
+					"window": "(1366, 768)"
+				},
+				{
+					"coverage": {
+						"baked": 12,
+						"counts": {
+							"baked": 12
+						},
+						"requested": true,
+						"total": 12
+					},
+					"elapsed_us": 516935,
+					"gap_us": 16466,
+					"window": "(1366, 768)"
+				},
+				{
+					"coverage": {
+						"baked": 12,
+						"counts": {
+							"baked": 12
+						},
+						"requested": true,
+						"total": 12
+					},
+					"elapsed_us": 534085,
+					"gap_us": 17150,
+					"window": "(1366, 768)"
+				},
+				{
+					"coverage": {
+						"baked": 12,
+						"counts": {
+							"baked": 12
+						},
+						"requested": true,
+						"total": 12
+					},
+					"elapsed_us": 551343,
+					"gap_us": 17258,
+					"window": "(1366, 768)"
+				},
+				{
+					"coverage": {
+						"baked": 12,
+						"counts": {
+							"baked": 12
+						},
+						"requested": true,
+						"total": 12
+					},
+					"elapsed_us": 567934,
+					"gap_us": 16591,
+					"window": "(1366, 768)"
+				},
+				{
+					"coverage": {
+						"baked": 12,
+						"counts": {
+							"baked": 12
+						},
+						"requested": true,
+						"total": 12
+					},
+					"elapsed_us": 583915,
+					"gap_us": 15981,
+					"window": "(1366, 768)"
+				},
+				{
+					"coverage": {
+						"baked": 12,
+						"counts": {
+							"baked": 12
+						},
+						"requested": true,
+						"total": 12
+					},
+					"elapsed_us": 600987,
+					"gap_us": 17072,
+					"window": "(1366, 768)"
+				},
+				{
+					"coverage": {
+						"baked": 12,
+						"counts": {
+							"baked": 12
+						},
+						"requested": true,
+						"total": 12
+					},
+					"elapsed_us": 617268,
+					"gap_us": 16281,
+					"window": "(1366, 768)"
+				},
+				{
+					"coverage": {
+						"baked": 12,
+						"counts": {
+							"baked": 12
+						},
+						"requested": true,
+						"total": 12
+					},
+					"elapsed_us": 633599,
+					"gap_us": 16331,
+					"window": "(1366, 768)"
+				},
+				{
+					"coverage": {
+						"baked": 12,
+						"counts": {
+							"baked": 12
+						},
+						"requested": true,
+						"total": 12
+					},
+					"elapsed_us": 650407,
+					"gap_us": 16808,
+					"window": "(1366, 768)"
+				},
+				{
+					"coverage": {
+						"baked": 12,
+						"counts": {
+							"baked": 12
+						},
+						"requested": true,
+						"total": 12
+					},
+					"elapsed_us": 667008,
+					"gap_us": 16601,
+					"window": "(1366, 768)"
+				},
+				{
+					"coverage": {
+						"baked": 12,
+						"counts": {
+							"baked": 12
+						},
+						"requested": true,
+						"total": 12
+					},
+					"elapsed_us": 685630,
+					"gap_us": 18622,
+					"window": "(1366, 768)"
+				},
+				{
+					"coverage": {
+						"baked": 12,
+						"counts": {
+							"baked": 12
+						},
+						"requested": true,
+						"total": 12
+					},
+					"elapsed_us": 700803,
+					"gap_us": 15173,
+					"window": "(1366, 768)"
+				},
+				{
+					"coverage": {
+						"baked": 12,
+						"counts": {
+							"baked": 12
+						},
+						"requested": true,
+						"total": 12
+					},
+					"elapsed_us": 717119,
+					"gap_us": 16316,
+					"window": "(1366, 768)"
+				}
+			],
+			"live_atlas_objects": 1,
+			"live_profile_objects": 1,
+			"name": "fixture_load",
+			"pass": true,
+			"sync_action_us": 175336,
+			"texture_bytes_counter": 41569601
+		},
+		{
+			"cache": {
+				"atlases": [
+					"res://generated/shell_bake/opengl3_angle_1366x768_amber.png"
+				],
+				"profiles": [
+					"res://generated/shell_bake/opengl3_angle_1366x768_amber.tres"
+				]
+			},
+			"expected_baked": 12,
+			"first_expected_frame": 1,
+			"frames": [
+				{
+					"coverage": {
+						"baked": 12,
+						"counts": {
+							"baked": 12
+						},
+						"requested": true,
+						"total": 12
+					},
+					"elapsed_us": 51396,
+					"gap_us": 51396,
+					"window": "(1366, 768)"
+				},
+				{
+					"coverage": {
+						"baked": 12,
+						"counts": {
+							"baked": 12
+						},
+						"requested": true,
+						"total": 12
+					},
+					"elapsed_us": 62962,
+					"gap_us": 11566,
+					"window": "(1366, 768)"
+				},
+				{
+					"coverage": {
+						"baked": 12,
+						"counts": {
+							"baked": 12
+						},
+						"requested": true,
+						"total": 12
+					},
+					"elapsed_us": 74059,
+					"gap_us": 11097,
+					"window": "(1366, 768)"
+				},
+				{
+					"coverage": {
+						"baked": 12,
+						"counts": {
+							"baked": 12
+						},
+						"requested": true,
+						"total": 12
+					},
+					"elapsed_us": 84160,
+					"gap_us": 10101,
+					"window": "(1366, 768)"
+				},
+				{
+					"coverage": {
+						"baked": 12,
+						"counts": {
+							"baked": 12
+						},
+						"requested": true,
+						"total": 12
+					},
+					"elapsed_us": 94611,
+					"gap_us": 10451,
+					"window": "(1366, 768)"
+				},
+				{
+					"coverage": {
+						"baked": 12,
+						"counts": {
+							"baked": 12
+						},
+						"requested": true,
+						"total": 12
+					},
+					"elapsed_us": 110832,
+					"gap_us": 16221,
+					"window": "(1366, 768)"
+				},
+				{
+					"coverage": {
+						"baked": 12,
+						"counts": {
+							"baked": 12
+						},
+						"requested": true,
+						"total": 12
+					},
+					"elapsed_us": 127975,
+					"gap_us": 17143,
+					"window": "(1366, 768)"
+				},
+				{
+					"coverage": {
+						"baked": 12,
+						"counts": {
+							"baked": 12
+						},
+						"requested": true,
+						"total": 12
+					},
+					"elapsed_us": 144735,
+					"gap_us": 16760,
+					"window": "(1366, 768)"
+				}
+			],
+			"live_atlas_objects": 1,
+			"live_profile_objects": 1,
+			"name": "load_exit_config",
+			"pass": true,
+			"sync_action_us": 21385,
+			"texture_bytes_counter": 41569601
+		},
+		{
+			"cache": {
+				"atlases": [],
+				"profiles": []
+			},
+			"expected_baked": 0,
+			"first_expected_frame": 1,
+			"frames": [
+				{
+					"coverage": {
+						"baked": 0,
+						"counts": {
+							"procedural": 12
+						},
+						"requested": false,
+						"total": 12
+					},
+					"elapsed_us": 61635,
+					"gap_us": 61635,
+					"window": "(1366, 768)"
+				},
+				{
+					"coverage": {
+						"baked": 0,
+						"counts": {
+							"procedural": 12
+						},
+						"requested": false,
+						"total": 12
+					},
+					"elapsed_us": 83236,
+					"gap_us": 21601,
+					"window": "(1366, 768)"
+				},
+				{
+					"coverage": {
+						"baked": 0,
+						"counts": {
+							"procedural": 12
+						},
+						"requested": false,
+						"total": 12
+					},
+					"elapsed_us": 104533,
+					"gap_us": 21297,
+					"window": "(1366, 768)"
+				},
+				{
+					"coverage": {
+						"baked": 0,
+						"counts": {
+							"procedural": 12
+						},
+						"requested": false,
+						"total": 12
+					},
+					"elapsed_us": 124563,
+					"gap_us": 20030,
+					"window": "(1366, 768)"
+				},
+				{
+					"coverage": {
+						"baked": 0,
+						"counts": {
+							"procedural": 12
+						},
+						"requested": false,
+						"total": 12
+					},
+					"elapsed_us": 145723,
+					"gap_us": 21160,
+					"window": "(1366, 768)"
+				},
+				{
+					"coverage": {
+						"baked": 0,
+						"counts": {
+							"procedural": 12
+						},
+						"requested": false,
+						"total": 12
+					},
+					"elapsed_us": 170741,
+					"gap_us": 25018,
+					"window": "(1366, 768)"
+				},
+				{
+					"coverage": {
+						"baked": 0,
+						"counts": {
+							"procedural": 12
+						},
+						"requested": false,
+						"total": 12
+					},
+					"elapsed_us": 195691,
+					"gap_us": 24950,
+					"window": "(1366, 768)"
+				},
+				{
+					"coverage": {
+						"baked": 0,
+						"counts": {
+							"procedural": 12
+						},
+						"requested": false,
+						"total": 12
+					},
+					"elapsed_us": 218112,
+					"gap_us": 22421,
+					"window": "(1366, 768)"
+				}
+			],
+			"live_atlas_objects": 0,
+			"live_profile_objects": 0,
+			"name": "disable",
+			"pass": true,
+			"sync_action_us": 70,
+			"texture_bytes_counter": 38333649
+		},
+		{
+			"cache": {
+				"atlases": [
+					"res://generated/shell_bake/opengl3_angle_1366x768_amber.png"
+				],
+				"profiles": [
+					"res://generated/shell_bake/opengl3_angle_1366x768_amber.tres"
+				]
+			},
+			"expected_baked": 12,
+			"first_expected_frame": 1,
+			"frames": [
+				{
+					"coverage": {
+						"baked": 12,
+						"counts": {
+							"baked": 12
+						},
+						"requested": true,
+						"total": 12
+					},
+					"elapsed_us": 66884,
+					"gap_us": 66884,
+					"window": "(1366, 768)"
+				},
+				{
+					"coverage": {
+						"baked": 12,
+						"counts": {
+							"baked": 12
+						},
+						"requested": true,
+						"total": 12
+					},
+					"elapsed_us": 84199,
+					"gap_us": 17315,
+					"window": "(1366, 768)"
+				},
+				{
+					"coverage": {
+						"baked": 12,
+						"counts": {
+							"baked": 12
+						},
+						"requested": true,
+						"total": 12
+					},
+					"elapsed_us": 103514,
+					"gap_us": 19315,
+					"window": "(1366, 768)"
+				},
+				{
+					"coverage": {
+						"baked": 12,
+						"counts": {
+							"baked": 12
+						},
+						"requested": true,
+						"total": 12
+					},
+					"elapsed_us": 117935,
+					"gap_us": 14421,
+					"window": "(1366, 768)"
+				},
+				{
+					"coverage": {
+						"baked": 12,
+						"counts": {
+							"baked": 12
+						},
+						"requested": true,
+						"total": 12
+					},
+					"elapsed_us": 134119,
+					"gap_us": 16184,
+					"window": "(1366, 768)"
+				},
+				{
+					"coverage": {
+						"baked": 12,
+						"counts": {
+							"baked": 12
+						},
+						"requested": true,
+						"total": 12
+					},
+					"elapsed_us": 150721,
+					"gap_us": 16602,
+					"window": "(1366, 768)"
+				},
+				{
+					"coverage": {
+						"baked": 12,
+						"counts": {
+							"baked": 12
+						},
+						"requested": true,
+						"total": 12
+					},
+					"elapsed_us": 167572,
+					"gap_us": 16851,
+					"window": "(1366, 768)"
+				},
+				{
+					"coverage": {
+						"baked": 12,
+						"counts": {
+							"baked": 12
+						},
+						"requested": true,
+						"total": 12
+					},
+					"elapsed_us": 177397,
+					"gap_us": 9825,
+					"window": "(1366, 768)"
+				}
+			],
+			"live_atlas_objects": 1,
+			"live_profile_objects": 1,
+			"name": "reenable",
+			"pass": true,
+			"sync_action_us": 85,
+			"texture_bytes_counter": 41569601
+		},
+		{
+			"cache": {
+				"atlases": [],
+				"profiles": []
+			},
+			"expected_baked": 0,
+			"first_expected_frame": 1,
+			"frames": [
+				{
+					"coverage": {
+						"baked": 0,
+						"counts": {
+							"procedural": 12
+						},
+						"requested": false,
+						"total": 12
+					},
+					"elapsed_us": 54204,
+					"gap_us": 54204,
+					"window": "(1366, 768)"
+				},
+				{
+					"coverage": {
+						"baked": 0,
+						"counts": {
+							"procedural": 12
+						},
+						"requested": false,
+						"total": 12
+					},
+					"elapsed_us": 73086,
+					"gap_us": 18882,
+					"window": "(1366, 768)"
+				},
+				{
+					"coverage": {
+						"baked": 0,
+						"counts": {
+							"procedural": 12
+						},
+						"requested": false,
+						"total": 12
+					},
+					"elapsed_us": 94914,
+					"gap_us": 21828,
+					"window": "(1366, 768)"
+				},
+				{
+					"coverage": {
+						"baked": 0,
+						"counts": {
+							"procedural": 12
+						},
+						"requested": false,
+						"total": 12
+					},
+					"elapsed_us": 114362,
+					"gap_us": 19448,
+					"window": "(1366, 768)"
+				},
+				{
+					"coverage": {
+						"baked": 0,
+						"counts": {
+							"procedural": 12
+						},
+						"requested": false,
+						"total": 12
+					},
+					"elapsed_us": 128794,
+					"gap_us": 14432,
+					"window": "(1366, 768)"
+				},
+				{
+					"coverage": {
+						"baked": 0,
+						"counts": {
+							"procedural": 12
+						},
+						"requested": false,
+						"total": 12
+					},
+					"elapsed_us": 147076,
+					"gap_us": 18282,
+					"window": "(1366, 768)"
+				},
+				{
+					"coverage": {
+						"baked": 0,
+						"counts": {
+							"procedural": 12
+						},
+						"requested": false,
+						"total": 12
+					},
+					"elapsed_us": 164095,
+					"gap_us": 17019,
+					"window": "(1366, 768)"
+				},
+				{
+					"coverage": {
+						"baked": 0,
+						"counts": {
+							"procedural": 12
+						},
+						"requested": false,
+						"total": 12
+					},
+					"elapsed_us": 180349,
+					"gap_us": 16254,
+					"window": "(1366, 768)"
+				}
+			],
+			"live_atlas_objects": 0,
+			"live_profile_objects": 0,
+			"name": "final_disable",
+			"pass": true,
+			"sync_action_us": 103,
+			"texture_bytes_counter": 38333649
+		}
+	],
+	"complete": true,
+	"cpu": "Intel(R) Pentium(R) CPU N4200 @ 1.10GHz",
+	"display_driver": "Windows",
+	"driver": "opengl3_angle",
+	"engine": "4.7.2-stable (official)",
+	"errors": [],
+	"exported": false,
+	"final_cache": {
+		"atlases": [],
+		"profiles": []
+	},
+	"final_texture_bytes_counter": 38273689,
+	"fixture_loaded": true,
+	"fixture_saved": true,
+	"gpu": "ANGLE (Intel, Intel(R) HD Graphics 505 (0x00005A84) Direct3D11 vs_5_0 ps_5_0, D3D11-30.0.101.1003)",
+	"initial_palette": "amber",
+	"inventory": [
+		{
+			"available": true,
+			"profile": "res://generated/shell_bake/opengl3_1024x600_phosphor.tres"
+		},
+		{
+			"available": true,
+			"profile": "res://generated/shell_bake/opengl3_1024x600_amber.tres"
+		},
+		{
+			"available": true,
+			"profile": "res://generated/shell_bake/opengl3_1024x600_spacecraft_blue.tres"
+		},
+		{
+			"available": true,
+			"profile": "res://generated/shell_bake/opengl3_1024x600_avionics_white.tres"
+		},
+		{
+			"available": true,
+			"profile": "res://generated/shell_bake/opengl3_1366x768_phosphor.tres"
+		},
+		{
+			"available": true,
+			"profile": "res://generated/shell_bake/opengl3_1366x768_amber.tres"
+		},
+		{
+			"available": true,
+			"profile": "res://generated/shell_bake/opengl3_1366x768_spacecraft_blue.tres"
+		},
+		{
+			"available": true,
+			"profile": "res://generated/shell_bake/opengl3_1366x768_avionics_white.tres"
+		},
+		{
+			"available": true,
+			"profile": "res://generated/shell_bake/opengl3_2560x1440_phosphor.tres"
+		},
+		{
+			"available": true,
+			"profile": "res://generated/shell_bake/opengl3_2560x1440_amber.tres"
+		},
+		{
+			"available": true,
+			"profile": "res://generated/shell_bake/opengl3_2560x1440_spacecraft_blue.tres"
+		},
+		{
+			"available": true,
+			"profile": "res://generated/shell_bake/opengl3_2560x1440_avionics_white.tres"
+		},
+		{
+			"available": true,
+			"profile": "res://generated/shell_bake/opengl3_angle_1024x600_phosphor.tres"
+		},
+		{
+			"available": true,
+			"profile": "res://generated/shell_bake/opengl3_angle_1024x600_amber.tres"
+		},
+		{
+			"available": true,
+			"profile": "res://generated/shell_bake/opengl3_angle_1024x600_spacecraft_blue.tres"
+		},
+		{
+			"available": true,
+			"profile": "res://generated/shell_bake/opengl3_angle_1024x600_avionics_white.tres"
+		},
+		{
+			"available": true,
+			"profile": "res://generated/shell_bake/opengl3_angle_1366x768_phosphor.tres"
+		},
+		{
+			"available": true,
+			"profile": "res://generated/shell_bake/opengl3_angle_1366x768_amber.tres"
+		},
+		{
+			"available": true,
+			"profile": "res://generated/shell_bake/opengl3_angle_1366x768_spacecraft_blue.tres"
+		},
+		{
+			"available": true,
+			"profile": "res://generated/shell_bake/opengl3_angle_1366x768_avionics_white.tres"
+		},
+		{
+			"available": true,
+			"profile": "res://generated/shell_bake/opengl3_angle_2560x1440_phosphor.tres"
+		},
+		{
+			"available": true,
+			"profile": "res://generated/shell_bake/opengl3_angle_2560x1440_amber.tres"
+		},
+		{
+			"available": true,
+			"profile": "res://generated/shell_bake/opengl3_angle_2560x1440_spacecraft_blue.tres"
+		},
+		{
+			"available": true,
+			"profile": "res://generated/shell_bake/opengl3_angle_2560x1440_avionics_white.tres"
+		},
+		{
+			"available": true,
+			"profile": "res://generated/shell_bake/opengl3_es_1024x600_phosphor.tres"
+		},
+		{
+			"available": true,
+			"profile": "res://generated/shell_bake/opengl3_es_1024x600_amber.tres"
+		},
+		{
+			"available": true,
+			"profile": "res://generated/shell_bake/opengl3_es_1024x600_spacecraft_blue.tres"
+		},
+		{
+			"available": true,
+			"profile": "res://generated/shell_bake/opengl3_es_1024x600_avionics_white.tres"
+		},
+		{
+			"available": true,
+			"profile": "res://generated/shell_bake/opengl3_es_1366x768_phosphor.tres"
+		},
+		{
+			"available": true,
+			"profile": "res://generated/shell_bake/opengl3_es_1366x768_amber.tres"
+		},
+		{
+			"available": true,
+			"profile": "res://generated/shell_bake/opengl3_es_1366x768_spacecraft_blue.tres"
+		},
+		{
+			"available": true,
+			"profile": "res://generated/shell_bake/opengl3_es_1366x768_avionics_white.tres"
+		},
+		{
+			"available": true,
+			"profile": "res://generated/shell_bake/opengl3_es_2560x1440_phosphor.tres"
+		},
+		{
+			"available": true,
+			"profile": "res://generated/shell_bake/opengl3_es_2560x1440_amber.tres"
+		},
+		{
+			"available": true,
+			"profile": "res://generated/shell_bake/opengl3_es_2560x1440_spacecraft_blue.tres"
+		},
+		{
+			"available": true,
+			"profile": "res://generated/shell_bake/opengl3_es_2560x1440_avionics_white.tres"
+		}
+	],
+	"logical": "(1067.0, 600.0)",
+	"logical_cpus": 4,
+	"max_fps": 60,
+	"memory_note": "Engine texture-memory counters are aggregate, may be zero/unsupported, and are not physical VRAM; weak refs track Godot resource objects, not driver allocations.",
+	"os": "Windows",
+	"pass": true,
+	"physical": "(1366, 768)",
+	"protocol": "shell-bake-acceptance-v2",
+	"released_after_shell_free": true,
+	"revision": "94b22465893caf469fe98668843d165b7e393091",
+	"schema": 1,
+	"startup_policy": {
+		"baked": 12,
+		"counts": {
+			"baked": 12
+		},
+		"requested": true,
+		"total": 12
+	},
+	"startup_user_args": [],
+	"utc": "2026-12-10T06:23:46",
+	"vsync": 0
+}

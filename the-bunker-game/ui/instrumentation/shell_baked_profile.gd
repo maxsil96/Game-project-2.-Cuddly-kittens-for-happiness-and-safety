@@ -1,7 +1,7 @@
 extends RefCounted
 ## Experimental imported atlas contract. No generation/readback in production.
 const DIRECTORY := "res://generated/shell_bake"
-const SOURCES := ["res://ui/instrumentation/instrument_softkey.gd","res://ui/palettes.gd","res://ui/mfd_shell.gd"]
+const SOURCES := ["res://ui/instrumentation/instrument_softkey.gd","res://ui/palettes.gd","res://ui/mfd_shell.gd","res://ui/instrumentation/shell_baked_profile.gd"]
 const STATES := ["disabled","normal","selected","pressed","selected_pressed"]
 const EPS := 0.001
 
@@ -11,14 +11,14 @@ static func profile_path(driver: String, physical: Vector2i, palette: String) ->
 static func source_hashes() -> Dictionary:
 	var hashes := {}
 	for path in SOURCES:
-		hashes[path] = FileAccess.get_sha256(path)
+		hashes[path] = FileAccess.get_file_as_string(path).replace("\r\n","\n").sha256_text()
 	return hashes
 
 static func source_matches(hashes: Dictionary) -> bool:
 	for path in SOURCES:
 		if not hashes.has(path) or str(hashes[path]).length() != 64:
 			return false
-		if FileAccess.file_exists(path) and FileAccess.get_sha256(path) != hashes[path]:
+		if FileAccess.file_exists(path) and FileAccess.get_file_as_string(path).replace("\r\n","\n").sha256_text() != hashes[path]:
 			return false
 	return true
 

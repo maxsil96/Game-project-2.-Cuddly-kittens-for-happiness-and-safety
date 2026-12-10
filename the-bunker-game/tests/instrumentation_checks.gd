@@ -14,9 +14,12 @@ const Workshop = preload("res://workshops/visual_workshop.tscn")
 const P = preload("res://ui/palettes.gd")
 const Resources = preload("res://ui/presentation_resources.gd")
 const BakeProbe = preload("res://tests/shell_bake_probe.gd")
+const BakeGenerator = preload("res://tests/shell_bake_generate.gd")
+const BakedProfile = preload("res://ui/instrumentation/shell_baked_profile.gd")
 
 static func run(tree: SceneTree, check: Callable) -> void:
 	_check_bake_probe_math(check)
+	_check_baked_profile(check)
 	# Native compact plans retain exact translated geometry and all state inks.
 	for palette in P.IDS:
 		for mode in [BaseButton.DRAW_NORMAL,BaseButton.DRAW_HOVER,BaseButton.DRAW_PRESSED,BaseButton.DRAW_DISABLED]:
@@ -497,3 +500,23 @@ static func _check_bake_probe_math(check: Callable) -> void:
 	var images: Array[Image] = [a,a,b,a]
 	var lut := BakeProbe.palette_cardinality(images)
 	check.call(lut.valid and lut.distinct_color_tuples == 2 and lut.ambiguous_amber_colors == 1 and lut.fits_8bit_index, "Palette tuple audit detects ambiguous reference colors")
+
+static func _check_baked_profile(check: Callable) -> void:
+	check.call(BakeGenerator.logical_size(Vector2i(1366,768)) == Vector2i(1067,600), "Bake generator uses expanded logical size")
+	check.call(BakedProfile.state_id(false,false,true).is_empty() and BakedProfile.state_id(true,true,true) == "selected_pressed", "Unsupported disabled-selected state falls back")
+	var t := Transform2D(0.0,Vector2(1.28,1.28),0.0,Vector2(10.24,712.96))
+	var extent := Vector2(145,38)
+	var crop := BakedProfile.crop_for(t,extent)
+	var entry := {"axis_x":t.x,"axis_y":t.y,"origin":t.origin,"extent":extent,"vertical":false,"crop":crop}
+	check.call(BakedProfile.geometry_matches(entry,t,extent,false) and not BakedProfile.geometry_matches(entry,t.translated(Vector2(0.25,0)),extent,false), "Baked skin requires matching absolute geometry")
+	var sizes: Array[Vector2i] = [Vector2i(190,50),Vector2i(30,90)]
+	var pack := BakeGenerator.pack_sizes(sizes)
+	check.call(not pack.is_empty() and not pack.regions[0].grow(2).intersects(pack.regions[1].grow(2)), "Atlas packing separates padded regions")
+	check.call(BakedProfile.region_valid(pack.regions[0],pack.size,Rect2i(Vector2i.ZERO,sizes[0])), "Atlas region extent matches crop")
+	var a := Image.create_empty(8,8,false,Image.FORMAT_RGBA8)
+	a.fill(Color.BLACK)
+	var b := a.duplicate() as Image
+	b.set_pixel(3,3,Color.WHITE)
+	check.call(BakeGenerator.outside_matches(b,a,Rect2i(2,2,4,4)), "Opaque crop includes all changed pixels")
+	b.set_pixel(0,0,Color.WHITE)
+	check.call(not BakeGenerator.outside_matches(b,a,Rect2i(2,2,4,4)), "Opaque crop rejects spilled skin pixels")

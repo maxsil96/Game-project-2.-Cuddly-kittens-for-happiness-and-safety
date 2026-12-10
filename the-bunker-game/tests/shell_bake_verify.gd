@@ -228,16 +228,50 @@ func _run() -> void:
 			for region in [row.footer,row.rail]:
 				comparisons_ok = comparisons_ok and region.valid and region.max_channel_delta <= 1
 			_write_report()
+	# Explicit first-rendered-frame check while baking stays enabled.
+	# Settled captures alone cannot detect a one-frame skin/foreground lag.
+	var transitions_ok := await _verify_transitions(dims)
 	_shell.set_baked_pilot_enabled(false)
-	_report["complete"] = _report.cases.size() == P.IDS.size()*Profile.STATES.size()
+	_report["transition_frames_ok"] = transitions_ok
+	_report["complete"] = _report.cases.size() == P.IDS.size()*Profile.STATES.size() and _report.get("transition_cases",[]).size() == 5
 	_report["coverage_ok"] = coverage_ok
 	_report["full_shell_within_one"] = comparisons_ok
 	_report["exact_slot_comparisons"] = exact
 	_report["max_slot_channel_delta"] = max_delta
-	_report["pass"] = coverage_ok and comparisons_ok and max_delta <= 1
+	_report["pass"] = coverage_ok and comparisons_ok and max_delta <= 1 and transitions_ok
 	_completed = _report.complete
 	_write_report()
-	_message("SHELL BAKE VERIFY COMPLETE\nCoverage: %s | max slot delta: %d | shell within one: %s" % [str(coverage_ok),max_delta,str(comparisons_ok)])
+	_message("SHELL BAKE VERIFY %s\nCoverage: %s | max slot delta: %d | shell within one: %s\nTransition frames: %s" % ["PASS" if _report.pass else "COMPLETED WITH DIFFERENCES",str(coverage_ok),max_delta,str(comparisons_ok),str(transitions_ok)])
+
+func _verify_transitions(dims: Vector2i) -> bool:
+	_report["transition_cases"] = []
+	_shell.apply_palette("amber")
+	_state("normal")
+	await _capture(true)
+	var passed := true
+	for state in ["pressed","normal","selected","selected_pressed","selected"]:
+		_state(state)
+		await get_tree().process_frame
+		await RenderingServer.frame_post_draw
+		var first := get_viewport().get_texture().get_image()
+		var first_status := _statuses()
+		var settled := await _capture_frame()
+		if first == null or settled == null or first.get_size() != dims or settled.get_size() != dims:
+			return false
+		first.convert(Image.FORMAT_RGBA8)
+		var row := {"state":state,"first_status":first_status,"settled_status":_statuses(),"slots":[]}
+		_report.transition_cases.append(row)
+		passed = passed and first_status.count("baked") == 10 and row.settled_status.count("baked") == 10
+		for slot in range(_shell.buttons.size()):
+			var button: Control = _shell.buttons[slot]
+			var crop := Profile.crop_for(Profile.project(button),button.size)
+			if not Rect2i(Vector2i.ZERO,dims).encloses(crop):
+				return false
+			var diff := Probe.compare_pixels(first.get_region(crop),settled.get_region(crop))
+			row.slots.append({"slot":slot,"comparison":diff})
+			passed = passed and diff.valid and diff.exact
+		_write_report()
+	return passed
 
 # Diagnostic-only use of actual root projection and existing imported assets.
 # Separate the source capture, ordinary sibling replay and raw retained RID

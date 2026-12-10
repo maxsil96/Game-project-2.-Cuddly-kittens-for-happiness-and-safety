@@ -5,6 +5,8 @@ const Shell = preload("res://ui/mfd_shell.gd")
 const Profile = preload("res://ui/instrumentation/shell_baked_profile.gd")
 const Generator = preload("res://tests/shell_bake_generate.gd")
 const Probe = preload("res://tests/shell_bake_probe.gd")
+const ProbeKey = preload("res://tests/shell_bake_probe_key.gd")
+@export var diagnose_only := false
 const P = preload("res://ui/palettes.gd")
 const Report = preload("res://simulation/debug/profile_report.gd")
 var _app
@@ -20,9 +22,9 @@ func _ready() -> void:
 		get_tree().quit(2)
 		return
 	_driver = RenderingServer.get_current_rendering_driver_name()
-	_output = Report.directory().path_join("shell_bake_verify_%s_%d" % [Time.get_datetime_string_from_system(true).replace(":","-"),OS.get_process_id()])
+	_output = Report.directory().path_join(("shell_bake_diagnose_%s_%d" if diagnose_only else "shell_bake_verify_%s_%d") % [Time.get_datetime_string_from_system(true).replace(":","-"),OS.get_process_id()])
 	_report = Report.metadata()
-	_report.merge({"protocol":"shell-bake-verify-v2","driver":_driver,"gpu":RenderingServer.get_video_adapter_name(),
+	_report.merge({"protocol":("shell-bake-diagnose-v1" if diagnose_only else "shell-bake-verify-v2"),"driver":_driver,"gpu":RenderingServer.get_video_adapter_name(),
 		"imports":[],"cases":[],"complete":false})
 	if DirAccess.make_dir_recursive_absolute(_output) != OK:
 		_fail("Cannot create report directory")
@@ -50,7 +52,10 @@ func _ready() -> void:
 	if get_window().size not in Generator.TARGETS:
 		_fail("Use a supported actual window resolution before verifying")
 		return
-	await _run()
+	if diagnose_only:
+		await _diagnose()
+	else:
+		await _run()
 
 func _input(event: InputEvent) -> void:
 	if event is InputEventKey and event.pressed and not event.echo and event.keycode == KEY_ESCAPE:
@@ -157,6 +162,9 @@ func _state(state: String) -> void:
 
 func _capture(baked: bool) -> Image:
 	_shell.set_baked_pilot_enabled(baked)
+	return await _capture_frame()
+
+func _capture_frame() -> Image:
 	for i in range(4):
 		await get_tree().process_frame
 	await RenderingServer.frame_post_draw
@@ -230,3 +238,171 @@ func _run() -> void:
 	_completed = _report.complete
 	_write_report()
 	_message("SHELL BAKE VERIFY COMPLETE\nCoverage: %s | max slot delta: %d | shell within one: %s" % [str(coverage_ok),max_delta,str(comparisons_ok)])
+
+# Diagnostic-only use of actual root projection and existing imported assets.
+# Separate the source capture, ordinary sibling replay and raw retained RID
+# playback; no mutation of the production painter or generated profiles.
+func _diagnose() -> void:
+	var palette := "amber"
+	var dims := get_window().size
+	var resource := Profile.load_profile(_driver,dims,palette)
+	if resource == null:
+		_fail("Missing diagnostic atlas")
+		return
+	var atlas := resource.get_meta("atlas") as Texture2D
+	var source := atlas.get_image()
+	source.convert(Image.FORMAT_RGBA8)
+	var entries: Dictionary = resource.get_meta("entries")
+	_shell.apply_palette(palette)
+	var geometry: Array[Dictionary] = []
+	for slot in range(_shell.buttons.size()):
+		var button: Control = _shell.buttons[slot]
+		var transform := button.get_global_transform_with_canvas()
+		var projected := Profile.project(button)
+		var entry: Dictionary = entries.get(str(slot),{})
+		if not Profile.geometry_matches(entry,projected,button.size,slot>=7):
+			_fail("Diagnostic actual geometry mismatch at slot %d" % slot)
+			return
+		geometry.append({"transform":transform,"projected":projected,"extent":button.size,"crop":entry.crop})
+	_report["diagnostic_geometry"] = []
+	for g in geometry:
+		_report.diagnostic_geometry.append({"transform":str(g.transform),"projected":str(g.projected),"extent":str(g.extent),"crop":str(g.crop)})
+	var overlay := Control.new()
+	overlay.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	add_child(overlay)
+	overlay.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	overlay.hide()
+	var background := ColorRect.new()
+	background.color = P.color(palette,"background")
+	overlay.add_child(background)
+	background.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	var fascia := ColorRect.new()
+	fascia.color = P.color(palette,"panel").lerp(P.color(palette,"panel_alt"),0.45)
+	overlay.add_child(fascia)
+	fascia.position = _shell.fascia.get_global_rect().position
+	fascia.size = _shell.fascia.size
+	var clones: Array[ProbeKey] = []
+	var replays: Array[Node2D] = []
+	var playback_rects: Array[Rect2] = []
+	var playback_regions: Array[Rect2] = []
+	for slot in range(geometry.size()):
+		var g: Dictionary = geometry[slot]
+		var clone := ProbeKey.new()
+		clone.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		clone.palette_id = palette
+		clone.theme = P.make_theme(palette)
+		overlay.add_child(clone)
+		clone.position = g.transform.origin
+		clone.size = g.extent
+		clone.vertical = slot>=7
+		clone.texture_filter = CanvasItem.TEXTURE_FILTER_LINEAR
+		clone.paint_path = ProbeKey.Path.SKIN_ONLY
+		clones.append(clone)
+		var replay := Node2D.new()
+		overlay.add_child(replay)
+		replay.transform = g.transform
+		replay.hide()
+		replays.append(replay)
+		playback_rects.append(g.projected.affine_inverse() * Rect2(g.crop))
+		playback_regions.append(Rect2())
+		replay.draw.connect(func() -> void:
+			replay.draw_texture_rect_region(atlas,playback_rects[slot],playback_regions[slot],Color.WHITE,false,true))
+	_report["diagnostic_cases"] = []
+	for state in ["normal","pressed"]:
+		overlay.hide()
+		_app.show()
+		_state(state)
+		var native_full := await _capture(false)
+		var repeat_full := await _capture(false)
+		var baked_full := await _capture(true)
+		var statuses := _statuses()
+		var coverage := statuses.count("baked") == 10
+		_shell.set_baked_pilot_enabled(false)
+		_app.hide()
+		overlay.show()
+		for slot in range(clones.size()):
+			var clone := clones[slot]
+			clone.show()
+			clone.set_baked_profile(null,slot,false)
+			clone.configure("MAIN","F15","F15")
+			clone.subsystem_active = false
+			clone.flashing = state == "pressed"
+			clone.queue_redraw()
+			replays[slot].hide()
+			playback_regions[slot] = Rect2(entries[str(slot)].regions[state])
+		var native_skin := await _capture_frame()
+		# Compare the actual root raster against the source crop, independent
+		# of any atlas playback. Then render ordinary sibling and raw RID paths.
+		for clone in clones:
+			clone.hide()
+		for replay in replays:
+			replay.texture_filter = CanvasItem.TEXTURE_FILTER_LINEAR
+			replay.show()
+			replay.queue_redraw()
+		var sibling_linear := await _capture_frame()
+		for replay in replays:
+			replay.texture_filter = CanvasItem.TEXTURE_FILTER_NEAREST
+			replay.queue_redraw()
+		var sibling_nearest := await _capture_frame()
+		for replay in replays:
+			replay.hide()
+		for slot in range(clones.size()):
+			clones[slot].show()
+			clones[slot].set_baked_profile(resource,slot,true)
+		var rid_default := await _capture_frame()
+		var clone_status: Array[String] = []
+		for clone in clones:
+			clone_status.append(clone.baked_skin_status())
+			if clone._skin_item.is_valid():
+				RenderingServer.canvas_item_set_default_texture_filter(clone._skin_item,RenderingServer.CANVAS_ITEM_TEXTURE_FILTER_NEAREST)
+		var rid_nearest := await _capture_frame()
+		for clone in clones:
+			if clone._skin_item.is_valid():
+				RenderingServer.canvas_item_set_default_texture_filter(clone._skin_item,RenderingServer.CANVAS_ITEM_TEXTURE_FILTER_DEFAULT)
+		var captures: Array[Image] = [native_full,repeat_full,baked_full,native_skin,sibling_linear,sibling_nearest,rid_default,rid_nearest]
+		for capture in captures:
+			if capture == null or capture.is_empty() or capture.get_size() != dims:
+				_fail("Invalid root diagnostic capture")
+				return
+		var row := {"state":state,"coverage":coverage,"clone_status":clone_status,"slots":[]}
+		_report.diagnostic_cases.append(row)
+		for slot in range(geometry.size()):
+			var crop: Rect2i = geometry[slot].crop
+			var texels := source.get_region(Rect2i(playback_regions[slot]))
+			var native := native_skin.get_region(crop)
+			var full := native_full.get_region(crop)
+			var full_baked := baked_full.get_region(crop)
+			var linear := sibling_linear.get_region(crop)
+			var nearest := sibling_nearest.get_region(crop)
+			var raw := rid_default.get_region(crop)
+			var raw_nearest := rid_nearest.get_region(crop)
+			row.slots.append({"slot":slot,
+				"native_repeat":Probe.compare_pixels(full,repeat_full.get_region(crop)),
+				"full":Probe.compare_pixels(full,full_baked),
+				"source_vs_root_native":Probe.compare_pixels(texels,native),
+				"sibling_linear_vs_source":Probe.compare_pixels(texels,linear),
+				"sibling_nearest_vs_source":Probe.compare_pixels(texels,nearest),
+				"rid_default_vs_source":Probe.compare_pixels(texels,raw),
+				"rid_nearest_vs_source":Probe.compare_pixels(texels,raw_nearest),
+				"sibling_linear_vs_root_native":Probe.compare_pixels(native,linear),
+				"sibling_nearest_vs_root_native":Probe.compare_pixels(native,nearest),
+				"rid_default_vs_root_native":Probe.compare_pixels(native,raw),
+				"rid_nearest_vs_root_native":Probe.compare_pixels(native,raw_nearest)})
+			# Native full, baked full, native skin, source, sibling L/N,
+			# raw RID default/nearest. Native resolution; no image scaling.
+			var montage := Image.create_empty(crop.size.x*4,crop.size.y*2,false,Image.FORMAT_RGBA8)
+			var panels: Array[Image] = [full,full_baked,native,texels,linear,nearest,raw,raw_nearest]
+			for i in range(panels.size()):
+				montage.blit_rect(panels[i],Rect2i(Vector2i.ZERO,crop.size),Vector2i(i%4,(i>>2))*crop.size)
+			if montage.save_png(_output.path_join("%s_slot_%02d.png" % [state,slot])) != OK:
+				_fail("Failed to save diagnostic montage")
+				return
+		_write_report()
+	overlay.queue_free()
+	_app.show()
+	_shell.set_baked_pilot_enabled(false)
+	_report["montage_order"] = ["native_full","baked_full","native_skin","source","sibling_linear","sibling_nearest","rid_default","rid_nearest"]
+	_report["complete"] = _report.diagnostic_cases.size() == 2
+	_completed = _report.complete
+	_write_report()
+	_message("SHELL BAKE DIAGNOSTIC COMPLETE\nTwo states / ten slots / source and playback isolation")

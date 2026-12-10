@@ -1842,7 +1842,7 @@ func _test_electrical_maintenance() -> void:
 	var toggle_point: Vector2 = toggle.get_global_rect().get_center()
 	_comms_click(toggle_point)
 	await process_frame
-	check(app._maintenance_mode and toggle.engaged and overview.maintenance_active(), "Real footer click engages maintenance")
+	check(app._maintenance_mode and toggle.engaged and toggle.lamp_on() and overview.maintenance_active(), "Real footer click engages maintenance and lamp")
 	if not overview.maintenance_active():
 		app.queue_free()
 		await process_frame
@@ -5741,6 +5741,8 @@ func _test_configuration_layout() -> void:
 			check(shell.time_status.get_global_rect().end.y <= shell.buttons[0].get_global_rect().position.y, "Time indicator clears bottom softkeys")
 			check(shell.time_status.get_global_rect().end.x <= shell.fps_status.get_global_rect().position.x, "Time and FPS indicators do not overlap")
 			check(shell.fps_status.get_global_rect().end.x <= shell.status.get_global_rect().position.x, "FPS indicator does not overlap status")
+			var status_recess: Rect2 = shell.fascia.get_global_transform() * shell.status_display_rect()
+			check(status_recess.encloses(shell.footer_indicators.get_global_rect()) and status_recess.encloses(shell.status.get_global_rect()), "TIME/FPS and right notice fit B2.1 recess")
 			check(absf(shell.footer_indicators.get_global_rect().get_center().x - viewport_size.x * 0.5) <= 1.0, "TIME and FPS are centered independently of notices")
 			var execution_rect: Rect2 = shell.execution_indicator.get_global_rect()
 			check(shell.footer_row.get_global_rect().encloses(execution_rect) and execution_rect.end.x <= shell.footer_indicators.get_global_rect().position.x, "COMP ACT fits the left footer without displacing centered indicators")
@@ -6256,17 +6258,25 @@ func _test_compact_shell_layout() -> void:
 			var last: Rect2 = shell.buttons[6].get_global_rect()
 			check(workspace.position.is_equal_approx(Vector2(16, 16)) and workspace.end.is_equal_approx(viewport_size - Vector2(38, 116)), "Workspace boundary unchanged")
 			check(is_equal_approx(strip.size.y, 38.0) and strip.position.y >= workspace.end.y and strip.end.y <= shell.footer_row.get_global_rect().position.y, "Reserved alert strip clear of workspace and footer")
-			check(shell.alert_strip.mouse_filter == Control.MOUSE_FILTER_IGNORE and shell._alert_rule.mouse_filter == Control.MOUSE_FILTER_IGNORE, "Alert strip wrapper and separator do not intercept child input")
-			check(shell._alert_rule.color == Palettes.color(palette, "border"), "Alert separator follows palette")
+			check(shell.alert_strip.mouse_filter == Control.MOUSE_FILTER_IGNORE and shell.fascia.mouse_filter == Control.MOUSE_FILTER_IGNORE, "Alert strip wrapper and fascia do not intercept child input")
+			var plate: Rect2 = shell.fascia.get_global_rect()
+			var recess: Rect2 = shell.fascia.get_global_transform() * shell.status_display_rect()
+			var activity: Rect2 = shell.execution_indicator.get_global_rect()
+			check(is_equal_approx(plate.size.y, 108.0) and is_equal_approx(plate.end.y, viewport_size.y) and plate.position.y > workspace.end.y, "B2.1 retains reserved 108 px envelope")
+			check(absf((strip.position.y - plate.position.y) - (recess.position.y - strip.end.y)) <= 0.1 and strip.position.y >= plate.position.y and strip.end.y <= recess.position.y, "Alert assembly vertically centered above status recess")
+			check(absf(recess.position.x - activity.end.x - 5.0) <= 0.1 and absf(recess.end.x - (viewport_size.x - 8.0)) <= 0.1, "Status recess follows actual COMP ACT width and right margin")
+			check(recess.size.y >= 18.0 and absf(recess.get_center().y - shell.footer_row.get_global_rect().get_center().y) <= 0.1 and recess.end.y <= first.position.y, "Status recess centered on real row without squeezing keys")
+			check(absf(shell.status.get_global_rect().end.x - (recess.end.x - 4.0)) <= 1.0, "Right notice has independent four-pixel inset")
 			var toggle_rect: Rect2 = shell.maintenance_toggle.get_global_rect()
 			var alert_rect: Rect2 = shell.alert_bar.get_global_rect()
 			check(is_equal_approx(toggle_rect.size.x, 112.0) and toggle_rect.end.is_equal_approx(strip.end), "Fixed maintenance toggle remains at strip right edge")
-			check(alert_rect.end.x < toggle_rect.position.x and not shell.maintenance_toggle.available, "Alert register and maintenance control have separate input regions")
+			check(alert_rect.end.x < toggle_rect.position.x and not shell.maintenance_toggle.available and is_equal_approx(alert_rect.position.y, toggle_rect.position.y) and is_equal_approx(alert_rect.size.y, toggle_rect.size.y), "Alert register and maintenance control align and have separate input regions")
+			check(not bool(shell.maintenance_toggle.call("lamp_on")), "Unavailable maintenance is dark")
 			check(not shell._maintenance_frame.visible, "Maintenance frame hidden in normal mode")
 			shell.set_maintenance_state(true, true)
 			var inner_frame := workspace.grow(Shell.MAINTENANCE_FRAME_INNER)
 			var outer_frame := workspace.grow(Shell.MAINTENANCE_FRAME_OUTER)
-			check(shell._maintenance_frame.visible and shell._maintenance_frame.mouse_filter == Control.MOUSE_FILTER_IGNORE, "Active frame is visible and input transparent")
+			check(shell._maintenance_frame.visible and shell._maintenance_frame.mouse_filter == Control.MOUSE_FILTER_IGNORE and bool(shell.maintenance_toggle.call("lamp_on")), "Active frame and lamp reflect maintenance engagement")
 			check(inner_frame.encloses(workspace) and outer_frame.encloses(inner_frame), "Both maintenance frame strokes clear workspace lettering")
 			var tag: Rect2 = shell._maintenance_tag_rect()
 			var local_workspace: Rect2 = shell.content.get_rect()
@@ -6275,7 +6285,7 @@ func _test_compact_shell_layout() -> void:
 			check(tag.end.x <= local_workspace.position.x + diagnostic_x, "Mode tag clear of electrical diagnostics header")
 			check(outer_frame.end.y < strip.position.y and outer_frame.end.x < shell.buttons[7].get_global_rect().position.x, "Maintenance frame clears alert strip and side rail")
 			shell.set_maintenance_state(false, false)
-			check(not shell._maintenance_frame.visible, "Disabling maintenance hides frame")
+			check(not shell._maintenance_frame.visible and not bool(shell.maintenance_toggle.call("lamp_on")), "Disabling maintenance hides frame and lamp")
 			check(first.size.y >= 32.0 and first.size.y <= 45.0, "Compact softkey height")
 			# HBox distributes whole logical pixels at fractional expanded widths.
 			var horizontal_error := absf(last.end.x - (viewport_size.x - 8.0))
@@ -6398,13 +6408,11 @@ func _test_alert_instruments() -> void:
 	check(bar._items.is_empty(), "Empty synthetic fixture")
 	check(app.shell.buttons[5].command == "DATA" and app.shell.buttons[4].command == "LOGISTICS" and app.shell.buttons[3].disabled, "MAIN contextual logistics and DATA shortcuts")
 	var empty_link: Rect2 = bar._hits[-1].rect
-	var empty_click := InputEventMouseButton.new()
-	empty_click.button_index = MOUSE_BUTTON_LEFT
-	empty_click.position = empty_link.get_center()
-	empty_click.pressed = true
-	bar._gui_input(empty_click)
-	empty_click.pressed = false
-	bar._gui_input(empty_click)
+	await process_frame
+	await process_frame
+	var empty_display: Rect2 = bar.display_rect()
+	check(is_equal_approx(empty_link.position.x - empty_display.end.x, 3.0), "Empty alert recess clears actual register hit")
+	_comms_click(bar.get_global_transform() * empty_link.get_center())
 	check(app.page == "alerts", "Alert footer register entry remains available with no active conditions")
 	app._dispatch(7)
 	var conditions: Array = []
@@ -6417,7 +6425,16 @@ func _test_alert_instruments() -> void:
 	await process_frame
 	check(bar._items.size() == 12 and bar.hidden_count > 0, "Global bar overflow")
 	check(bar._hits[0].key == "synthetic/TEST-00", "Highest severity displayed first")
-	bar.open_requested.emit("")
+	var overflow_link: Rect2 = bar._hits.back().rect
+	var overflow_display: Rect2 = bar.display_rect()
+	check(is_equal_approx(overflow_link.position.x - overflow_display.end.x, 3.0), "Overflow recess follows actual reflowed register")
+	var register_point: Vector2 = bar.get_global_transform() * overflow_link.get_center()
+	var first_hit: Rect2 = bar._hits[0].rect
+	var first_point: Vector2 = bar.get_global_transform() * first_hit.get_center()
+	_left_button(register_point, true)
+	_left_button(first_point, false)
+	check(app.page == "home", "Held register release over individual alert cannot activate either")
+	_comms_click(register_point)
 	check(app.page == "alerts" and app._alert_register.selected_key() == "synthetic/TEST-00", "Persistent footer opens register")
 	app._alert_register.change_page(1)
 	check(app._alert_register.selected_key() == "synthetic/TEST-06", "Native page navigation")
@@ -6443,14 +6460,8 @@ func _test_alert_instruments() -> void:
 	check(app._diagnostics_page.position() == position, "Explicit diagnostics revisit preserves reading position")
 	app._dispatch(7)
 	var hit: Rect2 = bar._hits[0].rect
-	var event := InputEventMouseButton.new()
-	event.button_index = MOUSE_BUTTON_LEFT
-	event.position = hit.get_center()
-	event.pressed = true
-	bar._gui_input(event)
-	event.pressed = false
-	bar._gui_input(event)
-	check(app.page == "electrical_control" and app._electrical_controls.selected_id == "BAT-A", "Pointer alert shortcut")
+	_comms_click(bar.get_global_transform() * hit.get_center())
+	check(app.page == "electrical_control" and app._electrical_controls.selected_id == "BAT-A", "Pointer alert shortcut through relocated hit region")
 	app._dispatch(7)
 	check(app.page == "electrical", "Pointer shortcut BACK follows parent")
 	bar.open_requested.emit("")

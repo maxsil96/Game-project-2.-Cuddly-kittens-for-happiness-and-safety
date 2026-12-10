@@ -11,12 +11,14 @@ const TactileSoftkey = preload("res://ui/instrumentation/instrument_softkey.gd")
 const ExecutionIndicator = preload("res://ui/instrumentation/execution_indicator.gd")
 const AlertBar = preload("res://ui/alert_bar.gd")
 const MaintenanceToggle = preload("res://ui/maintenance_toggle.gd")
+const ConsoleFascia = preload("res://ui/instrumentation/console_fascia.gd")
+const TactileAlertBar = preload("res://ui/instrumentation/instrument_alert_bar.gd")
+const TactileMaintenance = preload("res://ui/instrumentation/instrument_maintenance_toggle.gd")
 
 # Logical pixels; keep the existing workspace and hardware slot alignment.
 const WORKSPACE_BOTTOM := 116
 const BOTTOM_PANEL_HEIGHT := 66
-const ALERT_STRIP_HEIGHT := 38
-const ALERT_STRIP_GAP := 4
+const ALERT_STRIP_HEIGHT := ConsoleFascia.ALERT_HEIGHT
 # Keep both frame strokes in the reserved workspace margins.
 const MAINTENANCE_FRAME_INNER := 3.0
 const MAINTENANCE_FRAME_OUTER := 7.0
@@ -37,7 +39,10 @@ var fps_status: Label
 var _fps_timer: Timer
 var buttons: Array[Softkey] = []
 var _background: ColorRect
-var _alert_rule: ColorRect
+var fascia: Control
+var _status_recess := Rect2()
+var _fascia_extent := Vector2.ZERO
+var _fascia_layout_pending := false
 var _maintenance_frame: Control
 var _palette := "amber"
 var _palette_applied := false
@@ -48,6 +53,17 @@ func _ready() -> void:
 	add_child(_background)
 	_background.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	_background.mouse_filter = Control.MOUSE_FILTER_IGNORE
+
+	# The approved B2.1 plate/recess is a retained, input-transparent region.
+	# It sits behind the controls and is independent of live bit/alert draws.
+	fascia = Control.new()
+	fascia.name = "ConsoleFascia"
+	fascia.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	add_child(fascia)
+	fascia.set_anchors_and_offsets_preset(Control.PRESET_BOTTOM_WIDE)
+	fascia.offset_top = -ConsoleFascia.HEIGHT
+	fascia.offset_bottom = 0.0
+	fascia.draw.connect(_draw_fascia)
 
 	content = VBoxContainer.new()
 	add_child(content)
@@ -75,20 +91,16 @@ func _ready() -> void:
 	alert_strip.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	add_child(alert_strip)
 	alert_strip.set_anchors_and_offsets_preset(Control.PRESET_BOTTOM_WIDE)
-	alert_strip.offset_left = 8
-	alert_strip.offset_right = -8
-	alert_strip.offset_top = -(BOTTOM_PANEL_HEIGHT + ALERT_STRIP_GAP + ALERT_STRIP_HEIGHT)
-	alert_strip.offset_bottom = -(BOTTOM_PANEL_HEIGHT + ALERT_STRIP_GAP)
-	_alert_rule = ColorRect.new()
-	_alert_rule.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	alert_strip.add_child(_alert_rule)
-	_alert_rule.set_anchors_and_offsets_preset(Control.PRESET_TOP_WIDE)
-	_alert_rule.offset_bottom = 1
-	alert_bar = AlertBar.new()
+	alert_strip.offset_left = ConsoleFascia.MARGIN
+	alert_strip.offset_right = -ConsoleFascia.MARGIN
+	# Nominal B2.1 placement until the real font-derived row is laid out.
+	alert_strip.offset_top = -ConsoleFascia.HEIGHT + ConsoleFascia.alert_top(0.0, ConsoleFascia.STATUS_TOP)
+	alert_strip.offset_bottom = alert_strip.offset_top + ALERT_STRIP_HEIGHT
+	alert_bar = TactileAlertBar.new()
 	alert_strip.add_child(alert_bar)
 	alert_bar.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	alert_bar.offset_right = -MaintenanceToggle.WIDTH - 6.0
-	maintenance_toggle = MaintenanceToggle.new()
+	maintenance_toggle = TactileMaintenance.new()
 	alert_strip.add_child(maintenance_toggle)
 	maintenance_toggle.set_anchors_and_offsets_preset(Control.PRESET_RIGHT_WIDE)
 	maintenance_toggle.offset_left = -MaintenanceToggle.WIDTH
@@ -161,14 +173,20 @@ func _ready() -> void:
 	add_child(_fps_timer)
 	# Preserve actual notices in the right half without shifting the centered
 	# indicators. Clipping makes this an equal-width, zero-minimum spacer.
+	var right_space := Control.new()
+	right_space.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	right_space.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	footer_row.add_child(right_space)
 	status = Label.new()
+	status.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
 	status.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
-	status.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	status.add_theme_font_size_override("font_size", 11)
 	status.clip_text = true
 	status.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
 	status.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	footer_row.add_child(status)
+	right_space.add_child(status)
+	status.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	status.offset_right = -ConsoleFascia.NOTICE_INSET
 
 	var row := HBoxContainer.new()
 	row.size_flags_vertical = Control.SIZE_EXPAND_FILL
@@ -182,6 +200,10 @@ func _ready() -> void:
 
 	buttons[0].resized.connect(_fit_execution_indicator)
 	_fit_execution_indicator.call_deferred()
+	fascia.item_rect_changed.connect(_schedule_fascia_layout)
+	footer_row.item_rect_changed.connect(_schedule_fascia_layout)
+	execution_indicator.item_rect_changed.connect(_schedule_fascia_layout)
+	_schedule_fascia_layout()
 
 	# Reference rail: 23 x 69 logical pixels, 99 px center pitch.
 	for index in range(3):
@@ -200,6 +222,43 @@ func _fit_execution_indicator() -> void:
 	if width > 0.0:
 		execution_indicator.fit_width(width)
 		execution_indicator.offset_right = execution_indicator.serial_housing_width()
+
+# Only actual geometry changes schedule this work. Coalesce container
+# notifications, then convert the real status/activity extents into the
+# backing's own coordinate system (no nominal viewport-width assumptions).
+func _schedule_fascia_layout() -> void:
+	if _fascia_layout_pending:
+		return
+	_fascia_layout_pending = true
+	_sync_fascia_layout.call_deferred()
+
+func _sync_fascia_layout() -> void:
+	_fascia_layout_pending = false
+	if not is_inside_tree():
+		return
+	var to_backing := fascia.get_global_transform().affine_inverse()
+	var footer_rect: Rect2 = to_backing * footer_row.get_global_rect()
+	var activity_rect: Rect2 = to_backing * execution_indicator.get_global_rect()
+	# Keep the nominal 18 px display, allowing actual taller font metrics
+	# without stealing space from the existing key bank.
+	var display_height := maxf(ConsoleFascia.STATUS_HEIGHT, footer_rect.size.y + 2.0)
+	var display_top := footer_rect.get_center().y - display_height * 0.5
+	var recess := ConsoleFascia.status_rect(activity_rect.end.x, display_top, fascia.size.x - ConsoleFascia.MARGIN)
+	recess.size.y = display_height
+	var alert_y := ConsoleFascia.alert_top(0.0, display_top)
+	alert_strip.offset_top = -ConsoleFascia.HEIGHT + alert_y
+	alert_strip.offset_bottom = alert_strip.offset_top + ALERT_STRIP_HEIGHT
+	if recess != _status_recess or fascia.size != _fascia_extent:
+		_status_recess = recess
+		_fascia_extent = fascia.size
+		fascia.queue_redraw()
+
+func status_display_rect() -> Rect2:
+	return _status_recess
+
+func _draw_fascia() -> void:
+	ConsoleFascia.draw_plate(fascia, Rect2(Vector2.ZERO, fascia.size), _palette)
+	ConsoleFascia.draw_recess(fascia, _status_recess, _palette, 1.0)
 
 func configure_time_rate(caption: String, rate: int, available: bool) -> void:
 	_time_target = 5 if rate == 1 else 1
@@ -260,7 +319,7 @@ func apply_palette(id: String) -> void:
 	_palette_applied = true
 	theme = Palettes.make_theme(id)
 	_background.color = Palettes.color(id, "background")
-	_alert_rule.color = Palettes.color(id, "border")
+	fascia.queue_redraw()
 	alert_bar.apply_palette(id)
 	execution_indicator.set_palette(id)
 	_style_time_rate(id)

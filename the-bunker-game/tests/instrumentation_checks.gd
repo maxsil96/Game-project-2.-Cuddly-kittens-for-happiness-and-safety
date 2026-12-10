@@ -335,11 +335,13 @@ static func _check_live_shell(tree: SceneTree, check: Callable) -> void:
 	shell.configure_slots(captions, false, 2)
 	shell.buttons[5].set_detail("03 NEW")
 	check.call(shell.buttons.size() == 10, "Production shell retains ten physical keys")
+	check.call(shell.alert_bar.get_script() == TactileAlertBar and shell.maintenance_toggle.get_script() == TactileMaintenance, "Live shell adopts the approved B2.1 painters")
+	check.call(shell.fascia.mouse_filter == Control.MOUSE_FILTER_IGNORE, "Fascia backing is input transparent")
 	check.call(shell.execution_indicator.get_script() == ExecutionIndicator and shell.execution_indicator.mouse_filter == Control.MOUSE_FILTER_IGNORE and shell.execution_indicator._cells.mouse_filter == Control.MOUSE_FILTER_IGNORE, "Live COMP ACT uses shared input-transparent painter")
 	for palette_id in P.IDS:
 		shell.apply_palette(palette_id)
 		await tree.process_frame
-		check.call(shell.execution_indicator.palette_id == palette_id, "Live execution indicator follows palette")
+		check.call(shell.execution_indicator.palette_id == palette_id and shell.alert_bar.palette_id == palette_id and shell.maintenance_toggle.palette_id == palette_id, "All live shell painters follow palette")
 		for slot in range(shell.buttons.size()):
 			var tile := shell.buttons[slot]
 			check.call(tile.get_script() == Softkey and tile.palette_id == palette_id, "Production slot uses the accepted tactile renderer and palette")

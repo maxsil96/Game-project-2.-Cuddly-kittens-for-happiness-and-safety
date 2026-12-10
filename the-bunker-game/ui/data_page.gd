@@ -7,6 +7,7 @@ signal index_requested
 const Palettes = preload("res://ui/palettes.gd")
 const CommandButton = preload("res://ui/command_button.gd")
 const ArchiveArt = preload("res://ui/instrumentation/archive_art.gd")
+const InstrumentDraw = preload("res://ui/instrumentation/instrument_draw.gd")
 const PresentationResources = preload("res://ui/presentation_resources.gd")
 var shared_resources: PresentationResources
 # Presentation-only examples, visible only with the explicit DATA SAMPLES fixture.
@@ -19,23 +20,19 @@ const SOFTWARE_EXAMPLES := {
 const ROWS := 7
 const LIBRARY_ROWS := 12
 const LIBRARY_COLUMNS := 4
-const FILE_ICON_SIZE := Vector2(52, 52)
-const FILE_CELL_SIZE := Vector2(116, 80)
+const FILE_ICON_SIZE := Vector2(38, 38)
+const FILE_CELL_SIZE := Vector2(124, 49)
 const FILE_COLUMN_GAP := 6
 const FILE_ROW_GAP := 3
-const SOFTWARE_ICON_SIZE := Vector2(88, 68)
-const SOFTWARE_CELL_SIZE := Vector2(150, 100)
-const SOFTWARE_COLUMNS := 3
-const SOFTWARE_COLUMN_GAP := 8
-const SOFTWARE_ROW_GAP := 4
+const SOFTWARE_ICON_SIZE := Vector2(40, 31)
+
 const SCROLLBAR_WIDTH := 10
 # Match the shared ELECTRICAL instrument header and shell workspace.
 const HEADER_HEIGHT := 38.0
-const SECTION_GAP := 4
+const SECTION_GAP := 6
 const BINDER_SIZE := Vector2(46, 90)
 const BINDER_GAP := 3
-const BINDER_SHELF_TARGET := 12
-const BINDER_ART = preload("res://assets/illustrations/data_binder.svg")
+const BINDER_SHELF_TARGET := 8
 const FILE_ART := {
 	"DOCUMENTS": preload("res://assets/illustrations/data_manual.svg"),
 	"CORRESPONDENCE": preload("res://assets/illustrations/data_message.svg"),
@@ -135,6 +132,8 @@ var _contents_host: Control
 var _browser_scroll: ScrollContainer
 var _library_grid: GridContainer
 var _software_grid := false
+var _shelf_counts: Dictionary = {}
+var _generated_page_label: Label
 var _binder_styles := StyleBoxEmpty.new()
 
 func _init(palette: String, position: Dictionary = {}, view_id: String = "", software: bool = false, software_id: String = "") -> void:
@@ -175,8 +174,12 @@ func _panel(parent: Control, expand: bool = false, bounded: bool = false) -> VBo
 	var panel := PanelContainer.new()
 	var frame := Palettes.style(palette_id, "background", "border" if workspace == "ARCHIVE" else "border_bright")
 	if workspace == "ARCHIVE":
-		frame.content_margin_left = 6
-		frame.content_margin_right = 6
+		frame = StyleBoxFlat.new()
+		frame.bg_color = Color.TRANSPARENT
+		frame.content_margin_left = 12 if bounded else 10
+		frame.content_margin_right = 12 if bounded else 10
+		frame.content_margin_top = 10 if bounded else 5
+		frame.content_margin_bottom = 9 if bounded else 5
 	panel.add_theme_stylebox_override("panel", frame)
 	if expand:
 		panel.size_flags_horizontal = Control.SIZE_EXPAND_FILL
@@ -247,7 +250,7 @@ func _build_archive_header() -> void:
 		button.custom_minimum_size.x = 94
 		button.toggle_mode = true
 		button.set_pressed_no_signal(workspace == name)
-		_style_selection(button, workspace == name)
+		_skin_archive_command(button, true)
 		_workspace_buttons[name] = button
 	_summary = _label(top, "", 12, "accent")
 	_summary.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
@@ -259,6 +262,7 @@ func _build_archive_header() -> void:
 		_header_sort.custom_minimum_size.x = 100
 	else:
 		_index_button = _button(top, "RECORD INDEX", _request_index)
+		_skin_archive_command(_index_button)
 
 func _draw_archive_header() -> void:
 	var font: Font = get_theme_default_font()
@@ -301,14 +305,19 @@ func _build_archive() -> void:
 	_register_frame = left.get_parent()
 	_register_frame.mouse_filter = Control.MOUSE_FILTER_PASS
 	left.mouse_filter = Control.MOUSE_FILTER_PASS
-	_register_frame.custom_minimum_size.x = 280
-	_register_frame.size_flags_stretch_ratio = 1.0
-	_label(left, "// INFORMATION REGISTER", 12, "accent").mouse_filter = Control.MOUSE_FILTER_IGNORE
-	_generated_summary = _label(left, "", 11, "muted")
+	_register_frame.custom_minimum_size.x = 276
+	_register_frame.size_flags_horizontal = Control.SIZE_SHRINK_BEGIN
+	_register_frame.draw.connect(_draw_register_housing)
+	_register_frame.resized.connect(_register_frame.queue_redraw)
+	_label(left, "INFORMATION REGISTER", 12, "text_bright").mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_generated_summary = _label(left, "", 10, "muted")
 	_generated_summary.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	for i in range(ROWS):
 		var row := _record_button(left, "generated")
 		row.size_flags_vertical = Control.SIZE_EXPAND_FILL
+		row.custom_minimum_size.y = 31
+		_style_record_surface(row)
+		row.draw.connect(_draw_generated_row.bind(row))
 		_generated_rows.append(row)
 	var generated_actions := HBoxContainer.new()
 	generated_actions.mouse_filter = Control.MOUSE_FILTER_PASS
@@ -316,6 +325,9 @@ func _build_archive() -> void:
 	_generated_prev = _action_button(generated_actions, "PREV", _page_pane.bind("generated", -1))
 	_generated_next = _action_button(generated_actions, "NEXT", _page_pane.bind("generated", 1))
 	_generated_open = _action_button(generated_actions, "OPEN", _open_pane.bind("generated"))
+	_generated_page_label = _label(generated_actions, "", 10, "muted")
+	_generated_page_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
+	_generated_page_label.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	var right := VBoxContainer.new()
 	right.mouse_filter = Control.MOUSE_FILTER_PASS
 	right.size_flags_horizontal = Control.SIZE_EXPAND_FILL
@@ -324,14 +336,15 @@ func _build_archive() -> void:
 	body.add_child(right)
 	var shelf := _panel(right)
 	_shelf_frame = shelf.get_parent()
-	# Size for twelve future spines, without displaying empty/locked slots.
-	_shelf_frame.custom_minimum_size.x = BINDER_SHELF_TARGET * BINDER_SIZE.x + (BINDER_SHELF_TARGET - 1) * BINDER_GAP + 12
+	# Six real spines, two unmarked future positions, then the live summary.
+	_shelf_frame.draw.connect(_draw_shelf_housing)
+	_shelf_frame.resized.connect(_shelf_frame.queue_redraw)
 	# Blank shelf, including its gutters and unallocated extension, closes
 	# the binder. Native binder buttons still consume their own commands.
 	_shelf_frame.mouse_filter = Control.MOUSE_FILTER_STOP
 	_shelf_frame.gui_input.connect(_empty_shelf_input)
 	shelf.mouse_filter = Control.MOUSE_FILTER_PASS
-	_label(shelf, "// TECHNICAL LIBRARY", 12, "accent").mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_label(shelf, "TECHNICAL LIBRARY", 12, "text_bright").mouse_filter = Control.MOUSE_FILTER_IGNORE
 	var binders := HBoxContainer.new()
 	binders.mouse_filter = Control.MOUSE_FILTER_PASS
 	binders.add_theme_constant_override("separation", BINDER_GAP)
@@ -355,15 +368,18 @@ func _build_archive() -> void:
 		button.resized.connect(button.queue_redraw)
 		_categories[name] = button
 	_shelf_space = Control.new()
-	_shelf_space.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_shelf_space.custom_minimum_size.x = (BINDER_SHELF_TARGET - FILTERS.size()) * (BINDER_SIZE.x + BINDER_GAP)
 	_shelf_space.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	binders.add_child(_shelf_space)
+	_build_shelf_summary(binders)
 	var contents := _panel(right, true, true)
 	_contents_frame = _contents_host.get_parent()
 	_contents_frame.mouse_filter = Control.MOUSE_FILTER_STOP
+	_contents_frame.draw.connect(_draw_contents_housing)
+	_contents_frame.resized.connect(_contents_frame.queue_redraw)
 	_contents_frame.gui_input.connect(_empty_contents_input)
 	contents.mouse_filter = Control.MOUSE_FILTER_PASS
-	_library_summary = _label(contents, "", 12, "accent")
+	_library_summary = _label(contents, "", 13, "text_bright")
 	_library_summary.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	if not viewer_id.is_empty():
 		_build_viewer(contents)
@@ -383,7 +399,7 @@ func _build_archive() -> void:
 	_browser_scroll.mouse_filter = Control.MOUSE_FILTER_PASS
 	_browser_scroll.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	_browser_scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
-	_browser_scroll.vertical_scroll_mode = ScrollContainer.SCROLL_MODE_AUTO
+	_browser_scroll.vertical_scroll_mode = ScrollContainer.SCROLL_MODE_RESERVE
 	_browser.add_child(_browser_scroll)
 	_style_scrollbar(_browser_scroll)
 	var file_area := VBoxContainer.new()
@@ -395,18 +411,17 @@ func _build_archive() -> void:
 	var grid := GridContainer.new()
 	_library_grid = grid
 	grid.columns = LIBRARY_COLUMNS
-	# Keep icon pitch fixed instead of spreading files across the full
-	# library width. Extra workspace remains genuine blank space.
-	grid.size_flags_horizontal = Control.SIZE_SHRINK_BEGIN
+	# Equal responsive columns with a fixed scrollbar lane and bounded row pitch.
+	grid.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	grid.add_theme_constant_override("h_separation", FILE_COLUMN_GAP)
 	grid.add_theme_constant_override("v_separation", FILE_ROW_GAP)
 	grid.mouse_filter = Control.MOUSE_FILTER_PASS
 	file_area.add_child(grid)
 	for i in range(LIBRARY_ROWS):
-		# The cell is layout only. The icon is the sole command hit target;
-		# its separately anchored label and surrounding gaps are background.
+		# Native full-cell command, with passive icon/title/state lanes.
 		var cell := Control.new()
 		cell.custom_minimum_size = FILE_CELL_SIZE
+		cell.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 		cell.mouse_filter = Control.MOUSE_FILTER_IGNORE
 		grid.add_child(cell)
 		var item := _record_button(cell, "library")
@@ -421,6 +436,9 @@ func _build_archive() -> void:
 	_browser.add_child(footer)
 	_metadata = _label(footer, "", 11, "muted")
 	_metadata.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
+	_metadata.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	_metadata.max_lines_visible = 2
+	_metadata.clip_text = true
 	_newer = _action_button(footer, "PREV", _page_pane.bind("library", -1))
 	_older = _action_button(footer, "NEXT", _page_pane.bind("library", 1))
 	_open = _action_button(footer, "OPEN", _open_pane.bind("library"))
@@ -436,67 +454,139 @@ func _record_button(parent: Control, pane: String) -> CommandButton:
 	parent.add_child(row)
 	return row
 
-# Fixed-size icon target within a passive layout cell. Label text never
-# enlarges the hit region, changes column geometry or receives clicks.
+# Full native cell; child lanes are input-transparent and cannot resize it.
 func _build_file_face(button: CommandButton, cell: Control) -> void:
-	button.custom_minimum_size = FILE_ICON_SIZE
-	button.set_anchors_and_offsets_preset(Control.PRESET_CENTER_TOP)
-	button.offset_left = -FILE_ICON_SIZE.x * 0.5
-	button.offset_right = FILE_ICON_SIZE.x * 0.5
-	button.offset_top = 0
-	button.offset_bottom = FILE_ICON_SIZE.y
-	for state in ["normal", "hover", "pressed", "hover_pressed", "disabled", "focus"]:
-		button.add_theme_stylebox_override(state, _binder_styles)
+	button.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	_style_record_surface(button)
+	button.draw.connect(_draw_file_face.bind(button))
 	var art := TextureRect.new()
 	art.name = "Artwork"
 	art.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	art.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
 	art.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
 	button.add_child(art)
-	art.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
-	var caption := _label(cell, "", 10, "text_bright")
+	var caption := _label(button, "", 10, "text_bright")
 	caption.name = "Caption"
 	caption.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	caption.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	caption.vertical_alignment = VERTICAL_ALIGNMENT_TOP
 	caption.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	caption.max_lines_visible = 2
+	caption.max_lines_visible = 3
 	caption.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
 	caption.clip_text = true
-	# Reserve actual font height for two lines on all supported platforms.
-	caption.add_theme_constant_override("line_spacing", 0)
+	caption.add_theme_constant_override("line_spacing", -1)
 	caption.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	caption.offset_left = 47
+	caption.offset_right = -3
+	caption.offset_top = 0
+	caption.offset_bottom = -13
+	var state := _label(button, "", 9, "muted")
+	state.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	state.set_anchors_and_offsets_preset(Control.PRESET_BOTTOM_WIDE)
+	state.offset_left = 47
+	state.offset_right = -3
+	state.offset_top = -13
+	state.offset_bottom = -1
 	button.set_meta("file_art", art)
 	button.set_meta("file_caption", caption)
+	button.set_meta("file_state", state)
 	_size_file_face(button, false)
 
 func _size_file_face(button: Button, software: bool) -> void:
 	var icon_size := SOFTWARE_ICON_SIZE if software else FILE_ICON_SIZE
-	var cell_size := SOFTWARE_CELL_SIZE if software else FILE_CELL_SIZE
-	var cell: Control = button.get_parent()
-	var caption: Label = button.get_meta("file_caption")
-	button.custom_minimum_size = icon_size
-	button.offset_left = -icon_size.x * 0.5
-	button.offset_right = icon_size.x * 0.5
-	button.offset_top = 0
-	button.offset_bottom = icon_size.y
-	var line_height := ceilf(caption.get_theme_font("font").get_height(caption.get_theme_font_size("font_size")))
-	cell_size.y = maxf(cell_size.y, icon_size.y + 2.0 + 2.0 * line_height + 1.0)
-	cell.custom_minimum_size = cell_size
-	caption.offset_top = icon_size.y + 2.0
+	var art: TextureRect = button.get_meta("file_art")
+	art.set_anchors_and_offsets_preset(Control.PRESET_CENTER_LEFT)
+	art.offset_left = 4 + floorf((40 - icon_size.x) * 0.5)
+	art.offset_right = art.offset_left + icon_size.x
+	art.offset_top = -floorf(icon_size.y * 0.5)
+	art.offset_bottom = art.offset_top + icon_size.y
 
-# Only a category layout change touches geometry. Same bounded twelve
-# command cells, same identity bindings and pagination across categories.
+# Software changes only the illustration dimensions, never the index grid.
 func _sync_library_layout() -> void:
 	var software := category == "SOFTWARE"
 	if software == _software_grid:
 		return
 	_software_grid = software
-	_library_grid.columns = SOFTWARE_COLUMNS if software else LIBRARY_COLUMNS
-	_library_grid.add_theme_constant_override("h_separation", SOFTWARE_COLUMN_GAP if software else FILE_COLUMN_GAP)
-	_library_grid.add_theme_constant_override("v_separation", SOFTWARE_ROW_GAP if software else FILE_ROW_GAP)
 	for button in _rows:
 		_size_file_face(button, software)
+
+func _style_record_surface(button: Button) -> void:
+	button.clip_text = true
+	for state in ["normal", "hover", "pressed", "hover_pressed", "disabled", "focus"]:
+		button.add_theme_stylebox_override(state, _binder_styles)
+	for role in ["font_color", "font_hover_color", "font_pressed_color", "font_hover_pressed_color", "font_disabled_color", "font_focus_color"]:
+		button.add_theme_color_override(role, Color.TRANSPARENT)
+	button.mouse_entered.connect(button.queue_redraw)
+	button.mouse_exited.connect(button.queue_redraw)
+	button.button_down.connect(button.queue_redraw)
+	button.button_up.connect(button.queue_redraw)
+	button.resized.connect(button.queue_redraw)
+
+func _draw_record_surface(button: Button) -> void:
+	var selected: bool = button.get_meta("archive_selected", false)
+	if selected or button.is_hovered():
+		button.draw_rect(Rect2(Vector2.ZERO, button.size), Palettes.color(palette_id, "active_bg"))
+	if selected:
+		button.draw_rect(Rect2(0, 0, 2, button.size.y), Palettes.color(palette_id, "accent"))
+	button.draw_line(Vector2(0, button.size.y - 1), Vector2(button.size.x, button.size.y - 1), Palettes.color(palette_id, "border"))
+
+func _draw_file_face(button: Button) -> void:
+	if not button.disabled:
+		_draw_record_surface(button)
+
+func _draw_generated_row(button: Button) -> void:
+	var record: Dictionary = button.get_meta("generated_display", {})
+	if record.is_empty():
+		return
+	_draw_record_surface(button)
+	var font := Palettes.technical_font()
+	var unread: bool = not record.routine and not record.read
+	var selected: bool = button.get_meta("archive_selected", false)
+	if unread and not selected:
+		button.draw_rect(Rect2(3, 7, 4, 4), Palettes.color(palette_id, "accent"))
+	var y := (button.size.y - 31) * 0.5
+	var issued: bool = int(record.issued_at) >= 0
+	var stamp := _stamp(record.issued_at if issued else record.received_at)
+	button.draw_string(font, Vector2(10, y + 13), record.title, HORIZONTAL_ALIGNMENT_LEFT, maxf(0, button.size.x - 91), 11, Palettes.color(palette_id, "text_bright" if unread or selected else "text"))
+	button.draw_string(font, Vector2(button.size.x - 79, y + 13), stamp, HORIZONTAL_ALIGNMENT_RIGHT, 76, 9, Palettes.color(palette_id, "text"))
+	var detail := "%s / %s%s" % [record.source, record.category, " / SAMPLE" if record.sample else ""]
+	button.draw_string(font, Vector2(10, y + 27), detail, HORIZONTAL_ALIGNMENT_LEFT, maxf(0, button.size.x - 70), 9, Palettes.color(palette_id, "muted"))
+	button.draw_string(font, Vector2(button.size.x - 54, y + 27), "ISSUED" if issued else "RECEIVED", HORIZONTAL_ALIGNMENT_RIGHT, 51, 9, Palettes.color(palette_id, "muted"))
+
+func _draw_register_housing() -> void:
+	var rect := Rect2(Vector2.ZERO, _register_frame.size)
+	ArchiveArt.plate(_register_frame, rect, palette_id)
+	ArchiveArt.screen(_register_frame, Rect2(4, 20, rect.size.x - 8, maxf(0, rect.size.y - 52)), palette_id)
+
+func _draw_shelf_housing() -> void:
+	var rect := Rect2(Vector2.ZERO, _shelf_frame.size)
+	ArchiveArt.plate(_shelf_frame, rect, palette_id)
+	_shelf_frame.draw_rect(Rect2(4, 21, rect.size.x - 8, maxf(0, rect.size.y - 25)), Palettes.color(palette_id, "background"))
+
+func _draw_contents_housing() -> void:
+	ArchiveArt.screen(_contents_frame, Rect2(Vector2.ZERO, _contents_frame.size), palette_id)
+
+func _build_shelf_summary(parent: Control) -> void:
+	var grid := GridContainer.new()
+	grid.columns = 3
+	grid.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	grid.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	grid.add_theme_constant_override("h_separation", 5)
+	grid.add_theme_constant_override("v_separation", 0)
+	parent.add_child(grid)
+	for caption in ["LIBRARY INDEX", "FILES", "NEW"]:
+		var heading := _label(grid, caption, 9, "muted")
+		heading.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		if caption != "LIBRARY INDEX":
+			heading.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
+	for name in FILTERS:
+		var caption := _label(grid, BINDER_NAMES[name], 10, "text")
+		caption.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		var count := _label(grid, "00", 10, "text")
+		var unread := _label(grid, "00", 10, "muted")
+		for value in [count, unread]:
+			value.custom_minimum_size.x = 24
+			value.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
+			value.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		_shelf_counts[name] = [count, unread]
 
 # Immutable, palette-specific square track and thumb styles shared by
 # browser and reader. No theme changes to other station instruments.
@@ -522,26 +612,39 @@ func _style_scrollbar(scroll: ScrollContainer) -> void:
 		bar.add_theme_stylebox_override(state, shared_resources.data_styles[key])
 	bar.focus_mode = Control.FOCUS_NONE
 
-# Ordinary file icons have no plate. Only their small icon target gets
-# a hover/selection highlight, never the whole grid cell or label.
 func _style_file_selection(button: CommandButton, selected: bool) -> void:
-	if button.has_meta("archive_selected") and button.get_meta("archive_selected") == selected:
-		return
-	button.set_meta("archive_selected", selected)
-	var normal: StyleBox = _selection_style("text_bright", "accent") if selected else _binder_styles
-	var hover := _selection_style("text_bright" if selected else "panel_alt", "accent")
-	button.add_theme_stylebox_override("normal", normal)
-	button.add_theme_stylebox_override("hover", hover)
-	button.add_theme_stylebox_override("pressed", hover)
-	button.add_theme_stylebox_override("hover_pressed", hover)
+	if button.get_meta("archive_selected", false) != selected:
+		button.set_meta("archive_selected", selected)
+		button.queue_redraw()
 
-func _action_button(parent: Control, caption: String, callback: Callable) -> CommandButton:
+# Paint the shared compact cap while retaining native CommandButton binding
+# and press/release validation. Attachments deliberately remain text links.
+func _skin_archive_command(button: Button, lamp: bool = false) -> void:
+	button.custom_minimum_size.y = 23
+	for state in ["normal", "hover", "pressed", "hover_pressed", "disabled", "focus"]:
+		button.add_theme_stylebox_override(state, _binder_styles)
+	for role in ["font_color", "font_hover_color", "font_pressed_color", "font_hover_pressed_color", "font_disabled_color", "font_focus_color"]:
+		button.add_theme_color_override(role, Color.TRANSPARENT)
+	button.draw.connect(_draw_archive_command.bind(button, lamp))
+	button.resized.connect(button.queue_redraw)
+	button.mouse_entered.connect(button.queue_redraw)
+	button.mouse_exited.connect(button.queue_redraw)
+	button.button_down.connect(button.queue_redraw)
+	button.button_up.connect(button.queue_redraw)
+
+func _draw_archive_command(button: Button, lamp: bool) -> void:
+	InstrumentDraw.draw_button(button, Rect2(Vector2.ZERO, button.size), button.text, palette_id, Palettes.technical_font(), button.get_theme_font_size("font_size"), int(button.get_draw_mode()), lamp, lamp and button.button_pressed, button.has_focus(), Transform2D.IDENTITY, true)
+
+func _action_button(parent: Control, caption: String, callback: Callable, skin: bool = true) -> CommandButton:
 	var button := CommandButton.new()
 	button.text = caption
 	button.focus_mode = Control.FOCUS_NONE
 	button.add_theme_font_size_override("font_size", 11)
 	button.command_pressed.connect(callback)
 	parent.add_child(button)
+	if skin and workspace == "ARCHIVE":
+		_skin_archive_command(button)
+		button.custom_minimum_size.x = 52
 	return button
 
 func _empty_shelf_input(event: InputEvent) -> void:
@@ -593,7 +696,7 @@ func _build_viewer(parent: Control) -> void:
 	var attachment_row := HBoxContainer.new()
 	_viewer_footer.add_child(attachment_row)
 	_label(attachment_row, "ATTACHMENT:", 12, "accent").size_flags_horizontal = Control.SIZE_SHRINK_BEGIN
-	_viewer_attachment = _action_button(attachment_row, "", _select_attachment)
+	_viewer_attachment = _action_button(attachment_row, "", _select_attachment, false)
 	_viewer_attachment.add_theme_font_size_override("font_size", 12)
 	_viewer_attachment.alignment = HORIZONTAL_ALIGNMENT_LEFT
 	_viewer_attachment.mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
@@ -876,13 +979,20 @@ func _sync_categories() -> void:
 			button.set_meta("binder_display", display)
 			button.queue_redraw()
 		button.set_command_binding(["binder", name, category == name])
+		var labels: Array = _shelf_counts[name]
+		_set_label_text(labels[0], "%02d" % count)
+		_set_label_text(labels[1], "%02d" % unread)
+		var color := Palettes.color(palette_id, "accent" if unread > 0 else "muted")
+		if labels[1].get_theme_color("font_color") != color:
+			labels[1].add_theme_color_override("font_color", color)
 
 func _sync_register() -> void:
 	_sync_header_counts()
 	_sync_categories()
 	_sync_visible()
 	generated_page = _sync_pane("generated", _generated, _generated_rows, generated_page, _generated_prev, _generated_next, _generated_open)
-	_set_label_text(_generated_summary, "%02d RECORDS / PAGE %02d" % [_generated.size(), generated_page + 1])
+	_set_label_text(_generated_summary, "%02d GENERATED REPORTS" % _generated.size())
+	_set_label_text(_generated_page_label, "%02d / %02d" % [generated_page + 1, maxi(1, ceili(float(_generated.size()) / ROWS))])
 	if not viewer_id.is_empty():
 		# Keep shelf and register live; the lower pane is the reader.
 		_visible = _generated if active_pane == "generated" else _library
@@ -894,7 +1004,7 @@ func _sync_register() -> void:
 	_browser.visible = not category.is_empty()
 	_set_label_text(_dashboard_total, "TOTAL RECORDS   %02d" % _records.size())
 	_set_label_text(_dashboard_unread, "UNREAD          %02d" % _unread_total)
-	_set_label_text(_library_summary, "// INFORMATION OVERVIEW" if category.is_empty() else "// " + BINDER_NAMES[category])
+	_set_label_text(_library_summary, "Archive overview / LOCAL INDEX" if category.is_empty() else BINDER_NAMES[category].capitalize() + " / Record index")
 	var sort_caption := "SORT: TIME" if newest_first else "SORT: NAME"
 	if _header_sort.text != sort_caption:
 		_header_sort.text = sort_caption
@@ -969,10 +1079,13 @@ func _sync_pane(pane: String, records: Array[Dictionary], rows: Array[Button], p
 			var texture: Texture2D = FILE_ART.get(record.get("category", ""), null)
 			if art.texture != texture:
 				art.texture = texture
-			var title := "" if record.is_empty() else ("%s%s" % ["* " if not record.read else "", record.title])
+			var title: String = record.get("title", "")
 			_set_label_text(caption, title)
-			var art_color := Palettes.color(palette_id, "background" if selected else "accent")
-			var text_color := Palettes.color(palette_id, "accent" if selected else "text_bright")
+			var state: Label = row.get_meta("file_state")
+			_set_label_text(state, "" if record.is_empty() else ("READ" if record.read else "NEW"))
+			state.add_theme_color_override("font_color", Palettes.color(palette_id, "muted" if record.get("read", true) else "accent"))
+			var art_color := Palettes.color(palette_id, "accent")
+			var text_color := Palettes.color(palette_id, "text_bright" if selected or not record.get("read", true) else "text")
 			if art.modulate != art_color:
 				art.modulate = art_color
 			if caption.get_theme_color("font_color") != text_color:
@@ -981,10 +1094,10 @@ func _sync_pane(pane: String, records: Array[Dictionary], rows: Array[Button], p
 			var caption := "—" if record.is_empty() else "%s%s\n%s%s" % [_stamp(record.received_at), " *" if not record.routine and not record.read else "", record.title, " / SAMPLE" if record.sample else ""]
 			if row.text != caption:
 				row.text = caption
-		if pane == "library":
-			_style_file_selection(row, selected)
-		else:
-			_style_selection(row, selected)
+			if row.get_meta("generated_display", {}) != record:
+				row.set_meta("generated_display", record)
+				row.queue_redraw()
+		_style_file_selection(row, selected)
 	prev.disabled = page_number == 0
 	next.disabled = (page_number + 1) * capacity >= records.size()
 	prev.set_command_binding([] if prev.disabled else ["page", pane, category if pane == "library" else "", page_number, -1, records[(page_number - 1) * capacity].id])

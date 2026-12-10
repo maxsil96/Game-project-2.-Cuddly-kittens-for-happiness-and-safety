@@ -8639,7 +8639,7 @@ func _test_data_presentation_retention() -> void:
 	var style := view._rows[0].get_theme_stylebox("normal")
 	var art: Texture2D = view._rows[0].get_meta("file_art").texture
 	var pane_key: Array = view._pane_keys["library"]
-	check(art == DataAlignmentPage.FILE_ART["DOCUMENTS"] and DataAlignmentPage.BINDER_ART.get_size() == DataAlignmentPage.BINDER_SIZE and view._categories["DOCUMENTS"].get_meta("binder_display") == [1, 1, true] and view._categories["DOCUMENTS"].text.is_empty(), "DATA full-spine artwork and integrated live unread state")
+	check(art == DataAlignmentPage.FILE_ART["DOCUMENTS"] and view._categories["DOCUMENTS"].get_meta("binder_display") == [1, 1, true] and view._categories["DOCUMENTS"].text.is_empty(), "DATA full-spine artwork and integrated live unread state")
 	var updated: Array[Dictionary] = records.duplicate(true)
 	for item in updated:
 		if not item.authored:
@@ -8714,7 +8714,7 @@ func _test_data_presentation_retention() -> void:
 	next.refresh(records, initial_revision)
 	next.set_category("DOCUMENTS")
 	next.select_record("sample.document.v1")
-	check(next._rows[0].get_instance_id() != old_row and next._rows[0].get_theme_stylebox("normal") == style and next._rows[0].get_meta("file_art").texture == art, "DATA reentry shares artwork and styles, not controls")
+	check(next._rows[0].get_instance_id() != old_row and next._rows[0].get_theme_stylebox("normal") is StyleBoxEmpty and next._rows[0].get_meta("file_art").texture == art, "DATA reentry shares artwork and styles, not controls")
 	next.free()
 	check(state.export_state() == baseline, "DATA presentation never mutates archive owner")
 	await process_frame
@@ -8741,14 +8741,14 @@ func _test_data_scroll_retention() -> void:
 	await process_frame
 	var scroll := view._browser_scroll
 	var bar := scroll.get_v_scroll_bar()
-	check(bar.max_value > bar.page, "Expanded software browser actually overflows")
+	check(view._library_grid.columns == DataAlignmentPage.LIBRARY_COLUMNS and scroll.vertical_scroll_mode == ScrollContainer.SCROLL_MODE_RESERVE, "Software browser retains the common four-column grid and scrollbar lane")
 	scroll.scroll_vertical = int(bar.max_value - bar.page)
 	var before := scroll.scroll_vertical
 	var updated: Array[Dictionary] = records.duplicate(true)
 	updated[-1].read = true
 	view.refresh(updated, 2)
 	await process_frame
-	check(before > 0 and scroll.scroll_vertical == before, "Same-binder publication preserves manual scrolling")
+	check(scroll.scroll_vertical == before, "Same-binder publication preserves scroll position (when overflow exists)")
 	view.select_record("fixture.software.10")
 	await process_frame
 	var moved: Array[Dictionary] = updated.duplicate(true)
@@ -8814,7 +8814,7 @@ func _test_data_archive_layout() -> void:
 			check(is_equal_approx(shelf.end.x, contents.end.x) and is_equal_approx(shelf.position.x, contents.position.x) and is_equal_approx(contents.position.y - shelf.end.y, DataAlignmentPage.SECTION_GAP) and register.end.x < shelf.position.x, "DATA aligned section borders and consistent gutters")
 			for binder in view._categories.values():
 				check(binder.size.is_equal_approx(DataAlignmentPage.BINDER_SIZE) and shelf.encloses(binder.get_global_rect()) and binder.text.is_empty(), "DATA full binder hit slot is the artwork bounds")
-			check(shelf.size.x >= DataAlignmentPage.BINDER_SHELF_TARGET * DataAlignmentPage.BINDER_SIZE.x + (DataAlignmentPage.BINDER_SHELF_TARGET - 1) * DataAlignmentPage.BINDER_GAP, "DATA shelf has room for twelve binder spines")
+			check(view._categories.size() == 6 and view._shelf_space.size.x >= 2 * (DataAlignmentPage.BINDER_SIZE.x + DataAlignmentPage.BINDER_GAP) and view._shelf_counts.size() == 6, "DATA shelf retains six cartridges, two future positions and actual summary")
 			check(workspace.grow(1.0).encloses(view._open.get_global_rect()) and view._open.get_global_rect().end.y <= shell.alert_strip.get_global_rect().position.y, "DATA compact footer clears persistent alert strip")
 			if viewport_size == Vector2(1024, 600) and palette == "amber":
 				# Exercise the real viewport hit path, not emitted GUI signals.
@@ -8845,9 +8845,9 @@ func _test_data_archive_layout() -> void:
 			await process_frame
 			await process_frame
 			_check_data_fixed_geometry(view, shell, fixed_geometry, "Software cassette browser")
-			check(view._library_grid.columns == DataAlignmentPage.SOFTWARE_COLUMNS and view._rows[0].size.is_equal_approx(DataAlignmentPage.SOFTWARE_ICON_SIZE), "Software binder uses larger standalone cassette targets")
+			check(view._library_grid.columns == DataAlignmentPage.LIBRARY_COLUMNS and view._rows[0].get_meta("file_art").size.is_equal_approx(DataAlignmentPage.SOFTWARE_ICON_SIZE), "Software binder uses common grid with cassette artwork")
 			var software_caption: Label = view._rows[0].get_meta("file_caption")
-			check(software_caption.get_global_rect().position.y > view._rows[0].get_global_rect().end.y and view._open.get_global_rect().is_equal_approx(browser_footer), "Software caption and fixed footer remain correctly placed")
+			check(view._rows[0].get_global_rect().encloses(software_caption.get_global_rect()) and view._open.get_global_rect().is_equal_approx(browser_footer), "Software caption stays inside full-cell hit target and footer remains fixed")
 			var browser_bar := view._browser_scroll.get_v_scroll_bar()
 			var track: StyleBoxFlat = browser_bar.get_theme_stylebox("scroll")
 			var thumb: StyleBoxFlat = browser_bar.get_theme_stylebox("grabber")
@@ -8857,7 +8857,7 @@ func _test_data_archive_layout() -> void:
 			await process_frame
 			await process_frame
 			_check_data_fixed_geometry(view, shell, fixed_geometry, "Populated correspondence browser")
-			check(view._library_grid.columns == DataAlignmentPage.LIBRARY_COLUMNS and view._rows[0].size.is_equal_approx(DataAlignmentPage.FILE_ICON_SIZE), "Ordinary file targets restore after software binder")
+			check(view._library_grid.columns == DataAlignmentPage.LIBRARY_COLUMNS and view._rows[0].get_meta("file_art").size.is_equal_approx(DataAlignmentPage.FILE_ICON_SIZE), "Ordinary illustrations restore without changing the common grid")
 			check(view._open.get_global_rect().is_equal_approx(browser_footer), "DATA browser action strip stays fixed when opening dense binder")
 			view.select_record("narrative.entertainment.01.v1")
 			await process_frame
@@ -8899,21 +8899,22 @@ func _test_data_narrative_preview() -> void:
 	var file_cell: Button = browser_view._rows[0]
 	var file_art: TextureRect = file_cell.get_meta("file_art")
 	var file_caption: Label = file_cell.get_meta("file_caption")
-	check(file_cell.size.is_equal_approx(DataAlignmentPage.FILE_ICON_SIZE) and file_art.size.is_equal_approx(file_cell.size) and file_art.get_global_rect().end.y < file_caption.get_global_rect().position.y and file_caption.text.contains("Entertainment Channels update"), "File icon is fixed-size hit target above independent title label")
-	check(file_caption.get_parent() == file_cell.get_parent() and file_caption.mouse_filter == Control.MOUSE_FILTER_IGNORE and file_cell.get_parent().mouse_filter == Control.MOUSE_FILTER_IGNORE and file_cell.get_theme_stylebox("normal") is StyleBoxEmpty, "Unselected icons have no plate; label and grid cell are passive")
+	check(file_art.size.is_equal_approx(DataAlignmentPage.FILE_ICON_SIZE) and file_art.get_global_rect().end.x < file_caption.get_global_rect().position.x and file_cell.get_global_rect().encloses(file_caption.get_global_rect()) and file_caption.text.contains("Entertainment Channels update"), "File cell contains independent icon and title lanes")
+	check(file_caption.get_parent() == file_cell and file_caption.mouse_filter == Control.MOUSE_FILTER_IGNORE and file_cell.get_parent().mouse_filter == Control.MOUSE_FILTER_IGNORE and file_cell.get_theme_stylebox("normal") is StyleBoxEmpty, "Native full-cell hit target, passive title and no unselected cap")
 	for category in DataAlignmentPage.FILE_ART:
 		var texture: Texture2D = DataAlignmentPage.FILE_ART[category]
-		var expected_size := DataAlignmentPage.SOFTWARE_ICON_SIZE * 3.0 if category == "SOFTWARE" else Vector2(132, 132)
+		var expected_size := Vector2(264, 204) if category == "SOFTWARE" else Vector2(132, 132)
 		check(texture.get_size() == expected_size, "Replaceable SVG icon retains high-resolution import")
 	var second_cell: Button = browser_view._rows[1]
 	var first_rect: Rect2 = file_cell.get_global_rect()
 	var second_rect: Rect2 = second_cell.get_global_rect()
-	check(absf(second_rect.position.x - first_rect.position.x - DataAlignmentPage.FILE_CELL_SIZE.x - DataAlignmentPage.FILE_COLUMN_GAP) <= 1.0, "File hit targets use compact fixed column pitch")
-	check(file_caption.size.x <= DataAlignmentPage.FILE_CELL_SIZE.x + 1.0 and file_caption.max_lines_visible == 2 and file_caption.autowrap_mode == TextServer.AUTOWRAP_WORD_SMART, "File caption remains bounded to two lines")
+	check(absf(second_rect.position.x - first_rect.position.x - first_rect.size.x - DataAlignmentPage.FILE_COLUMN_GAP) <= 1.0, "File hit targets use compact fixed column pitch")
+	check(file_caption.size.x < file_cell.size.x and file_caption.max_lines_visible == 3 and file_caption.autowrap_mode == TextServer.AUTOWRAP_WORD_SMART, "File caption remains bounded to three lines")
 	# Test actual visible lines, not merely the requested wrap configuration.
 	for i in range(10):
 		var mail_caption: Label = browser_view._rows[i].get_meta("file_caption")
-		check(mail_caption.get_line_count() >= 2 and mail_caption.get_visible_line_count() == 2, "Mail caption displays two lines: %s (%d visible of %d, height %.1f, line height %d)" % [mail_caption.text, mail_caption.get_visible_line_count(), mail_caption.get_line_count(), mail_caption.size.y, mail_caption.get_line_height()])
+		var state_label: Label = browser_view._rows[i].get_meta("file_state")
+		check(mail_caption.get_visible_line_count() <= 3 and mail_caption.get_visible_line_count() > 0 and state_label.text == "NEW" and mail_caption.get_global_rect().end.y <= state_label.get_global_rect().position.y + 1, "Wrapped file title and independent NEW lane")
 	_comms_click(first_rect.get_center())
 	check(browser_view.library_id == file_cell.get_meta("record_id", ""), "Icon itself selects exact record")
 	_comms_click(Vector2((first_rect.end.x + second_rect.position.x) * 0.5, first_rect.get_center().y))

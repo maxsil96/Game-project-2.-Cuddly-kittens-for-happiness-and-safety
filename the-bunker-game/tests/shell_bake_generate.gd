@@ -223,6 +223,8 @@ func _run() -> void:
 				_fail("Atlas exceeds bounded page")
 				return
 			var atlas := Image.create_empty(packing.size.x,packing.size.y,false,Image.FORMAT_RGBA8)
+			# Unused atlas space is opaque too: no importer alpha-edge repair.
+			atlas.fill(Color.BLACK)
 			var n := 0
 			for slot in range(_shell.buttons.size()):
 				for state in Profile.STATES:

@@ -22,7 +22,7 @@ func _ready() -> void:
 	_driver = RenderingServer.get_current_rendering_driver_name()
 	_output = Report.directory().path_join("shell_bake_verify_%s_%d" % [Time.get_datetime_string_from_system(true).replace(":","-"),OS.get_process_id()])
 	_report = Report.metadata()
-	_report.merge({"protocol":"shell-bake-verify-v1","driver":_driver,"gpu":RenderingServer.get_video_adapter_name(),
+	_report.merge({"protocol":"shell-bake-verify-v2","driver":_driver,"gpu":RenderingServer.get_video_adapter_name(),
 		"imports":[],"cases":[],"complete":false})
 	if DirAccess.make_dir_recursive_absolute(_output) != OK:
 		_fail("Cannot create report directory")
@@ -82,6 +82,45 @@ func _fail(reason: String) -> void:
 	_message("SHELL BAKE VERIFY FAILED\n"+reason)
 	push_error(reason)
 
+# Exact sampled regions INCLUDING their two-pixel guard bands are mandatory.
+# RGB differences at zero alpha outside those regions cannot affect replay.
+# Keep full-byte equality as evidence; never waive visible or padding changes.
+static func compare_atlas_import(source: Image, imported: Image, entries: Dictionary) -> Dictionary:
+	var result := {"exact":false,"pass":false,"padded_regions":0,"padded_regions_exact":0,
+		"unused_transparent_rgb_differences":0,"other_differences":0}
+	if source == null or imported == null or source.is_empty() or imported.is_empty() or source.get_size() != imported.get_size():
+		result["reason"] = "image dimensions mismatch"
+		return result
+	if source.get_format() != Image.FORMAT_RGBA8 or imported.get_format() != Image.FORMAT_RGBA8:
+		result["reason"] = "expected RGBA8"
+		return result
+	var bounds := Rect2i(Vector2i.ZERO,source.get_size())
+	var a := source.get_data()
+	var b := imported.get_data()
+	result.exact = a == b
+	for slot in entries:
+		var entry: Dictionary = entries[slot]
+		for state in entry.get("regions",{}):
+			var region: Rect2i = entry.regions[state]
+			var padded := region.grow(Generator.PAD)
+			result.padded_regions += 1
+			if not bounds.encloses(padded) or region.size.x <= 0 or region.size.y <= 0:
+				result["reason"] = "invalid padded region"
+				return result
+			if source.get_region(padded).get_data() == imported.get_region(padded).get_data():
+				result.padded_regions_exact += 1
+	if not result.exact:
+		for i in range(0,a.size(),4):
+			if a[i] == b[i] and a[i+1] == b[i+1] and a[i+2] == b[i+2] and a[i+3] == b[i+3]:
+				continue
+			if a[i+3] == 0 and b[i+3] == 0:
+				result.unused_transparent_rgb_differences += 1
+			else:
+				result.other_differences += 1
+	# A transparent padding difference still fails the region check.
+	result.pass = result.padded_regions > 0 and result.padded_regions_exact == result.padded_regions and result.other_differences == 0
+	return result
+
 func _check_imports() -> bool:
 	var passed := true
 	for physical in Generator.TARGETS:
@@ -103,9 +142,9 @@ func _check_imports() -> bool:
 				continue
 			imported.convert(Image.FORMAT_RGBA8)
 			png.convert(Image.FORMAT_RGBA8)
-			entry["exact"] = imported.get_size() == png.get_size() and imported.get_data() == png.get_data()
+			entry.merge(compare_atlas_import(png,imported,resource.get_meta("entries",{})),true)
 			entry["bytes"] = imported.get_data_size()
-			passed = passed and bool(entry.exact)
+			passed = passed and bool(entry.pass) and entry.padded_regions == 50
 	return passed
 
 func _state(state: String) -> void:

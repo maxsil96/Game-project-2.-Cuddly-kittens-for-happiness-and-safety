@@ -521,3 +521,20 @@ static func _check_baked_profile(check: Callable) -> void:
 	check.call(BakeGenerator.outside_matches(b,a,Rect2i(2,2,4,4)), "Opaque crop includes all changed pixels")
 	b.set_pixel(0,0,Color.WHITE)
 	check.call(not BakeGenerator.outside_matches(b,a,Rect2i(2,2,4,4)), "Opaque crop rejects spilled skin pixels")
+
+	# Exact padded regions must survive import; only fully transparent RGB
+	# outside the padding may differ. The fixture mimics legacy atlas space.
+	var source := Image.create_empty(8,8,false,Image.FORMAT_RGBA8)
+	source.fill(Color(0,0,0,0))
+	source.fill_rect(Rect2i(1,1,6,6),Color.BLACK)
+	var imported := source.duplicate() as Image
+	var regions := {"0":{"regions":{"normal":Rect2i(3,3,2,2)}}}
+	imported.set_pixel(0,0,Color(1,0,0,0))
+	var audit := BakeVerifier.compare_atlas_import(source,imported,regions)
+	check.call(audit.pass and not audit.exact and audit.unused_transparent_rgb_differences == 1, "Unused transparent RGB is not a sampled atlas discrepancy")
+	imported.set_pixel(1,1,Color.WHITE)
+	audit = BakeVerifier.compare_atlas_import(source,imported,regions)
+	check.call(not audit.pass and audit.padded_regions_exact == 0, "Import audit rejects changes in guard bands")
+	imported = source.duplicate() as Image
+	imported.set_pixel(0,0,Color.WHITE)
+	check.call(not BakeVerifier.compare_atlas_import(source,imported,regions).pass, "Import audit rejects visible changes even outside regions")

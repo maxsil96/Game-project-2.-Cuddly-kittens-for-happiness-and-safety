@@ -4,6 +4,11 @@ extends RefCounted
 const VERIFY_PERIOD := 15
 const EVIDENCE_TTL := 45
 const REPLY_TIMEOUT := 12
+const AUTHORED_TRANSPORT_STEPS := 5
+# The legacy timing fixtures retain their whole-second unit. In authored
+# play the unchanged directory latency weights are units of 200 ms.
+var _transport_steps := 1
+var _transport_slice := 0
 # Provisional validity for on-demand equipment status, not a forecast TTL.
 const STATUS_REPORT_TTL := 300
 const Infrastructure = preload("res://simulation/communications/external_infrastructure.gd")
@@ -81,6 +86,7 @@ var force_full_path_validation_for_test := false
 
 func _init(world: Infrastructure, known_catalogue: Catalogue = null, scenario_fixture: RefCounted = null) -> void:
 	_world = world
+	_transport_steps = AUTHORED_TRANSPORT_STEPS if world.has_authored_manifest() else 1
 	remote_services = RemoteServices.new(_world.repository_scope())
 	_scenario_fixture = scenario_fixture
 	_known_catalogue = known_catalogue if known_catalogue != null or scenario_fixture != null else Catalogue.new()
@@ -469,7 +475,7 @@ func _extensions(label: Dictionary, kind: String, allowed: Dictionary, scope: Di
 		child.latency += int(edge.latency)
 		var extended := _make_label(child, remaining, kind, stage)
 		# A partial path that cannot fit cannot become feasible by extension.
-		if not fit_only or extended.window > extended.duration:
+		if not fit_only or _duration_fits(extended.remaining, extended.duration):
 			result.append(extended)
 	return result
 
@@ -489,7 +495,7 @@ func _collect_candidates(link: Dictionary, kind: String, quota: int, window_firs
 		result: Dictionary, scope: Dictionary, fit_only: bool = false,
 		seed: Dictionary = {}) -> void:
 	var source := _source_label(link, kind) if seed.is_empty() else _make_label(seed.path, seed.remaining, kind, seed.stage)
-	if fit_only and source.window <= source.duration:
+	if fit_only and not _duration_fits(source.remaining, source.duration):
 		return
 	var heap: Array[Dictionary] = []
 	_heap_push(heap, source, window_first)
@@ -522,7 +528,7 @@ func _candidate_window(path: Dictionary, link: Dictionary) -> int:
 
 func _candidate_fits(path: Dictionary, link: Dictionary, kind: String) -> bool:
 	var remaining := _candidate_window(path, link)
-	return remaining < 0 or remaining > _duration(path, kind)
+	return _duration_fits(remaining, _duration(path, kind))
 
 # For unordered graphs, metric dominance is sufficient for feasibility:
 # a dominating prefix has no greater latency, no lower bottleneck rate,
@@ -535,7 +541,7 @@ func _dominates(a: Dictionary, b: Dictionary) -> bool:
 func _collect_feasible(link: Dictionary, kind: String, missing: Dictionary,
 		result: Dictionary, scope: Dictionary) -> void:
 	var source := _source_label(link, kind)
-	if source.window <= source.duration:
+	if not _duration_fits(source.remaining, source.duration):
 		return
 	var heap: Array[Dictionary] = []
 	_heap_push(heap, source, false)
@@ -608,7 +614,7 @@ func _find_selected_path(link: Dictionary, scope: Dictionary, target: String,
 		if not scope.confirmed.has(id) or not _predicted_edge(id, _now):
 			return {}
 	var source := _source_label(link, kind)
-	if fit_only and source.window <= source.duration:
+	if fit_only and not _duration_fits(source.remaining, source.duration):
 		return {}
 	var reachable := _selected_predecessors(scope, target, required_stage)
 	if not reachable.has("%s/0" % link.target):
@@ -1038,7 +1044,7 @@ func _begin_control(uplink: String, nodes: Array, edges: Array, desired: String,
 		_finish(uplink, "INTERRUPTED")
 	_control[uplink] = {"binding": binding.duplicate(true), "path": path,
 		"request": request, "attempt": int(operation.attempt), "started_at": _now,
-		"chain_id": chain_id, "phase": "TX", "bytes": 0, "transit_seconds": 0, "reply_wait_seconds": 0,
+		"chain_id": chain_id, "phase": "TX", "bytes": 0, "transit_ticks": 0, "reply_wait_ticks": 0, "turn_tick": -1, "last_rx_tick": -1,
 		"request_lost": false, "reply_lost": false, "ack": {}}
 	# A newly pending disable/remove immediately invalidates other control
 	# prefixes. No time, bytes, or actual mutation are advanced by submit.
@@ -1339,18 +1345,26 @@ func construction_access(target: String, bindings: Dictionary) -> Array[Dictiona
 		return _key({"uplink": a.binding.uplink, "nodes": a.path.nodes, "edges": a.path.edges}) < _key({"uplink": b.binding.uplink, "nodes": b.path.nodes, "edges": b.path.edges}))
 	return result
 
+# Estimates in transport ticks. Contact windows remain whole-second
+# observations: a completion in the interval ending at LOS is not eligible.
+func _duration_fits(remaining: int, ticks: int) -> bool:
+	return remaining < 0 or (remaining - 1) * _transport_steps >= ticks
+
+func _byte_ticks(count: int, rate: int) -> int:
+	return ceili(float(count * _transport_steps) / maxi(1, rate))
+
 func _duration(path: Dictionary, kind: String) -> int:
 	# Directory-only estimates; STATUS uses a conservative nominal reply size,
 	# never the hidden remote payload. Actual transfers use actual byte lengths.
 	var rate := maxi(1, int(path.rate))
 	var reply := 256 if kind == "STATUS" else 16
 	var request := ("%s %06d" % [kind, _sequence + 1]).to_utf8_buffer().size()
-	return ceili(float(request) / rate) + int(path.latency) * 2 + ceili(float(reply) / rate)
+	return _byte_ticks(request, rate) + int(path.latency) * 2 + _byte_ticks(reply, rate)
 
 func _fits(path: Dictionary, kind: String) -> bool:
 	var remaining := _remaining(path)
-	# A new exchange first progresses next second. No delivery at LOS.
-	return remaining < 0 or remaining > _duration(path, kind)
+	# A new exchange first progresses in the next station interval. No delivery at LOS.
+	return _duration_fits(remaining, _duration(path, kind))
 
 func _available(path: Dictionary) -> bool:
 	var local := _local_link(path.uplink, path.nodes[0])
@@ -1469,7 +1483,7 @@ func request_status(id: String) -> bool:
 # opportunities and path invalidation. Ranking uses only received metadata.
 func _remote_duration(path: Dictionary, request: Dictionary, partial: bool = false) -> int:
 	var rate := maxi(1, _capacity(path))
-	return ceili(float(RemoteServices.request_bytes(request)) / rate) + int(path.latency) * 2 + ceili(float(RemoteServices.estimated_response_bytes(request, partial)) / rate)
+	return _byte_ticks(RemoteServices.request_bytes(request), rate) + int(path.latency) * 2 + _byte_ticks(RemoteServices.estimated_response_bytes(request, partial), rate)
 
 func _remote_best(request: Dictionary, free_only: bool) -> Dictionary:
 	var best: Dictionary = {}
@@ -1482,8 +1496,8 @@ func _remote_best(request: Dictionary, free_only: bool) -> Dictionary:
 			continue
 		var remaining := _remaining(path)
 		var duration := _remote_duration(path, request)
-		var full := remaining < 0 or remaining > duration
-		if not full and (request.kind != "DOWNLOAD" or remaining <= _remote_duration(path, request, true)):
+		var full := _duration_fits(remaining, duration)
+		if not full and (request.kind != "DOWNLOAD" or not _duration_fits(remaining, _remote_duration(path, request, true))):
 			continue
 		var window := 2147483647 if remaining < 0 else remaining
 		var rate := _capacity(path)
@@ -1595,7 +1609,7 @@ func _begin(id: String, path: Dictionary, kind: String, manual: bool = false, jo
 	_pending[path.uplink] = {"target": id, "kind": kind, "path": path.duplicate(true),
 		"sequence": _sequence, "phase": "TX", "bytes": 0,
 		"total": ("%s %06d" % [kind, _sequence]).to_utf8_buffer().size(),
-		"started_at": _now, "transit_seconds": 0, "reply_wait_seconds": 0,
+		"started_at": _now, "transit_ticks": 0, "reply_wait_ticks": 0, "turn_tick": -1, "last_rx_tick": -1,
 		"request_lost": false, "reply_lost": false, "report": {}, "operator": manual or kind == "STATUS"}
 	if job_id > 0:
 		_pending[path.uplink]["job_id"] = job_id
@@ -1638,15 +1652,29 @@ func _finish(uplink: String, outcome: String) -> void:
 
 # All routed directions share the same byte budget on each remote edge.
 # Only TX/RX spend capacity; abstract round-trip transit itself is latency.
+# Apportion an integer B/s grant across slices without losing the remainder
+# or accumulating unused capacity. Shared edges spend the same bidirectional
+# grant; a full five-slice second offers exactly the original integer rate.
+func _slice_bytes(rate: int) -> int:
+	if _transport_steps == 1:
+		return rate
+	return floori(float(rate * (_transport_slice + 1)) / _transport_steps) - floori(float(rate * _transport_slice) / _transport_steps)
+
+func _transport_tick() -> int:
+	return (_now - 1) * _transport_steps + _transport_slice + 1
+
+func _tick_second(tick: int) -> int:
+	return ceili(float(tick) / _transport_steps)
+
 func _byte_opportunity(path: Dictionary, local: Dictionary, budgets: Dictionary) -> int:
-	var count: int = local.rate
+	var count := _slice_bytes(int(local.rate))
 	for edge in path.edges:
-		count = mini(count, int(budgets.get(edge, _directory.edges[edge].rate)))
+		count = mini(count, int(budgets.get(edge, _slice_bytes(int(_directory.edges[edge].rate)))))
 	return count
 
 func _spend(path: Dictionary, budgets: Dictionary, count: int) -> void:
 	for edge in path.edges:
-		budgets[edge] = int(budgets.get(edge, _directory.edges[edge].rate)) - count
+		budgets[edge] = int(budgets.get(edge, _slice_bytes(int(_directory.edges[edge].rate)))) - count
 
 func _advance_pending(uplink: String, budgets: Dictionary) -> void:
 	var transaction: Dictionary = _pending[uplink]
@@ -1654,19 +1682,21 @@ func _advance_pending(uplink: String, budgets: Dictionary) -> void:
 	var local := _local_link(uplink, path.nodes[0])
 	var actual := reconstructed_path_deliverable(path, _bindings)
 	if transaction.phase == "TRANSIT":
-		if transaction.transit_seconds < int(path.latency):
+		if transaction.transit_ticks < int(path.latency):
 			transaction.request_lost = transaction.request_lost or not actual
 		else:
 			transaction.reply_lost = transaction.reply_lost or not actual
 		# Propagation continues while the local processor is busy.
-		transaction.transit_seconds += 1
-		if transaction.transit_seconds == int(path.latency) and not transaction.request_lost:
+		transaction.transit_ticks += 1
+		if transaction.transit_ticks == int(path.latency):
+			transaction.turn_tick = _transport_tick()
+		if transaction.transit_ticks == int(path.latency) and not transaction.request_lost:
 			if transaction.has("job_id"):
 				transaction.report = _world.remote_service_reply(remote_services.jobs[transaction.job_id].request, _now)
 			else:
 				transaction.report = _world.status_payload(transaction.target, transaction.sequence, _now)
 			transaction.reply_lost = transaction.report.is_empty()
-		if transaction.transit_seconds >= int(path.latency) * 2:
+		if transaction.transit_ticks >= int(path.latency) * 2:
 			transaction.phase = "WAIT REPLY"
 		return
 	# An arriving reply can be lost even during local contention. The
@@ -1690,8 +1720,8 @@ func _advance_pending(uplink: String, budgets: Dictionary) -> void:
 				transaction.phase = "TRANSIT"
 		"WAIT REPLY", "RX":
 			if transaction.request_lost or transaction.reply_lost or transaction.report.is_empty():
-				transaction.reply_wait_seconds += 1
-				if transaction.reply_wait_seconds >= REPLY_TIMEOUT:
+				transaction.reply_wait_ticks += 1
+				if transaction.reply_wait_ticks >= REPLY_TIMEOUT * _transport_steps:
 					_finish(uplink, "NO REPLY")
 				return
 			if transaction.phase == "WAIT REPLY":
@@ -1705,7 +1735,8 @@ func _advance_pending(uplink: String, budgets: Dictionary) -> void:
 			_spend(path, budgets, count)
 			transaction.bytes += count
 			_record_interval_bytes(uplink, "rx", count, path)
-			transaction.reply_wait_seconds = 0
+			transaction.reply_wait_ticks = 0
+			transaction.last_rx_tick = _transport_tick()
 			if transaction.has("job_id"):
 				remote_services.receive_progress(transaction.job_id, transaction.report, transaction.bytes, _now)
 				if transaction.kind == "DOWNLOAD" and transaction.report.accepted and transaction.bytes - count < RemoteServices.FRAME_BYTES and transaction.bytes >= RemoteServices.FRAME_BYTES:
@@ -1731,15 +1762,17 @@ func _advance_control(uplink: String, budgets: Dictionary) -> void:
 	var local := _local_link(uplink, path.nodes[0])
 	var actual := connection_control_deliverable(binding, path.nodes, path.edges, {uplink: binding})
 	if tr.phase == "TRANSIT":
-		if int(tr.transit_seconds) < int(path.latency):
+		if int(tr.transit_ticks) < int(path.latency):
 			tr.request_lost = tr.request_lost or not actual
 		else:
 			tr.reply_lost = tr.reply_lost or not actual
-		tr.transit_seconds += 1
-		if tr.transit_seconds == path.latency and not tr.request_lost:
+		tr.transit_ticks += 1
+		if tr.transit_ticks == path.latency:
+			tr.turn_tick = _transport_tick()
+		if tr.transit_ticks == path.latency and not tr.request_lost:
 			tr.ack = _world.receive_connection_request(tr.request, _now)
 			tr.reply_lost = tr.ack.is_empty()
-		if tr.transit_seconds == int(path.latency) * 2:
+		if tr.transit_ticks == int(path.latency) * 2:
 			tr.phase = "WAIT REPLY"
 		return
 	if tr.phase in ["WAIT REPLY", "RX"]:
@@ -1760,8 +1793,8 @@ func _advance_control(uplink: String, budgets: Dictionary) -> void:
 			tr.phase = "TRANSIT"
 		return
 	if tr.request_lost or tr.reply_lost or tr.ack.is_empty():
-		tr.reply_wait_seconds += 1
-		if tr.reply_wait_seconds >= REPLY_TIMEOUT:
+		tr.reply_wait_ticks += 1
+		if tr.reply_wait_ticks >= REPLY_TIMEOUT * _transport_steps:
 			_interrupt_control(uplink, "NO ACK")
 		return
 	if tr.phase == "WAIT REPLY":
@@ -1772,7 +1805,8 @@ func _advance_control(uplink: String, budgets: Dictionary) -> void:
 	_spend(path, budgets, count)
 	_record_interval_bytes(uplink, "rx", count, path)
 	tr.bytes += count
-	tr.reply_wait_seconds = 0
+	tr.reply_wait_ticks = 0
+	tr.last_rx_tick = _transport_tick()
 	if tr.bytes == total:
 		if configuration.receive_ack(tr.ack, _now):
 			_event("CONTROL", tr.request.desired, "ACKNOWLEDGED", uplink, path.nodes[-1], tr.request.edge, tr.request.sequence)
@@ -1852,6 +1886,11 @@ func _record_interval_bytes(uplink: String, direction: String, count: int, path:
 	_interval_uplink_bytes[uplink][direction] += count
 	# The selected path is an intended route for TX, not proof of remote
 	# delivery. No hidden actual-world outcome enters this projection.
+	# Aggregate slices into the existing whole-second observation contract.
+	for sample in _route_traffic:
+		if sample.uplink == uplink and sample.direction == direction and sample.nodes == path.nodes and sample.edges == path.edges:
+			sample.bytes += count
+			return
 	_route_traffic.append({"uplink": uplink, "nodes": path.nodes.duplicate(), "edges": path.edges.duplicate(), "direction": direction, "bytes": count})
 
 func route_traffic() -> Dictionary:
@@ -1865,25 +1904,35 @@ func advance_interval(now: int, links: Array[Dictionary]) -> void:
 	_route_traffic.clear()
 	_route_traffic_interval = now
 	refresh_local(now, links)
-	var budgets := {} # Lazily materialized only for edges spending bytes.
+	_last_edge_bytes = _zero_edge_bytes.duplicate()
+	# Only active transport is substepped. Native occupancy, RF/geometry and
+	# dependency observations are those of this authorized station interval.
+	# No new route search, station update or automatic dispatch per slice.
 	var active := _pending.keys()
 	active.append_array(_control.keys())
 	active.sort()
-	# Stable rotating service order avoids a permanently favored uplink.
-	if profiler != null and not active.is_empty():
-		profiler.begin_scope("network.exchange_advance")
-	for i in range(active.size()):
-		var uplink: String = active[posmod(i + _rotation, active.size())]
-		if _control.has(uplink):
-			_advance_control(uplink, budgets)
-		elif _pending.has(uplink):
-			_advance_pending(uplink, budgets)
-	if profiler != null and not active.is_empty():
-		profiler.end_scope()
-	_rotation = posmod(_rotation + 1, maxi(1, active.size()))
-	_last_edge_bytes = _zero_edge_bytes.duplicate()
-	for edge in budgets:
-		_last_edge_bytes[edge] = int(_directory.edges[edge].rate) - int(budgets[edge])
+	if not active.is_empty():
+		if profiler != null:
+			profiler.begin_scope("network.exchange_advance")
+		for slice in range(_transport_steps):
+			if _pending.is_empty() and _control.is_empty():
+				break
+			_transport_slice = slice
+			var budgets := {}
+			for i in range(active.size()):
+				var uplink: String = active[posmod(i + _rotation, active.size())]
+				if _control.has(uplink):
+					_advance_control(uplink, budgets)
+				elif _pending.has(uplink):
+					_advance_pending(uplink, budgets)
+			_rotation = posmod(_rotation + 1, active.size())
+			for edge in budgets:
+				_last_edge_bytes[edge] += _slice_bytes(int(_directory.edges[edge].rate)) - int(budgets[edge])
+		if profiler != null:
+			profiler.end_scope()
+	else:
+		_rotation = 0
+	_transport_slice = 0
 	_schedule_chains()
 	_schedule_manual()
 	if profiler != null:
@@ -1910,6 +1959,7 @@ func _terminal_path_reading(path: Dictionary) -> Dictionary:
 	if path.is_empty():
 		return {}
 	var result := path.duplicate(true)
+	result["latency_seconds"] = float(path.latency) / _transport_steps
 	var link := _local_link(path.uplink,path.nodes[0])
 	var local_rate: int = link.get("rate",0)
 	if local_rate <= 0:
@@ -1972,10 +2022,11 @@ func pending_exchange_readings() -> Array[Dictionary]:
 	for uplink in _pending:
 		var transaction: Dictionary = _pending[uplink]
 		var row := {"uplink": uplink}
-		for key in ["target", "kind", "sequence", "phase", "bytes", "total", "reply_wait_seconds", "operator"]:
+		for key in ["target", "kind", "sequence", "phase", "bytes", "total", "operator"]:
 			row[key] = transaction[key]
 		row["elapsed_seconds"] = _now - int(transaction.started_at)
-		row["transit_seconds"] = mini(int(transaction.transit_seconds), int(transaction.path.latency) * 2)
+		row["transit_seconds"] = float(mini(int(transaction.transit_ticks), int(transaction.path.latency) * 2)) / _transport_steps
+		row["reply_wait_seconds"] = float(transaction.reply_wait_ticks) / _transport_steps
 		progress.append(row)
 	return progress
 
@@ -2331,11 +2382,49 @@ func _valid_saved_evidence(evidence: Variant, key: Variant, target: String) -> b
 			return evidence.outcome_at >= 0
 	return false
 
+# Strict elapsed bounds in integer transport ticks. The shared owner stamps
+# record the interval end, while turn/last RX retain actual transport order.
+func _valid_transport_clock(tr: Dictionary, request_size: int, max_rate: int) -> bool:
+	for field in ["turn_tick", "last_rx_tick"]:
+		if not tr.get(field) is int or tr[field] < -1:
+			return false
+	var now_tick := _now * _transport_steps
+	var start_tick := int(tr.started_at) * _transport_steps
+	var elapsed := now_tick - start_tick
+	var latency: int = tr.path.latency
+	var transit: int = tr.transit_ticks
+	var turn: int = tr.turn_tick
+	var last_rx: int = tr.last_rx_tick
+	if transit > latency * 2 or transit > elapsed:
+		return false
+	if tr.phase == "TX":
+		return turn == -1 and last_rx == -1 and _byte_ticks(int(tr.bytes), max_rate) <= elapsed
+	if _byte_ticks(request_size, max_rate) + transit > elapsed:
+		return false
+	if transit < latency:
+		return turn == -1 and last_rx == -1
+	if turn < start_tick + _byte_ticks(request_size, max_rate) + latency or turn + transit - latency > now_tick:
+		return false
+	if tr.phase == "RX":
+		var first_receive := turn + latency
+		return last_rx >= first_receive + _byte_ticks(int(tr.bytes), max_rate) and last_rx <= now_tick and int(tr.reply_wait_ticks) <= now_tick - last_rx
+	if last_rx != -1:
+		return false
+	if tr.phase == "WAIT REPLY":
+		return int(tr.reply_wait_ticks) <= now_tick - turn - latency
+	return true
+
+func _transport_max_rate(path: Dictionary) -> int:
+	var rate := _saved_rate_limit(path.uplink)
+	for edge in path.edges:
+		rate = mini(rate, int(_directory.edges[edge].rate))
+	return maxi(1, rate)
+
 func _valid_saved_pending(uplink: Variant, transaction: Variant) -> bool:
 	if not transaction is Dictionary:
 		return false
 	var is_remote: bool = transaction.get("kind") in RemoteServices.KINDS
-	if uplink not in SAVE_UPLINKS or transaction.size() != (15 if is_remote else 14) or not transaction.get("operator") is bool:
+	if uplink not in SAVE_UPLINKS or transaction.size() != (17 if is_remote else 16) or not transaction.get("operator") is bool:
 		return false
 	if not transaction.get("target") is String or not _directory.nodes.has(transaction.target) or not _valid_saved_path(transaction.get("path"), transaction.target) or transaction.path.uplink != uplink or not _known_path_valid(transaction.path):
 		return false
@@ -2343,10 +2432,10 @@ func _valid_saved_pending(uplink: Variant, transaction: Variant) -> bool:
 		return false
 	if (transaction.kind == "STATUS" or is_remote) and not transaction.operator:
 		return false
-	for field in ["sequence", "bytes", "total", "started_at", "transit_seconds", "reply_wait_seconds"]:
+	for field in ["sequence", "bytes", "total", "started_at", "transit_ticks", "reply_wait_ticks"]:
 		if not transaction.get(field) is int or transaction[field] < 0:
 			return false
-	if transaction.sequence < 1 or transaction.sequence > _sequence or transaction.started_at > _now or transaction.total <= 0 or transaction.bytes > transaction.total or transaction.reply_wait_seconds >= REPLY_TIMEOUT:
+	if transaction.sequence < 1 or transaction.sequence > _sequence or transaction.started_at > _now or transaction.total <= 0 or transaction.bytes > transaction.total or transaction.reply_wait_ticks >= REPLY_TIMEOUT * _transport_steps:
 		return false
 	if not transaction.get("request_lost") is bool or not transaction.get("reply_lost") is bool:
 		return false
@@ -2365,14 +2454,14 @@ func _valid_saved_pending(uplink: Variant, transaction: Variant) -> bool:
 	if evidence.is_empty() or evidence.attempt_at != transaction.started_at:
 		return false
 	var latency: int = transaction.path.latency
-	var transit: int = transaction.transit_seconds
+	var transit: int = transaction.transit_ticks
 	var request_size := ("%s %06d" % [transaction.kind, transaction.sequence]).to_utf8_buffer().size()
 	if is_remote:
 		request_size = RemoteServices.request_bytes(request)
 	var report: Dictionary = transaction.report
-	if transit > latency * 2 or transit > _now - transaction.started_at or (transaction.request_lost and not report.is_empty()):
+	if not _valid_transport_clock(transaction, request_size, _transport_max_rate(transaction.path)) or (transaction.request_lost and not report.is_empty()):
 		return false
-	if not report.is_empty() and ((not is_remote and report.sequence != transaction.sequence) or report.issued_at <= transaction.started_at or transit < latency):
+	if not report.is_empty() and ((not is_remote and report.sequence != transaction.sequence) or transit < latency or report.issued_at != _tick_second(int(transaction.turn_tick))):
 		return false
 	if transit >= latency and not transaction.request_lost and not transaction.reply_lost and report.is_empty():
 		return false
@@ -2381,11 +2470,11 @@ func _valid_saved_pending(uplink: Variant, transaction: Variant) -> bool:
 		if transaction.phase == "RX":
 			# The report is issued on outbound delivery; the remaining
 			# return transit completes before the first eligible RX interval.
-			if report.is_empty() or transaction.bytes <= 0 or job.last_rx_at <= int(report.issued_at) + latency:
+			if report.is_empty() or transaction.bytes <= 0 or job.last_rx_at != _tick_second(int(transaction.last_rx_tick)):
 				return false
 			if request.kind == "DOWNLOAD" and report.accepted:
 				received += maxi(0, int(transaction.bytes) - RemoteServices.FRAME_BYTES)
-				if transaction.bytes >= RemoteServices.FRAME_BYTES and (evidence.outcome != "REACHABLE" or evidence.verified_at <= int(report.issued_at) + latency or evidence.verified_at > job.last_rx_at):
+				if transaction.bytes >= RemoteServices.FRAME_BYTES and (evidence.outcome != "REACHABLE" or evidence.verified_at < _tick_second(int(transaction.turn_tick) + latency + 1) or evidence.verified_at > job.last_rx_at):
 					return false
 		elif job.last_rx_at != -1:
 			return false
@@ -2393,9 +2482,9 @@ func _valid_saved_pending(uplink: Variant, transaction: Variant) -> bool:
 			return false
 	match transaction.phase:
 		"TX":
-			return transaction.total == request_size and transaction.bytes < transaction.total and transit == 0 and transaction.reply_wait_seconds == 0 and report.is_empty() and not transaction.reply_lost
+			return transaction.total == request_size and transaction.bytes < transaction.total and transit == 0 and transaction.reply_wait_ticks == 0 and report.is_empty() and not transaction.reply_lost
 		"TRANSIT":
-			return transaction.total == request_size and transaction.bytes == transaction.total and transit < latency * 2 and transaction.reply_wait_seconds == 0
+			return transaction.total == request_size and transaction.bytes == transaction.total and transit < latency * 2 and transaction.reply_wait_ticks == 0
 		"WAIT REPLY":
 			return transaction.total == request_size and transaction.bytes == transaction.total and transit == latency * 2
 		"RX":
@@ -2415,7 +2504,7 @@ func _valid_saved_control(bindings: Dictionary) -> bool:
 	var edges_seen := {}
 	for uplink in _control:
 		var tr: Variant = _control[uplink]
-		if uplink not in SAVE_UPLINKS or _pending.has(uplink) or not tr is Dictionary or tr.size() != 13:
+		if uplink not in SAVE_UPLINKS or _pending.has(uplink) or not tr is Dictionary or tr.size() != 15:
 			return false
 		if not tr.get("binding") is Dictionary or not ConnectionRecords.valid_binding(_directory, tr.binding) or tr.binding.uplink != uplink or bindings.get(uplink, {}) != tr.binding:
 			return false
@@ -2424,10 +2513,10 @@ func _valid_saved_control(bindings: Dictionary) -> bool:
 		if not tr.get("request") is Dictionary or tr.request.size() != 3 or tr.request.get("edge") != tr.path.edges[-1] or not tr.request.get("sequence") is int or tr.request.sequence <= 0 or tr.request.get("desired") not in ConnectionRecords.DESIRED_STATES or edges_seen.has(tr.request.edge):
 			return false
 		edges_seen[tr.request.edge] = true
-		for field in ["attempt", "started_at", "bytes", "transit_seconds", "reply_wait_seconds", "chain_id"]:
+		for field in ["attempt", "started_at", "bytes", "transit_ticks", "reply_wait_ticks", "chain_id"]:
 			if not tr.get(field) is int or tr[field] < 0:
 				return false
-		if tr.attempt < 1 or tr.started_at > _now or tr.reply_wait_seconds >= REPLY_TIMEOUT or tr.get("phase") not in ["TX", "TRANSIT", "WAIT REPLY", "RX"] or not tr.get("request_lost") is bool or not tr.get("reply_lost") is bool or not tr.get("ack") is Dictionary:
+		if tr.attempt < 1 or tr.started_at > _now or tr.reply_wait_ticks >= REPLY_TIMEOUT * _transport_steps or tr.get("phase") not in ["TX", "TRANSIT", "WAIT REPLY", "RX"] or not tr.get("request_lost") is bool or not tr.get("reply_lost") is bool or not tr.get("ack") is Dictionary:
 			return false
 		if not _control_current(tr):
 			return false
@@ -2435,19 +2524,9 @@ func _valid_saved_control(bindings: Dictionary) -> bool:
 		if operation.last_sent_at != tr.started_at:
 			return false
 		var latency: int = tr.path.latency
-		var transit: int = tr.transit_seconds
+		var transit: int = tr.transit_ticks
 		var request_size := _control_request_size(tr.request)
-		var elapsed: int = _now - int(tr.started_at)
-		var max_rate := _saved_rate_limit(uplink)
-		for edge in tr.path.edges:
-			max_rate = mini(max_rate, int(_directory.edges[edge].rate))
-		var min_request_seconds := ceili(float(request_size) / maxi(1, max_rate))
-		if transit > latency * 2 or transit > elapsed:
-			return false
-		if tr.phase == "TX":
-			if ceili(float(tr.bytes) / maxi(1, max_rate)) > elapsed:
-				return false
-		elif min_request_seconds + transit + int(tr.reply_wait_seconds) > elapsed:
+		if not _valid_transport_clock(tr, request_size, _transport_max_rate(tr.path)):
 			return false
 		var ledger: Dictionary = remote.get(tr.request.edge, {})
 		if ledger.get("sequence", -1) == tr.request.sequence and tr.attempt == 1 and (transit < latency or tr.request_lost or tr.ack.is_empty()):
@@ -2459,22 +2538,22 @@ func _valid_saved_control(bindings: Dictionary) -> bool:
 				return false
 			# A retry may return a commit from an earlier attempt,
 			# even one interrupted at this same timestamp.
-			if tr.attempt == 1 and tr.ack.committed_at < int(tr.started_at) + min_request_seconds + latency:
+			if tr.ack.committed_at > _tick_second(int(tr.turn_tick)) or (tr.attempt == 1 and tr.ack.committed_at != _tick_second(int(tr.turn_tick))):
 				return false
 		elif transit >= latency and not tr.request_lost and not tr.reply_lost:
 			return false
 		match tr.phase:
 			"TX":
-				if tr.bytes >= request_size or transit != 0 or tr.reply_wait_seconds != 0 or tr.reply_lost or not tr.ack.is_empty() or (tr.bytes == 0 and tr.request_lost):
+				if tr.bytes >= request_size or transit != 0 or tr.reply_wait_ticks != 0 or tr.reply_lost or not tr.ack.is_empty() or (tr.bytes == 0 and tr.request_lost):
 					return false
 			"TRANSIT":
-				if tr.bytes != request_size or transit >= latency * 2 or tr.reply_wait_seconds != 0 or (transit < latency and tr.reply_lost):
+				if tr.bytes != request_size or transit >= latency * 2 or tr.reply_wait_ticks != 0 or (transit < latency and tr.reply_lost):
 					return false
 			"WAIT REPLY":
-				if tr.bytes != request_size or transit != latency * 2 or (tr.reply_wait_seconds > 0 and not tr.request_lost and not tr.reply_lost and not tr.ack.is_empty()):
+				if tr.bytes != request_size or transit != latency * 2 or (tr.reply_wait_ticks > 0 and not tr.request_lost and not tr.reply_lost and not tr.ack.is_empty()):
 					return false
 			"RX":
-				if (tr.reply_wait_seconds > 0 and not tr.reply_lost) or tr.ack.is_empty() or transit != latency * 2 or tr.bytes <= 0 or tr.bytes >= _control_ack_size(tr.ack) or min_request_seconds + transit + ceili(float(tr.bytes) / maxi(1, max_rate)) + int(tr.reply_wait_seconds) > elapsed:
+				if (tr.reply_wait_ticks > 0 and not tr.reply_lost) or tr.ack.is_empty() or transit != latency * 2 or tr.bytes <= 0 or tr.bytes >= _control_ack_size(tr.ack):
 					return false
 			_:
 				return false

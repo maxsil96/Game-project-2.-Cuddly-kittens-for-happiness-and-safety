@@ -1897,7 +1897,7 @@ func _test_timed_connection_exchange() -> void:
 			check(not clone.restore_state(invalid, now, links, bindings), "Reject request loss before any transmitted bytes")
 		if tr.phase == "WAIT REPLY" and not tr.ack.is_empty():
 			invalid = snapshot.duplicate(true)
-			invalid["_control"]["HF-01"].reply_wait_seconds = 1
+			invalid["_control"]["HF-01"].reply_wait_ticks = 1
 			check(not clone.restore_state(invalid, now, links, bindings), "Reject timeout counter for intact unreceived ACK")
 		if not tr.ack.is_empty():
 			saw_commit = true
@@ -3364,7 +3364,7 @@ func _test_router_persistence() -> void:
 		check(restored.export_state() == router.export_state(), "Hidden remote failure continuation")
 		var snapshot: Dictionary = bytes_to_var(var_to_bytes(router.export_state()))
 		for transaction in snapshot["_pending"].values():
-			if transaction.target == "RLY-02" and transaction.reply_wait_seconds > 0:
+			if transaction.target == "RLY-02" and transaction.reply_wait_ticks > 0:
 				saw_wait = true
 		for evidence in snapshot["_records"]["RLY-02"].evidence.values():
 			if evidence.outcome == "NO REPLY" and failed_at < 0:

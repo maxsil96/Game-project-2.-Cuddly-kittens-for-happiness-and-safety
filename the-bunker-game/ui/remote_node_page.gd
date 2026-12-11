@@ -488,7 +488,7 @@ func _sync() -> void:
 	var route: Dictionary = active_path if active else node.path
 	_connection.text = "REACHABLE" if _reachable() else ("TRANSFER ACTIVE / UNVERIFIED" if active else "OFFLINE / " + str(node.status))
 	_connection.add_theme_color_override("font_color", Palettes.color(palette_id, "accent" if _reachable() else "warning"))
-	_route_metrics.text = "LOCAL WORKSPACE / NO VERIFIED ROUTE" if route.is_empty() else "%s  |  %s  |  CAP %d B/s  |  %d s" % ["ACTIVE" if active else "VERIFIED", route.uplink, route.rate, route.latency]
+	_route_metrics.text = "LOCAL WORKSPACE / NO VERIFIED ROUTE" if route.is_empty() else "%s  |  %s  |  CAP %d B/s  |  %.1f s" % ["ACTIVE" if active else "VERIFIED", route.uplink, route.rate, route.get("latency_seconds", route.latency)]
 	_sync_capacity_summary(route)
 	_sync_capacity_limit(route)
 	_route.text = "PATH // NOT AVAILABLE" if route.is_empty() else "MERIDIAN > " + " > ".join(PackedStringArray(route.nodes))

@@ -76,7 +76,7 @@ class ControlStudy:
 	var generation := 0
 	var feedback := "COMMAND CHANNEL READY / STUDY ONLY"
 	var sky: Satellite.SkyPlot
-	var caps: Array[Button] = []
+	var caps: Array[Cap] = []
 	var contacts: Array[Dictionary] = []
 
 	func _ready() -> void:
@@ -242,14 +242,22 @@ class ControlStudy:
 		sky.long_range = _lr()
 		sky.show_leo = show_leo
 		var point := _contact(target)
+		var trace := _contact(candidate if not candidate.is_empty() else target)
 		var az: float = point.azimuth_deg if _linked() else 32.4
 		var el: float = point.elevation_deg if _linked() else 18.0
-		sky.trajectory.assign([{"azimuth_deg":point.azimuth_deg-18.0,"elevation_deg":maxf(10.0,point.elevation_deg-15.0)},{"azimuth_deg":point.azimuth_deg,"elevation_deg":point.elevation_deg},{"azimuth_deg":point.azimuth_deg+18.0,"elevation_deg":point.elevation_deg+9.0}])
-		sky.heo_trajectories = {}
+		sky.trajectory.assign(_trace(trace))
+		sky.heo_trajectories = {"HEO-001":_trace(_contact("HEO-001")), "HEO-002":_trace(_contact("HEO-002"))}
 		sky.refresh({"target":target,"track_requested":_linked(),"data":{"active":_linked()},"azimuth_deg":az,"elevation_deg":el},contacts)
 		sky.set_selection(_can_select(),candidate,generation)
 		_rebuild_caps()
 		queue_redraw()
+
+	func _trace(point: Dictionary) -> Array[Dictionary]:
+		var points: Array[Dictionary] = []
+		for step in range(13):
+			var offset := float(step-6)
+			points.append({"azimuth_deg":fposmod(float(point.azimuth_deg)+offset*3.0,360.0),"elevation_deg":clampf(float(point.elevation_deg)+offset*2.0,10.0,89.0)})
+		return points
 
 	func _contact(id: String) -> Dictionary:
 		for item in contacts:
@@ -322,6 +330,8 @@ class ControlStudy:
 		_frame(PATH)
 		var route_ink := _ink("accent" if _linked() else "muted")
 		for segment in [Vector2(288,345),Vector2(615,672)]:
+			if segment.x == 288 and rack.is_empty():
+				continue
 			if _linked():
 				draw_line(Vector2(segment.x,68),Vector2(segment.y,68),route_ink,1.5)
 			else:

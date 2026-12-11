@@ -65,6 +65,18 @@ Run [visual_workshop.tscn](the-bunker-game/workshops/visual_workshop.tscn) stand
 
 The lesson from COMMS is restraint: not every value is an electronic display, not every status is a lamp and not every group needs another frame. Assess repeated components together, at the smallest supported view. Preserve meaningful empty space, common geometry and alignment across states rather than adding decorative filler or reflowing a whole register for a short record.
 
+### Operator-oriented instrumentation
+
+Draw functional organization from industrial control panels and aerospace instruments, adapted to the game's actual abstractions and lone-operator workflow. Preserve the cassette-futurist physical language; do not copy modern consumer dashboards or introduce real-world procedures, telemetry or state solely for authenticity. The existing [design principles](DESIGN_PRINCIPLES.md) govern the scope.
+
+- Group controls with the observed conditions and equipment they affect. Distinguish routine operation, configuration, physical hardware controls and diagnostic investigation. Consistent verbs, stable locations and familiar equipment identifiers reduce the need to remember command prerequisites.
+- Make the operator's current situation legible before asking for action. Distinguish equipment readiness, physical conditions, configured intent, active allocation/session, observed traffic and completed or historical records. A short local condition bank can express related states; do not imply a strictly sequential process where the model supports independent conditions. Unknown/stale information is not a negative measurement; inactive operating states are not alarms.
+- Keep command captions identifiable when inhibited, with a nearby readable reason. Separate the selected or latched state from the available action. Distinguish accepted command, actual progress, confirmed completion and interruption/failure using authoritative observations. An acknowledged command is not necessarily a completed operation.
+- Keep actionable and current information prominent, secondary readings compact and detailed records accessible in deeper instruments. Avoid repeated diagnostic grids where local conditions or a concise register better convey the problem. Preserve stable geometry, independent condition/activity visibility and direct pointer access; use physical softkeys as complementary shortcuts.
+- Reuse the established tactile caps, recessed display windows, conventional contextual lettering, lamps and progress styles. Judge legibility and information hierarchy at 1024 × 600 before adding decoration. These are working visual/interaction conventions, not a requirement to use identical layouts or new shared widgets on every page.
+
+Design reference reading: [NASA crew interfaces](https://www.nasa.gov/reference/10-0-crew-interfaces-vol-2/) and [Nielsen Norman Group, usability heuristics for complex applications](https://www.nngroup.com/articles/usability-heuristics-complex-applications/). The [COMMS refinement plan](COMMUNICATIONS_SYSTEM.md#planned-operator-instrument-refinement) is the initial application; its alternatives require rendered review.
+
 ### Numerical displays: when to use seven-segment digits
 
 Choose typography by the physical role of the field, **not** by whether the number is dynamic, important, measured or a counter. Seven-segment digits are reserved for dedicated electronic instrument windows with a contrasting recessed backplate/housing. Ordinary inline/contextual values use the conventional technical font, even if they change frequently. A number should not acquire a frame merely to justify segmented lettering.

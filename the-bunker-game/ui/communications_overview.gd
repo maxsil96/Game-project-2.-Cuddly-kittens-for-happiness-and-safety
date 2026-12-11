@@ -2064,24 +2064,24 @@ func _header_values() -> Array:
 			if s.data.state == "LINKED":
 				linked += 1
 	var values := ["%d/%d READY" % [ready,_devices.size()], "%d LINKED" % linked, "%d FREE" % free]
-	var next_aos: Dictionary = {}
-	var next_los: Dictionary = {}
-	for p in _predictions:
-		if p.visible:
-			if next_los.is_empty() or p.seconds_remaining < next_los.seconds_remaining:
-				next_los = p
-		elif next_aos.is_empty() or p.seconds_to_start < next_aos.seconds_to_start:
-			next_aos = p
-	for i in range(2):
-		var p: Dictionary = next_aos if i==0 else next_los
-		var seconds: int = p.get("seconds_to_start" if i==0 else "seconds_remaining",0)
-		values.append("--" if p.is_empty() else "%s %02d:%02d" % [p.id, seconds/60, seconds%60])
+	if authored_radios:
+		values.append_array([_selected_contact_summary(),"--"])
+	else:
+		var next_aos: Dictionary = {}
+		var next_los: Dictionary = {}
+		for p in _predictions:
+			if p.visible:
+				if next_los.is_empty() or p.seconds_remaining < next_los.seconds_remaining:
+					next_los = p
+			elif next_aos.is_empty() or p.seconds_to_start < next_aos.seconds_to_start:
+				next_aos = p
+		for i in range(2):
+			var p: Dictionary = next_aos if i==0 else next_los
+			var seconds: int = p.get("seconds_to_start" if i==0 else "seconds_remaining",0)
+			values.append("--" if p.is_empty() else "%s %02d:%02d" % [p.id,seconds/60,seconds%60])
 	values.append("%02d" % _active_exchanges)
 	values.append_array(_header_power)
 	values.append(maxf(0.0, _header_canvas.size.x - CANVAS.x))
-	if authored_radios:
-		values[3] = _selected_contact_summary()
-		values[4] = "--"
 	return values
 
 func _selected_contact_summary() -> String:
@@ -2522,7 +2522,12 @@ func _draw_local_conditions(target: Control, unit: Dictionary) -> void:
 	var plans: Array = []
 	for i in range(states.size()):
 		var state: Array = states[i]
-		plans.append(InstrumentDraw.compact_annunciator_plan(_local_condition_rect(unit.id,i,states.size()),state[0],palette_id,"accent" if state[1] else "",9,false,false))
+		var plan := InstrumentDraw.compact_annunciator_plan(_local_condition_rect(unit.id,i,states.size()),state[0],palette_id,"accent" if state[1] else "",9,false,false)
+		# Positive observations are not alarms. Reuse the recessed lens paint,
+		# but reserve its entire interior for the short legend, no fault glyph.
+		plan.layout.label = (plan.layout.lens as Rect2).grow(-1.0)
+		plan.inks.on = false
+		plans.append(plan)
 	InstrumentDraw.draw_compact_annunciator_bank(target,plans,true)
 
 func _refresh_annunciators(active_alerts: Array[Dictionary]) -> void:
@@ -2559,7 +2564,10 @@ func _draw_annunciators() -> void:
 		var caption: String = "SAT-LR" if mode_lamp else (ANNUNCIATOR_CAPTIONS[i] if defined else "RSVD %02d" % (i+1))
 		var role := "" if state == Conditions.State.INACTIVE else ("accent" if mode_lamp else "alert_caution")
 		# A mode lamp uses normal operating ink, not fault/caution ink.
-		plans.append(InstrumentDraw.compact_annunciator_plan(rect,caption,palette_id,role,9,state == Conditions.State.STALE,not defined))
+		var plan := InstrumentDraw.compact_annunciator_plan(rect,caption,palette_id,role,9,state == Conditions.State.STALE,not defined)
+		if mode_lamp:
+			plan.inks.on = false # Selected mode is not a fault.
+		plans.append(plan)
 	InstrumentDraw.draw_compact_annunciator_bank(_annunciator_canvas,plans,true)
 	if not authored_radios:
 		InstrumentDraw.draw_centered_label(_annunciator_canvas, _annunciator_legend_rect(), "! ACTIVE / ? STALE", _ink("muted"), 9)

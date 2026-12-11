@@ -28,6 +28,7 @@ func _initialize() -> void:
 		return
 	_test_repository_scope()
 	_test_mixed_and_orbital()
+	_test_ground_tree_scopes()
 	_test_draft(parsed)
 	# The committed scenario is the stable gameplay baseline, not the mutable draft.
 	if args[0].ends_with("authored_network.json"):
@@ -456,6 +457,80 @@ func _test_authored_files(session: Session, manifest: Dictionary) -> void:
 			if FileAccess.file_exists(path):
 				DirAccess.remove_absolute(ProjectSettings.globalize_path(path))
 	DirAccess.remove_absolute(ProjectSettings.globalize_path(directory))
+
+# Permanent unique paths must be identical to the existing general planner.
+# Exercise branches, non-forwarding endpoints, cycles and parallel bands.
+func _test_ground_tree_scopes() -> void:
+	for shape in ["line", "branch", "cycle", "parallel"]:
+		var nodes := {"RLY-A": _node("RELAY", 864.0, 0), "RLY-B": _node("RELAY", 900.0, 0),
+			"RLY-C": _node("RELAY", 940.0, 0), "RES-D": _node("RESEARCH", 980.0, 0, false),
+			"RES-E": _node("RESEARCH", 1020.0, 0, false)}
+		var edges := {"GROUND:HF:RLY-A:RLY-B": _edge("RLY-A", "RLY-B", "HF"),
+			"GROUND:HF:RES-D:RLY-B": _edge("RLY-B", "RES-D", "HF")}
+		if shape == "line":
+			edges.erase("GROUND:HF:RES-D:RLY-B")
+			edges["GROUND:HF:RLY-B:RLY-C"] = _edge("RLY-B", "RLY-C", "HF")
+			edges["GROUND:HF:RES-D:RLY-C"] = _edge("RLY-C", "RES-D", "HF")
+			edges["GROUND:HF:RES-D:RES-E"] = _edge("RES-D", "RES-E", "HF")
+		else:
+			edges["GROUND:HF:RLY-A:RLY-C"] = _edge("RLY-A", "RLY-C", "HF")
+			edges["GROUND:HF:RES-E:RLY-C"] = _edge("RLY-C", "RES-E", "HF")
+		if shape == "cycle":
+			edges["GROUND:HF:RLY-B:RLY-C"] = _edge("RLY-B", "RLY-C", "HF")
+		if shape == "parallel":
+			edges["GROUND:VHF:RLY-A:RLY-B"] = _edge("RLY-A", "RLY-B", "VHF")
+		var manifest := _manifest(nodes, edges, {"GROUND:HF:MERIDIAN:RLY-A": {"target": "RLY-A",
+			"band": "HF", "rate": 128, "latency": 1}})
+		var station := State.new(null, true, manifest)
+		var now := station.scenario_seconds()
+		var config = station.network.configuration
+		for edge in edges:
+			var request: Dictionary = config.request_change(edge, "ENABLED")
+			check(not request.is_empty(), shape + " configuration intent")
+			var ack: Dictionary = station.external_world.receive_connection_request(config.dispatch(edge, now), now)
+			check(config.receive_ack(ack, now), shape + " configuration ACK")
+		station.refresh_communications_power()
+		check(station.hf_link.configure_rack("NET-01"), shape + " rack")
+		station.refresh_communications_power()
+		check(station.hf_link.request_connect(), shape + " acquisition")
+		station.refresh_communications_power()
+		station.advance(3.0)
+		check(station.hf_link.is_linked(), shape + " linked")
+		var ground: Dictionary = config.confirmed_edges()
+		var link: Dictionary = station.hf_link.network_uplink()
+		var fast: Dictionary = station.network._collect_permanent_ground_tree(link, ground)
+		var unique: bool = shape in ["line", "branch"]
+		check(fast.is_empty() != unique, shape + " unique-path detection or general fallback")
+		var general := {}
+		station.network._search_scope(link, general, {"confirmed": ground, "orbital_hops": []})
+		if unique:
+			check(fast == general and fast.keys() == general.keys(), shape + " exact tree/general candidate identity and ordering")
+		var candidates := station.reconstructed_network_candidates()
+		station.network.force_uncached_ground_scopes_for_test = true
+		var reference := station.reconstructed_network_candidates()
+		station.network.force_uncached_ground_scopes_for_test = false
+		check(candidates == reference and candidates.keys() == reference.keys(), shape + " public candidate equivalence")
+		check(candidates.has("RES-D"), shape + " terminal reachable in candidate graph")
+		check(candidates.has("RES-E") == (shape != "line"), shape + " non-forwarding endpoint stops traversal")
+		if candidates.has("RES-D"):
+			check(candidates["RES-D"].size() == (1 if unique else 2), shape + " correct alternative count")
+		var snapshot := station.export_state()
+		var comparison := State.new(null, true, manifest)
+		var error := comparison.restore_candidate(snapshot)
+		check(error.is_empty(), shape + " restore: " + error)
+		if not error.is_empty():
+			continue
+		comparison.network.force_uncached_ground_scopes_for_test = true
+		var start := Time.get_ticks_usec()
+		station.advance(60.0)
+		var fast_usec := Time.get_ticks_usec() - start
+		start = Time.get_ticks_usec()
+		comparison.advance(60.0)
+		var reference_usec := Time.get_ticks_usec() - start
+		check(station.export_state() == comparison.export_state(), shape + " exact 60 s continuation")
+		check(station.network.map_readings() == comparison.network.map_readings(), shape + " exact final map")
+		print("Ground scope %s: 60 s cached %.2f ms / general uncached %.2f ms" % [shape,
+			fast_usec / 1000.0, reference_usec / 1000.0])
 
 func _scale_manifest(size: int) -> Dictionary:
 	var nodes := {}

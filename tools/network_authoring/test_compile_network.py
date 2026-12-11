@@ -61,6 +61,24 @@ class CompilerTests(unittest.TestCase):
         self.d["nodes"][1]["initially_known"] = False
         result,_=compile_network(self.d,self.r)
         self.assertEqual(result["initial_known"]["posts"], {})
+    def test_post_cannot_reuse_remapped_or_absent_installation_identity(self):
+        self.d["nodes"][1].update(id="WX-07",kind="WX",forwarding=False,name="Aster")
+        self.d["edges"]=[]
+        self.d["posts"]=[dict(id="RLY-01",parent="WX-07",name="",x=1400,y=300,online=True,notes="")]
+        with self.assertRaisesRegex(ValueError,"runtime monitoring post identity"):
+            compile_network(self.d,self.r)
+        self.d["nodes"][1]["name"]="New weather centre"
+        with self.assertRaisesRegex(ValueError,"runtime monitoring post identity"):
+            compile_network(self.d,self.r)
+    def test_post_cannot_use_orbital_protocol_identity(self):
+        self.d["nodes"][1].update(kind="WX",forwarding=False)
+        self.d["posts"]=[dict(id="LEO-017",parent="RLY-01",name="",x=1400,y=300,online=True,notes="")]
+        with self.assertRaisesRegex(ValueError,"runtime monitoring post identity"):
+            compile_network(self.d,self.r)
+    def test_registry_schema_requires_integer(self):
+        self.r["schema_version"]=True
+        with self.assertRaisesRegex(ValueError,"registry schema"):
+            compile_network(self.d,self.r)
     def test_direction_and_order(self):
         before,_=compile_network(self.d,self.r)
         self.assertEqual(before["coverage_width"], 960)

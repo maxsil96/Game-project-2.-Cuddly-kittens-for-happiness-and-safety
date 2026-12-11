@@ -25,7 +25,7 @@ def compile_network(draft, registry):
     errors, warnings = validate(draft)
     if errors:
         raise ValueError("; ".join(errors))
-    if not isinstance(registry, dict) or set(registry) != {"schema_version", "installations"} or registry["schema_version"] != 1 or not isinstance(registry["installations"], list):
+    if not isinstance(registry, dict) or set(registry) != {"schema_version", "installations"} or type(registry["schema_version"]) is not int or registry["schema_version"] != 1 or not isinstance(registry["installations"], list):
         raise ValueError("Invalid identity registry schema")
     by_name, by_id = {}, {}
     for entry in registry["installations"]:
@@ -92,7 +92,14 @@ def compile_network(draft, registry):
             else:
                 edges[ident] = record
     for post in draft["posts"]:
-        posts[post["id"]] = {"parent": remap[post["parent"]], "designation": post["name"] or post["id"], "anchor": [post["x"], post["y"]], "online": post["online"]}
+        ident = post["id"]
+        # Layout IDs were validated before persistent installation remapping.
+        # Posts share the runtime identity namespace, including absent reserved
+        # installations and protocol identities supplied by the orbital catalogue.
+        if ident in used or ident in by_id or RESERVED.fullmatch(ident):
+            raise ValueError("Reserved or duplicate runtime monitoring post identity: " + ident)
+        used.add(ident)
+        posts[ident] = {"parent": remap[post["parent"]], "designation": post["name"] or ident, "anchor": [post["x"], post["y"]], "online": post["online"]}
     missing = sorted(set(by_id) - matched)
     warnings += ["Registered installation absent; identity and content retained: " + ident for ident in missing]
     # The known ground directory contains no online state, developer notes,

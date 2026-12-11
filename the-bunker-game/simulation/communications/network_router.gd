@@ -87,6 +87,13 @@ var force_uncached_ground_scopes_for_test := false
 const PATH_STRUCTURE_LIMIT := 256
 var _path_structure_cache: Dictionary = {}
 var force_full_path_validation_for_test := false
+# Successful proofs for evidence-owned, immutable permanent ground paths.
+# Scope equality is exact; only local configuration membership and eligible
+# native bindings enter it. No actual delivery, age or orbital prediction.
+const GROUND_EVIDENCE_PROOF_LIMIT := 1024
+var _ground_evidence_dependencies: Dictionary = {}
+var _ground_evidence_proofs: Dictionary = {}
+var force_uncached_ground_evidence_for_test := false
 
 func _init(world: Infrastructure, known_catalogue: Catalogue = null, scenario_fixture: RefCounted = null) -> void:
 	_world = world
@@ -115,6 +122,8 @@ func _rebuild_route_index() -> void:
 	_coverage_time = -1
 	_coverage_cache.clear()
 	_path_structure_cache.clear()
+	_ground_evidence_dependencies.clear()
+	_ground_evidence_proofs.clear()
 	_adjacency.clear()
 	_zero_edge_bytes.clear()
 	_permanent_ground_edges.clear()
@@ -363,13 +372,54 @@ func _known_path_structure(path: Dictionary) -> Dictionary:
 	_path_structure_cache[key] = structure
 	return structure
 
+# Capture the precise dependencies of a successful ground-only proof
+# at every existing invalidation boundary, not just once per timestamp.
+# Pending disable/remove immediately changes confirmed membership; native
+# busy/rate changes do not matter unless local link eligibility changes.
+func _refresh_ground_evidence_dependencies() -> void:
+	var eligible := {}
+	for link in _uplinks:
+		if not ConnectionRecords.terrestrial_uplink(link.id) or not link.linked or int(link.rate) <= 0 or int(link.get("remaining", -1)) >= 0:
+			continue
+		var binding: Dictionary = _bindings.get(link.id, {})
+		if ConnectionRecords.valid_binding(_directory, binding) and binding.uplink == link.id and binding.target == link.target:
+			eligible[link.id] = binding
+	var dependencies := {"links": eligible, "confirmed": configuration.confirmed_edges() if not eligible.is_empty() else {}}
+	if dependencies != _ground_evidence_dependencies:
+		_ground_evidence_proofs.clear()
+		_ground_evidence_dependencies = dependencies.duplicate(true)
+
+func _ground_evidence_valid(key: String, path: Dictionary) -> bool:
+	if force_uncached_ground_evidence_for_test or force_full_path_validation_for_test:
+		return _known_path_valid(path)
+	# Evidence paths are replaced with detached values on observation and
+	# never edited in place. Identity is deliberately stricter than a hash
+	# or path-key match: a replacement path must receive a fresh proof.
+	if _ground_evidence_proofs.has(key) and is_same(_ground_evidence_proofs[key], path):
+		return true
+	if not _known_path_valid(path):
+		return false
+	if not _ground_evidence_dependencies.get("links", {}).has(path.uplink):
+		return true
+	for edge in path.edges:
+		if not _permanent_ground_edges.has(edge):
+			return true
+	if _ground_evidence_proofs.size() >= GROUND_EVIDENCE_PROOF_LIMIT:
+		_ground_evidence_proofs.clear()
+	_ground_evidence_proofs[key] = path
+	return true
+
 func _invalidate_local() -> void:
 	if profiler != null:
 		profiler.begin_scope("network.invalidate_local")
 	_clear_path_cache()
+	if not force_uncached_ground_evidence_for_test and not force_full_path_validation_for_test:
+		_refresh_ground_evidence_dependencies()
 	for id in _directory.nodes:
-		for evidence in _records[id].evidence.values():
-			if evidence.outcome == "REACHABLE" and not _known_path_valid(evidence.path):
+		var records: Dictionary = _records[id].evidence
+		for key in records:
+			var evidence: Dictionary = records[key]
+			if evidence.outcome == "REACHABLE" and not _ground_evidence_valid(key, evidence.path):
 				# Reconnection or a later pass cannot resurrect old evidence.
 				evidence.outcome = "INTERRUPTED"
 				evidence.outcome_at = _now
@@ -2408,6 +2458,8 @@ func restore_state(snapshot: Dictionary, now: int, links: Array[Dictionary], bin
 	_prediction_time = -1
 	_prediction_cache.clear()
 	_path_structure_cache.clear()
+	_ground_evidence_dependencies.clear()
+	_ground_evidence_proofs.clear()
 	_ground_scope_cache.clear()
 	_clear_path_cache()
 	return true

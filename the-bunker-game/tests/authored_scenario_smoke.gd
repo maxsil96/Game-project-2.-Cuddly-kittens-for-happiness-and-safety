@@ -188,6 +188,7 @@ func _test_subsecond_shared_budget() -> void:
 	var reference := Router.new(world,Catalogue.new())
 	check(reference.restore_state(snapshot,now,links,bindings),"Shared budget reference restore")
 	reference.force_uncached_transport_delivery_for_test = true
+	reference.force_uncached_ground_evidence_for_test = true
 	var shared_bytes := 0
 	var both := false
 	for second in range(1,11):
@@ -206,6 +207,46 @@ func _test_subsecond_shared_budget() -> void:
 		both = both or active.size() == 2
 	check(shared_bytes > 128 and both,"Real shared traffic uses both uplinks")
 	check(not router.remote_node_reading("RES-C").node.report.is_empty() and not router.remote_node_reading("RES-D").node.report.is_empty(),"Both shared-edge reports delivered")
+	# Warm a proof, then change locally observed eligibility without moving
+	# the simulation clock. Hidden actual failures remain delivery-only.
+	now += 10
+	router.refresh_local(now,links)
+	reference.refresh_local(now,links)
+	check(not router._ground_evidence_proofs.is_empty(),"Ground evidence proof populated")
+	var key_c: String = router._key(path_c)
+	var key_d: String = router._key(path_d)
+	check(router._records["RES-C"].evidence[key_c].outcome == "REACHABLE" and router._records["RES-D"].evidence[key_d].outcome == "REACHABLE","Proof fixture has two reachable observations")
+	links[0].busy = true
+	links[0].rate = 64
+	router.refresh_local(now,links)
+	reference.refresh_local(now,links)
+	check(router.export_state() == reference.export_state(),"Busy and positive rate change preserves exact evidence")
+	check(not router._ground_evidence_proofs.is_empty(),"Unchanged eligibility reuses proofs")
+	links[0].linked = false
+	router.refresh_local(now,links)
+	reference.refresh_local(now,links)
+	check(router.export_state() == reference.export_state(),"Immediate native loss matches uncached validation")
+	check(router._records["RES-C"].evidence[key_c].outcome == "INTERRUPTED" and router._records["RES-D"].evidence[key_d].outcome == "REACHABLE","Native loss invalidates only dependent path")
+	links[0].linked = true
+	links[0].busy = false
+	links[0].rate = 128
+	router.refresh_local(now,links)
+	reference.refresh_local(now,links)
+	check(router.export_state() == reference.export_state() and router._records["RES-C"].evidence[key_c].outcome == "INTERRUPTED","Native reacquisition cannot revive old evidence")
+	# A pending withdrawal is enough to invalidate the other proof, even
+	# before dispatch/remote mutation. Restore on an existing owner clears
+	# all derived proof state, including paths whose record keys recur.
+	var before_cut := router.export_state()
+	check(not router.configuration.request_change(shared,"DISABLED").is_empty() and not reference.configuration.request_change(shared,"DISABLED").is_empty(),"Queue matching local withdrawals")
+	router.refresh_local(now,links)
+	reference.refresh_local(now,links)
+	check(router.export_state() == reference.export_state() and router._records["RES-D"].evidence[key_d].outcome == "INTERRUPTED","Pending withdrawal immediately invalidates warm ground evidence")
+	check(router.restore_state(before_cut,now,links,bindings),"Restore prior valid ground evidence on existing owner")
+	check(router._ground_evidence_proofs.is_empty() and router._ground_evidence_dependencies.is_empty(),"Restore clears all evidence proof dependencies")
+	check(reference.restore_state(before_cut,now,links,bindings),"Restore uncached reference")
+	router.refresh_local(now,links)
+	reference.refresh_local(now,links)
+	check(router.export_state() == reference.export_state(),"Restored evidence continuation exact")
 
 func _test_repository_scope() -> void:
 	var manifest := _manifest({"WX-01": _node("WEATHER", 864.0, 0, false)}, {}, {})
@@ -399,6 +440,7 @@ func _test_commissioned_integration(manifest: Dictionary) -> void:
 		reference.set_config_paused(false)
 		reference.set_time_rate(5)
 		reference.state.network.force_reference_auto_scheduler_for_test = true
+		reference.state.network.force_uncached_ground_evidence_for_test = true
 	session.set_config_paused(false)
 	session.set_time_rate(1)
 	for batch in range(4):
@@ -672,6 +714,7 @@ func _test_ground_tree_scopes() -> void:
 			continue
 		comparison.network.force_uncached_ground_scopes_for_test = true
 		comparison.network.force_reference_auto_scheduler_for_test = true
+		comparison.network.force_uncached_ground_evidence_for_test = true
 		var start := Time.get_ticks_usec()
 		station.advance(60.0)
 		var fast_usec := Time.get_ticks_usec() - start
@@ -802,6 +845,7 @@ func _test_loaded(size: int) -> void:
 	check(fast_error.is_empty() and auto_error.is_empty(),"Scheduler comparison restores")
 	if fast_error.is_empty() and auto_error.is_empty():
 		auto_reference.network.force_reference_auto_scheduler_for_test = true
+		auto_reference.network.force_uncached_ground_evidence_for_test = true
 		var fault_edge := "GROUND:HF:SYN-000:SYN-001"
 		for step in range(60):
 			if step == 10 or step == 35:

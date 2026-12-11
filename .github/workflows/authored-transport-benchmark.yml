@@ -43,7 +43,7 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          python3 benchmarks/tools/run_transport_comparison.py --godot "Godot_v${GODOT_VERSION}-stable_linux.x86_64" --baseline 86528019be0b4a798c4440d22a9d5b4d59669f68 --require-equivalence --output results
+          python3 benchmarks/tools/run_transport_comparison.py --godot "Godot_v${GODOT_VERSION}-stable_linux.x86_64" --baseline 6a5b0d5c2676e9c9b1111736d0a168797452b37f --require-equivalence --output results
       - name: Preserve evidence
         if: always()
         uses: actions/upload-artifact@v4

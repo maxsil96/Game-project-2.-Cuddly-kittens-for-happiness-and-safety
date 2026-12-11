@@ -1,0 +1,217 @@
+extends SceneTree
+## Development-only test of the compiled authoring draft. The production
+## composition and source draft are never changed by this script.
+const State = preload("res://simulation/station_state.gd")
+const Session = preload("res://simulation/station_session.gd")
+const Infrastructure = preload("res://simulation/communications/external_infrastructure.gd")
+const Catalogue = preload("res://simulation/communications/orbital_catalogue.gd")
+const Router = preload("res://simulation/communications/network_router.gd")
+var failures := 0
+
+func check(condition: bool, message: String) -> void:
+	if not condition:
+		failures += 1
+		push_error(message)
+
+func _initialize() -> void:
+	var args := OS.get_cmdline_user_args()
+	if args.is_empty() or not FileAccess.file_exists(args[0]):
+		push_error("Supply compiled manifest path after --")
+		quit(1)
+		return
+	var parsed: Variant = JSON.parse_string(FileAccess.get_file_as_string(args[0]))
+	if not parsed is Dictionary or parsed.get("schema_version") != 1:
+		push_error("Invalid compiled manifest")
+		quit(1)
+		return
+	_test_mixed_and_orbital()
+	_test_draft(parsed)
+	if "--scale" in args:
+		for size in [25, 50, 100, 200]:
+			_benchmark("synthetic-%d" % size, _scale_manifest(size), 120)
+	print("Authored scenario smoke: %d failure(s)" % failures)
+	quit(0 if failures == 0 else 1)
+
+func _node(kind: String, x: float, dishes: int, forward: bool = true) -> Dictionary:
+	return {"kind": kind, "designation": kind, "anchor": [x, 300.0],
+		"hf": true, "vhf": true, "dishes": dishes, "forward": forward}
+
+func _manifest(nodes: Dictionary, edges: Dictionary, links: Dictionary) -> Dictionary:
+	var actual := nodes.duplicate(true)
+	for id in actual:
+		actual[id]["online"] = true
+	return {"schema_version": 1, "coverage_width": 960, "actual": {"nodes": actual,
+		"edges": edges.duplicate(true), "local_links": links.duplicate(true), "posts": {}},
+		"initial_known": {"nodes": nodes.duplicate(true), "edges": edges.duplicate(true),
+		"local_links": links.duplicate(true)}}
+
+func _edge(a: String, b: String, band: String) -> Dictionary:
+	return {"a": a, "b": b, "band": band, "rate": 128 if band == "HF" else 2048, "latency": 1}
+
+func _test_mixed_and_orbital() -> void:
+	var manifest := _manifest({"GTE-A": _node("GATEWAY", 864.0, 1),
+		"RLY-B": _node("RELAY", 900.0, 0), "RES-C": _node("RESEARCH", 1000.0, 0, false)},
+		{"GROUND:VHF:GTE-A:RLY-B": _edge("GTE-A", "RLY-B", "VHF"),
+		"GROUND:HF:RES-C:RLY-B": _edge("RLY-B", "RES-C", "HF")},
+		{"GROUND:VHF:GTE-A:MERIDIAN": {"target": "GTE-A", "band": "VHF", "rate": 2048, "latency": 1}})
+	var session := Session.new(null, false, manifest)
+	var station := session.state
+	check(session.terrestrial_command("VHF-01", "rack", "NET-01").accepted, "Assign VHF rack")
+	check(session.terrestrial_command("VHF-01", "connect").accepted, "Acquire VHF")
+	station.advance(3.0)
+	check(station.vhf_link.is_linked(), "VHF linked")
+	var path_nodes := ["GTE-A", "RLY-B", "RES-C"]
+	var path_edges := ["GROUND:VHF:GTE-A:RLY-B", "GROUND:HF:RES-C:RLY-B"]
+	var preview := station.preview_network_chain("VHF-01", path_nodes, path_edges)
+	check(preview.get("path", {}).get("rate") == 128, "Mixed chain has HF bottleneck")
+	var submitted := session.network_chain_submit(preview)
+	check(submitted.accepted, "Explicit mixed-band chain: " + submitted.message)
+	station.advance(90.0)
+	var report := station.network.remote_node_reading("RES-C")
+	check(report.node.status == "REACHABLE" and report.node.path.get("rate") == 128, "Timed mixed-band route verified")
+	for edge in path_edges:
+		check(station.external_world.configured_edge_state(edge) == "ENABLED", "Actual remote ACK committed: " + edge)
+	var saved := station.export_state()
+	var restored := State.new(null, true, manifest)
+	var problem := restored.restore_candidate(saved)
+	check(problem.is_empty() and restored.export_state() == saved, "Active mixed-chain snapshot round trip: " + problem)
+	check(station.external_world.set_edge_enabled(path_edges[1], false), "Inject physical edge failure")
+	station.advance(70.0)
+	check(station.network.remote_node_reading("RES-C").node.status != "REACHABLE", "Failed verification retires stale route")
+	session.free()
+
+	# Deterministic orbital transport test at native uplink boundary. The
+	# injected uplink stands for a linked, tracked dish; native acquisition
+	# itself remains covered by the existing satellite instrument tests.
+	var catalogue := Catalogue.new(true)
+	var world := Infrastructure.new(catalogue, null, manifest)
+	var router := Router.new(world, Catalogue.new())
+	var sat := "LEO-001"
+	var edge_id := "SAT:LEO-001:GTE-A"
+	var windows: Array = world.directory().edges[edge_id].projected_windows
+	var now := -1
+	for window in windows:
+		if window[1] - window[0] >= 180:
+			now = int(window[0]) - Catalogue.Baseline.SCENARIO_PHASE_OFFSET + 5
+			break
+	check(now >= 0, "Select sustained native/remote overlap")
+	if now < 0:
+		return
+	var object_id := catalogue.object_id(sat)
+	var local := catalogue.contact_window(object_id, now)
+	check(local.visible and world.edge_available(edge_id, now), "Both native and remote contact visible")
+	var descriptors: Array[Dictionary] = [{"uplink": "SAT-01", "target": sat, "rack": "NET-01"}]
+	var bindings := router.connection_bindings(descriptors)
+	var links: Array[Dictionary] = [{"id": "SAT-01", "target": sat, "linked": true,
+		"state": "LINKED", "rate": 16384, "busy": false, "configured": true, "remaining": int(local.seconds_remaining)}]
+	router.refresh_local(now, links)
+	router.reconcile_connection_bindings(bindings)
+	check(router.begin_connection_chain("SAT-01", [sat, "GTE-A"], [edge_id], "ENABLED", bindings) > 0, "Explicit orbital bridge admission")
+	for step in range(1, 45):
+		links[0].remaining = int(local.seconds_remaining) - step
+		router.advance_interval(now + step, links)
+	check(world.configured_edge_state(edge_id) == "ENABLED", "Orbital connection ACK committed")
+	check(router.remote_node_reading("GTE-A").node.status == "REACHABLE", "Orbital route verified")
+	check(world.set_dishes("GTE-A", 0), "Inject remote dish fault")
+	for step in range(45, 115):
+		links[0].remaining = int(local.seconds_remaining) - step
+		router.advance_interval(now + step, links)
+	check(router.remote_node_reading("GTE-A").node.status != "REACHABLE", "Orbital route loses evidence after dish fault")
+
+func _test_draft(manifest: Dictionary) -> void:
+	var begin := Time.get_ticks_usec()
+	var session := Session.new(null, false, manifest)
+	var station := session.state
+	var init_usec := Time.get_ticks_usec() - begin
+	var actual := station.external_world.directory()
+	var known := station.external_world.known_directory(station.known_orbits)
+	var sites := 0
+	var known_sites := 0
+	for id in manifest.actual.nodes:
+		check(actual.nodes.has(id), "Compiled ground node consumed: " + id)
+		if int(manifest.actual.nodes[id].dishes) > 0:
+			sites += 1
+		if not manifest.initial_known.nodes.has(id):
+			check(not known.nodes.has(id), "Hidden node excluded: " + id)
+	for id in manifest.initial_known.nodes:
+		if int(manifest.initial_known.nodes[id].dishes) > 0:
+			known_sites += 1
+	var sat_edges := 0
+	var known_sat_edges := 0
+	for id in actual.edges:
+		if id.begins_with("SAT:"):
+			sat_edges += 1
+		check(actual.nodes.has(actual.edges[id].a) and actual.nodes.has(actual.edges[id].b), "Actual edge endpoints")
+	for id in known.edges:
+		if id.begins_with("SAT:"):
+			known_sat_edges += 1
+		check(known.nodes.has(known.edges[id].a) and known.nodes.has(known.edges[id].b), "Known edge endpoints")
+	check(sat_edges == 20 * sites and known_sat_edges == 20 * known_sites, "Generated orbital edge count")
+	check(actual.nodes.size() == manifest.actual.nodes.size() + 22, "All orbital and ground nodes")
+	check(actual.edges.size() == manifest.actual.edges.size() + sat_edges + 4, "All actual compatible edges")
+	print("Authored scenario: %d actual / %d known nodes, %d actual / %d known edges, %d remote posts, %d native candidates; init %.2f ms" % [
+		actual.nodes.size(), known.nodes.size(), actual.edges.size(), known.edges.size(),
+		manifest.actual.posts.size(), manifest.actual.local_links.size(), init_usec / 1000.0])
+	_measure("owner-idle", station, 120)
+	# Exercise selectable online direct destinations without depending on
+	# the owner's provisional names, numbering or exact network structure.
+	var connected := 0
+	for id in ["HF-01", "VHF-01"]:
+		var radio := station.terrestrial_radio(id)
+		for channel in radio.available_channels():
+			if not manifest.actual.nodes.get(channel, {}).get("online", false):
+				continue
+			if radio.readings().channel != channel:
+				check(session.terrestrial_command(id, "channel", channel).accepted, "Select authored direct target")
+			var rack := "NET-01" if id == "HF-01" else "NET-02"
+			check(session.terrestrial_command(id, "rack", rack).accepted, "Assign authored rack")
+			check(session.terrestrial_command(id, "connect").accepted, "Connect authored uplink")
+			connected += 1
+			break
+	station.advance(3.0)
+	var linked := 0
+	for id in ["HF-01", "VHF-01"]:
+		if station.terrestrial_radio(id).is_linked():
+			linked += 1
+	check(linked == connected, "All selected authored online uplinks acquire")
+	_measure("owner-active-%d-uplinks" % linked, station, 120)
+	var snapshot := station.export_state()
+	var restored := State.new(null, true, manifest)
+	var problem := restored.restore_candidate(snapshot)
+	check(problem.is_empty() and restored.export_state() == snapshot, "Full owner snapshot round trip: " + problem)
+	session.free()
+	_measure("legacy-idle", State.new(), 120)
+
+func _scale_manifest(size: int) -> Dictionary:
+	var nodes := {}
+	var edges := {}
+	for i in range(size):
+		var id := "SYN-%03d" % i
+		nodes[id] = _node("GATEWAY" if i % 4 == 0 else "RELAY", 864.0 + float(i % 40) * 35.0, 1 if i % 4 == 0 else 0)
+		if i > 0:
+			var a := "SYN-%03d" % (i - 1)
+			edges["GROUND:HF:%s:%s" % [a, id]] = _edge(a, id, "HF")
+			if i % 2 == 0:
+				edges["GROUND:VHF:%s:%s" % [a, id]] = _edge(a, id, "VHF")
+	return _manifest(nodes, edges, {"GROUND:HF:MERIDIAN:SYN-000": {"target": "SYN-000", "band": "HF", "rate": 128, "latency": 1}})
+
+func _benchmark(label: String, manifest: Dictionary, seconds: int) -> void:
+	var station := State.new(null, true, manifest)
+	_measure(label, station, seconds)
+
+func _measure(label: String, station: State, seconds: int) -> void:
+	var step_usec := 0
+	var map_usec := 0
+	var map_count := 0
+	for i in range(seconds):
+		var start := Time.get_ticks_usec()
+		station.advance(1.0)
+		step_usec += Time.get_ticks_usec() - start
+		if i % 5 == 0:
+			start = Time.get_ticks_usec()
+			var reading := station.network.map_readings()
+			map_usec += Time.get_ticks_usec() - start
+			map_count += 1
+			check(not reading.nodes.is_empty(), "Map projection nonempty")
+	print("Authored benchmark %s: %d ticks, %.2f steps/s, %.3f ms mean map projection (%d samples)" % [
+		label, seconds, seconds * 1000000.0 / maxf(1.0, step_usec), map_usec / (1000.0 * map_count), map_count])

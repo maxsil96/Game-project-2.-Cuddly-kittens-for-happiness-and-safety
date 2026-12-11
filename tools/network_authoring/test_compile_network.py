@@ -59,6 +59,7 @@ class CompilerTests(unittest.TestCase):
         self.assertNotIn("posts",result["initial_known"])
     def test_direction_and_order(self):
         before,_=compile_network(self.d,self.r)
+        self.assertEqual(before["coverage_width"], 960)
         self.d["nodes"].reverse()
         self.d["edges"].reverse()
         for e in self.d["edges"]:

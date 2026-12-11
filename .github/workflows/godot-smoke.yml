@@ -63,6 +63,13 @@ jobs:
           godot --headless --path the-bunker-game --script res://tests/authored_ground_smoke.gd 2>&1 | tee "$RUNNER_TEMP/authored-ground.log"
           grep -Fx 'Authored ground smoke: 0 failure(s)' "$RUNNER_TEMP/authored-ground.log"
           if grep -Eq '(^|[[:space:]])(SCRIPT ERROR|ERROR):' "$RUNNER_TEMP/authored-ground.log"; then exit 1; fi
+      - name: LEO strip projection study
+        shell: bash
+        run: |
+          set -euo pipefail
+          godot --headless --path the-bunker-game --script res://tests/leo_strip_smoke.gd 2>&1 | tee "$RUNNER_TEMP/leo-strip.log"
+          grep -Fx 'LEO strip smoke: 0 failure(s)' "$RUNNER_TEMP/leo-strip.log"
+          if grep -Eq '(^|[[:space:]])(SCRIPT ERROR|ERROR):' "$RUNNER_TEMP/leo-strip.log"; then exit 1; fi
       - name: Station simulation
         shell: bash
         run: |

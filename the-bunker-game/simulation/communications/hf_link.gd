@@ -40,8 +40,11 @@ func _init(infrastructure: Infrastructure = null, uplink_id: String = "HF-01") -
 		_channel = String(ids[0]) if not ids.is_empty() else ""
 
 func available_channels() -> Array[String]:
-	var result: Array[String] = ["A", "B"] if _legacy else []
-	if not _legacy:
+	var result: Array[String] = []
+	if _legacy:
+		result.append("A")
+		result.append("B")
+	else:
 		result.assign(_targets.keys())
 		result.sort()
 	return result

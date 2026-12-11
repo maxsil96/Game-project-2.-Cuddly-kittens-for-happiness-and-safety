@@ -391,11 +391,9 @@ func _run() -> void:
 		if id.begins_with("SAT"):
 			var heat: Label = comms._heat_labels[id]
 			var heat_rect := Rect2(heat.position,heat.size)
-			var plate := InstrumentDraw.faceplate_layout(row.size,false,true)
-			var context: Rect2 = plate.context
-			context.position += row.position
-			var state_well: Rect2 = plate.status_face
-			state_well.position += row.position
+			var plate: Dictionary = comms._faceplates[id].plan(row.position)
+			var context: Rect2 = plate.layout.context
+			var state_well: Rect2 = plate.layout.status_face
 			check(Rect2(row.position,row.size).encloses(heat_rect) and is_equal_approx(heat_rect.position.x,state_well.position.x) and heat_rect.position.y > state_well.end.y and not heat_rect.intersects(context) and not heat_rect.intersects(antenna_art), "Heater display under readiness clears header context and artwork")
 			check(heat.z_index > comms._face_bank.z_index and heat.mouse_filter == Control.MOUSE_FILTER_IGNORE, "Heater display above faceplate paint remains noninteractive")
 		var status_at: Vector2 = comms._status_point(id)

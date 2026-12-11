@@ -375,7 +375,7 @@ func _make_antenna_bank(id: String, keys: Array) -> void:
 
 func _heater_header_rect(id: String) -> Rect2:
 	var face_position := Vector2(ANTENNAS.find(id)*COLUMN_WIDTH+(COLUMN_WIDTH-ANTENNA_STATUS_WIDTH)*0.5, 45)
-	var layout := InstrumentDraw.faceplate_layout(Vector2(ANTENNA_STATUS_WIDTH,34),false,true)
+	var layout := InstrumentDraw.faceplate_layout(Vector2(ANTENNA_STATUS_WIDTH,34),false)
 	var well: Rect2 = layout.status_face
 	return Rect2(face_position + Vector2(well.position.x,well.end.y+1),Vector2(well.size.x,14))
 
@@ -2516,7 +2516,14 @@ class EquipmentFace:
 		if _key.is_empty():
 			return {}
 		var row := get_parent() as Button
-		return Draw.faceplate_plan(Rect2(offset,size),_key[0],_key[1],_key[2],_key[3],_key[4],_key[5],_key[6],_key[7],row.get_draw_mode(),_key[9])
+		var plate := Draw.faceplate_plan(Rect2(offset,size),_key[0],_key[1],_key[2],_key[3],_key[4],_key[5],_key[6],_key[7],row.get_draw_mode())
+		# Only COMMS dishes split the context line. Keep the shared source
+		# and the accepted shell bake fingerprints unchanged.
+		if _key[9]:
+			var context: Rect2 = plate.layout.context
+			context.size.x = plate.layout.identity.size.x
+			plate.layout.context = context
+		return plate
 
 	func _draw() -> void:
 		if _key.is_empty():
@@ -2528,7 +2535,7 @@ class EquipmentFace:
 				_last_external_mode = mode
 				appearance_changed.emit()
 			return
-		Draw.draw_faceplate(self,size,_key[0],_key[1],_key[2],_key[3],_key[4],_key[5],_key[6],_key[7],row.get_draw_mode(),true,_key[9])
+		Draw._draw_faceplate_plan(self,plan(Vector2.ZERO),Draw.compact_geometry_supported(self))
 
 class EquipmentFaceBank:
 	extends Control

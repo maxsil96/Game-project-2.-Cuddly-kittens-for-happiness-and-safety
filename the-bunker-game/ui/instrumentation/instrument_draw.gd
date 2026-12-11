@@ -369,7 +369,7 @@ static func draw_centered_label(target: CanvasItem, rect: Rect2, legend: String,
 
 # Identification is printed; state/context are observed, not command lamps.
 # The same native selection surface owns all hit testing.
-static func faceplate_layout(extent: Vector2, rack: bool, split_context: bool = false) -> Dictionary:
+static func faceplate_layout(extent: Vector2, rack: bool) -> Dictionary:
 	var inner := Rect2(Vector2(5,2),extent-Vector2(7,4))
 	var identity := Rect2(inner.position,Vector2(inner.size.x,13))
 	var status_face := Rect2(inner.position+Vector2(0,14),Vector2(inner.size.x,inner.size.y-14))
@@ -386,8 +386,6 @@ static func faceplate_layout(extent: Vector2, rack: bool, split_context: bool = 
 		var well_width := minf(104.0,inner.size.x*0.5)
 		status_face = Rect2(Vector2(inner.end.x-well_width,inner.position.y),Vector2(well_width,15))
 		identity.size.x = status_face.position.x-inner.position.x-4.0
-		if split_context:
-			context.size.x = identity.size.x
 		state = status_face.grow(-1.0)
 	var state_text := state
 	state_text.size.x -= 5.0
@@ -426,8 +424,8 @@ static func _faceplate_text(target: CanvasItem, area: Rect2, value: String, ink:
 
 # Plans preserve the single-component source, including physical-pixel
 # outline strips and exact native text fit. Translation is caller-owned.
-static func faceplate_plan(rect: Rect2, rack: bool, identity: String, state: String, context: String, palette_id: String, state_role: String, context_ink: Color, selected: bool, mode: int, split_context: bool = false) -> Dictionary:
-	var layout := faceplate_layout(rect.size,rack,split_context)
+static func faceplate_plan(rect: Rect2, rack: bool, identity: String, state: String, context: String, palette_id: String, state_role: String, context_ink: Color, selected: bool, mode: int) -> Dictionary:
+	var layout := faceplate_layout(rect.size,rack)
 	var frame := rect
 	for field in ["identity","state","state_text","state_marker","context","status_face","selection"]:
 		var area: Rect2 = layout[field]
@@ -470,8 +468,8 @@ static func _draw_faceplate_plan(target: CanvasItem, plan: Dictionary, prepared:
 	target.draw_rect(plan.layout.state_marker,plan.state_ink)
 	_faceplate_context(target,plan,prepared)
 
-static func draw_faceplate(target: CanvasItem, extent: Vector2, rack: bool, identity: String, state: String, context: String, palette_id: String, state_role: String, context_ink: Color, selected: bool, mode: int, prepared: bool = false, split_context: bool = false) -> void:
-	var plan := faceplate_plan(Rect2(Vector2.ZERO,extent),rack,identity,state,context,palette_id,state_role,context_ink,selected,mode,split_context)
+static func draw_faceplate(target: CanvasItem, extent: Vector2, rack: bool, identity: String, state: String, context: String, palette_id: String, state_role: String, context_ink: Color, selected: bool, mode: int, prepared: bool = false) -> void:
+	var plan := faceplate_plan(Rect2(Vector2.ZERO,extent),rack,identity,state,context,palette_id,state_role,context_ink,selected,mode)
 	_draw_faceplate_plan(target,plan,prepared and compact_geometry_supported(target))
 
 # Cross-component reordering is restricted to disjoint authored plates.

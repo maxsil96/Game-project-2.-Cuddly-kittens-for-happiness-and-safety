@@ -73,6 +73,18 @@ func _check_no_hover_tooltip_sources() -> void:
 			check(not source.contains(forbidden), "No floating tooltip source: " + path + " / " + forbidden)
 
 func _run() -> void:
+	var study := preload("res://workshops/comms_study.gd").OverviewStudy.new()
+	study.size = Vector2(960, 450)
+	root.add_child(study)
+	for palette in Palettes.IDS:
+		study.set_palette(palette)
+		for variant in range(3):
+			study.set_variant(variant)
+			for fixture in range(4):
+				study.set_fixture(fixture)
+				check(study.geometry_issues().is_empty(), "COMMS workshop non-overlapping caps / %s / %d / %d: %s" % [palette, variant, fixture, str(study.geometry_issues())])
+				await process_frame
+	study.free()
 	check(DataBakeProfile.state_id(false, false) == "normal" and DataBakeProfile.state_id(true, false) == "highlighted" and DataBakeProfile.state_id(false, true) == "pressed" and DataBakeProfile.state_id(true, true) == "highlighted_pressed", "DATA independent cartridge skin states")
 	check(not DataBakeProfile.regions_valid({}, Vector2i(128, 128), Vector2i(1024, 600)), "DATA rejects incomplete atlas inventory")
 	check(not DataBakeDiagnostic.same_geometry({}, {}), "DATA rejects missing layout inventory")

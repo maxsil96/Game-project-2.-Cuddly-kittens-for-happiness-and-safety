@@ -9,6 +9,8 @@ const ShellStudy = preload("res://workshops/shell_study.gd")
 var shell_study: ShellStudy
 const DataStudy = preload("res://workshops/data_study.gd")
 var data_study: DataStudy
+const CommsStudy = preload("res://workshops/comms_study.gd")
+var comms_study: CommsStudy
 const SoftkeyStudy = preload("res://ui/instrumentation/instrument_softkey.gd")
 var register_samples: Array[RegisterStudy] = []
 var palette_id := "phosphor"
@@ -299,9 +301,12 @@ func _ready() -> void:
 	data_study = DataStudy.new()
 	data_study.hide()
 	body.add_child(data_study)
-	var pages: Array[Control] = [component_page, studies_page, registers_page, motion_study, shell_study, data_study]
+	comms_study = CommsStudy.new()
+	comms_study.hide()
+	body.add_child(comms_study)
+	var pages: Array[Control] = [component_page, studies_page, registers_page, motion_study, shell_study, data_study, comms_study]
 	var tabs: Array[Button] = []
-	for tab_name in ["COMPONENTS", "MFD + PANELS", "REGISTERS", "MOTION", "SHELL", "DATA"]:
+	for tab_name in ["COMPONENTS", "MFD + PANELS", "REGISTERS", "MOTION", "SHELL", "DATA", "COMMS"]:
 		var tab := Button.new()
 		tab.text = tab_name
 		tab.toggle_mode = true
@@ -656,6 +661,7 @@ func _apply_palette(id: String) -> void:
 	motion_study.set_palette(id)
 	shell_study.set_palette(id)
 	data_study.set_palette(id)
+	comms_study.set_palette(id)
 	for panel in faceplate_samples:
 		panel.palette_id = id
 		panel.queue_redraw()

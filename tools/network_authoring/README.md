@@ -20,3 +20,7 @@ Version 1: `schema_version`, `coverage_width` (SVG units), `nodes`, `edges`, `po
 Runtime orbital mapping, rates, services, discovery, initial faults beyond online/offline and game UI are separate work. The draft is deliberately not a production save format.
 
 Run validation unit tests from root: `python -m unittest discover -s tools/network_authoring -p "test_*.py"`.
+
+## Integration preview and persistent identity
+
+Run `python tools/network_authoring/compile_network.py` to validate and preview the deterministic manifest (stdout; warnings on stderr). `--output PATH` optionally writes a separate manifest. No game resource or authoring input is changed. The current draft remains the owner's workspace. `installation_identities.json` is managed separately when commissioning content; a unique name/alias maps to a reserved stable ID. A deleted installation leaves its registry entry intact and a recreated matching name restores that ID. Do not edit registry identities to fix an ambiguous match: use the intended name, an explicit alias, or a different layout ID. Name matching ignores case and repeated whitespace. Duplicate nonempty installation names are rejected at compilation. The compiler emits separate actual/initial-known directories, per-band edges, local uplink candidates and subordinate posts. Provisional rates and visibility assumptions are not production balance. No automatic game activation.

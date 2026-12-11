@@ -1,0 +1,70 @@
+import copy
+import unittest
+from compile_network import compile_network
+
+def node(ident, name="", **kw):
+    d = dict(id=ident,kind="RLY",name=name,x=1000,y=300,hf=True,vhf=True,sat_dishes=0,forwarding=True,initially_known=True,online=True,notes="author secret")
+    d.update(kw)
+    return d
+
+def link(ident,a,b,hf=True,vhf=True):
+    return dict(id=ident,a=a,b=b,hf=hf,vhf=vhf,notes="secret")
+
+class CompilerTests(unittest.TestCase):
+    def setUp(self):
+        self.d = dict(schema_version=1,coverage_width=960,nodes=[node("MERIDIAN","Meridian Station",kind="MERIDIAN",x=864,y=318,sat_dishes=2,forwarding=False),node("RLY-01","Aster"),node("RLY-02","Boreal")],edges=[link("T-01","MERIDIAN","RLY-01"),link("T-02","RLY-01","RLY-02")],posts=[])
+        self.r = dict(schema_version=1,installations=[dict(id="RLY-01",name="Aster",aliases=["Aster Relay"])])
+    def test_move_recreate_preserves_identity(self):
+        before,_=compile_network(self.d,self.r)
+        self.d["nodes"][1].update(id="RLY-08",x=1300,name="  aster relay ")
+        self.d["edges"][0]["b"]="RLY-08"
+        self.d["edges"][1]["a"]="RLY-08"
+        self.d["edges"][1]["id"]="T-99"
+        after,_=compile_network(self.d,self.r)
+        self.assertEqual(before["actual"]["edges"],after["actual"]["edges"])
+        self.assertEqual(after["layout_to_identity"]["RLY-08"],"RLY-01")
+        self.assertEqual(after["actual"]["nodes"]["RLY-01"]["anchor"],[1300,300])
+    def test_deleted_identity_retained(self):
+        self.d["nodes"].pop(1)
+        self.d["edges"]=[]
+        result,warnings=compile_network(self.d,self.r)
+        self.assertEqual(result["absent_registered"],["RLY-01"])
+        self.assertEqual(self.r["installations"][0]["name"],"Aster")
+        self.assertTrue(any("retained" in w for w in warnings))
+    def test_reused_id_rejected(self):
+        self.d["nodes"][1]["name"]="Unrelated"
+        with self.assertRaisesRegex(ValueError,"reserved"):
+            compile_network(self.d,self.r)
+    def test_duplicate_name_rejected(self):
+        self.d["nodes"][2]["name"]="ASTER"
+        with self.assertRaisesRegex(ValueError,"Duplicate installation name"):
+            compile_network(self.d,self.r)
+    def test_hidden_and_actual(self):
+        self.d["nodes"][2].update(initially_known=False,online=False)
+        result,_=compile_network(self.d,self.r)
+        self.assertEqual(len(result["actual"]["edges"]),2)
+        self.assertEqual(len(result["actual"]["local_links"]),2)
+        self.assertFalse(result["actual"]["nodes"]["RLY-02"]["online"])
+        self.assertNotIn("RLY-02",result["initial_known"]["nodes"])
+        self.assertEqual(result["initial_known"]["edges"],{})
+        self.assertNotIn("online",result["initial_known"]["nodes"]["RLY-01"])
+        self.assertNotIn("notes",result["actual"]["nodes"]["RLY-01"])
+        self.assertNotIn("MERIDIAN",result["actual"]["nodes"])
+    def test_post_reparent_after_recreate(self):
+        self.d["nodes"][1].update(id="WX-07",kind="WX",forwarding=False,name="Aster")
+        self.d["edges"]=[]
+        self.d["posts"]=[dict(id="WX-07-P-01",parent="WX-07",name="",x=1400,y=300,online=True,notes="secret")]
+        result,_=compile_network(self.d,self.r)
+        self.assertEqual(result["actual"]["posts"]["WX-07-P-01"]["parent"],"RLY-01")
+        self.assertNotIn("posts",result["initial_known"])
+    def test_direction_and_order(self):
+        before,_=compile_network(self.d,self.r)
+        self.d["nodes"].reverse()
+        self.d["edges"].reverse()
+        for e in self.d["edges"]:
+            e["a"],e["b"]=e["b"],e["a"]
+        after,_=compile_network(self.d,self.r)
+        self.assertEqual(before,after)
+
+if __name__ == "__main__":
+    unittest.main()

@@ -56,6 +56,13 @@ jobs:
             echo "::error::Godot reported errors during import"
             exit 1
           fi
+      - name: Authored ground directory
+        shell: bash
+        run: |
+          set -euo pipefail
+          godot --headless --path the-bunker-game --script res://tests/authored_ground_smoke.gd 2>&1 | tee "$RUNNER_TEMP/authored-ground.log"
+          grep -Fx 'Authored ground smoke: 0 failure(s)' "$RUNNER_TEMP/authored-ground.log"
+          if grep -Eq '(^|[[:space:]])(SCRIPT ERROR|ERROR):' "$RUNNER_TEMP/authored-ground.log"; then exit 1; fi
       - name: Station simulation
         shell: bash
         run: |

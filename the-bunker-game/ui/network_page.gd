@@ -133,7 +133,7 @@ class NetworkMap extends Control:
 	# Extract the exact schematic position/class inputs rather than copying the
 	# complete directory definition (services, names, etc.).
 	func _position_definition(definition: Dictionary) -> Array:
-		return [definition.kind, definition.position, definition.get("orbital_id", ""), definition.get("orbit_class", "")]
+		return [definition.kind, definition.position, definition.get("ground_anchor", Vector2.ZERO), definition.get("orbital_id", ""), definition.get("orbit_class", "")]
 
 	# Compare only map-visible semantics. Registers still receive the complete
 	# snapshot every refresh, including all ages, byte counts and capacities.
@@ -398,6 +398,10 @@ class NetworkMap extends Control:
 			capture.end_scope()
 
 	func ground_anchor(id: String) -> Vector2:
+		if id != "MERIDIAN" and snapshot.nodes.has(id):
+			var authored: Variant = snapshot.nodes[id].definition.get("ground_anchor")
+			if authored is Vector2:
+				return authored
 		# Future known ground nodes without an authored anchor use the
 		# existing illustrative directory position as a fallback.
 		var anchor: Vector2 = GROUND_ANCHORS.get(id, Vector2.ZERO)

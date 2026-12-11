@@ -31,17 +31,19 @@ static func reply_for(request: Dictionary, now: int) -> Dictionary:
 		return {}
 	var data := {}
 	var accepted := true
+	var entries := Authored.repository_entries(request.target)
 	match request.kind:
 		"DISCOVER":
-			data = {"services": ["STATUS", "REPOSITORY"] if request.target == "WX-01" else ["STATUS"]}
+			data = {"services": ["STATUS", "REPOSITORY"] if not entries.is_empty() else ["STATUS"]}
 		"INDEX":
-			accepted = request.target == "WX-01"
+			accepted = not entries.is_empty()
 			if accepted:
-				data = {"entries": [DOCUMENT.duplicate(true)]}
+				data = {"entries": entries}
 		"DOWNLOAD":
-			accepted = request.target == "WX-01" and request.content == DOCUMENT_ID and request.size == DOCUMENT.size
+			var descriptor := Authored.descriptor_for(request.target, request.content)
+			accepted = not descriptor.is_empty() and request.size == descriptor.size
 			if accepted:
-				data = {"descriptor": DOCUMENT.duplicate(true), "offset": request.offset}
+				data = {"descriptor": descriptor, "offset": request.offset}
 	return {"target": request.target, "kind": request.kind, "issued_at": now,
 		"accepted": accepted, "data": data}
 
@@ -266,7 +268,8 @@ func restore_state(snapshot: Variant, now: int, historical: Dictionary, known: D
 		if job.state == "QUEUED" and (job.received != request.offset or job.last_rx_at != -1):
 			return false
 		if job.state == "RECEIVED":
-			if job.received != request.size or job.last_rx_at < 0 or job.receipt != {"id": request.content, "source": request.target, "size": request.size, "issued_at": DOCUMENT.issued_at, "received_at": job.last_rx_at}:
+			var source_descriptor := Authored.descriptor_for(request.target, request.content)
+			if source_descriptor.is_empty() or job.received != request.size or job.last_rx_at < 0 or job.receipt != {"id": request.content, "source": request.target, "size": request.size, "issued_at": source_descriptor.issued_at, "received_at": job.last_rx_at}:
 				return false
 		elif not job.receipt.is_empty() or (request.kind == "DOWNLOAD" and job.received == request.size):
 			return false

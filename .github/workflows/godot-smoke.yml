@@ -27,6 +27,12 @@ jobs:
           set -euo pipefail
           python3 tools/generate_comms_geometry.py --check
           python3 -m unittest discover -s tools -p 'test_generate_comms_geometry.py'
+      - name: Validate network authoring utility
+        shell: bash
+        run: |
+          set -euo pipefail
+          python3 -m unittest discover -s tools/network_authoring -p 'test_*.py'
+          node --check tools/network_authoring/editor.js
       - name: Install pinned Godot release
         shell: bash
         run: |

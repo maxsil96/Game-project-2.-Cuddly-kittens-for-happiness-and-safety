@@ -14,6 +14,12 @@ static func directory(manifest: Dictionary, known_only: bool) -> Dictionary:
 			"position": Vector2((anchor.x - 80.0) / 2720.0, (anchor.y - 205.0) / 190.0),
 			"ground_anchor": anchor, "hf": record.hf, "vhf": record.vhf,
 			"dishes": int(record.dishes), "forward": record.forward}
+	for link in source.local_links.values():
+		if nodes.has(link.target):
+			var bands: Array = nodes[link.target].get("local_bands", [])
+			if link.band not in bands:
+				bands.append(link.band)
+			nodes[link.target]["local_bands"] = bands
 	for id in source.edges:
 		var edge: Dictionary = source.edges[id]
 		edges[id] = {"a": edge.a, "b": edge.b, "band": edge.band,
@@ -33,7 +39,7 @@ static func initial_conditions(manifest: Dictionary) -> Dictionary:
 	var conditions := {}
 	for id in manifest.actual.nodes:
 		var record: Dictionary = manifest.actual.nodes[id]
-		conditions[id] = {"online": record.online, "beacon": record.online,
-			"receiver": record.online, "forward": record.forward,
+		conditions[id] = {"online": record.online, "beacon": true,
+			"receiver": true, "forward": record.forward,
 			"dishes": int(record.dishes), "loss": 0.0}
 	return conditions

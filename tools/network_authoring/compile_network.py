@@ -102,7 +102,7 @@ def compile_network(draft, registry):
     known_edges = {i:e for i,e in edges.items() if e["a"] in known_ids and e["b"] in known_ids}
     known_local = {i:e for i,e in local_links.items() if e["target"] in known_ids}
     manifest = {
-        "schema_version": 1, "actual": {"nodes": nodes, "edges": edges, "local_links": local_links, "posts": posts},
+        "schema_version": 1, "coverage_width": draft["coverage_width"], "actual": {"nodes": nodes, "edges": edges, "local_links": local_links, "posts": posts},
         "initial_known": {"nodes": known_nodes, "edges": known_edges, "local_links": known_local},
         "layout_to_identity": remap, "absent_registered": missing,
     }

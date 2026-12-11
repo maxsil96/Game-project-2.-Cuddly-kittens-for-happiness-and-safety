@@ -90,6 +90,10 @@ var known_orbits: OrbitCatalogue
 var known_orbit_revision := 0
 var external_world: Infrastructure
 var hf_link: HFLink
+# Authored scenarios opt into the second native radio; legacy scenario
+# retains its existing public/save shape until commissioning.
+var vhf_link: HFLink
+var _authored_scenario_digest := ""
 var environment := StationEnvironment.new()
 var satellites: Satellites
 var network: NetworkRouter
@@ -111,7 +115,8 @@ var _external_outage_observation: Variant = null
 var _comms_traffic: Dictionary = {"interval_end": -1, "uplinks": {}}
 
 # Production composition by default; tests may inject deterministic scenarios.
-func _init(scenario_fixture: RefCounted = null, reclamation_production: bool = true) -> void:
+func _init(scenario_fixture: RefCounted = null, reclamation_production: bool = true, authored_manifest: Dictionary = {}) -> void:
+	assert(scenario_fixture == null or authored_manifest.is_empty(), "Choose one scenario input")
 	_reclamation_production = reclamation_production
 	# Weak reference avoids a station/warehouse lifetime cycle.
 	var station_ref: WeakRef = weakref(self)
@@ -127,8 +132,11 @@ func _init(scenario_fixture: RefCounted = null, reclamation_production: bool = t
 	if scenario_fixture == null:
 		actual_orbits = OrbitCatalogue.new(true)
 		known_orbits = OrbitCatalogue.new()
-	external_world = Infrastructure.new(actual_orbits, scenario_fixture)
+	external_world = Infrastructure.new(actual_orbits, scenario_fixture, authored_manifest)
 	hf_link = HFLink.new(external_world)
+	if not authored_manifest.is_empty():
+		_authored_scenario_digest = JSON.stringify(authored_manifest, "", true, true).sha256_text()
+		vhf_link = HFLink.new(external_world, "VHF-01")
 	satellites = Satellites.new(external_world, known_orbits, scenario_fixture)
 	network = NetworkRouter.new(external_world, known_orbits, scenario_fixture)
 	_epoch_unix = Time.get_unix_time_from_datetime_string(SCENARIO_EPOCH)
@@ -1499,10 +1507,10 @@ func refresh_communications_power() -> void:
 	if profiler != null:
 		profiler.begin_scope("station.readiness")
 	communications.refresh_supply(_communications_allocation(requests))
-	_refresh_hf_local()
+	_refresh_terrestrial_local()
 	_refresh_satellite_local()
 	# Recompute availability after any interrupted reservation is released.
-	_refresh_hf_local()
+	_refresh_terrestrial_local()
 	_refresh_satellite_local()
 	if profiler != null:
 		profiler.end_scope()
@@ -1548,11 +1556,21 @@ func revise_known_orbits(ids: Array) -> bool:
 	network.reconcile_queued_after_revision()
 	return true
 
+func terrestrial_radio(id: String) -> HFLink:
+	match id:
+		"HF-01": return hf_link
+		"VHF-01": return vhf_link
+	return null
+
 func network_bindings() -> Dictionary:
 	var descriptors: Array[Dictionary] = satellites.network_binding_descriptors()
-	var hf := hf_link.network_binding_descriptor()
-	if not hf.is_empty():
-		descriptors.append(hf)
+	for id in ["HF-01", "VHF-01"]:
+		var radio := terrestrial_radio(id)
+		if radio == null:
+			continue
+		var descriptor := radio.network_binding_descriptor()
+		if not descriptor.is_empty():
+			descriptors.append(descriptor)
 	return network.connection_bindings(descriptors)
 
 # Internal validated activation boundary for the forthcoming chain executor.
@@ -1606,6 +1624,8 @@ func submit_network_chain(preview: Dictionary) -> int:
 
 func network_uplinks(now: int) -> Array[Dictionary]:
 	var links: Array[Dictionary] = [hf_link.network_uplink()]
+	if vhf_link != null:
+		links.append(vhf_link.network_uplink())
 	links.append_array(satellites.network_uplinks(now))
 	return links
 
@@ -1667,17 +1687,23 @@ func _reacquire_network_satellites(start_links: Array[Dictionary]) -> bool:
 			if satellites.data_session(id).reacquire_session():
 				started = true
 				_refresh_satellite_local()
-				_refresh_hf_local()
+				_refresh_terrestrial_local()
 	return started
 
-func _refresh_hf_local() -> void:
-	var rack := hf_link.assigned_rack()
-	hf_link.refresh_local(communications.is_ready("HF-01"), communications.is_ready(rack), _rack_free(rack, "HF-01"))
+func _refresh_terrestrial_local() -> void:
+	for id in ["HF-01", "VHF-01"]:
+		var radio := terrestrial_radio(id)
+		if radio == null:
+			continue
+		var rack := radio.assigned_rack()
+		radio.refresh_local(communications.is_ready(id), communications.is_ready(rack), _rack_free(rack, id))
 
 func _rack_free(rack: String, owner: String) -> bool:
 	if rack.is_empty():
 		return false
 	if owner != "HF-01" and hf_link.active() and hf_link.assigned_rack() == rack:
+		return false
+	if owner != "VHF-01" and vhf_link != null and vhf_link.active() and vhf_link.assigned_rack() == rack:
 		return false
 	return not satellites.reserves_rack(rack, owner)
 
@@ -1729,7 +1755,7 @@ func advance(seconds: float) -> void:
 				profiler.begin_scope("station.readiness")
 			var allocation := _communications_allocation(requests)
 			communications.refresh_supply(allocation)
-			_refresh_hf_local()
+			_refresh_terrestrial_local()
 			_refresh_satellite_local()
 			if profiler != null:
 				profiler.end_scope()
@@ -1742,6 +1768,8 @@ func advance(seconds: float) -> void:
 			# newly achieved by POST at its end.
 			var start_links := network_uplinks(scenario_seconds())
 			var racks := {"HF-01": hf_link.assigned_rack()}
+			if vhf_link != null:
+				racks["VHF-01"] = vhf_link.assigned_rack()
 			for id in Satellites.IDS:
 				racks[id] = satellites.data_session(id).rack if not satellites.long_range_active() else ""
 			if satellites.long_range_active():
@@ -1754,6 +1782,8 @@ func advance(seconds: float) -> void:
 			if profiler != null:
 				profiler.begin_scope("hf.advance")
 			hf_link.advance_interval(scenario_seconds() + 1)
+			if vhf_link != null:
+				vhf_link.advance_interval(scenario_seconds() + 1)
 			if profiler != null:
 				profiler.end_scope()
 			if profiler != null:
@@ -1875,8 +1905,8 @@ func _capture_comms_traffic(now: int, racks: Dictionary) -> void:
 	var uplinks := {}
 	for id in racks:
 		var native: Dictionary
-		if id == "HF-01":
-			native = hf_link.interval_bytes()
+		if id in ["HF-01", "VHF-01"]:
+			native = terrestrial_radio(id).interval_bytes()
 		elif id == Satellites.LONG_RANGE_ID:
 			native = satellites.long_range_session().interval_bytes()
 		else:
@@ -1950,7 +1980,7 @@ func _export_material_assignments() -> Dictionary:
 	return result
 
 func export_state() -> Dictionary:
-	return {"clock": {"elapsed": _elapsed, "stepped_seconds": _stepped_seconds},
+	var snapshot := {"clock": {"elapsed": _elapsed, "stepped_seconds": _stepped_seconds},
 		"status": {"external_comms": int(external_comms_status), "habitat": int(habitat_status),
 			"technical": int(technical_status), "research": int(research_status), "storage": int(storage_status),
 			"outage_observation": _external_outage_observation},
@@ -1964,16 +1994,25 @@ func export_state() -> Dictionary:
 		"reclamation": reclamation.export_state(), "reclamation_transfer": _reclamation_transfer.duplicate(),
 		"reclamation_return": _reclamation_return.duplicate(true), "material_order": material_order.export_state(), "emergency_material": emergency_material.export_state(), "return_material": return_material.export_state(), "material_assignments": _export_material_assignments(), "repair_jobs": repair_jobs.export_state(),
 		"recovered_contact": _recovered_contact.duplicate(), "dock_scrap": _dock_scrap.duplicate(), "delivery_scrap": _delivery_scrap.duplicate(), "rcl_investigation": _rcl_investigation.duplicate()}
+	if vhf_link != null:
+		snapshot["vhf_link"] = vhf_link.export_state()
+		snapshot["authored_scenario"] = {"digest": _authored_scenario_digest}
+	return snapshot
 
 # Only call on a newly constructed, detached candidate. Failure can leave
 # this candidate partially restored; discard it. Never call on live state.
 # Empty error string means the entire station is coherent and may be adopted.
 func restore_candidate(snapshot: Dictionary) -> String:
-	if snapshot.size() != SAVE_OWNER_KEYS.size() + 3 or _elapsed != 0.0 or _stepped_seconds != 0:
+	var owners: Array = SAVE_OWNER_KEYS.duplicate()
+	if vhf_link != null:
+		owners.append_array(["vhf_link", "authored_scenario"])
+	if snapshot.size() != owners.size() + 3 or _elapsed != 0.0 or _stepped_seconds != 0:
 		return "INVALID STATION SNAPSHOT"
-	for key in SAVE_OWNER_KEYS + ["clock", "status", "traffic"]:
+	for key in owners + ["clock", "status", "traffic"]:
 		if not snapshot.get(key) is Dictionary:
 			return "INVALID STATION OWNER: " + key
+	if vhf_link != null and snapshot.authored_scenario != {"digest": _authored_scenario_digest}:
+		return "INCOMPATIBLE AUTHORED SCENARIO"
 	var clock: Dictionary = snapshot.clock
 	if clock.size() != 2 or not clock.get("elapsed") is float or not clock.get("stepped_seconds") is int:
 		return "INVALID CLOCK"
@@ -2075,6 +2114,8 @@ func restore_candidate(snapshot: Dictionary) -> String:
 		return "INVALID EXTERNAL WORLD"
 	if not hf_link.restore_state(snapshot.hf_link, now):
 		return "INVALID HF LINK"
+	if vhf_link != null and not vhf_link.restore_state(snapshot.vhf_link, now):
+		return "INVALID VHF LINK"
 	if not satellites.restore_state(snapshot.satellites, now):
 		return "INVALID SATELLITE STATE"
 	if not _validate_restored_supply():
@@ -2411,15 +2452,19 @@ func _validate_restored_supply() -> bool:
 			return false
 	if hf_link.active() and satellites.reserves_rack(hf_link.assigned_rack()):
 		return false
+	if vhf_link != null and vhf_link.active():
+		if satellites.reserves_rack(vhf_link.assigned_rack()) or (hf_link.active() and hf_link.assigned_rack() == vhf_link.assigned_rack()):
+			return false
 	var electronics_before := communications.export_state()
 	var hf_before := hf_link.export_state()
+	var vhf_before := vhf_link.export_state() if vhf_link != null else {}
 	var satellites_before := satellites.export_state()
 	communications.refresh_supply(_communications_allocation(requests))
-	_refresh_hf_local()
+	_refresh_terrestrial_local()
 	_refresh_satellite_local()
-	_refresh_hf_local()
+	_refresh_terrestrial_local()
 	_refresh_satellite_local()
-	return communications.export_state() == electronics_before and hf_link.export_state() == hf_before and satellites.export_state() == satellites_before
+	return communications.export_state() == electronics_before and hf_link.export_state() == hf_before and (vhf_link == null or vhf_link.export_state() == vhf_before) and satellites.export_state() == satellites_before
 
 # Reconciliation of a throwaway alert manager must be idempotent, including
 # clocks for sources with no conditions. Do not publish a new observation.
@@ -2457,9 +2502,12 @@ func _validate_restored_traffic(sample: Dictionary) -> bool:
 	var rows: Dictionary = sample.uplinks
 	if elapsed_seconds() == 0:
 		return sample.interval_end == -1 and rows.is_empty()
-	if sample.interval_end != scenario_seconds() or rows.size() not in [3, 4]:
+	var required := ["HF-01", "SAT-01", "SAT-02"]
+	if vhf_link != null:
+		required.append("VHF-01")
+	if sample.interval_end != scenario_seconds() or rows.size() not in [required.size(), required.size() + 1]:
 		return false
-	for id in ["HF-01", "SAT-01", "SAT-02"]:
+	for id in required:
 		if not rows.has(id):
 			return false
 	var routed := network.interval_bytes()
@@ -2467,7 +2515,7 @@ func _validate_restored_traffic(sample: Dictionary) -> bool:
 		if not rows.has(id):
 			return false
 	for id in rows:
-		if id not in ["HF-01", "SAT-01", "SAT-02", Satellites.LONG_RANGE_ID]:
+		if id not in required and id != Satellites.LONG_RANGE_ID:
 			return false
 		var row: Variant = rows[id]
 		if not row is Dictionary or row.size() != 5 or row.get("rack") not in ["", "NET-01", "NET-02"]:
@@ -2476,8 +2524,8 @@ func _validate_restored_traffic(sample: Dictionary) -> bool:
 			if not row.get(field) is int or row[field] < 0:
 				return false
 		var native: Dictionary
-		if id == "HF-01":
-			native = hf_link.interval_bytes()
+		if id in ["HF-01", "VHF-01"]:
+			native = terrestrial_radio(id).interval_bytes()
 		elif id == Satellites.LONG_RANGE_ID:
 			native = satellites.long_range_session().interval_bytes()
 		else:

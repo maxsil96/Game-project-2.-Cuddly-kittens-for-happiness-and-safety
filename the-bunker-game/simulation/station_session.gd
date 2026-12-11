@@ -17,8 +17,8 @@ var _logistics_debug_original: StationState
 var _logistics_debug_preset := ""
 var _warehouse_traversal_preview: WarehouseTraversalPreview
 
-func _init(scenario_fixture: RefCounted = null, starting_library: bool = false) -> void:
-	state = StationState.new(scenario_fixture)
+func _init(scenario_fixture: RefCounted = null, starting_library: bool = false, authored_manifest: Dictionary = {}) -> void:
+	state = StationState.new(scenario_fixture, true, authored_manifest)
 	# Explicit new-game composition; raw states, controlled tests and restore
 	# candidates remain unseeded. Loading replaces the archive exactly.
 	if starting_library:
@@ -282,7 +282,7 @@ func end_logistics_debug() -> bool:
 func save_game(slot: int, overwrite: bool = false, store: SaveStore = null, expected_identity: Variant = null) -> Dictionary:
 	if not _config_paused:
 		return {"ok": false, "error": "PAUSE IN CONFIG BEFORE SAVING"}
-	if _logistics_debug_original != null or state.actual_orbits == null:
+	if _logistics_debug_original != null or state.actual_orbits == null or state.vhf_link != null:
 		return {"ok": false, "error": "TEST SCENARIO CANNOT BE SAVED"}
 	var snapshot := state.export_state()
 	if not SaveStore.valid_data(snapshot):
@@ -298,7 +298,7 @@ func save_game(slot: int, overwrite: bool = false, store: SaveStore = null, expe
 func load_game(slot: int, store: SaveStore = null, expected_identity: Variant = null) -> Dictionary:
 	if not _config_paused:
 		return {"ok": false, "error": "PAUSE IN CONFIG BEFORE LOADING"}
-	if _logistics_debug_original != null or state.actual_orbits == null:
+	if _logistics_debug_original != null or state.actual_orbits == null or state.vhf_link != null:
 		return {"ok": false, "error": "TEST SCENARIO CANNOT LOAD GAMEPLAY FILES"}
 	var source := store if store != null else SaveStore.new()
 	var result := source.read_slot(slot, expected_identity)
@@ -512,7 +512,12 @@ func communications_command(action: String, target: String) -> Dictionary:
 
 # Installed HF controls. Remote/path scenario setters are not exposed.
 func hf_command(action: String, value: String = "") -> Dictionary:
-	var model = state.hf_link
+	return terrestrial_command("HF-01", action, value)
+
+func terrestrial_command(id: String, action: String, value: String = "") -> Dictionary:
+	var model = state.terrestrial_radio(id)
+	if model == null:
+		return {"accepted": false, "message": "TERRESTRIAL RADIO UNAVAILABLE"}
 	var accepted := false
 	match action:
 		"channel":
@@ -522,15 +527,15 @@ func hf_command(action: String, value: String = "") -> Dictionary:
 		"connect":
 			accepted = model.request_connect()
 		"disconnect":
-			accepted = model.request_disconnect() or state.network.has_connection_intent("HF-01")
+			accepted = model.request_disconnect() or state.network.has_connection_intent(id)
 		"query":
 			accepted = model.request_status()
 	if accepted:
 		if action == "disconnect":
-			state.network.invalidate_connection_uplink("HF-01")
+			state.network.invalidate_connection_uplink(id)
 		state.refresh_communications_power()
 		_publish_readings()
-	return {"accepted": accepted, "message": "HF-01 / %s / %s" % [action.to_upper(),
+	return {"accepted": accepted, "message": "%s / %s / %s" % [id, action.to_upper(),
 		"ACCEPTED" if accepted else "REJECTED: INVALID STATE OR CONFIGURATION"]}
 
 # Dish and independently supplied heater controls; scenario setters are private to model callers.

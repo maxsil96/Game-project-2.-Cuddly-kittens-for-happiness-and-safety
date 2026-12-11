@@ -1,0 +1,71 @@
+extends RefCounted
+## Experimental local-contact-anchored LEO projection. No changes to local
+## pointing, acquisition, HEO or the legacy remote catalogue. Phase windows
+## are canonical integer seconds; geometry is evaluated only at construction.
+const Geometry = preload("res://simulation/communications/orbital_geometry.gd")
+const Catalogue = preload("res://simulation/communications/orbital_catalogue.gd")
+const MAP_WIDTH := 2880.0
+const MERIDIAN_X := 864.0
+const DEFAULT_WIDTH := 960.0
+
+# East component of the spacecraft relative to Meridian's rotating meridian.
+# Not an Earth-fixed longitude (which can wrap rapidly near the pole).
+static func east_at(elements: Dictionary, phase: int) -> float:
+	var p := Geometry.position_at(elements, phase)
+	var angle := deg_to_rad(float(Geometry.MERIDIAN.longitude)) + TAU * 4.0 * float(Geometry.cycle_phase(phase)) / float(Geometry.CYCLE_SECONDS)
+	return -sin(angle) * p[0] + cos(angle) * p[1]
+
+# Each native local contact supplies duration and timing; infer sweep direction
+# from the eastward motion around its midpoint. Linear motion is a deliberate
+# gameplay abstraction, not a radio footprint inferred from altitude.
+static func passes(catalogue: Catalogue, id: String) -> Array[Dictionary]:
+	var result: Array[Dictionary] = []
+	if not catalogue.protocol_id(id).begins_with("LEO-"):
+		return result
+	var elements := catalogue.definition(id)
+	for window in catalogue.local_cycle_windows(id):
+		var start: int = window[0]
+		var end: int = window[1]
+		var middle := start + ((end - start) >> 1)
+		var direction := 1 if east_at(elements, middle + 10) >= east_at(elements, middle - 10) else -1
+		result.append({"start": start, "end": end, "direction": direction})
+	return result
+
+# A pass covers Meridian for [start,end). At the boundaries its leading/
+# trailing edges coincide with Meridian. Keep the unwrapped center for
+# visualization; callers may clip the rectangle to map bounds.
+static func center_at(pass_record: Dictionary, phase: float, width: float = DEFAULT_WIDTH) -> float:
+	var duration := float(pass_record.end - pass_record.start)
+	return MERIDIAN_X + float(pass_record.direction) * width * ((phase - float(pass_record.start)) / duration - 0.5)
+
+# Round the time translation once, so every site has the same contact length
+# for a pass, and the Meridian reference reproduces the original windows.
+# Rounding error is at most half a second; merge overlaps on the cycle.
+static func windows_for(pass_records: Array[Dictionary], x: float, width: float = DEFAULT_WIDTH) -> Array:
+	assert(is_finite(width) and width > 0.0 and width <= MAP_WIDTH)
+	assert(is_finite(x) and x >= 0.0 and x <= MAP_WIDTH)
+	var cycle := Geometry.CYCLE_SECONDS
+	var pieces: Array = []
+	for p in pass_records:
+		var duration: int = p.end - p.start
+		var shift := roundi(float(p.direction) * (x - MERIDIAN_X) * float(duration) / width)
+		var start := posmod(int(p.start) + shift, cycle)
+		var end := start + duration
+		pieces.append([start, mini(end, cycle)])
+		if end > cycle:
+			pieces.append([0, end - cycle])
+	pieces.sort_custom(func(a: Array, b: Array) -> bool: return int(a[0]) < int(b[0]))
+	var merged: Array = []
+	for piece in pieces:
+		if not merged.is_empty() and int(piece[0]) <= int(merged[-1][1]):
+			merged[-1][1] = maxi(int(merged[-1][1]), int(piece[1]))
+		else:
+			merged.append(piece.duplicate())
+	if merged.size() > 1 and merged[0][0] == 0 and merged[-1][1] == cycle:
+		var first: Array = merged.pop_front()
+		merged[-1][1] = cycle + int(first[1])
+	return merged
+
+# Current absolute scenario-clock view, using the existing baseline offset.
+static func contact_at(pass_records: Array[Dictionary], x: float, now: int, width: float = DEFAULT_WIDTH) -> Dictionary:
+	return Catalogue.contact_at(windows_for(pass_records, x, width), now, Catalogue.Baseline.SCENARIO_PHASE_OFFSET)

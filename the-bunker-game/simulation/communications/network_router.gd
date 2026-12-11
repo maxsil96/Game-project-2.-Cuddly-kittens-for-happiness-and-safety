@@ -73,7 +73,7 @@ func _init(world: Infrastructure, known_catalogue: Catalogue = null, scenario_fi
 	_world = world
 	_scenario_fixture = scenario_fixture
 	_known_catalogue = known_catalogue if known_catalogue != null or scenario_fixture != null else Catalogue.new()
-	_directory = Infrastructure.directory_for(_known_catalogue, scenario_fixture)
+	_directory = _world.known_directory(_known_catalogue, scenario_fixture)
 	configuration = LocalConfiguration.new(_directory)
 	_rebuild_route_index()
 	for id in _directory.nodes:
@@ -127,7 +127,7 @@ func _path_survives_membership(path: Dictionary, directory: Dictionary) -> bool:
 # Fixed-baseline membership revision, not arbitrary geometry/identity edits.
 # Called by the station before it publishes the coherent replacement.
 func replace_known_catalogue(candidate: Catalogue, now: int) -> void:
-	var replacement := Infrastructure.directory_for(candidate)
+	var replacement := _world.known_directory(candidate, _scenario_fixture)
 	_now = now
 	for uplink in _pending.keys():
 		if not _path_survives_membership(_pending[uplink].path, replacement):
@@ -312,7 +312,7 @@ func _known_path_valid(path: Dictionary) -> bool:
 		if not configuration.configured_for_use(edge) or not _predicted_edge(edge, _now):
 			return false
 	var hops: Array = structure.hops
-	return (path.uplink == "HF-01" and hops.is_empty()) or configuration.has_active_bridge_prefix(binding, hops)
+	return (ConnectionRecords.terrestrial_uplink(path.uplink) and hops.is_empty()) or configuration.has_active_bridge_prefix(binding, hops)
 
 func _known_path_structure(path: Dictionary) -> Dictionary:
 	if not path.get("nodes") is Array or path.nodes.is_empty() or not path.nodes[-1] is String:
@@ -741,7 +741,7 @@ func reconstructed_candidates(bindings: Dictionary) -> Dictionary:
 		if not ConnectionRecords.valid_binding(_directory, binding) or binding.uplink != link.id or binding.target != link.target:
 			continue
 		var scopes: Array = []
-		if link.id == "HF-01":
+		if ConnectionRecords.terrestrial_uplink(link.id):
 			scopes.append([])
 		for bridge in configuration.active_bridges(binding):
 			scopes.append(bridge.orbital_hops)
@@ -778,7 +778,7 @@ func reconstructed_path_valid(path: Dictionary, bindings: Dictionary) -> bool:
 			return false
 		if ConnectionRecords.edge_kind(_directory, edge) == "ORBITAL":
 			hops.append([edge, path.nodes[index], path.nodes[index + 1]])
-	if path.uplink == "HF-01" and hops.is_empty():
+	if ConnectionRecords.terrestrial_uplink(path.uplink) and hops.is_empty():
 		return true
 	for bridge in configuration.active_bridges(binding):
 		if hops.size() <= bridge.orbital_hops.size() and hops == bridge.orbital_hops.slice(0, hops.size()):
@@ -828,7 +828,7 @@ func connection_chain_preview(uplink: String, nodes: Array, edges: Array, desire
 		bindings: Dictionary) -> Dictionary:
 	if desired not in ConnectionRecords.DESIRED_STATES:
 		return {}
-	if edges.is_empty() and (desired != "ENABLED" or uplink == "HF-01"):
+	if edges.is_empty() and (desired != "ENABLED" or ConnectionRecords.terrestrial_uplink(uplink)):
 		return {}
 	var binding: Dictionary = bindings.get(uplink, {})
 	var path := _selected_connection_path(binding, nodes, edges, bindings)
@@ -1063,7 +1063,7 @@ func _prepare_chain(uplink: String, nodes: Array, edges: Array, desired: String,
 	var link := _local_link(uplink, binding.target)
 	if link.is_empty() or int(link.get("rate", 0)) <= 0 or int(link.get("remaining", -1)) == 0:
 		return {"reason": "LOCAL UPLINK UNAVAILABLE"}
-	if edges.is_empty() and (desired != "ENABLED" or uplink == "HF-01"):
+	if edges.is_empty() and (desired != "ENABLED" or ConnectionRecords.terrestrial_uplink(uplink)):
 		return {"reason": "SELECT A DESTINATION"}
 	var preview := connection_chain_preview(uplink, nodes, edges, desired, bindings)
 	if preview.is_empty():
@@ -2018,7 +2018,7 @@ func readings() -> Dictionary:
 const SAVE_FIELDS := ["_uplinks", "_records", "_pending", "_sequence",
 	"_now", "_manual", "_queries", "_query_notices", "_rotation",
 	"_last_edge_bytes", "_interval_uplink_bytes", "_control", "_chains", "_chain_sequence", "_events", "_event_sequence"]
-const SAVE_UPLINKS := ["HF-01", "SAT-01", "SAT-02", "SAT-LR"]
+const SAVE_UPLINKS := ["HF-01", "SAT-01", "SAT-02", "SAT-LR", "VHF-01"]
 
 func export_state() -> Dictionary:
 	var snapshot := {}
@@ -2052,7 +2052,7 @@ func restore_state(snapshot: Dictionary, now: int, links: Array[Dictionary], bin
 	for field in SAVE_FIELDS:
 		if field not in ["_uplinks", "_manual", "_queries"]:
 			candidate.set(field, detached[field])
-	var historical := _directory if _scenario_fixture != null else Infrastructure.directory_for(Catalogue.new())
+	var historical := _directory if _scenario_fixture != null else _world.known_directory(Catalogue.new())
 	if not candidate.configuration.restore_records(snapshot.connection_configuration, now, historical):
 		return false
 	if not candidate.configuration.consistent_remote(_world.export_connection_configuration()) or not candidate.configuration.consistent_bindings(bindings):
@@ -2081,9 +2081,10 @@ func restore_state(snapshot: Dictionary, now: int, links: Array[Dictionary], bin
 	_clear_path_cache()
 	return true
 
-static func _saved_rate_limit(uplink: String) -> int:
+func _saved_rate_limit(uplink: String) -> int:
 	match uplink:
-		"HF-01": return 96
+		"HF-01": return 128 if _world.has_authored_manifest() else 96
+		"VHF-01": return 2048 if _world.has_authored_manifest() else 0
 		"SAT-LR": return 1024
 		"SAT-01", "SAT-02": return 32768
 	return 0
@@ -2352,7 +2353,7 @@ func _valid_saved_chains(bindings: Dictionary) -> bool:
 				return false
 		if chain.next_index < 0 or chain.next_index > length or chain.started_at < 0 or chain.started_at > _now:
 			return false
-		if length == 0 and (chain.desired != "ENABLED" or uplink == "HF-01"):
+		if length == 0 and (chain.desired != "ENABLED" or ConnectionRecords.terrestrial_uplink(uplink)):
 			return false
 		if chain.desired != "ENABLED" and chain.next_index < length - 1:
 			return false
@@ -2431,11 +2432,11 @@ func _valid_saved_events(historical: Dictionary) -> bool:
 	return true
 
 func _valid_saved_state() -> bool:
-	if _now < 0 or _sequence < 0 or _rotation < 0 or _rotation >= SAVE_UPLINKS.size():
+	if _now < 0 or _sequence < 0 or _rotation < 0 or _rotation >= (SAVE_UPLINKS.size() if _world.has_authored_manifest() else SAVE_UPLINKS.size() - 1):
 		return false
 	# Historic records for withdrawn known nodes survive, but the live graph
 	# must never gain an undisclosed actual node through save restoration.
-	var historical: Dictionary = _directory if _scenario_fixture != null else Infrastructure.directory_for(Catalogue.new())
+	var historical: Dictionary = _directory if _scenario_fixture != null else _world.known_directory(Catalogue.new())
 	if not _valid_saved_events(historical):
 		return false
 	for id in _directory.nodes:

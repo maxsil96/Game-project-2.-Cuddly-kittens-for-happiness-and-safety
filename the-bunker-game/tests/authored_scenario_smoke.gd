@@ -27,6 +27,7 @@ func _initialize() -> void:
 		quit(1)
 		return
 	_test_subsecond_transport()
+	_test_auto_verify_policy()
 	_test_subsecond_shared_budget()
 	_test_repository_scope()
 	_test_mixed_and_orbital()
@@ -62,6 +63,50 @@ func _edge(a: String, b: String, band: String) -> Dictionary:
 
 # The authored transport clock is finer than the station clock, but both
 # controls and received evidence must still restore at station boundaries.
+# Permanent policy assertions independent of the retired duplicate scheduler.
+# Isolated known paths/evidence are seeded here; no world delivery is implied.
+func _test_auto_verify_policy() -> void:
+	var edge := "GROUND:VHF:RLY-A:RLY-B"
+	var manifest := _manifest({"RLY-A": _node("RELAY",864.0,0), "RLY-B": _node("RELAY",940.0,0)},
+		{edge: _edge("RLY-A","RLY-B","VHF")},
+		{"GROUND:VHF:MERIDIAN:RLY-A":{"target":"RLY-A","band":"VHF","rate":2048,"latency":1}})
+	var now := 259200
+	for scenario in ["urgent","not_due","cooldown","expired","short_window"]:
+		var world := Infrastructure.new(Catalogue.new(true),null,manifest)
+		var router := Router.new(world,Catalogue.new())
+		var config = router.configuration
+		check(not config.request_change(edge,"ENABLED").is_empty(),"Policy fixture intent")
+		check(config.receive_ack(world.receive_connection_request(config.dispatch(edge,now),now),now),"Policy fixture ACK")
+		var links: Array[Dictionary] = [{"id":"VHF-01","target":"RLY-A","linked":true,"configured":true,"state":"LINKED","rate":2048,"busy":false,"remaining":-1,"latency":1}]
+		var descriptors: Array[Dictionary] = [{"uplink":"VHF-01","target":"RLY-A","rack":"NET-01","channel":"RLY-A"}]
+		var bindings := router.connection_bindings(descriptors)
+		router.refresh_local(now,links)
+		router.reconcile_connection_bindings(bindings)
+		var path_a: Dictionary = router._best("RLY-A","VERIFY")
+		var path_b: Dictionary = router._best("RLY-B","VERIFY")
+		check(not path_a.is_empty() and not path_b.is_empty(),"Policy fixture paths")
+		if path_a.is_empty() or path_b.is_empty():
+			continue
+		var verified := now-31 if scenario != "expired" else now-46
+		var attempted := now-5 if scenario in ["not_due","cooldown"] else verified
+		router._records["RLY-B"].evidence[router._key(path_b)] = {"path":path_b.duplicate(true),
+			"verified_at":verified,"attempt_at":attempted,"outcome_at":verified,"outcome":"REACHABLE","retry_at":-1}
+		if scenario == "cooldown":
+			router._records["RLY-A"].evidence[router._key(path_a)] = {"path":path_a.duplicate(true),
+				"verified_at":-1,"attempt_at":now-30,"outcome_at":now-5,"outcome":"NO REPLY","retry_at":now+10}
+		if scenario == "short_window":
+			links[0].remaining = 1
+			router.refresh_local(now,links)
+		router._schedule_auto()
+		var selected: Dictionary = router._pending.get("VHF-01",{})
+		match scenario:
+			"urgent":
+				check(selected.get("target","") == "RLY-B","Urgent still-verified route beats unattempted path")
+			"not_due","expired":
+				check(selected.get("target","") == "RLY-A","Not-due or expired evidence cannot outrank unattempted route")
+			"cooldown","short_window":
+				check(selected.is_empty(),"Cooldown or insufficient window prevents dispatch")
+
 func _test_subsecond_transport() -> void:
 	var edge_id := "GROUND:VHF:RLY-A:RLY-B"
 	var manifest := _manifest({"RLY-A": _node("RELAY", 864.0, 0), "RLY-B": _node("RELAY", 940.0, 0)},
@@ -439,7 +484,6 @@ func _test_commissioned_integration(manifest: Dictionary) -> void:
 	if loaded.ok:
 		reference.set_config_paused(false)
 		reference.set_time_rate(5)
-		reference.state.network.force_reference_auto_scheduler_for_test = true
 		reference.state.network.force_uncached_ground_evidence_for_test = true
 	session.set_config_paused(false)
 	session.set_time_rate(1)
@@ -713,7 +757,6 @@ func _test_ground_tree_scopes() -> void:
 		if not error.is_empty():
 			continue
 		comparison.network.force_uncached_ground_scopes_for_test = true
-		comparison.network.force_reference_auto_scheduler_for_test = true
 		comparison.network.force_uncached_ground_evidence_for_test = true
 		var start := Time.get_ticks_usec()
 		station.advance(60.0)
@@ -836,15 +879,14 @@ func _test_loaded(size: int) -> void:
 		var uncached_usec := Time.get_ticks_usec() - start
 		check(transport_cached.export_state() == transport_reference.export_state(),"Exact delivery-cache comparison state")
 		print("Authored transport cache %d: 60 s cached %.2f ms / uncached %.2f ms" % [size,cached_usec/1000.0,uncached_usec/1000.0])
-	# Independently compare every published second of the optimized
-	# scheduler against the original scheduler on the same loaded state.
+	# Preserve per-second exact continuation across cached and uncached
+	# local evidence validation, including hidden failure and recovery.
 	var auto_fast := State.new(null,true,manifest)
 	var auto_reference := State.new(null,true,manifest)
 	var fast_error := auto_fast.restore_candidate(snapshot)
 	var auto_error := auto_reference.restore_candidate(snapshot)
 	check(fast_error.is_empty() and auto_error.is_empty(),"Scheduler comparison restores")
 	if fast_error.is_empty() and auto_error.is_empty():
-		auto_reference.network.force_reference_auto_scheduler_for_test = true
 		auto_reference.network.force_uncached_ground_evidence_for_test = true
 		var fault_edge := "GROUND:HF:SYN-000:SYN-001"
 		for step in range(60):
@@ -853,9 +895,9 @@ func _test_loaded(size: int) -> void:
 				check(auto_fast.external_world.set_edge_enabled(fault_edge,enabled) and auto_reference.external_world.set_edge_enabled(fault_edge,enabled),"Scheduler comparison hidden fault transition")
 			auto_fast.advance(1.0)
 			auto_reference.advance(1.0)
-			check(auto_fast.export_state() == auto_reference.export_state(),"Exact scheduler state/dispatch %d sites step %d" % [size,step])
-			check(auto_fast.network.route_traffic() == auto_reference.network.route_traffic(),"Exact scheduler traffic")
-		check(auto_fast.network.map_readings() == auto_reference.network.map_readings(),"Exact scheduler final map")
+			check(auto_fast.export_state() == auto_reference.export_state(),"Exact cached/uncached state/dispatch %d sites step %d" % [size,step])
+			check(auto_fast.network.route_traffic() == auto_reference.network.route_traffic(),"Exact cached/uncached traffic")
+		check(auto_fast.network.map_readings() == auto_reference.network.map_readings(),"Exact cached/uncached final map")
 	# Pending disable is a local eligibility change even before ACK. Compare
 	# against the reference immediately and after an exact timed boundary.
 	var cut := "GROUND:HF:SYN-000:SYN-001"

@@ -1911,14 +1911,8 @@ func _schedule_manual() -> void:
 			_manual.erase(id)
 			_begin(id, path, "VERIFY", true)
 
-# Temporary exact-policy reference for scheduler optimization verification.
-var force_reference_auto_scheduler_for_test := false
-
 func _schedule_auto() -> void:
-	if force_reference_auto_scheduler_for_test:
-		_schedule_auto_reference()
-		return
-	# Same selection and order as the reference: urgency, attempt age,
+	# Selection order: urgency, attempt age,
 	# then the existing VERIFY tie-break only within the same destination.
 	# Neither evidence age nor the ranking gates inspect actual conditions.
 	while true:
@@ -2008,42 +2002,6 @@ func _schedule_auto() -> void:
 					best_verified = verified
 					best_duration = duration
 					best_remaining = remaining
-		if best.is_empty():
-			return
-		_begin(selected, best, "VERIFY")
-
-func _schedule_auto_reference() -> void:
-	# Earliest expiry first for due, still-verified routes. Otherwise favor
-	# older attempts, exploring untested alternatives without displacing evidence.
-	# Bounded by the number of free physical uplinks.
-	while true:
-		var free_link := false
-		for link in _uplinks:
-			if link.linked and int(link.rate) > 0 and not link.busy and not _pending.has(link.id) and not _control.has(link.id) and not _chain_active(link.id):
-				free_link = true
-				break
-		if not free_link:
-			return
-		var selected := ""
-		var best: Dictionary = {}
-		var best_urgent := false
-		var best_order := 0
-		for id in _directory.nodes:
-			for path in _paths(id):
-				if not _available(path) or not _fits(path, "VERIFY") or _cooldown(id, path):
-					continue
-				var evidence := _evidence(id, path)
-				var attempted: int = evidence.get("attempt_at", -1)
-				if attempted >= 0 and _now - attempted < VERIFY_PERIOD:
-					continue
-				var verified_at: int = evidence.get("verified_at", -1)
-				var urgent := _verified(id, path) and verified_at + EVIDENCE_TTL - _now <= VERIFY_PERIOD
-				var order := verified_at + EVIDENCE_TTL if urgent else attempted
-				if best.is_empty() or (urgent and not best_urgent) or (urgent == best_urgent and (order < best_order or (order == best_order and id == selected and _better(id, path, best, "VERIFY")))):
-					selected = id
-					best = path
-					best_urgent = urgent
-					best_order = order
 		if best.is_empty():
 			return
 		_begin(selected, best, "VERIFY")
@@ -2663,13 +2621,13 @@ func _valid_saved_pending(uplink: Variant, transaction: Variant) -> bool:
 			return false
 	match transaction.phase:
 		"TX":
-			return transaction.total == request_size and transaction.bytes < transaction.total and transit == 0 and transaction.reply_wait_ticks == 0 and report.is_empty() and not transaction.reply_lost
+			return transaction.total == request_size and transaction.bytes < transaction.total and transit == 0 and transaction.reply_wait_ticks == 0 and report.is_empty() and not transaction.reply_lost and (transaction.bytes > 0 or not transaction.request_lost)
 		"TRANSIT":
-			return transaction.total == request_size and transaction.bytes == transaction.total and transit < latency * 2 and transaction.reply_wait_ticks == 0
+			return transaction.total == request_size and transaction.bytes == transaction.total and transit < latency * 2 and transaction.reply_wait_ticks == 0 and (transit >= latency or not transaction.reply_lost)
 		"WAIT REPLY":
-			return transaction.total == request_size and transaction.bytes == transaction.total and transit == latency * 2
+			return transaction.total == request_size and transaction.bytes == transaction.total and transit == latency * 2 and (transaction.reply_wait_ticks == 0 or transaction.request_lost or transaction.reply_lost or report.is_empty())
 		"RX":
-			if report.is_empty() or transaction.request_lost or transit != latency * 2 or transaction.bytes >= transaction.total:
+			if report.is_empty() or transaction.request_lost or transit != latency * 2 or transaction.bytes <= 0 or transaction.bytes >= transaction.total or (transaction.reply_wait_ticks > 0 and not transaction.reply_lost):
 				return false
 			if is_remote:
 				return transaction.total == RemoteServices.response_bytes(request, report)

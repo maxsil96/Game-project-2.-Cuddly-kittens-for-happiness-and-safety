@@ -3342,6 +3342,26 @@ func _test_router_persistence() -> void:
 			var key: String = invalid["_pending"].keys()[0]
 			invalid["_pending"][key].bytes = invalid["_pending"][key].total + 1
 			check(not restored.restore_state(invalid, now, links, bindings) and restored.export_state() == snapshot, "Reject invalid transaction offset atomically")
+			var tr: Dictionary = snapshot["_pending"][key]
+			invalid = snapshot.duplicate(true)
+			var corrupt: Dictionary = invalid["_pending"][key]
+			match tr.phase:
+				"TX":
+					corrupt.bytes = 0
+					corrupt.request_lost = true
+				"TRANSIT":
+					# A reply cannot be lost before outbound delivery.
+					corrupt.transit_ticks = 0
+					corrupt.turn_tick = -1
+					corrupt.reply_lost = true
+					corrupt.report = {}
+				"WAIT REPLY":
+					corrupt.reply_wait_ticks = 1
+					corrupt.request_lost = false
+					corrupt.reply_lost = false
+				"RX":
+					corrupt.bytes = 0
+			check(not restored.restore_state(invalid, now, links, bindings) and restored.export_state() == snapshot, "Reject impossible routed phase progress atomically")
 		now += 1
 		router.advance_interval(now, links)
 		restored.advance_interval(now, links)

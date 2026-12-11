@@ -6,8 +6,7 @@ var palette_id := "phosphor"
 var description: Label
 const DESCRIPTIONS = [
 	"A / CURRENT GEOMETRY — 45-unit corridor, original cap order and three lower registers.",
-	"B / LOCAL CONDITIONS — 24-unit corridor, local banks, compact abnormal register.",
-	"C / OPERATIONS — grouped configuration/session caps, targeted summary and separate download register."
+	"BASELINE / REFINED — recessed 24-unit route display, local banks, matrix, TX/RX and downloads."
 ]
 
 func _ready() -> void:
@@ -15,10 +14,11 @@ func _ready() -> void:
 	var toolbar := HBoxContainer.new()
 	add_child(toolbar)
 	var variant := OptionButton.new()
-	for caption in ["A / CURRENT", "B / LOCAL CONDITIONS", "C / OPERATIONS"]:
+	for caption in ["A / REFERENCE", "REFINED BASELINE"]:
 		variant.add_item(caption)
 	variant.add_theme_font_size_override("font_size", 12)
 	toolbar.add_child(variant)
+	variant.select(1)
 	var fixture := OptionButton.new()
 	for caption in ["IDLE / CONFIGURED", "ACTIVE / TRANSFERS", "IMPAIRED / BLOCKED", "SAT-LR / PAIRED"]:
 		fixture.add_item(caption)
@@ -27,7 +27,7 @@ func _ready() -> void:
 	description = Label.new()
 	description.add_theme_font_size_override("font_size", 11)
 	description.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	description.text = DESCRIPTIONS[0]
+	description.text = DESCRIPTIONS[1]
 	add_child(description)
 	var holder := Control.new()
 	holder.custom_minimum_size = Vector2(0, 450)
@@ -81,7 +81,7 @@ class OverviewStudy:
 		"processor": preload("res://assets/illustrations/comms_processor.svg")
 	}
 	var palette_id := "phosphor"
-	var variant := 0
+	var variant := 1
 	var fixture := 0
 	var selected := 0
 	var feedback := "SELECT ARTWORK / FACEPLATE — WORKSHOP ONLY"
@@ -92,7 +92,7 @@ class OverviewStudy:
 		_rebuild_caps()
 
 	func set_variant(index: int) -> void:
-		variant = clampi(index, 0, 2)
+		variant = clampi(index, 0, 1)
 		feedback = "LAYOUT CHANGED / NO COMMAND ISSUED"
 		_rebuild_caps()
 
@@ -274,13 +274,13 @@ class OverviewStudy:
 				if pair_secondary:
 					commands = ["CAT", "SAT CTRL", "SAT DATA", "", "", "STOP"]
 					enabled = [true, true, true, false, false, true]
-				elif variant == 2:
+				elif variant == 1:
 					commands = [commands[0], commands[3], commands[1], commands[2], commands[4], commands[5]]
 					enabled = [enabled[0], enabled[3], enabled[1], enabled[2], enabled[4], enabled[5]]
 			else:
 				commands = [_target(i), "DROP" if linked else "CONNECT", rack_caption, "QUERY", "", "STOP"]
 				enabled = [not linked, connect_ok, not linked, linked, false, true]
-				if variant == 2:
+				if variant == 1:
 					commands = [commands[0], commands[2], commands[1], commands[3], "", commands[5]]
 					enabled = [enabled[0], enabled[2], enabled[1], enabled[3], false, enabled[5]]
 			var rows := [106.0, 130.0, 156.0, 180.0, 204.0, 230.0]
@@ -288,10 +288,11 @@ class OverviewStudy:
 				var caption: String = commands[j]
 				if not caption.is_empty():
 					_cap(Rect2(x + 162, rows[j], 68, 22), caption, i, enabled[j])
-		_cap(Rect2(380, 418, 62, 17), "INSPECT", -2)
-		_cap(Rect2(446, 418, 62, 17), "DETAIL", -2)
-		_cap(Rect2(512, 418, 62, 17), "EQUIP", -2)
-		_cap(Rect2(758, 416, 192, 19) if variant < 2 else Rect2(710, 416, 240, 19), "NETWORK / ACTIVITY", -1)
+		var info := _info_rect()
+		var command_width := (info.size.x - 24.0) / 3.0
+		for j in range(3):
+			_cap(Rect2(info.position.x+8+float(j)*(command_width+4), 418, command_width, 17), ["INSPECT", "DETAIL", "EQUIP"][j], -2)
+		_cap(Rect2(758, 416, 192, 19) if variant == 0 else Rect2(710, 416, 240, 19), "NETWORK / ACTIVITY", -1)
 		queue_redraw()
 
 	func _select(i: int) -> void:
@@ -318,6 +319,16 @@ class OverviewStudy:
 	# Logical rectangles are checked without relying on a headless raster.
 	func geometry_issues() -> Array[String]:
 		var issues: Array[String] = []
+		var info := _info_rect()
+		var matrix := _matrix_rect()
+		var traffic := Rect2(752,305,204,131) if variant == 0 else Rect2(710,305,118,109)
+		if info.intersects(matrix) or matrix.intersects(traffic):
+			issues.append("Lower register intersection")
+		for j in range(10):
+			var cell := D.compact_matrix_cell(j)
+			cell.position += matrix.position
+			if not matrix.encloses(cell):
+				issues.append("Annunciator outside matrix: " + str(cell))
 		for i in range(caps.size()):
 			var r := Rect2(caps[i].position, caps[i].size)
 			if not Rect2(Vector2.ZERO, CANVAS).encloses(r):
@@ -342,15 +353,10 @@ class OverviewStudy:
 			labels = ["EQUIPMENT", "LINK", "PROCESSING", "NEXT AOS / PRED", "NEXT LOS / PRED", "EXCHANGES", "DEL / DEMAND", "UNSERVED"]
 			values = [ready, "%d LINKED" % links, free, "LEO-012 03:42", "LEO-007 06:18", active, "1.2 / 1.2 kW", "0.0 kW"]
 			widths = [88, 88, 88, 114, 114, 72, 126, 76]
-		elif variant == 1:
+		else:
 			labels = ["EQUIPMENT", "SESSIONS", "PROCESSORS", "NEXT AOS / PRED", "EXCHANGES", "DEL / DEMAND"]
 			values = [ready, "%d LINKED" % links, free, "LEO-012 03:42", active, "1.2 / 1.2 kW"]
 			widths = [96, 93, 100, 145, 85, 130]
-		else:
-			labels = ["STATION CONDITION", "SESSION / NET", "SELECTED CONTACT", "EXCHANGES", "DEL / DEMAND"]
-			var contact := "--" if selected >= 4 else _target(selected) + (" / LOS 06:18" if selected == 0 and fixture != 3 else "")
-			values = ["DEGRADED / 5 READY" if fixture == 2 else "6 / 6 READY", "%d LINK / %d FREE" % [links, 2-links], contact, active, "1.2 / 1.2 kW"]
-			widths = [146, 127, 175, 76, 125]
 		var x := 190.0
 		for i in range(labels.size()):
 			var width: float = widths[i]
@@ -366,9 +372,13 @@ class OverviewStudy:
 
 	func _routes() -> void:
 		var corridor := Rect2(4, 258, 952, 45) if variant == 0 else Rect2(4, 280, 952, 24)
-		_frame(corridor)
 		if variant == 0:
+			_frame(corridor)
 			draw_line(Vector2(839, 258), Vector2(839, 303), _ink("border"))
+		else:
+			# Same physical bezel, recessed face and directional edges as the LED windows.
+			# Preserve the four lane coordinates, socket hit regions and route paint order.
+			D.draw_display_housing(self, corridor, palette_id)
 		for active in [false, true]:
 			for i in range(4):
 				var rack := _rack(i)
@@ -396,7 +406,7 @@ class OverviewStudy:
 		var bay := _bay(i)
 		draw_line(Vector2(x+158, 103), Vector2(x+158, 252), _ink("border"))
 		draw_line(Vector2(x+162, 227), Vector2(x+230, 227), _ink("border"))
-		if variant == 2:
+		if variant == 1:
 			draw_line(Vector2(x+162, 153), Vector2(x+230, 153), _ink("border_bright"))
 		if i >= 2:
 			D.draw_equipment_designation(self, Rect2(x+10,81,144,16), "HF" if i == 2 else "VHF", "LONG RANGE" if i == 2 else "REGIONAL", palette_id)
@@ -463,43 +473,40 @@ class OverviewStudy:
 			var row: Array = rows[j]
 			_text(Rect2(rect.position+Vector2(7, 18+float(j)*15), Vector2(rect.size.x-14, 14)), row[0], 10, row[1])
 
+	func _info_rect() -> Rect2:
+		return Rect2(372,305,216 if variant == 0 else 174,131)
+
+	func _matrix_rect() -> Rect2:
+		return Rect2(592 if variant == 0 else 550,305,156,131)
+
 	func _registers() -> void:
-		var info := Rect2(372,305,216,131)
-		var cond := Rect2(592,305,156,131) if variant < 2 else Rect2(592,305,114,131)
-		var traffic := Rect2(752,305,204,131) if variant < 2 else Rect2(710,305,118,109)
+		var info := _info_rect()
+		var cond := _matrix_rect()
+		var traffic := Rect2(752,305,204,131) if variant == 0 else Rect2(710,305,118,109)
 		_frame(info, "SELECTED EQUIPMENT")
-		_frame(cond, "ANNUNCIATORS" if variant == 0 else "CONDITIONS")
-		_frame(traffic, "ACTIVITY / %02d" % (2 if fixture == 1 else (1 if fixture == 3 else 0)) if variant < 2 else "TX / RX ACTIVITY")
+		_frame(cond, "ANNUNCIATORS")
+		_frame(traffic, "ACTIVITY / %02d" % (2 if fixture == 1 else (1 if fixture == 3 else 0)) if variant == 0 else "TX / RX ACTIVITY")
 		if selected < 4:
 			var selected_rack := _rack(selected)
 			var lines := [[IDS[selected]+" / "+("READY" if _ready_unit(selected) else "FAULT"), "text_bright"],
 				["TARGET  "+_target(selected), "text"],
 				["NET     "+(str(IDS[selected_rack]) if selected_rack >= 0 else "UNASSIGNED"), "text"],
 				[_inhibitor(selected), "accent" if _linked(selected) else ("alert_caution" if fixture == 2 else "muted")],
-				["MODE  "+("LONG RANGE" if fixture == 3 else "STANDARD") if selected < 2 else "NATIVE RADIO / ROUTED", "muted"]]
+				["MODE  "+("LONG RANGE" if fixture == 3 else "STANDARD") if selected < 2 else "NATIVE / ROUTED", "muted"]]
 			_register_rows(info, lines)
 		else:
 			_register_rows(info, [[IDS[selected]+" / READY","text_bright"],["OWNER  "+_owner(selected),"text"],["0.10 / 0.10 kW","text"],["POST COMPLETE","accent"]])
+		for j in range(10):
+			var rect := D.compact_matrix_cell(j)
+			rect.position += cond.position
+			var names := ["ELEC PWR","HEAT PWR","POST FAIL","ICE LOCK","DRV FAIL","SAT-LR"]
+			var name_text: String = names[j] if j < names.size() else "RSVD %02d" % (j+1)
+			var role := "alert_caution" if fixture == 2 and j == 2 else ("accent" if fixture == 3 and j == 5 else "")
+			D.draw_annunciator(self, rect, name_text, palette_id, role, 9, true, fixture == 2 and j == 4, j >= names.size())
+		var legend := D.compact_matrix_legend_rect()
+		legend.position += cond.position
+		D.draw_centered_label(self, legend, "! ACTIVE / ? STALE", _ink("muted"), 9)
 		if variant == 0:
-			for j in range(10):
-				var rect := D.compact_matrix_cell(j)
-				rect.position += cond.position
-				var names := ["ELEC PWR","HEAT PWR","POST FAIL","ICE LOCK","DRV FAIL","SAT-LR"]
-				var name_text: String = names[j] if j < names.size() else "RSVD %02d" % (j+1)
-				var role := "alert_caution" if fixture == 2 and j == 2 else ("accent" if fixture == 3 and j == 5 else "")
-				D.draw_annunciator(self, rect, name_text, palette_id, role, 9, true, fixture == 2 and j == 4, j >= names.size())
-			var legend := D.compact_matrix_legend_rect()
-			legend.position += cond.position
-			D.draw_centered_label(self, legend, "! ACTIVE / ? STALE", _ink("muted"), 9)
-		else:
-			var conditions: Array = [["NO ACTIVE FAULT","muted"]]
-			if fixture == 2:
-				conditions = [["! SAT-02 POST","alert_caution"],["? SAT-02 DRIVE","alert_caution"],["VHF / NO NET","muted"]]
-			elif fixture == 3:
-				conditions.append(["SAT-LR / PAIRED","accent"])
-			_register_rows(cond, conditions)
-			_text(Rect2(cond.position+Vector2(7,108), Vector2(cond.size.x-14,15)), "! ACTIVE  ? STALE", 9, "muted")
-		if variant < 2:
 			if fixture == 1:
 				_register_rows(traffic, [["SAT-01 / NATIVE DIAG","text_bright"],["TX  384 / 768 B","text"],["HF-01 / RLY-01 FILE","text_bright"],["RX  1.5 / 4.0 KiB","text"]])
 				D.draw_progress(self, Rect2(traffic.position+Vector2(8,83), Vector2(traffic.size.x-16,9)), 0.375, palette_id, 18)

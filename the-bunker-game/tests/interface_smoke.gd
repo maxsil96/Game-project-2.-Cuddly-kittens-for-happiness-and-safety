@@ -7417,22 +7417,21 @@ func _test_network_graphical_chain() -> void:
 	check(page.has_preview() and page._map.eligible_nodes.has("RLY-02"), "Explicit node BUILD exposes compatible next destination")
 	check(not page._link_register.visible and not page._title.visible and page._preview_label.visible, "BUILD uses contextual preview rather than cumulative inspection registers")
 	page._open_choices([{"kind": "edge", "id": "T01"}, {"kind": "edge", "id": "T03"}])
-	check(page._choice.visible and page.command_slots().get(7, {}).get("action") == "clear_choice", "Ambiguous selection exposes explicit choice and cancel")
+	check(page._choice.visible and page._choice.get_child_count() == 3 and page.command_slots().get(7, {}).get("action") == "clear_choice", "Geometric ambiguity exposes direct rows and cancel")
 	_right_click()
 	check(page.has_preview() and page._choices.is_empty(), "Cancel choice preserves construction preview")
-	# Presentation-only parallel-edge fixture. Do not insert this candidate
-	# into the actual network model or submit it to the transport.
+	# Presentation-only parallel-edge fixture: higher rate selected directly;
+	# explicitly replace the last unsubmitted hop using the ordinary row.
 	page._snapshot.edges["T01_ALT"] = page._snapshot.edges["T01"].duplicate(true)
+	page._snapshot.edges["T01_ALT"].rate = int(page._snapshot.edges["T01"].rate) * 2
 	page._map.selected.emit("node", "RLY-02")
-	check(page._choices.size() == 2 and page._selection.path.edges.is_empty(), "Parallel compatible edges require explicit destination-link selection")
-	var choice_index := -1
-	for i in range(page._choices.size()):
-		if page._choices[i].id == "T01":
-			choice_index = i + 1
-	if choice_index > 0:
-		page._choose_target(choice_index)
-	check(page._selection.path.edges == ["T01"], "Explicit target choice appends exactly the chosen edge")
+	check(page._choices.is_empty() and page._selection.path.edges == ["T01_ALT"], "Destination selects highest-capacity edge without chooser")
+	check(page._connection_rows.has("T01") and page._replacement_for("T01"), "Alternative last hop remains available in register")
+	if page._connection_rows.has("T01"):
+		_comms_button(page._connection_rows["T01"])
+	check(page._selection.path.edges == ["T01"], "Explicit replacement keeps exact path and destination")
 	page._snapshot.edges.erase("T01_ALT")
+
 	_comms_button(page._command_buttons[2])
 	page._map.selected.emit("node", "RLY-02")
 	_comms_button(page._connection_rows["T03"])

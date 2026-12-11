@@ -410,6 +410,26 @@ class NetworkMap extends Control:
 				distances.append({"kind": "node", "id": id, "distance": p.distance_to(rect.get_center()) * scale})
 		return _closest_hits(distances, 2.0)
 
+	# Only BUILD has actionable tracks. Compute from current geometry on
+	# release, so a drag across the line still pans and inspection stays passive.
+	func build_track_hits(p: Vector2) -> Array:
+		if preview_nodes.is_empty() or not Rect2(Vector2.ZERO,visible_extent()).has_point(p):
+			return []
+		var distances: Array = []
+		for id in eligible_edges:
+			var edge: Dictionary = snapshot.edges.get(id,{})
+			if edge.is_empty() or not edge.predicted:
+				continue
+			var points: Array = _ground_edge_points(edge,false) if edge.get("band","") in ["HF","VHF"] else [_point(edge.a),_point(edge.b)]
+			var segment := _clip_segment(points[0],points[1])
+			if segment.is_empty():
+				continue
+			var nearest := Geometry2D.get_closest_point_to_segment(p,segment[0],segment[1])
+			var distance := p.distance_to(nearest)*maxf(_scale_factor,0.001)
+			if distance <= 5.0:
+				distances.append({"kind":"hop","id":id,"distance":distance})
+		return _closest_hits(distances,0.75)
+
 	func _closest_hits(distances: Array, tolerance: float) -> Array:
 		var nearest := INF
 		for item in distances:
@@ -1353,8 +1373,16 @@ class NetworkMap extends Control:
 		if not event.pressed:
 			var clicked: bool = _dragging and not _drag_moved and event.position.distance_to(_drag_start) <= 4.0
 			if cancel_drag():
-				if clicked and preview_nodes.is_empty():
-					background_clicked.emit()
+				if clicked:
+					if preview_nodes.is_empty():
+						background_clicked.emit()
+					else:
+						var at: Vector2 = (event.position - _origin) / maxf(_scale_factor,0.001)
+						var tracks := build_track_hits(at)
+						if tracks.size() == 1:
+							selected.emit("hop",tracks[0].id)
+						elif tracks.size() > 1:
+							ambiguous.emit(tracks)
 				accept_event()
 			return
 		var p: Vector2 = (event.position - _origin) / maxf(_scale_factor,0.001)
@@ -1713,7 +1741,9 @@ var _selection: Dictionary = {}
 var _preview_label: Label
 var _command_buttons: Dictionary = {}
 var _mode_label: Label
-var _choice: OptionButton
+var _choice: VBoxContainer
+var _access_register: VBoxContainer
+var _access_rows: Dictionary = {}
 var _choices: Array = []
 var _choice_binding: Dictionary = {}
 var _controls: HBoxContainer
@@ -1796,13 +1826,8 @@ func _ready() -> void:
 	_controls = HBoxContainer.new()
 	_controls.custom_minimum_size.y = 25
 	strip.add_child(_controls)
-	_choice = OptionButton.new()
-	_choice.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	_choice.fit_to_longest_item = false
-	_choice.add_theme_font_size_override("font_size", 11)
-	_choice.item_selected.connect(_choose_target)
-	_choice.hide()
-	_controls.add_child(_choice)
+
+
 	_result = _label(strip, "COMMAND CHANNEL READY", 11, "muted")
 	_result.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
 	_result.custom_minimum_size.y = 18
@@ -1896,6 +1921,12 @@ func _ready() -> void:
 	_detail = _label(inspection, "", 12, "text")
 	_record = _label(inspection, "", 12, "muted")
 	_preview_label = _label(inspection, "", 12, "text_bright")
+	_choice = VBoxContainer.new()
+	_choice.hide()
+	inspection.add_child(_choice)
+	_access_register = VBoxContainer.new()
+	_access_register.add_theme_constant_override("separation", 2)
+	inspection.add_child(_access_register)
 	_register_heading = _label(inspection, "// ACTIVE NETWORK NODES", 12, "muted")
 	_link_register = VBoxContainer.new()
 	_link_register.add_theme_constant_override("separation", 2)
@@ -2051,7 +2082,7 @@ func refresh(snapshot: Dictionary, predictions: Array[Dictionary], earlier: Arra
 						_clear_choices()
 						break
 					continue
-				if candidate.id not in _ids("edge" if candidate.kind == "hop" else candidate.kind) or (candidate.kind == "hop" and _extension_for(candidate.id).is_empty()):
+				if candidate.id not in _ids("edge" if candidate.kind == "hop" else candidate.kind) or (candidate.kind == "hop" and _extension_for(candidate.id).is_empty() and not _replacement_for(candidate.id)):
 					_clear_choices()
 					break
 	if selected_id not in _ids(selection_kind):
@@ -2109,23 +2140,28 @@ func _deselect_map() -> void:
 	_show_activity(false)
 
 func _select_map_item(kind: String, id: String) -> void:
+	if kind == "hop":
+		_activate_connection_row(id)
+		return
 	if kind != "node" or id not in _ids(kind):
 		return
 	select_item(kind, id, false)
 	_show_activity(false)
 	if _selection.is_empty():
 		return
-	if kind == "node":
-		var extensions := _extensions_to(id)
-		if extensions.size() == 1:
-			_append_hop(extensions[0])
-			_refresh_selection()
-			selection_changed.emit()
-		elif extensions.size() > 1:
-			var candidates: Array = []
-			for edge in extensions:
-				candidates.append({"kind": "hop", "id": edge})
-			_open_choices(candidates)
+	var extensions := _extensions_to(id)
+	if not extensions.is_empty():
+		# Prefer nominal edge capacity (VHF over HF), even if the prefix
+		# already limits throughput. Stable tie-break, no automatic rerouting.
+		extensions.sort_custom(func(a: String,b: String) -> bool:
+			var ar: int = _snapshot.edges[a].rate
+			var br: int = _snapshot.edges[b].rate
+			if ar != br:
+				return ar > br
+			return a < b)
+		_append_hop(extensions[0])
+		_refresh_selection()
+		selection_changed.emit()
 
 func _double_open(id: String) -> void:
 	if not _selection.is_empty() or id == "MERIDIAN" or not _snapshot.get("nodes", {}).has(id):
@@ -2168,16 +2204,85 @@ func _start_access(access: Dictionary, edge_id: String = "") -> void:
 		selected_id = edge_id
 	_show_activity(false)
 
+func _access_rate(access: Dictionary) -> int:
+	var rate := 0
+	for link in _snapshot.uplinks:
+		if link.id == access.binding.uplink:
+			rate = int(link.rate)
+			break
+	for id in access.path.edges:
+		rate = mini(rate,int(_snapshot.edges[id].rate))
+	return rate
+
+func _rank_access(options: Array) -> Array:
+	var ranked := options.duplicate()
+	ranked.sort_custom(func(a: Dictionary,b: Dictionary) -> bool:
+		var ar := _access_rate(a)
+		var br := _access_rate(b)
+		if ar != br:
+			return ar > br
+		if a.prefix_count != b.prefix_count:
+			return a.prefix_count < b.prefix_count
+		return str([a.binding.uplink,a.path.edges]) < str([b.binding.uplink,b.path.edges]))
+	return ranked
+
 func _choose_access(options: Array, edge_id: String = "") -> void:
 	if options.is_empty():
 		show_result({"accepted": false, "message": "BUILD / NO CONFIRMED CONTROL ACCESS"})
-	elif options.size() == 1:
-		_start_access(options[0], edge_id)
 	else:
-		var candidates: Array = []
-		for access in options:
-			candidates.append({"kind": "access", "id": access.binding.uplink, "access": access, "edge": edge_id})
-		_open_choices(candidates)
+		_start_access(_rank_access(options)[0],edge_id)
+
+# Alternative confirmed prefixes remain explicit commands before any
+# onward hop is appended. MANAGE keeps its exact edge and offers other access.
+func _refresh_access_register() -> void:
+	var entries := {}
+	if not _selection.is_empty():
+		var managed: bool = _selection.has("managed_edge")
+		var at_prefix: bool = _selection.path.edges.size() == int(_selection.get("prefix_count",0))
+		if managed or at_prefix:
+			var options := _rank_access(_management_access() if managed else _access_to(_selection.path.nodes[-1]))
+			if options.size() > 1:
+				for access in options:
+					var key := str([access.binding.uplink,access.path.edges])
+					entries[key] = access
+	for key in _access_rows.keys():
+		if not entries.has(key):
+			var old: Button = _access_rows[key]
+			_access_register.remove_child(old)
+			old.queue_free()
+			_access_rows.erase(key)
+	for key in entries:
+		var access: Dictionary = entries[key]
+		if not _access_rows.has(key):
+			var button := CommandButton.new()
+			button.alignment = HORIZONTAL_ALIGNMENT_LEFT
+			button.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
+			button.add_theme_font_size_override("font_size",11)
+			var captured: String = key
+			button.command_pressed.connect(func(): _switch_access(captured))
+			_access_register.add_child(button)
+			_access_rows[key] = button
+		var row = _access_rows[key]
+		var current: bool = access.binding == _selection.binding and access.path.nodes == _selection.path.nodes.slice(0,access.path.nodes.size()) and access.path.edges == _selection.path.edges.slice(0,access.path.edges.size())
+		row.text = "%s%s / %d B/s / %s" % ["ACCESS " if current else "USE ",access.binding.uplink,_access_rate(access)," > ".join(PackedStringArray(access.path.nodes))]
+		row.disabled = current
+		row.set_meta("access",access.duplicate(true))
+		row.set_command_binding([] if current else [access,_selection.duplicate(true)])
+	_access_register.visible = not entries.is_empty()
+
+func _switch_access(key: String) -> void:
+	if not _access_rows.has(key) or _selection.is_empty():
+		return
+	var managed: String = _selection.get("managed_edge","")
+	if managed.is_empty() and _selection.path.edges.size() != int(_selection.get("prefix_count",0)):
+		return
+	var access: Dictionary = _access_rows[key].get_meta("access")
+	if (managed.is_empty() and access.path.nodes[-1] != _selection.path.nodes[-1]) or not _access_valid(access,managed):
+		return
+	_selection.clear()
+	_start_access(access,managed)
+	_refresh_selection()
+	selection_changed.emit()
 
 func _management_access() -> Array:
 	var result: Array = []
@@ -2204,17 +2309,26 @@ func _open_choices(candidates: Array) -> void:
 	_clear_choices()
 	_choices = candidates.duplicate(true)
 	_choice_binding = _selection.duplicate(true)
-	_choice.add_item("CHOOSE TARGET ...")
-	_choice.set_item_disabled(0, true)
-	for item in _choices:
+	_show_activity(false)
+	_label(_choice,"// SELECT OVERLAPPING TARGET",11,"muted")
+	for i in range(_choices.size()):
+		var item: Dictionary = _choices[i]
 		var caption: String = "%s / %s" % [item.kind.to_upper(), item.id]
 		if item.kind == "access":
 			caption = "%s / %s" % [item.access.binding.uplink, " > ".join(PackedStringArray(item.access.path.nodes))]
 		elif item.kind == "edge" or item.kind == "hop":
 			var edge: Dictionary = _snapshot.edges.get(item.id, {})
 			caption += " / %s - %s" % [edge.get("a", "?"), edge.get("b", "?")]
-		_choice.add_item(caption)
-	_choice.select(0)
+		var button := CommandButton.new()
+		button.text = caption
+		button.alignment = HORIZONTAL_ALIGNMENT_LEFT
+		button.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
+		button.add_theme_font_size_override("font_size",11)
+		var index := i+1
+		button.command_pressed.connect(func(): _choose_target(index))
+		button.set_command_binding([item,_choice_binding])
+		_choice.add_child(button)
+	_choice.show()
 	_sync_command_buttons()
 	selection_changed.emit()
 
@@ -2222,8 +2336,9 @@ func _clear_choices() -> void:
 	_choices.clear()
 	_choice_binding.clear()
 	if is_instance_valid(_choice):
-		_choice.get_popup().hide()
-		_choice.clear()
+		for child in _choice.get_children():
+			_choice.remove_child(child)
+			child.queue_free()
 		_choice.hide()
 
 func _choose_target(index: int) -> void:
@@ -2241,9 +2356,7 @@ func _choose_target(index: int) -> void:
 		selection_changed.emit()
 		return
 	if candidate.kind == "hop":
-		_append_hop(candidate.id)
-		_refresh_selection()
-		selection_changed.emit()
+		_activate_connection_row(candidate.id)
 	else:
 		_select_map_item(candidate.kind, candidate.id)
 
@@ -2379,11 +2492,14 @@ func _refresh_connections() -> void:
 				continue
 			var other: String = edge.b if edge.a == owner else edge.a
 			if not _selection.is_empty():
-				if _extension_for(id).is_empty():
+				if _extension_for(id).is_empty() and not _replacement_for(id):
 					continue
 			elif not _show_all_links and not edge.configured and edge.connection.operation.is_empty() and edge.connection.configuration.is_empty():
 				continue
-			var caption := "%s / %s / %s" % [other, id, _connection_status(edge)]
+			var band: String = edge.get("band",id)
+			var caption := "%s / %s / %s" % [other, band, _connection_status(edge)]
+			if not _selection.is_empty():
+				caption = "%s%s / %s / %d B/s" % ["USE " if _replacement_for(id) else "",other,band,edge.rate]
 			entries[id] = {"target": other, "text": caption, "build": not _selection.is_empty(), "owner": owner}
 	for key in _connection_rows.keys():
 		if not entries.has(key):
@@ -2415,10 +2531,16 @@ func _activate_connection_row(id: String) -> void:
 		return
 	if not _selection.is_empty():
 		var next := _extension_for(id)
-		if next.is_empty():
+		if not next.is_empty():
+			_append_hop(id)
+			select_item("node", next)
+		elif _replacement_for(id):
+			_selection.path.edges[-1] = id
+			_clear_choices()
+			_refresh_selection()
+			selection_changed.emit()
+		else:
 			return
-		_append_hop(id)
-		select_item("node", next)
 	else:
 		select_item("edge", id)
 	_show_activity(false)
@@ -2462,7 +2584,7 @@ func _sync_command_buttons() -> void:
 	# (including BUILD and REMOVE), but put OPEN first in the pointer strip.
 	var open_button: Control = _command_buttons[6]
 	var primary: bool = commands.get(6, {}).get("action") == "open_node"
-	var desired_index := 1 if primary else 5
+	var desired_index := 0 if primary else 4
 	if open_button.get_index() != desired_index:
 		_controls.move_child(open_button, desired_index)
 	_choice.visible = not _choices.is_empty()
@@ -2518,9 +2640,12 @@ func _refresh_selection() -> void:
 				_map.eligible_edges.append(edge_id)
 				if next not in _map.eligible_nodes:
 					_map.eligible_nodes.append(next)
+			elif _replacement_for(edge_id):
+				_map.eligible_edges.append(edge_id)
 	_map.refresh(_snapshot,_predictions,selection_kind,selected_id,_earlier_predictions)
 	_sync_command_buttons()
 	_refresh_link_register()
+	_refresh_access_register()
 	_refresh_connections()
 	_refresh_operations()
 	if _history_view.visible:
@@ -2547,7 +2672,7 @@ func _refresh_selection() -> void:
 		if not _snapshot.nodes[tail].definition.forward:
 			_mode_label.text = "BUILD // %s / END %s\nENDPOINT REACHED / CONNECT TO SUBMIT" % [_selection.binding.uplink, tail]
 			_preview_label.text = "CONTROL ACCESS: %s\n%s\nENDPOINT REACHED / NO FORWARDING" % [_selection.binding.uplink, " > ".join(PackedStringArray(_selection.path.nodes))]
-		elif _map.eligible_edges.is_empty():
+		elif _map.eligible_nodes.is_empty():
 			_preview_label.text += "\nNO AVAILABLE ONWARD CONTACTS"
 	if _selection.has("managed_edge"):
 		var edge: Dictionary = _snapshot.edges[_selection.managed_edge]
@@ -2667,6 +2792,17 @@ func _extension_for(id: String) -> String:
 		return ""
 	var next: String = edge.b if edge.a == tail else (edge.a if edge.b == tail else "")
 	return next if not next.is_empty() and not next in _selection.path.nodes else ""
+
+# The previous hop may be replaced by another available parallel edge,
+# but never modify a confirmed prefix or pinned MANAGE instruction.
+func _replacement_for(id: String) -> bool:
+	if _selection.is_empty() or _selection.has("managed_edge") or _selection.path.edges.size() <= int(_selection.get("prefix_count",0)) or _selection.path.edges[-1] == id:
+		return false
+	var edge: Dictionary = _snapshot.edges.get(id,{})
+	if edge.is_empty() or not edge.predicted:
+		return false
+	var nodes: Array = _selection.path.nodes
+	return nodes[-1] in [edge.a,edge.b] and nodes[-2] in [edge.a,edge.b]
 
 func _append_hop(id: String) -> void:
 	var next := _extension_for(id)

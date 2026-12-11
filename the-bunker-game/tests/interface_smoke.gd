@@ -10010,7 +10010,21 @@ func _test_authored_playable_map() -> void:
 	for terminal in comms._uplink_ids():
 		for rack in ["NET-01","NET-02"]:
 			var points: PackedVector2Array = comms._logical_path(terminal,rack).points
-			check(points[1].y == 266.0 + float(comms.ANTENNAS.find(terminal))*10.0 and points[2].y == points[1].y and points[1].x < 839.0, "Authored independent lane clears catalogue")
+			check(points[1].y == 284.0 + float(comms.ANTENNAS.find(terminal))*5.0 and points[2].y == points[1].y and comms.AUTHORED_ROUTE_CORRIDOR.grow(-2.0).has_point(points[1]) and comms.AUTHORED_ROUTE_CORRIDOR.grow(-2.0).has_point(points[2]), "Authored independent lane stays within recessed routing face")
+	check(comms._controls["catalogue/open"].get_parent() == comms._header_canvas and comms._header_canvas.get_rect().size.x >= comms._controls["catalogue/open"].position.x+comms._controls["catalogue/open"].size.x,"Catalogue uses independent header transform")
+	check(comms._detail_frame() == Rect2(372,305,174,131) and comms._annunciator_frame() == Rect2(550,305,156,131) and not comms._activity_frame().intersects(comms.DOWNLOAD_FRAME),"Accepted lower register geometry")
+	for i in range(10):
+		check(comms._annunciator_cell(i).size.y == 21 and comms._annunciator_frame().encloses(comms._annunciator_cell(i)),"Authored full-height matrix")
+	for terminal in comms.ANTENNAS:
+		var port: Button = comms._controls[terminal+"/port"]
+		var bank_count: int = 4 if terminal.begins_with("SAT") else 3
+		for i in range(bank_count):
+			var lamp: Rect2 = comms._local_condition_rect(terminal,i,bank_count)
+			check(comms._antenna_bay_rect(terminal).encloses(lamp) and not lamp.intersects(Rect2(port.position,port.size)) and not lamp.intersects(comms._fitted_art(terminal)),"Local bank clears artwork and socket")
+	comms.refresh_network({"pending":[{"uplink":"VHF-01","target":"RLY-01","kind":"DOWNLOAD","phase":"RX","bytes":20,"total":40}]})
+	check(comms._download_rows[0].text.contains("RLY-01") and comms._download_progress[0] == 0.5 and comms._active_exchanges == 1 and comms._exchange_rows[0].text == "NO EXCHANGES","DOWNLOAD register consumes actual pending transaction without double counting")
+	comms.refresh_network({"pending":[]})
+	check(comms._download_progress[0] < 0 and comms._download_rows[0].text == "NO ACTIVE JOB","Download clears when no pending transaction")
 	var hf_original: String = state.hf_link.readings().channel
 	var vhf_original: String = state.vhf_link.readings().channel
 	_comms_button(comms._controls["HF-01/channel"])
@@ -10054,7 +10068,7 @@ func _test_authored_playable_map() -> void:
 		var area: Rect2 = comms._lr_mode_area(id)
 		var port: Button = comms._controls[id+"/port"]
 		var power: Button = comms._controls[id+"/power"]
-		check(comms._antenna_bay_rect(id).encloses(area) and not area.intersects(Rect2(port.position,port.size)) and not area.intersects(Rect2(power.position,power.size)) and not area.intersects(comms.ROUTE_CORRIDOR), "LR MODE legend clears socket, cap and routes")
+		check(comms._antenna_bay_rect(id).encloses(area) and not area.intersects(Rect2(port.position,port.size)) and not area.intersects(Rect2(power.position,power.size)) and not area.intersects(comms.AUTHORED_ROUTE_CORRIDOR), "LR MODE legend clears socket, cap and routes")
 	var notice_rows: Array[Rect2] = comms._pair_notice_rows()
 	check(notice_rows.size() == 2, "Paired notices use two vacated bank slots")
 	if notice_rows.size() == 2:
@@ -10062,7 +10076,7 @@ func _test_authored_playable_map() -> void:
 			var key: String = ["assign","upload"][i]
 			var cap: Button = comms._controls["SAT-02/"+key]
 			check(not cap.visible and notice_rows[i] == Rect2(cap.position, cap.size), "Paired notice aligns to hidden cap")
-			check(not notice_rows[i].intersects(comms.ROUTE_CORRIDOR) and comms._antenna_bay_rect("SAT-02").encloses(notice_rows[i]), "Paired notice clears all routing lanes")
+			check(not notice_rows[i].intersects(comms.AUTHORED_ROUTE_CORRIDOR) and comms._antenna_bay_rect("SAT-02").encloses(notice_rows[i]), "Paired notice clears all routing lanes")
 	_comms_button(comms._controls["SAT-01/assign"])
 	_comms_button(comms._controls["NET-01/port"])
 	check(comms._uplink_data("SAT-01").rack == "NET-01" and comms._uplink_data("SAT-02").rack == "NET-01" and comms._uplink_data("VHF-01").rack == "NET-02", "Paired routes coexist with independent VHF route")

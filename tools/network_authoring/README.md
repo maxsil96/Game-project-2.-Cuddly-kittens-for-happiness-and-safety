@@ -1,0 +1,20 @@
+# Network authoring utility (draft v1)
+
+Double-click `Network Editor.bat` in the repository root on Windows (Python 3 required, no packages). Or run `python3 tools/network_authoring/server.py` from any platform. A loopback-only local HTTP server opens your default browser. Keep its terminal open while editing; save explicitly, then close the server. If browser opening fails, use the URL printed in the terminal. No cloud service, automatic commit, or game runtime integration.
+
+- Start with Meridian and empty remote topology. Choose category, **Place installation**, click terrain. Select/drag nodes or posts; select from register to centre map. Zoom, scroll or fit full panorama.
+- Draw connection: click two installations, initially enables their shared HF/VHF bands; select the link to edit either band. Dual compatibility is one authored pair, two logical bands at integration. Links are not auto-generated.
+- Select WX/OBS centre, place monitoring posts. Posts are subordinate map objects, not routing nodes. Delete a centre only after confirming deletion of dependent links/posts; undo restores them.
+- Edit IDs, names, coordinates, capabilities, forwarding, starting knowledge/online state and author notes. Meridian's equipment and placement are fixed. No authored content, firmware mechanics or actual services yet.
+- LEO ruler shows dish-equipped installations in an adjustable horizontal interval. Default 960 map units is **provisional**, not runtime physics or guaranteed simultaneous contact. Centre position is workspace-only; width is saved as authoring metadata. HEO not modeled by the ruler.
+- Validate checks shape, IDs, endpoints, bands, category constraints, posts and fixed Meridian. Warnings include the intended sparse Meridian neighbourhood, unconnected non-satellite stations and initially known military sites. Save validates, refuses invalid data, and atomically replaces only the draft file. A file revision prevents overwriting an externally changed file; reload if another instance saved first. Undo/redo is local to the browser session. Save before closing.
+
+Commit/push only the intended `tools/network_authoring/network.json` changes after authoring. Tell the integration chat which version to use. The existing game network remains unchanged until integration.
+
+## Draft schema
+
+Version 1: `schema_version`, `coverage_width` (SVG units), `nodes`, `edges`, `posts`. The checked-in draft is the canonical example. Coordinates are absolute SVG viewBox units (2880 × 450). IDs are unique across all objects and stable; renaming updates references in the draft but should be avoided once used in game content. Node `kind` is one of MERIDIAN/RLY/GTE/WX/OBS/RES/LOG/CTL/MIL. `hf`, `vhf`, `forwarding`, `initially_known`, `online` are booleans; `sat_dishes` is an integer 0–16 (editor guard, not a game balance limit). `name` and `notes` are optional in meaning but always stored as strings. Each edge has ID, endpoints a/b, HF/VHF booleans and notes. Each post has ID, parent WX/OBS node, name, x/y, online and notes. Notes are developer-only. Category presets are editable except mandatory relay/gateway constraints and fixed Meridian.
+
+Runtime orbital mapping, rates, services, discovery, initial faults beyond online/offline and game UI are separate work. The draft is deliberately not a production save format.
+
+Run validation unit tests from root: `python -m unittest discover -s tools/network_authoring -p "test_*.py"`.

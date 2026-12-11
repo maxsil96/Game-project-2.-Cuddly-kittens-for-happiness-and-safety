@@ -1,0 +1,22 @@
+{
+  "schema_version": 1,
+  "coverage_width": 960,
+  "nodes": [
+    {
+      "id": "MERIDIAN",
+      "kind": "MERIDIAN",
+      "name": "Meridian Station",
+      "x": 864,
+      "y": 318,
+      "hf": true,
+      "vhf": true,
+      "sat_dishes": 2,
+      "forwarding": false,
+      "initially_known": true,
+      "online": true,
+      "notes": ""
+    }
+  ],
+  "edges": [],
+  "posts": []
+}

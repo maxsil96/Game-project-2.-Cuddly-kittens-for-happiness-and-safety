@@ -6,6 +6,7 @@ signal command_requested(slot: int)
 signal open_requested(id: String)
 const CommandButton = preload("res://ui/command_button.gd")
 const Palettes = preload("res://ui/palettes.gd")
+const InstrumentDraw = preload("res://ui/instrumentation/instrument_draw.gd")
 
 class NetworkMap extends Control:
 	signal selected(kind: String, id: String)
@@ -1740,7 +1741,11 @@ var _activity: Label
 var _selection: Dictionary = {}
 var _preview_label: Label
 var _command_buttons: Dictionary = {}
-var _mode_label: Label
+var _annunciators: Control
+var _annunciator_key: Array = []
+var _lamp_traffic_interval := -2
+var _lamp_tx := false
+var _lamp_rx := false
 var _choice: VBoxContainer
 var _access_register: VBoxContainer
 var _access_rows: Dictionary = {}
@@ -1814,23 +1819,24 @@ func _ready() -> void:
 	_map.ambiguous.connect(_open_choices)
 	_map.background_clicked.connect(_deselect_map)
 	topology.add_child(_map)
-	# Reserve a fixed command row so selection cannot resize the map.
+	# Exactly one live lamp row and one reserved command row. No status
+	# prose in the topology column; contextual feedback lives on the right.
 	_control_strip = PanelContainer.new()
-	_control_strip.custom_minimum_size.y = 28
+	_control_strip.add_theme_stylebox_override("panel",StyleBoxEmpty.new())
 	topology.add_child(_control_strip)
 	var strip := VBoxContainer.new()
 	strip.add_theme_constant_override("separation", 2)
 	_control_strip.add_child(strip)
-	_mode_label = _label(strip, "SOLID VERIFIED / LONG DASH CONFIGURED / SHORT DASH POTENTIAL\nLEO SQUARE / HEO DIAMOND: FILLED VISIBLE / ^ APPROACH / _ DEPARTED / - REMOTE", 11, "muted")
-	_mode_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	_annunciators = Control.new()
+	_annunciators.name = "NetworkAnnunciators"
+	_annunciators.custom_minimum_size = Vector2(0,20)
+	_annunciators.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_annunciators.draw.connect(_draw_network_annunciators)
+	_annunciators.resized.connect(_annunciators.queue_redraw)
+	strip.add_child(_annunciators)
 	_controls = HBoxContainer.new()
 	_controls.custom_minimum_size.y = 25
 	strip.add_child(_controls)
-
-
-	_result = _label(strip, "COMMAND CHANNEL READY", 11, "muted")
-	_result.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
-	_result.custom_minimum_size.y = 18
 	for slot in [2, 3, 4, 5, 6, 7]:
 		var button := CommandButton.new()
 		button.size_flags_horizontal = Control.SIZE_EXPAND_FILL
@@ -1905,6 +1911,12 @@ func _ready() -> void:
 	_activity_toggle.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	_activity_toggle.pressed.connect(func(): _show_activity(true))
 	tabs.add_child(_activity_toggle)
+	# Visible in either INSPECT or ACTIVITY (accepted submission switches
+	# to ACTIVITY). Hidden until an actual command produces a result.
+	_result = _label(right,"",11,"muted")
+	_result.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	_result.custom_minimum_size.x = 0
+	_result.hide()
 	var scroll := ScrollContainer.new()
 	scroll.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
@@ -2092,6 +2104,65 @@ func refresh(snapshot: Dictionary, predictions: Array[Dictionary], earlier: Arra
 
 func refresh_traffic(sample: Dictionary, native: Dictionary = {}) -> void:
 	_map.refresh_traffic(sample, native)
+	var interval: int = sample.get("interval_end",-1)
+	# Match the map's first-publication rule. No historical traffic replay.
+	if _lamp_traffic_interval == -2:
+		_lamp_traffic_interval = interval
+	elif interval > _lamp_traffic_interval:
+		_lamp_traffic_interval = interval
+		_lamp_tx = false
+		_lamp_rx = false
+		for row in sample.get("routes",[]):
+			if int(row.get("bytes",0)) > 0:
+				_lamp_tx = _lamp_tx or row.direction == "tx"
+				_lamp_rx = _lamp_rx or row.direction == "rx"
+		_refresh_network_annunciators()
+
+func _refresh_network_annunciators() -> void:
+	var links := {}
+	for link in _snapshot.get("uplinks",[]):
+		links[link.id] = link.linked
+	var key: Array = []
+	if links.has("SAT-LR"):
+		key.append(["SAT-LR",links["SAT-LR"],2,false])
+	else:
+		key.append(["SAT-01",links.get("SAT-01",false),1,false])
+		key.append(["SAT-02",links.get("SAT-02",false),1,false])
+	key.append(["HF-01",links.get("HF-01",false),1,false])
+	key.append(["VHF-01",links.get("VHF-01",false),1,not links.has("VHF-01")])
+	var establishing: bool = not _snapshot.get("control_pending",[]).is_empty()
+	for chain in _snapshot.get("chains",[]):
+		establishing = establishing or chain.status == "ACTIVE"
+	var download := false
+	for exchange in _snapshot.get("pending",[]):
+		download = download or exchange.kind == "DOWNLOAD"
+	key.append(["BUILD",establishing,1,false])
+	key.append(["TX",_lamp_tx,1,false])
+	key.append(["RX",_lamp_rx,1,false])
+	key.append(["DL",download,1,false])
+	if key != _annunciator_key:
+		_annunciator_key = key
+		_annunciators.queue_redraw()
+
+func _annunciator_plans() -> Array:
+	var plans: Array = []
+	var pitch := _annunciators.size.x / 8.0
+	var left := 0.0
+	for entry in _annunciator_key:
+		var width: float = pitch*int(entry[2])
+		var rect := Rect2(left,0,maxf(0.0,width-2.0),_annunciators.size.y)
+		var plan := InstrumentDraw.compact_annunciator_plan(rect,entry[0],palette_id,"accent" if entry[1] else "",10,false,entry[3])
+		# Normal operating status, not a caution/fault: keep the lens
+		# lighting, omit the condition matrix's exclamation glyph.
+		plan.inks.on = false
+		plans.append(plan)
+		left += width
+	return plans
+
+func _draw_network_annunciators() -> void:
+	if _annunciators.size.x <= 16.0 or _annunciators.size.y < 12.0:
+		return
+	InstrumentDraw.draw_compact_annunciator_bank(_annunciators,_annunciator_plans(),true)
 
 func _ids(kind: String) -> Array[String]:
 	var ids: Array[String] = []
@@ -2648,6 +2719,7 @@ func _refresh_selection() -> void:
 	_refresh_access_register()
 	_refresh_connections()
 	_refresh_operations()
+	_refresh_network_annunciators()
 	if _history_view.visible:
 		_refresh_history()
 	# Stationary overview marks depend on directory and size, not pan.
@@ -2663,20 +2735,16 @@ func _refresh_selection() -> void:
 	var activity := PackedStringArray()
 	for tr in _snapshot.control_pending:
 		activity.append("%s %s / %s %d/%d B" % [tr.uplink,tr.edge,tr.phase,tr.bytes,tr.total])
-	_mode_label.text = "INSPECT / SOLID VERIFIED / DASH CONFIGURED OR POTENTIAL / ARROWS I/O\nLEO SQUARE / HEO DIAMOND: FILLED VISIBLE / ^ APPROACH / _ DEPARTED / - REMOTE" if _selection.is_empty() else "BUILD // %s / %d HOPS / END %s\nSELECT NEXT HOP / DOUBLE TRACK = PREVIEW / CONNECT TO SUBMIT" % [_selection.binding.uplink, _selection.path.edges.size() - int(_selection.get("prefix_count", 0)), _selection.path.nodes[-1]]
 	_preview_label.text = "SELECT NODE / OPEN SERVICES / BUILD ROUTES" if _selection.is_empty() else "CONTROL ACCESS: %s\n%s\nSELECT DESTINATION FROM %s" % [_selection.binding.uplink, " > ".join(PackedStringArray(_selection.path.nodes)), _selection.path.nodes[-1]]
 	if _selection.is_empty() and selection_kind == "node" and selected_id != "MERIDIAN" and _access_options.is_empty():
 		_preview_label.text = "OPEN / NO CONFIRMED BUILD ACCESS" if _snapshot.nodes[selected_id].definition.forward else "OPEN / ENDPOINT — NO FORWARDING"
 	if building and not _selection.has("managed_edge"):
 		var tail: String = _selection.path.nodes[-1]
 		if not _snapshot.nodes[tail].definition.forward:
-			_mode_label.text = "BUILD // %s / END %s\nENDPOINT REACHED / CONNECT TO SUBMIT" % [_selection.binding.uplink, tail]
 			_preview_label.text = "CONTROL ACCESS: %s\n%s\nENDPOINT REACHED / NO FORWARDING" % [_selection.binding.uplink, " > ".join(PackedStringArray(_selection.path.nodes))]
 		elif _map.eligible_nodes.is_empty():
 			_preview_label.text += "\nNO AVAILABLE ONWARD CONTACTS"
 	if _selection.has("managed_edge"):
-		var edge: Dictionary = _snapshot.edges[_selection.managed_edge]
-		_mode_label.text = "MANAGE // %s - %s\nREMOTE CONFIGURATION / %s" % [edge.a, edge.b, _selection.managed_edge]
 		_preview_label.text = "CONTROL ACCESS: %s\n%s\nTARGET: %s" % [_selection.binding.uplink, " > ".join(PackedStringArray(_selection.path.nodes)), _selection.managed_edge]
 	if not _selection.is_empty() and preview_provider.is_valid():
 		var preview: Dictionary = preview_provider.call(_selection.binding.uplink, _selection.path.nodes, _selection.path.edges)
@@ -2923,4 +2991,5 @@ func command_slots() -> Dictionary:
 
 func show_result(result: Dictionary) -> void:
 	_result.text = result.message
+	_result.visible = not _result.text.is_empty()
 	_result.add_theme_color_override("font_color",Palettes.color(palette_id,"accent" if result.accepted else "warning"))

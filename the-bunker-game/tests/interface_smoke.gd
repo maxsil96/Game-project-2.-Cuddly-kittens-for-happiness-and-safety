@@ -644,6 +644,12 @@ func _run() -> void:
 	check((map._station_rect().position + map._station_rect().size * NetworkPage.NetworkMap.STATION_FOOT).is_equal_approx(map.ground_point("MERIDIAN")), "Smaller station retains exact ground anchor")
 	var overview = app._network._pan_overview
 	check(overview.get_parent() != map.get_parent() and app._network._control_strip.get_parent() == map.get_parent(), "Pan controls in right panel; dedicated strip remains beneath topology")
+	var network_page = app._network
+	check(network_page._annunciators.get_parent() == network_page._controls.get_parent() and network_page._annunciators.get_index() < network_page._controls.get_index() and network_page._annunciators.mouse_filter == Control.MOUSE_FILTER_IGNORE,"Network lamps above permanent command row")
+	check(network_page._result.get_parent() == overview.get_parent() and not network_page._result.visible,"No idle command text; feedback outside map footer")
+	network_page.show_result({"accepted":false,"message":"TEST / REJECTED"})
+	check(network_page._result.visible and network_page._result.text == "TEST / REJECTED","Meaningful rejection visible in right panel")
+	network_page.show_result({"accepted":true,"message":""})
 	# Test exact overview geometry and pointer-to-pan transform without
 	# depending on container layout settling during headless navigation.
 	var probe := NetworkPage.PanoramaOverview.new()
@@ -7560,6 +7566,32 @@ func _test_authored_build_defaults() -> void:
 	_comms_button(page._command_buttons[7])
 	check(not page.has_preview() and map.build_track_hits(mid).is_empty(),"Cancel clears BUILD-only track targets")
 	check(state.export_state() == before,"Access selection, track override and cancel are presentation-only")
+	# The lamps depend on detached readings, not selection or guesses.
+	var lamp_key: Array = page._annunciator_key
+	check(["HF-01",true,1,false] in lamp_key and ["VHF-01",true,1,false] in lamp_key and ["BUILD",false,1,false] in lamp_key,"Linked radios illuminate independently; no preview operation lamp")
+	page._refresh_network_annunciators()
+	check(is_same(lamp_key,page._annunciator_key),"Identical lamp state retains draw list")
+	var live: Dictionary = page._snapshot
+	page._snapshot = live.duplicate(true)
+	page._snapshot.uplinks = [{"id":"SAT-LR","linked":true},{"id":"HF-01","linked":false},{"id":"VHF-01","linked":true}]
+	page._snapshot.chains = [{"status":"ACTIVE"}]
+	page._snapshot.pending = [{"kind":"DOWNLOAD"}]
+	page._refresh_network_annunciators()
+	check(page._annunciator_key[0] == ["SAT-LR",true,2,false] and ["BUILD",true,1,false] in page._annunciator_key and ["DL",true,1,false] in page._annunciator_key,"Paired link spans both satellite positions; actual operation and download lamps")
+	var slot_count := 0
+	for lamp in page._annunciator_key:
+		slot_count += int(lamp[2])
+	check(slot_count == 8,"Paired mode retains fixed strip allocation")
+	page._lamp_traffic_interval = -2
+	page.refresh_traffic({"interval_end":100,"routes":[{"direction":"rx","bytes":12,"uplink":"VHF-01","nodes":[target],"edges":[]}]})
+	check(not page._lamp_rx,"Historical traffic does not light lamp on entry")
+	page.refresh_traffic({"interval_end":101,"routes":[{"direction":"rx","bytes":12,"uplink":"VHF-01","nodes":[target],"edges":[]}]})
+	check(["RX",true,1,false] in page._annunciator_key and ["TX",false,1,false] in page._annunciator_key,"Fresh positive routed bytes illuminate only corresponding direction")
+	page.refresh_traffic({"interval_end":102,"routes":[]})
+	check(not page._lamp_rx and not page._lamp_tx,"Next idle interval clears traffic")
+	page._snapshot = live
+	page._refresh_network_annunciators()
+	check(state.export_state() == before,"Annunciator fixtures do not modify simulation")
 	app.free()
 	await process_frame
 

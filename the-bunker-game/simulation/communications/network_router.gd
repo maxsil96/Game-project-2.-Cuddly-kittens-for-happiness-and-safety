@@ -1524,8 +1524,7 @@ func _schedule_remote() -> void:
 # Add live transport fields to a detached job row, never to the retained
 # service ledger. Both the aggregate and selected-node projections agree.
 func _add_job_transport_reading(job: Dictionary, transaction: Dictionary) -> void:
-	job["path"] = transaction.path.duplicate(true)
-	job.path.rate = _capacity(transaction.path)
+	job["path"] = _terminal_path_reading(transaction.path)
 	job["phase"] = transaction.phase
 	job["bytes"] = transaction.bytes
 	job["total"] = transaction.total
@@ -1862,7 +1861,7 @@ func _capacity(path: Dictionary) -> int:
 		rate = mini(rate, int(_directory.edges[edge].rate))
 	return rate
 
-# Terminal-only detached projection. The local rate is the currently
+# Detached transport/terminal projection. The local rate is the currently
 # linked/negotiated capacity, and remote rates come from the known directory.
 # Neither shared byte budgets nor hidden delivery/health enter this diagnosis.
 func _terminal_path_reading(path: Dictionary) -> Dictionary:
@@ -2067,7 +2066,6 @@ func remote_node_reading(id: String, expanded_log: bool = false) -> Dictionary:
 		if tr.target != id or not tr.has("job_id"):
 			continue
 		_add_job_transport_reading(jobs[tr.job_id], tr)
-		jobs[tr.job_id].path = _terminal_path_reading(tr.path)
 	var events: Array = []
 	for index in range(_events.size() - 1, -1, -1):
 		var event: Dictionary = _events[index]

@@ -9544,6 +9544,7 @@ func _test_remote_node_interface() -> void:
 	check(app._remote_node._org_mark._kind == "PMO" and app._remote_node._organization.text.begins_with("DRAFT ID"), "Provisional organization mark is explicitly noncanonical")
 	check(app._remote_node._tx.text == "TX 0 B" and app._remote_node._rx.text == "RX 0 B", "Offline terminal does not fabricate byte activity")
 	check(not app._remote_node._capacity_limit.visible and app._remote_node._capacity_limit.text.is_empty(),"Offline terminal does not fabricate a limiting segment")
+	check(app._remote_node._capacity_summary.text == "CAP --" and app._remote_node._medium_states == [0,0,0],"Offline capacity and medium indicators unknown")
 	check(app._remote_node._service_buttons["OVERVIEW"].icon != null, "Service register displays palette-native icons")
 	_comms_button(app._remote_node._log_button)
 	check(app._remote_node.expanded_log and not app._remote_node._workspace.visible and app._remote_node.command_slots().is_empty(), "Expanded log is read-only and hides service actions")
@@ -9718,15 +9719,25 @@ func _test_remote_node_interface() -> void:
 		check(workspace.encloses(instrument._bar.get_global_rect()) and workspace.encloses(instrument._console.get_global_rect()) and workspace.encloses(instrument._buttons[4].get_global_rect()), "Remote progress, console and cancel stay within base workspace: " + palette)
 		check(workspace.encloses(instrument._route_metrics.get_global_rect()) and workspace.encloses(instrument._identity.get_global_rect()) and workspace.encloses(instrument._record_info.get_global_rect()), "Docked terminal readouts fit base resolution: " + palette)
 		check(instrument._capacity_limit.visible and workspace.encloses(instrument._capacity_limit.get_global_rect()) and instrument._route_metrics.text.contains("CAP"),"Active route diagnosis fits base workspace: " + palette)
+		check(workspace.encloses(instrument._capacity_summary.get_global_rect()) and workspace.encloses(instrument._medium_lamps.get_global_rect()) and instrument._title.get_global_rect().end.x <= instrument._capacity_summary.get_global_rect().position.x and instrument._medium_lamps.get_global_rect().end.x <= instrument._connection.get_global_rect().position.x,"Capacity summary and lamps fit between identity and connection state: " + palette)
 		# Detached mixed-path presentation fixture, not a new route or transfer.
 		var mixed: Dictionary = fixture_snapshot.duplicate(true)
 		for job in mixed.jobs.values():
 			if job.state == "ACTIVE":
-				job.path.capacity_detail = {"rate":128,"uplink_rate":2048,"limiting":[{"kind":"HF","id":"TEST","from":"RLY-01","to":"RLY-02","rate":128}]}
+				job.path.capacity_detail = {"rate":128,"uplink_rate":2048,"segments":[{"kind":"NATIVE","id":"VHF-01","rate":2048},{"kind":"HF","id":"TEST","from":"RLY-01","to":"RLY-02","rate":128}],"limiting":[{"kind":"HF","id":"TEST","from":"RLY-01","to":"RLY-02","rate":128}]}
 				job.path.rate = 128
 				job.path.uplink = "VHF-01"
 		instrument.refresh(mixed,{})
 		check(instrument._capacity_limit.text.contains("HF RLY-01 > RLY-02") and instrument._capacity_limit.text.contains("6.25% OF VHF-01 (2048 B/s)") and instrument._route_metrics.text.contains("CAP 128 B/s"),"Active path limiting hop and capacity, not alternate verified route: " + palette)
+		check(instrument._capacity_summary.text == "CAP 128 B/s" and instrument._medium_states == [0,2,1],"Mixed route highlights HF limiter and dim VHF: " + palette)
+		var lamp_plans: Array = instrument._medium_lamp_plans()
+		check(lamp_plans[1].inks.face == Palettes.color(palette,"accent") and lamp_plans[2].inks.face == Palettes.color(palette,"active_bg") and lamp_plans[0].inks.face == Palettes.color(palette,"panel_alt"),"Three distinct palette-native lens levels: " + palette)
+		check(not lamp_plans[1].inks.on and not lamp_plans[2].inks.on,"Capacity lamps omit alarm markers: " + palette)
+		var tied := {"capacity_detail":{"rate":512,"segments":[{"kind":"NATIVE","id":"SAT-LR"},{"kind":"X-LINK"},{"kind":"VHF"}],"limiting":[{"kind":"X-LINK"},{"kind":"VHF"}]}}
+		instrument._sync_capacity_summary(tied)
+		check(instrument._medium_states == [2,0,2],"Satellite crosslink and VHF tied limits both bright: " + palette)
+		instrument._sync_capacity_summary({"capacity_detail":{"rate":2048,"segments":[{"kind":"NATIVE","id":"VHF-01"}],"limiting":[{"kind":"NATIVE","id":"VHF-01"}]}})
+		check(instrument._medium_states == [0,0,2],"Direct VHF route highlights native medium: " + palette)
 		instrument.refresh(fixture_snapshot,{})
 		# Detached presentation fixture: a STATUS report may be absent,
 		# current or stale independently of the connection and directory.
@@ -9750,6 +9761,7 @@ func _test_remote_node_interface() -> void:
 	layout_shell.free()
 	check(session.hf_command("disconnect").accepted and app._remote_node._connection.text.contains("OFFLINE"), "Loss of route keeps terminal open and visibly offline")
 	check(not app._remote_node._capacity_limit.visible and app._remote_node._capacity_limit.text.is_empty(),"Loss of path clears previous limiting hop")
+	check(app._remote_node._capacity_summary.text == "CAP --" and app._remote_node._medium_states == [0,0,0],"Loss of path clears capacity header")
 	_check_docked_map_projection(app, state)
 	check(app._remote_node._entry_buttons.has(id) and app._remote_node.caption(3).is_empty() and app._remote_node.caption(4) == "CANCEL", "Offline directory and partial transfer retained")
 	var offline := state.export_state()

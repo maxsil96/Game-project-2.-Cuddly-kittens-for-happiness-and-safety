@@ -1936,7 +1936,7 @@ func map_readings() -> Dictionary:
 			"configured": configuration.configured_for_use(id),
 			"connection": configuration.edge_reading(id),
 			"predicted": _predicted_edge(id, _now)}
-		for field in ["orbital_id", "crosslink"]:
+		for field in ["orbital_id", "crosslink", "band"]:
 			if definition.has(field):
 				edge[field] = definition[field]
 		edges[id] = edge
@@ -1997,7 +1997,13 @@ func readings() -> Dictionary:
 		nodes[id] = _node_reading(id)
 	var edges := {}
 	for id in _directory.edges:
-		var edge: Dictionary = _directory.edges[id].duplicate(true)
+		var definition: Dictionary = _directory.edges[id]
+		var edge := {}
+		# The large immutable schedule is consumed by prediction, not UI.
+		for field in definition:
+			if field != "projected_windows":
+				edge[field] = definition[field]
+		edge = edge.duplicate(true)
 		edge["configured"] = configuration.configured_for_use(id)
 		edge["connection"] = configuration.edge_reading(id)
 		edge["predicted"] = _predicted_edge(id, _now)

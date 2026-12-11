@@ -132,10 +132,7 @@ func catalogue_record(id: String, now: int) -> Dictionary:
 	if definition.is_empty():
 		return {}
 	var axis := Geometry.semi_major_axis(int(definition.rev))
-	var sites: Array[String] = []
-	for site in _known.remote_sites():
-		if object_id in _known.remote_ids(site):
-			sites.append(site)
+	var sites := world.known_orbital_sites(_known, object_id)
 	var peers: Array[String] = []
 	for edge in _known.crosslink_ids():
 		var pair := _known.crosslink_definition(edge)

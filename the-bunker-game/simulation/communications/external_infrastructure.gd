@@ -17,6 +17,7 @@ const EDGES := {
 	"T04": {"a": "RLY-01", "b": "RLY-04", "rate": 80, "latency": 1, "windows": []},
 	"T05": {"a": "RLY-01", "b": "RLY-02", "rate": 128, "latency": 1, "windows": []},
 }
+const Sweep = preload("res://simulation/communications/leo_strip_projection.gd")
 const AuthoredGround = preload("res://simulation/communications/authored_ground_directory.gd")
 const Catalogue = preload("res://simulation/communications/orbital_catalogue.gd")
 const RemoteConfiguration = preload("res://simulation/communications/network_remote_configuration.gd")
@@ -81,8 +82,8 @@ static func directory_for(catalogue: Catalogue = null, scenario_fixture: RefCoun
 		nodes[key] = {"kind": "ORBITAL", "position": Vector2(0.65 + float(serial % 5) * 0.075, 0.0),
 			"dishes": 0, "forward": true, "orbital_id": id, "designation": catalogue.definition(id).designation, "orbit_class": "HEO" if key.begins_with("HEO-") else "LEO"}
 	# Legacy remote contact windows belong to the legacy layout only.
-	# Authored scenarios retain local orbital objects/crosslinks but gain
-	# remote SAT edges only once the strip generator is integrated.
+	# Authored scenarios derive remote windows from known or actual ground
+	# definitions separately. Never consult actual equipment for predictions.
 	if authored_manifest.is_empty():
 		for site in catalogue.remote_sites():
 			for id in catalogue.remote_ids(site):
@@ -90,6 +91,25 @@ static func directory_for(catalogue: Catalogue = null, scenario_fixture: RefCoun
 				var edge_id := "S%02d%s" % [int(id.get_slice("-", 1)), "W" if site == "WX-01" else "R"]
 				edges[edge_id] = {"a": key, "b": site, "rate": 16384, "latency": 1,
 					"orbital_id": id, "site": site, "windows": []}
+	else:
+		var width := float(authored_manifest.get("coverage_width", Sweep.DEFAULT_WIDTH))
+		# Compute each satellite pass list once, then translate by site X.
+		# The resulting immutable schedules are used by both timed exchanges
+		# and known predictions; no orbital geometry work in the tick loop.
+		for id in catalogue.ids():
+			var key := catalogue.protocol_id(id)
+			if not key.begins_with("LEO-"):
+				continue
+			var passes := Sweep.passes(catalogue, id)
+			for site in ground.nodes:
+				var definition: Dictionary = nodes[site]
+				if definition.kind == "ORBITAL" or int(definition.dishes) <= 0:
+					continue
+				var anchor: Vector2 = definition.ground_anchor
+				var windows := Sweep.windows_for(passes, anchor.x, width)
+				var edge_id := "SAT:%s:%s" % [key, site]
+				edges[edge_id] = {"a": key, "b": site, "rate": 16384, "latency": 1,
+					"orbital_id": id, "site": site, "windows": [], "projected_windows": windows}
 	for id in catalogue.crosslink_ids():
 		var pair := catalogue.crosslink_definition(id)
 		edges[id] = {"a": catalogue.protocol_id(pair.a), "b": catalogue.protocol_id(pair.b), "rate": 512, "latency": 1, "crosslink": id, "windows": []}
@@ -100,6 +120,20 @@ static func directory_for(catalogue: Catalogue = null, scenario_fixture: RefCoun
 # the orbital membership; ground definitions stay with the selected scenario.
 func known_directory(catalogue: Catalogue, scenario_fixture: RefCounted = null) -> Dictionary:
 	return directory_for(catalogue, scenario_fixture, _authored_manifest, true)
+
+# A detached list from scenario-known definitions only, not receiver state.
+func known_orbital_sites(catalogue: Catalogue, id: String) -> Array[String]:
+	var sites: Array[String] = []
+	if _authored_manifest.is_empty():
+		for site in catalogue.remote_sites():
+			if id in catalogue.remote_ids(site):
+				sites.append(site)
+	elif catalogue.protocol_id(id).begins_with("LEO-"):
+		for site in _authored_manifest.initial_known.nodes:
+			if int(_authored_manifest.initial_known.nodes[site].dishes) > 0:
+				sites.append(site)
+	sites.sort()
+	return sites
 
 func has_authored_manifest() -> bool:
 	return not _authored_manifest.is_empty()
@@ -203,7 +237,9 @@ static func remaining_for(edge: Dictionary, catalogue: Catalogue, now: int) -> i
 	if edge.has("orbital_id"):
 		if catalogue == null:
 			return 0
-		var reading := catalogue.remote_contact(edge.orbital_id, edge.site, now)
+		if catalogue.protocol_id(edge.orbital_id).is_empty():
+			return 0
+		var reading := Catalogue.contact_at(edge.projected_windows, now, Catalogue.Baseline.SCENARIO_PHASE_OFFSET) if edge.has("projected_windows") else catalogue.remote_contact(edge.orbital_id, edge.site, now)
 		if reading.is_empty() or not reading.visible:
 			return 0
 		return -1 if reading.continuous else int(reading.seconds_remaining)

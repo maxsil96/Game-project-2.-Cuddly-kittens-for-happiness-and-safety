@@ -1,15 +1,17 @@
 name: Authored transport comparison
 
-# Branch-local investigation; no timing threshold.
+# On-demand matched investigation only; ordinary smoke remains automatic.
 on:
-  push:
-    branches: [comms-13-development]
-    paths:
-      - 'the-bunker-game/simulation/**'
-      - 'the-bunker-game/tests/authored_transport_benchmark.gd'
-      - 'benchmarks/tools/run_transport_comparison.py'
-      - '.github/workflows/authored-transport-benchmark.yml'
   workflow_dispatch:
+    inputs:
+      baseline:
+        description: 'Exact baseline commit SHA (available in repository history)'
+        required: true
+        type: string
+      require_equivalence:
+        description: 'Require exact cross-revision state for unchanged policy'
+        type: boolean
+        default: true
 
 permissions:
   contents: read
@@ -41,9 +43,15 @@ jobs:
           echo "$RUNNER_TEMP" >> "$GITHUB_PATH"
       - name: Compare exact revisions and profile
         shell: bash
+        env:
+          BASELINE: ${{ inputs.baseline }}
+          REQUIRE_EQUIVALENCE: ${{ inputs.require_equivalence }}
         run: |
           set -euo pipefail
-          python3 benchmarks/tools/run_transport_comparison.py --godot "Godot_v${GODOT_VERSION}-stable_linux.x86_64" --baseline ae4a72f18f8753ca8d0b9ba087bcec1c872c0994 --require-equivalence --output results
+          [[ "$BASELINE" =~ ^[0-9a-fA-F]{40}$ ]] || { echo "Supply an exact 40-character commit SHA"; exit 1; }
+          args=(--godot "Godot_v${GODOT_VERSION}-stable_linux.x86_64" --baseline "$BASELINE" --output results)
+          if [[ "$REQUIRE_EQUIVALENCE" == "true" ]]; then args+=(--require-equivalence); fi
+          python3 benchmarks/tools/run_transport_comparison.py "${args[@]}"
       - name: Preserve evidence
         if: always()
         uses: actions/upload-artifact@v4

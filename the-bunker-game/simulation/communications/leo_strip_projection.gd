@@ -74,3 +74,31 @@ static func windows_for(pass_records: Array[Dictionary], x: float, width: float 
 # Current absolute scenario-clock view, using the existing baseline offset.
 static func contact_at(pass_records: Array[Dictionary], x: float, now: int, width: float = DEFAULT_WIDTH) -> Dictionary:
 	return Catalogue.contact_at(windows_for(pass_records, x, width), now, Catalogue.Baseline.SCENARIO_PHASE_OFFSET)
+
+
+# Presentation projection of the SAME unwrapped passes used by windows_for.
+# Return only strips intersecting the full panorama at this absolute scenario
+# time. Preserve true boundaries (including off-map portions) so the painter
+# can clip without inventing a physical boundary at the crop edge.
+# Width can be very small in an authored draft: consider all cycle copies
+# that intersect the map, not just the nearest local pass.
+static func active_spans(pass_records: Array[Dictionary], now: int, width: float = DEFAULT_WIDTH) -> Array[Dictionary]:
+	assert(is_finite(width) and width > 0.0 and width <= MAP_WIDTH)
+	var result: Array[Dictionary] = []
+	var phase := float(Geometry.cycle_phase(now, Catalogue.Baseline.SCENARIO_PHASE_OFFSET))
+	var cycle := float(Geometry.CYCLE_SECONDS)
+	for p in pass_records:
+		var duration := float(p.end - p.start)
+		var velocity := float(p.direction) * width / duration
+		var initial_center := MERIDIAN_X - float(p.direction) * width * 0.5
+		var first := float(p.start) + (-width * 0.5 - initial_center) / velocity
+		var last := float(p.start) + (MAP_WIDTH + width * 0.5 - initial_center) / velocity
+		var lo := ceili((minf(first,last) - phase) / cycle)
+		var hi := floori((maxf(first,last) - phase) / cycle)
+		for copy in range(lo,hi+1):
+			var center := center_at(p,phase+float(copy)*cycle,width)
+			var left := center-width*0.5
+			var right := center+width*0.5
+			if right > 0.0 and left < MAP_WIDTH:
+				result.append({"left": left, "right": right, "direction": int(p.direction)})
+	return result

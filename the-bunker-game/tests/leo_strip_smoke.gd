@@ -26,6 +26,36 @@ func _initialize() -> void:
 	check(Sweep.windows_for(seam, 384.0) == [[Geometry.CYCLE_SECONDS - 190, Geometry.CYCLE_SECONDS + 290]], "Cycle seam preserved")
 	var overlapping: Array[Dictionary] = [{"start": 1000, "end": 1480, "direction": 1}, {"start": 1485, "end": 1965, "direction": -1}]
 	check(Sweep.windows_for(overlapping, 1344.0) == [[1240, 1725]], "Overlapping projections merged")
+
+	# Exact continuous display geometry from the same model: pre-AOS,
+	# AOS/LOS and post-LOS, both directions, and a cycle seam.
+	var offset: int = Catalogue.Baseline.SCENARIO_PHASE_OFFSET
+	var before := Sweep.active_spans(east,880-offset)
+	var after := Sweep.active_spans(east,1600-offset)
+	check(before.size() == 1 and is_equal_approx(before[0].right,624.0), "Eastbound strip before local AOS")
+	check(after.size() == 1 and is_equal_approx(after[0].left,1104.0), "Eastbound strip past local LOS")
+	var at_aos := Sweep.active_spans(east,1000-offset)
+	var at_los := Sweep.active_spans(east,1480-offset)
+	check(at_aos.size() == 1 and is_equal_approx(at_aos[0].right,Sweep.MERIDIAN_X), "Strip leading edge at local AOS")
+	check(at_los.size() == 1 and is_equal_approx(at_los[0].left,Sweep.MERIDIAN_X), "Strip trailing edge at local LOS")
+	var west_before := Sweep.active_spans(west,880-offset)
+	check(west_before.size() == 1 and west_before[0].direction == -1 and is_equal_approx(west_before[0].left,1104.0), "Westbound strip reverses direction")
+	check(Sweep.active_spans(east,500-offset).is_empty() and Sweep.active_spans(east,2700-offset).is_empty(), "No footprint outside panorama")
+	var seam_span := Sweep.active_spans(seam,-offset)
+	check(seam_span.size() == 1 and is_equal_approx(seam_span[0].right,764.0) and seam_span == Sweep.active_spans(seam,Geometry.CYCLE_SECONDS-offset), "Strip repeats across cycle seam")
+	var narrow := Sweep.active_spans(east,1000-offset,1.0)
+	check(narrow.size() > 1, "Narrow authored width considers all intersecting cycle copies")
+	check(Sweep.active_spans(overlapping,1500-offset).size() == 2, "Overlapping passes retain both footprints")
+	for direction_passes in [east,west]:
+		var typed_passes: Array[Dictionary] = []
+		typed_passes.assign(direction_passes)
+		for x in [384.0,864.0,1344.0]:
+			var window: Array = Sweep.windows_for(typed_passes,x)[0]
+			for phase in [int(window[0])-1,int(window[0])+1,int(window[1])-1,int(window[1])+1]:
+				var covered := false
+				for span in Sweep.active_spans(typed_passes,phase-offset):
+					covered = covered or (x > span.left and x < span.right)
+				check(covered == Catalogue.contact_at([window],phase-offset,offset).visible, "Footprint agrees with site prediction away from rounded boundary")
 	var catalogue := Catalogue.new(true)
 	var pass_count := 0
 	var east_count := 0
@@ -115,3 +145,24 @@ func _test_authored_edges(catalogue: Catalogue) -> void:
 	router.replace_known_catalogue(Catalogue.new(), aos)
 	check(router.readings().edges.has(id), "Reintroducing orbit regenerates stable edge")
 	check(not router.readings().edges[id].has("projected_windows"), "Full UI reading excludes schedule array")
+
+	# Readings expose compact active geometry, not pass lists or hidden
+	# equipment. Same timestamp is detached and catalogue changes clear it.
+	var pass_record: Dictionary = Sweep.passes(catalogue,"orbital-001")[0]
+	var sweep_now: int = int(pass_record.start) - Catalogue.Baseline.SCENARIO_PHASE_OFFSET
+	var no_links: Array[Dictionary] = []
+	router.refresh_local(sweep_now,no_links)
+	var projected: Dictionary = router.map_readings().leo_coverage
+	check(projected.has("LEO-001") and not projected.has("HEO-001"), "Known LEO coverage projection only")
+	check(projected == router.readings().leo_coverage, "Full and compact projections agree")
+	var expected := Sweep.active_spans(Sweep.passes(catalogue,"orbital-001"),sweep_now)
+	check(projected.get("LEO-001",[]) == expected, "Published strip uses canonical pass model")
+	projected["LEO-001"].clear()
+	check(router.map_readings().leo_coverage.get("LEO-001",[]) == expected, "Coverage publication is detached")
+	world.set_dishes("GTE-01",0)
+	check(router.map_readings().leo_coverage.get("LEO-001",[]) == expected, "Actual remote fault cannot change known footprint")
+	world.set_dishes("GTE-01",1)
+	router.replace_known_catalogue(reduced,sweep_now)
+	check(not router.map_readings().leo_coverage.has("LEO-001"), "Withdrawn known satellite loses footprint immediately")
+	router.replace_known_catalogue(Catalogue.new(),sweep_now)
+	check(router.readings().leo_coverage.get("LEO-001",[]) == expected, "Reintroduced known satellite restores prediction")

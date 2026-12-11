@@ -35,7 +35,8 @@ var _relay_seconds := 0
 var _uploads: Dictionary = {}
 
 # Explicit fixture and compiled manifest are separate scenario inputs.
-# Default remains the accepted legacy scenario until commissioning.
+# The application explicitly supplies the commissioned manifest; omitted
+# manifest retains the legacy regression scenario.
 func _init(catalogue: Catalogue = null, scenario_fixture: RefCounted = null, authored_manifest: Dictionary = {}) -> void:
 	assert(scenario_fixture == null or authored_manifest.is_empty(), "Choose one scenario input")
 	_scenario_fixture = scenario_fixture
@@ -81,6 +82,8 @@ static func directory_for(catalogue: Catalogue = null, scenario_fixture: RefCoun
 		var serial := int(id.get_slice("-", 1)) - 1
 		nodes[key] = {"kind": "ORBITAL", "position": Vector2(0.65 + float(serial % 5) * 0.075, 0.0),
 			"dishes": 0, "forward": true, "orbital_id": id, "designation": catalogue.definition(id).designation, "orbit_class": "HEO" if key.begins_with("HEO-") else "LEO"}
+	# Only the independently known directory needs presentation sweep metadata.
+	var coverage := {}
 	# Legacy remote contact windows belong to the legacy layout only.
 	# Authored scenarios derive remote windows from known or actual ground
 	# definitions separately. Never consult actual equipment for predictions.
@@ -101,6 +104,8 @@ static func directory_for(catalogue: Catalogue = null, scenario_fixture: RefCoun
 			if not key.begins_with("LEO-"):
 				continue
 			var passes := Sweep.passes(catalogue, id)
+			if known_only:
+				coverage[key] = passes
 			for site in ground.nodes:
 				var definition: Dictionary = nodes[site]
 				if definition.kind == "ORBITAL" or int(definition.dishes) <= 0:
@@ -113,7 +118,10 @@ static func directory_for(catalogue: Catalogue = null, scenario_fixture: RefCoun
 	for id in catalogue.crosslink_ids():
 		var pair := catalogue.crosslink_definition(id)
 		edges[id] = {"a": catalogue.protocol_id(pair.a), "b": catalogue.protocol_id(pair.b), "rate": 512, "latency": 1, "crosslink": id, "windows": []}
-	return {"nodes": nodes, "edges": edges}
+	var result := {"nodes": nodes, "edges": edges}
+	if known_only and not authored_manifest.is_empty():
+		result["coverage"] = {"width": float(authored_manifest.get("coverage_width", Sweep.DEFAULT_WIDTH)), "passes": coverage}
+	return result
 
 # The scenario supplies independent initial knowledge, not the actual world
 # directory or mutable equipment conditions. Catalogue revisions only change

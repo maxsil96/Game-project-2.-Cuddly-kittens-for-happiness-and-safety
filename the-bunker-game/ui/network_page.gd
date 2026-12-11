@@ -80,6 +80,9 @@ class NetworkMap extends Control:
 	var _ground_key: Array = []
 	var _terrain_layer: Node2D
 	var _terrain_key: Array = []
+	# Selected LEO only. Panorama-space layer; independent of retained marks.
+	var _coverage_layer: Node2D
+	var _coverage_key: Array = []
 	var _backdrop_layer: Node2D
 	var _backdrop_key: Array = []
 	var _frame_key: Array = []
@@ -121,6 +124,7 @@ class NetworkMap extends Control:
 		selection_id = id
 		_update_visibility()
 		_sync_ground_lines()
+		_sync_coverage()
 		_sync_node_hits()
 		var key := _visual_signature()
 		if key != _visual_key:
@@ -231,6 +235,11 @@ class NetworkMap extends Control:
 		_backdrop_layer.show_behind_parent = true
 		add_child(_backdrop_layer)
 		_backdrop_layer.draw.connect(_draw_backdrop)
+		_coverage_layer = Node2D.new()
+		_coverage_layer.name = "SelectedLEOCoverage"
+		_coverage_layer.show_behind_parent = true
+		add_child(_coverage_layer)
+		_coverage_layer.draw.connect(_draw_coverage)
 		_ground_lines_layer = Node2D.new()
 		_ground_lines_layer.name = "RetainedGroundConnections"
 		_ground_lines_layer.show_behind_parent = true
@@ -257,6 +266,7 @@ class NetworkMap extends Control:
 		mouse_exited.connect(_clear_hover)
 		_viewport_resized(true)
 		_sync_ground_lines()
+		_sync_coverage()
 		if _initial_pan_pending:
 			call_deferred("_schedule_initial_pan")
 
@@ -733,6 +743,48 @@ class NetworkMap extends Control:
 			_frame_key = next_frame
 			_border_layer.queue_redraw()
 
+
+	# Only a directly selected, known ordinary LEO gets a footprint.
+	# No selection or outside-panorama contact produces no draw commands.
+	func _sync_coverage() -> void:
+		if not is_instance_valid(_coverage_layer):
+			return
+		var key: Array = []
+		if snapshot.get("authored_layout", false) and selection_kind == "node":
+			var definition: Dictionary = snapshot.get("nodes",{}).get(selection_id,{}).get("definition",{})
+			if definition.get("orbit_class","") == "LEO":
+				var spans: Array = snapshot.get("leo_coverage",{}).get(selection_id,[])
+				if not spans.is_empty():
+					key = [palette_id,selection_id,spans.duplicate(true)]
+		if key != _coverage_key:
+			_coverage_key = key
+			_coverage_layer.queue_redraw()
+
+	func _draw_coverage() -> void:
+		if _coverage_key.is_empty():
+			return
+		var capture: Profiler = draw_profiler_source.call() if draw_profiler_source.is_valid() else null
+		if capture != null:
+			capture.begin_scope("ui.network_draw_coverage")
+		var ink := Colors.color(palette_id,"accent")
+		var fill := Color(ink,0.10)
+		var boundary := Color(ink,0.65)
+		# Ground map only: retain fixed HEO/LEO rows and caption space.
+		const TOP := 150.0
+		for span in _coverage_key[2]:
+			var left := maxf(0.0,float(span.left))
+			var right := minf(PANORAMA.x,float(span.right))
+			if right <= left:
+				continue
+			_coverage_layer.draw_rect(Rect2(left,TOP,right-left,PANORAMA.y-TOP),fill)
+			for x in [float(span.left),float(span.right)]:
+				if x >= 0.0 and x <= PANORAMA.x:
+					_dash(Vector2(x,TOP),Vector2(x,PANORAMA.y),boundary,1.2,6.0,_coverage_layer)
+			# Short top rule is not a native-session/route indicator.
+			_coverage_layer.draw_line(Vector2(left,TOP),Vector2(right,TOP),boundary,1.0,true)
+		if capture != null:
+			capture.end_scope()
+
 	func _draw_terrain_panorama() -> void:
 		if not snapshot.get("authored_layout", false) or snapshot.is_empty():
 			return
@@ -886,6 +938,9 @@ class NetworkMap extends Control:
 		var origin := Vector2(maxf(0.0, size.x - visible_extent().x * factor) * 0.5, 0.0)
 		_ground_lines_layer.position = origin - Vector2(pan * factor, 0)
 		_ground_lines_layer.scale = Vector2.ONE * factor
+		if is_instance_valid(_coverage_layer):
+			_coverage_layer.position = _ground_lines_layer.position
+			_coverage_layer.scale = _ground_lines_layer.scale
 
 	# Publication and selection changes may alter the retained membership or
 	# palette/status. Pan and resize only translate/scale this draw list.
@@ -2584,6 +2639,9 @@ func _refresh_selection() -> void:
 				if contact.id == selected_id:
 					_detail.text += "\nPRED %s %d s" % ["LOS" if contact.visible else "AOS", contact.seconds_remaining if contact.visible else contact.seconds_to_start]
 					break
+		if _snapshot.get("authored_layout",false) and node.definition.get("orbit_class","") == "LEO":
+			var in_map: bool = _snapshot.get("leo_coverage",{}).has(selected_id)
+			_detail.text += "\nPREDICTED COVERAGE: " + ("IN REGION" if in_map else "OUTSIDE REGION")
 		var age := "--" if node.verified_at < 0 else "%d s ago" % maxi(0,now-int(node.verified_at))
 		_record.text = "LAST VERIFIED %s" % age
 		if not node.report.is_empty():

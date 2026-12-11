@@ -9770,6 +9770,55 @@ func _test_authored_playable_map() -> void:
 	map.refresh(snapshot, current, "node", "MERIDIAN", earlier)
 	check(map._ground_lines_key == line_key and map._retained_ground_ids.has(edge_id), "Returning to overview recovers retained linework")
 
+	# Use a detached deterministic reading for display lifetime/transform
+	# tests. The projection itself is independently checked in leo smoke.
+	check(map._coverage_key.is_empty(), "Unselected satellites draw no footprint")
+	var coverage_snapshot := snapshot.duplicate(true)
+	var leo := "LEO-001"
+	var spans: Array[Dictionary] = [{"left": 480.0,"right": 1440.0,"direction": 1}]
+	coverage_snapshot.leo_coverage = {leo: spans}
+	map.show_all_satellites = true
+	map.refresh(coverage_snapshot,current,"node","MERIDIAN",earlier)
+	check(map._coverage_key.is_empty(), "ALL SAT does not enable coverage")
+	map.refresh(coverage_snapshot,current,"node",leo,earlier)
+	check(map._coverage_key.size() == 3 and map._coverage_key[1] == leo and map._coverage_key[2] == spans, "Selected known LEO footprint")
+	check(map._coverage_layer.show_behind_parent and map._coverage_layer.get_index() > map._backdrop_layer.get_index() and map._coverage_layer.get_index() < map._ground_lines_layer.get_index(), "Coverage above terrain below connections and glyphs")
+	await process_frame
+	await process_frame
+	var coverage_key: Array = map._coverage_key
+	var coverage_draws := {"count": 0}
+	map._coverage_layer.draw.connect(func(): coverage_draws.count += 1)
+	map.set_pan(800.0)
+	await process_frame
+	await process_frame
+	check(is_same(coverage_key,map._coverage_key) and coverage_draws.count == 0 and map._coverage_layer.position == map._ground_lines_layer.position, "Pan translates coverage without regenerating")
+	map.size = map.size + Vector2(0,5)
+	check(map._coverage_layer.scale == map._ground_lines_layer.scale, "Resize preserves coverage transform")
+	var moved := coverage_snapshot.duplicate(true)
+	moved.leo_coverage[leo][0].left += 10.0
+	moved.leo_coverage[leo][0].right += 10.0
+	map.refresh(moved,current,"node",leo,earlier)
+	check(map._coverage_key != coverage_key and map._coverage_key[2][0].left == 490.0, "New scenario-time projection updates only coverage geometry")
+	map.refresh(moved,current,"node","HEO-001",earlier)
+	check(map._coverage_key.is_empty(), "HEO has no ordinary strip")
+	map.refresh(moved,current,"node",edge.a,earlier)
+	check(map._coverage_key.is_empty(), "Ground selection has no strip")
+	var outside := moved.duplicate(true)
+	outside.leo_coverage.clear()
+	map.refresh(outside,current,"node",leo,earlier)
+	check(map._coverage_key.is_empty(), "Selected LEO outside region has no strip")
+	var withdrawn := moved.duplicate(true)
+	withdrawn.nodes.erase(leo)
+	# Exercise the selection boundary without dangling synthetic edges.
+	for edge_key in withdrawn.edges.keys():
+		if leo in [withdrawn.edges[edge_key].a,withdrawn.edges[edge_key].b]:
+			withdrawn.edges.erase(edge_key)
+	map.refresh(withdrawn,current,"node",leo,earlier)
+	check(map._coverage_key.is_empty(), "Unknown/withdrawn LEO cannot draw stale footprint")
+	map.show_all_satellites = false
+	map.refresh(snapshot,current,"node","MERIDIAN",earlier)
+
+
 	for id in state.external_world.directory().nodes:
 		if not known.nodes.has(id):
 			check(not snapshot.nodes.has(id), "No hidden ground/orbital truth")

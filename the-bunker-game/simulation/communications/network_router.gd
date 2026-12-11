@@ -9,6 +9,7 @@ const STATUS_REPORT_TTL := 300
 const Infrastructure = preload("res://simulation/communications/external_infrastructure.gd")
 var _world: Infrastructure
 const Catalogue = preload("res://simulation/communications/orbital_catalogue.gd")
+const Sweep = preload("res://simulation/communications/leo_strip_projection.gd")
 const LocalConfiguration = preload("res://simulation/communications/network_local_configuration.gd")
 const ConnectionRecords = preload("res://simulation/communications/network_connection_records.gd")
 const RemoteServices = preload("res://simulation/communications/remote_service_records.gd")
@@ -55,6 +56,9 @@ var _event_sequence := 0
 var _adjacency: Dictionary = {}
 var _prediction_time := -1
 var _prediction_cache: Dictionary = {}
+# Presentation only: one compact known-geometry projection per timestamp.
+var _coverage_time := -1
+var _coverage_cache: Dictionary = {}
 # Bounded candidate policy, not a hop or network-size limit. Each search
 # expands at most its label quota per node per physical uplink. Distinct
 # metrics retain fast small/large exchanges and long-window alternatives.
@@ -97,6 +101,8 @@ func _clear_path_cache() -> void:
 	_path_cache_ready = false
 
 func _rebuild_route_index() -> void:
+	_coverage_time = -1
+	_coverage_cache.clear()
 	_path_structure_cache.clear()
 	_adjacency.clear()
 	_zero_edge_bytes.clear()
@@ -1962,6 +1968,23 @@ func _node_reading(id: String, full: bool = true) -> Dictionary:
 # exact displayed status/path, not command eligibility, candidate lists,
 # service reports or event history. The docked map uses the same drawing
 # contract as NETWORK, including other destinations and in-progress chains.
+
+# Derive only current footprints from the immutable known pass metadata.
+# No mutable world state, route evidence or equipment readings participate.
+# Do not publish schedules or cache across known-catalogue replacement.
+func _coverage_readings() -> Dictionary:
+	if _coverage_time != _now:
+		_coverage_time = _now
+		_coverage_cache.clear()
+		var coverage: Dictionary = _directory.get("coverage", {})
+		if not coverage.is_empty():
+			for id in coverage.passes:
+				var passes: Array[Dictionary] = coverage.passes[id]
+				var spans := Sweep.active_spans(passes,_now,float(coverage.width))
+				if not spans.is_empty():
+					_coverage_cache[id] = spans
+	return _coverage_cache.duplicate(true)
+
 func map_readings() -> Dictionary:
 	if profiler != null:
 		profiler.begin_scope("network.map_readings")
@@ -1988,6 +2011,7 @@ func map_readings() -> Dictionary:
 		result["authored_layout"] = true
 		result["monitoring_posts"] = _world.known_monitoring_posts()
 		result["native_candidates"] = _world.known_local_links()
+		result["leo_coverage"] = _coverage_readings()
 	if profiler != null:
 		profiler.end_scope()
 	return result
@@ -2064,6 +2088,7 @@ func readings() -> Dictionary:
 		result["authored_layout"] = true
 		result["monitoring_posts"] = _world.known_monitoring_posts()
 		result["native_candidates"] = _world.known_local_links()
+		result["leo_coverage"] = _coverage_readings()
 	if profiler != null:
 		profiler.end_scope()
 	return result
@@ -2130,6 +2155,8 @@ func restore_state(snapshot: Dictionary, now: int, links: Array[Dictionary], bin
 	_route_traffic_interval = -1
 	# Restore may replace configuration, links and time on an existing owner.
 	# Derived route data is not part of the save schema.
+	_coverage_time = -1
+	_coverage_cache.clear()
 	_prediction_time = -1
 	_prediction_cache.clear()
 	_path_structure_cache.clear()

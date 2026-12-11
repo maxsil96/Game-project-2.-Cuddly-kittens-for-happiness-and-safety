@@ -55,8 +55,12 @@ class ControlStudy:
 	const Satellite = preload("res://ui/satellite_page.gd")
 	const CANVAS := Vector2(960,450)
 	const HEADER := Rect2(4,4,952,38)
-	const PATH := Rect2(4,47,952,41)
-	const PLOT := Rect2(4,94,350,312)
+	const PATH := Rect2(360,47,596,41)
+	const PLOT := Rect2(4,47,350,359)
+	const SKY_DISPLAY := Rect2(8,65,342,334)
+	const CONTACT_DISPLAY := Rect2(367,114,196,157)
+	const CONFIGURED_DISPLAY := Rect2(367,283,196,78)
+	const PATH_NODES := [Rect2(368,53,180,29),Rect2(568,53,180,29),Rect2(768,53,180,29)]
 	const CONTACTS := Rect2(360,94,210,312)
 	const MODE := Rect2(576,94,380,73)
 	const POINTING := Rect2(576,173,380,91)
@@ -76,15 +80,16 @@ class ControlStudy:
 	var generation := 0
 	var feedback := "COMMAND CHANNEL READY / STUDY ONLY"
 	var sky: Satellite.SkyPlot
-	var caps: Array[Cap] = []
+	var caps: Array[Button] = []
+	var contact_rows: Array[Button] = []
 	var contacts: Array[Dictionary] = []
 
 	func _ready() -> void:
 		texture_filter = CanvasItem.TEXTURE_FILTER_NEAREST
 		mouse_filter = Control.MOUSE_FILTER_STOP
 		sky = Satellite.SkyPlot.new()
-		sky.position = Vector2(12,115)
-		sky.size = Vector2(334,280)
+		sky.position = SKY_DISPLAY.position+Vector2(4,3)
+		sky.size = SKY_DISPLAY.size-Vector2(8,7)
 		sky.palette_id = palette_id
 		sky.add_theme_font_override("font",P.technical_font())
 		add_child(sky)
@@ -115,7 +120,10 @@ class ControlStudy:
 			sky._sync_grid()
 			sky.queue_redraw()
 		for b in caps:
-			b.palette_id = id
+			if b is Cap:
+				b.palette_id = id
+		for row in contact_rows:
+			_style_contact_row(row)
 		queue_redraw()
 
 	func _ink(role: String) -> Color:
@@ -131,6 +139,56 @@ class ControlStudy:
 		draw_rect(rect,_ink("border"),false)
 		if not caption.is_empty():
 			_text(Rect2(rect.position+Vector2(7,1),Vector2(rect.size.x-14,15)),caption,10,"muted")
+
+	# Dark terminal faces in the dark palettes; retain the established
+	# light-palette contrast hierarchy for Avionics White.
+	func _display_face() -> Color:
+		var base := _ink("background")
+		return base.darkened(0.55) if base.get_luminance() < 0.5 else base.darkened(0.06)
+
+	func _register_display(rect: Rect2) -> void:
+		D.draw_display_housing(self,rect,palette_id)
+		draw_rect(rect.grow(-3.0),_display_face())
+
+	func _style_contact_row(row: Button) -> void:
+		var configured: bool = row.get_meta("contact_id") == target
+		var pending: bool = row.get_meta("contact_id") == candidate
+		for state in ["normal","hover","pressed","disabled","focus"]:
+			var style := StyleBoxFlat.new()
+			style.bg_color = _ink("active_bg") if configured else _display_face()
+			style.border_color = _ink("accent") if configured or pending else Color.TRANSPARENT
+			if state in ["hover","pressed","focus"] and not row.disabled:
+				style.bg_color = _ink("active_bg") if state == "pressed" else _ink("panel_alt")
+				style.border_color = _ink("accent") if configured or pending else _ink("border_bright")
+			style.set_border_width_all(1)
+			style.content_margin_left = 6
+			style.content_margin_right = 6
+			style.content_margin_top = 0
+			style.content_margin_bottom = 0
+			row.add_theme_stylebox_override(state,style)
+		var ink := _ink("text_bright" if configured or pending else "text")
+		for role in ["font_color","font_hover_color","font_pressed_color","font_focus_color"]:
+			row.add_theme_color_override(role,ink)
+		row.add_theme_color_override("font_disabled_color",ink if configured or pending else _ink("muted"))
+
+	func _contact_row(rect: Rect2,id: String,caption: String) -> void:
+		var row := Button.new()
+		row.text = caption
+		row.set_meta("contact_id",id)
+		row.set_meta("authored_rect",rect)
+		row.focus_mode = Control.FOCUS_NONE
+		row.clip_text = true
+		row.alignment = HORIZONTAL_ALIGNMENT_LEFT
+		row.add_theme_font_override("font",P.technical_font())
+		row.add_theme_font_size_override("font_size",11)
+		row.disabled = not _can_select()
+		add_child(row)
+		_style_contact_row(row)
+		row.position = rect.position
+		row.size = rect.size
+		caps.append(row)
+		contact_rows.append(row)
+		row.pressed.connect(_choose_contact.bind(id))
 
 	func _window(rect: Rect2, value: String, unit: String, role: String = "text_bright", fs: int = 17) -> void:
 		var fields := [[value,"number" if value != "--" else "text",role]]
@@ -280,20 +338,21 @@ class ControlStudy:
 			remove_child(b)
 			b.queue_free()
 		caps.clear()
+		contact_rows.clear()
 		_cap(Rect2(535,9,98,28),"SAT-01",set_terminal.bind(0),terminal != 0,true,terminal == 0)
 		_cap(Rect2(639,9,98,28),"SAT-02",set_terminal.bind(1),terminal != 1,true,terminal == 1)
 		_cap(Rect2(743,9,98,28),"CATALOGUE",_notice.bind("CATALOGUE"),not rack_preview and candidate.is_empty())
 		_cap(Rect2(847,9,98,28),"SAT DATA",_notice.bind("SAT DATA"),not rack_preview and candidate.is_empty())
 		var rack_name := rack if not rack.is_empty() else "UNASSIGNED"
-		_cap(Rect2(18,53,270,29),rack_name+" / "+("RESERVED" if _linked() else "CONFIGURED" if not rack.is_empty() else "NO ROUTE"),_open_rack,not _linked() and candidate.is_empty() and not rack_preview)
-		_cap(Rect2(345,53,270,29),_id()+" / "+("LINKED" if _linked() else "READY"),_notice.bind("SAT DATA"),not rack_preview and candidate.is_empty())
-		_cap(Rect2(672,53,270,29),target+" / "+("TX" if _tx() else "CARRIER" if _linked() else "PREDICTED"),_choose_contact.bind(target),_can_select())
+		_cap(PATH_NODES[0],rack_name+" / "+("RESERVED" if _linked() else "CONFIGURED" if not rack.is_empty() else "NO ROUTE"),_open_rack,not _linked() and candidate.is_empty() and not rack_preview)
+		_cap(PATH_NODES[1],_id()+" / "+("LINKED" if _linked() else "READY"),_notice.bind("SAT DATA"),not rack_preview and candidate.is_empty())
+		_cap(PATH_NODES[2],target+" / "+("TX" if _tx() else "CARRIER" if _linked() else "PREDICTED"),_choose_contact.bind(target),_can_select())
 		var rows := contacts.slice(5) if _lr() else contacts.slice(0,5)
 		for i in range(rows.size()):
 			var item: Dictionary = rows[i]
 			var id: String = item.id
 			var caption := id+" / "+_prediction(item)
-			_cap(Rect2(367,118+float(i)*31,196,27),caption,_choose_contact.bind(id),_can_select(),true,id == target or id == candidate)
+			_contact_row(Rect2(372,120+float(i)*29,186,26),id,caption)
 		if not candidate.is_empty():
 			_cap(Rect2(367,369,196,27),"CANCEL TARGET",_cancel)
 		elif _lr():
@@ -333,21 +392,23 @@ class ControlStudy:
 		_text(Rect2(12,24,515,15),"LONG RANGE / "+("TX" if _tx() else "RX") if _lr() else "STANDARD OPERATION",10,"muted")
 		_frame(PATH)
 		var route_ink := _ink("accent" if _linked() else "muted")
-		for segment in [Vector2(288,345),Vector2(615,672)]:
-			if segment.x == 288 and rack.is_empty():
+		for segment in [Vector2(PATH_NODES[0].end.x,PATH_NODES[1].position.x),Vector2(PATH_NODES[1].end.x,PATH_NODES[2].position.x)]:
+			if segment.x == PATH_NODES[0].end.x and rack.is_empty():
 				continue
 			if _linked():
 				draw_line(Vector2(segment.x,68),Vector2(segment.y,68),route_ink,1.5)
 			else:
 				draw_dashed_line(Vector2(segment.x,68),Vector2(segment.y,68),route_ink,1.0,5.0)
 		_frame(PLOT,"SKY POSITION / PREDICTED CONTACTS")
-		D.draw_display_housing(self,Rect2(8,112,342,287),palette_id)
+		D.draw_display_housing(self,SKY_DISPLAY,palette_id)
 		_frame(CONTACTS,"CONTACT REGISTER")
+		_register_display(CONTACT_DISPLAY)
+		_register_display(CONFIGURED_DISPLAY)
 		if _lr():
 			_text(Rect2(368,184,194,15),"HEO SELECTION ONLY",10,"muted")
 			_text(Rect2(368,200,194,15),"LEO MARKERS / PREDICTION",10,"muted")
 		var inspected := _contact(candidate if not candidate.is_empty() else target)
-		_frame(Rect2(367,283,196,78),"PENDING CONTACT" if not candidate.is_empty() else "CONFIGURED CONTACT")
+		_text(Rect2(375,286,180,14),"PENDING CONTACT" if not candidate.is_empty() else "CONFIGURED CONTACT",10,"muted")
 		_text(Rect2(375,301,180,22),inspected.id,16,"text_bright")
 		_text(Rect2(375,324,180,17),_prediction(inspected),12)
 		_text(Rect2(375,343,180,15),"RESELECT TO CONFIRM" if not candidate.is_empty() else ("DROP / HOLD FIRST" if _linked() else "SELECT TWICE"),10,"muted")
@@ -399,8 +460,16 @@ class ControlStudy:
 			for j in range(i):
 				if sections[i].intersects(sections[j]):
 					issues.append("section overlap")
-		if not PLOT.encloses(Rect2(sky.position,sky.size)):
-			issues.append("sky outside plot")
+		if not PLOT.encloses(SKY_DISPLAY) or not SKY_DISPLAY.grow(-2.0).encloses(Rect2(sky.position,sky.size)):
+			issues.append("sky outside display")
+		if not CONTACTS.encloses(CONTACT_DISPLAY) or not CONTACTS.encloses(CONFIGURED_DISPLAY) or CONTACT_DISPLAY.intersects(CONFIGURED_DISPLAY):
+			issues.append("contact display geometry")
+		for node in PATH_NODES:
+			if not PATH.encloses(node):
+				issues.append("path node outside compact header")
+		for row in contact_rows:
+			if row is Cap or not CONTACT_DISPLAY.grow(-3.0).encloses(Rect2(row.position,row.size)):
+				issues.append("contact row not flat or outside display")
 		for i in range(caps.size()):
 			var rect := Rect2(caps[i].position,caps[i].size)
 			if rect != caps[i].get_meta("authored_rect",Rect2()):

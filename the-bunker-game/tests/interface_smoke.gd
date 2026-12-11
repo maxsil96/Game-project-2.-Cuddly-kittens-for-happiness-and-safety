@@ -95,10 +95,15 @@ func _run() -> void:
 			for terminal in range(2):
 				sat_study.set_terminal(terminal)
 				await process_frame
+				check(sat_study.sky.size.y > 320 and sat_study.PLOT.position.y == sat_study.PATH.position.y and sat_study.PATH.position.x == sat_study.CONTACTS.position.x,"SAT CTRL expanded sky and compact right-side path")
+				check(sat_study.contact_rows.size() == (2 if fixture == 3 else 5),"SAT CTRL flat register shows compatible contact rows")
+				var selected_row: Button = sat_study.contact_rows[0]
+				check(selected_row.get_theme_stylebox("disabled").bg_color == Palettes.color(palette,"active_bg") and selected_row.get_theme_stylebox("disabled").border_color == Palettes.color(palette,"accent"),"Configured contact remains highlighted even when inhibited")
 				check(sat_study.geometry_issues().is_empty(),"SAT CTRL workshop geometry / %s / %d / %d: %s" % [palette,fixture,terminal,str(sat_study.geometry_issues())])
 				if fixture == 0:
 					sat_study._choose_contact("LEO-004")
 					check(sat_study.candidate == "LEO-004" and sat_study.target == "LEO-017","SAT CTRL synthetic preview retains configured contact")
+					check(sat_study.contact_rows[0].get_theme_stylebox("normal").bg_color == Palettes.color(palette,"active_bg") and sat_study.contact_rows[1].get_theme_stylebox("normal").border_color == Palettes.color(palette,"accent") and sat_study.contact_rows[1].get_theme_stylebox("normal").bg_color != Palettes.color(palette,"active_bg"),"Configured fill and pending outline remain distinct")
 					sat_study._cancel()
 					sat_study._open_rack()
 					await process_frame

@@ -9896,8 +9896,17 @@ func _test_authored_playable_map() -> void:
 	await process_frame
 	comms = app._communications
 	check(comms._pair_notice_rows().is_empty(), "Independent dishes have no paired notice")
+	check(not comms._lr_mode_active() and comms._annunciator_key[comms.SAT_LR_ANNUNCIATOR] == CommsConditions.State.INACTIVE, "Standard mode leaves SAT-LR lamp unlit")
+	var independent_signature: Array = comms._body_keys["SAT-01"].duplicate(true)
 	var paired: Dictionary = app.station_session.satellite_command("mode", "SAT-01", "LONG RANGE")
 	check(paired.accepted and comms._coupled(), "Authored COMMS enters paired mode while VHF is linked")
+	check(comms._lr_mode_active() and comms._annunciator_key[comms.SAT_LR_ANNUNCIATOR] == CommsConditions.State.CONFIRMED and not comms._uplink_data("SAT-01").active, "SAT-LR lamp reflects selected mode before a link exists")
+	check(comms._body_keys["SAT-01"] != independent_signature, "Mode change invalidates retained dish artwork")
+	for id in ["SAT-01","SAT-02"]:
+		var area: Rect2 = comms._lr_mode_area(id)
+		var port: Button = comms._controls[id+"/port"]
+		var power: Button = comms._controls[id+"/power"]
+		check(comms._antenna_bay_rect(id).encloses(area) and not area.intersects(Rect2(port.position,port.size)) and not area.intersects(Rect2(power.position,power.size)) and not area.intersects(comms.ROUTE_CORRIDOR), "LR MODE legend clears socket, cap and routes")
 	var notice_rows: Array[Rect2] = comms._pair_notice_rows()
 	check(notice_rows.size() == 2, "Paired notices use two vacated bank slots")
 	if notice_rows.size() == 2:
@@ -9911,6 +9920,7 @@ func _test_authored_playable_map() -> void:
 	check(comms._uplink_data("SAT-01").rack == "NET-01" and comms._uplink_data("SAT-02").rack == "NET-01" and comms._uplink_data("VHF-01").rack == "NET-02", "Paired routes coexist with independent VHF route")
 	var standard: Dictionary = app.station_session.satellite_command("mode", "SAT-01", "STANDARD")
 	check(standard.accepted and comms._pair_notice_rows().is_empty() and comms._controls["SAT-02/assign"].visible, "Standard mode restores independent bank")
+	check(not comms._lr_mode_active() and comms._annunciator_key[comms.SAT_LR_ANNUNCIATOR] == CommsConditions.State.INACTIVE, "Leaving long range clears mode legends and lamp")
 
 	# The default authored application must use its scenario identity for
 	# all slot-register and confirmation operations, not the legacy ID.

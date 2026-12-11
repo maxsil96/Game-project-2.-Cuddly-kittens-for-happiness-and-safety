@@ -59,6 +59,7 @@ const DETAIL_WIDTH := 200.0
 const ANNUNCIATOR_COLUMNS := 2
 const ANNUNCIATOR_ROWS := 5
 const ANNUNCIATOR_CAPTIONS := ["ELEC PWR", "HEAT PWR", "POST FAIL", "ICE LOCK", "DRV FAIL"]
+const SAT_LR_ANNUNCIATOR := 5 # First spare, top of right column.
 const ACTIVITY_LEFT := 758.0
 const ACTIVITY_WIDTH := 192.0
 const ACTIVITY_ROW_TOP := 324.0
@@ -1759,6 +1760,15 @@ func _local_status_area(id: String, baseline: Vector2) -> Rect2:
 	var boundary := float(ANTENNAS.find(id))*COLUMN_WIDTH+158.0
 	return Rect2(baseline-Vector2(0,10),Vector2(minf(48.0,boundary-baseline.x-2.0),12))
 
+# A local mode legend, separate from RF lock and processor reservation.
+# Use the free space immediately right of the physical data socket.
+func _lr_mode_area(id: String) -> Rect2:
+	var port := _routing_port(id)
+	return Rect2(port + Vector2(13,-9), Vector2(59,12))
+
+func _lr_mode_active() -> bool:
+	return authored_radios and _coupled()
+
 func _draw_mechanical(target: Control, id: String, s: Dictionary) -> void:
 	var band := _ice_band(s.get("ice"))
 	for segment in _hatches(id,band):
@@ -2214,7 +2224,7 @@ func _equipment_signature(unit: Dictionary) -> Array:
 		var sat: Dictionary = _sat_snapshot[id]
 		key.append([_ice_band(sat.get("ice")), sat.get("ice_interlock"), _stale_ice.has(id), sat.get("motion"),
 			sat.get("azimuth_deg") != null, sat.get("measurement", {}).get("carrier", false),
-			posmod(_scenario_now, 3) if sat.get("motion") in ["SLEW", "PREPOSITION"] else 0])
+			posmod(_scenario_now, 3) if sat.get("motion") in ["SLEW", "PREPOSITION"] else 0, _lr_mode_active()])
 	elif _is_radio(id):
 		key.append(_radio_snapshot(id).get("measurement", {}).get("carrier", false))
 	return key
@@ -2323,6 +2333,8 @@ func _draw_equipment(target: Control, unit: Dictionary) -> void:
 		var s: Dictionary = _sat_snapshot[id]
 		_draw_mechanical(target, id,s)
 		_draw_rf(target, id,s.measurement)
+		if _lr_mode_active():
+			InstrumentDraw.draw_local_status(target,_lr_mode_area(id),"LR MODE",palette_id,"accent")
 	elif _is_radio(id):
 		_draw_rf(target, id,_radio_snapshot(id).get("measurement",{}))
 	if id == selected_id or (not _assignment.is_empty() and id in RACKS and id != _assignment_original):
@@ -2336,13 +2348,16 @@ func _refresh_annunciators(active_alerts: Array[Dictionary]) -> void:
 	var key: Array = []
 	for category in Conditions.CATEGORIES:
 		key.append(report[category].state)
+	# A mode lamp is presentation-only; never add a fault category or alert.
+	if authored_radios:
+		key.append(Conditions.State.CONFIRMED if _lr_mode_active() else Conditions.State.INACTIVE)
 	_annunciator_report = report
 	if key != _annunciator_key:
 		_annunciator_key = key
 		_annunciator_canvas.queue_redraw()
 
 func _annunciator_cell(index: int) -> Rect2:
-	# Fill down the left column first; the right column remains reserved.
+	# Fill down the left column first; the right begins with SAT-LR in authored mode.
 	var cell := InstrumentDraw.compact_matrix_cell(index)
 	cell.position += ANNUNCIATOR_FRAME.position
 	return cell
@@ -2356,11 +2371,12 @@ func _draw_annunciators() -> void:
 	var plans: Array = []
 	for i in range(ANNUNCIATOR_COLUMNS * ANNUNCIATOR_ROWS):
 		var rect := _annunciator_cell(i)
-		var defined := i < Conditions.CATEGORIES.size()
+		var mode_lamp := authored_radios and i == SAT_LR_ANNUNCIATOR
+		var defined := i < Conditions.CATEGORIES.size() or mode_lamp
 		var state: int = _annunciator_key[i] if defined and i < _annunciator_key.size() else Conditions.State.INACTIVE
-		var caption: String = ANNUNCIATOR_CAPTIONS[i] if defined else "RSVD %02d" % (i+1)
-		var role := "" if state == Conditions.State.INACTIVE else "alert_caution"
-		# Spare positions never receive a state or backlighting.
+		var caption: String = "SAT-LR" if mode_lamp else (ANNUNCIATOR_CAPTIONS[i] if defined else "RSVD %02d" % (i+1))
+		var role := "" if state == Conditions.State.INACTIVE else ("accent" if mode_lamp else "alert_caution")
+		# A mode lamp uses normal operating ink, not fault/caution ink.
 		plans.append(InstrumentDraw.compact_annunciator_plan(rect,caption,palette_id,role,9,state == Conditions.State.STALE,not defined))
 	InstrumentDraw.draw_compact_annunciator_bank(_annunciator_canvas,plans,true)
 	InstrumentDraw.draw_centered_label(_annunciator_canvas, _annunciator_legend_rect(), "! ACTIVE / ? STALE", _ink("muted"), 9)

@@ -262,7 +262,7 @@ func _ready() -> void:
 			var y := ACTIVITY_ROW_TOP+float(i)*ACTIVITY_ROW_PITCH
 			_download_rows.append(_placed_label(Rect2(838,y,112,13),9,"text_bright"))
 			_download_phases.append(_placed_label(Rect2(838,y+12,112,13),9,"text"))
-	_make_button("activity", "network", Rect2(710,416,240,19) if authored_radios else Rect2(_activity_left(),416,_activity_width(),19))
+	_make_button("activity", "network", Rect2(710,416,246,19) if authored_radios else Rect2(_activity_left(),416,_activity_width(),19))
 	_set_control(_controls["activity/network"], "NETWORK / ACTIVITY", {"domain":"navigation", "action":"network", "target":"", "value":""}, true)
 	# Use the actual line height (including font metrics), not a 12-unit
 	# nominal label inside a 13-unit strip.
@@ -1875,6 +1875,43 @@ func _lr_mode_area(id: String) -> Rect2:
 func _lr_mode_active() -> bool:
 	return authored_radios and _coupled()
 
+# Fixed satellite status rail in the transparent upper margin of the
+# authored dish. The silhouette begins below it; no art/hit/cache changes.
+func _sat_status_area(id: String, mechanical: bool) -> Rect2:
+	var x := float(ANTENNAS.find(id))*COLUMN_WIDTH
+	return Rect2(x+83,104,72,12) if mechanical else Rect2(x+8,104,70,12)
+
+func _draw_sat_equipment_status(target: Control, unit: Dictionary) -> void:
+	var id: String = unit.id
+	var area := _sat_status_area(id,false)
+	var caption := ""
+	var role := "muted"
+	match unit.operation_state:
+		"OFF": caption = "OFF"
+		"UNPOWERED": caption = "NO PWR"
+		"NEED START": caption = "START"
+		"INITIALIZING":
+			caption = "POST"
+			role = "accent"
+			var fraction := _post_fraction(unit)
+			if fraction >= 0.0:
+				InstrumentDraw.draw_progress(target,Rect2(area.position+Vector2(1,13),Vector2(69,3)),fraction,palette_id,8)
+		"DEGRADED":
+			caption = "DEGR"
+			role = "warning"
+		"FAULT":
+			caption = "FAULT"
+			role = "alert_warning"
+	if not caption.is_empty():
+		var state_area := area
+		if _stale_faults.has(id):
+			state_area.size.x = 37
+		InstrumentDraw.draw_local_status(target,state_area,caption,palette_id,role)
+	if _stale_faults.has(id):
+		var stale_area := Rect2(area.position+Vector2(39 if not caption.is_empty() else 0,0),Vector2(31 if not caption.is_empty() else 70,12))
+		# Separate stale evidence even when a fresh operational state is known.
+		InstrumentDraw.draw_centered_label(target,stale_area,"POST?",_ink("muted"),9)
+
 func _draw_mechanical(target: Control, id: String, s: Dictionary) -> void:
 	var band := _ice_band(s.get("ice"))
 	for segment in _hatches(id,band):
@@ -1894,12 +1931,13 @@ func _draw_mechanical(target: Control, id: String, s: Dictionary) -> void:
 		_outline(target, drive,_ink("muted"),true)
 	elif s.motion == "DRIVE FAULT":
 		_outline(target, drive,_ink("alert_warning"))
-	InstrumentDraw.draw_local_status(target,_local_status_area(id,at+Vector2(0,16)),status.caption,palette_id,status.role)
+	var area := _sat_status_area(id,true) if authored_radios else _local_status_area(id,at+Vector2(0,16))
+	InstrumentDraw.draw_local_status(target,area,status.caption,palette_id,status.role)
 	if status.caption == "MOV":
 		# Symbolic activity advances with observed whole-second motion, not a fake pointing angle.
 		var phase := posmod(_scenario_now,3)
 		for i in range(3):
-			var mark := at + Vector2(i*7,21)
+			var mark := area.position+Vector2(5+i*7,14) if authored_radios else at + Vector2(i*7,21)
 			target.draw_line(mark,mark+Vector2(4,0),_ink("accent" if i == phase else "border"),1.5)
 
 # POST completion uses the published sequence only; no inferred total.
@@ -1927,6 +1965,9 @@ func _draw_rack_indicators(target: Control, unit: Dictionary) -> void:
 
 func _draw_equipment_state(target: Control, unit: Dictionary) -> void:
 	var id: String = unit.id
+	if authored_radios and id.begins_with("SAT"):
+		_draw_sat_equipment_status(target,unit)
+		return
 	var at := _status_point(id)
 	var role := "muted"
 	var label := ""

@@ -24,3 +24,13 @@ Run validation unit tests from root: `python -m unittest discover -s tools/netwo
 ## Integration preview and persistent identity
 
 Run `python tools/network_authoring/compile_network.py` to validate and preview the deterministic manifest (stdout; warnings on stderr). `--output PATH` optionally writes a separate manifest. No game resource or authoring input is changed. The current draft remains the owner's workspace. `installation_identities.json` is managed separately when commissioning content; a unique name/alias maps to a reserved stable ID. A deleted installation leaves its registry entry intact and a recreated matching name restores that ID. Do not edit registry identities to fix an ambiguous match: use the intended name, an explicit alias, or a different layout ID. Name matching ignores case and repeated whitespace. Duplicate nonempty installation names are rejected at compilation. The compiler emits separate actual/initial-known directories, per-band edges, local uplink candidates and subordinate posts. Provisional rates and visibility assumptions are not production balance. No automatic game activation.
+
+
+## Full authored scenario smoke and diagnostic benchmark
+
+From the repository root, with the pinned Godot executable available:
+
+    python tools/network_authoring/compile_network.py --output authored-network-test.json
+    godot --headless --path the-bunker-game --script res://tests/authored_scenario_smoke.gd -- ../authored-network-test.json --scale
+
+Prefer an **absolute** manifest path after the double dash (the relative path above assumes Godot's project working directory). Use a temporary output outside the tracked source tree for CI and delete local test output after use. This is a developer-only scenario injection, not a game launcher or save-file migration. The tests exercise the current draft plus a deterministic mixed-band and orbital transport fixture. The optional scale run reports headless idle station-step and map-projection measurements for 25, 50, 100 and 200 remote installations. The current draft also gets direct-radio acquisition and active-session timing samples. No FPS, sleep-skip or hardware acceptance is inferred from these measurements.

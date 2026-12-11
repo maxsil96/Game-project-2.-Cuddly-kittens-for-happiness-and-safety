@@ -7,6 +7,9 @@ const Catalogue = preload("res://simulation/communications/orbital_catalogue.gd"
 const MAP_WIDTH := 2880.0
 const MERIDIAN_X := 864.0
 const DEFAULT_WIDTH := 960.0
+# Grazing contacts remain in native local acquisition. They are too short
+# to calibrate a sensible fixed-width remote sweep.
+const MIN_SWEEP_SECONDS := 60
 
 # East component of the spacecraft relative to Meridian's rotating meridian.
 # Not an Earth-fixed longitude (which can wrap rapidly near the pole).
@@ -26,6 +29,8 @@ static func passes(catalogue: Catalogue, id: String) -> Array[Dictionary]:
 	for window in catalogue.local_cycle_windows(id):
 		var start: int = window[0]
 		var end: int = window[1]
+		if end - start < MIN_SWEEP_SECONDS:
+			continue
 		var middle := start + ((end - start) >> 1)
 		var direction := 1 if east_at(elements, middle + 10) >= east_at(elements, middle - 10) else -1
 		result.append({"start": start, "end": end, "direction": direction})

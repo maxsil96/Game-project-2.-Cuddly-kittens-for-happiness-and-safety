@@ -1,6 +1,9 @@
 extends SceneTree
 const Sweep = preload("res://simulation/communications/leo_strip_projection.gd")
 const Catalogue = preload("res://simulation/communications/orbital_catalogue.gd")
+const Infrastructure = preload("res://simulation/communications/external_infrastructure.gd")
+const Contacts = preload("res://simulation/communications/satellite_contacts.gd")
+const Router = preload("res://simulation/communications/network_router.gd")
 const Geometry = preload("res://simulation/communications/orbital_geometry.gd")
 var failures := 0
 
@@ -28,6 +31,7 @@ func _initialize() -> void:
 	var east_count := 0
 	var west_count := 0
 	var site_windows := 0
+	var excluded := 0
 	var shortest := Geometry.CYCLE_SECONDS
 	var longest := 0
 	for id in catalogue.ids():
@@ -35,7 +39,13 @@ func _initialize() -> void:
 		if catalogue.protocol_id(id).begins_with("HEO-"):
 			check(passes.is_empty(), "HEO exempt")
 			continue
-		check(Sweep.windows_for(passes, Sweep.MERIDIAN_X) == catalogue.local_cycle_windows(id), "Exact native windows: " + id)
+		var retained: Array = []
+		for window in catalogue.local_cycle_windows(id):
+			if window[1] - window[0] >= Sweep.MIN_SWEEP_SECONDS:
+				retained.append(window)
+			else:
+				excluded += 1
+		check(Sweep.windows_for(passes, Sweep.MERIDIAN_X) == retained, "Exact retained native windows: " + id)
 		for p in passes:
 			pass_count += 1
 			if p.direction == 1:
@@ -54,7 +64,54 @@ func _initialize() -> void:
 				var at_aos := Catalogue.contact_at(windows, aos, Catalogue.Baseline.SCENARIO_PHASE_OFFSET)
 				var at_los := Catalogue.contact_at(windows, los, Catalogue.Baseline.SCENARIO_PHASE_OFFSET)
 				check(at_aos.visible and at_aos.seconds_remaining == los - aos and not at_los.visible, "Projected half-open window")
-	check(pass_count > 0 and east_count > 0 and west_count > 0, "Both directions represented")
+	check(pass_count == 798 and excluded == 20 and east_count > 0 and west_count > 0 and shortest >= 60, "Calibrated baseline sweep counts")
 	print("LEO strip study: %d passes (%d east / %d west), %d–%d s local duration, %d projected windows across eight sample positions" % [pass_count, east_count, west_count, shortest, longest, site_windows])
+	_test_authored_edges(catalogue)
 	print("LEO strip smoke: %d failure(s)" % failures)
 	quit(0 if failures == 0 else 1)
+
+
+func _test_authored_edges(catalogue: Catalogue) -> void:
+	var visible := {"kind": "GATEWAY", "designation": "Western gateway", "anchor": [384, 300],
+		"hf": true, "vhf": true, "dishes": 1, "forward": true}
+	var hidden := visible.duplicate(true)
+	hidden.anchor = [1344, 350]
+	var plain := visible.duplicate(true)
+	plain.dishes = 0
+	var actual_nodes := {"GTE-01": visible.duplicate(true), "MIL-01": hidden, "RLY-01": plain.duplicate(true)}
+	for id in actual_nodes:
+		actual_nodes[id]["online"] = true
+	var manifest := {"coverage_width": 960, "actual": {"nodes": actual_nodes, "edges": {}, "local_links": {}, "posts": {}},
+		"initial_known": {"nodes": {"GTE-01": visible, "RLY-01": plain}, "edges": {}, "local_links": {}}}
+	var world := Infrastructure.new(catalogue, null, manifest)
+	var router := Router.new(world)
+	var directory := world.directory()
+	var known := world.known_directory(Catalogue.new())
+	var count := 0
+	for id in directory.edges:
+		if id.begins_with("SAT:"):
+			count += 1
+			check(not id.begins_with("SAT:HEO") and not id.ends_with(":RLY-01"), "No HEO or dishless compatibility")
+	check(count == 40, "All ordinary LEOs compatible with two equipped sites")
+	var id := "SAT:LEO-001:GTE-01"
+	check(known.edges.has(id) and not known.edges.has("SAT:LEO-001:MIL-01"), "Known directory excludes hidden orbital link")
+	var edge: Dictionary = known.edges[id]
+	check(edge == directory.edges[id], "Known and actual compatible definitions agree")
+	var windows: Array = edge.projected_windows
+	var aos := int(windows[0][0]) - Catalogue.Baseline.SCENARIO_PHASE_OFFSET
+	var los := int(windows[0][1]) - Catalogue.Baseline.SCENARIO_PHASE_OFFSET
+	check(world.edge_available(id, aos) and not world.edge_available(id, los), "Actual projected half-open contact")
+	check(Infrastructure.remaining_for(edge, Catalogue.new(), aos) == los - aos, "Known projected remaining matches actual geometry")
+	check(world.configured_edge_state(id) == "ABSENT", "Coverage is not established configuration")
+	check(world.set_dishes("GTE-01", 0) and not world.edge_available(id, aos), "Actual dish fault gates exchange")
+	check(Infrastructure.remaining_for(edge, Catalogue.new(), aos) == los - aos, "Hidden dish fault does not change known prediction")
+	check(world.set_dishes("GTE-01", 1) and world.edge_available(id, aos), "Restore functioning dish")
+	var contacts := Contacts.new(world, Catalogue.new())
+	check(contacts.catalogue_record("LEO-001", aos).sites == ["GTE-01"], "Satellite catalogue reports only known authored compatibility")
+	check(contacts.catalogue_record("HEO-001", aos).sites.is_empty(), "No ordinary HEO ground sites")
+	var reduced := Catalogue.new(false, ["orbital-002"])
+	router.replace_known_catalogue(reduced, aos)
+	check(not router.readings().edges.has(id), "Withdrawing known orbit removes projected edge")
+	router.replace_known_catalogue(Catalogue.new(), aos)
+	check(router.readings().edges.has(id), "Reintroducing orbit regenerates stable edge")
+	check(not router.readings().edges[id].has("projected_windows"), "Full UI reading excludes schedule array")

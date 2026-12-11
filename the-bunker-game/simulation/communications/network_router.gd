@@ -2209,7 +2209,7 @@ func readings() -> Dictionary:
 		"pending": pending_exchange_readings(), "control_pending": connection_exchange_readings(), "chains": connection_chain_readings(), "bindings": _bindings.duplicate(true), "bridges": bridge_readings(), "now": _now, "queued_queries": _queries.duplicate(),
 		"query_notices": _query_notices.duplicate(true), "queued_verifies": _manual.duplicate(),
 		"events": _events.duplicate(true),
-		"edge_bytes_last_interval": _last_edge_bytes.duplicate()}
+		"edge_bytes_last_interval": _last_edge_bytes.duplicate(), "latency_unit_seconds": 1.0 / _transport_steps}
 	if _world.has_authored_manifest():
 		result["authored_layout"] = true
 		result["monitoring_posts"] = _world.known_monitoring_posts()
@@ -2384,6 +2384,13 @@ func _valid_saved_evidence(evidence: Variant, key: Variant, target: String) -> b
 
 # Strict elapsed bounds in integer transport ticks. The shared owner stamps
 # record the interval end, while turn/last RX retain actual transport order.
+# Save validation uses a lower bound across possible slot alignments, not
+# the conservative completion estimate: one slice can grant ceil(rate/5).
+func _minimum_byte_ticks(count: int, rate: int) -> int:
+	if count <= 0:
+		return 0
+	return floori(float((count - 1) * _transport_steps) / maxi(1, rate)) + 1
+
 func _valid_transport_clock(tr: Dictionary, request_size: int, max_rate: int) -> bool:
 	for field in ["turn_tick", "last_rx_tick"]:
 		if not tr.get(field) is int or tr[field] < -1:
@@ -2398,16 +2405,16 @@ func _valid_transport_clock(tr: Dictionary, request_size: int, max_rate: int) ->
 	if transit > latency * 2 or transit > elapsed:
 		return false
 	if tr.phase == "TX":
-		return turn == -1 and last_rx == -1 and _byte_ticks(int(tr.bytes), max_rate) <= elapsed
-	if _byte_ticks(request_size, max_rate) + transit > elapsed:
+		return turn == -1 and last_rx == -1 and _minimum_byte_ticks(int(tr.bytes), max_rate) <= elapsed
+	if _minimum_byte_ticks(request_size, max_rate) + transit > elapsed:
 		return false
 	if transit < latency:
 		return turn == -1 and last_rx == -1
-	if turn < start_tick + _byte_ticks(request_size, max_rate) + latency or turn + transit - latency > now_tick:
+	if turn < start_tick + _minimum_byte_ticks(request_size, max_rate) + latency or turn + transit - latency > now_tick:
 		return false
 	if tr.phase == "RX":
 		var first_receive := turn + latency
-		return last_rx >= first_receive + _byte_ticks(int(tr.bytes), max_rate) and last_rx <= now_tick and int(tr.reply_wait_ticks) <= now_tick - last_rx
+		return last_rx >= first_receive + _minimum_byte_ticks(int(tr.bytes), max_rate) and last_rx <= now_tick and int(tr.reply_wait_ticks) <= now_tick - last_rx
 	if last_rx != -1:
 		return false
 	if tr.phase == "WAIT REPLY":

@@ -26,6 +26,7 @@ func _initialize() -> void:
 		push_error("Invalid compiled manifest")
 		quit(1)
 		return
+	_test_subsecond_transport()
 	_test_repository_scope()
 	_test_mixed_and_orbital()
 	_test_ground_tree_scopes()
@@ -57,6 +58,82 @@ func _manifest(nodes: Dictionary, edges: Dictionary, links: Dictionary) -> Dicti
 
 func _edge(a: String, b: String, band: String) -> Dictionary:
 	return {"a": a, "b": b, "band": band, "rate": 128 if band == "HF" else 2048, "latency": 1}
+
+# The authored transport clock is finer than the station clock, but both
+# controls and received evidence must still restore at station boundaries.
+func _test_subsecond_transport() -> void:
+	var edge_id := "GROUND:VHF:RLY-A:RLY-B"
+	var manifest := _manifest({"RLY-A": _node("RELAY", 864.0, 0), "RLY-B": _node("RELAY", 940.0, 0)},
+		{edge_id: _edge("RLY-A", "RLY-B", "VHF")},
+		{"GROUND:VHF:MERIDIAN:RLY-A": {"target": "RLY-A", "band": "VHF", "rate": 2048, "latency": 1}})
+	var world := Infrastructure.new(Catalogue.new(true), null, manifest)
+	var router := Router.new(world, Catalogue.new())
+	for rate in [128, 512, 2048, 16384]:
+		var sum := 0
+		for slot in range(5):
+			router._transport_slice = slot
+			var grant: int = router._slice_bytes(rate)
+			check(grant >= floori(float(rate) / 5.0) and grant <= ceili(float(rate) / 5.0), "Subsecond grant bounded")
+			sum += grant
+		check(sum == rate, "Five slices conserve exact capacity %d" % rate)
+	router._transport_slice = 0
+	check(router._minimum_byte_ticks(26,128) == 1 and router._byte_ticks(26,128) == 2, "Restore lower bound differs from conservative estimate at fractional grant")
+	var now := 259200
+	var links: Array[Dictionary] = [{"id":"VHF-01","target":"RLY-A","linked":true,"configured":true,
+		"state":"LINKED","rate":2048,"busy":false,"remaining":-1,"latency":1}]
+	var descriptors: Array[Dictionary] = [{"uplink":"VHF-01","target":"RLY-A","rack":"NET-01"}]
+	var bindings := router.connection_bindings(descriptors)
+	router.refresh_local(now, links)
+	router.reconcile_connection_bindings(bindings)
+	var direct: Dictionary = router._best("RLY-A","VERIFY")
+	check(not direct.is_empty() and router._duration(direct,"VERIFY") == 4, "One-hop small exchange estimate is four 200 ms ticks")
+	check(not router._duration_fits(1,4) and router._duration_fits(2,4), "No delivery in interval ending at LOS")
+	router._begin("RLY-A",direct,"VERIFY",true)
+	now += 1
+	router.advance_interval(now,links)
+	var observation := router.remote_node_reading("RLY-A")
+	check(observation.node.status == "REACHABLE" and is_equal_approx(float(observation.node.path.get("latency_seconds",0)),0.2), "Direct verification completes in one station interval; published latency correct")
+	var bytes: Dictionary = router.interval_bytes().get("VHF-01",{})
+	check(bytes.get("tx",0) == 13 and bytes.get("rx",0) == 10, "Same-second request and reply conserve exact frame bytes")
+	check(router.route_traffic().routes.size() == 2, "Substeps aggregate into one observed TX and RX path")
+	check(router.begin_connection_chain("VHF-01",["RLY-A","RLY-B"],[edge_id],"ENABLED",bindings) > 0,"Submit two-hop control")
+	now += 1
+	router.advance_interval(now,links)
+	var snapshot := router.export_state()
+	var tr: Dictionary = snapshot._control.get("VHF-01",{})
+	check(tr.get("phase","") == "WAIT REPLY" and tr.get("transit_ticks",-1) == 4 and tr.get("turn_tick",-1) == (now-1)*5+3, "Two-hop control completes four transit ticks after TX")
+	check(world.configured_edge_state(edge_id) == "ENABLED" and not router.configuration.configured_for_use(edge_id), "Remote effect precedes received acknowledgement")
+	var copy := Router.new(world,Catalogue.new())
+	check(copy.restore_state(snapshot,now,links,bindings) and copy.export_state() == snapshot,"Subsecond transit and reciprocal remote commit restore exactly")
+	if not tr.is_empty():
+		var corrupt := snapshot.duplicate(true)
+		corrupt._control["VHF-01"].turn_tick = now*5+1
+		check(not copy.restore_state(corrupt,now,links,bindings),"Reject impossible subsecond turn")
+	links[0].busy = true
+	now += 1
+	router.advance_interval(now,links)
+	var waiting: Dictionary = router.export_state()._control.get("VHF-01",{})
+	check(waiting.get("phase","") == "WAIT REPLY" and waiting.get("reply_wait_ticks",-1) == 0 and router.interval_bytes().is_empty(), "Native occupancy blocks all five receive slices, not propagation")
+	links[0].busy = false
+	now += 1
+	router.advance_interval(now,links)
+	check(router.configuration.configured_for_use(edge_id),"Free interval receives ACK")
+	# Direct hidden loss still requires twelve eligible seconds after
+	# modeled transit; local transmission is not proof of delivery.
+	var failed_world := Infrastructure.new(Catalogue.new(true),null,manifest)
+	var failed := Router.new(failed_world,Catalogue.new())
+	var failure_start := 259200
+	var failed_bindings := failed.connection_bindings(descriptors)
+	failed.refresh_local(failure_start,links)
+	failed.reconcile_connection_bindings(failed_bindings)
+	check(failed_world.set_receiver("RLY-A",false),"Inject hidden remote loss")
+	failed._begin("RLY-A",failed._best("RLY-A","VERIFY"),"VERIFY",true)
+	for second in range(1,13):
+		failed.advance_interval(failure_start+second,links)
+		check(failed.readings().nodes["RLY-A"].status != "NO REPLY","No premature subsecond timeout")
+		check(failed.interval_bytes().get("VHF-01",{}).get("rx",0) == 0,"No fabricated RX on hidden loss")
+	failed.advance_interval(failure_start+13,links)
+	check(failed.readings().nodes["RLY-A"].status == "NO REPLY","Twelve eligible receive seconds after propagation")
 
 func _test_repository_scope() -> void:
 	var manifest := _manifest({"WX-01": _node("WEATHER", 864.0, 0, false)}, {}, {})

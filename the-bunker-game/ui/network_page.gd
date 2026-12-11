@@ -2731,7 +2731,7 @@ func _refresh_selection() -> void:
 		_pan_ground_key = ground_key
 		_pan_overview.invalidate_ground()
 	var now: int = _snapshot.now
-	var latency_unit := 0.2 if _snapshot.get("authored_layout", false) else 1.0
+	var latency_unit: float = _snapshot.get("latency_unit_seconds", 1.0)
 	var pending: Array = _snapshot.pending
 	var activity := PackedStringArray()
 	for tr in _snapshot.control_pending:

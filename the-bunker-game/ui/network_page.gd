@@ -78,6 +78,8 @@ class NetworkMap extends Control:
 	var _visual_key: Array = []
 	var _orbital_key: Array = []
 	var _ground_key: Array = []
+	var _terrain_layer: Node2D
+	var _terrain_key: Array = []
 	var _backdrop_layer: Node2D
 	var _backdrop_key: Array = []
 	var _frame_key: Array = []
@@ -88,6 +90,8 @@ class NetworkMap extends Control:
 	var _ground_lines_key: Array = []
 	var _retained_ground_ids: Dictionary = {}
 	var _retained_native_lines: Array = []
+	var _dynamic_edge_ids: Array = []
+	var _has_dynamic_uplinks := false
 	var _orbital_layer: Node2D
 	var _border_layer: Node2D
 	var draw_profiler_source: Callable
@@ -207,6 +211,11 @@ class NetworkMap extends Control:
 		# Preserve original painter order: backdrop, parent connection lists,
 		# then ground/orbital marks, frame and traffic. The backdrop cannot
 		# intercept input; the parent still owns all GUI events.
+		_terrain_layer = Node2D.new()
+		_terrain_layer.name = "RetainedTerrainPanorama"
+		_terrain_layer.show_behind_parent = true
+		add_child(_terrain_layer)
+		_terrain_layer.draw.connect(_draw_terrain_panorama)
 		_backdrop_layer = Node2D.new()
 		_backdrop_layer.name = "TerrainBackdrop"
 		_backdrop_layer.show_behind_parent = true
@@ -401,12 +410,16 @@ class NetworkMap extends Control:
 		if capture != null:
 			capture.begin_scope("ui.network_pan")
 		pan = next
+		# Keep hit coordinates immediately current; do not invalidate retained
+		# marks/terrain merely because their panorama transform changed.
 		_clear_hits()
 		_sync_node_hits()
-		queue_redraw()
+		var authored: bool = snapshot.get("authored_layout", false)
+		if not authored or not _dynamic_edge_ids.is_empty() or _has_dynamic_uplinks:
+			queue_redraw()
 		_sync_backdrop_and_frame()
 		_sync_ground_lines_transform()
-		_sync_ground_layer()
+		_sync_ground_layer(authored)
 		pan_changed.emit(pan)
 		_sync_traffic_geometry()
 		if capture != null:
@@ -687,7 +700,18 @@ class NetworkMap extends Control:
 		if not is_instance_valid(_backdrop_layer) or not is_instance_valid(_border_layer):
 			return
 		var populated := not snapshot.is_empty()
-		var next_backdrop: Array = [populated, size, palette_id, pan]
+		var authored: bool = snapshot.get("authored_layout", false)
+		if is_instance_valid(_terrain_layer):
+			_terrain_layer.visible = authored and populated
+			var factor := view_scale()
+			var origin := Vector2(maxf(0.0, size.x - visible_extent().x * factor) * 0.5, 0.0)
+			_terrain_layer.position = origin - Vector2(pan * factor, 0)
+			_terrain_layer.scale = Vector2.ONE * factor
+			var terrain_key: Array = [authored, populated, palette_id]
+			if terrain_key != _terrain_key:
+				_terrain_key = terrain_key
+				_terrain_layer.queue_redraw()
+		var next_backdrop: Array = [populated, size, palette_id, authored, 0.0 if authored else pan]
 		if next_backdrop != _backdrop_key:
 			_backdrop_key = next_backdrop
 			_backdrop_layer.queue_redraw()
@@ -695,6 +719,12 @@ class NetworkMap extends Control:
 		if next_frame != _frame_key:
 			_frame_key = next_frame
 			_border_layer.queue_redraw()
+
+	func _draw_terrain_panorama() -> void:
+		if not snapshot.get("authored_layout", false) or snapshot.is_empty():
+			return
+		_terrain_layer.draw_rect(Rect2(Vector2.ZERO, PANORAMA), Colors.color(palette_id, "panel"))
+		_terrain_layer.draw_texture_rect(TERRAIN, Rect2(Vector2.ZERO, PANORAMA), false, Colors.color(palette_id, "muted"))
 
 	func _draw_backdrop() -> void:
 		if snapshot.is_empty() or size.x <= 0.0 or size.y <= 0.0:
@@ -708,12 +738,17 @@ class NetworkMap extends Control:
 		var fill := Colors.color(palette_id, "panel")
 		var muted := Colors.color(palette_id, "muted")
 		var border := Colors.color(palette_id, "border")
-		_backdrop_layer.draw_rect(Rect2(Vector2.ZERO, size), fill)
+		if snapshot.get("authored_layout", false):
+			# Fixed letterbox and captions sit above the translating texture.
+			if origin.x > 0.0:
+				_backdrop_layer.draw_rect(Rect2(Vector2.ZERO, Vector2(origin.x,size.y)), fill)
+				_backdrop_layer.draw_rect(Rect2(Vector2(origin.x+extent.x*factor,0), Vector2(origin.x,size.y)), fill)
+		else:
+			_backdrop_layer.draw_rect(Rect2(Vector2.ZERO, size), fill)
 		_backdrop_layer.draw_set_transform(origin, 0.0, Vector2.ONE * factor)
-		# One cached imported texture; no live vector rasterization or
-		# per-frame terrain mesh. Tint monochrome artwork with the palette.
-		_backdrop_layer.draw_rect(Rect2(Vector2.ZERO, extent), fill)
-		_backdrop_layer.draw_texture_rect_region(TERRAIN, Rect2(Vector2.ZERO, extent), Rect2(Vector2(pan, 0), extent), muted)
+		if not snapshot.get("authored_layout", false):
+			_backdrop_layer.draw_rect(Rect2(Vector2.ZERO, extent), fill)
+			_backdrop_layer.draw_texture_rect_region(TERRAIN, Rect2(Vector2.ZERO, extent), Rect2(Vector2(pan, 0), extent), muted)
 		_backdrop_layer.draw_line(Vector2(8, 66), Vector2(extent.x - 8, 66), border, 0.8)
 		_label(Vector2(12, 17), "HEO // LOGICAL", muted, 12, _backdrop_layer)
 		_label(Vector2(12, 82), "LEO", muted, 12, _backdrop_layer)
@@ -786,6 +821,15 @@ class NetworkMap extends Control:
 				var record := [a+offset,b+offset,candidate.band,"border"]
 				native.append(record)
 				key.append(["native",record])
+		_dynamic_edge_ids = []
+		for id in _visible_edges:
+			if not retained.has(id):
+				_dynamic_edge_ids.append(id)
+		_has_dynamic_uplinks = false
+		for link in snapshot.get("uplinks", []):
+			if link.configured and snapshot.nodes.has(link.target):
+				_has_dynamic_uplinks = true
+				break
 		if key != _ground_lines_key:
 			_ground_lines_key = key
 			_retained_ground_ids = retained
@@ -840,9 +884,7 @@ class NetworkMap extends Control:
 			var node: Dictionary = snapshot.nodes.get(selection_id, {})
 			if node.get("status", "") == "REACHABLE":
 				selected_path = node.path
-		for id in _visible_edges:
-			if _retained_ground_ids.has(id):
-				continue
+		for id in _dynamic_edge_ids:
 			var edge: Dictionary = snapshot.edges[id]
 			var start := _point(edge.a)
 			var finish := _point(edge.b)
@@ -946,29 +988,32 @@ class NetworkMap extends Control:
 		var key: Array = [palette_id]
 		if snapshot.is_empty():
 			return key
+		var authored: bool = snapshot.get("authored_layout", false)
 		var crop := Rect2(Vector2.ZERO, visible_extent())
-		if crop.has_point(ground_point("MERIDIAN")):
+		if authored or crop.has_point(ground_point("MERIDIAN")):
 			key.append(["MERIDIAN", _hovering("node", "MERIDIAN"), snapshot.get("authored_layout", false)])
 		for id in snapshot.get("monitoring_posts", {}):
 			var post: Dictionary = snapshot.monitoring_posts[id]
-			if crop.has_point(post.anchor - Vector2(pan,0)):
+			if authored or crop.has_point(post.anchor - Vector2(pan,0)):
 				key.append([id, post.anchor, post.parent, ground_anchor(post.parent)])
 		for id in snapshot.nodes:
 			var node: Dictionary = snapshot.nodes[id]
-			if node.definition.kind == "ORBITAL" or not _shown.has(id) or not crop.has_point(ground_point(id)):
+			if node.definition.kind == "ORBITAL" or not _shown.has(id) or (not authored and not crop.has_point(ground_point(id))):
 				continue
 			key.append([id, node.definition.kind, ground_anchor(id), node.status, node.definition.get("dishes",0),
 				selection_kind == "node" and selection_id == id, _hovering("node", id),
-				not preview_nodes.is_empty() and preview_nodes[-1] == id, id in eligible_nodes])
+				not preview_nodes.is_empty() and preview_nodes[-1] == id, id in eligible_nodes, selection_id == id])
 		return key
 
-	func _sync_ground_layer() -> void:
+	func _sync_ground_layer(transform_only: bool = false) -> void:
 		if not is_instance_valid(_ground_layer):
 			return
 		var factor := view_scale()
 		var origin := Vector2(maxf(0.0, size.x - visible_extent().x * factor) * 0.5, 0.0)
 		_ground_layer.position = origin - Vector2(pan * factor, 0)
 		_ground_layer.scale = Vector2.ONE * factor
+		if transform_only:
+			return
 		var key := _ground_signature()
 		if key != _ground_key:
 			_ground_key = key
@@ -980,13 +1025,14 @@ class NetworkMap extends Control:
 		var capture: Profiler = draw_profiler_source.call() if draw_profiler_source.is_valid() else null
 		if capture != null:
 			capture.begin_scope("ui.network_draw_ground")
+		var authored: bool = snapshot.get("authored_layout", false)
 		var crop := Rect2(Vector2.ZERO, visible_extent())
 		var muted := Colors.color(palette_id, "muted")
 		var bright := Colors.color(palette_id, "text_bright")
 		var accent := Colors.color(palette_id, "accent")
 		var warning := Colors.color(palette_id, "warning")
 		var fill := Colors.color(palette_id, "panel")
-		if crop.has_point(ground_point("MERIDIAN")):
+		if authored or crop.has_point(ground_point("MERIDIAN")):
 			var anchor := ground_anchor("MERIDIAN")
 			var station_rect := _station_rect()
 			station_rect.position += Vector2(pan,0)
@@ -1002,14 +1048,14 @@ class NetworkMap extends Control:
 		for id in snapshot.get("monitoring_posts", {}):
 			var post: Dictionary = snapshot.monitoring_posts[id]
 			var p: Vector2 = post.anchor
-			if not crop.has_point(p-Vector2(pan,0)):
+			if not authored and not crop.has_point(p-Vector2(pan,0)):
 				continue
 			var parent := ground_anchor(post.parent)
 			_ground_layer.draw_dashed_line(p,parent,muted,1.0,3.0,true)
 			_ground_shape(PackedVector2Array([p+Vector2(0,-4),p+Vector2(4,0),p+Vector2(0,4),p+Vector2(-4,0)]),muted,fill)
 		for id in snapshot.nodes:
 			var node: Dictionary = snapshot.nodes[id]
-			if node.definition.kind == "ORBITAL" or not _shown.has(id) or not crop.has_point(ground_point(id)):
+			if node.definition.kind == "ORBITAL" or not _shown.has(id) or (not authored and not crop.has_point(ground_point(id))):
 				continue
 			var p := ground_anchor(id)
 			var tail: bool = not preview_nodes.is_empty() and preview_nodes[-1] == id

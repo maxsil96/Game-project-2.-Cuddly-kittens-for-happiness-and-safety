@@ -11,6 +11,7 @@ var selected_id := ""
 var _devices: Array[Dictionary] = []
 var _consumers: Dictionary = {}
 var _hf_snapshot: Dictionary = {}
+var _vhf_snapshot: Dictionary = {}
 var _sat_snapshot: Dictionary = {}
 var _scenario_now := 0
 var _rows: Dictionary = {}
@@ -122,7 +123,8 @@ func _ready() -> void:
 	_result = _label(self, "COMMAND CHANNEL READY", 13, "muted")
 	_result.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
 
-func refresh(devices: Array[Dictionary], electrical: Dictionary, hf: Dictionary, scenario_now: int, satellite: Dictionary) -> void:
+func refresh(devices: Array[Dictionary], electrical: Dictionary, hf: Dictionary, scenario_now: int, satellite: Dictionary, vhf: Dictionary = {}) -> void:
+	_vhf_snapshot = vhf
 	_sat_snapshot = satellite.units
 	_devices = devices
 	_hf_snapshot = hf
@@ -170,12 +172,24 @@ func _role(state: String) -> String:
 
 # Only implemented link telemetry gets a status. Other devices are not
 # assigned a fabricated disconnected/online indication.
-func _link_status() -> String:
-	if _hf_snapshot.is_empty():
+func _radio_snapshot(id: String) -> Dictionary:
+	if id == "HF-01":
+		return _hf_snapshot
+	return _vhf_snapshot if id == "VHF-01" else {}
+
+func _is_radio(id: String) -> bool:
+	return id == "HF-01" or (id == "VHF-01" and not _vhf_snapshot.is_empty())
+
+func _radio_status(id: String) -> String:
+	var radio := _radio_snapshot(id)
+	if radio.is_empty():
 		return "--"
-	if _hf_snapshot.state == "IDLE" and (_hf_snapshot.channel.is_empty() or _hf_snapshot.rack.is_empty()):
+	if radio.state == "IDLE" and (radio.channel.is_empty() or radio.rack.is_empty()):
 		return "UNCONFIGURED"
-	return _hf_snapshot.state
+	return radio.state
+
+func _link_status() -> String:
+	return _radio_status("HF-01")
 
 func _register_caption(unit: Dictionary, link: String, selected: bool) -> String:
 	return "%s %-6s   %-12s  %s" % [">" if selected else " ", unit.id, unit.operation_state, link]
@@ -198,7 +212,7 @@ func _sync_rows() -> void:
 			_rows[unit.id] = button
 		var row: Button = _rows[unit.id]
 		var selected: bool = unit.id == selected_id
-		var link: String = _link_status() if unit.id == "HF-01" else "--"
+		var link: String = _radio_status(unit.id) if _is_radio(unit.id) else "--"
 		if _sat_snapshot.has(unit.id):
 			var sat: Dictionary = _sat_snapshot[unit.id]
 			link = sat.data.state if sat.data.state != "IDLE" else sat.contact
@@ -275,11 +289,11 @@ func _update_post_detail(unit: Dictionary) -> void:
 			_set_label_ink(line, Palettes.color(palette_id, _role(test.result)))
 
 func _update_hf_detail() -> void:
-	_hf_detail.visible = selected_id == "HF-01" and not _hf_snapshot.is_empty()
+	var hf := _radio_snapshot(selected_id)
+	_hf_detail.visible = not hf.is_empty()
 	if not _hf_detail.visible:
 		return
-	var hf := _hf_snapshot
-	var status := _link_status()
+	var status := _radio_status(selected_id)
 	_hf_status.text = "%s / %s" % [hf.relay_id, status]
 	_set_label_ink(_hf_status, Palettes.color(palette_id, _role(status)))
 	var channel: String = "CH-" + hf.channel if not hf.channel.is_empty() else "--"
@@ -356,8 +370,8 @@ func command_slots() -> Dictionary:
 	if unit.power_state == "POWERED" and unit.operation_state in ["READY", "DEGRADED", "FAULT"]:
 		slots[4] = _command("POST", "post")
 	slots[5] = _command("MANUAL" if unit.auto_restart else "AUTO", "restart_manual" if unit.auto_restart else "restart_auto")
-	if selected_id == "HF-01":
-		slots[6] = _command("HF LINK", "hf_link")
+	if _is_radio(selected_id):
+		slots[6] = _command("HF LINK" if selected_id == "HF-01" else "VHF CTRL", "hf_link" if selected_id == "HF-01" else "vhf_link")
 	elif _sat_snapshot.has(selected_id):
 		slots[6] = _command("SAT CTRL", "satellite")
 	slots[8] = _command("NETWORK", "network")

@@ -13,7 +13,7 @@ NS = "{http://www.w3.org/2000/svg}"
 REQUIRED = {
     "satellite": (("data_port", "rf_origin", "rf_axis"), ("ice_region", "drive_region")),
     "hf": (("data_port", "rf_origin"), ()),
-    "vhf": (("rf_origin",), ()),
+    "vhf": (("rf_origin", "data_port"), ()),
     "processor": (("data_port",), ()),
 }
 

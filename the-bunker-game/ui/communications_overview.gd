@@ -2,6 +2,10 @@ extends "res://ui/communications_page.gd"
 ## First graphical operations instrument; reuses the established equipment readings.
 signal command_requested(command: Dictionary)
 const ArtGeometry = preload("res://ui/comms_asset_geometry.gd")
+const RadioControls = preload("res://ui/terrestrial_radio_controls.gd")
+# Composition flag is set before _ready. Legacy fixture keeps its original
+# three-source layout and channel preview for regression comparisons.
+var authored_radios := false
 const Alerts = preload("res://simulation/station_alerts.gd")
 const Conditions = preload("res://simulation/communications/communications_conditions.gd")
 const CompactCap = preload("res://ui/instrumentation/compact_instrument_button.gd")
@@ -180,7 +184,7 @@ func _ready() -> void:
 	_traffic_canvas.add_child(_rf_wave_canvas)
 	_rf_wave_canvas.draw.connect(_draw_rf_waves)
 	# Maximum three arrows per direction per physical uplink.
-	for i in range(UPLINKS.size() * 6):
+	for i in range(_uplink_ids().size() * 6):
 		var glyph := TrafficGlyph.new()
 		glyph.ink = _ink("text_bright")
 		_traffic_canvas.add_child(glyph)
@@ -251,7 +255,7 @@ func _ready() -> void:
 		var button_width := (DETAIL_WIDTH - 8.0) / 3.0
 		_make_button("register", ["inspect", "detail", "equip"][i], Rect2(DETAIL_LEFT+float(i)*(button_width+4.0), 418, button_width, 17))
 		_controls["register/"+["inspect","detail","equip"][i]].hide()
-	for id in UPLINKS + RACKS:
+	for id in _uplink_ids() + RACKS:
 		var at := _routing_port(id)
 		_make_button(id, "port", Rect2(at-Vector2(9,9),Vector2(18,18)))
 	_result.text = "COMMAND CHANNEL READY"
@@ -262,7 +266,7 @@ func _ready() -> void:
 			_heat_labels[id] = _placed_label(Rect2(x+10, 104, 144, 18), 10, "text")
 			_heat_labels[id].horizontal_alignment = HORIZONTAL_ALIGNMENT_LEFT
 			_make_antenna_bank(id, ["target", "track", "connect", "assign", "upload", "power"])
-		elif id == "HF-01":
+		elif id == "HF-01" or authored_radios:
 			_make_antenna_bank(id, ["channel", "connect", "assign", "query", "", "power"])
 		else:
 			_make_antenna_bank(id, ["", "", "", "", "", "power"])
@@ -321,7 +325,11 @@ func _ensure_supply_bank() -> void:
 	if is_instance_valid(_supply_bank):
 		return
 	var faces: Array[ReadingFace] = []
-	for label in [_heat_labels["SAT-01"],_heat_labels["SAT-02"],_vhf_supply,_rack_supply["NET-01"],_rack_supply["NET-02"]]:
+	var labels: Array = [_heat_labels["SAT-01"],_heat_labels["SAT-02"]]
+	if not authored_radios:
+		labels.append(_vhf_supply)
+	labels.append_array([_rack_supply["NET-01"],_rack_supply["NET-02"]])
+	for label in labels:
 		var face: ReadingFace = _reading_faces.get(label)
 		if not is_instance_valid(face):
 			return
@@ -382,7 +390,7 @@ func _routing_port(id: String) -> Vector2:
 		# Independent socket at the upper face of the artwork compartment.
 		# Its short internal lead meets the authored cabinet port.
 		return Vector2(_anchor(id, "data_port").x, _rack_bay_rect(id).position.y + 10.0)
-	# Align all three source sockets along the bottom of their instrument
+	# Align source sockets along the bottom of their instrument
 	# frames. The original asset anchor stays the physical lead endpoint.
 	return Vector2(_anchor(id, "data_port").x, ANTENNA_BAY_BOTTOM - 10.0)
 
@@ -544,7 +552,7 @@ func _setting_value(id: String, key: String) -> String:
 func _setting_available(id: String, key: String) -> bool:
 	if _coupled() and key == "target":
 		return false
-	if (key == "channel" and id != "HF-01") or (key == "target" and not _sat_snapshot.has(id)) or key not in ["target","channel"]:
+	if (key == "channel" and (id != "HF-01" or authored_radios)) or (key == "target" and not _sat_snapshot.has(id)) or key not in ["target","channel"]:
 		return false
 	var data := _uplink_data(id)
 	return not data.is_empty() and not data.get("active",false) and (key != "target" or not _sat_snapshot[id].track_requested)
@@ -661,7 +669,7 @@ func _hide_choice_register() -> void:
 		_controls["choice/"+key].hide()
 	_choice_page_label.hide()
 
-func refresh(devices: Array[Dictionary], electrical: Dictionary, hf: Dictionary, scenario_now: int, satellite: Dictionary) -> void:
+func refresh(devices: Array[Dictionary], electrical: Dictionary, hf: Dictionary, scenario_now: int, satellite: Dictionary, vhf: Dictionary = {}) -> void:
 	_predictions = satellite.predictions
 	var previous_mode := _coupled()
 	var previous_tx: String = _shared_sat.get("tx", "")
@@ -686,8 +694,11 @@ func refresh(devices: Array[Dictionary], electrical: Dictionary, hf: Dictionary,
 			view.can_connect = false
 			view.can_transfer = false
 			view.transfer = "IDLE"
-	super.refresh(devices, electrical, hf, scenario_now, local)
+	super.refresh(devices, electrical, hf, scenario_now, local, vhf)
 	_invalidate_header_if_changed()
+
+func _uplink_ids() -> Array:
+	return ANTENNAS if authored_radios else UPLINKS
 
 func _coupled() -> bool:
 	return _shared_sat.get("mode", "STANDARD") == "LONG RANGE"
@@ -702,16 +713,18 @@ func _activity_entry(heading: String, phase: String, bytes: int = 0, total: int 
 
 func refresh_network(snapshot: Dictionary) -> void:
 	var active: Array[Dictionary] = []
-	if _hf_snapshot.get("transfer", "") in ["TX REQUEST", "WAIT REPLY", "RX RESPONSE"]:
-		var h := _hf_snapshot
-		var heading := "HF-01 / "+str(h.relay_id)+" STATUS"
+	for id in ["HF-01","VHF-01"]:
+		var h := _radio_snapshot(id)
+		if h.get("transfer", "") not in ["TX REQUEST", "WAIT REPLY", "RX RESPONSE"]:
+			continue
+		var heading: String = id+" / "+str(h.relay_id)+" STATUS"
 		if h.transfer == "TX REQUEST":
 			active.append(_activity_entry(heading, h.transfer, h.sent_bytes, h.request_bytes))
 		elif h.transfer == "RX RESPONSE":
 			active.append(_activity_entry(heading, h.transfer, h.received_bytes, h.response_bytes))
 		else:
 			active.append(_activity_entry(heading, h.transfer))
-	for id in UPLINKS:
+	for id in _uplink_ids():
 		if not _sat_snapshot.has(id):
 			continue
 		var sat: Dictionary = _sat_snapshot[id]
@@ -788,10 +801,11 @@ func _byte_progress(bytes: int, total: int) -> String:
 func _register_caption(unit: Dictionary, _link: String, _selected: bool) -> String:
 	var id: String = unit.id
 	var link := "--"
-	if id == "HF-01":
-		link = _link_status()
-		if not _hf_snapshot.channel.is_empty():
-			link = "CH " + str(_hf_snapshot.channel) + " / " + link
+	if _is_radio(id):
+		var h := _radio_snapshot(id)
+		link = _radio_status(id)
+		if not h.channel.is_empty():
+			link = RadioControls.channel_caption(h) + " / " + link
 	elif _sat_snapshot.has(id):
 		var sat: Dictionary = _sat_snapshot[id]
 		link = str(sat.data.state) if sat.data.state != "IDLE" else str(sat.contact)
@@ -803,7 +817,7 @@ func _register_caption(unit: Dictionary, _link: String, _selected: bool) -> Stri
 		var caption: String = id
 		if _coupled() and _sat_snapshot.has(id):
 			caption += " " + String(_sat_snapshot[id].role)
-		return "%s / %s\n%s" % [caption, unit.operation_state, "LOCAL ONLY" if id == "VHF-01" else link]
+		return "%s / %s\n%s" % [caption, unit.operation_state, "LOCAL ONLY" if id == "VHF-01" and not authored_radios else link]
 	else:
 		var owner := _rack_owner(id)
 		var condition := "FREE" if owner.is_empty() and unit.operation_state == "READY" else (owner if not owner.is_empty() else "UNAVAILABLE")
@@ -897,7 +911,7 @@ func _row_pressed(id: String, row: Button) -> void:
 	elif held_source.is_empty():
 		if matching_press:
 			select_device(id)
-			var action := "satellite" if id.begins_with("SAT") else ("hf_link" if id == "HF-01" else "equipment")
+			var action := "satellite" if id.begins_with("SAT") else ("hf_link" if id == "HF-01" else ("vhf_link" if id == "VHF-01" and authored_radios else "equipment"))
 			command_requested.emit({"domain":"navigation","action":action,"target":id})
 
 func _rack_condition(id: String) -> String:
@@ -920,13 +934,13 @@ func _update_unselected_register() -> void:
 	_detail_title.text = "NO EQUIPMENT SELECTED"
 	_status.text = "SYSTEM SUMMARY"
 	_set_label_ink(_status, _ink("muted"))
-	_power.text = "VHF: LOCAL CONTROL ONLY"
+	_power.text = "HF / VHF: INDEPENDENT RADIO SESSIONS" if authored_radios else "VHF: LOCAL CONTROL ONLY"
 	_hf_detail.hide()
 	_sat_detail.hide()
 	# Count logical uplinks once, including a coupled SAT-LR session.
 	var configured := 0
 	var reserved := 0
-	var sources: Array = ["SAT-LR", "HF-01"] if _coupled() else UPLINKS
+	var sources: Array = _traffic_ids()
 	for source in sources:
 		var data := _uplink_data(str(source))
 		if not String(data.get("rack", "")).is_empty():
@@ -986,12 +1000,12 @@ func _update_detail_content() -> void:
 		_register_button("detail","CANCEL","cancel",true,"local")
 		_register_button("equip","","",false)
 		return
-	if selected_id not in UPLINKS:
+	if selected_id not in _uplink_ids():
 		_register_button("inspect","","",false)
 		_register_button("detail","","",false)
 	if selected_id in RACKS:
 		var configured: Array[String] = []
-		for id in UPLINKS:
+		for id in _uplink_ids():
 			if _coupled() and id.begins_with("SAT"):
 				continue
 			if _uplink_data(id).get("rack","") == selected_id:
@@ -999,17 +1013,17 @@ func _update_detail_content() -> void:
 		if _coupled() and _shared_sat.data.rack == selected_id:
 			configured.append("SAT-LR")
 		_rack_detail.text = "OWNER: "+(_rack_owner(selected_id) if not _rack_owner(selected_id).is_empty() else "NONE")+"\nCONFIG: "+(", ".join(configured) if not configured.is_empty() else "NONE")
-	elif selected_id == "HF-01":
-		var h := _hf_snapshot
+	elif _is_radio(selected_id):
+		var h := _radio_snapshot(selected_id)
 		# Consolidate the relay state into the existing status line; the four
 		# remaining detail lines fit above the dedicated inspection controls.
 		_hf_status.hide()
-		_status.text = "%s / %s / %s" % [unit.operation_state, unit.power_state, _link_status()]
+		_status.text = "%s / %s / %s" % [unit.operation_state, unit.power_state, _radio_status(selected_id)]
 		_hf_config.text = "CH "+(h.channel if not h.channel.is_empty() else "--")+" / "+(h.rack if not h.rack.is_empty() else "NO NET")+" / "+_rack_condition(h.rack)
 		var obs: Dictionary = h.measurement
 		if obs.get("carrier",false):
 			_hf_signal.text = "RX %.1f dBm / %.1f dB" % [obs.signal_dbm,obs.snr_db]
-		_register_button("inspect","HF LINK","hf_link",true)
+		_register_button("inspect","HF LINK" if selected_id == "HF-01" else "VHF CTRL","hf_link" if selected_id == "HF-01" else "vhf_link",true)
 		_register_button("detail","","",false)
 	elif _sat_snapshot.has(selected_id):
 		var sat: Dictionary = _sat_snapshot[selected_id]
@@ -1026,7 +1040,7 @@ func _update_detail_content() -> void:
 			_status.text += " / HOLD FIRST"
 		_register_button("inspect","SAT CTRL","satellite",true)
 		_register_button("detail","SAT DATA","satellite_data",true)
-	if selected_id in UPLINKS:
+	if selected_id in _uplink_ids():
 		var data := _uplink_data(selected_id)
 		var blocked := ""
 		if not data.get("active",false) and not data.get("can_connect",false):
@@ -1036,18 +1050,18 @@ func _update_detail_content() -> void:
 				blocked = "NET NOT READY"
 			elif not data.get("rack_free",false):
 				blocked = "NET RESERVED"
-			elif selected_id == "HF-01":
-				blocked = "CHECK HF / CH"
+			elif _is_radio(selected_id):
+				blocked = "CHECK RADIO / CH" if authored_radios else "CHECK HF / CH"
 			else:
 				blocked = "NO CARRIER LOCK"
 		if not blocked.is_empty():
-			if selected_id == "HF-01":
+			if _is_radio(selected_id):
 				_status.text = "%s / %s / %s" % [unit.operation_state,unit.power_state,blocked]
 			else:
 				# The rack/session line already identifies the current rack; use its
 				# remaining space for the connection inhibitor instead of adding a row.
 				_sat_pass.text = (data.rack if not data.rack.is_empty() else "NO NET")+" / "+blocked
-		elif selected_id == "HF-01" and data.get("active",false):
+		elif _is_radio(selected_id) and data.get("active",false):
 			_status.text += " / DROP FIRST"
 	if _coupled() and _sat_snapshot.has(selected_id):
 		var shared: Dictionary = _shared_sat.data
@@ -1123,8 +1137,8 @@ func _update_detail_typography() -> void:
 		_reading(_rack_detail,rows)
 	else:
 		_reading(_rack_detail,[])
-	if selected_id == "HF-01":
-		var h := _hf_snapshot
+	if _is_radio(selected_id):
+		var h := _radio_snapshot(selected_id)
 		var obs: Dictionary = h.measurement
 		if obs.get("carrier",false):
 			_reading(_hf_signal,[[["RX ","text","muted"],["%.1f" % obs.signal_dbm,"text","text"],[" dBm / ","text","muted"],["%.1f" % obs.snr_db,"text","text"],[" dB","text","muted"]]])
@@ -1187,17 +1201,21 @@ func _update_buttons() -> void:
 				button.visible = not shared_bay
 				if shared_bay:
 					_set_control(button, "", {}, false)
-		elif id == "HF-01":
-			var h := _hf_snapshot
+		elif _is_radio(id):
+			var h := _radio_snapshot(id)
 			var link_binding := [h.channel, h.rack]
-			_button(id,"channel","CH "+(h.channel if not h.channel.is_empty() else "--"),"local","choose_channel",h.channel,not h.active)
+			if h.get("legacy_channels",true):
+				_button(id,"channel",RadioControls.channel_caption(h),"local","choose_channel",h.channel,not h.active)
+			else:
+				var next := RadioControls.next_channel(h)
+				_button(id,"channel",RadioControls.channel_caption(h),"hf","channel",next,not next.is_empty(),[h.channel,h.get("channels",[])])
 			_button(id, "connect", "DROP" if h.active else "CONNECT", "hf", "disconnect" if h.active else "connect", "", h.active or h.can_connect, link_binding)
 			_button(id, "assign", h.rack if not h.rack.is_empty() else "NO NET", "local", "assign", h.rack, not h.active)
 			_button(id, "query", "QUERY", "hf", "query", "", h.can_query, link_binding)
-		if id in UPLINKS:
+		if id in _uplink_ids():
 			var data := _uplink_data(id)
 			var port: Button = _controls[id+"/port"]
-			var binding: Array = [] if id == "HF-01" else [_coupled(), _shared_sat.get("tx", "") if _coupled() else ""]
+			var binding: Array = [] if _is_radio(id) else [_coupled(), _shared_sat.get("tx", "") if _coupled() else ""]
 			_set_control(port,"+" if data.get("rack","").is_empty() else "o",{"domain":"local","action":"assign","target":id,"value":data.get("rack",""),"binding":binding},not _preview_active() and not data.get("active",false))
 			var source_preview: bool = id == _assignment or (_coupled() and id.begins_with("SAT") and _assignment.begins_with("SAT"))
 			var reserved: bool = data.get("active", false)
@@ -1216,7 +1234,7 @@ func _update_buttons() -> void:
 			var routing := not _assignment.is_empty()
 			_set_control(port,"+" if routing and id != _assignment_original else "o",{"domain":"local","action":"assign_to" if routing else "select","target":id,"value":id},_choice_source.is_empty() and (not routing or id != _assignment_original))
 			_set_compact_style(port, "normal", "active_bg" if routing and id != _assignment_original else "panel", "accent" if routing and id != _assignment_original else "border")
-		if id == "VHF-01":
+		if id == "VHF-01" and not authored_radios:
 			var supply: Dictionary = _consumers.get(id, {})
 			var caption: String = "%.2f DEL\n%.2f REQ" % [float(supply.delivered_kw), float(supply.requested_kw)] if supply.has("delivered_kw") and supply.has("requested_kw") else "-- DEL\n-- REQ"
 			if _vhf_supply.text != caption:
@@ -1230,8 +1248,10 @@ func _update_buttons() -> void:
 func _rack_owner(id: String) -> String:
 	if _coupled() and _shared_sat.data.active and _shared_sat.data.rack == id:
 		return "SAT-LR"
-	if _hf_snapshot.get("active", false) and _hf_snapshot.get("rack", "") == id:
-		return "HF-01"
+	for terminal in ["HF-01","VHF-01"]:
+		var radio := _radio_snapshot(terminal)
+		if radio.get("active", false) and radio.get("rack", "") == id:
+			return terminal
 	for terminal in _sat_snapshot:
 		var data: Dictionary = _sat_snapshot[terminal].data
 		if data.active and data.rack == id:
@@ -1330,7 +1350,7 @@ func _diagram_input(event: InputEvent) -> void:
 	else:
 		select_device(id)
 		if event.double_click:
-			var action := "satellite" if id.begins_with("SAT") else ("hf_link" if id == "HF-01" else "equipment")
+			var action := "satellite" if id.begins_with("SAT") else ("hf_link" if id == "HF-01" else ("vhf_link" if id == "VHF-01" and authored_radios else "equipment"))
 			_canvas.accept_event()
 			command_requested.emit({"domain":"navigation","action":action,"target":id})
 			return
@@ -1370,13 +1390,13 @@ func select_device(id: String) -> void:
 
 func _assignment_valid() -> bool:
 	var data := _uplink_data(_assignment)
-	return _assignment in UPLINKS and not data.is_empty() and not data.get("active",false) and data.get("rack","") == _assignment_original
+	return _assignment in _uplink_ids() and not data.is_empty() and not data.get("active",false) and data.get("rack","") == _assignment_original
 
 func execute_command(cmd: Dictionary) -> void:
 	match cmd.action:
 		"assign":
 			var id: String = cmd.target
-			if id not in UPLINKS or _preview_active() or _uplink_data(id).get("active",false):
+			if id not in _uplink_ids() or _preview_active() or _uplink_data(id).get("active",false):
 				return
 			select_device(id)
 			_assignment = id
@@ -1412,7 +1432,7 @@ func _assign_to(rack: String) -> void:
 		return
 	var terminal := _assignment
 	_cancel_assignment()
-	command_requested.emit({"domain":"hf" if terminal == "HF-01" else "data","action":"rack","target":terminal,"value":rack})
+	command_requested.emit({"domain":"hf" if _is_radio(terminal) else "data","action":"rack","target":terminal,"value":rack})
 
 func _cancel_assignment() -> void:
 	_assignment = ""
@@ -1444,13 +1464,15 @@ func _text_at(target: Control, pos: Vector2, value: String, font_size: int, role
 func _uplink_data(id: String) -> Dictionary:
 	if _coupled() and id in ["SAT-01", "SAT-02", "SAT-LR"]:
 		return _shared_sat.data
-	return _hf_snapshot if id == "HF-01" else _sat_snapshot.get(id, {}).get("data", {})
+	return _radio_snapshot(id) if _is_radio(id) else _sat_snapshot.get(id, {}).get("data", {})
 
 func _traffic_ids() -> Array[String]:
 	# Conditional array literals are untyped in GDScript; populate a typed
 	# array explicitly to keep the runtime return contract valid.
 	var ids: Array[String] = []
 	ids.assign(["HF-01", "SAT-LR"] if _coupled() else ["SAT-01", "SAT-02", "HF-01"])
+	if authored_radios:
+		ids.append("VHF-01")
 	return ids
 
 # One logical traffic sample, projected onto the physical roles only at draw time.
@@ -1534,9 +1556,9 @@ func _process(delta: float) -> void:
 		_animate_traffic()
 
 # Fixed orthogonal bays: exit the terminal beneath its data port, then use
-# the side gutter and three distinct lanes above the rack drawings.
+# the side gutter and distinct lanes above the rack drawings.
 func _logical_path(id: String, rack: String) -> Dictionary:
-	var key := id + "/" + rack
+	var key := id + "/" + rack + ("/authored-four" if authored_radios else "")
 	if not _path_cache.has(key):
 		var a := _routing_port(id)
 		var b := _routing_port(rack)
@@ -1544,7 +1566,7 @@ func _logical_path(id: String, rack: String) -> Dictionary:
 		# Fixed terminal-specific lanes: both preview and committed routing
 		# use the same immutable socket-to-socket geometry. Internal leads
 		# connect the sockets to the original artwork anchors.
-		var lane := ROUTE_LANE_TOP + float(column)*ROUTE_LANE_PITCH
+		var lane := (266.0 + float(column)*10.0) if authored_radios else ROUTE_LANE_TOP + float(column)*ROUTE_LANE_PITCH
 		var points := PackedVector2Array([a, Vector2(a.x,lane), Vector2(b.x,lane), b])
 		var length := 0.0
 		var spans := PackedFloat32Array()
@@ -1612,6 +1634,11 @@ func _animate_path_pulses(path: Dictionary, bytes: int, tx: bool, index: int) ->
 func _draw_route_legend(target: Control) -> void:
 	var frame := _ink("border")
 	target.draw_rect(ROUTE_CORRIDOR, frame, false)
+	if authored_radios:
+		# Catalogue remains in its existing right-hand compartment. The
+		# former logical-routing legend becomes usable four-lane space.
+		target.draw_line(Vector2(839, ROUTE_CORRIDOR.position.y), Vector2(839, ROUTE_CORRIDOR.end.y), frame)
+		return
 	target.draw_line(Vector2(ROUTE_FIELD_RIGHT, ROUTE_CORRIDOR.position.y), Vector2(ROUTE_FIELD_RIGHT, ROUTE_CORRIDOR.end.y), frame)
 	target.draw_line(Vector2(839, ROUTE_CORRIDOR.position.y), Vector2(839, ROUTE_CORRIDOR.end.y), frame)
 	_text_at(target, Vector2(598, 269), "LOGICAL ROUTING", 10, "text_bright")
@@ -1635,7 +1662,7 @@ func _draw_route_line(target: Control, points: PackedVector2Array, ink: Color, r
 func _committed_route_entries() -> Array[Dictionary]:
 	var entries: Array[Dictionary] = []
 	for reserved in [false,true]:
-		for id in UPLINKS:
+		for id in _uplink_ids():
 			var data := _uplink_data(id)
 			var rack: String = data.get("rack","")
 			if rack in RACKS and bool(data.get("active",false)) == reserved:
@@ -1812,7 +1839,7 @@ func _draw_rf(target: Control, id: String, measurement: Dictionary) -> void:
 		return
 	var origin := _anchor(id,"rf_origin")
 	var ink := _ink("accent")
-	if id == "HF-01":
+	if _is_radio(id):
 		target.draw_arc(origin,10,PI,TAU,16,ink,1.0,true)
 	else:
 		var d := (_anchor(id,"rf_axis")-origin).normalized()
@@ -1823,7 +1850,7 @@ func _draw_rf(target: Control, id: String, measurement: Dictionary) -> void:
 # Rebuild the static traffic register/cones only when observed samples change.
 func _sync_traffic_visuals() -> void:
 	var key: Array = []
-	for id in UPLINKS:
+	for id in _uplink_ids():
 		key.append(_terminal_pulse(id))
 	if key != _traffic_visual_key:
 		_traffic_visual_key = key
@@ -1835,7 +1862,7 @@ func _sync_traffic_visuals() -> void:
 
 func _animate_traffic() -> void:
 	var index := 0
-	for id in UPLINKS:
+	for id in _uplink_ids():
 		var sample := _terminal_pulse(id)
 		if sample.is_empty() or sample.rack not in RACKS:
 			continue
@@ -1847,7 +1874,7 @@ func _animate_traffic() -> void:
 	# RF wave radius/width changes, unlike fixed link arrows. Keep their
 	# small isolated draw to preserve constant stroke thickness at all phases.
 	var rf_active := false
-	for id in UPLINKS:
+	for id in _uplink_ids():
 		var sample := _terminal_pulse(id)
 		if sample.get("tx",0)>0 or sample.get("rx",0)>0:
 			rf_active = true
@@ -1860,14 +1887,14 @@ func _draw_rf_waves() -> void:
 	var capture: Profiler = draw_profiler_source.call() if draw_profiler_source.is_valid() else null
 	if capture != null:
 		capture.begin_scope("ui.comms_draw_rf")
-	for id in UPLINKS:
+	for id in _uplink_ids():
 		var sample := _terminal_pulse(id)
 		var tx: bool = sample.get("tx",0)>0
 		var rx: bool = sample.get("rx",0)>0
 		if not tx and not rx:
 			continue
 		var origin := _anchor(id,"rf_origin")
-		if id == "HF-01":
+		if _is_radio(id):
 			var radius := lerpf(8.0,25.0,_traffic_age/PULSE_SECONDS if tx else 1.0-_traffic_age/PULSE_SECONDS)
 			_rf_wave_canvas.draw_arc(origin,radius,PI,TAU,20,_ink("text_bright"),1.6,true)
 		else:
@@ -1886,14 +1913,14 @@ func _draw_traffic() -> void:
 	var capture: Profiler = draw_profiler_source.call() if draw_profiler_source.is_valid() else null
 	if capture != null:
 		capture.begin_scope("ui.comms_draw_traffic")
-	for id in UPLINKS:
+	for id in _uplink_ids():
 		var sample := _terminal_pulse(id)
 		var tx: bool = sample.get("tx",0)>0
 		var rx: bool = sample.get("rx",0)>0
 		if not tx and not rx:
 			continue
 		var origin := _anchor(id,"rf_origin")
-		if id != "HF-01":
+		if not _is_radio(id):
 			var d := (_anchor(id,"rf_axis")-origin).normalized()
 			var side := d.orthogonal()
 			_traffic_canvas.draw_colored_polygon(PackedVector2Array([origin,origin+d*31.0+side*10.0,origin+d*31.0-side*10.0]),Color(_ink("accent"),0.16))
@@ -1925,8 +1952,9 @@ func _header_values() -> Array:
 			ready += 1
 			if u.id in RACKS and _rack_owner(u.id).is_empty():
 				free += 1
-	if _hf_snapshot.get("state", "") == "LINKED":
-		linked += 1
+	for id in ["HF-01","VHF-01"]:
+		if _radio_snapshot(id).get("state","") == "LINKED":
+			linked += 1
 	if _coupled():
 		if _shared_sat.data.state == "LINKED":
 			linked += 1
@@ -2161,8 +2189,8 @@ func _sync_equipment_layers() -> void:
 	_equipment_order = order
 
 func _route_signature() -> Array:
-	var key: Array = [_assignment, _assignment_original, _assignment_valid(), _coupled()]
-	for id in UPLINKS:
+	var key: Array = [_assignment, _assignment_original, _assignment_valid(), _coupled(), authored_radios]
+	for id in _uplink_ids():
 		var data := _uplink_data(id)
 		key.append([data.get("rack", ""), data.get("active", false)])
 	return key
@@ -2187,8 +2215,8 @@ func _equipment_signature(unit: Dictionary) -> Array:
 		key.append([_ice_band(sat.get("ice")), sat.get("ice_interlock"), _stale_ice.has(id), sat.get("motion"),
 			sat.get("azimuth_deg") != null, sat.get("measurement", {}).get("carrier", false),
 			posmod(_scenario_now, 3) if sat.get("motion") in ["SLEW", "PREPOSITION"] else 0])
-	elif id == "HF-01":
-		key.append(_hf_snapshot.get("measurement", {}).get("carrier", false))
+	elif _is_radio(id):
+		key.append(_radio_snapshot(id).get("measurement", {}).get("carrier", false))
 	return key
 
 func _invalidate_body_layer(id: String, target: Control, key: Array) -> void:
@@ -2251,10 +2279,10 @@ func _draw_equipment(target: Control, unit: Dictionary) -> void:
 		target.draw_line(Vector2(x+158, 103), Vector2(x+158, 252), frame)
 		target.draw_line(Vector2(x+ANTENNA_BANK_X, 227), Vector2(x+230, 227), frame)
 		if not id.begins_with("SAT"):
-			InstrumentDraw.draw_equipment_designation(target,Rect2(x+10,81,144,16),"HF" if id == "HF-01" else "VHF","LONG RANGE" if id == "HF-01" else "LOCAL CONTROL",palette_id)
-		if id == "VHF-01":
+			InstrumentDraw.draw_equipment_designation(target,Rect2(x+10,81,144,16),"HF" if id == "HF-01" else "VHF","LONG RANGE" if id == "HF-01" else ("REGIONAL" if authored_radios else "LOCAL CONTROL"),palette_id)
+		if id == "VHF-01" and not authored_radios:
 			_text_at(target, Vector2(x+ANTENNA_BANK_X, 117), "SUPPLY kW", 10, "muted")
-		if id in UPLINKS:
+		if id in _uplink_ids():
 			target.draw_line(_anchor(id, "data_port"), _routing_port(id), frame, 1.0, true)
 	elif id in RACKS:
 		var bay := _rack_bay_rect(id)
@@ -2282,8 +2310,8 @@ func _draw_equipment(target: Control, unit: Dictionary) -> void:
 		var s: Dictionary = _sat_snapshot[id]
 		_draw_mechanical(target, id,s)
 		_draw_rf(target, id,s.measurement)
-	elif id == "HF-01":
-		_draw_rf(target, id,_hf_snapshot.get("measurement",{}))
+	elif _is_radio(id):
+		_draw_rf(target, id,_radio_snapshot(id).get("measurement",{}))
 	if id == selected_id or (not _assignment.is_empty() and id in RACKS and id != _assignment_original):
 		var poly := _region(id,"selection_region")
 		if not poly.is_empty():

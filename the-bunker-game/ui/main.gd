@@ -929,6 +929,7 @@ func _render_page() -> void:
 	elif page in ["communications", "equipment"]:
 		if page == "communications":
 			var comms_overview := CommunicationsOverview.new(preferences.palette, _communications_selection)
+			comms_overview.authored_radios = station_session.state.vhf_link != null
 			comms_overview.shared_resources = _presentation_resources
 			comms_overview.draw_profiler_source = Callable(station_session.state, "get").bind("profiler")
 			comms_overview._explicitly_deselected = resume.get("deselected", false)
@@ -1330,7 +1331,8 @@ func _refresh_overview() -> void:
 		if capture != null:
 			capture.end_scope()
 			capture.begin_scope("ui.comms_refresh")
-		_communications.refresh(devices, supply, hf, now, satellite)
+		var vhf: Dictionary = station_session.state.vhf_link.readings() if station_session.state.vhf_link != null else {}
+		_communications.refresh(devices, supply, hf, now, satellite, vhf)
 		if _communications is CommunicationsOverview:
 			(_communications as CommunicationsOverview).refresh_network({"pending": station_session.state.network.pending_exchange_readings()})
 			(_communications as CommunicationsOverview).refresh_live(station_session.state.communications_traffic(), active_alerts)

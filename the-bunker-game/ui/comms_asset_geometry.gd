@@ -397,6 +397,10 @@ const GEOMETRY := {
 			"status_anchor": [
 				188,
 				64
+			],
+			"data_port": [
+				128,
+				225
 			]
 		},
 		"regions": {

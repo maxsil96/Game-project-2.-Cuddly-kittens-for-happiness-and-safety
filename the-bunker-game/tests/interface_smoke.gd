@@ -9855,5 +9855,44 @@ func _test_authored_playable_map() -> void:
 	check(not state.vhf_link.active() and not state.vhf_link.readings().last_report.is_empty(), "VHF drop retains report")
 	vhf_page.overview_requested.emit()
 	check(app.page == "communications" and app._communications_selection == "VHF-01", "VHF overview return preserves identity")
+	await process_frame
+	var comms = app._communications
+	check(comms.authored_radios and comms._uplink_ids() == ["SAT-01","SAT-02","HF-01","VHF-01"], "Authored COMMS four native antenna sockets")
+	check(comms._path_glyphs.size() == 24 and comms._controls["catalogue/open"].visible, "Four bounded traffic pools and catalogue retained")
+	for terminal in comms._uplink_ids():
+		for rack in ["NET-01","NET-02"]:
+			var points: PackedVector2Array = comms._logical_path(terminal,rack).points
+			check(points[1].y == 266.0 + float(comms.ANTENNAS.find(terminal))*10.0 and points[2].y == points[1].y and points[1].x < 839.0, "Authored independent lane clears catalogue")
+	var hf_original: String = state.hf_link.readings().channel
+	var vhf_original: String = state.vhf_link.readings().channel
+	_comms_button(comms._controls["HF-01/channel"])
+	check(state.hf_link.readings().channel != hf_original and state.vhf_link.readings().channel == vhf_original and comms._choice_source.is_empty(), "COMMS HF cycles without lower selection panel")
+	_comms_button(comms._controls["VHF-01/channel"])
+	check(state.vhf_link.readings().channel != vhf_original and comms._choice_source.is_empty(), "COMMS VHF cycles independently")
+	# Assign via ordinary socket preview and rack port. Configure both radios
+	# to the same rack first; actual exclusive reservation must block HF.
+	_comms_button(comms._controls["HF-01/assign"])
+	_comms_button(comms._controls["NET-02/port"])
+	check(state.hf_link.assigned_rack() == "NET-02", "HF rack route assignment")
+	_comms_button(comms._controls["VHF-01/connect"])
+	check(state.vhf_link.active() and comms._rack_owner("NET-02") == "VHF-01" and comms._controls["HF-01/connect"].disabled, "VHF reserves rack and inhibits competing HF")
+	_comms_button(comms._controls["HF-01/assign"])
+	_comms_button(comms._controls["NET-01/port"])
+	_comms_button(comms._controls["HF-01/connect"])
+	app.station_session.advance(3.0)
+	check(state.hf_link.is_linked() and state.vhf_link.is_linked() and comms._rack_owner("NET-01") == "HF-01" and comms._rack_owner("NET-02") == "VHF-01", "Two independent radios reserve both racks")
+	check(comms._controls["HF-01/channel"].disabled and comms._controls["VHF-01/channel"].disabled, "Overview active configuration lock")
+	var entries: Array = comms._committed_route_entries()
+	check(entries.any(func(entry: Dictionary) -> bool: return entry.source == "VHF-01" and entry.rack == "NET-02" and entry.reserved), "VHF committed route drawn")
+	_comms_button(comms._controls["HF-01/query"])
+	_comms_button(comms._controls["VHF-01/query"])
+	check(comms._exchange_rows.any(func(row: Label) -> bool: return row.text.begins_with("VHF-01")), "VHF active query appears in activity register")
+	app.station_session.advance(1.0)
+	check(comms._traffic_pulses.has("VHF-01") and comms._traffic_pulses.has("HF-01"), "Both observed native traffic pulses")
+	_comms_button(comms._rows["VHF-01"])
+	check(app.page == "vhf_link" and app._hf_link.radio_id == "VHF-01" and app._hf_link._snapshot.active, "VHF faceplate opens dedicated active instrument")
+	_right_click()
+	check(app.page == "communications", "VHF back returns to COMMS")
+
 	app.queue_free()
 	await process_frame

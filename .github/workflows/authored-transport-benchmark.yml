@@ -1,0 +1,53 @@
+name: Authored transport comparison
+
+# Branch-local investigation; no timing threshold.
+on:
+  push:
+    branches: [comms-13-development]
+    paths:
+      - 'the-bunker-game/simulation/**'
+      - 'the-bunker-game/tests/authored_transport_benchmark.gd'
+      - 'benchmarks/tools/run_transport_comparison.py'
+      - '.github/workflows/authored-transport-benchmark.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: authored-transport-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  compare:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    env:
+      GODOT_VERSION: '4.7.2'
+      GODOT_SHA256: cadd3204e728a35d3f13adb7fd0d7902636b79f6b95c40c265eb73b6c35329e4
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - name: Install pinned Godot
+        shell: bash
+        run: |
+          set -euo pipefail
+          archive="Godot_v${GODOT_VERSION}-stable_linux.x86_64.zip"
+          curl -fsSL --retry 3 "https://github.com/godotengine/godot/releases/download/${GODOT_VERSION}-stable/$archive" -o "$RUNNER_TEMP/$archive"
+          echo "$GODOT_SHA256  $RUNNER_TEMP/$archive" | sha256sum --check
+          unzip -q "$RUNNER_TEMP/$archive" -d "$RUNNER_TEMP"
+          chmod +x "$RUNNER_TEMP/${archive%.zip}"
+          echo "$RUNNER_TEMP" >> "$GITHUB_PATH"
+      - name: Compare exact revisions and profile
+        shell: bash
+        run: |
+          set -euo pipefail
+          python3 benchmarks/tools/run_transport_comparison.py --godot "Godot_v${GODOT_VERSION}-stable_linux.x86_64" --output results
+      - name: Preserve evidence
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: authored-transport-${{ github.sha }}
+          path: results/
+          retention-days: 30

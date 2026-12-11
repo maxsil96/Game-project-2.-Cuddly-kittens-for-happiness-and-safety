@@ -1,0 +1,115 @@
+[gd_resource type="Resource" load_steps=2 format=3]
+
+[ext_resource type="Texture2D" path="res://generated/data_bake/opengl3_2560x1440_avionics_white.png" id="1_atlas"]
+
+[resource]
+metadata/atlas = ExtResource("1_atlas")
+metadata/schema = 1
+metadata/driver = "opengl3"
+metadata/physical = Vector2i(2560, 1440)
+metadata/logical = Vector2(1066, 600)
+metadata/palette = "avionics_white"
+metadata/sources = {
+"res://project.godot": "f982c4b6bed107e39c9f8d9c5b68e576e763e50cd091b8f903cac0f307c11a18",
+"res://ui/data_page.gd": "f88ddeb9f07f89d3e76a8123bb019e679536d073b04389cedb45520d41467e3d",
+"res://ui/instrumentation/archive_art.gd": "670a092a01e1a60db8216de7421c1b0e8fdfcafd5fc1675a1574fc331f3ba47a",
+"res://ui/instrumentation/archive_cartridge_button.gd": "ff96471d39c0efddaa5c5dddef23595df788c76ec7b03418a8b822f296ec39ab",
+"res://ui/instrumentation/data_bake_identity.gd": "ce74e7abd0724fbb3d2b879894e0366c0904829f4f0571673c0b0529e0e98ecc",
+"res://ui/instrumentation/data_baked_profile.gd": "94e1b0777f4bfc2cdbcd02b26b0352deae613e032caf72fe8b61b2c7e382b3fc",
+"res://ui/mfd_shell.gd": "8243e44e90c24c65a292434b195f32280244a1abf3d7e08e0c8a4bfa9e67db82",
+"res://ui/palettes.gd": "11b569c15e1247ba40353cbb3896a9eb44a37572c5f81b133866b292dca895bd",
+"res://ui/technical_font.tres": "c3514e65b65d3de188cd411b033e9bcf85e838fd280a72237cce47afc779fbae"
+}
+metadata/atlas_size = Vector2i(1963, 442)
+metadata/entries = {
+"0": {
+"axis_x": Vector2(2.401501, 0),
+"axis_y": Vector2(0, 2.4),
+"clip_contents": false,
+"crop": Rect2i(739, 201, 112, 217),
+"extent": Vector2(46, 90),
+"origin": Vector2(739.6623, 201.6),
+"regions": {
+"highlighted": Rect2i(118, 2, 112, 217),
+"highlighted_pressed": Rect2i(350, 2, 112, 217),
+"normal": Rect2i(2, 2, 112, 217),
+"pressed": Rect2i(234, 2, 112, 217)
+},
+"vertical": false
+},
+"1": {
+"axis_x": Vector2(2.401501, 0),
+"axis_y": Vector2(0, 2.4),
+"clip_contents": false,
+"crop": Rect2i(857, 201, 111, 217),
+"extent": Vector2(46, 90),
+"origin": Vector2(857.3358, 201.6),
+"regions": {
+"highlighted": Rect2i(581, 2, 111, 217),
+"highlighted_pressed": Rect2i(811, 2, 111, 217),
+"normal": Rect2i(466, 2, 111, 217),
+"pressed": Rect2i(696, 2, 111, 217)
+},
+"vertical": false
+},
+"2": {
+"axis_x": Vector2(2.401501, 0),
+"axis_y": Vector2(0, 2.4),
+"clip_contents": false,
+"crop": Rect2i(975, 201, 111, 217),
+"extent": Vector2(46, 90),
+"origin": Vector2(975.0094, 201.6),
+"regions": {
+"highlighted": Rect2i(1041, 2, 111, 217),
+"highlighted_pressed": Rect2i(1271, 2, 111, 217),
+"normal": Rect2i(926, 2, 111, 217),
+"pressed": Rect2i(1156, 2, 111, 217)
+},
+"vertical": false
+},
+"3": {
+"axis_x": Vector2(2.401501, 0),
+"axis_y": Vector2(0, 2.4),
+"clip_contents": false,
+"crop": Rect2i(1092, 201, 112, 217),
+"extent": Vector2(46, 90),
+"origin": Vector2(1092.683, 201.6),
+"regions": {
+"highlighted": Rect2i(1502, 2, 112, 217),
+"highlighted_pressed": Rect2i(1734, 2, 112, 217),
+"normal": Rect2i(1386, 2, 112, 217),
+"pressed": Rect2i(1618, 2, 112, 217)
+},
+"vertical": false
+},
+"4": {
+"axis_x": Vector2(2.401501, 0),
+"axis_y": Vector2(0, 2.4),
+"clip_contents": false,
+"crop": Rect2i(1210, 201, 111, 217),
+"extent": Vector2(46, 90),
+"origin": Vector2(1210.3564, 201.6),
+"regions": {
+"highlighted": Rect2i(2, 223, 111, 217),
+"highlighted_pressed": Rect2i(232, 223, 111, 217),
+"normal": Rect2i(1850, 2, 111, 217),
+"pressed": Rect2i(117, 223, 111, 217)
+},
+"vertical": false
+},
+"5": {
+"axis_x": Vector2(2.401501, 0),
+"axis_y": Vector2(0, 2.4),
+"clip_contents": false,
+"crop": Rect2i(1328, 201, 111, 217),
+"extent": Vector2(46, 90),
+"origin": Vector2(1328.03, 201.6),
+"regions": {
+"highlighted": Rect2i(462, 223, 111, 217),
+"highlighted_pressed": Rect2i(692, 223, 111, 217),
+"normal": Rect2i(347, 223, 111, 217),
+"pressed": Rect2i(577, 223, 111, 217)
+},
+"vertical": false
+}
+}

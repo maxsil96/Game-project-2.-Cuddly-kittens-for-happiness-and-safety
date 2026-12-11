@@ -9826,8 +9826,34 @@ func _test_authored_playable_map() -> void:
 	app.page = "hf_link"
 	app._render()
 	await process_frame
-	if not radio.channels.is_empty():
-		app._hf_link.execute_command({"action": "choose", "value": "channel"})
-		check(app._hf_link._choices() == radio.channels, "HF selector uses authored channels")
+	if radio.channels.size() > 1:
+		var before: String = radio.channel
+		_comms_button(app._hf_link._channel_button)
+		check(state.hf_link.readings().channel != before and app._hf_link._choice_key.is_empty() and not app._hf_link._register.visible, "Authored HF immediate channel cycling")
+		check(state.hf_link.readings().channel in radio.channels, "HF cycles known targets only")
+	var hf_channel: String = state.hf_link.readings().channel
+	app.page = "vhf_link"
+	app._render()
+	await process_frame
+	var vhf_page = app._hf_link
+	check(vhf_page.radio_id == "VHF-01" and vhf_page._headline.text.begins_with("VHF-01"), "Shared instrument renders independent VHF owner")
+	var vhf_before: String = state.vhf_link.readings().channel
+	_comms_button(vhf_page._channel_button)
+	check(state.vhf_link.readings().channel != vhf_before and state.hf_link.readings().channel == hf_channel and vhf_page._choice_key.is_empty(), "VHF cycles independently")
+	_comms_button(vhf_page._rack_button)
+	_comms_button(vhf_page._choice_rows[1])
+	_comms_button(vhf_page._apply)
+	check(state.vhf_link.assigned_rack() == "NET-02" and state.hf_link.assigned_rack().is_empty(), "VHF assigns only its own rack")
+	_comms_button(vhf_page._connect_button)
+	check(state.vhf_link.active() and vhf_page._channel_button.disabled and vhf_page._rack_button.disabled, "VHF acquisition locks channel and rack")
+	app.station_session.advance(3.0)
+	check(state.vhf_link.is_linked() and vhf_page._query_button.disabled == false, "VHF acquisition and query readiness")
+	_comms_button(vhf_page._query_button)
+	app.station_session.advance(10.0)
+	check(not state.vhf_link.readings().last_report.is_empty() and vhf_page._report_header.text.contains(state.vhf_link.readings().channel), "VHF received report source")
+	_comms_button(vhf_page._connect_button)
+	check(not state.vhf_link.active() and not state.vhf_link.readings().last_report.is_empty(), "VHF drop retains report")
+	vhf_page.overview_requested.emit()
+	check(app.page == "communications" and app._communications_selection == "VHF-01", "VHF overview return preserves identity")
 	app.queue_free()
 	await process_frame

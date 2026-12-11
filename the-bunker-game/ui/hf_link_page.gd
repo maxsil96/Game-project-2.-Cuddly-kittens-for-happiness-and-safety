@@ -1,5 +1,6 @@
 extends VBoxContainer
-## HF instrument. Displays detached observations and emits no simulation changes.
+## Shared HF/VHF instrument. Displays detached observations and emits no simulation changes.
+const RadioControls = preload("res://ui/terrestrial_radio_controls.gd")
 const Palettes = preload("res://ui/palettes.gd")
 signal command_requested(command: Dictionary)
 signal slots_changed
@@ -11,6 +12,7 @@ class LinkPath extends Control:
 	const RACK_RECT := Rect2(10,4,205,44)
 	const Colors = preload("res://ui/palettes.gd")
 	var palette_id := "amber"
+	var radio_id := "HF-01"
 	var snapshot: Dictionary = {}
 	var rack_selectable := false
 	var _held := false
@@ -90,7 +92,7 @@ class LinkPath extends Control:
 		var warning := Colors.color(palette_id, "warning")
 		var font := get_theme_default_font()
 		var rack_name: String = snapshot.rack if not snapshot.rack.is_empty() else "UNASSIGNED"
-		var names := [rack_name, "HF-01", snapshot.relay_id]
+		var names := [rack_name, radio_id, snapshot.relay_id if not snapshot.relay_id.is_empty() else "NO TARGET"]
 		var subtitles := ["UNASSIGNED" if snapshot.rack.is_empty() else ("NOT READY" if not snapshot.rack_ready else ("RESERVED HERE" if snapshot.active else ("FREE" if snapshot.rack_free else "USED ELSEWHERE"))),
 			"READY" if snapshot.hf_ready else "NOT READY", "VERIFIED" if snapshot.state == "LINKED" else "DIRECTORY ENTRY"]
 		var boxes := [RACK_RECT, Rect2(348,4,205,44), Rect2(685,4,205,44)]
@@ -166,6 +168,8 @@ class ReceiverMeters extends Control:
 			draw_string(font,Vector2(4,y+24),"%d" % int(high),HORIZONTAL_ALIGNMENT_RIGHT,width,9,muted)
 
 var palette_id: String
+var radio_id: String
+var _radio_binding: Array = []
 var _snapshot: Dictionary = {}
 var _headline: Label
 var _path: LinkPath
@@ -198,8 +202,10 @@ var _candidate := ""
 var _generation := 0
 var _rack_conditions: Dictionary = {}
 
-func _init(palette: String) -> void:
+func _init(palette: String, terminal: String = "HF-01") -> void:
+	assert(terminal in ["HF-01","VHF-01"])
 	palette_id = palette
+	radio_id = terminal
 
 func _label(parent: Control, value: String, font_size: int, role: String) -> Label:
 	var label := Label.new()
@@ -234,6 +240,7 @@ func _ready() -> void:
 	_headline.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
 	_path = LinkPath.new()
 	_path.palette_id = palette_id
+	_path.radio_id = radio_id
 	_path.custom_minimum_size.y = 52
 	add_child(_path)
 	_path.rack_requested.connect(_open_choice.bind("rack"))
@@ -369,7 +376,7 @@ func _preview_valid() -> bool:
 	return not _choice_key.is_empty() and not _snapshot.is_empty() and not _snapshot.active and _snapshot.get(_choice_key,"") == _original
 
 func _open_choice(key: String) -> void:
-	if _snapshot.is_empty() or _snapshot.active or not _choice_key.is_empty() or key not in ["channel","rack"]:
+	if _snapshot.is_empty() or _snapshot.active or not _choice_key.is_empty() or key not in ["channel","rack"] or (key == "channel" and not _snapshot.get("legacy_channels",true)):
 		return
 	_choice_key = key
 	_original = str(_snapshot[key])
@@ -416,7 +423,11 @@ func _update_controls() -> void:
 		return
 	var preview := not _choice_key.is_empty()
 	_path.set_rack_access(not preview and not _snapshot.active,_generation)
-	_set_button(_channel_button,"CH "+(_snapshot.channel if not _snapshot.channel.is_empty() else "--"),"choose","channel",not preview and not _snapshot.active)
+	if _snapshot.get("legacy_channels",true):
+		_set_button(_channel_button,RadioControls.channel_caption(_snapshot),"choose","channel",not preview and not _snapshot.active)
+	else:
+		var next := RadioControls.next_channel(_snapshot)
+		_set_button(_channel_button,RadioControls.channel_caption(_snapshot),"channel",next,not preview and not next.is_empty())
 	_set_button(_rack_button,_snapshot.rack if not _snapshot.rack.is_empty() else "NO NET","choose","rack",not preview and not _snapshot.active)
 	_set_button(_connect_button,"DROP SESSION" if _snapshot.active else "CONNECT","disconnect" if _snapshot.active else "connect","",not preview and (_snapshot.active or _snapshot.can_connect))
 	_set_button(_query_button,"QUERY","query","",not preview and _snapshot.can_query)
@@ -486,12 +497,17 @@ func _stamp(seconds: int) -> String:
 	return "T+%03d:%02d:%02d" % [floori(float(seconds) / 3600.0), floori(float(seconds % 3600) / 60.0), seconds % 60]
 
 func refresh(snapshot: Dictionary, now: int, rack_conditions: Dictionary = {}, traffic: Dictionary = {}) -> void:
+	# A replaced binding cancels held commands, even if it later returns.
+	var binding: Array = [snapshot.channel,snapshot.rack,snapshot.active,snapshot.get("channels",[])]
+	if _radio_binding != binding:
+		_radio_binding = binding.duplicate(true)
+		_generation += 1
 	_snapshot = snapshot
 	_rack_conditions = rack_conditions
 	_path.refresh(snapshot)
-	_headline.text = "HF-01 / %s     %s" % [snapshot.state, snapshot.reason]
+	_headline.text = "%s / %s     %s" % [radio_id,snapshot.state, snapshot.reason]
 	_headline.add_theme_color_override("font_color", Palettes.color(palette_id, "warning" if snapshot.state in ["FAILED", "LOST"] else "text_bright"))
-	_config.text = "DIRECTORY %s / CH %s\nHF %s / NET %s" % [snapshot.relay_id,snapshot.directory_channel,"READY" if snapshot.hf_ready else "NOT READY",str(_rack_conditions.get(snapshot.rack,"UNASSIGNED"))]
+	_config.text = "DIRECTORY %s / CH %s\n%s %s / NET %s" % [snapshot.relay_id,snapshot.directory_channel,radio_id.get_slice("-",0),"READY" if snapshot.hf_ready else "NOT READY",str(_rack_conditions.get(snapshot.rack,"UNASSIGNED"))]
 	var obs: Dictionary = snapshot.measurement
 	var tuned: String = snapshot.channel if not snapshot.channel.is_empty() else "--"
 	_signal.text = "CH "+tuned+" / "+("NO CURRENT OBSERVATION" if obs.is_empty() else ("RX CARRIER DETECTED" if obs.carrier else "NO CARRIER DETECTED"))
@@ -515,7 +531,7 @@ func refresh(snapshot: Dictionary, now: int, rack_conditions: Dictionary = {}, t
 	else:
 		_transfer_progress.max_value = maxi(1, snapshot.request_bytes)
 		_transfer_progress.value = snapshot.sent_bytes
-	var interval: Dictionary = traffic.get("uplinks",{}).get("HF-01",{})
+	var interval: Dictionary = traffic.get("uplinks",{}).get(radio_id,{})
 	_traffic.text = "LAST INTERVAL / --\nNATIVE TX -- / RX --\nROUTED TX -- / RX --"
 	if int(traffic.get("interval_end",-1)) >= 0 and not snapshot.rack.is_empty() and interval.get("rack","") == snapshot.rack:
 		_traffic.text = "LAST INTERVAL / %s\nNATIVE TX %d B / RX %d B\nROUTED TX %d B / RX %d B" % [_stamp(int(traffic.interval_end)),int(interval.get("native_tx",0)),int(interval.get("native_rx",0)),int(interval.get("routed_tx",0)),int(interval.get("routed_rx",0))]
@@ -531,7 +547,7 @@ func refresh(snapshot: Dictionary, now: int, rack_conditions: Dictionary = {}, t
 	_update_controls()
 
 func command_context() -> Array:
-	return [_choice_key, _original, _snapshot.get("channel", ""), _snapshot.get("rack", "")]
+	return [radio_id,_generation,_choice_key, _original, _snapshot.get("channel", ""), _snapshot.get("rack", "")]
 
 func command_slots() -> Dictionary:
 	var slots := {}
@@ -550,7 +566,9 @@ func command_slots() -> Dictionary:
 			slots[0] = {"caption": "CH A" if _snapshot.channel != "A" else "CH B",
 				"action": "channel", "value": "A" if _snapshot.channel != "A" else "B"}
 		else:
-			slots[0] = _command("TARGET", "choose", "channel")
+			var next := RadioControls.next_channel(_snapshot)
+			if not next.is_empty():
+				slots[0] = _command("NEXT CH", "channel", next)
 		slots[1] = {"caption": "NET-01" if _snapshot.rack != "NET-01" else "NET-02",
 			"action": "rack", "value": "NET-01" if _snapshot.rack != "NET-01" else "NET-02"}
 	if not _snapshot.active and not _snapshot.rack.is_empty():

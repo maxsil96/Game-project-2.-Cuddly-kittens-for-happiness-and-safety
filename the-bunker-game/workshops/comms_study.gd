@@ -195,6 +195,9 @@ class OverviewStudy:
 			return "HEO-001"
 		return ["LEO-007", "LEO-012", "RLY-01", "RLY-02"][i]
 
+	func _tracking(i: int) -> bool:
+		return i < 2 and (_linked(i) or (fixture == 0 and i == 0))
+
 	func _carrier(i: int) -> bool:
 		if i == 0 and fixture == 3:
 			return false # TX dish has no independent RX indication.
@@ -266,7 +269,7 @@ class OverviewStudy:
 			var commands: Array
 			var enabled: Array
 			if i < 2:
-				commands = ["CAT", "HOLD" if linked else "TRACK", "DROP" if linked else "CONNECT", rack_caption, "SEND DIAG", "STOP"]
+				commands = ["CAT", "HOLD" if _tracking(i) else "TRACK", "DROP" if linked else "CONNECT", rack_caption, "SEND DIAG", "STOP"]
 				enabled = [true, ready, connect_ok, not linked, linked, true]
 				if pair_secondary:
 					commands = ["CAT", "SAT CTRL", "SAT DATA", "", "", "STOP"]
@@ -285,22 +288,24 @@ class OverviewStudy:
 				var caption: String = commands[j]
 				if not caption.is_empty():
 					_cap(Rect2(x + 162, rows[j], 68, 22), caption, i, enabled[j])
-		_cap(Rect2(380, 418, 62, 17), "INSPECT", selected)
-		_cap(Rect2(446, 418, 62, 17), "DETAIL", selected)
-		_cap(Rect2(512, 418, 62, 17), "EQUIP", selected)
+		_cap(Rect2(380, 418, 62, 17), "INSPECT", -2)
+		_cap(Rect2(446, 418, 62, 17), "DETAIL", -2)
+		_cap(Rect2(512, 418, 62, 17), "EQUIP", -2)
 		_cap(Rect2(758, 416, 192, 19) if variant < 2 else Rect2(710, 416, 240, 19), "NETWORK / ACTIVITY", -1)
 		queue_redraw()
 
 	func _select(i: int) -> void:
 		selected = i
 		feedback = IDS[i] + " / SELECTED FOR INSPECTION"
-		_rebuild_caps()
+		queue_redraw()
 
 	func _preview(i: int, caption: String) -> void:
+		if i == -2:
+			i = selected
 		if i >= 0:
 			selected = i
 		feedback = ("SYSTEM" if i < 0 else str(IDS[i])) + " / " + caption + " — SPECIMEN ONLY"
-		_rebuild_caps()
+		queue_redraw()
 
 	func _gui_input(event: InputEvent) -> void:
 		if event is InputEventMouseButton and event.button_index == MOUSE_BUTTON_LEFT and event.pressed:
@@ -379,7 +384,7 @@ class OverviewStudy:
 					for j in range(3):
 						draw_dashed_line(points[j], points[j+1], _ink("muted"), 1.0, 5.0)
 				# Fixed observed interval arrows, not animated fictional traffic.
-				if active and (fixture == 1 or (fixture == 3 and i == 1)):
+				if active and fixture == 1:
 					var tx := i == 0
 					var direction := signf(a.x-b.x) if tx else signf(b.x-a.x)
 					var tip := Vector2(lerpf(a.x,b.x,0.55), y)
@@ -393,9 +398,7 @@ class OverviewStudy:
 		draw_line(Vector2(x+162, 227), Vector2(x+230, 227), _ink("border"))
 		if variant == 2:
 			draw_line(Vector2(x+162, 153), Vector2(x+230, 153), _ink("border_bright"))
-		if i < 2:
-			_text(Rect2(x+10, 65, 145, 14), "ANTI-ICE  0.3 / 0.3 kW", 9, "muted")
-		else:
+		if i >= 2:
 			D.draw_equipment_designation(self, Rect2(x+10,81,144,16), "HF" if i == 2 else "VHF", "LONG RANGE" if i == 2 else "REGIONAL", palette_id)
 		var anchor := _anchor(i)
 		var socket := _port(i)
@@ -406,12 +409,14 @@ class OverviewStudy:
 		draw_texture_rect(ART[KINDS[i]], _art_rect(i), false, _ink("text_bright") if _ready_unit(i) else Color(_ink("muted"), 0.8))
 		if _carrier(i):
 			var origin := _art_point(i, Geometry.GEOMETRY[KINDS[i]].anchors.rf_origin)
-			var axis := _art_point(i, Geometry.GEOMETRY[KINDS[i]].anchors.rf_axis) - origin
-			if not axis.is_zero_approx():
+			if i >= 2:
+				draw_arc(origin, 10, PI, TAU, 16, _ink("accent"), 1.0, true)
+			else:
+				var axis := _art_point(i, Geometry.GEOMETRY[KINDS[i]].anchors.rf_axis) - origin
 				var direction := axis.normalized()
-				for n in range(3):
-					var center := origin + direction * (12.0 + float(n)*8.0)
-					draw_line(center+direction.orthogonal()*6, center-direction.orthogonal()*6, _ink("accent"), 1.0, true)
+				var side := direction.orthogonal()
+				draw_line(origin, origin+direction*31+side*10, Color(_ink("accent"), 0.55), 1.0, true)
+				draw_line(origin, origin+direction*31-side*10, Color(_ink("accent"), 0.55), 1.0, true)
 		if fixture == 3 and i == 1:
 			_text(Rect2(x+163,180,67,22), "SAT-LR PAIR", 9, "accent")
 			_text(Rect2(x+163,204,67,22), "CTRL SAT-01", 9, "muted")
@@ -419,9 +424,11 @@ class OverviewStudy:
 			var labels: Array = ["RDY", "TRK", "RF", "LINK"] if i < 2 else ["RDY", "CARR", "LINK"]
 			if fixture == 3 and i == 0:
 				labels[2] = "TX"
-			var states: Array = [_ready_unit(i), _linked(i), _carrier(i), _linked(i)] if i < 2 else [_ready_unit(i), _carrier(i), _linked(i)]
+			var states: Array = [_ready_unit(i), _tracking(i), _carrier(i), _linked(i)] if i < 2 else [_ready_unit(i), _carrier(i), _linked(i)]
 			if fixture == 3 and i == 0:
 				states[2] = true
+			if fixture == 3 and i < 2:
+				labels[3] = "PAIR"
 			var width := 138.0 / float(labels.size())
 			for j in range(labels.size()):
 				var rect := Rect2(x+9+float(j)*width, 258, width-2, 17)
@@ -429,7 +436,7 @@ class OverviewStudy:
 			# Physical socket remains separately clickable beside the bank.
 			_text(Rect2(x+171, 257, 59, 16), "DATA PORT", 9, "muted")
 		elif i < 2:
-			D.draw_local_status(self, Rect2(x+11, 104, 67, 13), "TRACKING" if _linked(i) else "HOLD", palette_id, "accent" if _linked(i) else "muted")
+			D.draw_local_status(self, Rect2(x+11, 104, 67, 13), "TRACKING" if _tracking(i) else "HOLD", palette_id, "accent" if _tracking(i) else "muted")
 		if selected == i:
 			var poly := PackedVector2Array()
 			for xy in Geometry.GEOMETRY[KINDS[i]].regions.selection_region:
@@ -448,7 +455,7 @@ class OverviewStudy:
 		_text(Rect2(bay.position+Vector2(94,48), Vector2(80,13)), "0.10 kW DEL", 10)
 		_text(Rect2(bay.position+Vector2(94,63), Vector2(80,13)), "0.10 kW REQ", 10, "muted")
 		for n in range(6):
-			draw_rect(Rect2(bay.position+Vector2(94+float(n%3)*23,82+float(n/3)*12), Vector2(18,8)), _ink("accent" if n < 3 else "border"), n < 3)
+			draw_rect(Rect2(bay.position+Vector2(94+float(n%3)*23,82+floorf(float(n)/3.0)*12), Vector2(18,8)), _ink("accent" if n < 3 else "border"), n < 3)
 		_text(Rect2(bay.position+Vector2(96,99), Vector2(76,12)), "RESERVED" if _owner(i) != "FREE" else "AVAILABLE", 9, "muted")
 
 	func _register_rows(rect: Rect2, rows: Array) -> void:
@@ -469,7 +476,7 @@ class OverviewStudy:
 				["TARGET  "+_target(selected), "text"],
 				["NET     "+(str(IDS[selected_rack]) if selected_rack >= 0 else "UNASSIGNED"), "text"],
 				[_inhibitor(selected), "accent" if _linked(selected) else ("alert_caution" if fixture == 2 else "muted")],
-				["MODE  "+("LONG RANGE" if fixture == 3 and selected < 2 else "STANDARD"), "muted"]]
+				["MODE  "+("LONG RANGE" if fixture == 3 else "STANDARD") if selected < 2 else "NATIVE RADIO / ROUTED", "muted"]]
 			_register_rows(info, lines)
 		else:
 			_register_rows(info, [[IDS[selected]+" / READY","text_bright"],["OWNER  "+_owner(selected),"text"],["0.10 / 0.10 kW","text"],["POST COMPLETE","accent"]])
@@ -485,7 +492,7 @@ class OverviewStudy:
 			legend.position += cond.position
 			D.draw_centered_label(self, legend, "! ACTIVE / ? STALE", _ink("muted"), 9)
 		else:
-			var conditions: Array = [["NO ACTIVE FAULTS","muted"]]
+			var conditions: Array = [["NO ACTIVE FAULT","muted"]]
 			if fixture == 2:
 				conditions = [["! SAT-02 POST","alert_caution"],["? SAT-02 DRIVE","alert_caution"],["VHF / NO NET","muted"]]
 			elif fixture == 3:
@@ -535,4 +542,9 @@ class OverviewStudy:
 			var state := "READY" if _ready_unit(i) else "FAULT"
 			faces.append(D.faceplate_plan(_face(i), i >= 4, identity, state, context, palette_id, "accent" if _ready_unit(i) else "alert_caution", _ink("text"), selected == i, BaseButton.DRAW_NORMAL))
 		D.draw_faceplate_bank(self, faces)
+		for i in range(2):
+			var face := _face(i)
+			var layout := D.faceplate_layout(face.size, false)
+			var well: Rect2 = layout.status_face
+			_text(Rect2(face.position+Vector2(well.position.x,well.end.y+1),Vector2(well.size.x,14)), "ANTI-ICE 0.3 / 0.3 kW", 9, "muted")
 		_registers()

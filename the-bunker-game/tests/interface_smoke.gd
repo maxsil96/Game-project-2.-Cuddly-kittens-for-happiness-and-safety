@@ -9712,6 +9712,30 @@ func _test_authored_playable_map() -> void:
 		var post: Dictionary = snapshot.monitoring_posts[id]
 		check(snapshot.nodes.has(post.parent) and not post.has("online") and not snapshot.nodes.has(id) and not map._hit_nodes.has(id), "Static known noninteractive post")
 	check(snapshot.native_candidates == state.external_world.known_local_links(), "Known native compatibility is not a bound session")
+	# Pure panning moves the retained full-panorama background lines,
+	# including when the crop crosses installation/edge boundaries.
+	check(not map._retained_ground_ids.is_empty(), "Authored idle ground linework retained")
+	check(map._ground_lines_layer.show_behind_parent and map._ground_lines_layer.get_index() > map._backdrop_layer.get_index(), "Retained ground lines above terrain and below contextual routes")
+	var line_key: Array = map._ground_lines_key
+	var retained_count: int = map._retained_ground_ids.size()
+	var draws := {"lines": 0}
+	map._ground_lines_layer.draw.connect(func(): draws.lines += 1)
+	for x in [0.0, 400.0, 800.0, 1200.0, 1600.0, 1900.0, 634.0]:
+		map.set_pan(x)
+		await process_frame
+		check(is_same(line_key,map._ground_lines_key) and map._retained_ground_ids.size() == retained_count, "Pan does not rebuild known ground lines")
+		check(is_equal_approx(map._ground_lines_layer.position.x, map._ground_layer.position.x), "Retained lines follow installation transform")
+	check(draws.lines == 0, "Pure pan submits no retained ground line draw commands")
+	var edge_id: String = map._retained_ground_ids.keys()[0]
+	var edge: Dictionary = snapshot.edges[edge_id]
+	var now: int = state.scenario_seconds()
+	var current: Array[Dictionary] = state.satellites.contacts.timing_predictions(now)
+	var earlier: Array[Dictionary] = state.satellites.contacts.timing_predictions(now - 60)
+	map.refresh(snapshot, current, "node", edge.a, earlier)
+	check(not map._retained_ground_ids.has(edge_id), "Selected installation moves contextual connection to live pass")
+	map.refresh(snapshot, current, "node", "MERIDIAN", earlier)
+	check(map._ground_lines_key == line_key and map._retained_ground_ids.has(edge_id), "Returning to overview recovers retained linework")
+
 	for id in state.external_world.directory().nodes:
 		if not known.nodes.has(id):
 			check(not snapshot.nodes.has(id), "No hidden ground/orbital truth")

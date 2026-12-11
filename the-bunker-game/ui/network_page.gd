@@ -82,6 +82,12 @@ class NetworkMap extends Control:
 	var _backdrop_key: Array = []
 	var _frame_key: Array = []
 	var _ground_layer: Node2D
+	# Low-contrast, noninteractive ground infrastructure is retained in
+	# panorama coordinates. Only contextual routes remain viewport-drawn.
+	var _ground_lines_layer: Node2D
+	var _ground_lines_key: Array = []
+	var _retained_ground_ids: Dictionary = {}
+	var _retained_native_lines: Array = []
 	var _orbital_layer: Node2D
 	var _border_layer: Node2D
 	var draw_profiler_source: Callable
@@ -100,6 +106,7 @@ class NetworkMap extends Control:
 		selection_kind = kind
 		selection_id = id
 		_update_visibility()
+		_sync_ground_lines()
 		_sync_node_hits()
 		var key := _visual_signature()
 		if key != _visual_key:
@@ -140,7 +147,7 @@ class NetworkMap extends Control:
 	func _visual_signature() -> Array:
 		var key: Array = [palette_id, selection_kind, selection_id, preview_edges.duplicate(),
 			preview_nodes.duplicate(), eligible_edges.duplicate(), eligible_nodes.duplicate(),
-			preview_uplink, preview_prefix_count, _shown.duplicate(), _operation_marks, snapshot.get("native_candidates", {})]
+			preview_uplink, preview_prefix_count, _shown.duplicate(), _operation_marks, _ground_lines_key]
 		for id in snapshot.nodes:
 			var node: Dictionary = snapshot.nodes[id]
 			if _shown.has(id):
@@ -205,6 +212,11 @@ class NetworkMap extends Control:
 		_backdrop_layer.show_behind_parent = true
 		add_child(_backdrop_layer)
 		_backdrop_layer.draw.connect(_draw_backdrop)
+		_ground_lines_layer = Node2D.new()
+		_ground_lines_layer.name = "RetainedGroundConnections"
+		_ground_lines_layer.show_behind_parent = true
+		add_child(_ground_lines_layer)
+		_ground_lines_layer.draw.connect(_draw_ground_lines)
 		_ground_layer = Node2D.new()
 		_ground_layer.name = "GroundInstallationMarks"
 		add_child(_ground_layer)
@@ -224,6 +236,7 @@ class NetworkMap extends Control:
 		resized.connect(_viewport_resized)
 		mouse_exited.connect(_clear_hover)
 		_viewport_resized(true)
+		_sync_ground_lines()
 		if _initial_pan_pending:
 			call_deferred("_schedule_initial_pan")
 
@@ -242,6 +255,7 @@ class NetworkMap extends Control:
 		if is_instance_valid(_orbital_layer):
 			_orbital_layer.queue_redraw()
 		_sync_backdrop_and_frame()
+		_sync_ground_lines_transform()
 		_sync_ground_layer()
 		# A layer that drew at zero size may have no retained commands yet.
 		if is_instance_valid(_ground_layer):
@@ -391,6 +405,7 @@ class NetworkMap extends Control:
 		_sync_node_hits()
 		queue_redraw()
 		_sync_backdrop_and_frame()
+		_sync_ground_lines_transform()
 		_sync_ground_layer()
 		pan_changed.emit(pan)
 		_sync_traffic_geometry()
@@ -570,7 +585,7 @@ class NetworkMap extends Control:
 	func _duration(seconds: int) -> String:
 		return "%02d:%02d" % [floori(float(seconds) / 60.0), seconds % 60]
 
-	func _dash(a: Vector2, b: Vector2, ink: Color, width: float = 1.0, dash: float = 6.0) -> void:
+	func _dash(a: Vector2, b: Vector2, ink: Color, width: float = 1.0, dash: float = 6.0, layer: CanvasItem = null) -> void:
 		var length := a.distance_to(b)
 		if length < 0.1:
 			return
@@ -582,7 +597,8 @@ class NetworkMap extends Control:
 			segments.append(a + direction * minf(length, offset + dash))
 			offset += dash * 2.0
 		if not segments.is_empty():
-			draw_multiline(segments, ink, width, true)
+			var target: CanvasItem = self if layer == null else layer
+			target.draw_multiline(segments, ink, width, true)
 
 	func _brackets(p: Vector2, r: float, ink: Color, layer: CanvasItem = null) -> void:
 		var target: CanvasItem = self if layer == null else layer
@@ -706,6 +722,94 @@ class NetworkMap extends Control:
 		if capture != null:
 			capture.end_scope()
 
+
+	# Shared offset geometry. Canonical endpoint ordering comes from the
+	# compiler, so dual-band tracks stay on the same side during panning.
+	func _ground_edge_points(edge: Dictionary, panorama: bool) -> Array:
+		var a := ground_anchor(edge.a) if panorama else _point(edge.a)
+		var b := ground_anchor(edge.b) if panorama else _point(edge.b)
+		var band: String = edge.get("band", "")
+		var other := "GROUND:%s:%s:%s" % ["VHF" if band == "HF" else "HF", edge.a, edge.b]
+		if snapshot.edges.has(other):
+			var offset := (b-a).normalized().orthogonal() * (3.0 if band == "HF" else -3.0)
+			a += offset
+			b += offset
+		return [a,b]
+
+	func _sync_ground_lines_transform() -> void:
+		if not is_instance_valid(_ground_lines_layer):
+			return
+		var factor := view_scale()
+		var origin := Vector2(maxf(0.0, size.x - visible_extent().x * factor) * 0.5, 0.0)
+		_ground_lines_layer.position = origin - Vector2(pan * factor, 0)
+		_ground_lines_layer.scale = Vector2.ONE * factor
+
+	# Publication and selection changes may alter the retained membership or
+	# palette/status. Pan and resize only translate/scale this draw list.
+	# Explicit previews, verified routes, operations and inspected lines
+	# stay in the original dynamic pass so their ordering/labels stay live.
+	func _sync_ground_lines() -> void:
+		if not is_instance_valid(_ground_lines_layer):
+			return
+		_sync_ground_lines_transform()
+		var key: Array = [palette_id]
+		var retained := {}
+		var native: Array = []
+		if snapshot.get("authored_layout", false):
+			var selected_path: Dictionary = {}
+			if selection_kind == "node":
+				var node: Dictionary = snapshot.nodes.get(selection_id, {})
+				if node.get("status", "") == "REACHABLE":
+					selected_path = node.path
+			for id in _visible_edges:
+				var edge: Dictionary = snapshot.edges[id]
+				var band: String = edge.get("band", "")
+				if band not in ["HF","VHF"] or _active_edges.has(id) or _operation_marks.has(id) or id in preview_edges or id in eligible_edges or id in selected_path.get("edges",[]) or (selection_kind == "edge" and selection_id == id) or not edge.connection.operation.is_empty() or _inspection_candidate(id):
+					continue
+				var points := _ground_edge_points(edge,true)
+				var role := "muted" if edge.configured and edge.predicted else "border"
+				var record := [points[0],points[1],band,role]
+				retained[id] = record
+				key.append([id,record])
+			for candidate in snapshot.get("native_candidates", {}).values():
+				var native_id: String = candidate.band + "-01"
+				var bound := false
+				for link in snapshot.uplinks:
+					if link.id == native_id and link.target == candidate.target and link.configured:
+						bound = true
+						break
+				if bound or not snapshot.nodes.has(candidate.target):
+					continue
+				var a := ground_anchor("MERIDIAN")
+				var b := ground_anchor(candidate.target)
+				var offset := (b-a).normalized().orthogonal() * (3.0 if candidate.band == "HF" else -3.0)
+				var record := [a+offset,b+offset,candidate.band,"border"]
+				native.append(record)
+				key.append(["native",record])
+		if key != _ground_lines_key:
+			_ground_lines_key = key
+			_retained_ground_ids = retained
+			_retained_native_lines = native
+			_ground_lines_layer.queue_redraw()
+
+	func _draw_ground_lines() -> void:
+		var capture: Profiler = draw_profiler_source.call() if draw_profiler_source.is_valid() else null
+		if capture != null:
+			capture.begin_scope("ui.network_draw_retained_ground_lines")
+		for record in _retained_ground_ids.values():
+			_draw_retained_ground_line(record,1.2)
+		for record in _retained_native_lines:
+			_draw_retained_ground_line(record,1.0)
+		if capture != null:
+			capture.end_scope()
+
+	func _draw_retained_ground_line(record: Array, width: float) -> void:
+		var ink := Colors.color(palette_id,record[3])
+		if record[2] == "HF":
+			_dash(record[0],record[1],ink,width,7.0,_ground_lines_layer)
+		else:
+			_ground_lines_layer.draw_line(record[0],record[1],ink,width,true)
+
 	func _draw() -> void:
 		if snapshot.is_empty() or size.x <= 0.0 or size.y <= 0.0:
 			return
@@ -737,16 +841,16 @@ class NetworkMap extends Control:
 			if node.get("status", "") == "REACHABLE":
 				selected_path = node.path
 		for id in _visible_edges:
+			if _retained_ground_ids.has(id):
+				continue
 			var edge: Dictionary = snapshot.edges[id]
 			var start := _point(edge.a)
 			var finish := _point(edge.b)
 			var band: String = edge.get("band", "")
 			if band in ["HF", "VHF"]:
-				var other := "GROUND:%s:%s:%s" % ["VHF" if band == "HF" else "HF", edge.a, edge.b]
-				if snapshot.edges.has(other):
-					var offset := (finish-start).normalized().orthogonal() * (3.0 if band == "HF" else -3.0)
-					start += offset
-					finish += offset
+				var points := _ground_edge_points(edge,false)
+				start = points[0]
+				finish = points[1]
 			var segment := _clip_segment(start, finish)
 			if segment.is_empty():
 				continue
@@ -798,26 +902,6 @@ class NetworkMap extends Control:
 				draw_rect(Rect2(mark_at, Vector2(mark_width, 15)), fill)
 				draw_rect(Rect2(mark_at, Vector2(mark_width, 15)), warning, false, 1.0)
 				_label(mark_at + Vector2(4, 11), mark, warning, 11)
-		# Known unbound direct compatibility is schematic geography, not a
-		# native session or another routable external edge.
-		for candidate in snapshot.get("native_candidates", {}).values():
-			var native_id: String = candidate.band + "-01"
-			var bound := false
-			for link in snapshot.uplinks:
-				if link.id == native_id and link.target == candidate.target and link.configured:
-					bound = true
-					break
-			if bound or not snapshot.nodes.has(candidate.target):
-				continue
-			var start := _point("MERIDIAN")
-			var finish := _point(candidate.target)
-			var offset := (finish-start).normalized().orthogonal() * (3.0 if candidate.band == "HF" else -3.0)
-			var segment := _clip_segment(start+offset,finish+offset)
-			if not segment.is_empty():
-				if candidate.band == "HF":
-					_dash(segment[0],segment[1],border,1.0,7.0)
-				else:
-					draw_line(segment[0],segment[1],border,1.0,true)
 		for link in snapshot.uplinks:
 			if not link.configured or not snapshot.nodes.has(link.target):
 				continue

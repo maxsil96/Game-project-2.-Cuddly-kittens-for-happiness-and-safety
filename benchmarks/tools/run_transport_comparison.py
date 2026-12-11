@@ -33,6 +33,7 @@ def main():
     parser.add_argument("--godot", required=True, help="Pinned Godot 4.7.2 console executable")
     parser.add_argument("--baseline", default=BASELINE)
     parser.add_argument("--candidate", default="HEAD")
+    parser.add_argument("--require-equivalence", action="store_true", help="Require exact cross-revision workload fingerprints (unchanged simulation policy)")
     parser.add_argument("--output", type=pathlib.Path)
     parser.add_argument("--seconds", type=int, default=120, choices=[60, 120, 300, 600])
     parser.add_argument("--repeats", type=int, default=3, choices=[1, 2, 3])
@@ -90,6 +91,13 @@ def main():
                         for field in ("initial_fingerprint", "final_fingerprint", "exchanges_started"):
                             if len({r[field] for r in rows}) != 1:
                                 raise RuntimeError(f"Nondeterministic repeated workload: {name} {case} {field}")
+                if args.require_equivalence:
+                    for case in CASES:
+                        rows = [r for r in report["samples"] if r["case"] == case]
+                        for field in ("initial_fingerprint", "final_fingerprint", "exchanges_started"):
+                            if len({r[field] for r in rows}) != 1:
+                                raise RuntimeError(f"Cross-revision workload differs: {case} {field}")
+                report["cross_revision_equivalence"] = args.require_equivalence
                 report["status"] = "complete"
             finally:
                 for path in worktrees.values():

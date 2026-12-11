@@ -398,6 +398,7 @@ func _test_commissioned_integration(manifest: Dictionary) -> void:
 	if loaded.ok:
 		reference.set_config_paused(false)
 		reference.set_time_rate(5)
+		reference.state.network.force_reference_auto_scheduler_for_test = true
 	session.set_config_paused(false)
 	session.set_time_rate(1)
 	for batch in range(4):
@@ -670,6 +671,7 @@ func _test_ground_tree_scopes() -> void:
 		if not error.is_empty():
 			continue
 		comparison.network.force_uncached_ground_scopes_for_test = true
+		comparison.network.force_reference_auto_scheduler_for_test = true
 		var start := Time.get_ticks_usec()
 		station.advance(60.0)
 		var fast_usec := Time.get_ticks_usec() - start
@@ -791,6 +793,25 @@ func _test_loaded(size: int) -> void:
 		var uncached_usec := Time.get_ticks_usec() - start
 		check(transport_cached.export_state() == transport_reference.export_state(),"Exact delivery-cache comparison state")
 		print("Authored transport cache %d: 60 s cached %.2f ms / uncached %.2f ms" % [size,cached_usec/1000.0,uncached_usec/1000.0])
+	# Independently compare every published second of the optimized
+	# scheduler against the original scheduler on the same loaded state.
+	var auto_fast := State.new(null,true,manifest)
+	var auto_reference := State.new(null,true,manifest)
+	var fast_error := auto_fast.restore_candidate(snapshot)
+	var auto_error := auto_reference.restore_candidate(snapshot)
+	check(fast_error.is_empty() and auto_error.is_empty(),"Scheduler comparison restores")
+	if fast_error.is_empty() and auto_error.is_empty():
+		auto_reference.network.force_reference_auto_scheduler_for_test = true
+		var fault_edge := "GROUND:HF:SYN-000:SYN-001"
+		for step in range(60):
+			if step == 10 or step == 35:
+				var enabled := step == 35
+				check(auto_fast.external_world.set_edge_enabled(fault_edge,enabled) and auto_reference.external_world.set_edge_enabled(fault_edge,enabled),"Scheduler comparison hidden fault transition")
+			auto_fast.advance(1.0)
+			auto_reference.advance(1.0)
+			check(auto_fast.export_state() == auto_reference.export_state(),"Exact scheduler state/dispatch %d sites step %d" % [size,step])
+			check(auto_fast.network.route_traffic() == auto_reference.network.route_traffic(),"Exact scheduler traffic")
+		check(auto_fast.network.map_readings() == auto_reference.network.map_readings(),"Exact scheduler final map")
 	# Pending disable is a local eligibility change even before ACK. Compare
 	# against the reference immediately and after an exact timed boundary.
 	var cut := "GROUND:HF:SYN-000:SYN-001"

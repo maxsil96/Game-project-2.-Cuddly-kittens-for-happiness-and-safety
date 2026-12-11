@@ -1861,7 +1861,108 @@ func _schedule_manual() -> void:
 			_manual.erase(id)
 			_begin(id, path, "VERIFY", true)
 
+# Temporary exact-policy reference for scheduler optimization verification.
+var force_reference_auto_scheduler_for_test := false
+
 func _schedule_auto() -> void:
+	if force_reference_auto_scheduler_for_test:
+		_schedule_auto_reference()
+		return
+	# Same selection and order as the reference: urgency, attempt age,
+	# then the existing VERIFY tie-break only within the same destination.
+	# Neither evidence age nor the ranking gates inspect actual conditions.
+	while true:
+		var free := {}
+		for link in _uplinks:
+			if link.linked and int(link.rate) > 0 and not link.busy and not _pending.has(link.id) and not _control.has(link.id) and not _chain_active(link.id):
+				free[link.id] = true
+		if free.is_empty():
+			return
+		if not _path_cache_ready:
+			_build_path_cache()
+		var selected := ""
+		var best: Dictionary = {}
+		var best_key := ""
+		var best_urgent := false
+		var best_order := 0
+		var best_verified := false
+		var best_duration := 0
+		var best_remaining := 0
+		for id in _directory.nodes:
+			var candidates: Dictionary = _path_cache.get(id, {})
+			var records: Dictionary = _records[id].evidence
+			# Preserve _paths(): candidates first in their existing insertion
+			# order, then still-verified retained alternatives in evidence order.
+			var keys := candidates.keys()
+			for key in records:
+				if not candidates.has(key):
+					keys.append(key)
+			for key in keys:
+				var evidence: Dictionary = records.get(key, {})
+				var attempted: int = evidence.get("attempt_at", -1)
+				if (attempted >= 0 and _now - attempted < VERIFY_PERIOD) or int(evidence.get("retry_at", -1)) > _now:
+					continue
+				var verified_at: int = evidence.get("verified_at", -1)
+				# This is only a potential verification until current path
+				# validity has been established by _remaining below.
+				var verified: bool = evidence.get("outcome", "") == "REACHABLE" and _now - verified_at <= EVIDENCE_TTL
+				var retained: bool = not candidates.has(key)
+				if retained and not verified:
+					continue
+				var path: Dictionary = evidence.path if retained else candidates[key]
+				if not free.has(path.uplink) or not _available(path):
+					continue
+				var urgent := verified and verified_at + EVIDENCE_TTL - _now <= VERIFY_PERIOD
+				var order := verified_at + EVIDENCE_TTL if urgent else attempted
+				# A strictly worse primary rank cannot replace a valid winner.
+				# Equal rank at another destination keeps the earlier node.
+				if not best.is_empty():
+					if best_urgent and not urgent:
+						continue
+					if urgent == best_urgent and (order > best_order or (order == best_order and id != selected)):
+						continue
+				var remaining := _remaining(path)
+				if remaining == 0:
+					continue
+				if retained:
+					# _paths() derives the live capacity for retained paths.
+					# Do not alter the evidence-owned path.
+					var rate := _capacity(path)
+					if rate <= 0:
+						continue
+					path = path.duplicate(true)
+					path.rate = rate
+				var duration := _duration(path, "VERIFY")
+				if not _duration_fits(remaining, duration):
+					continue
+				var better := best.is_empty() or (urgent and not best_urgent) or (urgent == best_urgent and order < best_order)
+				if not better and urgent == best_urgent and order == best_order and id == selected:
+					# Both paths passed the same current validity and fit
+					# boundary, so repeating _verified/_remaining is redundant.
+					if verified != best_verified:
+						better = verified
+					elif duration != best_duration:
+						better = duration < best_duration
+					elif remaining != best_remaining:
+						better = remaining < 0 or (best_remaining >= 0 and remaining > best_remaining)
+					elif path.rate != best.rate:
+						better = int(path.rate) > int(best.rate)
+					else:
+						better = key < best_key
+				if better:
+					selected = id
+					best = path
+					best_key = key
+					best_urgent = urgent
+					best_order = order
+					best_verified = verified
+					best_duration = duration
+					best_remaining = remaining
+		if best.is_empty():
+			return
+		_begin(selected, best, "VERIFY")
+
+func _schedule_auto_reference() -> void:
 	# Earliest expiry first for due, still-verified routes. Otherwise favor
 	# older attempts, exploring untested alternatives without displacing evidence.
 	# Bounded by the number of free physical uplinks.

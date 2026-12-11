@@ -73,7 +73,7 @@ func _init(world: Infrastructure, known_catalogue: Catalogue = null, scenario_fi
 	_world = world
 	_scenario_fixture = scenario_fixture
 	_known_catalogue = known_catalogue if known_catalogue != null or scenario_fixture != null else Catalogue.new()
-	_directory = Infrastructure.directory_for(_known_catalogue, scenario_fixture)
+	_directory = _world.known_directory(_known_catalogue, scenario_fixture)
 	configuration = LocalConfiguration.new(_directory)
 	_rebuild_route_index()
 	for id in _directory.nodes:
@@ -127,7 +127,7 @@ func _path_survives_membership(path: Dictionary, directory: Dictionary) -> bool:
 # Fixed-baseline membership revision, not arbitrary geometry/identity edits.
 # Called by the station before it publishes the coherent replacement.
 func replace_known_catalogue(candidate: Catalogue, now: int) -> void:
-	var replacement := Infrastructure.directory_for(candidate)
+	var replacement := _world.known_directory(candidate, _scenario_fixture)
 	_now = now
 	for uplink in _pending.keys():
 		if not _path_survives_membership(_pending[uplink].path, replacement):
@@ -2052,7 +2052,7 @@ func restore_state(snapshot: Dictionary, now: int, links: Array[Dictionary], bin
 	for field in SAVE_FIELDS:
 		if field not in ["_uplinks", "_manual", "_queries"]:
 			candidate.set(field, detached[field])
-	var historical := _directory if _scenario_fixture != null else Infrastructure.directory_for(Catalogue.new())
+	var historical := _directory if _scenario_fixture != null else _world.known_directory(Catalogue.new())
 	if not candidate.configuration.restore_records(snapshot.connection_configuration, now, historical):
 		return false
 	if not candidate.configuration.consistent_remote(_world.export_connection_configuration()) or not candidate.configuration.consistent_bindings(bindings):
@@ -2435,7 +2435,7 @@ func _valid_saved_state() -> bool:
 		return false
 	# Historic records for withdrawn known nodes survive, but the live graph
 	# must never gain an undisclosed actual node through save restoration.
-	var historical: Dictionary = _directory if _scenario_fixture != null else Infrastructure.directory_for(Catalogue.new())
+	var historical: Dictionary = _directory if _scenario_fixture != null else _world.known_directory(Catalogue.new())
 	if not _valid_saved_events(historical):
 		return false
 	for id in _directory.nodes:

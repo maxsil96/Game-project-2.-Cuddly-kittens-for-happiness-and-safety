@@ -33,7 +33,7 @@ static func initial_conditions(manifest: Dictionary) -> Dictionary:
 	var conditions := {}
 	for id in manifest.actual.nodes:
 		var record: Dictionary = manifest.actual.nodes[id]
-		conditions[id] = {"online": record.online, "beacon": record.online,
-			"receiver": record.online, "forward": record.forward,
+		conditions[id] = {"online": record.online, "beacon": true,
+			"receiver": true, "forward": record.forward,
 			"dishes": int(record.dishes), "loss": 0.0}
 	return conditions

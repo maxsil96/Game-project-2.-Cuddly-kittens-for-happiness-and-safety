@@ -17,12 +17,15 @@ const EDGES := {
 	"T04": {"a": "RLY-01", "b": "RLY-04", "rate": 80, "latency": 1, "windows": []},
 	"T05": {"a": "RLY-01", "b": "RLY-02", "rate": 128, "latency": 1, "windows": []},
 }
+const AuthoredGround = preload("res://simulation/communications/authored_ground_directory.gd")
 const Catalogue = preload("res://simulation/communications/orbital_catalogue.gd")
 const RemoteConfiguration = preload("res://simulation/communications/network_remote_configuration.gd")
 const RemoteServices = preload("res://simulation/communications/remote_service_records.gd")
 var _configuration: RemoteConfiguration
 var orbital_catalogue: Catalogue
 var _scenario_fixture: RefCounted
+var _authored_manifest: Dictionary = {}
+var _ground_incident: Dictionary = {}
 var _definitions: Dictionary
 var _edge_definitions: Dictionary
 var _nodes: Dictionary = {}
@@ -30,19 +33,32 @@ var _edges: Dictionary = {}
 var _relay_seconds := 0
 var _uploads: Dictionary = {}
 
-# Optional explicit scenario fixture is injected by regression tests only.
-func _init(catalogue: Catalogue = null, scenario_fixture: RefCounted = null) -> void:
+# Explicit fixture and compiled manifest are separate scenario inputs.
+# Default remains the accepted legacy scenario until commissioning.
+func _init(catalogue: Catalogue = null, scenario_fixture: RefCounted = null, authored_manifest: Dictionary = {}) -> void:
+	assert(scenario_fixture == null or authored_manifest.is_empty(), "Choose one scenario input")
 	_scenario_fixture = scenario_fixture
+	_authored_manifest = authored_manifest.duplicate(true)
 	orbital_catalogue = catalogue if catalogue != null or scenario_fixture != null else Catalogue.new(true)
-	var definitions := directory_for(orbital_catalogue, scenario_fixture)
+	var definitions := directory_for(orbital_catalogue, scenario_fixture, _authored_manifest, false)
 	_definitions = definitions.nodes
 	_edge_definitions = definitions.edges
 	_configuration = RemoteConfiguration.new(definitions)
 	for id in _definitions:
 		_nodes[id] = {"online": true, "beacon": true, "receiver": true,
 			"forward": _definitions[id].forward, "dishes": _definitions[id].dishes, "loss": 0.0}
+	if not _authored_manifest.is_empty():
+		var conditions := AuthoredGround.initial_conditions(_authored_manifest)
+		for id in conditions:
+			_nodes[id] = conditions[id]
 	for id in _edge_definitions:
 		_edges[id] = true
+		var edge: Dictionary = _edge_definitions[id]
+		if not edge.has("orbital_id") and not edge.has("crosslink") and edge.windows.is_empty() and _definitions[edge.a].kind != "ORBITAL" and _definitions[edge.b].kind != "ORBITAL":
+			for endpoint in [edge.a, edge.b]:
+				if not _ground_incident.has(endpoint):
+					_ground_incident[endpoint] = []
+				_ground_incident[endpoint].append(id)
 	# Hidden failures in regression scenarios are injected separately from
 	# the directory. All production terrestrial links start physically available.
 	if _scenario_fixture != null and _scenario_fixture.has_method("initial_disabled_edges"):
@@ -51,9 +67,10 @@ func _init(catalogue: Catalogue = null, scenario_fixture: RefCounted = null) -> 
 
 # Initial scenario topology from the supplied catalogue, independent of world
 # equipment state. The router calls this with the station-known catalogue.
-static func directory_for(catalogue: Catalogue = null, scenario_fixture: RefCounted = null) -> Dictionary:
-	var nodes: Dictionary = NODES.duplicate(true)
-	var edges: Dictionary = EDGES.duplicate(true)
+static func directory_for(catalogue: Catalogue = null, scenario_fixture: RefCounted = null, authored_manifest: Dictionary = {}, known_only: bool = true) -> Dictionary:
+	var ground := {"nodes": NODES.duplicate(true), "edges": EDGES.duplicate(true)} if authored_manifest.is_empty() else AuthoredGround.directory(authored_manifest, known_only)
+	var nodes: Dictionary = ground.nodes
+	var edges: Dictionary = ground.edges
 	if scenario_fixture != null:
 		return scenario_fixture.call("augment_directory", {"nodes": nodes, "edges": edges})
 	if catalogue == null:
@@ -63,16 +80,36 @@ static func directory_for(catalogue: Catalogue = null, scenario_fixture: RefCoun
 		var serial := int(id.get_slice("-", 1)) - 1
 		nodes[key] = {"kind": "ORBITAL", "position": Vector2(0.65 + float(serial % 5) * 0.075, 0.0),
 			"dishes": 0, "forward": true, "orbital_id": id, "designation": catalogue.definition(id).designation, "orbit_class": "HEO" if key.begins_with("HEO-") else "LEO"}
-	for site in catalogue.remote_sites():
-		for id in catalogue.remote_ids(site):
-			var key := catalogue.protocol_id(id)
-			var edge_id := "S%02d%s" % [int(id.get_slice("-", 1)), "W" if site == "WX-01" else "R"]
-			edges[edge_id] = {"a": key, "b": site, "rate": 16384, "latency": 1,
-				"orbital_id": id, "site": site, "windows": []}
+	# Legacy remote contact windows belong to the legacy layout only.
+	# Authored scenarios retain local orbital objects/crosslinks but gain
+	# remote SAT edges only once the strip generator is integrated.
+	if authored_manifest.is_empty():
+		for site in catalogue.remote_sites():
+			for id in catalogue.remote_ids(site):
+				var key := catalogue.protocol_id(id)
+				var edge_id := "S%02d%s" % [int(id.get_slice("-", 1)), "W" if site == "WX-01" else "R"]
+				edges[edge_id] = {"a": key, "b": site, "rate": 16384, "latency": 1,
+					"orbital_id": id, "site": site, "windows": []}
 	for id in catalogue.crosslink_ids():
 		var pair := catalogue.crosslink_definition(id)
 		edges[id] = {"a": catalogue.protocol_id(pair.a), "b": catalogue.protocol_id(pair.b), "rate": 512, "latency": 1, "crosslink": id, "windows": []}
 	return {"nodes": nodes, "edges": edges}
+
+# The scenario supplies independent initial knowledge, not the actual world
+# directory or mutable equipment conditions. Catalogue revisions only change
+# the orbital membership; ground definitions stay with the selected scenario.
+func known_directory(catalogue: Catalogue, scenario_fixture: RefCounted = null) -> Dictionary:
+	return directory_for(catalogue, scenario_fixture, _authored_manifest, true)
+
+func known_local_links() -> Dictionary:
+	if _authored_manifest.is_empty():
+		return {}
+	return AuthoredGround.local_links(_authored_manifest, true)
+
+func actual_local_links() -> Dictionary:
+	if _authored_manifest.is_empty():
+		return {}
+	return AuthoredGround.local_links(_authored_manifest, false)
 
 # Retained for explicit developer fixtures, not a source of known predictions.
 func directory() -> Dictionary:
@@ -134,20 +171,19 @@ func relay_uptime() -> int:
 # relay, not a configured or verified route to a distant service.
 func _relay_upstream_edges() -> Array[String]:
 	var result: Array[String] = []
-	for id in _edge_definitions:
-		var edge: Dictionary = _edge_definitions[id]
-		if not edge.has("orbital_id") and not edge.has("crosslink") and edge.windows.is_empty() and "RLY-01" in [edge.a, edge.b]:
-			if _definitions[edge.a].kind != "ORBITAL" and _definitions[edge.b].kind != "ORBITAL":
-				result.append(id)
+	result.assign(_ground_incident.get("RLY-01", []))
 	return result
 
-func relay_upstream() -> bool:
-	for id in _relay_upstream_edges():
-		var edge: Dictionary = _edge_definitions[id]
-		var neighbor: String = edge.b if edge.a == "RLY-01" else edge.a
-		if _edges[id] and receiver_available(neighbor):
+func ground_upstream(id: String) -> bool:
+	for edge_id in _ground_incident.get(id, []):
+		var edge: Dictionary = _edge_definitions[edge_id]
+		var neighbor: String = edge.b if edge.a == id else edge.a
+		if _edges[edge_id] and receiver_available(neighbor):
 			return true
 	return false
+
+func relay_upstream() -> bool:
+	return ground_upstream("RLY-01")
 
 # Pure predicted remaining time from the supplied catalogue and definition.
 # -1 = persistent/continuous, 0 = unavailable at this scenario second.

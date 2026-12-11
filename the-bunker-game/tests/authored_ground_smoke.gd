@@ -1,6 +1,8 @@
 extends SceneTree
 const Ground = preload("res://simulation/communications/authored_ground_directory.gd")
 const Records = preload("res://simulation/communications/network_connection_records.gd")
+const Router = preload("res://simulation/communications/network_router.gd")
+const Catalogue = preload("res://simulation/communications/orbital_catalogue.gd")
 const Infrastructure = preload("res://simulation/communications/external_infrastructure.gd")
 var failures := 0
 
@@ -33,5 +35,29 @@ func _initialize() -> void:
 	check(Records.edge_kind(actual, "HF") == "GROUND", "Native ground edge classification")
 	check(Infrastructure.remaining_for(actual.edges.HF, null, 0) == -1, "Persistent terrestrial contact")
 	check(Ground.local_links(manifest, true).VHF.target == "RLY-01", "Native uplink kept separate")
+	# Exercise real owners, not only the pure adapter. No legacy ground nodes
+	# or old remote orbit schedules should enter an explicit authored scenario.
+	var world := Infrastructure.new(null, null, manifest)
+	var router := Router.new(world)
+	check(world.directory().nodes.has("MIL-01"), "Actual world retains hidden installation")
+	check(not world.receiver_available("MIL-01"), "Initial offline condition gates receiver")
+	check(world.set_node_online("MIL-01", true) and world.receiver_available("MIL-01"), "Power recovery does not require repairing receiver")
+	check(world.edge_available("HF", 0), "Authored ground link is physically available")
+	check(world.ground_upstream("RLY-01"), "Generic ground upstream query")
+	check(not router.known_remote_node("MIL-01"), "Router does not import hidden truth")
+	check(router.known_remote_node("RLY-01"), "Router consumes authored known directory")
+	check(not router.known_remote_node("RLY-02"), "Legacy nodes excluded")
+	check(world.directory().edges.has("HF") and not world.directory().edges.has("T02"), "No legacy terrestrial edge")
+	check(not world.directory().edges.has("S01W"), "No legacy remote orbital contacts")
+	check(world.known_local_links().VHF.target == "RLY-01", "Known direct uplink candidate")
+	var detached := world.actual_local_links()
+	detached.VHF.target = "MIL-01"
+	check(world.actual_local_links().VHF.target == "RLY-01", "Uplink definitions detached")
+	router.replace_known_catalogue(Catalogue.new(), 0)
+	check(router.known_remote_node("RLY-01") and not router.known_remote_node("MIL-01"), "Catalogue replacement preserves authored ground knowledge")
+	var links: Array[Dictionary] = []
+	var state := router.export_state()
+	check(router.restore_state(state, 0, links), "Router restore uses authored historical directory")
+	check(not router.known_remote_node("MIL-01"), "Restore cannot disclose hidden station")
 	print("Authored ground smoke: %d failure(s)" % failures)
 	quit(0 if failures == 0 else 1)

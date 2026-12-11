@@ -4,6 +4,7 @@ extends RefCounted
 ## The later transport owns path/geometry/readiness checks and byte timing.
 const Records = preload("res://simulation/communications/network_connection_records.gd")
 var _directory: Dictionary
+var _compatible_edges: Dictionary = {}
 # Identities previously known locally; only immutable directory definitions
 # enter this register, never hidden conditions or the actual world directory.
 var _historical: Dictionary
@@ -15,9 +16,17 @@ var _sequence := 0
 func _init(known_directory: Dictionary) -> void:
 	_directory = known_directory.duplicate(true)
 	_historical = known_directory.duplicate(true)
+	_index_compatibility()
+
+# Directory definitions are detached and immutable until explicit replacement.
+func _index_compatibility() -> void:
+	_compatible_edges.clear()
+	for edge in _directory.edges:
+		if not Records.edge_kind(_directory, edge).is_empty():
+			_compatible_edges[edge] = true
 
 func _known(edge: String) -> bool:
-	return not Records.edge_kind(_directory, edge).is_empty()
+	return _compatible_edges.has(edge)
 
 # An operation per edge is serialized until an exact acknowledgment arrives.
 # Reject conflicting requests instead of implicitly superseding uncertain work.
@@ -87,7 +96,15 @@ func receive_ack(ack: Dictionary, now: int) -> bool:
 # This is only configuration eligibility, never observed reachability.
 func configured_for_use(edge: String) -> bool:
 	var record: Dictionary = _records.get(edge, {})
-	return _known(edge) and not record.is_empty() and not _pending.has(edge) and record.desired == "ENABLED" and record.observed == "ENABLED"
+	return not record.is_empty() and not _pending.has(edge) and record.desired == "ENABLED" and record.observed == "ENABLED" and _known(edge)
+
+# Candidate membership only. The router preserves adjacency ordering.
+func confirmed_edges() -> Dictionary:
+	var result := {}
+	for edge in _records:
+		if configured_for_use(edge):
+			result[edge] = true
+	return result
 
 func edge_reading(edge: String) -> Dictionary:
 	if not _known(edge):
@@ -204,6 +221,7 @@ func bridge_reading(key: String) -> Dictionary:
 # rediscovered, and require explicit activation of affected bridges.
 func replace_known_directory(directory: Dictionary) -> void:
 	_directory = directory.duplicate(true)
+	_index_compatibility()
 	_historical.nodes.merge(_directory.nodes, true)
 	_historical.edges.merge(_directory.edges, true)
 	for edge in _pending:

@@ -29,6 +29,8 @@ func _initialize() -> void:
 	if "--scale" in args:
 		for size in [25, 50, 100, 200]:
 			_benchmark("synthetic-%d" % size, _scale_manifest(size), 120)
+		for size in [25, 50]:
+			_test_loaded(size)
 	print("Authored scenario smoke: %d failure(s)" % failures)
 	quit(0 if failures == 0 else 1)
 
@@ -215,3 +217,52 @@ func _measure(label: String, station: State, seconds: int) -> void:
 			check(not reading.nodes.is_empty(), "Map projection nonempty")
 	print("Authored benchmark %s: %d ticks, %.2f steps/s, %.3f ms mean map projection (%d samples)" % [
 		label, seconds, seconds * 1000000.0 / maxf(1.0, step_usec), map_usec / (1000.0 * map_count), map_count])
+
+
+# Deliberately commissioned developer fixture. Pre-existing configuration
+# is seeded through exact request/ACK owner interfaces, not the player UI.
+# This isolates steady-state routing and concurrent transport from the
+# time required to manually establish dozens of compatible links.
+func _test_loaded(size: int) -> void:
+	var manifest := _scale_manifest(size)
+	manifest.actual.local_links["GROUND:VHF:MERIDIAN:SYN-000"] = {"target": "SYN-000", "band": "VHF", "rate": 2048, "latency": 1}
+	manifest.initial_known.local_links = manifest.actual.local_links.duplicate(true)
+	var station := State.new(null, true, manifest)
+	var now := station.scenario_seconds()
+	var config = station.network.configuration
+	for edge in manifest.initial_known.edges:
+		var request: Dictionary = config.request_change(edge, "ENABLED")
+		check(not request.is_empty(), "Loaded fixture configuration intent")
+		var ack: Dictionary = station.external_world.receive_connection_request(config.dispatch(edge, now), now)
+		check(config.receive_ack(ack, now), "Loaded fixture exact configuration ACK")
+	station.refresh_communications_power()
+	check(station.hf_link.configure_rack("NET-01") and station.vhf_link.configure_rack("NET-02"), "Loaded fixture racks")
+	station.refresh_communications_power()
+	check(station.hf_link.request_connect() and station.vhf_link.request_connect(), "Loaded fixture acquisition")
+	station.refresh_communications_power()
+	station.advance(3.0)
+	check(station.hf_link.is_linked() and station.vhf_link.is_linked(), "Loaded fixture linked")
+	var candidates := station.reconstructed_network_candidates()
+	check(candidates.has("SYN-%03d" % (size - 1)), "Loaded full ground chain routable")
+	_measure("synthetic-loaded-%d" % size, station, 120)
+	var snapshot := station.export_state()
+	var partitioned := State.new(null, true, manifest)
+	var bulk := State.new(null, true, manifest)
+	var error := partitioned.restore_candidate(snapshot)
+	check(error.is_empty(), "Loaded partition restore: " + error)
+	error = bulk.restore_candidate(snapshot)
+	check(error.is_empty(), "Loaded bulk restore: " + error)
+	if not error.is_empty():
+		return
+	# Same authoritative timeline; 5-second batches approximate 5x stepping
+	# boundaries, not measured interactive FPS or a sleep wake-policy test.
+	var start := Time.get_ticks_usec()
+	for i in range(12):
+		partitioned.advance(5.0)
+	var partition_usec := Time.get_ticks_usec() - start
+	start = Time.get_ticks_usec()
+	bulk.advance(60.0)
+	var bulk_usec := Time.get_ticks_usec() - start
+	check(partitioned.export_state() == bulk.export_state(), "Loaded partition/bulk deterministic state")
+	check(partitioned.network.map_readings() == bulk.network.map_readings(), "Loaded map projection equivalence")
+	print("Authored loaded partition %d: 60 s in %.2f ms (5s batches), %.2f ms (bulk)" % [size, partition_usec / 1000.0, bulk_usec / 1000.0])

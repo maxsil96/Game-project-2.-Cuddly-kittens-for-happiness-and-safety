@@ -40,6 +40,7 @@ var _queries: Array[String] = []
 var _query_notices: Dictionary = {}
 var _rotation := 0
 var _last_edge_bytes: Dictionary = {}
+var _zero_edge_bytes: Dictionary = {}
 var _interval_uplink_bytes: Dictionary = {}
 # Presentation-only projection of actual local byte grants, never saved.
 var _route_traffic: Array[Dictionary] = []
@@ -93,10 +94,12 @@ func _clear_path_cache() -> void:
 func _rebuild_route_index() -> void:
 	_path_structure_cache.clear()
 	_adjacency.clear()
+	_zero_edge_bytes.clear()
 	for node in _directory.nodes:
 		_adjacency[node] = []
 	for id in _directory.edges:
 		var edge: Dictionary = _directory.edges[id]
+		_zero_edge_bytes[id] = 0
 		_adjacency[edge.a].append(id)
 		if edge.b != edge.a:
 			_adjacency[edge.b].append(id)
@@ -729,10 +732,7 @@ func _build_path_cache() -> void:
 func reconstructed_candidates(bindings: Dictionary) -> Dictionary:
 	if profiler != null:
 		profiler.begin_scope("network.path_reconstruct")
-	var confirmed := {}
-	for edge in _directory.edges:
-		if configuration.configured_for_use(edge):
-			confirmed[edge] = true
+	var confirmed := configuration.confirmed_edges()
 	var result := {}
 	for link in _uplinks:
 		if not link.linked or int(link.rate) <= 0 or int(link.get("remaining", -1)) == 0:
@@ -1550,12 +1550,12 @@ func _finish(uplink: String, outcome: String) -> void:
 func _byte_opportunity(path: Dictionary, local: Dictionary, budgets: Dictionary) -> int:
 	var count: int = local.rate
 	for edge in path.edges:
-		count = mini(count, int(budgets[edge]))
+		count = mini(count, int(budgets.get(edge, _directory.edges[edge].rate)))
 	return count
 
 func _spend(path: Dictionary, budgets: Dictionary, count: int) -> void:
 	for edge in path.edges:
-		budgets[edge] -= count
+		budgets[edge] = int(budgets.get(edge, _directory.edges[edge].rate)) - count
 
 func _advance_pending(uplink: String, budgets: Dictionary) -> void:
 	var transaction: Dictionary = _pending[uplink]
@@ -1774,9 +1774,7 @@ func advance_interval(now: int, links: Array[Dictionary]) -> void:
 	_route_traffic.clear()
 	_route_traffic_interval = now
 	refresh_local(now, links)
-	var budgets := {}
-	for edge in _directory.edges:
-		budgets[edge] = int(_directory.edges[edge].rate)
+	var budgets := {} # Lazily materialized only for edges spending bytes.
 	var active := _pending.keys()
 	active.append_array(_control.keys())
 	active.sort()
@@ -1792,7 +1790,7 @@ func advance_interval(now: int, links: Array[Dictionary]) -> void:
 	if profiler != null and not active.is_empty():
 		profiler.end_scope()
 	_rotation = posmod(_rotation + 1, maxi(1, active.size()))
-	_last_edge_bytes.clear()
+	_last_edge_bytes = _zero_edge_bytes.duplicate()
 	for edge in budgets:
 		_last_edge_bytes[edge] = int(_directory.edges[edge].rate) - int(budgets[edge])
 	_schedule_chains()

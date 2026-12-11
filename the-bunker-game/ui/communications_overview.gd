@@ -33,6 +33,7 @@ const RACKS := ["NET-01", "NET-02"]
 const COLUMN_WIDTH := 240.0
 const ANTENNA_STATUS_WIDTH := 230.0
 const ANTENNA_ART_SIZE := 148.0
+const SATELLITE_ART_SIZE := 154.0
 const ANTENNA_BANK_X := 162.0
 const ANTENNA_BANK_Y := [106.0, 130.0, 156.0, 180.0, 204.0, 230.0]
 const ANTENNA_BAY_TOP := 44.0
@@ -264,8 +265,10 @@ func _ready() -> void:
 		var x := float(ANTENNAS.find(id)) * 240.0
 		if id.begins_with("SAT"):
 			_make_button_row(id, ["off", "anti", "deice"], 81, 72)
-			_heat_labels[id] = _placed_label(Rect2(x+10, 104, 144, 18), 10, "text")
+			_heat_labels[id] = _placed_label(_heater_header_rect(id), 9, "text")
 			_heat_labels[id].horizontal_alignment = HORIZONTAL_ALIGNMENT_LEFT
+			# The readout is above both native and grouped faceplate paint.
+			_heat_labels[id].z_index = 1
 			_make_antenna_bank(id, ["target", "track", "connect", "assign", "upload", "power"])
 		elif id == "HF-01" or authored_radios:
 			_make_antenna_bank(id, ["channel", "connect", "assign", "query", "", "power"])
@@ -326,7 +329,9 @@ func _ensure_supply_bank() -> void:
 	if is_instance_valid(_supply_bank):
 		return
 	var faces: Array[ReadingFace] = []
-	var labels: Array = [_heat_labels["SAT-01"],_heat_labels["SAT-02"]]
+	# Heater windows now overlay equipment faceplates; paint their small
+	# housings locally rather than crossing faceplate layers in the bank.
+	var labels: Array = []
 	if not authored_radios:
 		labels.append(_vhf_supply)
 	labels.append_array([_rack_supply["NET-01"],_rack_supply["NET-02"]])
@@ -367,6 +372,12 @@ func _make_antenna_bank(id: String, keys: Array) -> void:
 		# Deliberate empty slots retain a common power-control location.
 		if not String(keys[i]).is_empty():
 			_make_button(id, keys[i], Rect2(x+ANTENNA_BANK_X, ANTENNA_BANK_Y[i], 68, 22))
+
+func _heater_header_rect(id: String) -> Rect2:
+	var face_position := Vector2(ANTENNAS.find(id)*COLUMN_WIDTH+(COLUMN_WIDTH-ANTENNA_STATUS_WIDTH)*0.5, 45)
+	var layout := InstrumentDraw.faceplate_layout(Vector2(ANTENNA_STATUS_WIDTH,34),false,true)
+	var well: Rect2 = layout.status_face
+	return Rect2(face_position + Vector2(well.position.x,well.end.y+1),Vector2(well.size.x,14))
 
 func _antenna_bay_rect(id: String) -> Rect2:
 	return Rect2(float(ANTENNAS.find(id))*COLUMN_WIDTH+4, ANTENNA_BAY_TOP,
@@ -879,7 +890,7 @@ func _sync_rows() -> void:
 		var lines := row.text.split("\n")
 		var identity := lines[0].trim_suffix(" / "+str(unit.operation_state)) if id in ANTENNAS else lines[0]
 		var context: String = lines[1] if id in ANTENNAS else lines[2]
-		face.publish(id in RACKS,identity,str(unit.operation_state),context,palette_id,_role(unit.operation_state),row.get_theme_color("font_color"),id == selected_id,row.disabled)
+		face.publish(id in RACKS,identity,str(unit.operation_state),context,palette_id,_role(unit.operation_state),row.get_theme_color("font_color"),id == selected_id,row.disabled,id.begins_with("SAT"))
 	_update_buttons()
 	_ensure_supply_bank()
 	_invalidate_diagram_if_changed()
@@ -1182,7 +1193,7 @@ func _update_buttons() -> void:
 				var mode: String = ["OFF", "ANTI-ICE", "DE-ICE"][i]
 				_button(id, ["off", "anti", "deice"][i], mode, "satellite", "heater", mode, mode != s.heater_mode)
 			_heat_labels[id].text = "%s %.1f / %.1f kW" % [s.heater_mode, s.heater_kw, s.heater_requested_kw]
-			_reading(_heat_labels[id],[[[str(s.heater_mode)+" ","text","muted"],["%.1f / %.1f" % [s.heater_kw,s.heater_requested_kw],"number","warning" if float(s.heater_kw)+0.000001 < float(s.heater_requested_kw) else "text"],[" kW","text","muted"]]],68.0,"ANTI-ICE")
+			_reading(_heat_labels[id],[[[str(s.heater_mode)+" ","text","muted"],["%.1f / %.1f" % [s.heater_kw,s.heater_requested_kw],"number","warning" if float(s.heater_kw)+0.000001 < float(s.heater_requested_kw) else "text"],[" kW","text","muted"]]],50.0,"ANTI-ICE")
 			# Retain the timing fixture's compact target selector until test migration.
 			var expanded: bool = not _predictions.is_empty() and _predictions[0].has("orbital_id")
 			_button(id,"target","CAT" if expanded else (s.target if not s.target.is_empty() else "ORB --"),"navigation" if expanded else "local","catalogue" if expanded else "choose_target",s.target,expanded or (not s.track_requested and not data.active and not _predictions.is_empty()))
@@ -1282,6 +1293,8 @@ func _art_rect(id: String) -> Rect2:
 		return Rect2(_rack_art_well(id).get_center() - center_in_art, art_size)
 	# Use the full left artwork well. The original source geometry,
 	# hit polygon and RF/ice anchors all follow this fitted rectangle.
+	if id.begins_with("SAT"):
+		return Rect2(4+240*ANTENNAS.find(id), 102, SATELLITE_ART_SIZE, SATELLITE_ART_SIZE)
 	return Rect2(6+240*ANTENNAS.find(id), 104, ANTENNA_ART_SIZE, ANTENNA_ART_SIZE)
 
 func _fitted_art(id: String) -> Rect2:
@@ -2493,8 +2506,8 @@ class EquipmentFace:
 		_last_external_mode = -1
 		refresh_appearance()
 
-	func publish(rack: bool, identity: String, state: String, context: String, palette: String, state_role: String, context_ink: Color, selected: bool, disabled: bool) -> void:
-		var key := [rack,identity,state,context,palette,state_role,context_ink,selected,disabled]
+	func publish(rack: bool, identity: String, state: String, context: String, palette: String, state_role: String, context_ink: Color, selected: bool, disabled: bool, split_context: bool = false) -> void:
+		var key := [rack,identity,state,context,palette,state_role,context_ink,selected,disabled,split_context]
 		if key != _key:
 			_key = key
 			refresh_appearance()
@@ -2503,7 +2516,7 @@ class EquipmentFace:
 		if _key.is_empty():
 			return {}
 		var row := get_parent() as Button
-		return Draw.faceplate_plan(Rect2(offset,size),_key[0],_key[1],_key[2],_key[3],_key[4],_key[5],_key[6],_key[7],row.get_draw_mode())
+		return Draw.faceplate_plan(Rect2(offset,size),_key[0],_key[1],_key[2],_key[3],_key[4],_key[5],_key[6],_key[7],row.get_draw_mode(),_key[9])
 
 	func _draw() -> void:
 		if _key.is_empty():
@@ -2515,7 +2528,7 @@ class EquipmentFace:
 				_last_external_mode = mode
 				appearance_changed.emit()
 			return
-		Draw.draw_faceplate(self,size,_key[0],_key[1],_key[2],_key[3],_key[4],_key[5],_key[6],_key[7],row.get_draw_mode(),true)
+		Draw.draw_faceplate(self,size,_key[0],_key[1],_key[2],_key[3],_key[4],_key[5],_key[6],_key[7],row.get_draw_mode(),true,_key[9])
 
 class EquipmentFaceBank:
 	extends Control

@@ -386,8 +386,18 @@ func _run() -> void:
 		check(is_equal_approx(row.size.x, comms.ANTENNA_STATUS_WIDTH), "Consistent antenna status width")
 		var bay: Rect2 = comms._antenna_bay_rect(id)
 		var antenna_art: Rect2 = comms._fitted_art(id)
-		check(bay.encloses(Rect2(row.position,row.size)) and bay.encloses(antenna_art) and antenna_art.size == Vector2(comms.ANTENNA_ART_SIZE,comms.ANTENNA_ART_SIZE), "Framed antenna uses expanded artwork well and identification strip " + id)
+		check(bay.encloses(Rect2(row.position,row.size)) and bay.encloses(antenna_art) and antenna_art.size == Vector2.ONE * (comms.SATELLITE_ART_SIZE if id.begins_with("SAT") else comms.ANTENNA_ART_SIZE), "Framed antenna uses expanded artwork well and identification strip " + id)
 		check(row.alignment == HORIZONTAL_ALIGNMENT_LEFT and is_equal_approx(row.position.x, bay.position.x + 1.0), "Antenna status strip is integrated into frame " + id)
+		if id.begins_with("SAT"):
+			var heat: Label = comms._heat_labels[id]
+			var heat_rect := Rect2(heat.position,heat.size)
+			var plate := InstrumentDraw.faceplate_layout(row.size,false,true)
+			var context: Rect2 = plate.context
+			context.position += row.position
+			var state_well: Rect2 = plate.status_face
+			state_well.position += row.position
+			check(Rect2(row.position,row.size).encloses(heat_rect) and is_equal_approx(heat_rect.position.x,state_well.position.x) and heat_rect.position.y > state_well.end.y and not heat_rect.intersects(context) and not heat_rect.intersects(antenna_art), "Heater display under readiness clears header context and artwork")
+			check(heat.z_index > comms._face_bank.z_index and heat.mouse_filter == Control.MOUSE_FILTER_IGNORE, "Heater display above faceplate paint remains noninteractive")
 		var status_at: Vector2 = comms._status_point(id)
 		var status_width: float = comms.get_theme_default_font().get_string_size(">> MOV", HORIZONTAL_ALIGNMENT_LEFT, -1, 10).x
 		check(status_at.x + maxf(status_width,32.0) <= bay.position.x + 154.0, "Antenna drive and POST legend clears command-bank divider " + id)
@@ -6926,7 +6936,7 @@ func _test_comms_live_indications() -> void:
 			check(cap.prepared_individual and not cap.external_paint and cap.get_parent() == comms._canvas,"Local fallback preserves native cap owner "+key)
 	check(comms._face_bank.faces.size() == 6 and comms._face_bank.mouse_filter == Control.MOUSE_FILTER_IGNORE,"Faceplate bank tracks six native row owners")
 	check(comms._header_skin.get_parent() == comms._header_canvas and comms._header_skin.show_behind_parent and not comms._header_skin_active,"Header construction has native fallback")
-	check(comms._supply_bank.faces.size() == 5 and not comms._supply_bank.active,"Supply housing bank tracks five readouts with local fallback")
+	check(comms._supply_bank.faces.size() == 3 and not comms._supply_bank.active,"Supply housing bank tracks three non-header readouts with local fallback")
 	var digit_surfaces: Array = [comms._header_canvas]
 	digit_surfaces.append_array(comms._reading_faces.values())
 	for surface in digit_surfaces:
@@ -6978,7 +6988,7 @@ func _test_comms_live_indications() -> void:
 		var face = comms._reading_faces[label]
 		check(face.layouts.size() == 2 and face.layouts[0].fit == face.layouts[1].fit and face.layouts[0].runs[0].pixels == face.layouts[1].runs[0].pixels,"Stacked equipment supply values share common size and fit")
 		check(not face.display.is_empty() and Rect2(Vector2.ZERO,face.size).encloses(face.display.window) and face.display.layouts.size() == 2,"Stacked equipment supply has a shared recessed display")
-	check(not heat_face.display.is_empty() and heat_face.display.layouts.size() == 1 and heat_face.size.y >= 18.0,"Heater supply uses an inline recessed display with vertical clearance")
+	check(not heat_face.display.is_empty() and heat_face.display.layouts.size() == 1 and heat_face.size.y >= 14.0 and Rect2(Vector2.ZERO,heat_face.size).encloses(heat_face.display.window) and not heat_face.external_housing,"Header heater supply retains a local inline recessed display with vertical clearance")
 	app._refresh_overview()
 	check(is_same(heat_layouts,heat_face.layouts) and heat_face.mouse_filter == Control.MOUSE_FILTER_IGNORE,"Unchanged electronic reading retains prepared layout without intercepting input")
 	comms._predictions = previous_predictions

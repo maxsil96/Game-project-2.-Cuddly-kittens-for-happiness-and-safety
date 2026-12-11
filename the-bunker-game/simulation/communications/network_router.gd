@@ -755,6 +755,47 @@ func _merge_scope(result: Dictionary, selected: Dictionary) -> void:
 			result[target] = {}
 		result[target].merge(selected[target], true)
 
+# The permanent configured ground component often has only one path
+# from this uplink to each reachable node. Build those paths once, without
+# repeating VERIFY/STATUS/window searches. Parallel edges and reconvergent
+# paths are alternatives, so discard this local result and use the general
+# planner. Non-forwarding destinations terminate traversal as usual.
+# Only derived paths are returned; this never establishes a connection.
+func _collect_permanent_ground_tree(link: Dictionary, ground: Dictionary) -> Dictionary:
+	var source := _source_label(link, "VERIFY")
+	var labels: Array[Dictionary] = [source]
+	var seen := {link.target: true}
+	var head := 0
+	while head < labels.size():
+		var label: Dictionary = labels[head]
+		head += 1
+		var path: Dictionary = label.path
+		var tail: String = path.nodes[-1]
+		if not _directory.nodes[tail].forward:
+			continue
+		var parent_edge: String = "" if path.edges.is_empty() else path.edges[-1]
+		for id in _adjacency[tail]:
+			if not ground.has(id) or id == parent_edge:
+				continue
+			var edge: Dictionary = _directory.edges[id]
+			var next: String = edge.b if edge.a == tail else edge.a
+			if seen.has(next):
+				return {}
+			seen[next] = true
+			var child: Dictionary = path.duplicate(true)
+			child.nodes.append(next)
+			child.edges.append(id)
+			child.rate = mini(int(child.rate), int(edge.rate))
+			child.latency += int(edge.latency)
+			labels.append(_make_label(child, -1, "VERIFY"))
+	# Match the initial general VERIFY heap pass's stable insertion order.
+	# Each extension has strictly greater latency and cannot increase rate.
+	labels.sort_custom(func(a: Dictionary, b: Dictionary) -> bool: return _label_before(a, b, false))
+	var selected := {}
+	for label in labels:
+		_retain_label(selected, label)
+	return selected
+
 func _ground_candidates(link: Dictionary, binding: Dictionary, confirmed: Dictionary, result: Dictionary) -> void:
 	# Empty-hop terrestrial scope cannot traverse an orbital edge. Timed
 	# ground fixtures or finite native contact keep the original search.
@@ -775,8 +816,9 @@ func _ground_candidates(link: Dictionary, binding: Dictionary, confirmed: Dictio
 		"confirmed": ground}
 	var cached: Dictionary = _ground_scope_cache.get(link.id, {})
 	if cached.is_empty() or cached.key != key:
-		var selected := {}
-		_search_scope(link, selected, {"confirmed": ground, "orbital_hops": []})
+		var selected := _collect_permanent_ground_tree(link, ground)
+		if selected.is_empty():
+			_search_scope(link, selected, {"confirmed": ground, "orbital_hops": []})
 		cached = {"key": key, "selected": selected}
 		_ground_scope_cache[link.id] = cached
 	_merge_scope(result, cached.selected)

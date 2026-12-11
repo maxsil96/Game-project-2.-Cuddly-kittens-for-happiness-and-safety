@@ -294,7 +294,9 @@ func _update_hf_detail() -> void:
 	_hf_detail.visible = not hf.is_empty()
 	if not _hf_detail.visible:
 		return
-	_hf_heading.text = "// %s LINK STATUS" % selected_id.get_slice("-",0)
+	# The compact COMMS overview shares these readings but has no heading row.
+	if is_instance_valid(_hf_heading):
+		_hf_heading.text = "// %s LINK STATUS" % selected_id.get_slice("-",0)
 	var status := _radio_status(selected_id)
 	_hf_status.text = "%s / %s" % [hf.relay_id, status]
 	_set_label_ink(_hf_status, Palettes.color(palette_id, _role(status)))

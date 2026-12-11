@@ -89,6 +89,16 @@ func _test_mixed_and_orbital() -> void:
 	station.advance(90.0)
 	var report := station.network.remote_node_reading("RES-C")
 	check(report.node.status == "REACHABLE" and report.node.path.get("rate") == 128, "Timed mixed-band route verified")
+	var detail: Dictionary = report.node.path.get("capacity_detail",{})
+	check(detail.get("uplink_rate") == 2048 and detail.get("rate") == 128 and detail.get("segments",[]).size() == 3, "Mixed terminal capacity uses current uplink and known ordered segments")
+	check(detail.get("limiting",[]) == [{"kind":"HF","id":path_edges[1],"from":"RLY-B","to":"RES-C","rate":128}], "Terminal names the actual limiting known HF hop in route order")
+	var direct: Dictionary = station.network.remote_node_reading("GTE-A").node.path.get("capacity_detail",{})
+	check(direct.get("rate") == 2048 and direct.get("limiting",[]) == [{"kind":"NATIVE","id":"VHF-01","from":"MERIDIAN","to":"GTE-A","rate":2048}], "Direct route is native-limited")
+	var tied: Dictionary = station.network.remote_node_reading("RLY-B").node.path.get("capacity_detail",{})
+	check(tied.get("rate") == 2048 and tied.get("limiting",[]).size() == 2, "Equal native and remote rates are both retained as limiting segments")
+	var projection_before := station.export_state()
+	report.node.path.capacity_detail.segments[0].rate = 1
+	check(station.export_state() == projection_before and station.network.remote_node_reading("RES-C").node.path.capacity_detail.uplink_rate == 2048, "Capacity details are detached and never persisted")
 	for edge in path_edges:
 		check(station.external_world.configured_edge_state(edge) == "ENABLED", "Actual remote ACK committed: " + edge)
 	var saved := station.export_state()
@@ -98,6 +108,7 @@ func _test_mixed_and_orbital() -> void:
 	check(station.external_world.set_edge_enabled(path_edges[1], false), "Inject physical edge failure")
 	station.advance(70.0)
 	check(station.network.remote_node_reading("RES-C").node.status != "REACHABLE", "Failed verification retires stale route")
+	check(station.network.remote_node_reading("RES-C").node.path.is_empty(),"Lost verified route does not retain capacity diagnosis")
 	session.free()
 
 	# Deterministic orbital transport test at native uplink boundary. The

@@ -28,6 +28,7 @@ var _log_button: CommandButton
 var expanded_log := false
 var _identity: NodeIdentity
 var _route_metrics: Label
+var _capacity_limit: Label
 var _record_info: Label
 var _cache_summary: Label
 var _connection: Label
@@ -118,6 +119,10 @@ func _ready() -> void:
 	_route_metrics.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
 	_route = _label(header, "", 11, "muted")
 	_route.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
+	_capacity_limit = _label(header,"",11,"text")
+	_capacity_limit.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
+	_capacity_limit.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_capacity_limit.hide()
 	var workspace := HBoxContainer.new()
 	_workspace = workspace
 	workspace.size_flags_vertical = Control.SIZE_EXPAND_FILL
@@ -350,6 +355,27 @@ func _sync_entries(entries: Array) -> void:
 		button.text = "%s  //  %s  /  %d B" % [entry.title, status, entry.size]
 		button.set_pressed_no_signal(entry.id == selected_content)
 
+# A nominal bottleneck is not an alarm. TX/RX above describe actual
+# grants (including idle and waiting phases), never inferred congestion.
+func _sync_capacity_limit(route: Dictionary) -> void:
+	var detail: Dictionary = route.get("capacity_detail",{})
+	var limits: Array = detail.get("limiting",[])
+	_capacity_limit.visible = not route.is_empty() and not limits.is_empty()
+	if not _capacity_limit.visible:
+		_capacity_limit.text = ""
+		return
+	var native_limit: bool = limits[0].kind == "NATIVE"
+	if native_limit:
+		_capacity_limit.text = "LIMIT // %s (NATIVE) / %d B/s" % [route.uplink,detail.uplink_rate]
+		if limits.size() > 1:
+			_capacity_limit.text += " + %d LINK(S)" % (limits.size()-1)
+	else:
+		var first: Dictionary = limits[0]
+		var fraction := 100.0*float(detail.rate)/float(detail.uplink_rate)
+		var ties := " + %d" % (limits.size()-1) if limits.size() > 1 else ""
+		_capacity_limit.text = "LIMIT // %s %s > %s%s / %s%% OF %s (%d B/s)" % [first.kind,first.from,first.to,ties,str(snappedf(fraction,0.01)),route.uplink,detail.uplink_rate]
+	_capacity_limit.add_theme_color_override("font_color",Palettes.color(palette_id,"muted" if native_limit else "text_bright"))
+
 func _sync() -> void:
 	if _snapshot.is_empty():
 		return
@@ -383,7 +409,8 @@ func _sync() -> void:
 	var route: Dictionary = active_path if active else node.path
 	_connection.text = "REACHABLE" if _reachable() else ("TRANSFER ACTIVE / UNVERIFIED" if active else "OFFLINE / " + str(node.status))
 	_connection.add_theme_color_override("font_color", Palettes.color(palette_id, "accent" if _reachable() else "warning"))
-	_route_metrics.text = "LOCAL WORKSPACE / NO VERIFIED ROUTE" if route.is_empty() else "%s  |  %s  |  %d B/s  |  %d s" % ["ACTIVE" if active else "VERIFIED", route.uplink, route.rate, route.latency]
+	_route_metrics.text = "LOCAL WORKSPACE / NO VERIFIED ROUTE" if route.is_empty() else "%s  |  %s  |  CAP %d B/s  |  %d s" % ["ACTIVE" if active else "VERIFIED", route.uplink, route.rate, route.latency]
+	_sync_capacity_limit(route)
 	_route.text = "PATH // NOT AVAILABLE" if route.is_empty() else "MERIDIAN > " + " > ".join(PackedStringArray(route.nodes))
 	var reported := _reported()
 	for name in _service_buttons:

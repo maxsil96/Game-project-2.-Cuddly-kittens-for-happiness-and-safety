@@ -1862,6 +1862,39 @@ func _capacity(path: Dictionary) -> int:
 		rate = mini(rate, int(_directory.edges[edge].rate))
 	return rate
 
+# Terminal-only detached projection. The local rate is the currently
+# linked/negotiated capacity, and remote rates come from the known directory.
+# Neither shared byte budgets nor hidden delivery/health enter this diagnosis.
+func _terminal_path_reading(path: Dictionary) -> Dictionary:
+	if path.is_empty():
+		return {}
+	var result := path.duplicate(true)
+	var link := _local_link(path.uplink,path.nodes[0])
+	var local_rate: int = link.get("rate",0)
+	if local_rate <= 0:
+		result["rate"] = 0
+		result["capacity_detail"] = {}
+		return result
+	var segments: Array[Dictionary] = [{"kind":"NATIVE","id":path.uplink,"from":"MERIDIAN","to":path.nodes[0],"rate":local_rate}]
+	var rate := local_rate
+	for i in range(path.edges.size()):
+		var id: String = path.edges[i]
+		var edge: Dictionary = _directory.edges.get(id,{})
+		if edge.is_empty() or int(edge.get("rate",0)) <= 0:
+			result["capacity_detail"] = {}
+			return result
+		var edge_rate: int = edge.rate
+		var band: String = edge.get("band","X-LINK" if edge.has("crosslink") else ("SAT" if edge.has("orbital_id") else "LINK"))
+		segments.append({"kind":band,"id":id,"from":path.nodes[i],"to":path.nodes[i+1],"rate":edge_rate})
+		rate = mini(rate,edge_rate)
+	var limiting: Array[Dictionary] = []
+	for segment in segments:
+		if segment.rate == rate:
+			limiting.append(segment)
+	result["rate"] = rate
+	result["capacity_detail"] = {"uplink_rate":local_rate,"rate":rate,"segments":segments,"limiting":limiting}
+	return result
+
 func _remaining(path: Dictionary) -> int:
 	if path.is_empty() or not _known_path_valid(path):
 		return 0
@@ -2023,6 +2056,7 @@ func remote_node_reading(id: String, expanded_log: bool = false) -> Dictionary:
 	if profiler != null:
 		profiler.begin_scope("network.remote_readings")
 	var node := _node_reading(id, false)
+	node.path = _terminal_path_reading(node.path)
 	var jobs := {}
 	for job_id in remote_services.jobs:
 		var job: Dictionary = remote_services.jobs[job_id]
@@ -2033,6 +2067,7 @@ func remote_node_reading(id: String, expanded_log: bool = false) -> Dictionary:
 		if tr.target != id or not tr.has("job_id"):
 			continue
 		_add_job_transport_reading(jobs[tr.job_id], tr)
+		jobs[tr.job_id].path = _terminal_path_reading(tr.path)
 	var events: Array = []
 	for index in range(_events.size() - 1, -1, -1):
 		var event: Dictionary = _events[index]
@@ -2043,8 +2078,7 @@ func remote_node_reading(id: String, expanded_log: bool = false) -> Dictionary:
 	var status_progress: Dictionary = {}
 	for tr in _pending.values():
 		if tr.target == id and tr.kind == "STATUS":
-			var path: Dictionary = tr.path.duplicate(true)
-			path.rate = _capacity(tr.path)
+			var path := _terminal_path_reading(tr.path)
 			status_progress = {"phase": tr.phase, "bytes": tr.bytes, "total": tr.total, "path": path}
 	if status_progress.is_empty() and id in _queries:
 		status_progress = {"phase": "QUEUED"}

@@ -575,6 +575,48 @@
       "initially_known": true,
       "online": true,
       "notes": ""
+    },
+    {
+      "id": "OBS-01",
+      "kind": "OBS",
+      "name": "",
+      "x": 2026.4,
+      "y": 199.1,
+      "hf": true,
+      "vhf": true,
+      "sat_dishes": 0,
+      "forwarding": false,
+      "initially_known": true,
+      "online": true,
+      "notes": ""
+    },
+    {
+      "id": "RLY-25",
+      "kind": "RLY",
+      "name": "",
+      "x": 1937.7,
+      "y": 184.1,
+      "hf": true,
+      "vhf": true,
+      "sat_dishes": 0,
+      "forwarding": true,
+      "initially_known": true,
+      "online": true,
+      "notes": ""
+    },
+    {
+      "id": "CTL-01",
+      "kind": "CTL",
+      "name": "",
+      "x": 553.3,
+      "y": 249.7,
+      "hf": true,
+      "vhf": true,
+      "sat_dishes": 1,
+      "forwarding": true,
+      "initially_known": true,
+      "online": true,
+      "notes": ""
     }
   ],
   "edges": [
@@ -1113,6 +1155,62 @@
       "hf": true,
       "vhf": false,
       "notes": ""
+    },
+    {
+      "id": "T-68",
+      "a": "RLY-17",
+      "b": "OBS-01",
+      "hf": true,
+      "vhf": false,
+      "notes": ""
+    },
+    {
+      "id": "T-69",
+      "a": "OBS-01",
+      "b": "RLY-25",
+      "hf": true,
+      "vhf": true,
+      "notes": ""
+    },
+    {
+      "id": "T-70",
+      "a": "RLY-25",
+      "b": "RES-04",
+      "hf": true,
+      "vhf": true,
+      "notes": ""
+    },
+    {
+      "id": "T-71",
+      "a": "RLY-25",
+      "b": "WX-02",
+      "hf": true,
+      "vhf": false,
+      "notes": ""
+    },
+    {
+      "id": "T-72",
+      "a": "RLY-07",
+      "b": "CTL-01",
+      "hf": true,
+      "vhf": false,
+      "notes": ""
+    },
+    {
+      "id": "T-73",
+      "a": "CTL-01",
+      "b": "GTE-01",
+      "hf": true,
+      "vhf": true,
+      "notes": ""
+    },
+    {
+      "id": "T-74",
+      "a": "CTL-01",
+      "b": "RLY-05",
+      "hf": true,
+      "vhf": true,
+      "notes": ""
     }
   ],
   "posts": [
@@ -1257,6 +1355,60 @@
       "name": "",
       "x": 2757,
       "y": 256.9,
+      "online": true,
+      "notes": ""
+    },
+    {
+      "id": "OBS-01-P-01",
+      "parent": "OBS-01",
+      "name": "",
+      "x": 2069.1,
+      "y": 236.3,
+      "online": true,
+      "notes": ""
+    },
+    {
+      "id": "OBS-01-P-02",
+      "parent": "OBS-01",
+      "name": "",
+      "x": 2022.4,
+      "y": 247.4,
+      "online": true,
+      "notes": ""
+    },
+    {
+      "id": "OBS-01-P-03",
+      "parent": "OBS-01",
+      "name": "",
+      "x": 2084.2,
+      "y": 187.2,
+      "online": true,
+      "notes": ""
+    },
+    {
+      "id": "OBS-01-P-04",
+      "parent": "OBS-01",
+      "name": "",
+      "x": 2000.2,
+      "y": 161.9,
+      "online": true,
+      "notes": ""
+    },
+    {
+      "id": "OBS-01-P-05",
+      "parent": "OBS-01",
+      "name": "",
+      "x": 1978.1,
+      "y": 219.7,
+      "online": true,
+      "notes": ""
+    },
+    {
+      "id": "OBS-01-P-06",
+      "parent": "OBS-01",
+      "name": "",
+      "x": 2047.8,
+      "y": 161.1,
       "online": true,
       "notes": ""
     }

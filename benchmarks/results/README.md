@@ -156,3 +156,17 @@ Owner-generated desktop source profiles at 2560×1440 OpenGL3 (Windows, all four
 
 No outside-region mismatches. Cartridge verification revision `85f26f2`; compact verification `5055562`. These manifests establish source graphical fidelity and profile availability, not desktop FPS, export acceptance or cyberdeck verification.
 
+
+
+## Authored transport and routing (PR #90, 2026-12-11)
+
+Windows N4200-class laptop, Godot 4.7.2, matched 120 s bulk probe, same authored fixtures and separate profiles. See [technical interpretation](../../TECHNICAL_BASELINE.md#network-transport-timing-and-unique-ground-routes--pr-90). Preserve raw reports and logs unchanged.
+
+| Comparison | Report | Scope |
+| --- | --- | --- |
+| Routing-only to initial 200 ms (`65ddb92` / `8652801`) | [JSON](transport_20261211T092159Z/report.json) | Three plain pairs + profile; timing policy differs |
+| Scheduler optimization, interrupted first repeat (`8652801` / `97ead8a`) | [JSON](transport_20261211T094205Z/report.json) | Incomplete, first pair only; subsequent abnormal timing excluded |
+| Scheduler optimization, completed (`8652801` / `1429258`) | [JSON](transport_20261211T175050Z/report.json) | One plain pair + profile, exact state |
+| Ground evidence proof reuse (`6a5b0d5` / `6503528`) | [JSON](transport_20261211T180449Z/report.json) | One plain pair + profile, exact state |
+
+Use `benchmarks/tools/run_transport_comparison.py` with explicit pinned baseline/candidate; `--require-equivalence` is appropriate when policy is unchanged. These are headless simulation results, not graphics or suspension acceptance.

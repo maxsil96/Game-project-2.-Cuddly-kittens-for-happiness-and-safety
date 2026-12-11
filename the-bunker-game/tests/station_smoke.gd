@@ -1897,7 +1897,7 @@ func _test_timed_connection_exchange() -> void:
 			check(not clone.restore_state(invalid, now, links, bindings), "Reject request loss before any transmitted bytes")
 		if tr.phase == "WAIT REPLY" and not tr.ack.is_empty():
 			invalid = snapshot.duplicate(true)
-			invalid["_control"]["HF-01"].reply_wait_seconds = 1
+			invalid["_control"]["HF-01"].reply_wait_ticks = 1
 			check(not clone.restore_state(invalid, now, links, bindings), "Reject timeout counter for intact unreceived ACK")
 		if not tr.ack.is_empty():
 			saw_commit = true
@@ -3342,6 +3342,26 @@ func _test_router_persistence() -> void:
 			var key: String = invalid["_pending"].keys()[0]
 			invalid["_pending"][key].bytes = invalid["_pending"][key].total + 1
 			check(not restored.restore_state(invalid, now, links, bindings) and restored.export_state() == snapshot, "Reject invalid transaction offset atomically")
+			var tr: Dictionary = snapshot["_pending"][key]
+			invalid = snapshot.duplicate(true)
+			var corrupt: Dictionary = invalid["_pending"][key]
+			match tr.phase:
+				"TX":
+					corrupt.bytes = 0
+					corrupt.request_lost = true
+				"TRANSIT":
+					# A reply cannot be lost before outbound delivery.
+					corrupt.transit_ticks = 0
+					corrupt.turn_tick = -1
+					corrupt.reply_lost = true
+					corrupt.report = {}
+				"WAIT REPLY":
+					corrupt.reply_wait_ticks = 1
+					corrupt.request_lost = false
+					corrupt.reply_lost = false
+				"RX":
+					corrupt.bytes = 0
+			check(not restored.restore_state(invalid, now, links, bindings) and restored.export_state() == snapshot, "Reject impossible routed phase progress atomically")
 		now += 1
 		router.advance_interval(now, links)
 		restored.advance_interval(now, links)
@@ -3364,7 +3384,7 @@ func _test_router_persistence() -> void:
 		check(restored.export_state() == router.export_state(), "Hidden remote failure continuation")
 		var snapshot: Dictionary = bytes_to_var(var_to_bytes(router.export_state()))
 		for transaction in snapshot["_pending"].values():
-			if transaction.target == "RLY-02" and transaction.reply_wait_seconds > 0:
+			if transaction.target == "RLY-02" and transaction.reply_wait_ticks > 0:
 				saw_wait = true
 		for evidence in snapshot["_records"]["RLY-02"].evidence.values():
 			if evidence.outcome == "NO REPLY" and failed_at < 0:

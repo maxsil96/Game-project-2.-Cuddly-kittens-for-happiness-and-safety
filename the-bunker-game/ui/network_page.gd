@@ -2731,6 +2731,7 @@ func _refresh_selection() -> void:
 		_pan_ground_key = ground_key
 		_pan_overview.invalidate_ground()
 	var now: int = _snapshot.now
+	var latency_unit: float = _snapshot.get("latency_unit_seconds", 1.0)
 	var pending: Array = _snapshot.pending
 	var activity := PackedStringArray()
 	for tr in _snapshot.control_pending:
@@ -2750,7 +2751,7 @@ func _refresh_selection() -> void:
 		var preview: Dictionary = preview_provider.call(_selection.binding.uplink, _selection.path.nodes, _selection.path.edges)
 		if not preview.is_empty():
 			var path: Dictionary = preview.path
-			_preview_label.text += "\n%d B/s / %d s / WINDOW %s" % [path.rate, path.latency, "PERSISTENT" if preview.remaining < 0 else "%d s" % preview.remaining]
+			_preview_label.text += "\n%d B/s / %.1f s / WINDOW %s" % [path.rate, float(path.latency) * latency_unit, "PERSISTENT" if preview.remaining < 0 else "%d s" % preview.remaining]
 			for step in preview.steps:
 				_preview_label.text += "\n%s / %s%s" % [step.edge, step.state, "" if step.contact_available else " / NO CONTACT"]
 			if preview.native_busy:
@@ -2767,7 +2768,7 @@ func _refresh_selection() -> void:
 	for transaction in pending:
 		var progress := "%d/%d B" % [transaction.bytes,transaction.total]
 		if transaction.phase == "WAIT REPLY":
-			progress = "%d s" % transaction.reply_wait_seconds
+			progress = "%.1f s" % transaction.reply_wait_seconds
 		activity.append("%s > %s / %s\n%s %s" % [transaction.uplink, transaction.target,transaction.kind,transaction.phase,progress])
 	if activity.is_empty() and not pending.is_empty():
 		activity.append("NETWORK / %d ACTIVE EXCHANGES" % pending.size())
@@ -2786,7 +2787,7 @@ func _refresh_selection() -> void:
 	if selection_kind == "edge":
 		var edge: Dictionary = _snapshot.edges[selected_id]
 		_title.text = "%s / %s <-> %s" % [selected_id,edge.a,edge.b]
-		_detail.text = "%s / %s\nNOMINAL CAPACITY %d B/s / HOP %d s" % ["CONFIRMED" if edge.configured else "NOT CONFIRMED","PREDICTED AVAILABLE" if edge.predicted else "OUTSIDE WINDOW",edge.rate,edge.latency]
+		_detail.text = "%s / %s\nNOMINAL CAPACITY %d B/s / HOP %.1f s" % ["CONFIRMED" if edge.configured else "NOT CONFIRMED","PREDICTED AVAILABLE" if edge.predicted else "OUTSIDE WINDOW",edge.rate,float(edge.latency) * latency_unit]
 		if edge.remaining > 0:
 			_detail.text += " / LOS %d s" % edge.remaining
 		var record: Dictionary = edge.connection.configuration
@@ -2808,7 +2809,7 @@ func _refresh_selection() -> void:
 				_title.text = "%s / %s" % [link.id,link.target]
 				_detail.text = "%s / CAPACITY %d B/s" % [link.state,link.rate]
 				if link.id == "SAT-LR":
-					_detail.text += "\nPAIRED SAT-01/02 / HOP %d s" % int(link.get("latency", 2))
+					_detail.text += "\nPAIRED SAT-01/02 / HOP %.1f s" % (float(link.get("latency", 2)) * latency_unit)
 				_record.text = "APPLICATION TRANSFER ACTIVE" if link.busy else "NO ACTIVE APPLICATION TRANSFER"
 	elif selected_id == "MERIDIAN":
 		_title.text = "MERIDIAN / LOCAL UPLINK REGISTER"
@@ -2824,7 +2825,7 @@ func _refresh_selection() -> void:
 		var path: Dictionary = node.path if node.status == "REACHABLE" else node.candidate
 		var route := "NO CONFIGURED ROUTE"
 		if not path.is_empty():
-			route = "%s > %s\n%s %d B/s / %d s" % [path.uplink," > ".join(PackedStringArray(path.nodes)),"VERIFIED" if node.status == "REACHABLE" else "CANDIDATE",path.rate,path.latency]
+			route = "%s > %s\n%s %d B/s / %.1f s" % [path.uplink," > ".join(PackedStringArray(path.nodes)),"VERIFIED" if node.status == "REACHABLE" else "CANDIDATE",path.rate,float(path.latency) * latency_unit]
 		var window := "PERSISTENT" if node.remaining < 0 else "%d s" % node.remaining
 		_detail.text = route + "\nWINDOW %s" % [window if not path.is_empty() else "--"]
 		if node.definition.has("orbital_id"):

@@ -2,6 +2,8 @@
 
 Double-click `Network Editor.bat` in the repository root on Windows (Python 3 required, no packages). Or run `python3 tools/network_authoring/server.py` from any platform. A loopback-only local HTTP server opens your default browser. Keep its terminal open while editing; save explicitly, then close the server. If browser opening fails, use the URL printed in the terminal. No cloud service, automatic commit, or game runtime integration.
 
+Do **not** double-click editor.html: a file:// tab cannot access the local API. The launcher opens an http://127.0.0.1:PORT/ tab. Startup errors appear in a banner; controls remain inactive until the draft and both SVG assets load. If launch fails, copy the server URL printed in the terminal or report the exact banner and terminal output. Browser testing in CI uses a disposable draft.
+
 - Start with Meridian and empty remote topology. Choose category, **Place installation**, click terrain. Select/drag nodes or posts; select from register to centre map. Zoom, scroll or fit full panorama.
 - Draw connection: click two installations, initially enables their shared HF/VHF bands; select the link to edit either band. Dual compatibility is one authored pair, two logical bands at integration. Links are not auto-generated.
 - Select WX/OBS centre, place monitoring posts. Posts are subordinate map objects, not routing nodes. Delete a centre only after confirming deletion of dependent links/posts; undo restores them.

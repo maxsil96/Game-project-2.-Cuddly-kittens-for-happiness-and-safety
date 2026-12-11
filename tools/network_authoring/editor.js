@@ -1,3 +1,4 @@
+(()=>{
 "use strict";
 const $=id=>document.getElementById(id), NS="http://www.w3.org/2000/svg";
 const types={RLY:"Radio relay",GTE:"Gateway",WX:"Weather centre",OBS:"Scientific monitoring centre",RES:"Research station",LOG:"Logistics facility",CTL:"Control centre",MIL:"Military installation"};
@@ -12,7 +13,7 @@ function node(id){return d.nodes.find(n=>n.id===id);}
 function item(s=selected){return s&&d[s.group].find(n=>n.id===s.id);}
 function allIDs(){return new Set([...d.nodes,...d.edges,...d.posts].map(n=>n.id));}
 function nextID(prefix){let i=1, ids=allIDs();while(ids.has(prefix+"-"+String(i).padStart(2,"0")))i++;return prefix+"-"+String(i).padStart(2,"0");}
-function status(message,kind=""){ $("status").textContent=message;$("status").className=kind||"muted"; }
+function showStatus(message,kind=""){ $("status").textContent=message;$("status").className=kind||"muted"; }
 function record(before){if(JSON.stringify(before)===JSON.stringify(d))return;history.push(before);if(history.length>100)history.shift();future=[];refreshButtons();}
 function change(fn){const before=clone(d);fn();record(before);render();}
 function refreshButtons(){if(!d)return;$("dirty").textContent=JSON.stringify(d)===saved?"Saved":"Unsaved changes";$("undo").disabled=busy||!history.length;$("redo").disabled=busy||!future.length;$("save").disabled=busy;$("validate").disabled=busy;}
@@ -75,7 +76,7 @@ function props(){
   const p=$("properties");p.replaceChildren();const v=item();if(!v){p.textContent="Select an installation, post or link.";return;}
   const group=selected.group,fixed=v.id==="MERIDIAN";
   const update=(k,x)=>change(()=>{v[k]=x;});
-  field(p,"ID",v.id,"text",x=>{x=x.trim().toUpperCase();if(!/^[A-Z][A-Z0-9_-]{0,63}$/.test(x)||(x!==v.id&&allIDs().has(x))){status("Invalid or duplicate ID","error");render();return;}change(()=>{const old=v.id;v.id=x;selected.id=x;if(group==="nodes"){for(const e of d.edges){if(e.a===old)e.a=x;if(e.b===old)e.b=x;}for(const m of d.posts)if(m.parent===old)m.parent=x;}});},{disabled:fixed});
+  field(p,"ID",v.id,"text",x=>{x=x.trim().toUpperCase();if(!/^[A-Z][A-Z0-9_-]{0,63}$/.test(x)||(x!==v.id&&allIDs().has(x))){showStatus("Invalid or duplicate ID","error");render();return;}change(()=>{const old=v.id;v.id=x;selected.id=x;if(group==="nodes"){for(const e of d.edges){if(e.a===old)e.a=x;if(e.b===old)e.b=x;}for(const m of d.posts)if(m.parent===old)m.parent=x;}});},{disabled:fixed});
   if(group==="edges"){
     const label=document.createElement("p");label.textContent=v.a+" ↔ "+v.b;p.append(label);
     for(const band of ["hf","vhf"])field(p,band.toUpperCase(),v[band],"checkbox",x=>update(band,x),{disabled:!(node(v.a)?.[band]&&node(v.b)?.[band])&&!v[band]});
@@ -83,7 +84,7 @@ function props(){
     field(p,"Name",v.name,"text",x=>update("name",x));
     field(p,"Map X",v.x,"number",x=>update("x",x),{min:0,max:2880,step:.1,disabled:fixed});field(p,"Map Y",v.y,"number",x=>update("y",x),{min:0,max:450,step:.1,disabled:fixed});
     if(group==="nodes"){
-      field(p,"Category",v.kind,"select",x=>change(()=>{if(!["WX","OBS"].includes(x)&&d.posts.some(m=>m.parent===v.id)){status("Remove or reassign monitoring posts before changing category","error");return;}v.kind=x;if(x==="RLY")v.sat_dishes=0;if(x==="GTE")v.sat_dishes=Math.max(1,v.sat_dishes);if(["RLY","GTE"].includes(x))v.forwarding=true;}),{options:fixed?{MERIDIAN:"Meridian"}:types,disabled:fixed});
+      field(p,"Category",v.kind,"select",x=>change(()=>{if(!["WX","OBS"].includes(x)&&d.posts.some(m=>m.parent===v.id)){showStatus("Remove or reassign monitoring posts before changing category","error");return;}v.kind=x;if(x==="RLY")v.sat_dishes=0;if(x==="GTE")v.sat_dishes=Math.max(1,v.sat_dishes);if(["RLY","GTE"].includes(x))v.forwarding=true;}),{options:fixed?{MERIDIAN:"Meridian"}:types,disabled:fixed});
       for(const band of ["hf","vhf"])field(p,band.toUpperCase(),v[band],"checkbox",x=>update(band,x),{disabled:fixed});
       field(p,"SAT dishes",v.sat_dishes,"number",x=>update("sat_dishes",x),{min:v.kind==="GTE"?1:0,max:16,step:1,disabled:fixed||v.kind==="RLY"});
       field(p,"Forwarding",v.forwarding,"checkbox",x=>update("forwarding",x),{disabled:fixed||["RLY","GTE"].includes(v.kind)});
@@ -111,7 +112,7 @@ svg.addEventListener("pointerdown",e=>{
     change(()=>{d.nodes.push({id,kind,name:"",...p,hf,vhf,sat_dishes,forwarding,initially_known:kind!=="MIL",online:true,notes:""});selected={group:"nodes",id};tool="select";});return;
   }
   if(tool==="post"){
-    const parent=item();if(selected?.group!=="nodes"||!["WX","OBS"].includes(parent?.kind)){status("Select a WX or OBS centre first","error");setTool("select");return;}
+    const parent=item();if(selected?.group!=="nodes"||!["WX","OBS"].includes(parent?.kind)){showStatus("Select a WX or OBS centre first","error");setTool("select");return;}
     const id=nextID(parent.id+"-P");change(()=>{d.posts.push({id,parent:parent.id,name:"",...p,online:true,notes:""});selected={group:"posts",id};tool="select";});return;
   }
   if(tool==="connect"){
@@ -120,7 +121,7 @@ svg.addEventListener("pointerdown",e=>{
     if(first===target.id){first=null;render();return;}
     const a=node(first),b=node(target.id),existing=d.edges.find(x=>(x.a===a.id&&x.b===b.id)||(x.a===b.id&&x.b===a.id));
     if(existing){tool="select";first=null;choose("edges",existing.id);return;}
-    const hf=a.hf&&b.hf,vhf=a.vhf&&b.vhf;if(!hf&&!vhf){status("No common HF/VHF capability","error");first=null;render();return;}
+    const hf=a.hf&&b.hf,vhf=a.vhf&&b.vhf;if(!hf&&!vhf){showStatus("No common HF/VHF capability","error");first=null;render();return;}
     const id=nextID("T");change(()=>{d.edges.push({id,a:a.id,b:b.id,hf,vhf,notes:""});selected={group:"edges",id};tool="select";first=null;});return;
   }
   if(!target){selected=null;render();return;}
@@ -134,7 +135,7 @@ svg.addEventListener("pointerup",e=>endDrag(e));svg.addEventListener("pointercan
 function setZoom(z){const old=svg.getBoundingClientRect().width||2880;const anchor=($("scroll").scrollLeft+$("scroll").clientWidth/2)/old;svg.style.width=(2880*z)+"px";svg.style.height=(450*z)+"px";$("zoom").value=z;$("scroll").scrollLeft=anchor*2880*z-$("scroll").clientWidth/2;}
 $("zoom").oninput=()=>setZoom(Number($("zoom").value));$("fit").onclick=()=>setZoom($("scroll").clientWidth/2880);$("recenter").onclick=()=>focusItem(node("MERIDIAN"));
 $("kind").onchange=render;$("add").onclick=()=>setTool("add");$("connect").onclick=()=>setTool("connect");$("cancel").onclick=()=>setTool("select");
-$("post").onclick=()=>{if(selected?.group!=="nodes"||!["WX","OBS"].includes(item()?.kind)){status("Select a WX or OBS centre first","error");return;}setTool("post");};
+$("post").onclick=()=>{if(selected?.group!=="nodes"||!["WX","OBS"].includes(item()?.kind)){showStatus("Select a WX or OBS centre first","error");return;}setTool("post");};
 $("filter").oninput=renderRegister;$("coverage").onchange=drawMap;$("center").oninput=()=>{center=Number($("center").value);drawMap();};
 $("width").onchange=()=>{const v=Number($("width").value);if(v>=1&&v<=2880)change(()=>{d.coverage_width=v;});else render();};
 function undo(){if(!history.length||busy||drag)return;future.push(clone(d));d=history.pop();tool="select";first=null;selected=null;render();}
@@ -147,14 +148,46 @@ async function request(save){
     const r=await fetch(save?"/api/save":"/api/validate",{method:"POST",headers:{"Content-Type":"application/json","X-Editor-Token":token},body:JSON.stringify({draft:snapshot,revision})});const result=await r.json();if(!r.ok)throw Error(result.error||"Request failed");
     if(save){revision=result.revision;saved=JSON.stringify(snapshot);}
     const errors=result.errors||[], warnings=result.warnings||[];
-    status([save?"Saved tools/network_authoring/network.json":errors.length?"Validation failed":"Validation passed",...errors.map(x=>"ERROR: "+x),...warnings.map(x=>"WARNING: "+x)].join("\n"),errors.length?"error":"ok");
-  }catch(e){status(e.message,"error");}finally{busy=false;refreshButtons();}
+    showStatus([save?"Saved tools/network_authoring/network.json":errors.length?"Validation failed":"Validation passed",...errors.map(x=>"ERROR: "+x),...warnings.map(x=>"WARNING: "+x)].join("\n"),errors.length?"error":"ok");
+  }catch(e){showStatus(e.message,"error");}finally{busy=false;refreshButtons();}
 }
 $("save").onclick=()=>request(true);$("validate").onclick=()=>request(false);
+let ready=false;
+function startupError(message){
+  const banner=$("startup");banner.hidden=false;banner.textContent=message;
+  document.querySelectorAll("header, body > nav, main").forEach(n=>n.inert=true);
+  showStatus(message,"error");
+}
+function loadArtwork(path){
+  return new Promise((resolve,reject)=>{
+    const image=new Image();
+    const timeout=setTimeout(()=>reject(Error("Timed out loading "+path)),10000);
+    image.onload=()=>{clearTimeout(timeout);resolve();};
+    image.onerror=()=>{clearTimeout(timeout);reject(Error("Could not load "+path));};
+    image.src=path;
+  });
+}
+window.addEventListener("error",event=>{
+  if(!ready)startupError("Editor startup error: "+(event.message||"Resource failed to load")+"\nLaunch using Network Editor.bat.");
+});
 async function init(){
-  try{const r=await fetch("/api/state");const data=await r.json();if(!r.ok)throw Error(data.error);d=data.draft;revision=data.revision;token=data.token;saved=JSON.stringify(d);
+  if(location.protocol==="file:"){
+    startupError("This HTML file was opened directly from disk. Close this tab and double-click Network Editor.bat in the repository root. The local server must remain open.");
+    return;
+  }
+  try{
+    const response=await fetch("/api/state",{signal:AbortSignal.timeout(10000)});
+    const data=await response.json();if(!response.ok)throw Error(data.error||"HTTP "+response.status);
+    if(!data.draft||!Array.isArray(data.draft.nodes)||!Array.isArray(data.draft.edges)||!Array.isArray(data.draft.posts)||!data.revision||!data.token)throw Error("Invalid network draft response");
+    await Promise.all([loadArtwork("/terrain.svg"),loadArtwork("/station.svg")]);
+    d=data.draft;revision=data.revision;token=data.token;saved=JSON.stringify(d);
     for(const [id,name] of Object.entries(types)){const o=document.createElement("option");o.value=id;o.textContent=id+" — "+name;$("kind").append(o);}
-    render();setZoom(1);focusItem(node("MERIDIAN"));status("Draft loaded. Place installations or draw links.","ok");
-  }catch(e){status("Unable to load draft: "+e.message,"error");}
+    render();setZoom(1);focusItem(node("MERIDIAN"));
+    document.querySelectorAll("header, body > nav, main").forEach(n=>n.inert=false);
+    $("startup").hidden=true;ready=true;
+    showStatus("Draft loaded. Place installations or draw links.","ok");
+  }catch(e){startupError("Unable to start network editor: "+e.message+"\nCheck that Network Editor.bat is running and that the repository files are present. Reload this tab after correcting the problem.");}
 }
 init();
+
+})();

@@ -128,7 +128,11 @@ def validate(d):
 
 def read_draft():
     raw = DATA.read_bytes()
-    return json.loads(raw), hashlib.sha256(raw).hexdigest()
+    draft = json.loads(raw)
+    errors, _ = validate(draft)
+    if errors:
+        raise ValueError("Invalid network draft: " + "; ".join(errors))
+    return draft, hashlib.sha256(raw).hexdigest()
 
 def write_draft(d, revision):
     _, current = read_draft()
@@ -138,7 +142,7 @@ def write_draft(d, revision):
     if errors:
         raise ValueError("\n".join(errors))
     raw = (json.dumps(d, indent=2, ensure_ascii=False, allow_nan=False) + "\n").encode("utf-8")
-    fd, temp = tempfile.mkstemp(prefix=".network-", suffix=".tmp", dir=HERE)
+    fd, temp = tempfile.mkstemp(prefix=".network-", suffix=".tmp", dir=DATA.parent)
     try:
         with os.fdopen(fd, "wb") as stream:
             stream.write(raw)
@@ -205,8 +209,9 @@ def main():
     with ThreadingHTTPServer(("127.0.0.1",0),Handler) as server:
         server.draft_lock = threading.Lock()
         url = "http://127.0.0.1:"+str(server.server_port)+"/"
-        print("Network editor:",url,"\nSave in browser, then close this window to stop.")
-        webbrowser.open(url)
+        print("Network editor:",url,"\nSave in browser, then close this window to stop.", flush=True)
+        if not webbrowser.open(url):
+            print("Open the URL above manually in your browser.", flush=True)
         try:
             server.serve_forever()
         except KeyboardInterrupt:

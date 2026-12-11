@@ -240,7 +240,9 @@ func _ready() -> void:
 				child.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
 	_rack_detail = _placed_label(Rect2(DETAIL_LEFT, 360, _detail_width(), 42), 10, "text")
 	_hint = _placed_label(Rect2(DETAIL_LEFT, 403, _detail_width(), 13), 10, "muted")
-	_exchange_label = _placed_label(Rect2(_activity_left(), 307, _activity_width(), 15), 11, "text_bright")
+	_exchange_label = _placed_label(Rect2(_activity_left(), 307, _activity_width(), 15), 10 if authored_radios else 11, "text_bright")
+	if authored_radios:
+		_exchange_label.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
 	_activity_canvas = _new_body_layer(_canvas, "ActivityProgress")
 	_activity_canvas.draw.connect(_draw_activity_progress)
 	_annunciator_canvas = SkinRegion.new()
@@ -251,19 +253,23 @@ func _ready() -> void:
 	_annunciator_canvas.draw.connect(_draw_annunciators)
 	for i in range(ACTIVITY_ROWS):
 		var y := ACTIVITY_ROW_TOP + float(i)*ACTIVITY_ROW_PITCH
-		_exchange_rows.append(_placed_label(Rect2(_activity_left(), y, _activity_width(), 13), 10, "text_bright"))
-		_exchange_phases.append(_placed_label(Rect2(_activity_left(), y+12, _activity_width(), 13), 10, "text"))
+		_exchange_rows.append(_placed_label(Rect2(_activity_left(), y, _activity_width(), 13), 9 if authored_radios else 10, "text_bright"))
+		_exchange_phases.append(_placed_label(Rect2(_activity_left(), y+12, _activity_width(), 13), 9 if authored_radios else 10, "text"))
 	if authored_radios:
 		_download_label = _placed_label(Rect2(838,307,112,15),10,"text_bright")
+		_download_label.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
 		for i in range(ACTIVITY_ROWS):
 			var y := ACTIVITY_ROW_TOP+float(i)*ACTIVITY_ROW_PITCH
-			_download_rows.append(_placed_label(Rect2(838,y,112,13),10,"text_bright"))
-			_download_phases.append(_placed_label(Rect2(838,y+12,112,13),10,"text"))
+			_download_rows.append(_placed_label(Rect2(838,y,112,13),9,"text_bright"))
+			_download_phases.append(_placed_label(Rect2(838,y+12,112,13),9,"text"))
 	_make_button("activity", "network", Rect2(710,416,240,19) if authored_radios else Rect2(_activity_left(),416,_activity_width(),19))
 	_set_control(_controls["activity/network"], "NETWORK / ACTIVITY", {"domain":"navigation", "action":"network", "target":"", "value":""}, true)
 	# Use the actual line height (including font metrics), not a 12-unit
 	# nominal label inside a 13-unit strip.
 	_result = _placed_label(Rect2(DETAIL_LEFT, FEEDBACK_FRAME.position.y, FEEDBACK_FRAME.size.x-16, FEEDBACK_FRAME.size.y), 9, "muted")
+	if authored_radios:
+		_result.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+		_result.clip_text = true
 	for i in range(CHOICES_PER_PAGE):
 		_make_button("choice","row"+str(i),Rect2(DETAIL_LEFT,360+i*22,_detail_width(),20))
 		_controls["choice/row"+str(i)].hide()
@@ -873,13 +879,13 @@ func _draw_activity_progress() -> void:
 		var fraction := _activity_progress[i]
 		if fraction < 0.0:
 			continue
-		var rect := Rect2(_activity_left(), ACTIVITY_ROW_TOP+25+float(i)*ACTIVITY_ROW_PITCH, _activity_width(), 4)
-		InstrumentDraw.draw_progress(_activity_canvas,rect,fraction,palette_id,24)
+		var rect := Rect2(_activity_left(), ACTIVITY_ROW_TOP+25+float(i)*ACTIVITY_ROW_PITCH, _activity_width(), 3 if authored_radios else 4)
+		InstrumentDraw.draw_progress(_activity_canvas,rect,fraction,palette_id,16 if authored_radios else 24)
 	if authored_radios:
 		for i in range(ACTIVITY_ROWS):
 			var fraction := _download_progress[i]
 			if fraction >= 0.0:
-				InstrumentDraw.draw_progress(_activity_canvas,Rect2(838,ACTIVITY_ROW_TOP+25+float(i)*ACTIVITY_ROW_PITCH,112,4),fraction,palette_id,16)
+				InstrumentDraw.draw_progress(_activity_canvas,Rect2(838,ACTIVITY_ROW_TOP+25+float(i)*ACTIVITY_ROW_PITCH,112,3),fraction,palette_id,16)
 
 func _byte_progress(bytes: int, total: int) -> String:
 	if total <= 0:
@@ -1024,7 +1030,7 @@ func _update_unselected_register() -> void:
 	_detail_title.text = "NO EQUIPMENT SELECTED"
 	_status.text = "SYSTEM SUMMARY"
 	_set_label_ink(_status, _ink("muted"))
-	_power.text = "HF / VHF: INDEPENDENT RADIO SESSIONS" if authored_radios else "VHF: LOCAL CONTROL ONLY"
+	_power.text = "HF / VHF: INDEPENDENT" if authored_radios else "VHF: LOCAL CONTROL ONLY"
 	_hf_detail.hide()
 	_sat_detail.hide()
 	# Count logical uplinks once, including a coupled SAT-LR session.
@@ -1045,7 +1051,7 @@ func _update_unselected_register() -> void:
 		[["SAT MODE: ","text","muted"],["LONG RANGE" if _coupled() else "STANDARD","text","text"]],
 		[["ROUTES: ","text","muted"],[str(configured),"text","text"],[" CONFIG / ","text","muted"],[str(reserved),"text","text"],[" RESERVED","text","muted"]],
 		[["HEAT: ","text","muted"],[heat_1+" / "+heat_2,"text","text"]]])
-	_hint.text = "SELECT ARTWORK FOR DETAIL"
+	_hint.text = "SELECT EQUIPMENT FOR DETAIL" if authored_radios else "SELECT ARTWORK FOR DETAIL"
 	_hint.show()
 
 func _update_detail() -> void:
@@ -1168,7 +1174,7 @@ func _update_detail_content() -> void:
 # Keep native Label text/layout and accessibility, but draw explicit
 # semantic fields on its noninteractive child. Self-modulate hides only
 # the parent's native glyphs, not the child's prepared drawing.
-func _reading(label: Label, lines: Array, display_width: float = 0.0, prefix_reserve: String = "") -> void:
+func _reading(label: Label, lines: Array, display_width: float = 0.0, prefix_reserve: String = "", quiet_housing: bool = false) -> void:
 	var face: ReadingFace = _reading_faces.get(label)
 	if lines.is_empty():
 		if face != null:
@@ -1185,7 +1191,7 @@ func _reading(label: Label, lines: Array, display_width: float = 0.0, prefix_res
 		_configure_digit_surface(face)
 	label.self_modulate = Color(1,1,1,0)
 	face.show()
-	face.publish(lines,palette_id,label.get_theme_font_size("font_size"),display_width,prefix_reserve)
+	face.publish(lines,palette_id,label.get_theme_font_size("font_size"),display_width,prefix_reserve,quiet_housing)
 
 func _power_fields(supply: Dictionary, suffix: String, role: String = "text") -> Array:
 	var known := supply.has("delivered_kw") and supply.has("requested_kw")
@@ -1273,7 +1279,7 @@ func _update_buttons() -> void:
 				var mode: String = ["OFF", "ANTI-ICE", "DE-ICE"][i]
 				_button(id, ["off", "anti", "deice"][i], mode, "satellite", "heater", mode, mode != s.heater_mode)
 			_heat_labels[id].text = "%s %.1f / %.1f kW" % [s.heater_mode, s.heater_kw, s.heater_requested_kw]
-			_reading(_heat_labels[id],[[[str(s.heater_mode)+" ","text","muted"],["%.1f / %.1f" % [s.heater_kw,s.heater_requested_kw],"number","warning" if float(s.heater_kw)+0.000001 < float(s.heater_requested_kw) else "text"],[" kW","text","muted"]]],50.0,"ANTI-ICE")
+			_reading(_heat_labels[id],[[[str(s.heater_mode)+" ","text","muted"],["%.1f / %.1f" % [s.heater_kw,s.heater_requested_kw],"number","warning" if float(s.heater_kw)+0.000001 < float(s.heater_requested_kw) else "text"],[" kW","text","muted"]]],50.0,"ANTI-ICE",authored_radios)
 			# Retain the timing fixture's compact target selector until test migration.
 			var expanded: bool = not _predictions.is_empty() and _predictions[0].has("orbital_id")
 			_button(id,"target","CAT" if expanded else (s.target if not s.target.is_empty() else "ORB --"),"navigation" if expanded else "local","catalogue" if expanded else "choose_target",s.target,expanded or (not s.track_requested and not data.active and not _predictions.is_empty()))
@@ -1321,7 +1327,7 @@ func _update_buttons() -> void:
 				reading.text = caption
 			var role := "warning" if supply.has("delivered_kw") and supply.has("requested_kw") and float(supply.delivered_kw) + 0.000001 < float(supply.requested_kw) else "text"
 			_set_label_ink(reading, _ink(role))
-			_reading(reading,_power_fields(supply," kW",role),40.0)
+			_reading(reading,_power_fields(supply," kW",role),40.0,"",authored_radios)
 			var port: Button = _controls[id+"/port"]
 			var routing := not _assignment.is_empty()
 			_set_control(port,"+" if routing and id != _assignment_original else "o",{"domain":"local","action":"assign_to" if routing else "select","target":id,"value":id},_choice_source.is_empty() and (not routing or id != _assignment_original))
@@ -1725,10 +1731,19 @@ func _animate_path_pulses(path: Dictionary, bytes: int, tx: bool, index: int) ->
 		index += 1
 	return index
 
+# A compact observation window needs only one perimeter, unlike the
+# deeper housings used for primary instrument displays.
+func _draw_quiet_window(target: CanvasItem, rect: Rect2, palette: String) -> void:
+	var face := PanelPalette.color(palette,"background")
+	target.draw_rect(rect,face.darkened(0.30) if face.get_luminance() < 0.5 else face.darkened(0.06))
+	target.draw_rect(rect,PanelPalette.color(palette,"border"),false,1.0)
+
 func _draw_route_legend(target: Control) -> void:
 	var frame := _ink("border")
 	if authored_radios:
 		InstrumentDraw.draw_display_housing(target,AUTHORED_ROUTE_CORRIDOR,palette_id)
+		var face := _ink("background")
+		target.draw_rect(AUTHORED_ROUTE_CORRIDOR.grow(-3.0),face.darkened(0.55) if face.get_luminance() < 0.5 else face.darkened(0.12))
 		return
 	target.draw_rect(ROUTE_CORRIDOR, frame, false)
 	target.draw_line(Vector2(ROUTE_FIELD_RIGHT, ROUTE_CORRIDOR.position.y), Vector2(ROUTE_FIELD_RIGHT, ROUTE_CORRIDOR.end.y), frame)
@@ -1869,6 +1884,10 @@ func _draw_mechanical(target: Control, id: String, s: Dictionary) -> void:
 	var status := _mechanical_status(id,s)
 	if status.is_empty():
 		return
+	# The local condition bank now owns the ordinary TRACK indication.
+	# Preserve moving, interlock, fault and stale evidence at the artwork.
+	if authored_radios and status.caption == "TRK":
+		return
 	if s.ice_interlock == true:
 		_outline(target, drive,_ink("warning"),true)
 	elif _stale_ice.has(id):
@@ -1920,7 +1939,7 @@ func _draw_equipment_state(target: Control, unit: Dictionary) -> void:
 			role = "accent"
 			InstrumentDraw.draw_progress(target,Rect2(at+Vector2(0,4),Vector2(32,4)),_post_fraction(unit),palette_id,6)
 		"READY":
-			label = "+"
+			label = "" if authored_radios else "+"
 			role = "accent"
 		"DEGRADED":
 			label = "!"
@@ -1931,7 +1950,8 @@ func _draw_equipment_state(target: Control, unit: Dictionary) -> void:
 	if label == "POST":
 		InstrumentDraw.draw_local_status(target,_local_status_area(id,at),label,palette_id,role)
 	else:
-		_text_at(target, at,label,11,role)
+		if not label.is_empty():
+			_text_at(target, at,label,11,role)
 	if _stale_faults.has(id):
 		_text_at(target, at+Vector2(0,29),"POST?",10,"muted")
 
@@ -2105,7 +2125,7 @@ func _selected_contact_summary() -> String:
 		var visible_pass: bool = prediction.get("visible",false)
 		var seconds: int = prediction.get("seconds_remaining" if visible_pass else "seconds_to_start",0)
 		return "%s / %s %02d:%02d" % [identity,"LOS" if visible_pass else "AOS",seconds/60,seconds%60]
-	return "--"
+	return "NO SELECTION"
 
 func _invalidate_header_if_changed() -> void:
 	var key := _header_values()
@@ -2292,9 +2312,15 @@ func _draw_context_header(values: Array, shift: float) -> void:
 		_header_canvas.draw_line(Vector2(x,1),Vector2(x,35),_ink("border"))
 		_header_text(Vector2(x+5,12),captions[i],9,"muted")
 		if i == 4:
-			_draw_header_display(6,Vector2(x+5,16),readings[i],_header_value_role(6,readings[i],bool(values[8])),width-10.0)
+			var retained := _header_display(6,readings[i],_header_value_role(6,readings[i],bool(values[8])),width-10.0)
+			var at := Vector2(x+5,16)
+			if not retained.display.is_empty():
+				var window: Rect2 = retained.display.window
+				window.position += at
+				_draw_quiet_window(_header_canvas,window,palette_id)
+			_draw_header_display(6,at,readings[i],_header_value_role(6,readings[i],bool(values[8])),width-10.0,false)
 		else:
-			var role := "warning" if i == 0 and not ready.begins_with("%d/%d" % [_devices.size(),_devices.size()]) else ("muted" if readings[i] == "--" else "text_bright")
+			var role := "warning" if i == 0 and not ready.begins_with("%d/%d" % [_devices.size(),_devices.size()]) else ("muted" if readings[i] in ["--","NO SELECTION","NO TARGET"] else "text_bright")
 			_header_readout(10+i,Vector2(x+5,28),readings[i],11,role,width-10.0,HORIZONTAL_ALIGNMENT_LEFT)
 		x += width
 	_header_canvas.draw_line(Vector2(0,37),Vector2(CANVAS.x+shift,37),_ink("border"))
@@ -2493,7 +2519,7 @@ func _draw_equipment(target: Control, unit: Dictionary) -> void:
 	if authored_radios and id in ANTENNAS:
 		_draw_local_conditions(target,unit)
 		if not (_lr_mode_active() and id.begins_with("SAT")):
-			_text_at(target,Vector2(float(ANTENNAS.find(id))*COLUMN_WIDTH+171,270),"DATA PORT",9,"muted")
+			_text_at(target,Vector2(float(ANTENNAS.find(id))*COLUMN_WIDTH+171,270),"DATA PORT",8,"muted")
 	if id == selected_id or (not _assignment.is_empty() and id in RACKS and id != _assignment_original):
 		var poly := _region(id,"selection_region")
 		if not poly.is_empty():
@@ -2526,6 +2552,15 @@ func _draw_local_conditions(target: Control, unit: Dictionary) -> void:
 		# Positive observations are not alarms. Reuse the recessed lens paint,
 		# but reserve its entire interior for the short legend, no fault glyph.
 		plan.layout.label = (plan.layout.lens as Rect2).grow(-1.0)
+		# Keep normal observations distinct from high-priority fault lenses.
+		var lens_fill: Color = plan.inks.face
+		if state[1]:
+			lens_fill = lens_fill.lerp(_ink("panel_alt"),0.18)
+			plan.inks.ink = Color("#101810") if lens_fill.get_luminance() > 0.35 else Color("#fff9eb")
+		else:
+			lens_fill = lens_fill.lerp(_ink("background"),0.35)
+		plan.source[3][2] = lens_fill
+		plan.source[4][3] = lens_fill.lightened(0.22) if state[1] else _ink("border").lerp(lens_fill,0.65)
 		plan.inks.on = false
 		plans.append(plan)
 	InstrumentDraw.draw_compact_annunciator_bank(target,plans,true)
@@ -2567,6 +2602,9 @@ func _draw_annunciators() -> void:
 		var plan := InstrumentDraw.compact_annunciator_plan(rect,caption,palette_id,role,9,state == Conditions.State.STALE,not defined)
 		if mode_lamp:
 			plan.inks.on = false # Selected mode is not a fault.
+		if authored_radios and not defined:
+			plan.inks.ink = (plan.inks.ink as Color).lerp(_ink("background"),0.20)
+			plan.source[1][2] = (_ink("border")).lerp(_ink("background"),0.55)
 		plans.append(plan)
 	InstrumentDraw.draw_compact_annunciator_bank(_annunciator_canvas,plans,true)
 	if not authored_radios:
@@ -2589,11 +2627,12 @@ func _draw_information_frame(target: Control) -> void:
 	target.draw_line(Vector2(activity.position.x,322), Vector2(activity.end.x,322), frame)
 	if authored_radios:
 		target.draw_line(Vector2(DOWNLOAD_FRAME.position.x,322),Vector2(DOWNLOAD_FRAME.end.x,322),frame)
-	for i in range(1, ACTIVITY_ROWS):
-		var y := ACTIVITY_ROW_TOP+float(i)*ACTIVITY_ROW_PITCH
-		target.draw_line(Vector2(_activity_left(),y-1), Vector2(_activity_left()+_activity_width(),y-1), frame)
-		if authored_radios:
-			target.draw_line(Vector2(838,y-1),Vector2(950,y-1),frame)
+	# The two narrow registers use whitespace between rows rather than
+	# horizontal rules through empty slots and adjacent progress bars.
+	if not authored_radios:
+		for i in range(1, ACTIVITY_ROWS):
+			var y := ACTIVITY_ROW_TOP+float(i)*ACTIVITY_ROW_PITCH
+			target.draw_line(Vector2(_activity_left(),y-1),Vector2(_activity_left()+_activity_width(),y-1),frame)
 
 # Small bounded pool; fixed link arrows never regenerate their geometry.
 # Instance-local current layouts; no per-frame preparation or mutable
@@ -2808,7 +2847,7 @@ class SupplyHousingBank:
 	func plans() -> Array:
 		var result: Array = []
 		for face in faces:
-			if not is_instance_valid(face) or not face.is_visible_in_tree() or face.display.is_empty():
+			if not is_instance_valid(face) or not face.is_visible_in_tree() or face.display.is_empty() or face.quiet_housing:
 				continue
 			var label := face.get_parent() as Label
 			if label == null or label.get_parent() != get_parent() or label.rotation != 0.0 or label.scale != Vector2.ONE or face.position != Vector2.ZERO or face.rotation != 0.0 or face.scale != Vector2.ONE:
@@ -2849,6 +2888,7 @@ class ReadingFace:
 	extends Control
 	signal housing_changed
 	var external_housing := false
+	var quiet_housing := false
 	const T = preload("res://ui/instrumentation/instrument_typography.gd")
 	const P = preload("res://ui/palettes.gd")
 	var _lines: Array = []
@@ -2881,7 +2921,8 @@ class ReadingFace:
 			external_housing = enabled
 			queue_redraw()
 
-	func publish(lines: Array, palette: String, pixels: int, display_width: float, prefix_reserve: String) -> void:
+	func publish(lines: Array, palette: String, pixels: int, display_width: float, prefix_reserve: String, quiet: bool = false) -> void:
+		quiet_housing = quiet
 		_lines = lines
 		_palette = palette
 		_pixels = pixels
@@ -2896,21 +2937,26 @@ class ReadingFace:
 			display = T.layout_recessed_display(_lines,_pixels,size,_display_width,_prefix_reserve) if _display_width > 0.0 else {}
 			layouts = display.layouts if not display.is_empty() else T.layout_field_lines(_lines,_pixels,size.x)
 		queue_redraw_if_changed()
-		var housing_key := [display.get("window",Rect2()),_palette]
+		var housing_key := [display.get("window",Rect2()),_palette,quiet_housing]
 		if housing_key != _housing_key:
 			_housing_key = housing_key
 			housing_changed.emit()
 
 	var _draw_key: Array = []
 	func queue_redraw_if_changed() -> void:
-		var key := [_key,_palette,size.y]
+		var key := [_key,_palette,size.y,quiet_housing]
 		if key != _draw_key:
 			_draw_key = key
 			queue_redraw()
 
 	func _draw() -> void:
 		if not display.is_empty():
-			T.draw_recessed_display(self,display,_palette,Vector2.ZERO,true,not external_housing)
+			if quiet_housing:
+				var window: Rect2 = display.window
+				var face := P.color(_palette,"background")
+				draw_rect(window,face.darkened(0.30) if face.get_luminance() < 0.5 else face.darkened(0.06))
+				draw_rect(window,P.color(_palette,"border"),false,1.0)
+			T.draw_recessed_display(self,display,_palette,Vector2.ZERO,true,not external_housing and not quiet_housing)
 			return
 		var font := P.technical_font()
 		var pitch := ceilf(font.get_height(_pixels))

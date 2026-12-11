@@ -10011,6 +10011,9 @@ func _test_authored_playable_map() -> void:
 		for rack in ["NET-01","NET-02"]:
 			var points: PackedVector2Array = comms._logical_path(terminal,rack).points
 			check(points[1].y == 284.0 + float(comms.ANTENNAS.find(terminal))*5.0 and points[2].y == points[1].y and comms.AUTHORED_ROUTE_CORRIDOR.grow(-2.0).has_point(points[1]) and comms.AUTHORED_ROUTE_CORRIDOR.grow(-2.0).has_point(points[2]), "Authored independent lane stays within recessed routing face")
+	check(comms._result.vertical_alignment == VERTICAL_ALIGNMENT_CENTER and comms._result.clip_text,"Authored command feedback uses centered clipped single-line text")
+	check(comms._reading_faces[comms._heat_labels["SAT-01"]].quiet_housing and comms._reading_faces[comms._rack_supply["NET-01"]].quiet_housing,"Authored microreadouts use single-perimeter housings")
+	check(comms._exchange_rows[0].get_theme_font_size("font_size") == 9 and comms._download_rows[0].get_theme_font_size("font_size") == 9,"Narrow activity registers share compact text size")
 	check(comms._controls["catalogue/open"].get_parent() == comms._header_canvas and comms._header_canvas.get_rect().size.x >= comms._controls["catalogue/open"].position.x+comms._controls["catalogue/open"].size.x,"Catalogue uses independent header transform")
 	check(comms._detail_frame() == Rect2(372,305,174,131) and comms._annunciator_frame() == Rect2(550,305,156,131) and not comms._activity_frame().intersects(comms.DOWNLOAD_FRAME),"Accepted lower register geometry")
 	for i in range(10):

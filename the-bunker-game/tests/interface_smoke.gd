@@ -85,6 +85,26 @@ func _run() -> void:
 				check(study.geometry_issues().is_empty(), "COMMS workshop non-overlapping caps / %s / %d / %d: %s" % [palette, variant, fixture, str(study.geometry_issues())])
 				await process_frame
 	study.free()
+	var sat_study := preload("res://workshops/sat_ctrl_study.gd").ControlStudy.new()
+	sat_study.size = Vector2(960,450)
+	root.add_child(sat_study)
+	for palette in Palettes.IDS:
+		sat_study.set_palette(palette)
+		for fixture in range(4):
+			sat_study.set_fixture(fixture)
+			for terminal in range(2):
+				sat_study.set_terminal(terminal)
+				await process_frame
+				check(sat_study.geometry_issues().is_empty(),"SAT CTRL workshop geometry / %s / %d / %d: %s" % [palette,fixture,terminal,str(sat_study.geometry_issues())])
+				if fixture == 0:
+					sat_study._choose_contact("LEO-004")
+					check(sat_study.candidate == "LEO-004" and sat_study.target == "LEO-017","SAT CTRL synthetic preview retains configured contact")
+					sat_study._cancel()
+					sat_study._open_rack()
+					await process_frame
+					check(sat_study.rack_preview and sat_study.geometry_issues().is_empty(),"SAT CTRL synthetic rack preview clears other caps")
+					sat_study._cancel()
+	sat_study.free()
 	check(DataBakeProfile.state_id(false, false) == "normal" and DataBakeProfile.state_id(true, false) == "highlighted" and DataBakeProfile.state_id(false, true) == "pressed" and DataBakeProfile.state_id(true, true) == "highlighted_pressed", "DATA independent cartridge skin states")
 	check(not DataBakeProfile.regions_valid({}, Vector2i(128, 128), Vector2i(1024, 600)), "DATA rejects incomplete atlas inventory")
 	check(not DataBakeDiagnostic.same_geometry({}, {}), "DATA rejects missing layout inventory")

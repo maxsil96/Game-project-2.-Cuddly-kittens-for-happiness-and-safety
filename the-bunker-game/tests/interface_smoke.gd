@@ -211,12 +211,14 @@ func _run() -> void:
 	await _test_comms_ordered_regions()
 	await _test_network_pan_layout()
 	await _test_network_graphical_chain()
+	await _test_authored_build_defaults()
 	await _test_remote_node_interface()
 	await _test_network_fault_activity()
 	await _test_comms_operator_interaction()
 	await _test_satellite_instrument_navigation()
 	await _test_hf_instrument()
 	await _test_secondary_presentation_retention()
+	await _test_authored_playable_map()
 	await _test_production_orbital_instruments()
 	await _test_long_range_instruments()
 	await _test_long_range_overview()
@@ -385,8 +387,16 @@ func _run() -> void:
 		check(is_equal_approx(row.size.x, comms.ANTENNA_STATUS_WIDTH), "Consistent antenna status width")
 		var bay: Rect2 = comms._antenna_bay_rect(id)
 		var antenna_art: Rect2 = comms._fitted_art(id)
-		check(bay.encloses(Rect2(row.position,row.size)) and bay.encloses(antenna_art) and antenna_art.size == Vector2(comms.ANTENNA_ART_SIZE,comms.ANTENNA_ART_SIZE), "Framed antenna uses expanded artwork well and identification strip " + id)
+		check(bay.encloses(Rect2(row.position,row.size)) and bay.encloses(antenna_art) and antenna_art.size == Vector2.ONE * (comms.SATELLITE_ART_SIZE if id.begins_with("SAT") else comms.ANTENNA_ART_SIZE), "Framed antenna uses expanded artwork well and identification strip " + id)
 		check(row.alignment == HORIZONTAL_ALIGNMENT_LEFT and is_equal_approx(row.position.x, bay.position.x + 1.0), "Antenna status strip is integrated into frame " + id)
+		if id.begins_with("SAT"):
+			var heat: Label = comms._heat_labels[id]
+			var heat_rect := Rect2(heat.position,heat.size)
+			var plate: Dictionary = comms._faceplates[id].plan(row.position)
+			var context: Rect2 = plate.layout.context
+			var state_well: Rect2 = plate.layout.status_face
+			check(Rect2(row.position,row.size).encloses(heat_rect) and is_equal_approx(heat_rect.position.x,state_well.position.x) and heat_rect.position.y > state_well.end.y and not heat_rect.intersects(context) and not heat_rect.intersects(antenna_art), "Heater display under readiness clears header context and artwork")
+			check(heat.z_index > comms._face_bank.z_index and heat.mouse_filter == Control.MOUSE_FILTER_IGNORE, "Heater display above faceplate paint remains noninteractive")
 		var status_at: Vector2 = comms._status_point(id)
 		var status_width: float = comms.get_theme_default_font().get_string_size(">> MOV", HORIZONTAL_ALIGNMENT_LEFT, -1, 10).x
 		check(status_at.x + maxf(status_width,32.0) <= bay.position.x + 154.0, "Antenna drive and POST legend clears command-bank divider " + id)
@@ -634,6 +644,12 @@ func _run() -> void:
 	check((map._station_rect().position + map._station_rect().size * NetworkPage.NetworkMap.STATION_FOOT).is_equal_approx(map.ground_point("MERIDIAN")), "Smaller station retains exact ground anchor")
 	var overview = app._network._pan_overview
 	check(overview.get_parent() != map.get_parent() and app._network._control_strip.get_parent() == map.get_parent(), "Pan controls in right panel; dedicated strip remains beneath topology")
+	var network_page = app._network
+	check(network_page._annunciators.get_parent() == network_page._controls.get_parent() and network_page._annunciators.get_index() < network_page._controls.get_index() and network_page._annunciators.mouse_filter == Control.MOUSE_FILTER_IGNORE,"Network lamps above permanent command row")
+	check(network_page._result.get_parent() == overview.get_parent() and not network_page._result.visible,"No idle command text; feedback outside map footer")
+	network_page.show_result({"accepted":false,"message":"TEST / REJECTED"})
+	check(network_page._result.visible and network_page._result.text == "TEST / REJECTED","Meaningful rejection visible in right panel")
+	network_page.show_result({"accepted":true,"message":""})
 	# Test exact overview geometry and pointer-to-pan transform without
 	# depending on container layout settling during headless navigation.
 	var probe := NetworkPage.PanoramaOverview.new()
@@ -6925,7 +6941,7 @@ func _test_comms_live_indications() -> void:
 			check(cap.prepared_individual and not cap.external_paint and cap.get_parent() == comms._canvas,"Local fallback preserves native cap owner "+key)
 	check(comms._face_bank.faces.size() == 6 and comms._face_bank.mouse_filter == Control.MOUSE_FILTER_IGNORE,"Faceplate bank tracks six native row owners")
 	check(comms._header_skin.get_parent() == comms._header_canvas and comms._header_skin.show_behind_parent and not comms._header_skin_active,"Header construction has native fallback")
-	check(comms._supply_bank.faces.size() == 5 and not comms._supply_bank.active,"Supply housing bank tracks five readouts with local fallback")
+	check(comms._supply_bank.faces.size() == 3 and not comms._supply_bank.active,"Supply housing bank tracks three non-header readouts with local fallback")
 	var digit_surfaces: Array = [comms._header_canvas]
 	digit_surfaces.append_array(comms._reading_faces.values())
 	for surface in digit_surfaces:
@@ -6977,7 +6993,7 @@ func _test_comms_live_indications() -> void:
 		var face = comms._reading_faces[label]
 		check(face.layouts.size() == 2 and face.layouts[0].fit == face.layouts[1].fit and face.layouts[0].runs[0].pixels == face.layouts[1].runs[0].pixels,"Stacked equipment supply values share common size and fit")
 		check(not face.display.is_empty() and Rect2(Vector2.ZERO,face.size).encloses(face.display.window) and face.display.layouts.size() == 2,"Stacked equipment supply has a shared recessed display")
-	check(not heat_face.display.is_empty() and heat_face.display.layouts.size() == 1 and heat_face.size.y >= 18.0,"Heater supply uses an inline recessed display with vertical clearance")
+	check(not heat_face.display.is_empty() and heat_face.display.layouts.size() == 1 and heat_face.size.y >= 14.0 and Rect2(Vector2.ZERO,heat_face.size).encloses(heat_face.display.window) and not heat_face.external_housing,"Header heater supply retains a local inline recessed display with vertical clearance")
 	app._refresh_overview()
 	check(is_same(heat_layouts,heat_face.layouts) and heat_face.mouse_filter == Control.MOUSE_FILTER_IGNORE,"Unchanged electronic reading retains prepared layout without intercepting input")
 	comms._predictions = previous_predictions
@@ -7408,22 +7424,21 @@ func _test_network_graphical_chain() -> void:
 	check(page.has_preview() and page._map.eligible_nodes.has("RLY-02"), "Explicit node BUILD exposes compatible next destination")
 	check(not page._link_register.visible and not page._title.visible and page._preview_label.visible, "BUILD uses contextual preview rather than cumulative inspection registers")
 	page._open_choices([{"kind": "edge", "id": "T01"}, {"kind": "edge", "id": "T03"}])
-	check(page._choice.visible and page.command_slots().get(7, {}).get("action") == "clear_choice", "Ambiguous selection exposes explicit choice and cancel")
+	check(page._choice.visible and page._choice.get_child_count() == 3 and page.command_slots().get(7, {}).get("action") == "clear_choice", "Geometric ambiguity exposes direct rows and cancel")
 	_right_click()
 	check(page.has_preview() and page._choices.is_empty(), "Cancel choice preserves construction preview")
-	# Presentation-only parallel-edge fixture. Do not insert this candidate
-	# into the actual network model or submit it to the transport.
+	# Presentation-only parallel-edge fixture: higher rate selected directly;
+	# explicitly replace the last unsubmitted hop using the ordinary row.
 	page._snapshot.edges["T01_ALT"] = page._snapshot.edges["T01"].duplicate(true)
+	page._snapshot.edges["T01_ALT"].rate = int(page._snapshot.edges["T01"].rate) * 2
 	page._map.selected.emit("node", "RLY-02")
-	check(page._choices.size() == 2 and page._selection.path.edges.is_empty(), "Parallel compatible edges require explicit destination-link selection")
-	var choice_index := -1
-	for i in range(page._choices.size()):
-		if page._choices[i].id == "T01":
-			choice_index = i + 1
-	if choice_index > 0:
-		page._choose_target(choice_index)
-	check(page._selection.path.edges == ["T01"], "Explicit target choice appends exactly the chosen edge")
+	check(page._choices.is_empty() and page._selection.path.edges == ["T01_ALT"], "Destination selects highest-capacity edge without chooser")
+	check(page._connection_rows.has("T01") and page._replacement_for("T01"), "Alternative last hop remains available in register")
+	if page._connection_rows.has("T01"):
+		_comms_button(page._connection_rows["T01"])
+	check(page._selection.path.edges == ["T01"], "Explicit replacement keeps exact path and destination")
 	page._snapshot.edges.erase("T01_ALT")
+
 	_comms_button(page._command_buttons[2])
 	page._map.selected.emit("node", "RLY-02")
 	_comms_button(page._connection_rows["T03"])
@@ -7482,6 +7497,103 @@ func _test_network_graphical_chain() -> void:
 	check(app.page == "network" and not page.has_preview(), "BACK cancels new preview in SYS without removing confirmed edges")
 	app.free()
 
+
+# Exercise the exact commissioned dual-band native access and parallel
+# terrestrial pair, with real acquisition but no submitted construction.
+func _test_authored_build_defaults() -> void:
+	var app = Scene.instantiate()
+	root.add_child(app)
+	await process_frame
+	var session = app.station_session
+	session.set_physics_process(false)
+	var state = session.state
+	var target := "RLY-01"
+	var destination := "RLY-04"
+	var hf_edge := "GROUND:HF:RLY-01:RLY-04"
+	var vhf_edge := "GROUND:VHF:RLY-01:RLY-04"
+	for id in ["HF-01","VHF-01"]:
+		var radio = state.terrestrial_radio(id)
+		if radio.readings().channel != target:
+			check(session.terrestrial_command(id,"channel",target).accepted,"Dual-band target")
+		check(session.terrestrial_command(id,"rack","NET-01" if id == "HF-01" else "NET-02").accepted,"Dual-band independent rack")
+		check(session.terrestrial_command(id,"connect").accepted,"Dual-band acquire")
+	session.advance(3.0)
+	check(state.hf_link.is_linked() and state.vhf_link.is_linked(),"Both authored paths linked")
+	app.page = "network"
+	app._render()
+	await process_frame
+	var page = app._network
+	var before: Dictionary = state.export_state()
+	page.select_item("node",target)
+	_comms_button(page._command_buttons[3])
+	check(page.has_preview() and page._selection.get("binding",{}).get("uplink","") == "VHF-01" and page._choices.is_empty(),"BUILD defaults to VHF access over HF")
+	if not page.has_preview():
+		app.free()
+		return
+	check(page._access_rows.size() == 2,"Both confirmed prefixes have direct access rows")
+	for row in page._access_rows.values():
+		if row.get_meta("access").binding.uplink == "HF-01":
+			_comms_button(row)
+			break
+	check(page._selection.binding.uplink == "HF-01","Explicit access row overrides default")
+	for row in page._access_rows.values():
+		if row.get_meta("access").binding.uplink == "VHF-01":
+			_comms_button(row)
+			break
+	check(page._selection.binding.uplink == "VHF-01","Explicit access returns to VHF")
+	page._map.selected.emit("node",destination)
+	check(page._selection.path.edges == [vhf_edge] and page._choices.is_empty(),"Authored destination defaults to VHF")
+	var pinned: Dictionary = page._selection.duplicate(true)
+	page.refresh(state.network.readings(),page._predictions,page._earlier_predictions)
+	check(page._selection == pinned,"Refresh never reranks the held path")
+	var map = page._map
+	map.set_pan(634.0)
+	var points: Array = map._ground_edge_points(page._snapshot.edges[hf_edge],false)
+	var mid: Vector2 = (points[0]+points[1])*0.5
+	check({"kind":"hop","id":hf_edge} in map.build_track_hits(mid),"Parallel HF track is an immediate BUILD hit")
+	var event := InputEventMouseButton.new()
+	event.button_index = MOUSE_BUTTON_LEFT
+	event.position = map._origin + mid * map._scale_factor
+	event.pressed = true
+	map._gui_input(event)
+	event.pressed = false
+	map._gui_input(event)
+	check(page._selection.path.edges == [hf_edge],"Short click replaces unsubmitted VHF hop with HF")
+	check(page._connection_rows.has(vhf_edge),"VHF override remains accessible")
+	if page._connection_rows.has(vhf_edge):
+		_comms_button(page._connection_rows[vhf_edge])
+	check(page._selection.path.edges == [vhf_edge],"Direct row replaces HF with VHF")
+	_comms_button(page._command_buttons[7])
+	check(not page.has_preview() and map.build_track_hits(mid).is_empty(),"Cancel clears BUILD-only track targets")
+	check(state.export_state() == before,"Access selection, track override and cancel are presentation-only")
+	# The lamps depend on detached readings, not selection or guesses.
+	var lamp_key: Array = page._annunciator_key
+	check(["HF-01",true,1,false] in lamp_key and ["VHF-01",true,1,false] in lamp_key and ["BUILD",false,1,false] in lamp_key,"Linked radios illuminate independently; no preview operation lamp")
+	page._refresh_network_annunciators()
+	check(is_same(lamp_key,page._annunciator_key),"Identical lamp state retains draw list")
+	var live: Dictionary = page._snapshot
+	page._snapshot = live.duplicate(true)
+	page._snapshot.uplinks = [{"id":"SAT-LR","linked":true},{"id":"HF-01","linked":false},{"id":"VHF-01","linked":true}]
+	page._snapshot.chains = [{"status":"ACTIVE"}]
+	page._snapshot.pending = [{"kind":"DOWNLOAD"}]
+	page._refresh_network_annunciators()
+	check(page._annunciator_key[0] == ["SAT-LR",true,2,false] and ["BUILD",true,1,false] in page._annunciator_key and ["DL",true,1,false] in page._annunciator_key,"Paired link spans both satellite positions; actual operation and download lamps")
+	var slot_count := 0
+	for lamp in page._annunciator_key:
+		slot_count += int(lamp[2])
+	check(slot_count == 8,"Paired mode retains fixed strip allocation")
+	page._lamp_traffic_interval = -2
+	page.refresh_traffic({"interval_end":100,"routes":[{"direction":"rx","bytes":12,"uplink":"VHF-01","nodes":[target],"edges":[]}]})
+	check(not page._lamp_rx,"Historical traffic does not light lamp on entry")
+	page.refresh_traffic({"interval_end":101,"routes":[{"direction":"rx","bytes":12,"uplink":"VHF-01","nodes":[target],"edges":[]}]})
+	check(["RX",true,1,false] in page._annunciator_key and ["TX",false,1,false] in page._annunciator_key,"Fresh positive routed bytes illuminate only corresponding direction")
+	page.refresh_traffic({"interval_end":102,"routes":[]})
+	check(not page._lamp_rx and not page._lamp_tx,"Next idle interval clears traffic")
+	page._snapshot = live
+	page._refresh_network_annunciators()
+	check(state.export_state() == before,"Annunciator fixtures do not modify simulation")
+	app.free()
+	await process_frame
 
 func _test_network_fault_activity() -> void:
 	var app = Scene.instantiate()
@@ -7842,6 +7954,7 @@ func _test_hf_instrument() -> void:
 
 func _test_production_orbital_instruments() -> void:
 	var app = Scene.instantiate()
+	app.station_session = Session.new(null, true)
 	root.add_child(app)
 	await process_frame
 	app.station_session.set_physics_process(false)
@@ -7940,6 +8053,7 @@ func _test_production_orbital_instruments() -> void:
 # Pointer workflow uses the same validated pair commands as contextual controls.
 func _test_long_range_instruments() -> void:
 	var app = Scene.instantiate()
+	app.station_session = Session.new(null, true)
 	root.add_child(app)
 	await process_frame
 	app.station_session.set_physics_process(false)
@@ -8042,6 +8156,7 @@ func _test_long_range_instruments() -> void:
 
 func _test_long_range_overview() -> void:
 	var app = Scene.instantiate()
+	app.station_session = Session.new(null, true)
 	root.add_child(app)
 	await process_frame
 	app.station_session.set_physics_process(false)
@@ -9428,6 +9543,8 @@ func _test_remote_node_interface() -> void:
 	check(app._remote_node._identity._kind == "WEATHER" and app._remote_node._cache_summary.text.contains("0 LOCAL"), "Known class insignia and truthful empty cache")
 	check(app._remote_node._org_mark._kind == "PMO" and app._remote_node._organization.text.begins_with("DRAFT ID"), "Provisional organization mark is explicitly noncanonical")
 	check(app._remote_node._tx.text == "TX 0 B" and app._remote_node._rx.text == "RX 0 B", "Offline terminal does not fabricate byte activity")
+	check(not app._remote_node._capacity_limit.visible and app._remote_node._capacity_limit.text.is_empty(),"Offline terminal does not fabricate a limiting segment")
+	check(app._remote_node._capacity_summary.text == "CAP --" and app._remote_node._medium_states == [0,0,0],"Offline capacity and medium indicators unknown")
 	check(app._remote_node._service_buttons["OVERVIEW"].icon != null, "Service register displays palette-native icons")
 	_comms_button(app._remote_node._log_button)
 	check(app._remote_node.expanded_log and not app._remote_node._workspace.visible and app._remote_node.command_slots().is_empty(), "Expanded log is read-only and hides service actions")
@@ -9601,6 +9718,27 @@ func _test_remote_node_interface() -> void:
 		var workspace: Rect2 = layout_shell.content.get_global_rect()
 		check(workspace.encloses(instrument._bar.get_global_rect()) and workspace.encloses(instrument._console.get_global_rect()) and workspace.encloses(instrument._buttons[4].get_global_rect()), "Remote progress, console and cancel stay within base workspace: " + palette)
 		check(workspace.encloses(instrument._route_metrics.get_global_rect()) and workspace.encloses(instrument._identity.get_global_rect()) and workspace.encloses(instrument._record_info.get_global_rect()), "Docked terminal readouts fit base resolution: " + palette)
+		check(instrument._capacity_limit.visible and workspace.encloses(instrument._capacity_limit.get_global_rect()) and instrument._route_metrics.text.contains("CAP"),"Active route diagnosis fits base workspace: " + palette)
+		check(workspace.encloses(instrument._capacity_summary.get_global_rect()) and workspace.encloses(instrument._medium_lamps.get_global_rect()) and instrument._title.get_global_rect().end.x <= instrument._capacity_summary.get_global_rect().position.x and instrument._medium_lamps.get_global_rect().end.x <= instrument._connection.get_global_rect().position.x,"Capacity summary and lamps fit between identity and connection state: " + palette)
+		# Detached mixed-path presentation fixture, not a new route or transfer.
+		var mixed: Dictionary = fixture_snapshot.duplicate(true)
+		for job in mixed.jobs.values():
+			if job.state == "ACTIVE":
+				job.path.capacity_detail = {"rate":128,"uplink_rate":2048,"segments":[{"kind":"NATIVE","id":"VHF-01","rate":2048},{"kind":"HF","id":"TEST","from":"RLY-01","to":"RLY-02","rate":128}],"limiting":[{"kind":"HF","id":"TEST","from":"RLY-01","to":"RLY-02","rate":128}]}
+				job.path.rate = 128
+				job.path.uplink = "VHF-01"
+		instrument.refresh(mixed,{})
+		check(instrument._capacity_limit.text.contains("HF RLY-01 > RLY-02") and instrument._capacity_limit.text.contains("6.25% OF VHF-01 (2048 B/s)") and instrument._route_metrics.text.contains("CAP 128 B/s"),"Active path limiting hop and capacity, not alternate verified route: " + palette)
+		check(instrument._capacity_summary.text == "CAP 128 B/s" and instrument._medium_states == [0,2,1],"Mixed route highlights HF limiter and dim VHF: " + palette)
+		var lamp_plans: Array = instrument._medium_lamp_plans()
+		check(lamp_plans[1].inks.face == Palettes.color(palette,"accent") and lamp_plans[2].inks.face == Palettes.color(palette,"active_bg") and lamp_plans[0].inks.face == Palettes.color(palette,"panel_alt"),"Three distinct palette-native lens levels: " + palette)
+		check(not lamp_plans[1].inks.on and not lamp_plans[2].inks.on,"Capacity lamps omit alarm markers: " + palette)
+		var tied := {"capacity_detail":{"rate":512,"segments":[{"kind":"NATIVE","id":"SAT-LR"},{"kind":"X-LINK"},{"kind":"VHF"}],"limiting":[{"kind":"X-LINK"},{"kind":"VHF"}]}}
+		instrument._sync_capacity_summary(tied)
+		check(instrument._medium_states == [2,0,2],"Satellite crosslink and VHF tied limits both bright: " + palette)
+		instrument._sync_capacity_summary({"capacity_detail":{"rate":2048,"segments":[{"kind":"NATIVE","id":"VHF-01"}],"limiting":[{"kind":"NATIVE","id":"VHF-01"}]}})
+		check(instrument._medium_states == [0,0,2],"Direct VHF route highlights native medium: " + palette)
+		instrument.refresh(fixture_snapshot,{})
 		# Detached presentation fixture: a STATUS report may be absent,
 		# current or stale independently of the connection and directory.
 		var status_fixture: Dictionary = fixture_snapshot.duplicate(true)
@@ -9622,6 +9760,8 @@ func _test_remote_node_interface() -> void:
 		dock.free()
 	layout_shell.free()
 	check(session.hf_command("disconnect").accepted and app._remote_node._connection.text.contains("OFFLINE"), "Loss of route keeps terminal open and visibly offline")
+	check(not app._remote_node._capacity_limit.visible and app._remote_node._capacity_limit.text.is_empty(),"Loss of path clears previous limiting hop")
+	check(app._remote_node._capacity_summary.text == "CAP --" and app._remote_node._medium_states == [0,0,0],"Loss of path clears capacity header")
 	_check_docked_map_projection(app, state)
 	check(app._remote_node._entry_buttons.has(id) and app._remote_node.caption(3).is_empty() and app._remote_node.caption(4) == "CANCEL", "Offline directory and partial transfer retained")
 	var offline := state.export_state()
@@ -9680,4 +9820,266 @@ func _test_remote_node_interface() -> void:
 	_right_click()
 	check(app.page == "data", "DATA reader BACK follows its own hierarchy")
 	app.free()
+	await process_frame
+
+
+func _test_authored_playable_map() -> void:
+	var app = Scene.instantiate()
+	root.add_child(app)
+	await process_frame
+	app.station_session.set_physics_process(false)
+	var state = app.station_session.state
+	check(state.external_world.has_authored_manifest() and state.vhf_link != null, "Default application commissions authored scenario")
+	app.page = "network"
+	app._render()
+	await process_frame
+	await process_frame
+	var map = app._network._map
+	var snapshot: Dictionary = map.snapshot
+	check(snapshot.get("authored_layout", false), "Authored map presentation selected")
+	check(map._station_rect().size == Vector2(36,36) and map._point("MERIDIAN") == map.ground_point("MERIDIAN"), "Schematic Meridian centered on original anchor")
+	var known: Dictionary = state.external_world.known_directory(state.known_orbits)
+	check(snapshot.nodes.size() == known.nodes.size() and snapshot.edges.size() == known.edges.size(), "Map uses complete known directory")
+	for id in snapshot.nodes:
+		var definition: Dictionary = snapshot.nodes[id].definition
+		if definition.kind != "ORBITAL":
+			check(map.ground_anchor(id) == definition.ground_anchor, "Authored anchor " + id)
+	for id in snapshot.monitoring_posts:
+		var post: Dictionary = snapshot.monitoring_posts[id]
+		check(snapshot.nodes.has(post.parent) and not post.has("online") and not snapshot.nodes.has(id) and not map._hit_nodes.has(id), "Static known noninteractive post")
+	check(snapshot.native_candidates == state.external_world.known_local_links(), "Known native compatibility is not a bound session")
+	# Pure panning moves the retained full-panorama background lines,
+	# including when the crop crosses installation/edge boundaries.
+	check(not map._retained_ground_ids.is_empty(), "Authored idle ground linework retained")
+	check(map._ground_lines_layer.show_behind_parent and map._ground_lines_layer.get_index() > map._backdrop_layer.get_index(), "Retained ground lines above terrain and below contextual routes")
+	var line_key: Array = map._ground_lines_key
+	var retained_count: int = map._retained_ground_ids.size()
+	var draws := {"lines": 0, "ground": 0, "terrain": 0, "backdrop": 0, "routes": 0}
+	map._ground_lines_layer.draw.connect(func(): draws.lines += 1)
+	map._ground_layer.draw.connect(func(): draws.ground += 1)
+	map._terrain_layer.draw.connect(func(): draws.terrain += 1)
+	map._backdrop_layer.draw.connect(func(): draws.backdrop += 1)
+	map.draw.connect(func(): draws.routes += 1)
+	var ground_key: Array = map._ground_key
+	var terrain_key: Array = map._terrain_key
+	var backdrop_key: Array = map._backdrop_key
+	var no_dynamic: bool = map._dynamic_edge_ids.is_empty() and not map._has_dynamic_uplinks
+	var region_draws := {"count": 0}
+	var region_keys: Array = [map._line_region_keys.duplicate(),map._post_region_keys.duplicate(),map._mark_region_keys.duplicate()]
+	var line_count := 0
+	var mark_count := 0
+	var post_count := 0
+	var populated_marks := 0
+	for key in map._line_region_keys:
+		line_count += maxi(0,key.size()-1)
+	for key in map._mark_region_keys:
+		mark_count += maxi(0,key.size()-1)
+		if key.size() > 1:
+			populated_marks += 1
+	for key in map._post_region_keys:
+		post_count += maxi(0,key.size()-1)
+	check(line_count == retained_count + map._retained_native_lines.size(), "Each background link assigned exactly once")
+	check(mark_count == 1 + known.nodes.size() - 22 and populated_marks > 1, "Known ground marks split into spatial CanvasItems")
+	check(post_count == snapshot.monitoring_posts.size(), "Each known post assigned exactly once")
+	for layer in map._line_regions + map._post_regions + map._mark_regions:
+		layer.draw.connect(func(): region_draws.count += 1)
+
+	for x in [0.0, 400.0, 800.0, 1200.0, 1600.0, 1900.0, 634.0]:
+		map.set_pan(x)
+		await process_frame
+		check(is_same(line_key,map._ground_lines_key) and map._retained_ground_ids.size() == retained_count, "Pan does not rebuild known ground lines")
+		check(is_equal_approx(map._ground_lines_layer.position.x, map._ground_layer.position.x), "Retained lines follow installation transform")
+	check(draws.lines == 0, "Pure pan submits no retained ground line draw commands")
+	check(region_draws.count == 0 and [map._line_region_keys,map._post_region_keys,map._mark_region_keys] == region_keys, "Pan preserves regional draw lists and content keys")
+	check(draws.ground == 0 and draws.terrain == 0 and draws.backdrop == 0, "Pure pan retains terrain, captions and ground marks")
+	check(is_same(ground_key,map._ground_key) and is_same(terrain_key,map._terrain_key) and is_same(backdrop_key,map._backdrop_key), "Authored pan keeps exact retained keys across crop boundaries")
+	if no_dynamic:
+		check(draws.routes == 0, "Idle authored pan does not redraw empty contextual layer")
+	check(map._terrain_layer.position == map._ground_layer.position, "Terrain follows authored ground transform")
+	var edge_id: String = map._retained_ground_ids.keys()[0]
+	var edge: Dictionary = snapshot.edges[edge_id]
+	var now: int = state.scenario_seconds()
+	var current: Array[Dictionary] = state.satellites.contacts.timing_predictions(now)
+	var earlier: Array[Dictionary] = state.satellites.contacts.timing_predictions(now - 60)
+	map.refresh(snapshot, current, "node", edge.a, earlier)
+	check(not map._retained_ground_ids.has(edge_id), "Selected installation moves contextual connection to live pass")
+	map.refresh(snapshot, current, "node", "MERIDIAN", earlier)
+	check(map._ground_lines_key == line_key and map._retained_ground_ids.has(edge_id), "Returning to overview recovers retained linework")
+
+	# Use a detached deterministic reading for display lifetime/transform
+	# tests. The projection itself is independently checked in leo smoke.
+	check(map._coverage_key.is_empty(), "Unselected satellites draw no footprint")
+	var coverage_snapshot := snapshot.duplicate(true)
+	var leo := "LEO-001"
+	var spans: Array[Dictionary] = [{"left": 480.0,"right": 1440.0,"direction": 1}]
+	coverage_snapshot.leo_coverage = {leo: spans}
+	map.show_all_satellites = true
+	map.refresh(coverage_snapshot,current,"node","MERIDIAN",earlier)
+	check(map._coverage_key.is_empty(), "ALL SAT does not enable coverage")
+	map.refresh(coverage_snapshot,current,"node",leo,earlier)
+	check(map._coverage_key.size() == 3 and map._coverage_key[1] == leo and map._coverage_key[2] == spans, "Selected known LEO footprint")
+	check(map._coverage_layer.show_behind_parent and map._coverage_layer.get_index() > map._backdrop_layer.get_index() and map._coverage_layer.get_index() < map._ground_lines_layer.get_index(), "Coverage above terrain below connections and glyphs")
+	await process_frame
+	await process_frame
+	var coverage_key: Array = map._coverage_key
+	var coverage_draws := {"count": 0}
+	map._coverage_layer.draw.connect(func(): coverage_draws.count += 1)
+	map.set_pan(800.0)
+	await process_frame
+	await process_frame
+	check(is_same(coverage_key,map._coverage_key) and coverage_draws.count == 0 and map._coverage_layer.position == map._ground_lines_layer.position, "Pan translates coverage without regenerating")
+	map.size = map.size + Vector2(0,5)
+	check(map._coverage_layer.scale == map._ground_lines_layer.scale, "Resize preserves coverage transform")
+	var moved := coverage_snapshot.duplicate(true)
+	moved.leo_coverage[leo][0].left += 10.0
+	moved.leo_coverage[leo][0].right += 10.0
+	map.refresh(moved,current,"node",leo,earlier)
+	check(map._coverage_key != coverage_key and map._coverage_key[2][0].left == 490.0, "New scenario-time projection updates only coverage geometry")
+	map.refresh(moved,current,"node","HEO-001",earlier)
+	check(map._coverage_key.is_empty(), "HEO has no ordinary strip")
+	map.refresh(moved,current,"node",edge.a,earlier)
+	check(map._coverage_key.is_empty(), "Ground selection has no strip")
+	var outside := moved.duplicate(true)
+	outside.leo_coverage.clear()
+	map.refresh(outside,current,"node",leo,earlier)
+	check(map._coverage_key.is_empty(), "Selected LEO outside region has no strip")
+	var withdrawn := moved.duplicate(true)
+	withdrawn.nodes.erase(leo)
+	# Exercise the selection boundary without dangling synthetic edges.
+	for edge_key in withdrawn.edges.keys():
+		if leo in [withdrawn.edges[edge_key].a,withdrawn.edges[edge_key].b]:
+			withdrawn.edges.erase(edge_key)
+	map.refresh(withdrawn,current,"node",leo,earlier)
+	check(map._coverage_key.is_empty(), "Unknown/withdrawn LEO cannot draw stale footprint")
+	map.show_all_satellites = false
+	map.refresh(snapshot,current,"node","MERIDIAN",earlier)
+
+
+	for id in state.external_world.directory().nodes:
+		if not known.nodes.has(id):
+			check(not snapshot.nodes.has(id), "No hidden ground/orbital truth")
+	var radio: Dictionary = state.hf_link.readings()
+	app.page = "hf_link"
+	app._render()
+	await process_frame
+	if radio.channels.size() > 1:
+		var before: String = radio.channel
+		_comms_button(app._hf_link._channel_button)
+		check(state.hf_link.readings().channel != before and app._hf_link._choice_key.is_empty() and not app._hf_link._register.visible, "Authored HF immediate channel cycling")
+		check(state.hf_link.readings().channel in radio.channels, "HF cycles known targets only")
+	var hf_channel: String = state.hf_link.readings().channel
+	app.page = "vhf_link"
+	app._render()
+	await process_frame
+	var vhf_page = app._hf_link
+	check(vhf_page.radio_id == "VHF-01" and vhf_page._headline.text.begins_with("VHF-01"), "Shared instrument renders independent VHF owner")
+	var vhf_before: String = state.vhf_link.readings().channel
+	_comms_button(vhf_page._channel_button)
+	check(state.vhf_link.readings().channel != vhf_before and state.hf_link.readings().channel == hf_channel and vhf_page._choice_key.is_empty(), "VHF cycles independently")
+	_comms_button(vhf_page._rack_button)
+	_comms_button(vhf_page._choice_rows[1])
+	_comms_button(vhf_page._apply)
+	check(state.vhf_link.assigned_rack() == "NET-02" and state.hf_link.assigned_rack().is_empty(), "VHF assigns only its own rack")
+	_comms_button(vhf_page._connect_button)
+	check(state.vhf_link.active() and vhf_page._channel_button.disabled and vhf_page._rack_button.disabled, "VHF acquisition locks channel and rack")
+	app.station_session.advance(3.0)
+	check(state.vhf_link.is_linked() and vhf_page._query_button.disabled == false, "VHF acquisition and query readiness")
+	_comms_button(vhf_page._query_button)
+	app.station_session.advance(10.0)
+	check(not state.vhf_link.readings().last_report.is_empty() and vhf_page._report_header.text.contains(state.vhf_link.readings().channel), "VHF received report source")
+	_comms_button(vhf_page._connect_button)
+	check(not state.vhf_link.active() and not state.vhf_link.readings().last_report.is_empty(), "VHF drop retains report")
+	vhf_page.overview_requested.emit()
+	check(app.page == "communications" and app._communications_selection == "VHF-01", "VHF overview return preserves identity")
+	await process_frame
+	var comms = app._communications
+	check(comms.authored_radios and comms._uplink_ids() == ["SAT-01","SAT-02","HF-01","VHF-01"], "Authored COMMS four native antenna sockets")
+	check(comms._path_glyphs.size() == 24 and comms._controls["catalogue/open"].visible, "Four bounded traffic pools and catalogue retained")
+	for terminal in comms._uplink_ids():
+		for rack in ["NET-01","NET-02"]:
+			var points: PackedVector2Array = comms._logical_path(terminal,rack).points
+			check(points[1].y == 266.0 + float(comms.ANTENNAS.find(terminal))*10.0 and points[2].y == points[1].y and points[1].x < 839.0, "Authored independent lane clears catalogue")
+	var hf_original: String = state.hf_link.readings().channel
+	var vhf_original: String = state.vhf_link.readings().channel
+	_comms_button(comms._controls["HF-01/channel"])
+	check(state.hf_link.readings().channel != hf_original and state.vhf_link.readings().channel == vhf_original and comms._choice_source.is_empty(), "COMMS HF cycles without lower selection panel")
+	_comms_button(comms._controls["VHF-01/channel"])
+	check(state.vhf_link.readings().channel != vhf_original and comms._choice_source.is_empty(), "COMMS VHF cycles independently")
+	# Assign via ordinary socket preview and rack port. Configure both radios
+	# to the same rack first; actual exclusive reservation must block HF.
+	_comms_button(comms._controls["HF-01/assign"])
+	_comms_button(comms._controls["NET-02/port"])
+	check(state.hf_link.assigned_rack() == "NET-02", "HF rack route assignment")
+	_comms_button(comms._controls["VHF-01/connect"])
+	check(state.vhf_link.active() and comms._rack_owner("NET-02") == "VHF-01" and comms._controls["HF-01/connect"].disabled, "VHF reserves rack and inhibits competing HF")
+	_comms_button(comms._controls["HF-01/assign"])
+	_comms_button(comms._controls["NET-01/port"])
+	_comms_button(comms._controls["HF-01/connect"])
+	app.station_session.advance(3.0)
+	check(state.hf_link.is_linked() and state.vhf_link.is_linked() and comms._rack_owner("NET-01") == "HF-01" and comms._rack_owner("NET-02") == "VHF-01", "Two independent radios reserve both racks")
+	check(comms._controls["HF-01/channel"].disabled and comms._controls["VHF-01/channel"].disabled, "Overview active configuration lock")
+	var entries: Array = comms._committed_route_entries()
+	check(entries.any(func(entry: Dictionary) -> bool: return entry.source == "VHF-01" and entry.rack == "NET-02" and entry.reserved), "VHF committed route drawn")
+	_comms_button(comms._controls["HF-01/query"])
+	_comms_button(comms._controls["VHF-01/query"])
+	check(comms._exchange_rows.any(func(row: Label) -> bool: return row.text.begins_with("VHF-01")), "VHF active query appears in activity register")
+	app.station_session.advance(1.0)
+	check(comms._traffic_pulses.has("VHF-01") and comms._traffic_pulses.has("HF-01"), "Both observed native traffic pulses")
+	_comms_button(comms._rows["VHF-01"])
+	check(app.page == "vhf_link" and app._hf_link.radio_id == "VHF-01" and app._hf_link._snapshot.active, "VHF faceplate opens dedicated active instrument")
+	_right_click()
+	check(app.page == "communications", "VHF back returns to COMMS")
+	await process_frame
+	comms = app._communications
+	check(comms._pair_notice_rows().is_empty(), "Independent dishes have no paired notice")
+	check(not comms._lr_mode_active() and comms._annunciator_key[comms.SAT_LR_ANNUNCIATOR] == CommsConditions.State.INACTIVE, "Standard mode leaves SAT-LR lamp unlit")
+	var independent_signature: Array = comms._body_keys["SAT-01"].duplicate(true)
+	var paired: Dictionary = app.station_session.satellite_command("mode", "SAT-01", "LONG RANGE")
+	check(paired.accepted and comms._coupled(), "Authored COMMS enters paired mode while VHF is linked")
+	check(comms._lr_mode_active() and comms._annunciator_key[comms.SAT_LR_ANNUNCIATOR] == CommsConditions.State.CONFIRMED and not comms._uplink_data("SAT-01").active, "SAT-LR lamp reflects selected mode before a link exists")
+	check(comms._body_keys["SAT-01"] != independent_signature, "Mode change invalidates retained dish artwork")
+	for id in ["SAT-01","SAT-02"]:
+		var area: Rect2 = comms._lr_mode_area(id)
+		var port: Button = comms._controls[id+"/port"]
+		var power: Button = comms._controls[id+"/power"]
+		check(comms._antenna_bay_rect(id).encloses(area) and not area.intersects(Rect2(port.position,port.size)) and not area.intersects(Rect2(power.position,power.size)) and not area.intersects(comms.ROUTE_CORRIDOR), "LR MODE legend clears socket, cap and routes")
+	var notice_rows: Array[Rect2] = comms._pair_notice_rows()
+	check(notice_rows.size() == 2, "Paired notices use two vacated bank slots")
+	if notice_rows.size() == 2:
+		for i in range(2):
+			var key: String = ["assign","upload"][i]
+			var cap: Button = comms._controls["SAT-02/"+key]
+			check(not cap.visible and notice_rows[i] == Rect2(cap.position, cap.size), "Paired notice aligns to hidden cap")
+			check(not notice_rows[i].intersects(comms.ROUTE_CORRIDOR) and comms._antenna_bay_rect("SAT-02").encloses(notice_rows[i]), "Paired notice clears all routing lanes")
+	_comms_button(comms._controls["SAT-01/assign"])
+	_comms_button(comms._controls["NET-01/port"])
+	check(comms._uplink_data("SAT-01").rack == "NET-01" and comms._uplink_data("SAT-02").rack == "NET-01" and comms._uplink_data("VHF-01").rack == "NET-02", "Paired routes coexist with independent VHF route")
+	var standard: Dictionary = app.station_session.satellite_command("mode", "SAT-01", "STANDARD")
+	check(standard.accepted and comms._pair_notice_rows().is_empty() and comms._controls["SAT-02/assign"].visible, "Standard mode restores independent bank")
+	check(not comms._lr_mode_active() and comms._annunciator_key[comms.SAT_LR_ANNUNCIATOR] == CommsConditions.State.INACTIVE, "Leaving long range clears mode legends and lamp")
+
+	# The default authored application must use its scenario identity for
+	# all slot-register and confirmation operations, not the legacy ID.
+	var directory := "user://authored_interface_saves_%d" % OS.get_process_id()
+	var store := SaveStore.new(directory)
+	for suffix in ["",".bak"]:
+		var path: String = store.slot_path(1) + str(suffix)
+		if FileAccess.file_exists(path):
+			DirAccess.remove_absolute(ProjectSettings.globalize_path(path))
+	app._save_store = store
+	app._dispatch(6)
+	check(_press_config_button(app, "SAVE / LOAD"), "Authored CONFIG opens slot register")
+	var before_file: Dictionary = app.station_session.state.export_state()
+	check(_press_config_button(app, "SLOT 01") and _press_config_button(app, "SAVE"), "Save authored gameplay through CONFIG")
+	check(app._session_slots[0].status == "AVAILABLE" and store.slot_register(app.station_session.save_scenario_id())[0].status == "AVAILABLE", "Authored slot register shows compatible save")
+	_press_config_button(app, "LOAD")
+	_press_config_button(app, "CONFIRM LOAD")
+	check(app._session_feedback.contains("LOADED") and app.station_session.state.export_state() == before_file, "Authored CONFIG load restores both radios")
+	for suffix in ["",".bak"]:
+		var path: String = store.slot_path(1) + str(suffix)
+		if FileAccess.file_exists(path):
+			DirAccess.remove_absolute(ProjectSettings.globalize_path(path))
+	DirAccess.remove_absolute(ProjectSettings.globalize_path(directory))
+
+	app.queue_free()
 	await process_frame

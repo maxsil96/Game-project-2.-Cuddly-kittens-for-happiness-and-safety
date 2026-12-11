@@ -10,6 +10,8 @@ const Reclamation = preload("res://simulation/logistics/reclamation_system.gd")
 const WarehouseTraversalPreview = preload("res://simulation/debug/warehouse_traversal_preview.gd")
 
 var state: StationState
+# Immutable session composition, not the editor draft or mutable live owners.
+var _save_manifest: Dictionary = {}
 var _config_paused := false
 var _time_rate := 1
 # The live station is suspended, not copied or serialized, during a debug test.
@@ -17,8 +19,9 @@ var _logistics_debug_original: StationState
 var _logistics_debug_preset := ""
 var _warehouse_traversal_preview: WarehouseTraversalPreview
 
-func _init(scenario_fixture: RefCounted = null, starting_library: bool = false) -> void:
-	state = StationState.new(scenario_fixture)
+func _init(scenario_fixture: RefCounted = null, starting_library: bool = false, authored_manifest: Dictionary = {}) -> void:
+	_save_manifest = authored_manifest.duplicate(true)
+	state = StationState.new(scenario_fixture, true, _save_manifest)
 	# Explicit new-game composition; raw states, controlled tests and restore
 	# candidates remain unseeded. Loading replaces the archive exactly.
 	if starting_library:
@@ -277,6 +280,9 @@ func end_logistics_debug() -> bool:
 	_publish_readings()
 	return true
 
+func save_scenario_id() -> String:
+	return (_logistics_debug_original if _logistics_debug_original != null else state).save_scenario_id()
+
 # Session file operations are allowed only at the paused application boundary.
 # The same session node and its signal connections survive a successful load.
 func save_game(slot: int, overwrite: bool = false, store: SaveStore = null, expected_identity: Variant = null) -> Dictionary:
@@ -288,12 +294,12 @@ func save_game(slot: int, overwrite: bool = false, store: SaveStore = null, expe
 	if not SaveStore.valid_data(snapshot):
 		return {"ok": false, "error": "INVALID STATION SAVE DATA"}
 	# Do not create a file we already know cannot be restored.
-	var candidate := StationState.new()
+	var candidate := StationState.new(null, true, _save_manifest)
 	var problem := candidate.restore_candidate(snapshot)
 	if not problem.is_empty():
 		return {"ok": false, "error": problem}
 	var destination := store if store != null else SaveStore.new()
-	return destination.write_slot(slot, SaveStore.envelope(StationState.SAVE_SCENARIO_ID, state.elapsed_seconds(), snapshot), overwrite, expected_identity)
+	return destination.write_slot(slot, SaveStore.envelope(save_scenario_id(), state.elapsed_seconds(), snapshot), overwrite, expected_identity)
 
 func load_game(slot: int, store: SaveStore = null, expected_identity: Variant = null) -> Dictionary:
 	if not _config_paused:
@@ -305,9 +311,9 @@ func load_game(slot: int, store: SaveStore = null, expected_identity: Variant = 
 	if not result.ok:
 		return result
 	var data: Dictionary = result.data
-	if data.scenario_id != StationState.SAVE_SCENARIO_ID:
+	if data.scenario_id != save_scenario_id():
 		return {"ok": false, "error": "INCOMPATIBLE SCENARIO"}
-	var candidate := StationState.new()
+	var candidate := StationState.new(null, true, _save_manifest)
 	var problem := candidate.restore_candidate(data.state)
 	if not problem.is_empty():
 		return {"ok": false, "error": problem}
@@ -512,7 +518,12 @@ func communications_command(action: String, target: String) -> Dictionary:
 
 # Installed HF controls. Remote/path scenario setters are not exposed.
 func hf_command(action: String, value: String = "") -> Dictionary:
-	var model = state.hf_link
+	return terrestrial_command("HF-01", action, value)
+
+func terrestrial_command(id: String, action: String, value: String = "") -> Dictionary:
+	var model = state.terrestrial_radio(id)
+	if model == null:
+		return {"accepted": false, "message": "TERRESTRIAL RADIO UNAVAILABLE"}
 	var accepted := false
 	match action:
 		"channel":
@@ -522,15 +533,15 @@ func hf_command(action: String, value: String = "") -> Dictionary:
 		"connect":
 			accepted = model.request_connect()
 		"disconnect":
-			accepted = model.request_disconnect() or state.network.has_connection_intent("HF-01")
+			accepted = model.request_disconnect() or state.network.has_connection_intent(id)
 		"query":
 			accepted = model.request_status()
 	if accepted:
 		if action == "disconnect":
-			state.network.invalidate_connection_uplink("HF-01")
+			state.network.invalidate_connection_uplink(id)
 		state.refresh_communications_power()
 		_publish_readings()
-	return {"accepted": accepted, "message": "HF-01 / %s / %s" % [action.to_upper(),
+	return {"accepted": accepted, "message": "%s / %s / %s" % [id, action.to_upper(),
 		"ACCEPTED" if accepted else "REJECTED: INVALID STATE OR CONFIGURATION"]}
 
 # Dish and independently supplied heater controls; scenario setters are private to model callers.
@@ -625,8 +636,7 @@ func remote_command(action: String, target: String, content: String = "", job_id
 		_publish_readings()
 	return {"accepted": accepted, "job_id": id, "message": "%s / %s / %s" % [target, action.to_upper(), "ACCEPTED" if accepted else "REJECTED: " + reason]}
 
-# Validated model-facing NETWORK commands. The graphical instrument will
-# bind to these after the legacy workflow is retired.
+# Validated NETWORK command boundary used by the graphical instrument.
 func network_chain_submit(preview: Dictionary) -> Dictionary:
 	var id := state.submit_network_chain(preview)
 	if id > 0:

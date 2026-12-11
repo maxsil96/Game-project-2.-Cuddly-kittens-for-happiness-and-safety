@@ -1,0 +1,564 @@
+extends SceneTree
+## Development-only test of the compiled authoring draft. The production
+## composition and source draft are never changed by this script.
+const State = preload("res://simulation/station_state.gd")
+const Session = preload("res://simulation/station_session.gd")
+const Infrastructure = preload("res://simulation/communications/external_infrastructure.gd")
+const Catalogue = preload("res://simulation/communications/orbital_catalogue.gd")
+const Router = preload("res://simulation/communications/network_router.gd")
+const RemoteServices = preload("res://simulation/communications/remote_service_records.gd")
+const SaveStore = preload("res://persistence/save_store.gd")
+var failures := 0
+
+func check(condition: bool, message: String) -> void:
+	if not condition:
+		failures += 1
+		push_error(message)
+
+func _initialize() -> void:
+	var args := OS.get_cmdline_user_args()
+	if args.is_empty() or not FileAccess.file_exists(args[0]):
+		push_error("Supply compiled manifest path after --")
+		quit(1)
+		return
+	var parsed: Variant = JSON.parse_string(FileAccess.get_file_as_string(args[0]))
+	if not parsed is Dictionary or parsed.get("schema_version") != 1:
+		push_error("Invalid compiled manifest")
+		quit(1)
+		return
+	_test_repository_scope()
+	_test_mixed_and_orbital()
+	_test_draft(parsed)
+	# The committed scenario is the stable gameplay baseline, not the mutable draft.
+	if args[0].ends_with("authored_network.json"):
+		_test_commissioned_integration(parsed)
+		_test_authored_retune(parsed)
+	if "--scale" in args:
+		for size in [25, 50, 100, 200]:
+			_benchmark("synthetic-%d" % size, _scale_manifest(size), 120)
+		for size in [25, 50]:
+			_test_loaded(size)
+	print("Authored scenario smoke: %d failure(s)" % failures)
+	quit(0 if failures == 0 else 1)
+
+func _node(kind: String, x: float, dishes: int, forward: bool = true) -> Dictionary:
+	return {"kind": kind, "designation": kind, "anchor": [x, 300.0],
+		"hf": true, "vhf": true, "dishes": dishes, "forward": forward}
+
+func _manifest(nodes: Dictionary, edges: Dictionary, links: Dictionary) -> Dictionary:
+	var actual := nodes.duplicate(true)
+	for id in actual:
+		actual[id]["online"] = true
+	return {"schema_version": 1, "coverage_width": 960, "actual": {"nodes": actual,
+		"edges": edges.duplicate(true), "local_links": links.duplicate(true), "posts": {}},
+		"initial_known": {"nodes": nodes.duplicate(true), "edges": edges.duplicate(true),
+		"local_links": links.duplicate(true)}}
+
+func _edge(a: String, b: String, band: String) -> Dictionary:
+	return {"a": a, "b": b, "band": band, "rate": 128 if band == "HF" else 2048, "latency": 1}
+
+func _test_repository_scope() -> void:
+	var manifest := _manifest({"WX-01": _node("WEATHER", 864.0, 0, false)}, {}, {})
+	var world := Infrastructure.new(Catalogue.new(true), null, manifest)
+	var request := {"kind": "DISCOVER", "target": "WX-01", "content": "", "size": 0, "offset": 0}
+	var legacy := RemoteServices.reply_for(request, 0)
+	var commissioned := world.remote_service_reply(request, 0)
+	check(legacy.data.services == ["STATUS","REPOSITORY"] and commissioned.get("data", {}).get("services", []) == ["STATUS"], "Coincident WX identity does not expose legacy document")
+	check(not RemoteServices.valid_reply(request, legacy, 0, world.repository_scope()), "Authored transport rejects legacy reply")
+	var records := {"sequence": 0, "jobs": {}, "observations": {"WX-01": {"DISCOVER": {"issued_at": 0, "received_at": 1, "data": legacy.data}}}}
+	var historical := {"WX-01": {}}
+	var owner := RemoteServices.new(world.repository_scope())
+	check(not owner.restore_state(records, 1, historical, historical), "Authored restore rejects legacy service evidence")
+	records.observations["WX-01"]["DISCOVER"].data = commissioned.get("data", {})
+	check(owner.restore_state(records, 1, historical, historical), "Authored restore retains scoped STATUS evidence")
+
+func _test_mixed_and_orbital() -> void:
+	var manifest := _manifest({"GTE-A": _node("GATEWAY", 864.0, 1),
+		"RLY-B": _node("RELAY", 900.0, 0), "RES-C": _node("RESEARCH", 1000.0, 0, false)},
+		{"GROUND:VHF:GTE-A:RLY-B": _edge("GTE-A", "RLY-B", "VHF"),
+		"GROUND:HF:RES-C:RLY-B": _edge("RLY-B", "RES-C", "HF")},
+		{"GROUND:VHF:GTE-A:MERIDIAN": {"target": "GTE-A", "band": "VHF", "rate": 2048, "latency": 1}})
+	var session := Session.new(null, false, manifest)
+	var station := session.state
+	check(session.terrestrial_command("VHF-01", "rack", "NET-01").accepted, "Assign VHF rack")
+	check(session.terrestrial_command("VHF-01", "connect").accepted, "Acquire VHF")
+	station.advance(3.0)
+	check(station.vhf_link.is_linked(), "VHF linked")
+	var path_nodes := ["GTE-A", "RLY-B", "RES-C"]
+	var path_edges := ["GROUND:VHF:GTE-A:RLY-B", "GROUND:HF:RES-C:RLY-B"]
+	var preview := station.preview_network_chain("VHF-01", path_nodes, path_edges)
+	check(preview.get("path", {}).get("rate") == 128, "Mixed chain has HF bottleneck")
+	var submitted := session.network_chain_submit(preview)
+	check(submitted.accepted, "Explicit mixed-band chain: " + submitted.message)
+	station.advance(90.0)
+	var report := station.network.remote_node_reading("RES-C")
+	check(report.node.status == "REACHABLE" and report.node.path.get("rate") == 128, "Timed mixed-band route verified")
+	var detail: Dictionary = report.node.path.get("capacity_detail",{})
+	check(detail.get("uplink_rate") == 2048 and detail.get("rate") == 128 and detail.get("segments",[]).size() == 3, "Mixed terminal capacity uses current uplink and known ordered segments")
+	check(detail.get("limiting",[]) == [{"kind":"HF","id":path_edges[1],"from":"RLY-B","to":"RES-C","rate":128}], "Terminal names the actual limiting known HF hop in route order")
+	var direct: Dictionary = station.network.remote_node_reading("GTE-A").node.path.get("capacity_detail",{})
+	check(direct.get("rate") == 2048 and direct.get("limiting",[]) == [{"kind":"NATIVE","id":"VHF-01","from":"MERIDIAN","to":"GTE-A","rate":2048}], "Direct route is native-limited")
+	var tied: Dictionary = station.network.remote_node_reading("RLY-B").node.path.get("capacity_detail",{})
+	check(tied.get("rate") == 2048 and tied.get("limiting",[]).size() == 2, "Equal native and remote rates are both retained as limiting segments")
+	var projection_before := station.export_state()
+	report.node.path.capacity_detail.segments[0].rate = 1
+	check(station.export_state() == projection_before and station.network.remote_node_reading("RES-C").node.path.capacity_detail.uplink_rate == 2048, "Capacity details are detached and never persisted")
+	for edge in path_edges:
+		check(station.external_world.configured_edge_state(edge) == "ENABLED", "Actual remote ACK committed: " + edge)
+	var saved := station.export_state()
+	var restored := State.new(null, true, manifest)
+	var problem := restored.restore_candidate(saved)
+	check(problem.is_empty() and restored.export_state() == saved, "Active mixed-chain snapshot round trip: " + problem)
+	check(station.external_world.set_edge_enabled(path_edges[1], false), "Inject physical edge failure")
+	station.advance(70.0)
+	check(station.network.remote_node_reading("RES-C").node.status != "REACHABLE", "Failed verification retires stale route")
+	check(station.network.remote_node_reading("RES-C").node.path.is_empty(),"Lost verified route does not retain capacity diagnosis")
+	session.free()
+
+	# Deterministic orbital transport test at native uplink boundary. The
+	# injected uplink stands for a linked, tracked dish; native acquisition
+	# itself remains covered by the existing satellite instrument tests.
+	var catalogue := Catalogue.new(true)
+	var world := Infrastructure.new(catalogue, null, manifest)
+	var router := Router.new(world, Catalogue.new())
+	var sat := "LEO-001"
+	var edge_id := "SAT:LEO-001:GTE-A"
+	var windows: Array = world.directory().edges[edge_id].projected_windows
+	var now := -1
+	for window in windows:
+		if window[1] - window[0] >= 180:
+			now = int(window[0]) - Catalogue.Baseline.SCENARIO_PHASE_OFFSET + 5
+			break
+	check(now >= 0, "Select sustained native/remote overlap")
+	if now < 0:
+		return
+	var object_id := catalogue.object_id(sat)
+	var local := catalogue.contact_window(object_id, now)
+	check(local.visible and world.edge_available(edge_id, now), "Both native and remote contact visible")
+	var descriptors: Array[Dictionary] = [{"uplink": "SAT-01", "target": sat, "rack": "NET-01"}]
+	var bindings := router.connection_bindings(descriptors)
+	var links: Array[Dictionary] = [{"id": "SAT-01", "target": sat, "linked": true,
+		"state": "LINKED", "rate": 16384, "busy": false, "configured": true, "remaining": int(local.seconds_remaining)}]
+	router.refresh_local(now, links)
+	router.reconcile_connection_bindings(bindings)
+	check(router.begin_connection_chain("SAT-01", [sat, "GTE-A"], [edge_id], "ENABLED", bindings) > 0, "Explicit orbital bridge admission")
+	for step in range(1, 45):
+		links[0].remaining = int(local.seconds_remaining) - step
+		router.advance_interval(now + step, links)
+	check(world.configured_edge_state(edge_id) == "ENABLED", "Orbital connection ACK committed")
+	check(router.remote_node_reading("GTE-A").node.status == "REACHABLE", "Orbital route verified")
+	check(world.set_dishes("GTE-A", 0), "Inject remote dish fault")
+	for step in range(45, 115):
+		links[0].remaining = int(local.seconds_remaining) - step
+		router.advance_interval(now + step, links)
+	check(router.remote_node_reading("GTE-A").node.status != "REACHABLE", "Orbital route loses evidence after dish fault")
+
+# A bounded representative full-station workload. No injected linked
+# uplinks, seeded ACKs, synthetic graph or hidden repository content.
+func _test_commissioned_integration(manifest: Dictionary) -> void:
+	var session := Session.new(null, false, manifest)
+	var station := session.state
+	# Keep the fixture independent of initial icing; actual drive, RF,
+	# rack reservation, electrical supply and registration still run.
+	station.environment.set_conditions(5.0,0.0)
+	var known := station.external_world.known_directory(station.known_orbits)
+	var initial := station.scenario_seconds()
+	var choice := {}
+	# Pick the first sustained known local/remote overlap after enough time
+	# for mechanical acquisition. Do not prescribe an orbital identity.
+	for offset in range(180,601,20):
+		for edge_id in known.edges:
+			var edge: Dictionary = known.edges[edge_id]
+			if not edge_id.begins_with("SAT:") or not known.nodes[edge.b].forward:
+				continue
+			var local := station.known_orbits.contact_window(station.known_orbits.object_id(edge.a),initial+offset)
+			if not local.get("visible",false) or int(local.get("seconds_remaining",0)) < 150:
+				continue
+			if Infrastructure.remaining_for(edge,station.known_orbits,initial+offset) < 150:
+				continue
+			choice = {"sat":edge.a,"site":edge.b,"edge":edge_id,"offset":offset}
+			break
+		if not choice.is_empty():
+			break
+	check(not choice.is_empty(),"Commissioned integration has sustained opening orbital window")
+	if choice.is_empty():
+		session.free()
+		return
+	var ground_nodes := ["RLY-01","RLY-04","RLY-05"]
+	var ground_edges := ["GROUND:VHF:RLY-01:RLY-04","GROUND:HF:RLY-04:RLY-05"]
+	check(session.terrestrial_command("VHF-01","rack","NET-01").accepted and session.terrestrial_command("VHF-01","connect").accepted,"Commissioned VHF acquisition")
+	check(session.satellite_command("target","SAT-02",choice.sat).accepted and session.satellite_command("track","SAT-02").accepted and session.satellite_data_command("rack","SAT-02","NET-02").accepted,"Commissioned actual dish target/tracking/rack")
+	session.advance(3.0)
+	check(station.vhf_link.is_linked(),"Commissioned ground link established")
+	var ground_preview := station.preview_network_chain("VHF-01",ground_nodes,ground_edges)
+	check(ground_preview.get("path",{}).get("rate") == 128 and session.network_chain_submit(ground_preview).accepted,"Submit real mixed-band chain")
+	session.advance(float(choice.offset)-3.0)
+	var satellite = station.satellites.data_session("SAT-02")
+	check(station.network.remote_node_reading("RLY-05").node.status == "REACHABLE","Commissioned mixed-band remote verified")
+	check(satellite.can_connect() and session.satellite_data_command("connect","SAT-02").accepted,"Real dish acquired and registers")
+	session.advance(4.0)
+	check(satellite.state == "LINKED","Real satellite registration linked")
+	var orbital_nodes: Array = [choice.sat,choice.site]
+	var orbital_edges: Array = [choice.edge]
+	var orbital_preview := station.preview_network_chain("SAT-02",orbital_nodes,orbital_edges)
+	var submitted := session.network_chain_submit(orbital_preview)
+	check(submitted.accepted,"Submit real orbital chain: " + submitted.message)
+	if not submitted.accepted:
+		session.free()
+		return
+	for i in range(45):
+		if station.network.remote_node_reading(choice.site).node.status == "REACHABLE":
+			break
+		session.advance(1.0)
+	var remote := station.network.remote_node_reading(choice.site)
+	check(remote.node.status == "REACHABLE" and remote.node.path.get("uplink","") == "SAT-02","Commissioned orbital route verified via real native session")
+	check(station.external_world.configured_edge_state(choice.edge) == "ENABLED","Actual orbital ACK received")
+	var first := session.remote_command("discover","RLY-05")
+	var second := session.remote_command("discover",choice.site)
+	check(first.accepted and second.accepted,"Concurrent real ground/orbital discovery admitted")
+	if not first.accepted or not second.accepted:
+		session.free()
+		return
+	# Auto verification may briefly occupy a native slot. Require both
+	# real exchanges to coexist rather than assuming immediate dispatch.
+	var concurrent := false
+	for i in range(20):
+		var pending := station.network.pending_exchange_readings()
+		var active := {}
+		for row in pending:
+			if row.kind == "DISCOVER":
+				active[row.uplink] = true
+		if active.has("VHF-01") and active.has("SAT-02"):
+			concurrent = true
+			break
+		session.advance(1.0)
+	check(concurrent,"Simultaneous routed application exchanges on both native racks")
+	# CONFIG file persistence with active transport; compare continuation
+	# through actual session time-rate API, not merely owner bulk stepping.
+	var snapshot := station.export_state()
+	var directory := "user://commissioned_comms_integration_%d" % OS.get_process_id()
+	var store := SaveStore.new(directory)
+	session.set_config_paused(true)
+	var saved := session.save_game(1,true,store)
+	check(saved.ok,"Save full live orbital/ground session: " + str(saved.get("error","")))
+	var reference := Session.new(null,false,manifest)
+	reference.set_config_paused(true)
+	var loaded := reference.load_game(1,store)
+	check(loaded.ok and reference.state.export_state() == snapshot,"Restore simultaneous application transport exactly: " + str(loaded.get("error","")))
+	if loaded.ok:
+		reference.set_config_paused(false)
+		reference.set_time_rate(5)
+	session.set_config_paused(false)
+	session.set_time_rate(1)
+	for batch in range(4):
+		for step in range(5):
+			session.advance_realtime(1.0)
+		if loaded.ok:
+			reference.advance_realtime(1.0)
+			check(reference.state.export_state() == station.export_state(),"Live 1x/5x continuation checkpoint %d" % batch)
+	reference.free()
+	for suffix in ["",".bak"]:
+		var path: String = store.slot_path(1)+str(suffix)
+		if FileAccess.file_exists(path):
+			DirAccess.remove_absolute(ProjectSettings.globalize_path(path))
+	DirAccess.remove_absolute(ProjectSettings.globalize_path(directory))
+	check(station.network.remote_node_reading("RLY-05").observations.get("DISCOVER",{}).get("data",{}).get("services",[]) == ["STATUS"],"Mixed route actual service reply")
+	check(station.network.remote_node_reading(choice.site).observations.get("DISCOVER",{}).get("data",{}).get("services",[]) == ["STATUS"],"Orbital actual service reply")
+	# Interrupt a real in-flight STATUS request, rather than only testing
+	# loss after the application has completed. Retain received evidence.
+	var prior_report: Dictionary = station.network.remote_node_reading(choice.site).node.report.duplicate(true)
+	check(session.network_command("query",choice.site).accepted,"Orbital STATUS request admitted before loss")
+	var in_flight := false
+	for i in range(20):
+		var progress: Dictionary = station.network.remote_node_reading(choice.site).status_progress
+		if progress.get("path",{}).get("uplink","") == "SAT-02":
+			in_flight = true
+			break
+		session.advance(1.0)
+	check(in_flight,"STATUS request active on actual orbital path before interruption")
+	check(station.external_world.set_beacon(choice.sat,false),"Inject beacon outage at live orbital target")
+	session.advance(1.0)
+	check(satellite.state == "LOST" and station.vhf_link.is_linked(),"Orbital loss isolated from ground native owner")
+	check(station.network.remote_node_reading(choice.site).node.status != "REACHABLE" and station.network.remote_node_reading("RLY-05").node.status == "REACHABLE","Only orbital evidence becomes unusable")
+	var interrupted := station.network.remote_node_reading(choice.site)
+	check(interrupted.status_progress.is_empty() and interrupted.node.report == prior_report,"Interrupted STATUS cannot publish a false reply")
+	check(str(station.network.readings().query_notices.get(choice.site,"")).contains("INTERRUPTED"),"Interrupted request has explicit operator outcome")
+	check(station.external_world.set_beacon(choice.sat,true),"Restore orbital beacon")
+	for i in range(30):
+		if satellite.state == "LINKED" and station.network.remote_node_reading(choice.site).node.status == "REACHABLE":
+			break
+		session.advance(1.0)
+	check(satellite.state == "LINKED" and station.network.remote_node_reading(choice.site).node.status == "REACHABLE","Retained intent reacquires and verifies same orbital route")
+	check(station.network.remote_node_reading(choice.site).status_progress.is_empty() and station.network.remote_node_reading(choice.site).node.report == prior_report,"Reacquisition does not silently retry interrupted application request")
+	check(session.network_command("query",choice.site).accepted,"Operator explicitly retries STATUS")
+	for i in range(20):
+		if station.network.remote_node_reading(choice.site).node.report != prior_report:
+			break
+		session.advance(1.0)
+	var report: Dictionary = station.network.remote_node_reading(choice.site).node.report
+	check(report != prior_report and report.get("source","") == choice.site,"Explicit retry obtains actual new remote report")
+	var remaining: int = station.external_world.predicted_remaining(choice.edge,station.scenario_seconds())
+	check(remaining > 0 and remaining < 1200,"Bounded remaining orbital window")
+	if remaining > 0 and remaining < 1200:
+		session.advance(float(remaining)+1.0)
+		check(station.network.remote_node_reading(choice.site).node.status != "REACHABLE","Actual passage of predicted LOS retires orbital route")
+		check(station.network.remote_node_reading("RLY-05").node.status == "REACHABLE","Ground route remains reachable after orbital expiry")
+	print("Commissioned integration: %s > %s, concurrent=%s, simulated %d s" % [choice.sat,choice.site,concurrent,station.scenario_seconds()-initial])
+	session.free()
+
+# A preset change used to mean A/B on one fixed endpoint. In authored
+# operation it changes the endpoint identity; historical report ownership
+# must survive, but the prior target's handshake must not.
+func _test_authored_retune(manifest: Dictionary) -> void:
+	var session := Session.new(null,false,manifest)
+	var station := session.state
+	for id in ["HF-01","VHF-01"]:
+		var radio := station.terrestrial_radio(id)
+		var channels := radio.available_channels()
+		check(channels.size() >= 2,"Authored retune fixture has alternatives: " + id)
+		if channels.size() < 2:
+			continue
+		var first: String = channels[0]
+		var second: String = channels[1]
+		check(session.terrestrial_command(id,"rack","NET-01" if id == "HF-01" else "NET-02").accepted and session.terrestrial_command(id,"connect").accepted,"Acquire initial native target: " + id)
+		session.advance(3.0)
+		check(radio.is_linked() and radio.readings().last_verified_at == station.scenario_seconds(),"Initial target verified: " + id)
+		check(session.terrestrial_command(id,"query").accepted,"Request initial native report: " + id)
+		session.advance(12.0)
+		var report: Dictionary = radio.readings().last_report
+		check(report.get("source","") == first,"Initial report is source-specific: " + id)
+		check(session.terrestrial_command(id,"disconnect").accepted,"Drop before retune: " + id)
+		check(radio.readings().last_verified_at >= 0,"Disconnect preserves same-target historical verification: " + id)
+		var now := station.scenario_seconds()
+		check(session.terrestrial_command(id,"channel",second).accepted,"Change authored endpoint: " + id)
+		var reading := radio.readings()
+		check(reading.relay_id == second and reading.last_verified_at == -1 and reading.measurement.is_empty() and reading.handshake_seconds == 0 and not radio.network_uplink().linked,"Retune clears previous target verification: " + id)
+		check(reading.last_report == report and station.scenario_seconds() == now,"Retune preserves received source record without advancing time: " + id)
+		var before := station.export_state()
+		var restored := State.new(null,true,manifest)
+		var error := restored.restore_candidate(before)
+		check(error.is_empty() and restored.export_state() == before,"Retuned station and historical report restore exactly: " + error)
+		check(session.terrestrial_command(id,"connect").accepted,"Acquire second native target: " + id)
+		session.advance(3.0)
+		check(radio.is_linked() and radio.readings().last_verified_at == station.scenario_seconds() and radio.readings().last_report == report,"Second target establishes fresh verification without replacing history: " + id)
+	session.free()
+
+func _test_draft(manifest: Dictionary) -> void:
+	var begin := Time.get_ticks_usec()
+	var session := Session.new(null, false, manifest)
+	var station := session.state
+	var init_usec := Time.get_ticks_usec() - begin
+	var actual := station.external_world.directory()
+	var known := station.external_world.known_directory(station.known_orbits)
+	var sites := 0
+	var known_sites := 0
+	for id in manifest.actual.nodes:
+		check(actual.nodes.has(id), "Compiled ground node consumed: " + id)
+		if int(manifest.actual.nodes[id].dishes) > 0:
+			sites += 1
+		if not manifest.initial_known.nodes.has(id):
+			check(not known.nodes.has(id), "Hidden node excluded: " + id)
+	for id in manifest.initial_known.nodes:
+		if int(manifest.initial_known.nodes[id].dishes) > 0:
+			known_sites += 1
+	var sat_edges := 0
+	var known_sat_edges := 0
+	for id in actual.edges:
+		if id.begins_with("SAT:"):
+			sat_edges += 1
+		check(actual.nodes.has(actual.edges[id].a) and actual.nodes.has(actual.edges[id].b), "Actual edge endpoints")
+	for id in known.edges:
+		if id.begins_with("SAT:"):
+			known_sat_edges += 1
+		check(known.nodes.has(known.edges[id].a) and known.nodes.has(known.edges[id].b), "Known edge endpoints")
+	check(sat_edges == 20 * sites and known_sat_edges == 20 * known_sites, "Generated orbital edge count")
+	check(actual.nodes.size() == manifest.actual.nodes.size() + 22, "All orbital and ground nodes")
+	check(actual.edges.size() == manifest.actual.edges.size() + sat_edges + 4, "All actual compatible edges")
+	print("Authored scenario: %d actual / %d known nodes, %d actual / %d known edges, %d remote posts, %d native candidates; init %.2f ms" % [
+		actual.nodes.size(), known.nodes.size(), actual.edges.size(), known.edges.size(),
+		manifest.actual.posts.size(), manifest.actual.local_links.size(), init_usec / 1000.0])
+	_measure("owner-idle", station, 120)
+	# Exercise selectable online direct destinations without depending on
+	# the owner's provisional names, numbering or exact network structure.
+	var connected := 0
+	for id in ["HF-01", "VHF-01"]:
+		var radio := station.terrestrial_radio(id)
+		for channel in radio.available_channels():
+			if not manifest.actual.nodes.get(channel, {}).get("online", false):
+				continue
+			if radio.readings().channel != channel:
+				check(session.terrestrial_command(id, "channel", channel).accepted, "Select authored direct target")
+			var rack := "NET-01" if id == "HF-01" else "NET-02"
+			check(session.terrestrial_command(id, "rack", rack).accepted, "Assign authored rack")
+			check(session.terrestrial_command(id, "connect").accepted, "Connect authored uplink")
+			connected += 1
+			break
+	station.advance(3.0)
+	var linked := 0
+	for id in ["HF-01", "VHF-01"]:
+		if station.terrestrial_radio(id).is_linked():
+			linked += 1
+	check(linked == connected, "All selected authored online uplinks acquire")
+	_measure("owner-active-%d-uplinks" % linked, station, 120)
+	var snapshot := station.export_state()
+	var restored := State.new(null, true, manifest)
+	var problem := restored.restore_candidate(snapshot)
+	check(problem.is_empty() and restored.export_state() == snapshot, "Full owner snapshot round trip: " + problem)
+	_test_authored_files(session, manifest)
+	session.free()
+	_measure("legacy-idle", State.new(), 120)
+
+func _test_authored_files(session: Session, manifest: Dictionary) -> void:
+	var directory := "user://authored_save_test_%d" % OS.get_process_id()
+	var store := SaveStore.new(directory)
+	for slot in [1,2]:
+		for suffix in ["",".bak"]:
+			var path: String = store.slot_path(slot) + str(suffix)
+			if FileAccess.file_exists(path):
+				DirAccess.remove_absolute(ProjectSettings.globalize_path(path))
+	var identity := session.save_scenario_id()
+	var snapshot := session.state.export_state()
+	check(identity.begins_with(State.AUTHORED_SAVE_PREFIX) and identity != State.SAVE_SCENARIO_ID, "Distinct authored slot identity")
+	check(not session.save_game(1, false, store).ok, "Authored file save requires CONFIG pause")
+	session.set_config_paused(true)
+	var saved := session.save_game(1, false, store)
+	check(saved.ok, "Authored gameplay file save: " + str(saved.get("error","")))
+	if saved.ok:
+		check(store.slot_register(identity)[0].status == "AVAILABLE" and store.slot_register(State.SAVE_SCENARIO_ID)[0].status == "INVALID", "Authored slot incompatible with legacy")
+		var changed := manifest.duplicate(true)
+		changed.coverage_width = float(manifest.get("coverage_width", 960)) + 1.0
+		var other := Session.new(null, false, changed)
+		other.set_config_paused(true)
+		var other_before := other.state.export_state()
+		check(other.save_scenario_id() != identity and store.slot_register(other.save_scenario_id())[0].status == "INVALID", "Changed manifest slot incompatible")
+		check(not other.load_game(1, store).ok and other.state.export_state() == other_before, "Incompatible file leaves station unchanged")
+		other.free()
+		var corrupted := snapshot.duplicate(true)
+		corrupted.authored_scenario.digest = "wrong"
+		check(store.write_slot(2, SaveStore.envelope(identity, session.state.elapsed_seconds(), corrupted)).ok, "Mismatched owner digest fixture")
+		check(not session.load_game(2, store).ok and session.state.export_state() == snapshot, "Owner digest validated independently of slot identity")
+		session.set_time_rate(5)
+		session.set_config_paused(false)
+		session.advance(7.5)
+		session.set_config_paused(true)
+		var loaded := session.load_game(1, store)
+		check(loaded.ok and session.state.export_state() == snapshot and session.is_config_paused() and session.time_rate() == 5, "Authored file round trip retains exact state, pause and rate: " + str(loaded.get("error","")))
+		if loaded.ok:
+			var uninterrupted := State.new(null, true, manifest)
+			check(uninterrupted.restore_candidate(snapshot).is_empty(), "Continuation reference")
+			uninterrupted.advance(17.5)
+			session.set_config_paused(false)
+			session.advance(17.5)
+			check(session.state.export_state() == uninterrupted.export_state(), "Authored file continuation matches detached reference")
+	for slot in [1,2]:
+		for suffix in ["",".bak"]:
+			var path: String = store.slot_path(slot) + str(suffix)
+			if FileAccess.file_exists(path):
+				DirAccess.remove_absolute(ProjectSettings.globalize_path(path))
+	DirAccess.remove_absolute(ProjectSettings.globalize_path(directory))
+
+func _scale_manifest(size: int) -> Dictionary:
+	var nodes := {}
+	var edges := {}
+	for i in range(size):
+		var id := "SYN-%03d" % i
+		nodes[id] = _node("GATEWAY" if i % 4 == 0 else "RELAY", 864.0 + float(i % 40) * 35.0, 1 if i % 4 == 0 else 0)
+		if i > 0:
+			var a := "SYN-%03d" % (i - 1)
+			edges["GROUND:HF:%s:%s" % [a, id]] = _edge(a, id, "HF")
+			if i % 2 == 0:
+				edges["GROUND:VHF:%s:%s" % [a, id]] = _edge(a, id, "VHF")
+	return _manifest(nodes, edges, {"GROUND:HF:MERIDIAN:SYN-000": {"target": "SYN-000", "band": "HF", "rate": 128, "latency": 1}})
+
+func _benchmark(label: String, manifest: Dictionary, seconds: int) -> void:
+	var station := State.new(null, true, manifest)
+	_measure(label, station, seconds)
+
+func _measure(label: String, station: State, seconds: int) -> void:
+	var step_usec := 0
+	var map_usec := 0
+	var map_count := 0
+	for i in range(seconds):
+		var start := Time.get_ticks_usec()
+		station.advance(1.0)
+		step_usec += Time.get_ticks_usec() - start
+		if i % 5 == 0:
+			start = Time.get_ticks_usec()
+			var reading := station.network.map_readings()
+			map_usec += Time.get_ticks_usec() - start
+			map_count += 1
+			check(not reading.nodes.is_empty(), "Map projection nonempty")
+	print("Authored benchmark %s: %d ticks, %.2f steps/s, %.3f ms mean map projection (%d samples)" % [
+		label, seconds, seconds * 1000000.0 / maxf(1.0, step_usec), map_usec / (1000.0 * map_count), map_count])
+
+
+# Deliberately commissioned developer fixture. Pre-existing configuration
+# is seeded through exact request/ACK owner interfaces, not the player UI.
+# This isolates steady-state routing and concurrent transport from the
+# time required to manually establish dozens of compatible links.
+func _test_loaded(size: int) -> void:
+	var manifest := _scale_manifest(size)
+	manifest.actual.local_links["GROUND:VHF:MERIDIAN:SYN-000"] = {"target": "SYN-000", "band": "VHF", "rate": 2048, "latency": 1}
+	manifest.initial_known.local_links = manifest.actual.local_links.duplicate(true)
+	var station := State.new(null, true, manifest)
+	var now := station.scenario_seconds()
+	var config = station.network.configuration
+	for edge in manifest.initial_known.edges:
+		var request: Dictionary = config.request_change(edge, "ENABLED")
+		check(not request.is_empty(), "Loaded fixture configuration intent")
+		var ack: Dictionary = station.external_world.receive_connection_request(config.dispatch(edge, now), now)
+		check(config.receive_ack(ack, now), "Loaded fixture exact configuration ACK")
+	station.refresh_communications_power()
+	check(station.hf_link.configure_rack("NET-01") and station.vhf_link.configure_rack("NET-02"), "Loaded fixture racks")
+	station.refresh_communications_power()
+	check(station.hf_link.request_connect() and station.vhf_link.request_connect(), "Loaded fixture acquisition")
+	station.refresh_communications_power()
+	station.advance(3.0)
+	check(station.hf_link.is_linked() and station.vhf_link.is_linked(), "Loaded fixture linked")
+	var candidates := station.reconstructed_network_candidates()
+	check(candidates.has("SYN-%03d" % (size - 1)), "Loaded full ground chain routable")
+	# Reference and cached searches use the exact same immutable topology.
+	var target := "SYN-%03d" % (size - 1)
+	station.network.force_uncached_ground_scopes_for_test = true
+	var reference := station.reconstructed_network_candidates()
+	station.network.force_uncached_ground_scopes_for_test = false
+	check(candidates == reference, "Cached ground candidate identity/order equivalence")
+	if candidates.has(target):
+		candidates[target][0].rate = 1
+		check(station.reconstructed_network_candidates() == reference, "Caller cannot mutate retained candidates")
+
+	_measure("synthetic-loaded-%d" % size, station, 120)
+	var snapshot := station.export_state()
+	var partitioned := State.new(null, true, manifest)
+	var bulk := State.new(null, true, manifest)
+	var error := partitioned.restore_candidate(snapshot)
+	check(error.is_empty(), "Loaded partition restore: " + error)
+	error = bulk.restore_candidate(snapshot)
+	check(error.is_empty(), "Loaded bulk restore: " + error)
+	if not error.is_empty():
+		return
+	# Same authoritative timeline; 5-second batches approximate 5x stepping
+	# boundaries, not measured interactive FPS or a sleep wake-policy test.
+	var start := Time.get_ticks_usec()
+	for i in range(12):
+		partitioned.advance(5.0)
+	var partition_usec := Time.get_ticks_usec() - start
+	start = Time.get_ticks_usec()
+	bulk.network.force_uncached_ground_scopes_for_test = true
+	bulk.advance(60.0)
+	var bulk_usec := Time.get_ticks_usec() - start
+	check(partitioned.export_state() == bulk.export_state(), "Loaded partition/bulk deterministic state")
+	check(partitioned.network.map_readings() == bulk.network.map_readings(), "Loaded map projection equivalence")
+	print("Authored loaded comparison %d: 60 s in %.2f ms (cached 5s batches), %.2f ms (uncached bulk)" % [size, partition_usec / 1000.0, bulk_usec / 1000.0])
+	# Pending disable is a local eligibility change even before ACK. Compare
+	# against the reference immediately and after an exact timed boundary.
+	var cut := "GROUND:HF:SYN-000:SYN-001"
+	check(not station.network.configuration.request_change(cut, "DISABLED").is_empty(), "Withdraw configured edge")
+	var changed := station.reconstructed_network_candidates()
+	station.network.force_uncached_ground_scopes_for_test = true
+	check(changed == station.reconstructed_network_candidates() and not changed.has(target), "Configuration change invalidates ground scope")
+	station.network.force_uncached_ground_scopes_for_test = false
+	station.refresh_communications_power()
+	station.advance(1.0)
+	check(not station.reconstructed_network_candidates().has(target), "Withdrawn link cannot return via cached scope")
+

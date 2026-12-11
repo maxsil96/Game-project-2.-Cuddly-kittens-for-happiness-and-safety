@@ -111,7 +111,7 @@ var _control_commands: Dictionary = {}
 const PARENTS := {"logistics": "home", "logistics_warehouse": "logistics", "logistics_reclamation": "logistics", "logistics_service": "logistics", "logistics_diagnostics": "logistics_service", "logistics_schedule": "logistics_service", "data": "home", "data_record": "data", "data_software": "data", "alerts": "home", "settings": "home", "electrical": "home",
 	"communications": "home", "equipment": "communications", "diagnostics": "electrical", "auxiliary": "electrical",
 	"power_management": "electrical", "electrical_control": "electrical",
-	"distribution": "electrical", "hf_link": "communications",
+	"distribution": "electrical", "hf_link": "communications", "vhf_link": "communications",
 	"satellite": "communications", "satellite_data": "satellite", "network": "communications", "remote_node": "network", "catalogue": "communications"}
 var page := "home"
 var _notice := ""
@@ -198,7 +198,17 @@ func _ready() -> void:
 	if error != OK and error != ERR_FILE_NOT_FOUND:
 		_notice = "PREFERENCES UNREADABLE — DEFAULTS LOADED"
 	if station_session == null:
-		station_session = Session.new(null, true)
+		# The authored layout is the development-game default; injected test
+		# sessions and an explicit legacy command-line switch retain the old fixture.
+		var manifest := {}
+		if not OS.get_cmdline_user_args().has("--legacy-network"):
+			var parsed: Variant = JSON.parse_string(FileAccess.get_file_as_string("res://simulation/communications/authored_network.json"))
+			if not parsed is Dictionary or parsed.get("schema_version") != 1:
+				push_error("Authored network resource missing or invalid")
+				get_tree().quit(1)
+				return
+			manifest = parsed
+		station_session = Session.new(null, true, manifest)
 	add_child(station_session)
 	station_session.readings_changed.connect(_refresh_overview)
 	_baked_rendering_requested = default_baked_rendering(OS.get_cmdline_user_args(), DisplayServer.get_name() != "headless")
@@ -465,6 +475,8 @@ func _remember_workspace() -> void:
 		position["selection"] = _communications.selected_id
 		if _communications is CommunicationsOverview:
 			position["deselected"] = (_communications as CommunicationsOverview)._explicitly_deselected
+	if is_instance_valid(_hf_link):
+		position["selection"] = _hf_link.radio_id
 	if is_instance_valid(_satellite):
 		position["selection"] = _satellite.terminal_id
 		_satellite_show_leo = _satellite.show_leo
@@ -524,11 +536,13 @@ func _switch_subsystem(destination: String) -> void:
 			if not _distribution_target.is_empty() and not station_session.state.electrical.readings().feeders.any(func(unit: Dictionary) -> bool: return unit.id == _distribution_target):
 				_distribution_target = ""
 			_feeder_selections[_distribution_target] = position.get("selection", "")
-		"communications", "equipment", "satellite", "satellite_data":
+		"communications", "equipment", "satellite", "satellite_data", "hf_link", "vhf_link":
 			_communications_selection = position.get("selection", _communications_selection)
 			if instrument in ["satellite", "satellite_data"] and _communications_selection not in ["SAT-01", "SAT-02"]:
 				instrument = destination
 				_communications_selection = ""
+			if instrument == "vhf_link" and station_session.state.vhf_link == null:
+				instrument = destination
 		"catalogue":
 			_catalogue_selection = position.get("selection", _catalogue_selection)
 			_catalogue_terminal = position.get("terminal", _catalogue_terminal)
@@ -915,6 +929,7 @@ func _render_page() -> void:
 	elif page in ["communications", "equipment"]:
 		if page == "communications":
 			var comms_overview := CommunicationsOverview.new(preferences.palette, _communications_selection)
+			comms_overview.authored_radios = station_session.state.vhf_link != null
 			comms_overview.shared_resources = _presentation_resources
 			comms_overview.draw_profiler_source = Callable(station_session.state, "get").bind("profiler")
 			comms_overview._explicitly_deselected = resume.get("deselected", false)
@@ -1005,8 +1020,13 @@ func _render_page() -> void:
 		_refresh_remote_map()
 		_update_status()
 		return
-	elif page == "hf_link":
-		_hf_link = HFLinkPage.new(preferences.palette)
+	elif page in ["hf_link","vhf_link"]:
+		var terminal := "VHF-01" if page == "vhf_link" else "HF-01"
+		if station_session.state.terrestrial_radio(terminal) == null:
+			page = "communications"
+			_render()
+			return
+		_hf_link = HFLinkPage.new(preferences.palette,terminal)
 		_hf_link.size_flags_vertical = Control.SIZE_EXPAND_FILL
 		shell.content.add_child(_hf_link)
 		_hf_link.command_requested.connect(_hf_pointer_command.bind(_hf_link))
@@ -1180,8 +1200,10 @@ func _comms_rack_conditions(terminal: String) -> Dictionary:
 	var conditions := {}
 	for rack in ["NET-01","NET-02"]:
 		var owner := ""
-		if state.hf_link.active() and state.hf_link.assigned_rack() == rack:
-			owner = "HF-01"
+		for id in ["HF-01","VHF-01"]:
+			var radio = state.terrestrial_radio(id)
+			if radio != null and radio.active() and radio.assigned_rack() == rack:
+				owner = id
 		for id in ["SAT-01","SAT-02"]:
 			var session = state.satellites.data_session(id)
 			if session.active() and session.rack == rack:
@@ -1309,7 +1331,8 @@ func _refresh_overview() -> void:
 		if capture != null:
 			capture.end_scope()
 			capture.begin_scope("ui.comms_refresh")
-		_communications.refresh(devices, supply, hf, now, satellite)
+		var vhf: Dictionary = station_session.state.vhf_link.readings() if station_session.state.vhf_link != null else {}
+		_communications.refresh(devices, supply, hf, now, satellite, vhf)
 		if _communications is CommunicationsOverview:
 			(_communications as CommunicationsOverview).refresh_network({"pending": station_session.state.network.pending_exchange_readings()})
 			(_communications as CommunicationsOverview).refresh_live(station_session.state.communications_traffic(), active_alerts)
@@ -1318,7 +1341,8 @@ func _refresh_overview() -> void:
 			capture.end_scope()
 			capture.end_scope()
 	if is_instance_valid(_hf_link):
-		_hf_link.refresh(station_session.state.hf_link.readings(), station_session.state.scenario_seconds(),_comms_rack_conditions("HF-01"),station_session.state.communications_traffic())
+		var terminal := _hf_link.radio_id
+		_hf_link.refresh(station_session.state.terrestrial_radio(terminal).readings(), station_session.state.scenario_seconds(),_comms_rack_conditions(terminal),station_session.state.communications_traffic())
 		_update_hf_slots()
 	if is_instance_valid(_satellite):
 		_satellite.refresh(station_session.state.satellites.readings(station_session.state.scenario_seconds()),
@@ -1535,6 +1559,8 @@ func _valid_alert_destination(destination: Dictionary) -> bool:
 			return target.is_empty() or not station_session.state.communications.equipment_reading(target).is_empty()
 		if instrument == "hf_link":
 			return target == "HF-01"
+		if instrument == "vhf_link":
+			return target == "VHF-01" and station_session.state.vhf_link != null
 		return instrument in ["satellite", "satellite_data"] and target in ["SAT-01", "SAT-02"]
 	if system == "logistics":
 		return instrument == "maintenance" and target == "RCL-01"
@@ -2361,7 +2387,7 @@ func _open_session_view() -> void:
 	if page != "settings" or _quit_confirmation or _session_view_open or _debug_view_open or not station_session.logistics_debug_preset().is_empty():
 		return
 	_session_view_open = true
-	_session_slots = _save_store.slot_register(StationState.SAVE_SCENARIO_ID)
+	_session_slots = _save_store.slot_register(station_session.save_scenario_id())
 	_render()
 
 func _cancel_session() -> void:
@@ -2369,7 +2395,7 @@ func _cancel_session() -> void:
 		return
 	if not _session_confirmation.is_empty():
 		_session_confirmation = ""
-		_session_slots = _save_store.slot_register(StationState.SAVE_SCENARIO_ID)
+		_session_slots = _save_store.slot_register(station_session.save_scenario_id())
 	else:
 		_clear_session_view()
 	_render()
@@ -2378,7 +2404,7 @@ func _request_session_operation(operation: String) -> void:
 	if page != "settings" or not _session_view_open or not _session_confirmation.is_empty():
 		return
 	# Refresh the selected slot before offering a destructive confirmation.
-	_session_slots = _save_store.slot_register(StationState.SAVE_SCENARIO_ID)
+	_session_slots = _save_store.slot_register(station_session.save_scenario_id())
 	var info: Dictionary = _session_slots[_save_slot - 1]
 	_session_feedback = ""
 	if operation == "save":
@@ -2397,7 +2423,7 @@ func _request_session_operation(operation: String) -> void:
 func _confirm_session() -> void:
 	if page != "settings" or not _session_view_open or _session_confirmation.is_empty():
 		return
-	var current := _save_store.slot_register(StationState.SAVE_SCENARIO_ID)
+	var current := _save_store.slot_register(station_session.save_scenario_id())
 	var previous: Dictionary = _session_slots[_save_slot - 1]
 	var operation := _session_confirmation
 	_session_confirmation = ""
@@ -2423,13 +2449,13 @@ func _execute_session_operation(operation: String, expected_identity: Dictionary
 		_session_feedback += " / RECOVERY COPY"
 	if result.ok and result.get("backup_retained", false):
 		_session_feedback += " / BACKUP RETAINED"
-	_session_slots = _save_store.slot_register(StationState.SAVE_SCENARIO_ID)
+	_session_slots = _save_store.slot_register(station_session.save_scenario_id())
 	_render()
 
 func _refresh_save_slots() -> void:
 	if page != "settings" or not _session_view_open or not _session_confirmation.is_empty():
 		return
-	_session_slots = _save_store.slot_register(StationState.SAVE_SCENARIO_ID)
+	_session_slots = _save_store.slot_register(station_session.save_scenario_id())
 	_session_feedback = "SLOT REGISTER REFRESHED"
 	_session_failed = false
 	_render()
@@ -2665,7 +2691,7 @@ func _dispatch_communications(slot: int) -> void:
 func _dispatch_equipment_pointer(command: Dictionary, source: CommunicationsPage) -> void:
 	if page != "equipment" or not is_instance_valid(source) or source != _communications or not source.is_visible_in_tree() or command not in source.command_slots().values():
 		return
-	if command.action in ["hf_link", "satellite"]:
+	if command.action in ["hf_link", "vhf_link", "satellite"]:
 		_communications_selection = command.target
 		page = command.action
 		_render()
@@ -2687,7 +2713,7 @@ func _dispatch_comms_pointer(command: Dictionary, source: CommunicationsOverview
 			if action == "catalogue":
 				_open_catalogue(target)
 				return
-			if (action in ["satellite","satellite_data"] and target in ["SAT-01","SAT-02"]) or (action == "hf_link" and target == "HF-01") or (action == "equipment" and not station_session.state.communications.equipment_reading(target).is_empty()):
+			if (action in ["satellite","satellite_data"] and target in ["SAT-01","SAT-02"]) or (action == "hf_link" and target == "HF-01") or (action == "vhf_link" and target == "VHF-01" and station_session.state.vhf_link != null) or (action == "equipment" and not station_session.state.communications.equipment_reading(target).is_empty()):
 				_communications_selection = target
 				page = action
 				_render()
@@ -2695,7 +2721,7 @@ func _dispatch_comms_pointer(command: Dictionary, source: CommunicationsOverview
 		"equipment":
 			result = station_session.communications_command(command.action, command.target)
 		"hf":
-			result = station_session.hf_command(command.action, command.value)
+			result = station_session.terrestrial_command(command.target, command.action, command.value)
 		"satellite":
 			result = station_session.satellite_command(command.action, command.target, command.value)
 		"data":
@@ -2726,15 +2752,15 @@ func _dispatch_hf(slot: int) -> void:
 	_hf_link.execute_command(_hf_commands[slot])
 
 func _hf_pointer_command(command: Dictionary, source: HFLinkPage) -> void:
-	if page != "hf_link" or not is_instance_valid(_hf_link) or source != _hf_link or not source._choice_key.is_empty():
+	if page not in ["hf_link","vhf_link"] or not is_instance_valid(_hf_link) or source != _hf_link or not source._choice_key.is_empty():
 		return
-	var result := station_session.hf_command(command.action, command.value)
+	var result := station_session.terrestrial_command(source.radio_id,command.action, command.value)
 	_hf_link.show_result(result)
 
 func _hf_overview_requested(source: HFLinkPage) -> void:
-	if page != "hf_link" or not is_instance_valid(_hf_link) or source != _hf_link:
+	if page not in ["hf_link","vhf_link"] or not is_instance_valid(_hf_link) or source != _hf_link:
 		return
-	_communications_selection = "HF-01"
+	_communications_selection = source.radio_id
 	page = "communications"
 	_render()
 

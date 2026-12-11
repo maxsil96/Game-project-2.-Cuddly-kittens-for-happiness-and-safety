@@ -130,6 +130,9 @@ static func contact_at(windows: Array, now: int, offset: int = 0) -> Dictionary:
 	return result
 
 # Known local contact timing only. No analytic pointing or marker allocation.
+func local_cycle_windows(id: String) -> Array:
+	return _records.get(id, {}).get("windows", []).duplicate(true)
+
 func contact_window(id: String, now: int) -> Dictionary:
 	if not _records.has(id):
 		return {}

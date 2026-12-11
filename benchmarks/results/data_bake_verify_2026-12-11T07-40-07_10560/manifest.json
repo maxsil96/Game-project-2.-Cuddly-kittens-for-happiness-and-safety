@@ -1,0 +1,7173 @@
+{
+	"cases": [
+		{
+			"context": "data_dashboard",
+			"first_coverage": {
+				"baked": 6,
+				"counts": {
+					"baked": 6
+				},
+				"requested": true,
+				"total": 6
+			},
+			"first_max_delta": 0,
+			"outside_exact": true,
+			"palette": "phosphor",
+			"settled_coverage": {
+				"baked": 6,
+				"counts": {
+					"baked": 6
+				},
+				"requested": true,
+				"total": 6
+			},
+			"settled_max_delta": 0,
+			"visual": [
+				false,
+				false,
+				false
+			]
+		},
+		{
+			"context": "data_dashboard",
+			"first_coverage": {
+				"baked": 6,
+				"counts": {
+					"baked": 6
+				},
+				"requested": true,
+				"total": 6
+			},
+			"first_max_delta": 0,
+			"outside_exact": true,
+			"palette": "phosphor",
+			"settled_coverage": {
+				"baked": 6,
+				"counts": {
+					"baked": 6
+				},
+				"requested": true,
+				"total": 6
+			},
+			"settled_max_delta": 0,
+			"visual": [
+				false,
+				true,
+				false
+			]
+		},
+		{
+			"context": "data_dashboard",
+			"first_coverage": {
+				"baked": 6,
+				"counts": {
+					"baked": 6
+				},
+				"requested": true,
+				"total": 6
+			},
+			"first_max_delta": 0,
+			"outside_exact": true,
+			"palette": "phosphor",
+			"settled_coverage": {
+				"baked": 6,
+				"counts": {
+					"baked": 6
+				},
+				"requested": true,
+				"total": 6
+			},
+			"settled_max_delta": 0,
+			"visual": [
+				true,
+				false,
+				false
+			]
+		},
+		{
+			"context": "data_dashboard",
+			"first_coverage": {
+				"baked": 6,
+				"counts": {
+					"baked": 6
+				},
+				"requested": true,
+				"total": 6
+			},
+			"first_max_delta": 0,
+			"outside_exact": true,
+			"palette": "phosphor",
+			"settled_coverage": {
+				"baked": 6,
+				"counts": {
+					"baked": 6
+				},
+				"requested": true,
+				"total": 6
+			},
+			"settled_max_delta": 0,
+			"visual": [
+				false,
+				false,
+				true
+			]
+		},
+		{
+			"context": "data_dashboard",
+			"first_coverage": {
+				"baked": 6,
+				"counts": {
+					"baked": 6
+				},
+				"requested": true,
+				"total": 6
+			},
+			"first_max_delta": 0,
+			"outside_exact": true,
+			"palette": "phosphor",
+			"settled_coverage": {
+				"baked": 6,
+				"counts": {
+					"baked": 6
+				},
+				"requested": true,
+				"total": 6
+			},
+			"settled_max_delta": 0,
+			"visual": [
+				false,
+				true,
+				true
+			]
+		},
+		{
+			"context": "data_dashboard",
+			"first_coverage": {
+				"baked": 6,
+				"counts": {
+					"baked": 6
+				},
+				"requested": true,
+				"total": 6
+			},
+			"first_max_delta": 0,
+			"outside_exact": true,
+			"palette": "phosphor",
+			"settled_coverage": {
+				"baked": 6,
+				"counts": {
+					"baked": 6
+				},
+				"requested": true,
+				"total": 6
+			},
+			"settled_max_delta": 0,
+			"visual": [
+				true,
+				false,
+				true
+			]
+		},
+		{
+			"context": "data_dashboard",
+			"geometry_fallback": "geometry_mismatch",
+			"palette": "phosphor",
+			"recovered": {
+				"baked": 6,
+				"counts": {
+					"baked": 6
+				},
+				"requested": true,
+				"total": 6
+			}
+		},
+		{
+			"context": "data_browser",
+			"first_coverage": {
+				"baked": 6,
+				"counts": {
+					"baked": 6
+				},
+				"requested": true,
+				"total": 6
+			},
+			"first_max_delta": 0,
+			"outside_exact": true,
+			"palette": "phosphor",
+			"settled_coverage": {
+				"baked": 6,
+				"counts": {
+					"baked": 6
+				},
+				"requested": true,
+				"total": 6
+			},
+			"settled_max_delta": 0,
+			"visual": [
+				false,
+				false,
+				false
+			]
+		},
+		{
+			"context": "data_browser",
+			"first_coverage": {
+				"baked": 6,
+				"counts": {
+					"baked": 6
+				},
+				"requested": true,
+				"total": 6
+			},
+			"first_max_delta": 0,
+			"outside_exact": true,
+			"palette": "phosphor",
+			"settled_coverage": {
+				"baked": 6,
+				"counts": {
+					"baked": 6
+				},
+				"requested": true,
+				"total": 6
+			},
+			"settled_max_delta": 0,
+			"visual": [
+				false,
+				true,
+				false
+			]
+		},
+		{
+			"context": "data_browser",
+			"first_coverage": {
+				"baked": 6,
+				"counts": {
+					"baked": 6
+				},
+				"requested": true,
+				"total": 6
+			},
+			"first_max_delta": 0,
+			"outside_exact": true,
+			"palette": "phosphor",
+			"settled_coverage": {
+				"baked": 6,
+				"counts": {
+					"baked": 6
+				},
+				"requested": true,
+				"total": 6
+			},
+			"settled_max_delta": 0,
+			"visual": [
+				true,
+				false,
+				false
+			]
+		},
+		{
+			"context": "data_browser",
+			"first_coverage": {
+				"baked": 6,
+				"counts": {
+					"baked": 6
+				},
+				"requested": true,
+				"total": 6
+			},
+			"first_max_delta": 0,
+			"outside_exact": true,
+			"palette": "phosphor",
+			"settled_coverage": {
+				"baked": 6,
+				"counts": {
+					"baked": 6
+				},
+				"requested": true,
+				"total": 6
+			},
+			"settled_max_delta": 0,
+			"visual": [
+				false,
+				false,
+				true
+			]
+		},
+		{
+			"context": "data_browser",
+			"first_coverage": {
+				"baked": 6,
+				"counts": {
+					"baked": 6
+				},
+				"requested": true,
+				"total": 6
+			},
+			"first_max_delta": 0,
+			"outside_exact": true,
+			"palette": "phosphor",
+			"settled_coverage": {
+				"baked": 6,
+				"counts": {
+					"baked": 6
+				},
+				"requested": true,
+				"total": 6
+			},
+			"settled_max_delta": 0,
+			"visual": [
+				false,
+				true,
+				true
+			]
+		},
+		{
+			"context": "data_browser",
+			"first_coverage": {
+				"baked": 6,
+				"counts": {
+					"baked": 6
+				},
+				"requested": true,
+				"total": 6
+			},
+			"first_max_delta": 0,
+			"outside_exact": true,
+			"palette": "phosphor",
+			"settled_coverage": {
+				"baked": 6,
+				"counts": {
+					"baked": 6
+				},
+				"requested": true,
+				"total": 6
+			},
+			"settled_max_delta": 0,
+			"visual": [
+				true,
+				false,
+				true
+			]
+		},
+		{
+			"context": "data_browser",
+			"geometry_fallback": "geometry_mismatch",
+			"palette": "phosphor",
+			"recovered": {
+				"baked": 6,
+				"counts": {
+					"baked": 6
+				},
+				"requested": true,
+				"total": 6
+			}
+		},
+		{
+			"context": "data_reader",
+			"first_coverage": {
+				"baked": 6,
+				"counts": {
+					"baked": 6
+				},
+				"requested": true,
+				"total": 6
+			},
+			"first_max_delta": 0,
+			"outside_exact": true,
+			"palette": "phosphor",
+			"settled_coverage": {
+				"baked": 6,
+				"counts": {
+					"baked": 6
+				},
+				"requested": true,
+				"total": 6
+			},
+			"settled_max_delta": 0,
+			"visual": [
+				false,
+				false,
+				false
+			]
+		},
+		{
+			"context": "data_reader",
+			"first_coverage": {
+				"baked": 6,
+				"counts": {
+					"baked": 6
+				},
+				"requested": true,
+				"total": 6
+			},
+			"first_max_delta": 0,
+			"outside_exact": true,
+			"palette": "phosphor",
+			"settled_coverage": {
+				"baked": 6,
+				"counts": {
+					"baked": 6
+				},
+				"requested": true,
+				"total": 6
+			},
+			"settled_max_delta": 0,
+			"visual": [
+				false,
+				true,
+				false
+			]
+		},
+		{
+			"context": "data_reader",
+			"first_coverage": {
+				"baked": 6,
+				"counts": {
+					"baked": 6
+				},
+				"requested": true,
+				"total": 6
+			},
+			"first_max_delta": 0,
+			"outside_exact": true,
+			"palette": "phosphor",
+			"settled_coverage": {
+				"baked": 6,
+				"counts": {
+					"baked": 6
+				},
+				"requested": true,
+				"total": 6
+			},
+			"settled_max_delta": 0,
+			"visual": [
+				true,
+				false,
+				false
+			]
+		},
+		{
+			"context": "data_reader",
+			"first_coverage": {
+				"baked": 6,
+				"counts": {
+					"baked": 6
+				},
+				"requested": true,
+				"total": 6
+			},
+			"first_max_delta": 0,
+			"outside_exact": true,
+			"palette": "phosphor",
+			"settled_coverage": {
+				"baked": 6,
+				"counts": {
+					"baked": 6
+				},
+				"requested": true,
+				"total": 6
+			},
+			"settled_max_delta": 0,
+			"visual": [
+				false,
+				false,
+				true
+			]
+		},
+		{
+			"context": "data_reader",
+			"first_coverage": {
+				"baked": 6,
+				"counts": {
+					"baked": 6
+				},
+				"requested": true,
+				"total": 6
+			},
+			"first_max_delta": 0,
+			"outside_exact": true,
+			"palette": "phosphor",
+			"settled_coverage": {
+				"baked": 6,
+				"counts": {
+					"baked": 6
+				},
+				"requested": true,
+				"total": 6
+			},
+			"settled_max_delta": 0,
+			"visual": [
+				false,
+				true,
+				true
+			]
+		},
+		{
+			"context": "data_reader",
+			"first_coverage": {
+				"baked": 6,
+				"counts": {
+					"baked": 6
+				},
+				"requested": true,
+				"total": 6
+			},
+			"first_max_delta": 0,
+			"outside_exact": true,
+			"palette": "phosphor",
+			"settled_coverage": {
+				"baked": 6,
+				"counts": {
+					"baked": 6
+				},
+				"requested": true,
+				"total": 6
+			},
+			"settled_max_delta": 0,
+			"visual": [
+				true,
+				false,
+				true
+			]
+		},
+		{
+			"acquisition_before": {
+				"attempts": 6,
+				"last": {
+					"bind_us": 123,
+					"exists_us": 9,
+					"hash_cache_hit": true,
+					"hash_us": 2,
+					"regions_us": 71,
+					"resource_us": 14,
+					"total_us": 253,
+					"valid": true
+				},
+				"releases": 5,
+				"retained_slots": 6
+			},
+			"context": "expand_collapse",
+			"hidden": {
+				"baked": 0,
+				"counts": {},
+				"requested": true,
+				"total": 0
+			},
+			"hidden_resources": {
+				"attempts": 6,
+				"last": {
+					"bind_us": 123,
+					"exists_us": 9,
+					"hash_cache_hit": true,
+					"hash_us": 2,
+					"regions_us": 71,
+					"resource_us": 14,
+					"total_us": 253,
+					"valid": true
+				},
+				"releases": 6,
+				"retained_slots": 0
+			},
+			"palette": "phosphor",
+			"recovered": {
+				"baked": 6,
+				"counts": {
+					"baked": 6
+				},
+				"requested": true,
+				"total": 6
+			},
+			"recovered_resources": {
+				"attempts": 7,
+				"last": {
+					"bind_us": 74,
+					"exists_us": 8,
+					"hash_cache_hit": true,
+					"hash_us": 2,
+					"regions_us": 49,
+					"resource_us": 10,
+					"total_us": 167,
+					"valid": true
+				},
+				"releases": 6,
+				"retained_slots": 6
+			}
+		},
+		{
+			"context": "data_reader",
+			"geometry_fallback": "geometry_mismatch",
+			"palette": "phosphor",
+			"recovered": {
+				"baked": 6,
+				"counts": {
+					"baked": 6
+				},
+				"requested": true,
+				"total": 6
+			}
+		},
+		{
+			"context": "data_dashboard",
+			"first_coverage": {
+				"baked": 6,
+				"counts": {
+					"baked": 6
+				},
+				"requested": true,
+				"total": 6
+			},
+			"first_max_delta": 0,
+			"outside_exact": true,
+			"palette": "amber",
+			"settled_coverage": {
+				"baked": 6,
+				"counts": {
+					"baked": 6
+				},
+				"requested": true,
+				"total": 6
+			},
+			"settled_max_delta": 0,
+			"visual": [
+				false,
+				false,
+				false
+			]
+		},
+		{
+			"context": "data_dashboard",
+			"first_coverage": {
+				"baked": 6,
+				"counts": {
+					"baked": 6
+				},
+				"requested": true,
+				"total": 6
+			},
+			"first_max_delta": 0,
+			"outside_exact": true,
+			"palette": "amber",
+			"settled_coverage": {
+				"baked": 6,
+				"counts": {
+					"baked": 6
+				},
+				"requested": true,
+				"total": 6
+			},
+			"settled_max_delta": 0,
+			"visual": [
+				false,
+				true,
+				false
+			]
+		},
+		{
+			"context": "data_dashboard",
+			"first_coverage": {
+				"baked": 6,
+				"counts": {
+					"baked": 6
+				},
+				"requested": true,
+				"total": 6
+			},
+			"first_max_delta": 0,
+			"outside_exact": true,
+			"palette": "amber",
+			"settled_coverage": {
+				"baked": 6,
+				"counts": {
+					"baked": 6
+				},
+				"requested": true,
+				"total": 6
+			},
+			"settled_max_delta": 0,
+			"visual": [
+				true,
+				false,
+				false
+			]
+		},
+		{
+			"context": "data_dashboard",
+			"first_coverage": {
+				"baked": 6,
+				"counts": {
+					"baked": 6
+				},
+				"requested": true,
+				"total": 6
+			},
+			"first_max_delta": 0,
+			"outside_exact": true,
+			"palette": "amber",
+			"settled_coverage": {
+				"baked": 6,
+				"counts": {
+					"baked": 6
+				},
+				"requested": true,
+				"total": 6
+			},
+			"settled_max_delta": 0,
+			"visual": [
+				false,
+				false,
+				true
+			]
+		},
+		{
+			"context": "data_dashboard",
+			"first_coverage": {
+				"baked": 6,
+				"counts": {
+					"baked": 6
+				},
+				"requested": true,
+				"total": 6
+			},
+			"first_max_delta": 0,
+			"outside_exact": true,
+			"palette": "amber",
+			"settled_coverage": {
+				"baked": 6,
+				"counts": {
+					"baked": 6
+				},
+				"requested": true,
+				"total": 6
+			},
+			"settled_max_delta": 0,
+			"visual": [
+				false,
+				true,
+				true
+			]
+		},
+		{
+			"context": "data_dashboard",
+			"first_coverage": {
+				"baked": 6,
+				"counts": {
+					"baked": 6
+				},
+				"requested": true,
+				"total": 6
+			},
+			"first_max_delta": 0,
+			"outside_exact": true,
+			"palette": "amber",
+			"settled_coverage": {
+				"baked": 6,
+				"counts": {
+					"baked": 6
+				},
+				"requested": true,
+				"total": 6
+			},
+			"settled_max_delta": 0,
+			"visual": [
+				true,
+				false,
+				true
+			]
+		},
+		{
+			"context": "data_dashboard",
+			"geometry_fallback": "geometry_mismatch",
+			"palette": "amber",
+			"recovered": {
+				"baked": 6,
+				"counts": {
+					"baked": 6
+				},
+				"requested": true,
+				"total": 6
+			}
+		},
+		{
+			"context": "data_browser",
+			"first_coverage": {
+				"baked": 6,
+				"counts": {
+					"baked": 6
+				},
+				"requested": true,
+				"total": 6
+			},
+			"first_max_delta": 0,
+			"outside_exact": true,
+			"palette": "amber",
+			"settled_coverage": {
+				"baked": 6,
+				"counts": {
+					"baked": 6
+				},
+				"requested": true,
+				"total": 6
+			},
+			"settled_max_delta": 0,
+			"visual": [
+				false,
+				false,
+				false
+			]
+		},
+		{
+			"context": "data_browser",
+			"first_coverage": {
+				"baked": 6,
+				"counts": {
+					"baked": 6
+				},
+				"requested": true,
+				"total": 6
+			},
+			"first_max_delta": 0,
+			"outside_exact": true,
+			"palette": "amber",
+			"settled_coverage": {
+				"baked": 6,
+				"counts": {
+					"baked": 6
+				},
+				"requested": true,
+				"total": 6
+			},
+			"settled_max_delta": 0,
+			"visual": [
+				false,
+				true,
+				false
+			]
+		},
+		{
+			"context": "data_browser",
+			"first_coverage": {
+				"baked": 6,
+				"counts": {
+					"baked": 6
+				},
+				"requested": true,
+				"total": 6
+			},
+			"first_max_delta": 0,
+			"outside_exact": true,
+			"palette": "amber",
+			"settled_coverage": {
+				"baked": 6,
+				"counts": {
+					"baked": 6
+				},
+				"requested": true,
+				"total": 6
+			},
+			"settled_max_delta": 0,
+			"visual": [
+				true,
+				false,
+				false
+			]
+		},
+		{
+			"context": "data_browser",
+			"first_coverage": {
+				"baked": 6,
+				"counts": {
+					"baked": 6
+				},
+				"requested": true,
+				"total": 6
+			},
+			"first_max_delta": 0,
+			"outside_exact": true,
+			"palette": "amber",
+			"settled_coverage": {
+				"baked": 6,
+				"counts": {
+					"baked": 6
+				},
+				"requested": true,
+				"total": 6
+			},
+			"settled_max_delta": 0,
+			"visual": [
+				false,
+				false,
+				true
+			]
+		},
+		{
+			"context": "data_browser",
+			"first_coverage": {
+				"baked": 6,
+				"counts": {
+					"baked": 6
+				},
+				"requested": true,
+				"total": 6
+			},
+			"first_max_delta": 0,
+			"outside_exact": true,
+			"palette": "amber",
+			"settled_coverage": {
+				"baked": 6,
+				"counts": {
+					"baked": 6
+				},
+				"requested": true,
+				"total": 6
+			},
+			"settled_max_delta": 0,
+			"visual": [
+				false,
+				true,
+				true
+			]
+		},
+		{
+			"context": "data_browser",
+			"first_coverage": {
+				"baked": 6,
+				"counts": {
+					"baked": 6
+				},
+				"requested": true,
+				"total": 6
+			},
+			"first_max_delta": 0,
+			"outside_exact": true,
+			"palette": "amber",
+			"settled_coverage": {
+				"baked": 6,
+				"counts": {
+					"baked": 6
+				},
+				"requested": true,
+				"total": 6
+			},
+			"settled_max_delta": 0,
+			"visual": [
+				true,
+				false,
+				true
+			]
+		},
+		{
+			"context": "data_browser",
+			"geometry_fallback": "geometry_mismatch",
+			"palette": "amber",
+			"recovered": {
+				"baked": 6,
+				"counts": {
+					"baked": 6
+				},
+				"requested": true,
+				"total": 6
+			}
+		},
+		{
+			"context": "data_reader",
+			"first_coverage": {
+				"baked": 6,
+				"counts": {
+					"baked": 6
+				},
+				"requested": true,
+				"total": 6
+			},
+			"first_max_delta": 0,
+			"outside_exact": true,
+			"palette": "amber",
+			"settled_coverage": {
+				"baked": 6,
+				"counts": {
+					"baked": 6
+				},
+				"requested": true,
+				"total": 6
+			},
+			"settled_max_delta": 0,
+			"visual": [
+				false,
+				false,
+				false
+			]
+		},
+		{
+			"context": "data_reader",
+			"first_coverage": {
+				"baked": 6,
+				"counts": {
+					"baked": 6
+				},
+				"requested": true,
+				"total": 6
+			},
+			"first_max_delta": 0,
+			"outside_exact": true,
+			"palette": "amber",
+			"settled_coverage": {
+				"baked": 6,
+				"counts": {
+					"baked": 6
+				},
+				"requested": true,
+				"total": 6
+			},
+			"settled_max_delta": 0,
+			"visual": [
+				false,
+				true,
+				false
+			]
+		},
+		{
+			"context": "data_reader",
+			"first_coverage": {
+				"baked": 6,
+				"counts": {
+					"baked": 6
+				},
+				"requested": true,
+				"total": 6
+			},
+			"first_max_delta": 0,
+			"outside_exact": true,
+			"palette": "amber",
+			"settled_coverage": {
+				"baked": 6,
+				"counts": {
+					"baked": 6
+				},
+				"requested": true,
+				"total": 6
+			},
+			"settled_max_delta": 0,
+			"visual": [
+				true,
+				false,
+				false
+			]
+		},
+		{
+			"context": "data_reader",
+			"first_coverage": {
+				"baked": 6,
+				"counts": {
+					"baked": 6
+				},
+				"requested": true,
+				"total": 6
+			},
+			"first_max_delta": 0,
+			"outside_exact": true,
+			"palette": "amber",
+			"settled_coverage": {
+				"baked": 6,
+				"counts": {
+					"baked": 6
+				},
+				"requested": true,
+				"total": 6
+			},
+			"settled_max_delta": 0,
+			"visual": [
+				false,
+				false,
+				true
+			]
+		},
+		{
+			"context": "data_reader",
+			"first_coverage": {
+				"baked": 6,
+				"counts": {
+					"baked": 6
+				},
+				"requested": true,
+				"total": 6
+			},
+			"first_max_delta": 0,
+			"outside_exact": true,
+			"palette": "amber",
+			"settled_coverage": {
+				"baked": 6,
+				"counts": {
+					"baked": 6
+				},
+				"requested": true,
+				"total": 6
+			},
+			"settled_max_delta": 0,
+			"visual": [
+				false,
+				true,
+				true
+			]
+		},
+		{
+			"context": "data_reader",
+			"first_coverage": {
+				"baked": 6,
+				"counts": {
+					"baked": 6
+				},
+				"requested": true,
+				"total": 6
+			},
+			"first_max_delta": 0,
+			"outside_exact": true,
+			"palette": "amber",
+			"settled_coverage": {
+				"baked": 6,
+				"counts": {
+					"baked": 6
+				},
+				"requested": true,
+				"total": 6
+			},
+			"settled_max_delta": 0,
+			"visual": [
+				true,
+				false,
+				true
+			]
+		},
+		{
+			"acquisition_before": {
+				"attempts": 6,
+				"last": {
+					"bind_us": 88,
+					"exists_us": 7,
+					"hash_cache_hit": true,
+					"hash_us": 2,
+					"regions_us": 47,
+					"resource_us": 11,
+					"total_us": 180,
+					"valid": true
+				},
+				"releases": 5,
+				"retained_slots": 6
+			},
+			"context": "expand_collapse",
+			"hidden": {
+				"baked": 0,
+				"counts": {},
+				"requested": true,
+				"total": 0
+			},
+			"hidden_resources": {
+				"attempts": 6,
+				"last": {
+					"bind_us": 88,
+					"exists_us": 7,
+					"hash_cache_hit": true,
+					"hash_us": 2,
+					"regions_us": 47,
+					"resource_us": 11,
+					"total_us": 180,
+					"valid": true
+				},
+				"releases": 6,
+				"retained_slots": 0
+			},
+			"palette": "amber",
+			"recovered": {
+				"baked": 6,
+				"counts": {
+					"baked": 6
+				},
+				"requested": true,
+				"total": 6
+			},
+			"recovered_resources": {
+				"attempts": 7,
+				"last": {
+					"bind_us": 71,
+					"exists_us": 8,
+					"hash_cache_hit": true,
+					"hash_us": 2,
+					"regions_us": 52,
+					"resource_us": 9,
+					"total_us": 164,
+					"valid": true
+				},
+				"releases": 6,
+				"retained_slots": 6
+			}
+		},
+		{
+			"context": "data_reader",
+			"geometry_fallback": "geometry_mismatch",
+			"palette": "amber",
+			"recovered": {
+				"baked": 6,
+				"counts": {
+					"baked": 6
+				},
+				"requested": true,
+				"total": 6
+			}
+		},
+		{
+			"context": "data_dashboard",
+			"first_coverage": {
+				"baked": 6,
+				"counts": {
+					"baked": 6
+				},
+				"requested": true,
+				"total": 6
+			},
+			"first_max_delta": 0,
+			"outside_exact": true,
+			"palette": "spacecraft_blue",
+			"settled_coverage": {
+				"baked": 6,
+				"counts": {
+					"baked": 6
+				},
+				"requested": true,
+				"total": 6
+			},
+			"settled_max_delta": 0,
+			"visual": [
+				false,
+				false,
+				false
+			]
+		},
+		{
+			"context": "data_dashboard",
+			"first_coverage": {
+				"baked": 6,
+				"counts": {
+					"baked": 6
+				},
+				"requested": true,
+				"total": 6
+			},
+			"first_max_delta": 0,
+			"outside_exact": true,
+			"palette": "spacecraft_blue",
+			"settled_coverage": {
+				"baked": 6,
+				"counts": {
+					"baked": 6
+				},
+				"requested": true,
+				"total": 6
+			},
+			"settled_max_delta": 0,
+			"visual": [
+				false,
+				true,
+				false
+			]
+		},
+		{
+			"context": "data_dashboard",
+			"first_coverage": {
+				"baked": 6,
+				"counts": {
+					"baked": 6
+				},
+				"requested": true,
+				"total": 6
+			},
+			"first_max_delta": 0,
+			"outside_exact": true,
+			"palette": "spacecraft_blue",
+			"settled_coverage": {
+				"baked": 6,
+				"counts": {
+					"baked": 6
+				},
+				"requested": true,
+				"total": 6
+			},
+			"settled_max_delta": 0,
+			"visual": [
+				true,
+				false,
+				false
+			]
+		},
+		{
+			"context": "data_dashboard",
+			"first_coverage": {
+				"baked": 6,
+				"counts": {
+					"baked": 6
+				},
+				"requested": true,
+				"total": 6
+			},
+			"first_max_delta": 0,
+			"outside_exact": true,
+			"palette": "spacecraft_blue",
+			"settled_coverage": {
+				"baked": 6,
+				"counts": {
+					"baked": 6
+				},
+				"requested": true,
+				"total": 6
+			},
+			"settled_max_delta": 0,
+			"visual": [
+				false,
+				false,
+				true
+			]
+		},
+		{
+			"context": "data_dashboard",
+			"first_coverage": {
+				"baked": 6,
+				"counts": {
+					"baked": 6
+				},
+				"requested": true,
+				"total": 6
+			},
+			"first_max_delta": 0,
+			"outside_exact": true,
+			"palette": "spacecraft_blue",
+			"settled_coverage": {
+				"baked": 6,
+				"counts": {
+					"baked": 6
+				},
+				"requested": true,
+				"total": 6
+			},
+			"settled_max_delta": 0,
+			"visual": [
+				false,
+				true,
+				true
+			]
+		},
+		{
+			"context": "data_dashboard",
+			"first_coverage": {
+				"baked": 6,
+				"counts": {
+					"baked": 6
+				},
+				"requested": true,
+				"total": 6
+			},
+			"first_max_delta": 0,
+			"outside_exact": true,
+			"palette": "spacecraft_blue",
+			"settled_coverage": {
+				"baked": 6,
+				"counts": {
+					"baked": 6
+				},
+				"requested": true,
+				"total": 6
+			},
+			"settled_max_delta": 0,
+			"visual": [
+				true,
+				false,
+				true
+			]
+		},
+		{
+			"context": "data_dashboard",
+			"geometry_fallback": "geometry_mismatch",
+			"palette": "spacecraft_blue",
+			"recovered": {
+				"baked": 6,
+				"counts": {
+					"baked": 6
+				},
+				"requested": true,
+				"total": 6
+			}
+		},
+		{
+			"context": "data_browser",
+			"first_coverage": {
+				"baked": 6,
+				"counts": {
+					"baked": 6
+				},
+				"requested": true,
+				"total": 6
+			},
+			"first_max_delta": 0,
+			"outside_exact": true,
+			"palette": "spacecraft_blue",
+			"settled_coverage": {
+				"baked": 6,
+				"counts": {
+					"baked": 6
+				},
+				"requested": true,
+				"total": 6
+			},
+			"settled_max_delta": 0,
+			"visual": [
+				false,
+				false,
+				false
+			]
+		},
+		{
+			"context": "data_browser",
+			"first_coverage": {
+				"baked": 6,
+				"counts": {
+					"baked": 6
+				},
+				"requested": true,
+				"total": 6
+			},
+			"first_max_delta": 0,
+			"outside_exact": true,
+			"palette": "spacecraft_blue",
+			"settled_coverage": {
+				"baked": 6,
+				"counts": {
+					"baked": 6
+				},
+				"requested": true,
+				"total": 6
+			},
+			"settled_max_delta": 0,
+			"visual": [
+				false,
+				true,
+				false
+			]
+		},
+		{
+			"context": "data_browser",
+			"first_coverage": {
+				"baked": 6,
+				"counts": {
+					"baked": 6
+				},
+				"requested": true,
+				"total": 6
+			},
+			"first_max_delta": 0,
+			"outside_exact": true,
+			"palette": "spacecraft_blue",
+			"settled_coverage": {
+				"baked": 6,
+				"counts": {
+					"baked": 6
+				},
+				"requested": true,
+				"total": 6
+			},
+			"settled_max_delta": 0,
+			"visual": [
+				true,
+				false,
+				false
+			]
+		},
+		{
+			"context": "data_browser",
+			"first_coverage": {
+				"baked": 6,
+				"counts": {
+					"baked": 6
+				},
+				"requested": true,
+				"total": 6
+			},
+			"first_max_delta": 0,
+			"outside_exact": true,
+			"palette": "spacecraft_blue",
+			"settled_coverage": {
+				"baked": 6,
+				"counts": {
+					"baked": 6
+				},
+				"requested": true,
+				"total": 6
+			},
+			"settled_max_delta": 0,
+			"visual": [
+				false,
+				false,
+				true
+			]
+		},
+		{
+			"context": "data_browser",
+			"first_coverage": {
+				"baked": 6,
+				"counts": {
+					"baked": 6
+				},
+				"requested": true,
+				"total": 6
+			},
+			"first_max_delta": 0,
+			"outside_exact": true,
+			"palette": "spacecraft_blue",
+			"settled_coverage": {
+				"baked": 6,
+				"counts": {
+					"baked": 6
+				},
+				"requested": true,
+				"total": 6
+			},
+			"settled_max_delta": 0,
+			"visual": [
+				false,
+				true,
+				true
+			]
+		},
+		{
+			"context": "data_browser",
+			"first_coverage": {
+				"baked": 6,
+				"counts": {
+					"baked": 6
+				},
+				"requested": true,
+				"total": 6
+			},
+			"first_max_delta": 0,
+			"outside_exact": true,
+			"palette": "spacecraft_blue",
+			"settled_coverage": {
+				"baked": 6,
+				"counts": {
+					"baked": 6
+				},
+				"requested": true,
+				"total": 6
+			},
+			"settled_max_delta": 0,
+			"visual": [
+				true,
+				false,
+				true
+			]
+		},
+		{
+			"context": "data_browser",
+			"geometry_fallback": "geometry_mismatch",
+			"palette": "spacecraft_blue",
+			"recovered": {
+				"baked": 6,
+				"counts": {
+					"baked": 6
+				},
+				"requested": true,
+				"total": 6
+			}
+		},
+		{
+			"context": "data_reader",
+			"first_coverage": {
+				"baked": 6,
+				"counts": {
+					"baked": 6
+				},
+				"requested": true,
+				"total": 6
+			},
+			"first_max_delta": 0,
+			"outside_exact": true,
+			"palette": "spacecraft_blue",
+			"settled_coverage": {
+				"baked": 6,
+				"counts": {
+					"baked": 6
+				},
+				"requested": true,
+				"total": 6
+			},
+			"settled_max_delta": 0,
+			"visual": [
+				false,
+				false,
+				false
+			]
+		},
+		{
+			"context": "data_reader",
+			"first_coverage": {
+				"baked": 6,
+				"counts": {
+					"baked": 6
+				},
+				"requested": true,
+				"total": 6
+			},
+			"first_max_delta": 0,
+			"outside_exact": true,
+			"palette": "spacecraft_blue",
+			"settled_coverage": {
+				"baked": 6,
+				"counts": {
+					"baked": 6
+				},
+				"requested": true,
+				"total": 6
+			},
+			"settled_max_delta": 0,
+			"visual": [
+				false,
+				true,
+				false
+			]
+		},
+		{
+			"context": "data_reader",
+			"first_coverage": {
+				"baked": 6,
+				"counts": {
+					"baked": 6
+				},
+				"requested": true,
+				"total": 6
+			},
+			"first_max_delta": 0,
+			"outside_exact": true,
+			"palette": "spacecraft_blue",
+			"settled_coverage": {
+				"baked": 6,
+				"counts": {
+					"baked": 6
+				},
+				"requested": true,
+				"total": 6
+			},
+			"settled_max_delta": 0,
+			"visual": [
+				true,
+				false,
+				false
+			]
+		},
+		{
+			"context": "data_reader",
+			"first_coverage": {
+				"baked": 6,
+				"counts": {
+					"baked": 6
+				},
+				"requested": true,
+				"total": 6
+			},
+			"first_max_delta": 0,
+			"outside_exact": true,
+			"palette": "spacecraft_blue",
+			"settled_coverage": {
+				"baked": 6,
+				"counts": {
+					"baked": 6
+				},
+				"requested": true,
+				"total": 6
+			},
+			"settled_max_delta": 0,
+			"visual": [
+				false,
+				false,
+				true
+			]
+		},
+		{
+			"context": "data_reader",
+			"first_coverage": {
+				"baked": 6,
+				"counts": {
+					"baked": 6
+				},
+				"requested": true,
+				"total": 6
+			},
+			"first_max_delta": 0,
+			"outside_exact": true,
+			"palette": "spacecraft_blue",
+			"settled_coverage": {
+				"baked": 6,
+				"counts": {
+					"baked": 6
+				},
+				"requested": true,
+				"total": 6
+			},
+			"settled_max_delta": 0,
+			"visual": [
+				false,
+				true,
+				true
+			]
+		},
+		{
+			"context": "data_reader",
+			"first_coverage": {
+				"baked": 6,
+				"counts": {
+					"baked": 6
+				},
+				"requested": true,
+				"total": 6
+			},
+			"first_max_delta": 0,
+			"outside_exact": true,
+			"palette": "spacecraft_blue",
+			"settled_coverage": {
+				"baked": 6,
+				"counts": {
+					"baked": 6
+				},
+				"requested": true,
+				"total": 6
+			},
+			"settled_max_delta": 0,
+			"visual": [
+				true,
+				false,
+				true
+			]
+		},
+		{
+			"acquisition_before": {
+				"attempts": 6,
+				"last": {
+					"bind_us": 92,
+					"exists_us": 8,
+					"hash_cache_hit": true,
+					"hash_us": 2,
+					"regions_us": 50,
+					"resource_us": 15,
+					"total_us": 193,
+					"valid": true
+				},
+				"releases": 5,
+				"retained_slots": 6
+			},
+			"context": "expand_collapse",
+			"hidden": {
+				"baked": 0,
+				"counts": {},
+				"requested": true,
+				"total": 0
+			},
+			"hidden_resources": {
+				"attempts": 6,
+				"last": {
+					"bind_us": 92,
+					"exists_us": 8,
+					"hash_cache_hit": true,
+					"hash_us": 2,
+					"regions_us": 50,
+					"resource_us": 15,
+					"total_us": 193,
+					"valid": true
+				},
+				"releases": 6,
+				"retained_slots": 0
+			},
+			"palette": "spacecraft_blue",
+			"recovered": {
+				"baked": 6,
+				"counts": {
+					"baked": 6
+				},
+				"requested": true,
+				"total": 6
+			},
+			"recovered_resources": {
+				"attempts": 7,
+				"last": {
+					"bind_us": 73,
+					"exists_us": 7,
+					"hash_cache_hit": true,
+					"hash_us": 2,
+					"regions_us": 47,
+					"resource_us": 10,
+					"total_us": 163,
+					"valid": true
+				},
+				"releases": 6,
+				"retained_slots": 6
+			}
+		},
+		{
+			"context": "data_reader",
+			"geometry_fallback": "geometry_mismatch",
+			"palette": "spacecraft_blue",
+			"recovered": {
+				"baked": 6,
+				"counts": {
+					"baked": 6
+				},
+				"requested": true,
+				"total": 6
+			}
+		},
+		{
+			"context": "data_dashboard",
+			"first_coverage": {
+				"baked": 6,
+				"counts": {
+					"baked": 6
+				},
+				"requested": true,
+				"total": 6
+			},
+			"first_max_delta": 0,
+			"outside_exact": true,
+			"palette": "avionics_white",
+			"settled_coverage": {
+				"baked": 6,
+				"counts": {
+					"baked": 6
+				},
+				"requested": true,
+				"total": 6
+			},
+			"settled_max_delta": 0,
+			"visual": [
+				false,
+				false,
+				false
+			]
+		},
+		{
+			"context": "data_dashboard",
+			"first_coverage": {
+				"baked": 6,
+				"counts": {
+					"baked": 6
+				},
+				"requested": true,
+				"total": 6
+			},
+			"first_max_delta": 0,
+			"outside_exact": true,
+			"palette": "avionics_white",
+			"settled_coverage": {
+				"baked": 6,
+				"counts": {
+					"baked": 6
+				},
+				"requested": true,
+				"total": 6
+			},
+			"settled_max_delta": 0,
+			"visual": [
+				false,
+				true,
+				false
+			]
+		},
+		{
+			"context": "data_dashboard",
+			"first_coverage": {
+				"baked": 6,
+				"counts": {
+					"baked": 6
+				},
+				"requested": true,
+				"total": 6
+			},
+			"first_max_delta": 0,
+			"outside_exact": true,
+			"palette": "avionics_white",
+			"settled_coverage": {
+				"baked": 6,
+				"counts": {
+					"baked": 6
+				},
+				"requested": true,
+				"total": 6
+			},
+			"settled_max_delta": 0,
+			"visual": [
+				true,
+				false,
+				false
+			]
+		},
+		{
+			"context": "data_dashboard",
+			"first_coverage": {
+				"baked": 6,
+				"counts": {
+					"baked": 6
+				},
+				"requested": true,
+				"total": 6
+			},
+			"first_max_delta": 0,
+			"outside_exact": true,
+			"palette": "avionics_white",
+			"settled_coverage": {
+				"baked": 6,
+				"counts": {
+					"baked": 6
+				},
+				"requested": true,
+				"total": 6
+			},
+			"settled_max_delta": 0,
+			"visual": [
+				false,
+				false,
+				true
+			]
+		},
+		{
+			"context": "data_dashboard",
+			"first_coverage": {
+				"baked": 6,
+				"counts": {
+					"baked": 6
+				},
+				"requested": true,
+				"total": 6
+			},
+			"first_max_delta": 0,
+			"outside_exact": true,
+			"palette": "avionics_white",
+			"settled_coverage": {
+				"baked": 6,
+				"counts": {
+					"baked": 6
+				},
+				"requested": true,
+				"total": 6
+			},
+			"settled_max_delta": 0,
+			"visual": [
+				false,
+				true,
+				true
+			]
+		},
+		{
+			"context": "data_dashboard",
+			"first_coverage": {
+				"baked": 6,
+				"counts": {
+					"baked": 6
+				},
+				"requested": true,
+				"total": 6
+			},
+			"first_max_delta": 0,
+			"outside_exact": true,
+			"palette": "avionics_white",
+			"settled_coverage": {
+				"baked": 6,
+				"counts": {
+					"baked": 6
+				},
+				"requested": true,
+				"total": 6
+			},
+			"settled_max_delta": 0,
+			"visual": [
+				true,
+				false,
+				true
+			]
+		},
+		{
+			"context": "data_dashboard",
+			"geometry_fallback": "geometry_mismatch",
+			"palette": "avionics_white",
+			"recovered": {
+				"baked": 6,
+				"counts": {
+					"baked": 6
+				},
+				"requested": true,
+				"total": 6
+			}
+		},
+		{
+			"context": "data_browser",
+			"first_coverage": {
+				"baked": 6,
+				"counts": {
+					"baked": 6
+				},
+				"requested": true,
+				"total": 6
+			},
+			"first_max_delta": 0,
+			"outside_exact": true,
+			"palette": "avionics_white",
+			"settled_coverage": {
+				"baked": 6,
+				"counts": {
+					"baked": 6
+				},
+				"requested": true,
+				"total": 6
+			},
+			"settled_max_delta": 0,
+			"visual": [
+				false,
+				false,
+				false
+			]
+		},
+		{
+			"context": "data_browser",
+			"first_coverage": {
+				"baked": 6,
+				"counts": {
+					"baked": 6
+				},
+				"requested": true,
+				"total": 6
+			},
+			"first_max_delta": 0,
+			"outside_exact": true,
+			"palette": "avionics_white",
+			"settled_coverage": {
+				"baked": 6,
+				"counts": {
+					"baked": 6
+				},
+				"requested": true,
+				"total": 6
+			},
+			"settled_max_delta": 0,
+			"visual": [
+				false,
+				true,
+				false
+			]
+		},
+		{
+			"context": "data_browser",
+			"first_coverage": {
+				"baked": 6,
+				"counts": {
+					"baked": 6
+				},
+				"requested": true,
+				"total": 6
+			},
+			"first_max_delta": 0,
+			"outside_exact": true,
+			"palette": "avionics_white",
+			"settled_coverage": {
+				"baked": 6,
+				"counts": {
+					"baked": 6
+				},
+				"requested": true,
+				"total": 6
+			},
+			"settled_max_delta": 0,
+			"visual": [
+				true,
+				false,
+				false
+			]
+		},
+		{
+			"context": "data_browser",
+			"first_coverage": {
+				"baked": 6,
+				"counts": {
+					"baked": 6
+				},
+				"requested": true,
+				"total": 6
+			},
+			"first_max_delta": 0,
+			"outside_exact": true,
+			"palette": "avionics_white",
+			"settled_coverage": {
+				"baked": 6,
+				"counts": {
+					"baked": 6
+				},
+				"requested": true,
+				"total": 6
+			},
+			"settled_max_delta": 0,
+			"visual": [
+				false,
+				false,
+				true
+			]
+		},
+		{
+			"context": "data_browser",
+			"first_coverage": {
+				"baked": 6,
+				"counts": {
+					"baked": 6
+				},
+				"requested": true,
+				"total": 6
+			},
+			"first_max_delta": 0,
+			"outside_exact": true,
+			"palette": "avionics_white",
+			"settled_coverage": {
+				"baked": 6,
+				"counts": {
+					"baked": 6
+				},
+				"requested": true,
+				"total": 6
+			},
+			"settled_max_delta": 0,
+			"visual": [
+				false,
+				true,
+				true
+			]
+		},
+		{
+			"context": "data_browser",
+			"first_coverage": {
+				"baked": 6,
+				"counts": {
+					"baked": 6
+				},
+				"requested": true,
+				"total": 6
+			},
+			"first_max_delta": 0,
+			"outside_exact": true,
+			"palette": "avionics_white",
+			"settled_coverage": {
+				"baked": 6,
+				"counts": {
+					"baked": 6
+				},
+				"requested": true,
+				"total": 6
+			},
+			"settled_max_delta": 0,
+			"visual": [
+				true,
+				false,
+				true
+			]
+		},
+		{
+			"context": "data_browser",
+			"geometry_fallback": "geometry_mismatch",
+			"palette": "avionics_white",
+			"recovered": {
+				"baked": 6,
+				"counts": {
+					"baked": 6
+				},
+				"requested": true,
+				"total": 6
+			}
+		},
+		{
+			"context": "data_reader",
+			"first_coverage": {
+				"baked": 6,
+				"counts": {
+					"baked": 6
+				},
+				"requested": true,
+				"total": 6
+			},
+			"first_max_delta": 0,
+			"outside_exact": true,
+			"palette": "avionics_white",
+			"settled_coverage": {
+				"baked": 6,
+				"counts": {
+					"baked": 6
+				},
+				"requested": true,
+				"total": 6
+			},
+			"settled_max_delta": 0,
+			"visual": [
+				false,
+				false,
+				false
+			]
+		},
+		{
+			"context": "data_reader",
+			"first_coverage": {
+				"baked": 6,
+				"counts": {
+					"baked": 6
+				},
+				"requested": true,
+				"total": 6
+			},
+			"first_max_delta": 0,
+			"outside_exact": true,
+			"palette": "avionics_white",
+			"settled_coverage": {
+				"baked": 6,
+				"counts": {
+					"baked": 6
+				},
+				"requested": true,
+				"total": 6
+			},
+			"settled_max_delta": 0,
+			"visual": [
+				false,
+				true,
+				false
+			]
+		},
+		{
+			"context": "data_reader",
+			"first_coverage": {
+				"baked": 6,
+				"counts": {
+					"baked": 6
+				},
+				"requested": true,
+				"total": 6
+			},
+			"first_max_delta": 0,
+			"outside_exact": true,
+			"palette": "avionics_white",
+			"settled_coverage": {
+				"baked": 6,
+				"counts": {
+					"baked": 6
+				},
+				"requested": true,
+				"total": 6
+			},
+			"settled_max_delta": 0,
+			"visual": [
+				true,
+				false,
+				false
+			]
+		},
+		{
+			"context": "data_reader",
+			"first_coverage": {
+				"baked": 6,
+				"counts": {
+					"baked": 6
+				},
+				"requested": true,
+				"total": 6
+			},
+			"first_max_delta": 0,
+			"outside_exact": true,
+			"palette": "avionics_white",
+			"settled_coverage": {
+				"baked": 6,
+				"counts": {
+					"baked": 6
+				},
+				"requested": true,
+				"total": 6
+			},
+			"settled_max_delta": 0,
+			"visual": [
+				false,
+				false,
+				true
+			]
+		},
+		{
+			"context": "data_reader",
+			"first_coverage": {
+				"baked": 6,
+				"counts": {
+					"baked": 6
+				},
+				"requested": true,
+				"total": 6
+			},
+			"first_max_delta": 0,
+			"outside_exact": true,
+			"palette": "avionics_white",
+			"settled_coverage": {
+				"baked": 6,
+				"counts": {
+					"baked": 6
+				},
+				"requested": true,
+				"total": 6
+			},
+			"settled_max_delta": 0,
+			"visual": [
+				false,
+				true,
+				true
+			]
+		},
+		{
+			"context": "data_reader",
+			"first_coverage": {
+				"baked": 6,
+				"counts": {
+					"baked": 6
+				},
+				"requested": true,
+				"total": 6
+			},
+			"first_max_delta": 0,
+			"outside_exact": true,
+			"palette": "avionics_white",
+			"settled_coverage": {
+				"baked": 6,
+				"counts": {
+					"baked": 6
+				},
+				"requested": true,
+				"total": 6
+			},
+			"settled_max_delta": 0,
+			"visual": [
+				true,
+				false,
+				true
+			]
+		},
+		{
+			"acquisition_before": {
+				"attempts": 6,
+				"last": {
+					"bind_us": 88,
+					"exists_us": 8,
+					"hash_cache_hit": true,
+					"hash_us": 1,
+					"regions_us": 51,
+					"resource_us": 12,
+					"total_us": 185,
+					"valid": true
+				},
+				"releases": 5,
+				"retained_slots": 6
+			},
+			"context": "expand_collapse",
+			"hidden": {
+				"baked": 0,
+				"counts": {},
+				"requested": true,
+				"total": 0
+			},
+			"hidden_resources": {
+				"attempts": 6,
+				"last": {
+					"bind_us": 88,
+					"exists_us": 8,
+					"hash_cache_hit": true,
+					"hash_us": 1,
+					"regions_us": 51,
+					"resource_us": 12,
+					"total_us": 185,
+					"valid": true
+				},
+				"releases": 6,
+				"retained_slots": 0
+			},
+			"palette": "avionics_white",
+			"recovered": {
+				"baked": 6,
+				"counts": {
+					"baked": 6
+				},
+				"requested": true,
+				"total": 6
+			},
+			"recovered_resources": {
+				"attempts": 7,
+				"last": {
+					"bind_us": 78,
+					"exists_us": 8,
+					"hash_cache_hit": true,
+					"hash_us": 2,
+					"regions_us": 56,
+					"resource_us": 10,
+					"total_us": 181,
+					"valid": true
+				},
+				"releases": 6,
+				"retained_slots": 6
+			}
+		},
+		{
+			"context": "data_reader",
+			"geometry_fallback": "geometry_mismatch",
+			"palette": "avionics_white",
+			"recovered": {
+				"baked": 6,
+				"counts": {
+					"baked": 6
+				},
+				"requested": true,
+				"total": 6
+			}
+		}
+	],
+	"compact_inventory": [
+		{
+			"context": "data_dashboard",
+			"controls": {
+				"header_sort": {
+					"axis_aligned": true,
+					"axis_x": [
+						2.40150094032288,
+						0.0
+					],
+					"axis_y": [
+						0.0,
+						2.40000009536743
+					],
+					"caption": "SORT: TIME",
+					"clip_contents": false,
+					"crop": [
+						2228,
+						40,
+						241,
+						83
+					],
+					"disabled": true,
+					"extent": [
+						100.0,
+						34.0
+					],
+					"focused": false,
+					"lamp": false,
+					"mode": 3,
+					"origin": [
+						2228.5927734375,
+						40.8000030517578
+					],
+					"overlapping_roles": [],
+					"prefix_invariant": true,
+					"within_clip": true
+				},
+				"register_next": {
+					"axis_aligned": true,
+					"axis_x": [
+						2.40150094032288,
+						0.0
+					],
+					"axis_y": [
+						0.0,
+						2.40000009536743
+					],
+					"caption": "NEXT",
+					"clip_contents": false,
+					"crop": [
+						196,
+						1094,
+						126,
+						56
+					],
+					"disabled": false,
+					"extent": [
+						52.0,
+						23.0
+					],
+					"focused": false,
+					"lamp": false,
+					"mode": 0,
+					"origin": [
+						196.923080444336,
+						1094.40002441406
+					],
+					"overlapping_roles": [],
+					"prefix_invariant": true,
+					"within_clip": true
+				},
+				"register_open": {
+					"axis_aligned": true,
+					"axis_x": [
+						2.40150094032288,
+						0.0
+					],
+					"axis_y": [
+						0.0,
+						2.40000009536743
+					],
+					"caption": "OPEN",
+					"clip_contents": false,
+					"crop": [
+						331,
+						1094,
+						126,
+						56
+					],
+					"disabled": true,
+					"extent": [
+						52.0,
+						23.0
+					],
+					"focused": false,
+					"lamp": false,
+					"mode": 3,
+					"origin": [
+						331.407135009766,
+						1094.40002441406
+					],
+					"overlapping_roles": [],
+					"prefix_invariant": true,
+					"within_clip": true
+				},
+				"register_prev": {
+					"axis_aligned": true,
+					"axis_x": [
+						2.40150094032288,
+						0.0
+					],
+					"axis_y": [
+						0.0,
+						2.40000009536743
+					],
+					"caption": "PREV",
+					"clip_contents": false,
+					"crop": [
+						62,
+						1094,
+						126,
+						56
+					],
+					"disabled": true,
+					"extent": [
+						52.0,
+						23.0
+					],
+					"focused": false,
+					"lamp": false,
+					"mode": 3,
+					"origin": [
+						62.4390258789063,
+						1094.40002441406
+					],
+					"overlapping_roles": [],
+					"prefix_invariant": true,
+					"within_clip": true
+				},
+				"workspace_archive": {
+					"axis_aligned": true,
+					"axis_x": [
+						2.40150094032288,
+						0.0
+					],
+					"axis_y": [
+						0.0,
+						2.40000009536743
+					],
+					"caption": "ARCHIVE",
+					"clip_contents": false,
+					"crop": [
+						408,
+						40,
+						226,
+						83
+					],
+					"disabled": false,
+					"extent": [
+						94.0,
+						34.0
+					],
+					"focused": false,
+					"lamp": true,
+					"mode": 1,
+					"origin": [
+						408.255157470703,
+						40.8000030517578
+					],
+					"overlapping_roles": [],
+					"prefix_invariant": true,
+					"within_clip": true
+				},
+				"workspace_software": {
+					"axis_aligned": true,
+					"axis_x": [
+						2.40150094032288,
+						0.0
+					],
+					"axis_y": [
+						0.0,
+						2.40000009536743
+					],
+					"caption": "SOFTWARE",
+					"clip_contents": false,
+					"crop": [
+						648,
+						40,
+						227,
+						83
+					],
+					"disabled": false,
+					"extent": [
+						94.0,
+						34.0
+					],
+					"focused": false,
+					"lamp": true,
+					"mode": 0,
+					"origin": [
+						648.4052734375,
+						40.8000030517578
+					],
+					"overlapping_roles": [],
+					"prefix_invariant": true,
+					"within_clip": true
+				}
+			},
+			"palette": "phosphor"
+		},
+		{
+			"context": "data_browser",
+			"controls": {
+				"browser_next": {
+					"axis_aligned": true,
+					"axis_x": [
+						2.40150094032288,
+						0.0
+					],
+					"axis_y": [
+						0.0,
+						2.40000009536743
+					],
+					"caption": "NEXT",
+					"clip_contents": false,
+					"crop": [
+						2166,
+						1058,
+						126,
+						82
+					],
+					"disabled": true,
+					"extent": [
+						52.0,
+						34.0
+					],
+					"focused": false,
+					"lamp": false,
+					"mode": 3,
+					"origin": [
+						2166.15380859375,
+						1058.40002441406
+					],
+					"overlapping_roles": [],
+					"prefix_invariant": true,
+					"within_clip": true
+				},
+				"browser_open": {
+					"axis_aligned": true,
+					"axis_x": [
+						2.40150094032288,
+						0.0
+					],
+					"axis_y": [
+						0.0,
+						2.40000009536743
+					],
+					"caption": "OPEN",
+					"clip_contents": false,
+					"crop": [
+						2300,
+						1058,
+						126,
+						82
+					],
+					"disabled": false,
+					"extent": [
+						52.0,
+						34.0
+					],
+					"focused": false,
+					"lamp": false,
+					"mode": 0,
+					"origin": [
+						2300.63793945313,
+						1058.40002441406
+					],
+					"overlapping_roles": [],
+					"prefix_invariant": true,
+					"within_clip": false
+				},
+				"browser_prev": {
+					"axis_aligned": true,
+					"axis_x": [
+						2.40150094032288,
+						0.0
+					],
+					"axis_y": [
+						0.0,
+						2.40000009536743
+					],
+					"caption": "PREV",
+					"clip_contents": false,
+					"crop": [
+						2031,
+						1058,
+						126,
+						82
+					],
+					"disabled": true,
+					"extent": [
+						52.0,
+						34.0
+					],
+					"focused": false,
+					"lamp": false,
+					"mode": 3,
+					"origin": [
+						2031.66979980469,
+						1058.40002441406
+					],
+					"overlapping_roles": [],
+					"prefix_invariant": true,
+					"within_clip": true
+				},
+				"header_sort": {
+					"axis_aligned": true,
+					"axis_x": [
+						2.40150094032288,
+						0.0
+					],
+					"axis_y": [
+						0.0,
+						2.40000009536743
+					],
+					"caption": "SORT: TIME",
+					"clip_contents": false,
+					"crop": [
+						2228,
+						40,
+						241,
+						83
+					],
+					"disabled": false,
+					"extent": [
+						100.0,
+						34.0
+					],
+					"focused": false,
+					"lamp": false,
+					"mode": 0,
+					"origin": [
+						2228.5927734375,
+						40.8000030517578
+					],
+					"overlapping_roles": [],
+					"prefix_invariant": true,
+					"within_clip": true
+				},
+				"register_next": {
+					"axis_aligned": true,
+					"axis_x": [
+						2.40150094032288,
+						0.0
+					],
+					"axis_y": [
+						0.0,
+						2.40000009536743
+					],
+					"caption": "NEXT",
+					"clip_contents": false,
+					"crop": [
+						196,
+						1094,
+						126,
+						56
+					],
+					"disabled": false,
+					"extent": [
+						52.0,
+						23.0
+					],
+					"focused": false,
+					"lamp": false,
+					"mode": 0,
+					"origin": [
+						196.923080444336,
+						1094.40002441406
+					],
+					"overlapping_roles": [],
+					"prefix_invariant": true,
+					"within_clip": true
+				},
+				"register_open": {
+					"axis_aligned": true,
+					"axis_x": [
+						2.40150094032288,
+						0.0
+					],
+					"axis_y": [
+						0.0,
+						2.40000009536743
+					],
+					"caption": "OPEN",
+					"clip_contents": false,
+					"crop": [
+						331,
+						1094,
+						126,
+						56
+					],
+					"disabled": true,
+					"extent": [
+						52.0,
+						23.0
+					],
+					"focused": false,
+					"lamp": false,
+					"mode": 3,
+					"origin": [
+						331.407135009766,
+						1094.40002441406
+					],
+					"overlapping_roles": [],
+					"prefix_invariant": true,
+					"within_clip": true
+				},
+				"register_prev": {
+					"axis_aligned": true,
+					"axis_x": [
+						2.40150094032288,
+						0.0
+					],
+					"axis_y": [
+						0.0,
+						2.40000009536743
+					],
+					"caption": "PREV",
+					"clip_contents": false,
+					"crop": [
+						62,
+						1094,
+						126,
+						56
+					],
+					"disabled": true,
+					"extent": [
+						52.0,
+						23.0
+					],
+					"focused": false,
+					"lamp": false,
+					"mode": 3,
+					"origin": [
+						62.4390258789063,
+						1094.40002441406
+					],
+					"overlapping_roles": [],
+					"prefix_invariant": true,
+					"within_clip": true
+				},
+				"workspace_archive": {
+					"axis_aligned": true,
+					"axis_x": [
+						2.40150094032288,
+						0.0
+					],
+					"axis_y": [
+						0.0,
+						2.40000009536743
+					],
+					"caption": "ARCHIVE",
+					"clip_contents": false,
+					"crop": [
+						408,
+						40,
+						226,
+						83
+					],
+					"disabled": false,
+					"extent": [
+						94.0,
+						34.0
+					],
+					"focused": false,
+					"lamp": true,
+					"mode": 1,
+					"origin": [
+						408.255157470703,
+						40.8000030517578
+					],
+					"overlapping_roles": [],
+					"prefix_invariant": true,
+					"within_clip": true
+				},
+				"workspace_software": {
+					"axis_aligned": true,
+					"axis_x": [
+						2.40150094032288,
+						0.0
+					],
+					"axis_y": [
+						0.0,
+						2.40000009536743
+					],
+					"caption": "SOFTWARE",
+					"clip_contents": false,
+					"crop": [
+						648,
+						40,
+						227,
+						83
+					],
+					"disabled": false,
+					"extent": [
+						94.0,
+						34.0
+					],
+					"focused": false,
+					"lamp": true,
+					"mode": 0,
+					"origin": [
+						648.4052734375,
+						40.8000030517578
+					],
+					"overlapping_roles": [],
+					"prefix_invariant": true,
+					"within_clip": true
+				}
+			},
+			"palette": "phosphor"
+		},
+		{
+			"context": "data_reader",
+			"controls": {
+				"header_expand": {
+					"axis_aligned": true,
+					"axis_x": [
+						2.40150094032288,
+						0.0
+					],
+					"axis_y": [
+						0.0,
+						2.40000009536743
+					],
+					"caption": "EXPAND",
+					"clip_contents": false,
+					"crop": [
+						888,
+						40,
+						212,
+						83
+					],
+					"disabled": false,
+					"extent": [
+						88.0,
+						34.0
+					],
+					"focused": false,
+					"lamp": false,
+					"mode": 0,
+					"origin": [
+						888.555358886719,
+						40.8000030517578
+					],
+					"overlapping_roles": [],
+					"prefix_invariant": true,
+					"within_clip": true
+				},
+				"header_index": {
+					"axis_aligned": true,
+					"axis_x": [
+						2.40150094032288,
+						0.0
+					],
+					"axis_y": [
+						0.0,
+						2.40000009536743
+					],
+					"caption": "RECORD INDEX",
+					"clip_contents": false,
+					"crop": [
+						2218,
+						40,
+						251,
+						83
+					],
+					"disabled": false,
+					"extent": [
+						104.0,
+						34.0
+					],
+					"focused": false,
+					"lamp": false,
+					"mode": 0,
+					"origin": [
+						2218.98681640625,
+						40.8000030517578
+					],
+					"overlapping_roles": [],
+					"prefix_invariant": true,
+					"within_clip": true
+				},
+				"reader_next": {
+					"axis_aligned": true,
+					"axis_x": [
+						2.40150094032288,
+						0.0
+					],
+					"axis_y": [
+						0.0,
+						2.40000009536743
+					],
+					"caption": "NEXT",
+					"clip_contents": false,
+					"crop": [
+						2300,
+						1084,
+						126,
+						56
+					],
+					"disabled": false,
+					"extent": [
+						52.0,
+						23.0
+					],
+					"focused": false,
+					"lamp": false,
+					"mode": 0,
+					"origin": [
+						2300.63793945313,
+						1084.80004882813
+					],
+					"overlapping_roles": [],
+					"prefix_invariant": true,
+					"within_clip": false
+				},
+				"reader_prev": {
+					"axis_aligned": true,
+					"axis_x": [
+						2.40150094032288,
+						0.0
+					],
+					"axis_y": [
+						0.0,
+						2.40000009536743
+					],
+					"caption": "PREV",
+					"clip_contents": false,
+					"crop": [
+						2166,
+						1084,
+						126,
+						56
+					],
+					"disabled": true,
+					"extent": [
+						52.0,
+						23.0
+					],
+					"focused": false,
+					"lamp": false,
+					"mode": 3,
+					"origin": [
+						2166.15380859375,
+						1084.80004882813
+					],
+					"overlapping_roles": [],
+					"prefix_invariant": true,
+					"within_clip": true
+				},
+				"register_next": {
+					"axis_aligned": true,
+					"axis_x": [
+						2.40150094032288,
+						0.0
+					],
+					"axis_y": [
+						0.0,
+						2.40000009536743
+					],
+					"caption": "NEXT",
+					"clip_contents": false,
+					"crop": [
+						196,
+						1094,
+						126,
+						56
+					],
+					"disabled": false,
+					"extent": [
+						52.0,
+						23.0
+					],
+					"focused": false,
+					"lamp": false,
+					"mode": 0,
+					"origin": [
+						196.923080444336,
+						1094.40002441406
+					],
+					"overlapping_roles": [],
+					"prefix_invariant": true,
+					"within_clip": true
+				},
+				"register_open": {
+					"axis_aligned": true,
+					"axis_x": [
+						2.40150094032288,
+						0.0
+					],
+					"axis_y": [
+						0.0,
+						2.40000009536743
+					],
+					"caption": "OPEN",
+					"clip_contents": false,
+					"crop": [
+						331,
+						1094,
+						126,
+						56
+					],
+					"disabled": true,
+					"extent": [
+						52.0,
+						23.0
+					],
+					"focused": false,
+					"lamp": false,
+					"mode": 3,
+					"origin": [
+						331.407135009766,
+						1094.40002441406
+					],
+					"overlapping_roles": [],
+					"prefix_invariant": true,
+					"within_clip": true
+				},
+				"register_prev": {
+					"axis_aligned": true,
+					"axis_x": [
+						2.40150094032288,
+						0.0
+					],
+					"axis_y": [
+						0.0,
+						2.40000009536743
+					],
+					"caption": "PREV",
+					"clip_contents": false,
+					"crop": [
+						62,
+						1094,
+						126,
+						56
+					],
+					"disabled": true,
+					"extent": [
+						52.0,
+						23.0
+					],
+					"focused": false,
+					"lamp": false,
+					"mode": 3,
+					"origin": [
+						62.4390258789063,
+						1094.40002441406
+					],
+					"overlapping_roles": [],
+					"prefix_invariant": true,
+					"within_clip": true
+				},
+				"workspace_archive": {
+					"axis_aligned": true,
+					"axis_x": [
+						2.40150094032288,
+						0.0
+					],
+					"axis_y": [
+						0.0,
+						2.40000009536743
+					],
+					"caption": "ARCHIVE",
+					"clip_contents": false,
+					"crop": [
+						408,
+						40,
+						226,
+						83
+					],
+					"disabled": false,
+					"extent": [
+						94.0,
+						34.0
+					],
+					"focused": false,
+					"lamp": true,
+					"mode": 1,
+					"origin": [
+						408.255157470703,
+						40.8000030517578
+					],
+					"overlapping_roles": [],
+					"prefix_invariant": true,
+					"within_clip": true
+				},
+				"workspace_software": {
+					"axis_aligned": true,
+					"axis_x": [
+						2.40150094032288,
+						0.0
+					],
+					"axis_y": [
+						0.0,
+						2.40000009536743
+					],
+					"caption": "SOFTWARE",
+					"clip_contents": false,
+					"crop": [
+						648,
+						40,
+						227,
+						83
+					],
+					"disabled": false,
+					"extent": [
+						94.0,
+						34.0
+					],
+					"focused": false,
+					"lamp": true,
+					"mode": 0,
+					"origin": [
+						648.4052734375,
+						40.8000030517578
+					],
+					"overlapping_roles": [],
+					"prefix_invariant": true,
+					"within_clip": true
+				}
+			},
+			"palette": "phosphor"
+		},
+		{
+			"context": "expanded_reader",
+			"controls": {
+				"header_expand": {
+					"axis_aligned": true,
+					"axis_x": [
+						2.40150094032288,
+						0.0
+					],
+					"axis_y": [
+						0.0,
+						2.40000009536743
+					],
+					"caption": "COLLAPSE",
+					"clip_contents": false,
+					"crop": [
+						888,
+						40,
+						212,
+						83
+					],
+					"disabled": false,
+					"extent": [
+						88.0,
+						34.0
+					],
+					"focused": false,
+					"lamp": false,
+					"mode": 0,
+					"origin": [
+						888.555358886719,
+						40.8000030517578
+					],
+					"overlapping_roles": [],
+					"prefix_invariant": true,
+					"within_clip": true
+				},
+				"header_index": {
+					"axis_aligned": true,
+					"axis_x": [
+						2.40150094032288,
+						0.0
+					],
+					"axis_y": [
+						0.0,
+						2.40000009536743
+					],
+					"caption": "RECORD INDEX",
+					"clip_contents": false,
+					"crop": [
+						2218,
+						40,
+						251,
+						83
+					],
+					"disabled": false,
+					"extent": [
+						104.0,
+						34.0
+					],
+					"focused": false,
+					"lamp": false,
+					"mode": 0,
+					"origin": [
+						2218.98681640625,
+						40.8000030517578
+					],
+					"overlapping_roles": [],
+					"prefix_invariant": true,
+					"within_clip": true
+				},
+				"reader_next": {
+					"axis_aligned": true,
+					"axis_x": [
+						2.40150094032288,
+						0.0
+					],
+					"axis_y": [
+						0.0,
+						2.40000009536743
+					],
+					"caption": "NEXT",
+					"clip_contents": false,
+					"crop": [
+						2300,
+						1084,
+						126,
+						56
+					],
+					"disabled": false,
+					"extent": [
+						52.0,
+						23.0
+					],
+					"focused": false,
+					"lamp": false,
+					"mode": 0,
+					"origin": [
+						2300.63793945313,
+						1084.80004882813
+					],
+					"overlapping_roles": [],
+					"prefix_invariant": true,
+					"within_clip": false
+				},
+				"reader_prev": {
+					"axis_aligned": true,
+					"axis_x": [
+						2.40150094032288,
+						0.0
+					],
+					"axis_y": [
+						0.0,
+						2.40000009536743
+					],
+					"caption": "PREV",
+					"clip_contents": false,
+					"crop": [
+						2166,
+						1084,
+						126,
+						56
+					],
+					"disabled": true,
+					"extent": [
+						52.0,
+						23.0
+					],
+					"focused": false,
+					"lamp": false,
+					"mode": 3,
+					"origin": [
+						2166.15380859375,
+						1084.80004882813
+					],
+					"overlapping_roles": [],
+					"prefix_invariant": true,
+					"within_clip": true
+				},
+				"register_next": {
+					"axis_aligned": true,
+					"axis_x": [
+						2.40150094032288,
+						0.0
+					],
+					"axis_y": [
+						0.0,
+						2.40000009536743
+					],
+					"caption": "NEXT",
+					"clip_contents": false,
+					"crop": [
+						196,
+						1094,
+						126,
+						56
+					],
+					"disabled": false,
+					"extent": [
+						52.0,
+						23.0
+					],
+					"focused": false,
+					"lamp": false,
+					"mode": 0,
+					"origin": [
+						196.923080444336,
+						1094.40002441406
+					],
+					"overlapping_roles": [],
+					"prefix_invariant": true,
+					"within_clip": true
+				},
+				"register_open": {
+					"axis_aligned": true,
+					"axis_x": [
+						2.40150094032288,
+						0.0
+					],
+					"axis_y": [
+						0.0,
+						2.40000009536743
+					],
+					"caption": "OPEN",
+					"clip_contents": false,
+					"crop": [
+						331,
+						1094,
+						126,
+						56
+					],
+					"disabled": true,
+					"extent": [
+						52.0,
+						23.0
+					],
+					"focused": false,
+					"lamp": false,
+					"mode": 3,
+					"origin": [
+						331.407135009766,
+						1094.40002441406
+					],
+					"overlapping_roles": [],
+					"prefix_invariant": true,
+					"within_clip": true
+				},
+				"register_prev": {
+					"axis_aligned": true,
+					"axis_x": [
+						2.40150094032288,
+						0.0
+					],
+					"axis_y": [
+						0.0,
+						2.40000009536743
+					],
+					"caption": "PREV",
+					"clip_contents": false,
+					"crop": [
+						62,
+						1094,
+						126,
+						56
+					],
+					"disabled": true,
+					"extent": [
+						52.0,
+						23.0
+					],
+					"focused": false,
+					"lamp": false,
+					"mode": 3,
+					"origin": [
+						62.4390258789063,
+						1094.40002441406
+					],
+					"overlapping_roles": [],
+					"prefix_invariant": true,
+					"within_clip": true
+				},
+				"workspace_archive": {
+					"axis_aligned": true,
+					"axis_x": [
+						2.40150094032288,
+						0.0
+					],
+					"axis_y": [
+						0.0,
+						2.40000009536743
+					],
+					"caption": "ARCHIVE",
+					"clip_contents": false,
+					"crop": [
+						408,
+						40,
+						226,
+						83
+					],
+					"disabled": false,
+					"extent": [
+						94.0,
+						34.0
+					],
+					"focused": false,
+					"lamp": true,
+					"mode": 1,
+					"origin": [
+						408.255157470703,
+						40.8000030517578
+					],
+					"overlapping_roles": [],
+					"prefix_invariant": true,
+					"within_clip": true
+				},
+				"workspace_software": {
+					"axis_aligned": true,
+					"axis_x": [
+						2.40150094032288,
+						0.0
+					],
+					"axis_y": [
+						0.0,
+						2.40000009536743
+					],
+					"caption": "SOFTWARE",
+					"clip_contents": false,
+					"crop": [
+						648,
+						40,
+						227,
+						83
+					],
+					"disabled": false,
+					"extent": [
+						94.0,
+						34.0
+					],
+					"focused": false,
+					"lamp": true,
+					"mode": 0,
+					"origin": [
+						648.4052734375,
+						40.8000030517578
+					],
+					"overlapping_roles": [],
+					"prefix_invariant": true,
+					"within_clip": true
+				}
+			},
+			"palette": "phosphor"
+		},
+		{
+			"context": "data_dashboard",
+			"controls": {
+				"header_sort": {
+					"axis_aligned": true,
+					"axis_x": [
+						2.40150094032288,
+						0.0
+					],
+					"axis_y": [
+						0.0,
+						2.40000009536743
+					],
+					"caption": "SORT: TIME",
+					"clip_contents": false,
+					"crop": [
+						2228,
+						40,
+						241,
+						83
+					],
+					"disabled": true,
+					"extent": [
+						100.0,
+						34.0
+					],
+					"focused": false,
+					"lamp": false,
+					"mode": 3,
+					"origin": [
+						2228.5927734375,
+						40.8000030517578
+					],
+					"overlapping_roles": [],
+					"prefix_invariant": true,
+					"within_clip": true
+				},
+				"register_next": {
+					"axis_aligned": true,
+					"axis_x": [
+						2.40150094032288,
+						0.0
+					],
+					"axis_y": [
+						0.0,
+						2.40000009536743
+					],
+					"caption": "NEXT",
+					"clip_contents": false,
+					"crop": [
+						196,
+						1094,
+						126,
+						56
+					],
+					"disabled": false,
+					"extent": [
+						52.0,
+						23.0
+					],
+					"focused": false,
+					"lamp": false,
+					"mode": 0,
+					"origin": [
+						196.923080444336,
+						1094.40002441406
+					],
+					"overlapping_roles": [],
+					"prefix_invariant": true,
+					"within_clip": true
+				},
+				"register_open": {
+					"axis_aligned": true,
+					"axis_x": [
+						2.40150094032288,
+						0.0
+					],
+					"axis_y": [
+						0.0,
+						2.40000009536743
+					],
+					"caption": "OPEN",
+					"clip_contents": false,
+					"crop": [
+						331,
+						1094,
+						126,
+						56
+					],
+					"disabled": true,
+					"extent": [
+						52.0,
+						23.0
+					],
+					"focused": false,
+					"lamp": false,
+					"mode": 3,
+					"origin": [
+						331.407135009766,
+						1094.40002441406
+					],
+					"overlapping_roles": [],
+					"prefix_invariant": true,
+					"within_clip": true
+				},
+				"register_prev": {
+					"axis_aligned": true,
+					"axis_x": [
+						2.40150094032288,
+						0.0
+					],
+					"axis_y": [
+						0.0,
+						2.40000009536743
+					],
+					"caption": "PREV",
+					"clip_contents": false,
+					"crop": [
+						62,
+						1094,
+						126,
+						56
+					],
+					"disabled": true,
+					"extent": [
+						52.0,
+						23.0
+					],
+					"focused": false,
+					"lamp": false,
+					"mode": 3,
+					"origin": [
+						62.4390258789063,
+						1094.40002441406
+					],
+					"overlapping_roles": [],
+					"prefix_invariant": true,
+					"within_clip": true
+				},
+				"workspace_archive": {
+					"axis_aligned": true,
+					"axis_x": [
+						2.40150094032288,
+						0.0
+					],
+					"axis_y": [
+						0.0,
+						2.40000009536743
+					],
+					"caption": "ARCHIVE",
+					"clip_contents": false,
+					"crop": [
+						408,
+						40,
+						226,
+						83
+					],
+					"disabled": false,
+					"extent": [
+						94.0,
+						34.0
+					],
+					"focused": false,
+					"lamp": true,
+					"mode": 1,
+					"origin": [
+						408.255157470703,
+						40.8000030517578
+					],
+					"overlapping_roles": [],
+					"prefix_invariant": true,
+					"within_clip": true
+				},
+				"workspace_software": {
+					"axis_aligned": true,
+					"axis_x": [
+						2.40150094032288,
+						0.0
+					],
+					"axis_y": [
+						0.0,
+						2.40000009536743
+					],
+					"caption": "SOFTWARE",
+					"clip_contents": false,
+					"crop": [
+						648,
+						40,
+						227,
+						83
+					],
+					"disabled": false,
+					"extent": [
+						94.0,
+						34.0
+					],
+					"focused": false,
+					"lamp": true,
+					"mode": 0,
+					"origin": [
+						648.4052734375,
+						40.8000030517578
+					],
+					"overlapping_roles": [],
+					"prefix_invariant": true,
+					"within_clip": true
+				}
+			},
+			"palette": "amber"
+		},
+		{
+			"context": "data_browser",
+			"controls": {
+				"browser_next": {
+					"axis_aligned": true,
+					"axis_x": [
+						2.40150094032288,
+						0.0
+					],
+					"axis_y": [
+						0.0,
+						2.40000009536743
+					],
+					"caption": "NEXT",
+					"clip_contents": false,
+					"crop": [
+						2166,
+						1058,
+						126,
+						82
+					],
+					"disabled": true,
+					"extent": [
+						52.0,
+						34.0
+					],
+					"focused": false,
+					"lamp": false,
+					"mode": 3,
+					"origin": [
+						2166.15380859375,
+						1058.40002441406
+					],
+					"overlapping_roles": [],
+					"prefix_invariant": true,
+					"within_clip": true
+				},
+				"browser_open": {
+					"axis_aligned": true,
+					"axis_x": [
+						2.40150094032288,
+						0.0
+					],
+					"axis_y": [
+						0.0,
+						2.40000009536743
+					],
+					"caption": "OPEN",
+					"clip_contents": false,
+					"crop": [
+						2300,
+						1058,
+						126,
+						82
+					],
+					"disabled": false,
+					"extent": [
+						52.0,
+						34.0
+					],
+					"focused": false,
+					"lamp": false,
+					"mode": 0,
+					"origin": [
+						2300.63793945313,
+						1058.40002441406
+					],
+					"overlapping_roles": [],
+					"prefix_invariant": true,
+					"within_clip": false
+				},
+				"browser_prev": {
+					"axis_aligned": true,
+					"axis_x": [
+						2.40150094032288,
+						0.0
+					],
+					"axis_y": [
+						0.0,
+						2.40000009536743
+					],
+					"caption": "PREV",
+					"clip_contents": false,
+					"crop": [
+						2031,
+						1058,
+						126,
+						82
+					],
+					"disabled": true,
+					"extent": [
+						52.0,
+						34.0
+					],
+					"focused": false,
+					"lamp": false,
+					"mode": 3,
+					"origin": [
+						2031.66979980469,
+						1058.40002441406
+					],
+					"overlapping_roles": [],
+					"prefix_invariant": true,
+					"within_clip": true
+				},
+				"header_sort": {
+					"axis_aligned": true,
+					"axis_x": [
+						2.40150094032288,
+						0.0
+					],
+					"axis_y": [
+						0.0,
+						2.40000009536743
+					],
+					"caption": "SORT: TIME",
+					"clip_contents": false,
+					"crop": [
+						2228,
+						40,
+						241,
+						83
+					],
+					"disabled": false,
+					"extent": [
+						100.0,
+						34.0
+					],
+					"focused": false,
+					"lamp": false,
+					"mode": 0,
+					"origin": [
+						2228.5927734375,
+						40.8000030517578
+					],
+					"overlapping_roles": [],
+					"prefix_invariant": true,
+					"within_clip": true
+				},
+				"register_next": {
+					"axis_aligned": true,
+					"axis_x": [
+						2.40150094032288,
+						0.0
+					],
+					"axis_y": [
+						0.0,
+						2.40000009536743
+					],
+					"caption": "NEXT",
+					"clip_contents": false,
+					"crop": [
+						196,
+						1094,
+						126,
+						56
+					],
+					"disabled": false,
+					"extent": [
+						52.0,
+						23.0
+					],
+					"focused": false,
+					"lamp": false,
+					"mode": 0,
+					"origin": [
+						196.923080444336,
+						1094.40002441406
+					],
+					"overlapping_roles": [],
+					"prefix_invariant": true,
+					"within_clip": true
+				},
+				"register_open": {
+					"axis_aligned": true,
+					"axis_x": [
+						2.40150094032288,
+						0.0
+					],
+					"axis_y": [
+						0.0,
+						2.40000009536743
+					],
+					"caption": "OPEN",
+					"clip_contents": false,
+					"crop": [
+						331,
+						1094,
+						126,
+						56
+					],
+					"disabled": true,
+					"extent": [
+						52.0,
+						23.0
+					],
+					"focused": false,
+					"lamp": false,
+					"mode": 3,
+					"origin": [
+						331.407135009766,
+						1094.40002441406
+					],
+					"overlapping_roles": [],
+					"prefix_invariant": true,
+					"within_clip": true
+				},
+				"register_prev": {
+					"axis_aligned": true,
+					"axis_x": [
+						2.40150094032288,
+						0.0
+					],
+					"axis_y": [
+						0.0,
+						2.40000009536743
+					],
+					"caption": "PREV",
+					"clip_contents": false,
+					"crop": [
+						62,
+						1094,
+						126,
+						56
+					],
+					"disabled": true,
+					"extent": [
+						52.0,
+						23.0
+					],
+					"focused": false,
+					"lamp": false,
+					"mode": 3,
+					"origin": [
+						62.4390258789063,
+						1094.40002441406
+					],
+					"overlapping_roles": [],
+					"prefix_invariant": true,
+					"within_clip": true
+				},
+				"workspace_archive": {
+					"axis_aligned": true,
+					"axis_x": [
+						2.40150094032288,
+						0.0
+					],
+					"axis_y": [
+						0.0,
+						2.40000009536743
+					],
+					"caption": "ARCHIVE",
+					"clip_contents": false,
+					"crop": [
+						408,
+						40,
+						226,
+						83
+					],
+					"disabled": false,
+					"extent": [
+						94.0,
+						34.0
+					],
+					"focused": false,
+					"lamp": true,
+					"mode": 1,
+					"origin": [
+						408.255157470703,
+						40.8000030517578
+					],
+					"overlapping_roles": [],
+					"prefix_invariant": true,
+					"within_clip": true
+				},
+				"workspace_software": {
+					"axis_aligned": true,
+					"axis_x": [
+						2.40150094032288,
+						0.0
+					],
+					"axis_y": [
+						0.0,
+						2.40000009536743
+					],
+					"caption": "SOFTWARE",
+					"clip_contents": false,
+					"crop": [
+						648,
+						40,
+						227,
+						83
+					],
+					"disabled": false,
+					"extent": [
+						94.0,
+						34.0
+					],
+					"focused": false,
+					"lamp": true,
+					"mode": 0,
+					"origin": [
+						648.4052734375,
+						40.8000030517578
+					],
+					"overlapping_roles": [],
+					"prefix_invariant": true,
+					"within_clip": true
+				}
+			},
+			"palette": "amber"
+		},
+		{
+			"context": "data_reader",
+			"controls": {
+				"header_expand": {
+					"axis_aligned": true,
+					"axis_x": [
+						2.40150094032288,
+						0.0
+					],
+					"axis_y": [
+						0.0,
+						2.40000009536743
+					],
+					"caption": "EXPAND",
+					"clip_contents": false,
+					"crop": [
+						888,
+						40,
+						212,
+						83
+					],
+					"disabled": false,
+					"extent": [
+						88.0,
+						34.0
+					],
+					"focused": false,
+					"lamp": false,
+					"mode": 0,
+					"origin": [
+						888.555358886719,
+						40.8000030517578
+					],
+					"overlapping_roles": [],
+					"prefix_invariant": true,
+					"within_clip": true
+				},
+				"header_index": {
+					"axis_aligned": true,
+					"axis_x": [
+						2.40150094032288,
+						0.0
+					],
+					"axis_y": [
+						0.0,
+						2.40000009536743
+					],
+					"caption": "RECORD INDEX",
+					"clip_contents": false,
+					"crop": [
+						2218,
+						40,
+						251,
+						83
+					],
+					"disabled": false,
+					"extent": [
+						104.0,
+						34.0
+					],
+					"focused": false,
+					"lamp": false,
+					"mode": 0,
+					"origin": [
+						2218.98681640625,
+						40.8000030517578
+					],
+					"overlapping_roles": [],
+					"prefix_invariant": true,
+					"within_clip": true
+				},
+				"reader_next": {
+					"axis_aligned": true,
+					"axis_x": [
+						2.40150094032288,
+						0.0
+					],
+					"axis_y": [
+						0.0,
+						2.40000009536743
+					],
+					"caption": "NEXT",
+					"clip_contents": false,
+					"crop": [
+						2300,
+						1084,
+						126,
+						56
+					],
+					"disabled": false,
+					"extent": [
+						52.0,
+						23.0
+					],
+					"focused": false,
+					"lamp": false,
+					"mode": 0,
+					"origin": [
+						2300.63793945313,
+						1084.80004882813
+					],
+					"overlapping_roles": [],
+					"prefix_invariant": true,
+					"within_clip": false
+				},
+				"reader_prev": {
+					"axis_aligned": true,
+					"axis_x": [
+						2.40150094032288,
+						0.0
+					],
+					"axis_y": [
+						0.0,
+						2.40000009536743
+					],
+					"caption": "PREV",
+					"clip_contents": false,
+					"crop": [
+						2166,
+						1084,
+						126,
+						56
+					],
+					"disabled": true,
+					"extent": [
+						52.0,
+						23.0
+					],
+					"focused": false,
+					"lamp": false,
+					"mode": 3,
+					"origin": [
+						2166.15380859375,
+						1084.80004882813
+					],
+					"overlapping_roles": [],
+					"prefix_invariant": true,
+					"within_clip": true
+				},
+				"register_next": {
+					"axis_aligned": true,
+					"axis_x": [
+						2.40150094032288,
+						0.0
+					],
+					"axis_y": [
+						0.0,
+						2.40000009536743
+					],
+					"caption": "NEXT",
+					"clip_contents": false,
+					"crop": [
+						196,
+						1094,
+						126,
+						56
+					],
+					"disabled": false,
+					"extent": [
+						52.0,
+						23.0
+					],
+					"focused": false,
+					"lamp": false,
+					"mode": 0,
+					"origin": [
+						196.923080444336,
+						1094.40002441406
+					],
+					"overlapping_roles": [],
+					"prefix_invariant": true,
+					"within_clip": true
+				},
+				"register_open": {
+					"axis_aligned": true,
+					"axis_x": [
+						2.40150094032288,
+						0.0
+					],
+					"axis_y": [
+						0.0,
+						2.40000009536743
+					],
+					"caption": "OPEN",
+					"clip_contents": false,
+					"crop": [
+						331,
+						1094,
+						126,
+						56
+					],
+					"disabled": true,
+					"extent": [
+						52.0,
+						23.0
+					],
+					"focused": false,
+					"lamp": false,
+					"mode": 3,
+					"origin": [
+						331.407135009766,
+						1094.40002441406
+					],
+					"overlapping_roles": [],
+					"prefix_invariant": true,
+					"within_clip": true
+				},
+				"register_prev": {
+					"axis_aligned": true,
+					"axis_x": [
+						2.40150094032288,
+						0.0
+					],
+					"axis_y": [
+						0.0,
+						2.40000009536743
+					],
+					"caption": "PREV",
+					"clip_contents": false,
+					"crop": [
+						62,
+						1094,
+						126,
+						56
+					],
+					"disabled": true,
+					"extent": [
+						52.0,
+						23.0
+					],
+					"focused": false,
+					"lamp": false,
+					"mode": 3,
+					"origin": [
+						62.4390258789063,
+						1094.40002441406
+					],
+					"overlapping_roles": [],
+					"prefix_invariant": true,
+					"within_clip": true
+				},
+				"workspace_archive": {
+					"axis_aligned": true,
+					"axis_x": [
+						2.40150094032288,
+						0.0
+					],
+					"axis_y": [
+						0.0,
+						2.40000009536743
+					],
+					"caption": "ARCHIVE",
+					"clip_contents": false,
+					"crop": [
+						408,
+						40,
+						226,
+						83
+					],
+					"disabled": false,
+					"extent": [
+						94.0,
+						34.0
+					],
+					"focused": false,
+					"lamp": true,
+					"mode": 1,
+					"origin": [
+						408.255157470703,
+						40.8000030517578
+					],
+					"overlapping_roles": [],
+					"prefix_invariant": true,
+					"within_clip": true
+				},
+				"workspace_software": {
+					"axis_aligned": true,
+					"axis_x": [
+						2.40150094032288,
+						0.0
+					],
+					"axis_y": [
+						0.0,
+						2.40000009536743
+					],
+					"caption": "SOFTWARE",
+					"clip_contents": false,
+					"crop": [
+						648,
+						40,
+						227,
+						83
+					],
+					"disabled": false,
+					"extent": [
+						94.0,
+						34.0
+					],
+					"focused": false,
+					"lamp": true,
+					"mode": 0,
+					"origin": [
+						648.4052734375,
+						40.8000030517578
+					],
+					"overlapping_roles": [],
+					"prefix_invariant": true,
+					"within_clip": true
+				}
+			},
+			"palette": "amber"
+		},
+		{
+			"context": "expanded_reader",
+			"controls": {
+				"header_expand": {
+					"axis_aligned": true,
+					"axis_x": [
+						2.40150094032288,
+						0.0
+					],
+					"axis_y": [
+						0.0,
+						2.40000009536743
+					],
+					"caption": "COLLAPSE",
+					"clip_contents": false,
+					"crop": [
+						888,
+						40,
+						212,
+						83
+					],
+					"disabled": false,
+					"extent": [
+						88.0,
+						34.0
+					],
+					"focused": false,
+					"lamp": false,
+					"mode": 0,
+					"origin": [
+						888.555358886719,
+						40.8000030517578
+					],
+					"overlapping_roles": [],
+					"prefix_invariant": true,
+					"within_clip": true
+				},
+				"header_index": {
+					"axis_aligned": true,
+					"axis_x": [
+						2.40150094032288,
+						0.0
+					],
+					"axis_y": [
+						0.0,
+						2.40000009536743
+					],
+					"caption": "RECORD INDEX",
+					"clip_contents": false,
+					"crop": [
+						2218,
+						40,
+						251,
+						83
+					],
+					"disabled": false,
+					"extent": [
+						104.0,
+						34.0
+					],
+					"focused": false,
+					"lamp": false,
+					"mode": 0,
+					"origin": [
+						2218.98681640625,
+						40.8000030517578
+					],
+					"overlapping_roles": [],
+					"prefix_invariant": true,
+					"within_clip": true
+				},
+				"reader_next": {
+					"axis_aligned": true,
+					"axis_x": [
+						2.40150094032288,
+						0.0
+					],
+					"axis_y": [
+						0.0,
+						2.40000009536743
+					],
+					"caption": "NEXT",
+					"clip_contents": false,
+					"crop": [
+						2300,
+						1084,
+						126,
+						56
+					],
+					"disabled": false,
+					"extent": [
+						52.0,
+						23.0
+					],
+					"focused": false,
+					"lamp": false,
+					"mode": 0,
+					"origin": [
+						2300.63793945313,
+						1084.80004882813
+					],
+					"overlapping_roles": [],
+					"prefix_invariant": true,
+					"within_clip": false
+				},
+				"reader_prev": {
+					"axis_aligned": true,
+					"axis_x": [
+						2.40150094032288,
+						0.0
+					],
+					"axis_y": [
+						0.0,
+						2.40000009536743
+					],
+					"caption": "PREV",
+					"clip_contents": false,
+					"crop": [
+						2166,
+						1084,
+						126,
+						56
+					],
+					"disabled": true,
+					"extent": [
+						52.0,
+						23.0
+					],
+					"focused": false,
+					"lamp": false,
+					"mode": 3,
+					"origin": [
+						2166.15380859375,
+						1084.80004882813
+					],
+					"overlapping_roles": [],
+					"prefix_invariant": true,
+					"within_clip": true
+				},
+				"register_next": {
+					"axis_aligned": true,
+					"axis_x": [
+						2.40150094032288,
+						0.0
+					],
+					"axis_y": [
+						0.0,
+						2.40000009536743
+					],
+					"caption": "NEXT",
+					"clip_contents": false,
+					"crop": [
+						196,
+						1094,
+						126,
+						56
+					],
+					"disabled": false,
+					"extent": [
+						52.0,
+						23.0
+					],
+					"focused": false,
+					"lamp": false,
+					"mode": 0,
+					"origin": [
+						196.923080444336,
+						1094.40002441406
+					],
+					"overlapping_roles": [],
+					"prefix_invariant": true,
+					"within_clip": true
+				},
+				"register_open": {
+					"axis_aligned": true,
+					"axis_x": [
+						2.40150094032288,
+						0.0
+					],
+					"axis_y": [
+						0.0,
+						2.40000009536743
+					],
+					"caption": "OPEN",
+					"clip_contents": false,
+					"crop": [
+						331,
+						1094,
+						126,
+						56
+					],
+					"disabled": true,
+					"extent": [
+						52.0,
+						23.0
+					],
+					"focused": false,
+					"lamp": false,
+					"mode": 3,
+					"origin": [
+						331.407135009766,
+						1094.40002441406
+					],
+					"overlapping_roles": [],
+					"prefix_invariant": true,
+					"within_clip": true
+				},
+				"register_prev": {
+					"axis_aligned": true,
+					"axis_x": [
+						2.40150094032288,
+						0.0
+					],
+					"axis_y": [
+						0.0,
+						2.40000009536743
+					],
+					"caption": "PREV",
+					"clip_contents": false,
+					"crop": [
+						62,
+						1094,
+						126,
+						56
+					],
+					"disabled": true,
+					"extent": [
+						52.0,
+						23.0
+					],
+					"focused": false,
+					"lamp": false,
+					"mode": 3,
+					"origin": [
+						62.4390258789063,
+						1094.40002441406
+					],
+					"overlapping_roles": [],
+					"prefix_invariant": true,
+					"within_clip": true
+				},
+				"workspace_archive": {
+					"axis_aligned": true,
+					"axis_x": [
+						2.40150094032288,
+						0.0
+					],
+					"axis_y": [
+						0.0,
+						2.40000009536743
+					],
+					"caption": "ARCHIVE",
+					"clip_contents": false,
+					"crop": [
+						408,
+						40,
+						226,
+						83
+					],
+					"disabled": false,
+					"extent": [
+						94.0,
+						34.0
+					],
+					"focused": false,
+					"lamp": true,
+					"mode": 1,
+					"origin": [
+						408.255157470703,
+						40.8000030517578
+					],
+					"overlapping_roles": [],
+					"prefix_invariant": true,
+					"within_clip": true
+				},
+				"workspace_software": {
+					"axis_aligned": true,
+					"axis_x": [
+						2.40150094032288,
+						0.0
+					],
+					"axis_y": [
+						0.0,
+						2.40000009536743
+					],
+					"caption": "SOFTWARE",
+					"clip_contents": false,
+					"crop": [
+						648,
+						40,
+						227,
+						83
+					],
+					"disabled": false,
+					"extent": [
+						94.0,
+						34.0
+					],
+					"focused": false,
+					"lamp": true,
+					"mode": 0,
+					"origin": [
+						648.4052734375,
+						40.8000030517578
+					],
+					"overlapping_roles": [],
+					"prefix_invariant": true,
+					"within_clip": true
+				}
+			},
+			"palette": "amber"
+		},
+		{
+			"context": "data_dashboard",
+			"controls": {
+				"header_sort": {
+					"axis_aligned": true,
+					"axis_x": [
+						2.40150094032288,
+						0.0
+					],
+					"axis_y": [
+						0.0,
+						2.40000009536743
+					],
+					"caption": "SORT: TIME",
+					"clip_contents": false,
+					"crop": [
+						2228,
+						40,
+						241,
+						83
+					],
+					"disabled": true,
+					"extent": [
+						100.0,
+						34.0
+					],
+					"focused": false,
+					"lamp": false,
+					"mode": 3,
+					"origin": [
+						2228.5927734375,
+						40.8000030517578
+					],
+					"overlapping_roles": [],
+					"prefix_invariant": true,
+					"within_clip": true
+				},
+				"register_next": {
+					"axis_aligned": true,
+					"axis_x": [
+						2.40150094032288,
+						0.0
+					],
+					"axis_y": [
+						0.0,
+						2.40000009536743
+					],
+					"caption": "NEXT",
+					"clip_contents": false,
+					"crop": [
+						196,
+						1094,
+						126,
+						56
+					],
+					"disabled": false,
+					"extent": [
+						52.0,
+						23.0
+					],
+					"focused": false,
+					"lamp": false,
+					"mode": 0,
+					"origin": [
+						196.923080444336,
+						1094.40002441406
+					],
+					"overlapping_roles": [],
+					"prefix_invariant": true,
+					"within_clip": true
+				},
+				"register_open": {
+					"axis_aligned": true,
+					"axis_x": [
+						2.40150094032288,
+						0.0
+					],
+					"axis_y": [
+						0.0,
+						2.40000009536743
+					],
+					"caption": "OPEN",
+					"clip_contents": false,
+					"crop": [
+						331,
+						1094,
+						126,
+						56
+					],
+					"disabled": true,
+					"extent": [
+						52.0,
+						23.0
+					],
+					"focused": false,
+					"lamp": false,
+					"mode": 3,
+					"origin": [
+						331.407135009766,
+						1094.40002441406
+					],
+					"overlapping_roles": [],
+					"prefix_invariant": true,
+					"within_clip": true
+				},
+				"register_prev": {
+					"axis_aligned": true,
+					"axis_x": [
+						2.40150094032288,
+						0.0
+					],
+					"axis_y": [
+						0.0,
+						2.40000009536743
+					],
+					"caption": "PREV",
+					"clip_contents": false,
+					"crop": [
+						62,
+						1094,
+						126,
+						56
+					],
+					"disabled": true,
+					"extent": [
+						52.0,
+						23.0
+					],
+					"focused": false,
+					"lamp": false,
+					"mode": 3,
+					"origin": [
+						62.4390258789063,
+						1094.40002441406
+					],
+					"overlapping_roles": [],
+					"prefix_invariant": true,
+					"within_clip": true
+				},
+				"workspace_archive": {
+					"axis_aligned": true,
+					"axis_x": [
+						2.40150094032288,
+						0.0
+					],
+					"axis_y": [
+						0.0,
+						2.40000009536743
+					],
+					"caption": "ARCHIVE",
+					"clip_contents": false,
+					"crop": [
+						408,
+						40,
+						226,
+						83
+					],
+					"disabled": false,
+					"extent": [
+						94.0,
+						34.0
+					],
+					"focused": false,
+					"lamp": true,
+					"mode": 1,
+					"origin": [
+						408.255157470703,
+						40.8000030517578
+					],
+					"overlapping_roles": [],
+					"prefix_invariant": true,
+					"within_clip": true
+				},
+				"workspace_software": {
+					"axis_aligned": true,
+					"axis_x": [
+						2.40150094032288,
+						0.0
+					],
+					"axis_y": [
+						0.0,
+						2.40000009536743
+					],
+					"caption": "SOFTWARE",
+					"clip_contents": false,
+					"crop": [
+						648,
+						40,
+						227,
+						83
+					],
+					"disabled": false,
+					"extent": [
+						94.0,
+						34.0
+					],
+					"focused": false,
+					"lamp": true,
+					"mode": 0,
+					"origin": [
+						648.4052734375,
+						40.8000030517578
+					],
+					"overlapping_roles": [],
+					"prefix_invariant": true,
+					"within_clip": true
+				}
+			},
+			"palette": "spacecraft_blue"
+		},
+		{
+			"context": "data_browser",
+			"controls": {
+				"browser_next": {
+					"axis_aligned": true,
+					"axis_x": [
+						2.40150094032288,
+						0.0
+					],
+					"axis_y": [
+						0.0,
+						2.40000009536743
+					],
+					"caption": "NEXT",
+					"clip_contents": false,
+					"crop": [
+						2166,
+						1058,
+						126,
+						82
+					],
+					"disabled": true,
+					"extent": [
+						52.0,
+						34.0
+					],
+					"focused": false,
+					"lamp": false,
+					"mode": 3,
+					"origin": [
+						2166.15380859375,
+						1058.40002441406
+					],
+					"overlapping_roles": [],
+					"prefix_invariant": true,
+					"within_clip": true
+				},
+				"browser_open": {
+					"axis_aligned": true,
+					"axis_x": [
+						2.40150094032288,
+						0.0
+					],
+					"axis_y": [
+						0.0,
+						2.40000009536743
+					],
+					"caption": "OPEN",
+					"clip_contents": false,
+					"crop": [
+						2300,
+						1058,
+						126,
+						82
+					],
+					"disabled": false,
+					"extent": [
+						52.0,
+						34.0
+					],
+					"focused": false,
+					"lamp": false,
+					"mode": 0,
+					"origin": [
+						2300.63793945313,
+						1058.40002441406
+					],
+					"overlapping_roles": [],
+					"prefix_invariant": true,
+					"within_clip": false
+				},
+				"browser_prev": {
+					"axis_aligned": true,
+					"axis_x": [
+						2.40150094032288,
+						0.0
+					],
+					"axis_y": [
+						0.0,
+						2.40000009536743
+					],
+					"caption": "PREV",
+					"clip_contents": false,
+					"crop": [
+						2031,
+						1058,
+						126,
+						82
+					],
+					"disabled": true,
+					"extent": [
+						52.0,
+						34.0
+					],
+					"focused": false,
+					"lamp": false,
+					"mode": 3,
+					"origin": [
+						2031.66979980469,
+						1058.40002441406
+					],
+					"overlapping_roles": [],
+					"prefix_invariant": true,
+					"within_clip": true
+				},
+				"header_sort": {
+					"axis_aligned": true,
+					"axis_x": [
+						2.40150094032288,
+						0.0
+					],
+					"axis_y": [
+						0.0,
+						2.40000009536743
+					],
+					"caption": "SORT: TIME",
+					"clip_contents": false,
+					"crop": [
+						2228,
+						40,
+						241,
+						83
+					],
+					"disabled": false,
+					"extent": [
+						100.0,
+						34.0
+					],
+					"focused": false,
+					"lamp": false,
+					"mode": 0,
+					"origin": [
+						2228.5927734375,
+						40.8000030517578
+					],
+					"overlapping_roles": [],
+					"prefix_invariant": true,
+					"within_clip": true
+				},
+				"register_next": {
+					"axis_aligned": true,
+					"axis_x": [
+						2.40150094032288,
+						0.0
+					],
+					"axis_y": [
+						0.0,
+						2.40000009536743
+					],
+					"caption": "NEXT",
+					"clip_contents": false,
+					"crop": [
+						196,
+						1094,
+						126,
+						56
+					],
+					"disabled": false,
+					"extent": [
+						52.0,
+						23.0
+					],
+					"focused": false,
+					"lamp": false,
+					"mode": 0,
+					"origin": [
+						196.923080444336,
+						1094.40002441406
+					],
+					"overlapping_roles": [],
+					"prefix_invariant": true,
+					"within_clip": true
+				},
+				"register_open": {
+					"axis_aligned": true,
+					"axis_x": [
+						2.40150094032288,
+						0.0
+					],
+					"axis_y": [
+						0.0,
+						2.40000009536743
+					],
+					"caption": "OPEN",
+					"clip_contents": false,
+					"crop": [
+						331,
+						1094,
+						126,
+						56
+					],
+					"disabled": true,
+					"extent": [
+						52.0,
+						23.0
+					],
+					"focused": false,
+					"lamp": false,
+					"mode": 3,
+					"origin": [
+						331.407135009766,
+						1094.40002441406
+					],
+					"overlapping_roles": [],
+					"prefix_invariant": true,
+					"within_clip": true
+				},
+				"register_prev": {
+					"axis_aligned": true,
+					"axis_x": [
+						2.40150094032288,
+						0.0
+					],
+					"axis_y": [
+						0.0,
+						2.40000009536743
+					],
+					"caption": "PREV",
+					"clip_contents": false,
+					"crop": [
+						62,
+						1094,
+						126,
+						56
+					],
+					"disabled": true,
+					"extent": [
+						52.0,
+						23.0
+					],
+					"focused": false,
+					"lamp": false,
+					"mode": 3,
+					"origin": [
+						62.4390258789063,
+						1094.40002441406
+					],
+					"overlapping_roles": [],
+					"prefix_invariant": true,
+					"within_clip": true
+				},
+				"workspace_archive": {
+					"axis_aligned": true,
+					"axis_x": [
+						2.40150094032288,
+						0.0
+					],
+					"axis_y": [
+						0.0,
+						2.40000009536743
+					],
+					"caption": "ARCHIVE",
+					"clip_contents": false,
+					"crop": [
+						408,
+						40,
+						226,
+						83
+					],
+					"disabled": false,
+					"extent": [
+						94.0,
+						34.0
+					],
+					"focused": false,
+					"lamp": true,
+					"mode": 1,
+					"origin": [
+						408.255157470703,
+						40.8000030517578
+					],
+					"overlapping_roles": [],
+					"prefix_invariant": true,
+					"within_clip": true
+				},
+				"workspace_software": {
+					"axis_aligned": true,
+					"axis_x": [
+						2.40150094032288,
+						0.0
+					],
+					"axis_y": [
+						0.0,
+						2.40000009536743
+					],
+					"caption": "SOFTWARE",
+					"clip_contents": false,
+					"crop": [
+						648,
+						40,
+						227,
+						83
+					],
+					"disabled": false,
+					"extent": [
+						94.0,
+						34.0
+					],
+					"focused": false,
+					"lamp": true,
+					"mode": 0,
+					"origin": [
+						648.4052734375,
+						40.8000030517578
+					],
+					"overlapping_roles": [],
+					"prefix_invariant": true,
+					"within_clip": true
+				}
+			},
+			"palette": "spacecraft_blue"
+		},
+		{
+			"context": "data_reader",
+			"controls": {
+				"header_expand": {
+					"axis_aligned": true,
+					"axis_x": [
+						2.40150094032288,
+						0.0
+					],
+					"axis_y": [
+						0.0,
+						2.40000009536743
+					],
+					"caption": "EXPAND",
+					"clip_contents": false,
+					"crop": [
+						888,
+						40,
+						212,
+						83
+					],
+					"disabled": false,
+					"extent": [
+						88.0,
+						34.0
+					],
+					"focused": false,
+					"lamp": false,
+					"mode": 0,
+					"origin": [
+						888.555358886719,
+						40.8000030517578
+					],
+					"overlapping_roles": [],
+					"prefix_invariant": true,
+					"within_clip": true
+				},
+				"header_index": {
+					"axis_aligned": true,
+					"axis_x": [
+						2.40150094032288,
+						0.0
+					],
+					"axis_y": [
+						0.0,
+						2.40000009536743
+					],
+					"caption": "RECORD INDEX",
+					"clip_contents": false,
+					"crop": [
+						2218,
+						40,
+						251,
+						83
+					],
+					"disabled": false,
+					"extent": [
+						104.0,
+						34.0
+					],
+					"focused": false,
+					"lamp": false,
+					"mode": 0,
+					"origin": [
+						2218.98681640625,
+						40.8000030517578
+					],
+					"overlapping_roles": [],
+					"prefix_invariant": true,
+					"within_clip": true
+				},
+				"reader_next": {
+					"axis_aligned": true,
+					"axis_x": [
+						2.40150094032288,
+						0.0
+					],
+					"axis_y": [
+						0.0,
+						2.40000009536743
+					],
+					"caption": "NEXT",
+					"clip_contents": false,
+					"crop": [
+						2300,
+						1084,
+						126,
+						56
+					],
+					"disabled": false,
+					"extent": [
+						52.0,
+						23.0
+					],
+					"focused": false,
+					"lamp": false,
+					"mode": 0,
+					"origin": [
+						2300.63793945313,
+						1084.80004882813
+					],
+					"overlapping_roles": [],
+					"prefix_invariant": true,
+					"within_clip": false
+				},
+				"reader_prev": {
+					"axis_aligned": true,
+					"axis_x": [
+						2.40150094032288,
+						0.0
+					],
+					"axis_y": [
+						0.0,
+						2.40000009536743
+					],
+					"caption": "PREV",
+					"clip_contents": false,
+					"crop": [
+						2166,
+						1084,
+						126,
+						56
+					],
+					"disabled": true,
+					"extent": [
+						52.0,
+						23.0
+					],
+					"focused": false,
+					"lamp": false,
+					"mode": 3,
+					"origin": [
+						2166.15380859375,
+						1084.80004882813
+					],
+					"overlapping_roles": [],
+					"prefix_invariant": true,
+					"within_clip": true
+				},
+				"register_next": {
+					"axis_aligned": true,
+					"axis_x": [
+						2.40150094032288,
+						0.0
+					],
+					"axis_y": [
+						0.0,
+						2.40000009536743
+					],
+					"caption": "NEXT",
+					"clip_contents": false,
+					"crop": [
+						196,
+						1094,
+						126,
+						56
+					],
+					"disabled": false,
+					"extent": [
+						52.0,
+						23.0
+					],
+					"focused": false,
+					"lamp": false,
+					"mode": 0,
+					"origin": [
+						196.923080444336,
+						1094.40002441406
+					],
+					"overlapping_roles": [],
+					"prefix_invariant": true,
+					"within_clip": true
+				},
+				"register_open": {
+					"axis_aligned": true,
+					"axis_x": [
+						2.40150094032288,
+						0.0
+					],
+					"axis_y": [
+						0.0,
+						2.40000009536743
+					],
+					"caption": "OPEN",
+					"clip_contents": false,
+					"crop": [
+						331,
+						1094,
+						126,
+						56
+					],
+					"disabled": true,
+					"extent": [
+						52.0,
+						23.0
+					],
+					"focused": false,
+					"lamp": false,
+					"mode": 3,
+					"origin": [
+						331.407135009766,
+						1094.40002441406
+					],
+					"overlapping_roles": [],
+					"prefix_invariant": true,
+					"within_clip": true
+				},
+				"register_prev": {
+					"axis_aligned": true,
+					"axis_x": [
+						2.40150094032288,
+						0.0
+					],
+					"axis_y": [
+						0.0,
+						2.40000009536743
+					],
+					"caption": "PREV",
+					"clip_contents": false,
+					"crop": [
+						62,
+						1094,
+						126,
+						56
+					],
+					"disabled": true,
+					"extent": [
+						52.0,
+						23.0
+					],
+					"focused": false,
+					"lamp": false,
+					"mode": 3,
+					"origin": [
+						62.4390258789063,
+						1094.40002441406
+					],
+					"overlapping_roles": [],
+					"prefix_invariant": true,
+					"within_clip": true
+				},
+				"workspace_archive": {
+					"axis_aligned": true,
+					"axis_x": [
+						2.40150094032288,
+						0.0
+					],
+					"axis_y": [
+						0.0,
+						2.40000009536743
+					],
+					"caption": "ARCHIVE",
+					"clip_contents": false,
+					"crop": [
+						408,
+						40,
+						226,
+						83
+					],
+					"disabled": false,
+					"extent": [
+						94.0,
+						34.0
+					],
+					"focused": false,
+					"lamp": true,
+					"mode": 1,
+					"origin": [
+						408.255157470703,
+						40.8000030517578
+					],
+					"overlapping_roles": [],
+					"prefix_invariant": true,
+					"within_clip": true
+				},
+				"workspace_software": {
+					"axis_aligned": true,
+					"axis_x": [
+						2.40150094032288,
+						0.0
+					],
+					"axis_y": [
+						0.0,
+						2.40000009536743
+					],
+					"caption": "SOFTWARE",
+					"clip_contents": false,
+					"crop": [
+						648,
+						40,
+						227,
+						83
+					],
+					"disabled": false,
+					"extent": [
+						94.0,
+						34.0
+					],
+					"focused": false,
+					"lamp": true,
+					"mode": 0,
+					"origin": [
+						648.4052734375,
+						40.8000030517578
+					],
+					"overlapping_roles": [],
+					"prefix_invariant": true,
+					"within_clip": true
+				}
+			},
+			"palette": "spacecraft_blue"
+		},
+		{
+			"context": "expanded_reader",
+			"controls": {
+				"header_expand": {
+					"axis_aligned": true,
+					"axis_x": [
+						2.40150094032288,
+						0.0
+					],
+					"axis_y": [
+						0.0,
+						2.40000009536743
+					],
+					"caption": "COLLAPSE",
+					"clip_contents": false,
+					"crop": [
+						888,
+						40,
+						212,
+						83
+					],
+					"disabled": false,
+					"extent": [
+						88.0,
+						34.0
+					],
+					"focused": false,
+					"lamp": false,
+					"mode": 0,
+					"origin": [
+						888.555358886719,
+						40.8000030517578
+					],
+					"overlapping_roles": [],
+					"prefix_invariant": true,
+					"within_clip": true
+				},
+				"header_index": {
+					"axis_aligned": true,
+					"axis_x": [
+						2.40150094032288,
+						0.0
+					],
+					"axis_y": [
+						0.0,
+						2.40000009536743
+					],
+					"caption": "RECORD INDEX",
+					"clip_contents": false,
+					"crop": [
+						2218,
+						40,
+						251,
+						83
+					],
+					"disabled": false,
+					"extent": [
+						104.0,
+						34.0
+					],
+					"focused": false,
+					"lamp": false,
+					"mode": 0,
+					"origin": [
+						2218.98681640625,
+						40.8000030517578
+					],
+					"overlapping_roles": [],
+					"prefix_invariant": true,
+					"within_clip": true
+				},
+				"reader_next": {
+					"axis_aligned": true,
+					"axis_x": [
+						2.40150094032288,
+						0.0
+					],
+					"axis_y": [
+						0.0,
+						2.40000009536743
+					],
+					"caption": "NEXT",
+					"clip_contents": false,
+					"crop": [
+						2300,
+						1084,
+						126,
+						56
+					],
+					"disabled": false,
+					"extent": [
+						52.0,
+						23.0
+					],
+					"focused": false,
+					"lamp": false,
+					"mode": 0,
+					"origin": [
+						2300.63793945313,
+						1084.80004882813
+					],
+					"overlapping_roles": [],
+					"prefix_invariant": true,
+					"within_clip": false
+				},
+				"reader_prev": {
+					"axis_aligned": true,
+					"axis_x": [
+						2.40150094032288,
+						0.0
+					],
+					"axis_y": [
+						0.0,
+						2.40000009536743
+					],
+					"caption": "PREV",
+					"clip_contents": false,
+					"crop": [
+						2166,
+						1084,
+						126,
+						56
+					],
+					"disabled": true,
+					"extent": [
+						52.0,
+						23.0
+					],
+					"focused": false,
+					"lamp": false,
+					"mode": 3,
+					"origin": [
+						2166.15380859375,
+						1084.80004882813
+					],
+					"overlapping_roles": [],
+					"prefix_invariant": true,
+					"within_clip": true
+				},
+				"register_next": {
+					"axis_aligned": true,
+					"axis_x": [
+						2.40150094032288,
+						0.0
+					],
+					"axis_y": [
+						0.0,
+						2.40000009536743
+					],
+					"caption": "NEXT",
+					"clip_contents": false,
+					"crop": [
+						196,
+						1094,
+						126,
+						56
+					],
+					"disabled": false,
+					"extent": [
+						52.0,
+						23.0
+					],
+					"focused": false,
+					"lamp": false,
+					"mode": 0,
+					"origin": [
+						196.923080444336,
+						1094.40002441406
+					],
+					"overlapping_roles": [],
+					"prefix_invariant": true,
+					"within_clip": true
+				},
+				"register_open": {
+					"axis_aligned": true,
+					"axis_x": [
+						2.40150094032288,
+						0.0
+					],
+					"axis_y": [
+						0.0,
+						2.40000009536743
+					],
+					"caption": "OPEN",
+					"clip_contents": false,
+					"crop": [
+						331,
+						1094,
+						126,
+						56
+					],
+					"disabled": true,
+					"extent": [
+						52.0,
+						23.0
+					],
+					"focused": false,
+					"lamp": false,
+					"mode": 3,
+					"origin": [
+						331.407135009766,
+						1094.40002441406
+					],
+					"overlapping_roles": [],
+					"prefix_invariant": true,
+					"within_clip": true
+				},
+				"register_prev": {
+					"axis_aligned": true,
+					"axis_x": [
+						2.40150094032288,
+						0.0
+					],
+					"axis_y": [
+						0.0,
+						2.40000009536743
+					],
+					"caption": "PREV",
+					"clip_contents": false,
+					"crop": [
+						62,
+						1094,
+						126,
+						56
+					],
+					"disabled": true,
+					"extent": [
+						52.0,
+						23.0
+					],
+					"focused": false,
+					"lamp": false,
+					"mode": 3,
+					"origin": [
+						62.4390258789063,
+						1094.40002441406
+					],
+					"overlapping_roles": [],
+					"prefix_invariant": true,
+					"within_clip": true
+				},
+				"workspace_archive": {
+					"axis_aligned": true,
+					"axis_x": [
+						2.40150094032288,
+						0.0
+					],
+					"axis_y": [
+						0.0,
+						2.40000009536743
+					],
+					"caption": "ARCHIVE",
+					"clip_contents": false,
+					"crop": [
+						408,
+						40,
+						226,
+						83
+					],
+					"disabled": false,
+					"extent": [
+						94.0,
+						34.0
+					],
+					"focused": false,
+					"lamp": true,
+					"mode": 1,
+					"origin": [
+						408.255157470703,
+						40.8000030517578
+					],
+					"overlapping_roles": [],
+					"prefix_invariant": true,
+					"within_clip": true
+				},
+				"workspace_software": {
+					"axis_aligned": true,
+					"axis_x": [
+						2.40150094032288,
+						0.0
+					],
+					"axis_y": [
+						0.0,
+						2.40000009536743
+					],
+					"caption": "SOFTWARE",
+					"clip_contents": false,
+					"crop": [
+						648,
+						40,
+						227,
+						83
+					],
+					"disabled": false,
+					"extent": [
+						94.0,
+						34.0
+					],
+					"focused": false,
+					"lamp": true,
+					"mode": 0,
+					"origin": [
+						648.4052734375,
+						40.8000030517578
+					],
+					"overlapping_roles": [],
+					"prefix_invariant": true,
+					"within_clip": true
+				}
+			},
+			"palette": "spacecraft_blue"
+		},
+		{
+			"context": "data_dashboard",
+			"controls": {
+				"header_sort": {
+					"axis_aligned": true,
+					"axis_x": [
+						2.40150094032288,
+						0.0
+					],
+					"axis_y": [
+						0.0,
+						2.40000009536743
+					],
+					"caption": "SORT: TIME",
+					"clip_contents": false,
+					"crop": [
+						2228,
+						40,
+						241,
+						83
+					],
+					"disabled": true,
+					"extent": [
+						100.0,
+						34.0
+					],
+					"focused": false,
+					"lamp": false,
+					"mode": 3,
+					"origin": [
+						2228.5927734375,
+						40.8000030517578
+					],
+					"overlapping_roles": [],
+					"prefix_invariant": true,
+					"within_clip": true
+				},
+				"register_next": {
+					"axis_aligned": true,
+					"axis_x": [
+						2.40150094032288,
+						0.0
+					],
+					"axis_y": [
+						0.0,
+						2.40000009536743
+					],
+					"caption": "NEXT",
+					"clip_contents": false,
+					"crop": [
+						196,
+						1094,
+						126,
+						56
+					],
+					"disabled": false,
+					"extent": [
+						52.0,
+						23.0
+					],
+					"focused": false,
+					"lamp": false,
+					"mode": 0,
+					"origin": [
+						196.923080444336,
+						1094.40002441406
+					],
+					"overlapping_roles": [],
+					"prefix_invariant": true,
+					"within_clip": true
+				},
+				"register_open": {
+					"axis_aligned": true,
+					"axis_x": [
+						2.40150094032288,
+						0.0
+					],
+					"axis_y": [
+						0.0,
+						2.40000009536743
+					],
+					"caption": "OPEN",
+					"clip_contents": false,
+					"crop": [
+						331,
+						1094,
+						126,
+						56
+					],
+					"disabled": true,
+					"extent": [
+						52.0,
+						23.0
+					],
+					"focused": false,
+					"lamp": false,
+					"mode": 3,
+					"origin": [
+						331.407135009766,
+						1094.40002441406
+					],
+					"overlapping_roles": [],
+					"prefix_invariant": true,
+					"within_clip": true
+				},
+				"register_prev": {
+					"axis_aligned": true,
+					"axis_x": [
+						2.40150094032288,
+						0.0
+					],
+					"axis_y": [
+						0.0,
+						2.40000009536743
+					],
+					"caption": "PREV",
+					"clip_contents": false,
+					"crop": [
+						62,
+						1094,
+						126,
+						56
+					],
+					"disabled": true,
+					"extent": [
+						52.0,
+						23.0
+					],
+					"focused": false,
+					"lamp": false,
+					"mode": 3,
+					"origin": [
+						62.4390258789063,
+						1094.40002441406
+					],
+					"overlapping_roles": [],
+					"prefix_invariant": true,
+					"within_clip": true
+				},
+				"workspace_archive": {
+					"axis_aligned": true,
+					"axis_x": [
+						2.40150094032288,
+						0.0
+					],
+					"axis_y": [
+						0.0,
+						2.40000009536743
+					],
+					"caption": "ARCHIVE",
+					"clip_contents": false,
+					"crop": [
+						408,
+						40,
+						226,
+						83
+					],
+					"disabled": false,
+					"extent": [
+						94.0,
+						34.0
+					],
+					"focused": false,
+					"lamp": true,
+					"mode": 1,
+					"origin": [
+						408.255157470703,
+						40.8000030517578
+					],
+					"overlapping_roles": [],
+					"prefix_invariant": true,
+					"within_clip": true
+				},
+				"workspace_software": {
+					"axis_aligned": true,
+					"axis_x": [
+						2.40150094032288,
+						0.0
+					],
+					"axis_y": [
+						0.0,
+						2.40000009536743
+					],
+					"caption": "SOFTWARE",
+					"clip_contents": false,
+					"crop": [
+						648,
+						40,
+						227,
+						83
+					],
+					"disabled": false,
+					"extent": [
+						94.0,
+						34.0
+					],
+					"focused": false,
+					"lamp": true,
+					"mode": 0,
+					"origin": [
+						648.4052734375,
+						40.8000030517578
+					],
+					"overlapping_roles": [],
+					"prefix_invariant": true,
+					"within_clip": true
+				}
+			},
+			"palette": "avionics_white"
+		},
+		{
+			"context": "data_browser",
+			"controls": {
+				"browser_next": {
+					"axis_aligned": true,
+					"axis_x": [
+						2.40150094032288,
+						0.0
+					],
+					"axis_y": [
+						0.0,
+						2.40000009536743
+					],
+					"caption": "NEXT",
+					"clip_contents": false,
+					"crop": [
+						2166,
+						1058,
+						126,
+						82
+					],
+					"disabled": true,
+					"extent": [
+						52.0,
+						34.0
+					],
+					"focused": false,
+					"lamp": false,
+					"mode": 3,
+					"origin": [
+						2166.15380859375,
+						1058.40002441406
+					],
+					"overlapping_roles": [],
+					"prefix_invariant": true,
+					"within_clip": true
+				},
+				"browser_open": {
+					"axis_aligned": true,
+					"axis_x": [
+						2.40150094032288,
+						0.0
+					],
+					"axis_y": [
+						0.0,
+						2.40000009536743
+					],
+					"caption": "OPEN",
+					"clip_contents": false,
+					"crop": [
+						2300,
+						1058,
+						126,
+						82
+					],
+					"disabled": false,
+					"extent": [
+						52.0,
+						34.0
+					],
+					"focused": false,
+					"lamp": false,
+					"mode": 0,
+					"origin": [
+						2300.63793945313,
+						1058.40002441406
+					],
+					"overlapping_roles": [],
+					"prefix_invariant": true,
+					"within_clip": false
+				},
+				"browser_prev": {
+					"axis_aligned": true,
+					"axis_x": [
+						2.40150094032288,
+						0.0
+					],
+					"axis_y": [
+						0.0,
+						2.40000009536743
+					],
+					"caption": "PREV",
+					"clip_contents": false,
+					"crop": [
+						2031,
+						1058,
+						126,
+						82
+					],
+					"disabled": true,
+					"extent": [
+						52.0,
+						34.0
+					],
+					"focused": false,
+					"lamp": false,
+					"mode": 3,
+					"origin": [
+						2031.66979980469,
+						1058.40002441406
+					],
+					"overlapping_roles": [],
+					"prefix_invariant": true,
+					"within_clip": true
+				},
+				"header_sort": {
+					"axis_aligned": true,
+					"axis_x": [
+						2.40150094032288,
+						0.0
+					],
+					"axis_y": [
+						0.0,
+						2.40000009536743
+					],
+					"caption": "SORT: TIME",
+					"clip_contents": false,
+					"crop": [
+						2228,
+						40,
+						241,
+						83
+					],
+					"disabled": false,
+					"extent": [
+						100.0,
+						34.0
+					],
+					"focused": false,
+					"lamp": false,
+					"mode": 0,
+					"origin": [
+						2228.5927734375,
+						40.8000030517578
+					],
+					"overlapping_roles": [],
+					"prefix_invariant": true,
+					"within_clip": true
+				},
+				"register_next": {
+					"axis_aligned": true,
+					"axis_x": [
+						2.40150094032288,
+						0.0
+					],
+					"axis_y": [
+						0.0,
+						2.40000009536743
+					],
+					"caption": "NEXT",
+					"clip_contents": false,
+					"crop": [
+						196,
+						1094,
+						126,
+						56
+					],
+					"disabled": false,
+					"extent": [
+						52.0,
+						23.0
+					],
+					"focused": false,
+					"lamp": false,
+					"mode": 0,
+					"origin": [
+						196.923080444336,
+						1094.40002441406
+					],
+					"overlapping_roles": [],
+					"prefix_invariant": true,
+					"within_clip": true
+				},
+				"register_open": {
+					"axis_aligned": true,
+					"axis_x": [
+						2.40150094032288,
+						0.0
+					],
+					"axis_y": [
+						0.0,
+						2.40000009536743
+					],
+					"caption": "OPEN",
+					"clip_contents": false,
+					"crop": [
+						331,
+						1094,
+						126,
+						56
+					],
+					"disabled": true,
+					"extent": [
+						52.0,
+						23.0
+					],
+					"focused": false,
+					"lamp": false,
+					"mode": 3,
+					"origin": [
+						331.407135009766,
+						1094.40002441406
+					],
+					"overlapping_roles": [],
+					"prefix_invariant": true,
+					"within_clip": true
+				},
+				"register_prev": {
+					"axis_aligned": true,
+					"axis_x": [
+						2.40150094032288,
+						0.0
+					],
+					"axis_y": [
+						0.0,
+						2.40000009536743
+					],
+					"caption": "PREV",
+					"clip_contents": false,
+					"crop": [
+						62,
+						1094,
+						126,
+						56
+					],
+					"disabled": true,
+					"extent": [
+						52.0,
+						23.0
+					],
+					"focused": false,
+					"lamp": false,
+					"mode": 3,
+					"origin": [
+						62.4390258789063,
+						1094.40002441406
+					],
+					"overlapping_roles": [],
+					"prefix_invariant": true,
+					"within_clip": true
+				},
+				"workspace_archive": {
+					"axis_aligned": true,
+					"axis_x": [
+						2.40150094032288,
+						0.0
+					],
+					"axis_y": [
+						0.0,
+						2.40000009536743
+					],
+					"caption": "ARCHIVE",
+					"clip_contents": false,
+					"crop": [
+						408,
+						40,
+						226,
+						83
+					],
+					"disabled": false,
+					"extent": [
+						94.0,
+						34.0
+					],
+					"focused": false,
+					"lamp": true,
+					"mode": 1,
+					"origin": [
+						408.255157470703,
+						40.8000030517578
+					],
+					"overlapping_roles": [],
+					"prefix_invariant": true,
+					"within_clip": true
+				},
+				"workspace_software": {
+					"axis_aligned": true,
+					"axis_x": [
+						2.40150094032288,
+						0.0
+					],
+					"axis_y": [
+						0.0,
+						2.40000009536743
+					],
+					"caption": "SOFTWARE",
+					"clip_contents": false,
+					"crop": [
+						648,
+						40,
+						227,
+						83
+					],
+					"disabled": false,
+					"extent": [
+						94.0,
+						34.0
+					],
+					"focused": false,
+					"lamp": true,
+					"mode": 0,
+					"origin": [
+						648.4052734375,
+						40.8000030517578
+					],
+					"overlapping_roles": [],
+					"prefix_invariant": true,
+					"within_clip": true
+				}
+			},
+			"palette": "avionics_white"
+		},
+		{
+			"context": "data_reader",
+			"controls": {
+				"header_expand": {
+					"axis_aligned": true,
+					"axis_x": [
+						2.40150094032288,
+						0.0
+					],
+					"axis_y": [
+						0.0,
+						2.40000009536743
+					],
+					"caption": "EXPAND",
+					"clip_contents": false,
+					"crop": [
+						888,
+						40,
+						212,
+						83
+					],
+					"disabled": false,
+					"extent": [
+						88.0,
+						34.0
+					],
+					"focused": false,
+					"lamp": false,
+					"mode": 0,
+					"origin": [
+						888.555358886719,
+						40.8000030517578
+					],
+					"overlapping_roles": [],
+					"prefix_invariant": true,
+					"within_clip": true
+				},
+				"header_index": {
+					"axis_aligned": true,
+					"axis_x": [
+						2.40150094032288,
+						0.0
+					],
+					"axis_y": [
+						0.0,
+						2.40000009536743
+					],
+					"caption": "RECORD INDEX",
+					"clip_contents": false,
+					"crop": [
+						2218,
+						40,
+						251,
+						83
+					],
+					"disabled": false,
+					"extent": [
+						104.0,
+						34.0
+					],
+					"focused": false,
+					"lamp": false,
+					"mode": 0,
+					"origin": [
+						2218.98681640625,
+						40.8000030517578
+					],
+					"overlapping_roles": [],
+					"prefix_invariant": true,
+					"within_clip": true
+				},
+				"reader_next": {
+					"axis_aligned": true,
+					"axis_x": [
+						2.40150094032288,
+						0.0
+					],
+					"axis_y": [
+						0.0,
+						2.40000009536743
+					],
+					"caption": "NEXT",
+					"clip_contents": false,
+					"crop": [
+						2300,
+						1084,
+						126,
+						56
+					],
+					"disabled": false,
+					"extent": [
+						52.0,
+						23.0
+					],
+					"focused": false,
+					"lamp": false,
+					"mode": 0,
+					"origin": [
+						2300.63793945313,
+						1084.80004882813
+					],
+					"overlapping_roles": [],
+					"prefix_invariant": true,
+					"within_clip": false
+				},
+				"reader_prev": {
+					"axis_aligned": true,
+					"axis_x": [
+						2.40150094032288,
+						0.0
+					],
+					"axis_y": [
+						0.0,
+						2.40000009536743
+					],
+					"caption": "PREV",
+					"clip_contents": false,
+					"crop": [
+						2166,
+						1084,
+						126,
+						56
+					],
+					"disabled": true,
+					"extent": [
+						52.0,
+						23.0
+					],
+					"focused": false,
+					"lamp": false,
+					"mode": 3,
+					"origin": [
+						2166.15380859375,
+						1084.80004882813
+					],
+					"overlapping_roles": [],
+					"prefix_invariant": true,
+					"within_clip": true
+				},
+				"register_next": {
+					"axis_aligned": true,
+					"axis_x": [
+						2.40150094032288,
+						0.0
+					],
+					"axis_y": [
+						0.0,
+						2.40000009536743
+					],
+					"caption": "NEXT",
+					"clip_contents": false,
+					"crop": [
+						196,
+						1094,
+						126,
+						56
+					],
+					"disabled": false,
+					"extent": [
+						52.0,
+						23.0
+					],
+					"focused": false,
+					"lamp": false,
+					"mode": 0,
+					"origin": [
+						196.923080444336,
+						1094.40002441406
+					],
+					"overlapping_roles": [],
+					"prefix_invariant": true,
+					"within_clip": true
+				},
+				"register_open": {
+					"axis_aligned": true,
+					"axis_x": [
+						2.40150094032288,
+						0.0
+					],
+					"axis_y": [
+						0.0,
+						2.40000009536743
+					],
+					"caption": "OPEN",
+					"clip_contents": false,
+					"crop": [
+						331,
+						1094,
+						126,
+						56
+					],
+					"disabled": true,
+					"extent": [
+						52.0,
+						23.0
+					],
+					"focused": false,
+					"lamp": false,
+					"mode": 3,
+					"origin": [
+						331.407135009766,
+						1094.40002441406
+					],
+					"overlapping_roles": [],
+					"prefix_invariant": true,
+					"within_clip": true
+				},
+				"register_prev": {
+					"axis_aligned": true,
+					"axis_x": [
+						2.40150094032288,
+						0.0
+					],
+					"axis_y": [
+						0.0,
+						2.40000009536743
+					],
+					"caption": "PREV",
+					"clip_contents": false,
+					"crop": [
+						62,
+						1094,
+						126,
+						56
+					],
+					"disabled": true,
+					"extent": [
+						52.0,
+						23.0
+					],
+					"focused": false,
+					"lamp": false,
+					"mode": 3,
+					"origin": [
+						62.4390258789063,
+						1094.40002441406
+					],
+					"overlapping_roles": [],
+					"prefix_invariant": true,
+					"within_clip": true
+				},
+				"workspace_archive": {
+					"axis_aligned": true,
+					"axis_x": [
+						2.40150094032288,
+						0.0
+					],
+					"axis_y": [
+						0.0,
+						2.40000009536743
+					],
+					"caption": "ARCHIVE",
+					"clip_contents": false,
+					"crop": [
+						408,
+						40,
+						226,
+						83
+					],
+					"disabled": false,
+					"extent": [
+						94.0,
+						34.0
+					],
+					"focused": false,
+					"lamp": true,
+					"mode": 1,
+					"origin": [
+						408.255157470703,
+						40.8000030517578
+					],
+					"overlapping_roles": [],
+					"prefix_invariant": true,
+					"within_clip": true
+				},
+				"workspace_software": {
+					"axis_aligned": true,
+					"axis_x": [
+						2.40150094032288,
+						0.0
+					],
+					"axis_y": [
+						0.0,
+						2.40000009536743
+					],
+					"caption": "SOFTWARE",
+					"clip_contents": false,
+					"crop": [
+						648,
+						40,
+						227,
+						83
+					],
+					"disabled": false,
+					"extent": [
+						94.0,
+						34.0
+					],
+					"focused": false,
+					"lamp": true,
+					"mode": 0,
+					"origin": [
+						648.4052734375,
+						40.8000030517578
+					],
+					"overlapping_roles": [],
+					"prefix_invariant": true,
+					"within_clip": true
+				}
+			},
+			"palette": "avionics_white"
+		},
+		{
+			"context": "expanded_reader",
+			"controls": {
+				"header_expand": {
+					"axis_aligned": true,
+					"axis_x": [
+						2.40150094032288,
+						0.0
+					],
+					"axis_y": [
+						0.0,
+						2.40000009536743
+					],
+					"caption": "COLLAPSE",
+					"clip_contents": false,
+					"crop": [
+						888,
+						40,
+						212,
+						83
+					],
+					"disabled": false,
+					"extent": [
+						88.0,
+						34.0
+					],
+					"focused": false,
+					"lamp": false,
+					"mode": 0,
+					"origin": [
+						888.555358886719,
+						40.8000030517578
+					],
+					"overlapping_roles": [],
+					"prefix_invariant": true,
+					"within_clip": true
+				},
+				"header_index": {
+					"axis_aligned": true,
+					"axis_x": [
+						2.40150094032288,
+						0.0
+					],
+					"axis_y": [
+						0.0,
+						2.40000009536743
+					],
+					"caption": "RECORD INDEX",
+					"clip_contents": false,
+					"crop": [
+						2218,
+						40,
+						251,
+						83
+					],
+					"disabled": false,
+					"extent": [
+						104.0,
+						34.0
+					],
+					"focused": false,
+					"lamp": false,
+					"mode": 0,
+					"origin": [
+						2218.98681640625,
+						40.8000030517578
+					],
+					"overlapping_roles": [],
+					"prefix_invariant": true,
+					"within_clip": true
+				},
+				"reader_next": {
+					"axis_aligned": true,
+					"axis_x": [
+						2.40150094032288,
+						0.0
+					],
+					"axis_y": [
+						0.0,
+						2.40000009536743
+					],
+					"caption": "NEXT",
+					"clip_contents": false,
+					"crop": [
+						2300,
+						1084,
+						126,
+						56
+					],
+					"disabled": false,
+					"extent": [
+						52.0,
+						23.0
+					],
+					"focused": false,
+					"lamp": false,
+					"mode": 0,
+					"origin": [
+						2300.63793945313,
+						1084.80004882813
+					],
+					"overlapping_roles": [],
+					"prefix_invariant": true,
+					"within_clip": false
+				},
+				"reader_prev": {
+					"axis_aligned": true,
+					"axis_x": [
+						2.40150094032288,
+						0.0
+					],
+					"axis_y": [
+						0.0,
+						2.40000009536743
+					],
+					"caption": "PREV",
+					"clip_contents": false,
+					"crop": [
+						2166,
+						1084,
+						126,
+						56
+					],
+					"disabled": true,
+					"extent": [
+						52.0,
+						23.0
+					],
+					"focused": false,
+					"lamp": false,
+					"mode": 3,
+					"origin": [
+						2166.15380859375,
+						1084.80004882813
+					],
+					"overlapping_roles": [],
+					"prefix_invariant": true,
+					"within_clip": true
+				},
+				"register_next": {
+					"axis_aligned": true,
+					"axis_x": [
+						2.40150094032288,
+						0.0
+					],
+					"axis_y": [
+						0.0,
+						2.40000009536743
+					],
+					"caption": "NEXT",
+					"clip_contents": false,
+					"crop": [
+						196,
+						1094,
+						126,
+						56
+					],
+					"disabled": false,
+					"extent": [
+						52.0,
+						23.0
+					],
+					"focused": false,
+					"lamp": false,
+					"mode": 0,
+					"origin": [
+						196.923080444336,
+						1094.40002441406
+					],
+					"overlapping_roles": [],
+					"prefix_invariant": true,
+					"within_clip": true
+				},
+				"register_open": {
+					"axis_aligned": true,
+					"axis_x": [
+						2.40150094032288,
+						0.0
+					],
+					"axis_y": [
+						0.0,
+						2.40000009536743
+					],
+					"caption": "OPEN",
+					"clip_contents": false,
+					"crop": [
+						331,
+						1094,
+						126,
+						56
+					],
+					"disabled": true,
+					"extent": [
+						52.0,
+						23.0
+					],
+					"focused": false,
+					"lamp": false,
+					"mode": 3,
+					"origin": [
+						331.407135009766,
+						1094.40002441406
+					],
+					"overlapping_roles": [],
+					"prefix_invariant": true,
+					"within_clip": true
+				},
+				"register_prev": {
+					"axis_aligned": true,
+					"axis_x": [
+						2.40150094032288,
+						0.0
+					],
+					"axis_y": [
+						0.0,
+						2.40000009536743
+					],
+					"caption": "PREV",
+					"clip_contents": false,
+					"crop": [
+						62,
+						1094,
+						126,
+						56
+					],
+					"disabled": true,
+					"extent": [
+						52.0,
+						23.0
+					],
+					"focused": false,
+					"lamp": false,
+					"mode": 3,
+					"origin": [
+						62.4390258789063,
+						1094.40002441406
+					],
+					"overlapping_roles": [],
+					"prefix_invariant": true,
+					"within_clip": true
+				},
+				"workspace_archive": {
+					"axis_aligned": true,
+					"axis_x": [
+						2.40150094032288,
+						0.0
+					],
+					"axis_y": [
+						0.0,
+						2.40000009536743
+					],
+					"caption": "ARCHIVE",
+					"clip_contents": false,
+					"crop": [
+						408,
+						40,
+						226,
+						83
+					],
+					"disabled": false,
+					"extent": [
+						94.0,
+						34.0
+					],
+					"focused": false,
+					"lamp": true,
+					"mode": 1,
+					"origin": [
+						408.255157470703,
+						40.8000030517578
+					],
+					"overlapping_roles": [],
+					"prefix_invariant": true,
+					"within_clip": true
+				},
+				"workspace_software": {
+					"axis_aligned": true,
+					"axis_x": [
+						2.40150094032288,
+						0.0
+					],
+					"axis_y": [
+						0.0,
+						2.40000009536743
+					],
+					"caption": "SOFTWARE",
+					"clip_contents": false,
+					"crop": [
+						648,
+						40,
+						227,
+						83
+					],
+					"disabled": false,
+					"extent": [
+						94.0,
+						34.0
+					],
+					"focused": false,
+					"lamp": true,
+					"mode": 0,
+					"origin": [
+						648.4052734375,
+						40.8000030517578
+					],
+					"overlapping_roles": [],
+					"prefix_invariant": true,
+					"within_clip": true
+				}
+			},
+			"palette": "avionics_white"
+		}
+	],
+	"complete": true,
+	"cpu": "12th Gen Intel(R) Core(TM) i5-12400F",
+	"display_driver": "Windows",
+	"driver": "opengl3",
+	"engine": "4.7.2-stable (official)",
+	"gpu": "AMD Radeon RX 9070",
+	"inventory": [
+		{
+			"context": "data_dashboard",
+			"geometry": "{\n\"0\": {\n\"axis_x\": Vector2(2.401501, 0),\n\"axis_y\": Vector2(0, 2.4),\n\"clip_contents\": false,\n\"crop\": Rect2i(739, 201, 112, 217),\n\"extent\": Vector2(46, 90),\n\"origin\": Vector2(739.6623, 201.6),\n\"vertical\": false\n},\n\"1\": {\n\"axis_x\": Vector2(2.401501, 0),\n\"axis_y\": Vector2(0, 2.4),\n\"clip_contents\": false,\n\"crop\": Rect2i(857, 201, 111, 217),\n\"extent\": Vector2(46, 90),\n\"origin\": Vector2(857.3358, 201.6),\n\"vertical\": false\n},\n\"2\": {\n\"axis_x\": Vector2(2.401501, 0),\n\"axis_y\": Vector2(0, 2.4),\n\"clip_contents\": false,\n\"crop\": Rect2i(975, 201, 111, 217),\n\"extent\": Vector2(46, 90),\n\"origin\": Vector2(975.0094, 201.6),\n\"vertical\": false\n},\n\"3\": {\n\"axis_x\": Vector2(2.401501, 0),\n\"axis_y\": Vector2(0, 2.4),\n\"clip_contents\": false,\n\"crop\": Rect2i(1092, 201, 112, 217),\n\"extent\": Vector2(46, 90),\n\"origin\": Vector2(1092.683, 201.6),\n\"vertical\": false\n},\n\"4\": {\n\"axis_x\": Vector2(2.401501, 0),\n\"axis_y\": Vector2(0, 2.4),\n\"clip_contents\": false,\n\"crop\": Rect2i(1210, 201, 111, 217),\n\"extent\": Vector2(46, 90),\n\"origin\": Vector2(1210.3564, 201.6),\n\"vertical\": false\n},\n\"5\": {\n\"axis_x\": Vector2(2.401501, 0),\n\"axis_y\": Vector2(0, 2.4),\n\"clip_contents\": false,\n\"crop\": Rect2i(1328, 201, 111, 217),\n\"extent\": Vector2(46, 90),\n\"origin\": Vector2(1328.03, 201.6),\n\"vertical\": false\n}\n}",
+			"matches_dashboard": true,
+			"palette": "phosphor",
+			"valid": true
+		},
+		{
+			"context": "data_browser",
+			"geometry": "{\n\"0\": {\n\"axis_x\": Vector2(2.401501, 0),\n\"axis_y\": Vector2(0, 2.4),\n\"clip_contents\": false,\n\"crop\": Rect2i(739, 201, 112, 217),\n\"extent\": Vector2(46, 90),\n\"origin\": Vector2(739.6623, 201.6),\n\"vertical\": false\n},\n\"1\": {\n\"axis_x\": Vector2(2.401501, 0),\n\"axis_y\": Vector2(0, 2.4),\n\"clip_contents\": false,\n\"crop\": Rect2i(857, 201, 111, 217),\n\"extent\": Vector2(46, 90),\n\"origin\": Vector2(857.3358, 201.6),\n\"vertical\": false\n},\n\"2\": {\n\"axis_x\": Vector2(2.401501, 0),\n\"axis_y\": Vector2(0, 2.4),\n\"clip_contents\": false,\n\"crop\": Rect2i(975, 201, 111, 217),\n\"extent\": Vector2(46, 90),\n\"origin\": Vector2(975.0094, 201.6),\n\"vertical\": false\n},\n\"3\": {\n\"axis_x\": Vector2(2.401501, 0),\n\"axis_y\": Vector2(0, 2.4),\n\"clip_contents\": false,\n\"crop\": Rect2i(1092, 201, 112, 217),\n\"extent\": Vector2(46, 90),\n\"origin\": Vector2(1092.683, 201.6),\n\"vertical\": false\n},\n\"4\": {\n\"axis_x\": Vector2(2.401501, 0),\n\"axis_y\": Vector2(0, 2.4),\n\"clip_contents\": false,\n\"crop\": Rect2i(1210, 201, 111, 217),\n\"extent\": Vector2(46, 90),\n\"origin\": Vector2(1210.3564, 201.6),\n\"vertical\": false\n},\n\"5\": {\n\"axis_x\": Vector2(2.401501, 0),\n\"axis_y\": Vector2(0, 2.4),\n\"clip_contents\": false,\n\"crop\": Rect2i(1328, 201, 111, 217),\n\"extent\": Vector2(46, 90),\n\"origin\": Vector2(1328.03, 201.6),\n\"vertical\": false\n}\n}",
+			"matches_dashboard": true,
+			"palette": "phosphor",
+			"valid": true
+		},
+		{
+			"context": "data_reader",
+			"geometry": "{\n\"0\": {\n\"axis_x\": Vector2(2.401501, 0),\n\"axis_y\": Vector2(0, 2.4),\n\"clip_contents\": false,\n\"crop\": Rect2i(739, 201, 112, 217),\n\"extent\": Vector2(46, 90),\n\"origin\": Vector2(739.6623, 201.6),\n\"vertical\": false\n},\n\"1\": {\n\"axis_x\": Vector2(2.401501, 0),\n\"axis_y\": Vector2(0, 2.4),\n\"clip_contents\": false,\n\"crop\": Rect2i(857, 201, 111, 217),\n\"extent\": Vector2(46, 90),\n\"origin\": Vector2(857.3358, 201.6),\n\"vertical\": false\n},\n\"2\": {\n\"axis_x\": Vector2(2.401501, 0),\n\"axis_y\": Vector2(0, 2.4),\n\"clip_contents\": false,\n\"crop\": Rect2i(975, 201, 111, 217),\n\"extent\": Vector2(46, 90),\n\"origin\": Vector2(975.0094, 201.6),\n\"vertical\": false\n},\n\"3\": {\n\"axis_x\": Vector2(2.401501, 0),\n\"axis_y\": Vector2(0, 2.4),\n\"clip_contents\": false,\n\"crop\": Rect2i(1092, 201, 112, 217),\n\"extent\": Vector2(46, 90),\n\"origin\": Vector2(1092.683, 201.6),\n\"vertical\": false\n},\n\"4\": {\n\"axis_x\": Vector2(2.401501, 0),\n\"axis_y\": Vector2(0, 2.4),\n\"clip_contents\": false,\n\"crop\": Rect2i(1210, 201, 111, 217),\n\"extent\": Vector2(46, 90),\n\"origin\": Vector2(1210.3564, 201.6),\n\"vertical\": false\n},\n\"5\": {\n\"axis_x\": Vector2(2.401501, 0),\n\"axis_y\": Vector2(0, 2.4),\n\"clip_contents\": false,\n\"crop\": Rect2i(1328, 201, 111, 217),\n\"extent\": Vector2(46, 90),\n\"origin\": Vector2(1328.03, 201.6),\n\"vertical\": false\n}\n}",
+			"matches_dashboard": true,
+			"palette": "phosphor",
+			"valid": true
+		},
+		{
+			"context": "expanded_reader",
+			"no_visible_slots": true,
+			"palette": "phosphor"
+		},
+		{
+			"context": "data_dashboard",
+			"geometry": "{\n\"0\": {\n\"axis_x\": Vector2(2.401501, 0),\n\"axis_y\": Vector2(0, 2.4),\n\"clip_contents\": false,\n\"crop\": Rect2i(739, 201, 112, 217),\n\"extent\": Vector2(46, 90),\n\"origin\": Vector2(739.6623, 201.6),\n\"vertical\": false\n},\n\"1\": {\n\"axis_x\": Vector2(2.401501, 0),\n\"axis_y\": Vector2(0, 2.4),\n\"clip_contents\": false,\n\"crop\": Rect2i(857, 201, 111, 217),\n\"extent\": Vector2(46, 90),\n\"origin\": Vector2(857.3358, 201.6),\n\"vertical\": false\n},\n\"2\": {\n\"axis_x\": Vector2(2.401501, 0),\n\"axis_y\": Vector2(0, 2.4),\n\"clip_contents\": false,\n\"crop\": Rect2i(975, 201, 111, 217),\n\"extent\": Vector2(46, 90),\n\"origin\": Vector2(975.0094, 201.6),\n\"vertical\": false\n},\n\"3\": {\n\"axis_x\": Vector2(2.401501, 0),\n\"axis_y\": Vector2(0, 2.4),\n\"clip_contents\": false,\n\"crop\": Rect2i(1092, 201, 112, 217),\n\"extent\": Vector2(46, 90),\n\"origin\": Vector2(1092.683, 201.6),\n\"vertical\": false\n},\n\"4\": {\n\"axis_x\": Vector2(2.401501, 0),\n\"axis_y\": Vector2(0, 2.4),\n\"clip_contents\": false,\n\"crop\": Rect2i(1210, 201, 111, 217),\n\"extent\": Vector2(46, 90),\n\"origin\": Vector2(1210.3564, 201.6),\n\"vertical\": false\n},\n\"5\": {\n\"axis_x\": Vector2(2.401501, 0),\n\"axis_y\": Vector2(0, 2.4),\n\"clip_contents\": false,\n\"crop\": Rect2i(1328, 201, 111, 217),\n\"extent\": Vector2(46, 90),\n\"origin\": Vector2(1328.03, 201.6),\n\"vertical\": false\n}\n}",
+			"matches_dashboard": true,
+			"palette": "amber",
+			"valid": true
+		},
+		{
+			"context": "data_browser",
+			"geometry": "{\n\"0\": {\n\"axis_x\": Vector2(2.401501, 0),\n\"axis_y\": Vector2(0, 2.4),\n\"clip_contents\": false,\n\"crop\": Rect2i(739, 201, 112, 217),\n\"extent\": Vector2(46, 90),\n\"origin\": Vector2(739.6623, 201.6),\n\"vertical\": false\n},\n\"1\": {\n\"axis_x\": Vector2(2.401501, 0),\n\"axis_y\": Vector2(0, 2.4),\n\"clip_contents\": false,\n\"crop\": Rect2i(857, 201, 111, 217),\n\"extent\": Vector2(46, 90),\n\"origin\": Vector2(857.3358, 201.6),\n\"vertical\": false\n},\n\"2\": {\n\"axis_x\": Vector2(2.401501, 0),\n\"axis_y\": Vector2(0, 2.4),\n\"clip_contents\": false,\n\"crop\": Rect2i(975, 201, 111, 217),\n\"extent\": Vector2(46, 90),\n\"origin\": Vector2(975.0094, 201.6),\n\"vertical\": false\n},\n\"3\": {\n\"axis_x\": Vector2(2.401501, 0),\n\"axis_y\": Vector2(0, 2.4),\n\"clip_contents\": false,\n\"crop\": Rect2i(1092, 201, 112, 217),\n\"extent\": Vector2(46, 90),\n\"origin\": Vector2(1092.683, 201.6),\n\"vertical\": false\n},\n\"4\": {\n\"axis_x\": Vector2(2.401501, 0),\n\"axis_y\": Vector2(0, 2.4),\n\"clip_contents\": false,\n\"crop\": Rect2i(1210, 201, 111, 217),\n\"extent\": Vector2(46, 90),\n\"origin\": Vector2(1210.3564, 201.6),\n\"vertical\": false\n},\n\"5\": {\n\"axis_x\": Vector2(2.401501, 0),\n\"axis_y\": Vector2(0, 2.4),\n\"clip_contents\": false,\n\"crop\": Rect2i(1328, 201, 111, 217),\n\"extent\": Vector2(46, 90),\n\"origin\": Vector2(1328.03, 201.6),\n\"vertical\": false\n}\n}",
+			"matches_dashboard": true,
+			"palette": "amber",
+			"valid": true
+		},
+		{
+			"context": "data_reader",
+			"geometry": "{\n\"0\": {\n\"axis_x\": Vector2(2.401501, 0),\n\"axis_y\": Vector2(0, 2.4),\n\"clip_contents\": false,\n\"crop\": Rect2i(739, 201, 112, 217),\n\"extent\": Vector2(46, 90),\n\"origin\": Vector2(739.6623, 201.6),\n\"vertical\": false\n},\n\"1\": {\n\"axis_x\": Vector2(2.401501, 0),\n\"axis_y\": Vector2(0, 2.4),\n\"clip_contents\": false,\n\"crop\": Rect2i(857, 201, 111, 217),\n\"extent\": Vector2(46, 90),\n\"origin\": Vector2(857.3358, 201.6),\n\"vertical\": false\n},\n\"2\": {\n\"axis_x\": Vector2(2.401501, 0),\n\"axis_y\": Vector2(0, 2.4),\n\"clip_contents\": false,\n\"crop\": Rect2i(975, 201, 111, 217),\n\"extent\": Vector2(46, 90),\n\"origin\": Vector2(975.0094, 201.6),\n\"vertical\": false\n},\n\"3\": {\n\"axis_x\": Vector2(2.401501, 0),\n\"axis_y\": Vector2(0, 2.4),\n\"clip_contents\": false,\n\"crop\": Rect2i(1092, 201, 112, 217),\n\"extent\": Vector2(46, 90),\n\"origin\": Vector2(1092.683, 201.6),\n\"vertical\": false\n},\n\"4\": {\n\"axis_x\": Vector2(2.401501, 0),\n\"axis_y\": Vector2(0, 2.4),\n\"clip_contents\": false,\n\"crop\": Rect2i(1210, 201, 111, 217),\n\"extent\": Vector2(46, 90),\n\"origin\": Vector2(1210.3564, 201.6),\n\"vertical\": false\n},\n\"5\": {\n\"axis_x\": Vector2(2.401501, 0),\n\"axis_y\": Vector2(0, 2.4),\n\"clip_contents\": false,\n\"crop\": Rect2i(1328, 201, 111, 217),\n\"extent\": Vector2(46, 90),\n\"origin\": Vector2(1328.03, 201.6),\n\"vertical\": false\n}\n}",
+			"matches_dashboard": true,
+			"palette": "amber",
+			"valid": true
+		},
+		{
+			"context": "expanded_reader",
+			"no_visible_slots": true,
+			"palette": "amber"
+		},
+		{
+			"context": "data_dashboard",
+			"geometry": "{\n\"0\": {\n\"axis_x\": Vector2(2.401501, 0),\n\"axis_y\": Vector2(0, 2.4),\n\"clip_contents\": false,\n\"crop\": Rect2i(739, 201, 112, 217),\n\"extent\": Vector2(46, 90),\n\"origin\": Vector2(739.6623, 201.6),\n\"vertical\": false\n},\n\"1\": {\n\"axis_x\": Vector2(2.401501, 0),\n\"axis_y\": Vector2(0, 2.4),\n\"clip_contents\": false,\n\"crop\": Rect2i(857, 201, 111, 217),\n\"extent\": Vector2(46, 90),\n\"origin\": Vector2(857.3358, 201.6),\n\"vertical\": false\n},\n\"2\": {\n\"axis_x\": Vector2(2.401501, 0),\n\"axis_y\": Vector2(0, 2.4),\n\"clip_contents\": false,\n\"crop\": Rect2i(975, 201, 111, 217),\n\"extent\": Vector2(46, 90),\n\"origin\": Vector2(975.0094, 201.6),\n\"vertical\": false\n},\n\"3\": {\n\"axis_x\": Vector2(2.401501, 0),\n\"axis_y\": Vector2(0, 2.4),\n\"clip_contents\": false,\n\"crop\": Rect2i(1092, 201, 112, 217),\n\"extent\": Vector2(46, 90),\n\"origin\": Vector2(1092.683, 201.6),\n\"vertical\": false\n},\n\"4\": {\n\"axis_x\": Vector2(2.401501, 0),\n\"axis_y\": Vector2(0, 2.4),\n\"clip_contents\": false,\n\"crop\": Rect2i(1210, 201, 111, 217),\n\"extent\": Vector2(46, 90),\n\"origin\": Vector2(1210.3564, 201.6),\n\"vertical\": false\n},\n\"5\": {\n\"axis_x\": Vector2(2.401501, 0),\n\"axis_y\": Vector2(0, 2.4),\n\"clip_contents\": false,\n\"crop\": Rect2i(1328, 201, 111, 217),\n\"extent\": Vector2(46, 90),\n\"origin\": Vector2(1328.03, 201.6),\n\"vertical\": false\n}\n}",
+			"matches_dashboard": true,
+			"palette": "spacecraft_blue",
+			"valid": true
+		},
+		{
+			"context": "data_browser",
+			"geometry": "{\n\"0\": {\n\"axis_x\": Vector2(2.401501, 0),\n\"axis_y\": Vector2(0, 2.4),\n\"clip_contents\": false,\n\"crop\": Rect2i(739, 201, 112, 217),\n\"extent\": Vector2(46, 90),\n\"origin\": Vector2(739.6623, 201.6),\n\"vertical\": false\n},\n\"1\": {\n\"axis_x\": Vector2(2.401501, 0),\n\"axis_y\": Vector2(0, 2.4),\n\"clip_contents\": false,\n\"crop\": Rect2i(857, 201, 111, 217),\n\"extent\": Vector2(46, 90),\n\"origin\": Vector2(857.3358, 201.6),\n\"vertical\": false\n},\n\"2\": {\n\"axis_x\": Vector2(2.401501, 0),\n\"axis_y\": Vector2(0, 2.4),\n\"clip_contents\": false,\n\"crop\": Rect2i(975, 201, 111, 217),\n\"extent\": Vector2(46, 90),\n\"origin\": Vector2(975.0094, 201.6),\n\"vertical\": false\n},\n\"3\": {\n\"axis_x\": Vector2(2.401501, 0),\n\"axis_y\": Vector2(0, 2.4),\n\"clip_contents\": false,\n\"crop\": Rect2i(1092, 201, 112, 217),\n\"extent\": Vector2(46, 90),\n\"origin\": Vector2(1092.683, 201.6),\n\"vertical\": false\n},\n\"4\": {\n\"axis_x\": Vector2(2.401501, 0),\n\"axis_y\": Vector2(0, 2.4),\n\"clip_contents\": false,\n\"crop\": Rect2i(1210, 201, 111, 217),\n\"extent\": Vector2(46, 90),\n\"origin\": Vector2(1210.3564, 201.6),\n\"vertical\": false\n},\n\"5\": {\n\"axis_x\": Vector2(2.401501, 0),\n\"axis_y\": Vector2(0, 2.4),\n\"clip_contents\": false,\n\"crop\": Rect2i(1328, 201, 111, 217),\n\"extent\": Vector2(46, 90),\n\"origin\": Vector2(1328.03, 201.6),\n\"vertical\": false\n}\n}",
+			"matches_dashboard": true,
+			"palette": "spacecraft_blue",
+			"valid": true
+		},
+		{
+			"context": "data_reader",
+			"geometry": "{\n\"0\": {\n\"axis_x\": Vector2(2.401501, 0),\n\"axis_y\": Vector2(0, 2.4),\n\"clip_contents\": false,\n\"crop\": Rect2i(739, 201, 112, 217),\n\"extent\": Vector2(46, 90),\n\"origin\": Vector2(739.6623, 201.6),\n\"vertical\": false\n},\n\"1\": {\n\"axis_x\": Vector2(2.401501, 0),\n\"axis_y\": Vector2(0, 2.4),\n\"clip_contents\": false,\n\"crop\": Rect2i(857, 201, 111, 217),\n\"extent\": Vector2(46, 90),\n\"origin\": Vector2(857.3358, 201.6),\n\"vertical\": false\n},\n\"2\": {\n\"axis_x\": Vector2(2.401501, 0),\n\"axis_y\": Vector2(0, 2.4),\n\"clip_contents\": false,\n\"crop\": Rect2i(975, 201, 111, 217),\n\"extent\": Vector2(46, 90),\n\"origin\": Vector2(975.0094, 201.6),\n\"vertical\": false\n},\n\"3\": {\n\"axis_x\": Vector2(2.401501, 0),\n\"axis_y\": Vector2(0, 2.4),\n\"clip_contents\": false,\n\"crop\": Rect2i(1092, 201, 112, 217),\n\"extent\": Vector2(46, 90),\n\"origin\": Vector2(1092.683, 201.6),\n\"vertical\": false\n},\n\"4\": {\n\"axis_x\": Vector2(2.401501, 0),\n\"axis_y\": Vector2(0, 2.4),\n\"clip_contents\": false,\n\"crop\": Rect2i(1210, 201, 111, 217),\n\"extent\": Vector2(46, 90),\n\"origin\": Vector2(1210.3564, 201.6),\n\"vertical\": false\n},\n\"5\": {\n\"axis_x\": Vector2(2.401501, 0),\n\"axis_y\": Vector2(0, 2.4),\n\"clip_contents\": false,\n\"crop\": Rect2i(1328, 201, 111, 217),\n\"extent\": Vector2(46, 90),\n\"origin\": Vector2(1328.03, 201.6),\n\"vertical\": false\n}\n}",
+			"matches_dashboard": true,
+			"palette": "spacecraft_blue",
+			"valid": true
+		},
+		{
+			"context": "expanded_reader",
+			"no_visible_slots": true,
+			"palette": "spacecraft_blue"
+		},
+		{
+			"context": "data_dashboard",
+			"geometry": "{\n\"0\": {\n\"axis_x\": Vector2(2.401501, 0),\n\"axis_y\": Vector2(0, 2.4),\n\"clip_contents\": false,\n\"crop\": Rect2i(739, 201, 112, 217),\n\"extent\": Vector2(46, 90),\n\"origin\": Vector2(739.6623, 201.6),\n\"vertical\": false\n},\n\"1\": {\n\"axis_x\": Vector2(2.401501, 0),\n\"axis_y\": Vector2(0, 2.4),\n\"clip_contents\": false,\n\"crop\": Rect2i(857, 201, 111, 217),\n\"extent\": Vector2(46, 90),\n\"origin\": Vector2(857.3358, 201.6),\n\"vertical\": false\n},\n\"2\": {\n\"axis_x\": Vector2(2.401501, 0),\n\"axis_y\": Vector2(0, 2.4),\n\"clip_contents\": false,\n\"crop\": Rect2i(975, 201, 111, 217),\n\"extent\": Vector2(46, 90),\n\"origin\": Vector2(975.0094, 201.6),\n\"vertical\": false\n},\n\"3\": {\n\"axis_x\": Vector2(2.401501, 0),\n\"axis_y\": Vector2(0, 2.4),\n\"clip_contents\": false,\n\"crop\": Rect2i(1092, 201, 112, 217),\n\"extent\": Vector2(46, 90),\n\"origin\": Vector2(1092.683, 201.6),\n\"vertical\": false\n},\n\"4\": {\n\"axis_x\": Vector2(2.401501, 0),\n\"axis_y\": Vector2(0, 2.4),\n\"clip_contents\": false,\n\"crop\": Rect2i(1210, 201, 111, 217),\n\"extent\": Vector2(46, 90),\n\"origin\": Vector2(1210.3564, 201.6),\n\"vertical\": false\n},\n\"5\": {\n\"axis_x\": Vector2(2.401501, 0),\n\"axis_y\": Vector2(0, 2.4),\n\"clip_contents\": false,\n\"crop\": Rect2i(1328, 201, 111, 217),\n\"extent\": Vector2(46, 90),\n\"origin\": Vector2(1328.03, 201.6),\n\"vertical\": false\n}\n}",
+			"matches_dashboard": true,
+			"palette": "avionics_white",
+			"valid": true
+		},
+		{
+			"context": "data_browser",
+			"geometry": "{\n\"0\": {\n\"axis_x\": Vector2(2.401501, 0),\n\"axis_y\": Vector2(0, 2.4),\n\"clip_contents\": false,\n\"crop\": Rect2i(739, 201, 112, 217),\n\"extent\": Vector2(46, 90),\n\"origin\": Vector2(739.6623, 201.6),\n\"vertical\": false\n},\n\"1\": {\n\"axis_x\": Vector2(2.401501, 0),\n\"axis_y\": Vector2(0, 2.4),\n\"clip_contents\": false,\n\"crop\": Rect2i(857, 201, 111, 217),\n\"extent\": Vector2(46, 90),\n\"origin\": Vector2(857.3358, 201.6),\n\"vertical\": false\n},\n\"2\": {\n\"axis_x\": Vector2(2.401501, 0),\n\"axis_y\": Vector2(0, 2.4),\n\"clip_contents\": false,\n\"crop\": Rect2i(975, 201, 111, 217),\n\"extent\": Vector2(46, 90),\n\"origin\": Vector2(975.0094, 201.6),\n\"vertical\": false\n},\n\"3\": {\n\"axis_x\": Vector2(2.401501, 0),\n\"axis_y\": Vector2(0, 2.4),\n\"clip_contents\": false,\n\"crop\": Rect2i(1092, 201, 112, 217),\n\"extent\": Vector2(46, 90),\n\"origin\": Vector2(1092.683, 201.6),\n\"vertical\": false\n},\n\"4\": {\n\"axis_x\": Vector2(2.401501, 0),\n\"axis_y\": Vector2(0, 2.4),\n\"clip_contents\": false,\n\"crop\": Rect2i(1210, 201, 111, 217),\n\"extent\": Vector2(46, 90),\n\"origin\": Vector2(1210.3564, 201.6),\n\"vertical\": false\n},\n\"5\": {\n\"axis_x\": Vector2(2.401501, 0),\n\"axis_y\": Vector2(0, 2.4),\n\"clip_contents\": false,\n\"crop\": Rect2i(1328, 201, 111, 217),\n\"extent\": Vector2(46, 90),\n\"origin\": Vector2(1328.03, 201.6),\n\"vertical\": false\n}\n}",
+			"matches_dashboard": true,
+			"palette": "avionics_white",
+			"valid": true
+		},
+		{
+			"context": "data_reader",
+			"geometry": "{\n\"0\": {\n\"axis_x\": Vector2(2.401501, 0),\n\"axis_y\": Vector2(0, 2.4),\n\"clip_contents\": false,\n\"crop\": Rect2i(739, 201, 112, 217),\n\"extent\": Vector2(46, 90),\n\"origin\": Vector2(739.6623, 201.6),\n\"vertical\": false\n},\n\"1\": {\n\"axis_x\": Vector2(2.401501, 0),\n\"axis_y\": Vector2(0, 2.4),\n\"clip_contents\": false,\n\"crop\": Rect2i(857, 201, 111, 217),\n\"extent\": Vector2(46, 90),\n\"origin\": Vector2(857.3358, 201.6),\n\"vertical\": false\n},\n\"2\": {\n\"axis_x\": Vector2(2.401501, 0),\n\"axis_y\": Vector2(0, 2.4),\n\"clip_contents\": false,\n\"crop\": Rect2i(975, 201, 111, 217),\n\"extent\": Vector2(46, 90),\n\"origin\": Vector2(975.0094, 201.6),\n\"vertical\": false\n},\n\"3\": {\n\"axis_x\": Vector2(2.401501, 0),\n\"axis_y\": Vector2(0, 2.4),\n\"clip_contents\": false,\n\"crop\": Rect2i(1092, 201, 112, 217),\n\"extent\": Vector2(46, 90),\n\"origin\": Vector2(1092.683, 201.6),\n\"vertical\": false\n},\n\"4\": {\n\"axis_x\": Vector2(2.401501, 0),\n\"axis_y\": Vector2(0, 2.4),\n\"clip_contents\": false,\n\"crop\": Rect2i(1210, 201, 111, 217),\n\"extent\": Vector2(46, 90),\n\"origin\": Vector2(1210.3564, 201.6),\n\"vertical\": false\n},\n\"5\": {\n\"axis_x\": Vector2(2.401501, 0),\n\"axis_y\": Vector2(0, 2.4),\n\"clip_contents\": false,\n\"crop\": Rect2i(1328, 201, 111, 217),\n\"extent\": Vector2(46, 90),\n\"origin\": Vector2(1328.03, 201.6),\n\"vertical\": false\n}\n}",
+			"matches_dashboard": true,
+			"palette": "avionics_white",
+			"valid": true
+		},
+		{
+			"context": "expanded_reader",
+			"no_visible_slots": true,
+			"palette": "avionics_white"
+		}
+	],
+	"logical": "(1066.0, 600.0)",
+	"logical_cpus": 12,
+	"max_fps": 0,
+	"os": "Windows",
+	"physical": "(2560, 1440)",
+	"profiles": [
+		{
+			"import_exact": true,
+			"palette": "phosphor",
+			"regions": 24,
+			"resource": "res://generated/data_bake/opengl3_2560x1440_phosphor.tres"
+		},
+		{
+			"import_exact": true,
+			"palette": "amber",
+			"regions": 24,
+			"resource": "res://generated/data_bake/opengl3_2560x1440_amber.tres"
+		},
+		{
+			"import_exact": true,
+			"palette": "spacecraft_blue",
+			"regions": 24,
+			"resource": "res://generated/data_bake/opengl3_2560x1440_spacecraft_blue.tres"
+		},
+		{
+			"import_exact": true,
+			"palette": "avionics_white",
+			"regions": 24,
+			"resource": "res://generated/data_bake/opengl3_2560x1440_avionics_white.tres"
+		}
+	],
+	"projection": "[X: (2.401501, 0.0), Y: (0.0, 2.4), O: (0.0, 0.0)]",
+	"protocol": "data-bake-verify-v1",
+	"revision": "85f26f23e3892f0f01842671b0ea374b2d00c410",
+	"schema": 1,
+	"sources": {
+		"res://project.godot": "f982c4b6bed107e39c9f8d9c5b68e576e763e50cd091b8f903cac0f307c11a18",
+		"res://ui/data_page.gd": "f88ddeb9f07f89d3e76a8123bb019e679536d073b04389cedb45520d41467e3d",
+		"res://ui/instrumentation/archive_art.gd": "670a092a01e1a60db8216de7421c1b0e8fdfcafd5fc1675a1574fc331f3ba47a",
+		"res://ui/instrumentation/archive_cartridge_button.gd": "ff96471d39c0efddaa5c5dddef23595df788c76ec7b03418a8b822f296ec39ab",
+		"res://ui/instrumentation/data_bake_identity.gd": "ce74e7abd0724fbb3d2b879894e0366c0904829f4f0571673c0b0529e0e98ecc",
+		"res://ui/instrumentation/data_baked_profile.gd": "94e1b0777f4bfc2cdbcd02b26b0352deae613e032caf72fe8b61b2c7e382b3fc",
+		"res://ui/mfd_shell.gd": "8243e44e90c24c65a292434b195f32280244a1abf3d7e08e0c8a4bfa9e67db82",
+		"res://ui/palettes.gd": "11b569c15e1247ba40353cbb3896a9eb44a37572c5f81b133866b292dca895bd",
+		"res://ui/technical_font.tres": "c3514e65b65d3de188cd411b033e9bcf85e838fd280a72237cce47afc779fbae"
+	},
+	"utc": "2026-12-11T07:40:07"
+}

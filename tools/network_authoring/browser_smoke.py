@@ -1,0 +1,93 @@
+"""Real Chromium smoke test. Uses a disposable draft, never the tracked file."""
+import json
+from pathlib import Path
+import tempfile
+import threading
+import server
+from playwright.sync_api import sync_playwright, expect
+
+def main():
+    with tempfile.TemporaryDirectory() as temp:
+        server.DATA = Path(temp) / "network.json"
+        server.DATA.write_text(json.dumps({
+            "schema_version": 1, "coverage_width": 960,
+            "nodes": [{"id":"MERIDIAN","kind":"MERIDIAN","name":"Meridian Station","x":864,"y":318,"hf":True,"vhf":True,"sat_dishes":2,"forwarding":False,"initially_known":True,"online":True,"notes":""}],
+            "edges": [], "posts": []
+        }), encoding="utf-8")
+        with server.ThreadingHTTPServer(("127.0.0.1", 0), server.Handler) as http:
+            http.draft_lock = threading.Lock()
+            thread = threading.Thread(target=http.serve_forever, daemon=True)
+            thread.start()
+            try:
+                url = f"http://127.0.0.1:{http.server_port}/"
+                with sync_playwright() as p:
+                    browser = p.chromium.launch()
+                    page = browser.new_page(viewport={"width":1440,"height":900})
+                    failures = []
+                    page.on("pageerror", lambda error: failures.append(str(error)))
+                    page.goto((server.HERE/"editor.html").as_uri())
+                    expect(page.locator("#startup")).to_contain_text("opened directly from disk")
+                    assert page.locator("main").evaluate("(el) => el.inert")
+                    page.goto(url)
+                    expect(page.locator("#startup")).to_be_hidden(timeout=15000)
+                    expect(page.locator("#status")).to_contain_text("Draft loaded")
+                    expect(page.locator("#map image[href='/terrain.svg']")).to_have_count(1)
+                    expect(page.locator("#map [data-id='MERIDIAN']")).to_have_count(1)
+                    expect(page.locator("#map")).to_have_attribute("viewBox", "0 150 2880 300")
+                    page.locator("#fit").click()
+                    page.locator("#kind").select_option("RLY")
+                    page.locator("#add").click()
+                    page.locator("#map").click(position={"x":260,"y":65})
+                    expect(page.locator("#map [data-id='RLY-01']")).to_have_count(1)
+                    page.locator("#connect").click()
+                    page.locator("#map [data-id='MERIDIAN']").click()
+                    page.locator("#map [data-id='RLY-01']").click()
+                    expect(page.locator("#map [data-id='T-01']")).to_have_count(1)
+                    # Retain exact terrain, glyph and connection objects during motion.
+                    page.evaluate("""() => {
+                        window.dragRefs = {
+                            terrain: document.querySelector('#map image[href="/terrain.svg"]'),
+                            glyph: document.querySelector('#map [data-id="RLY-01"]'),
+                            edge: document.querySelector('#map [data-id="T-01"]')
+                        };
+                        window.dragRefs.original = window.dragRefs.glyph.getAttribute("transform");
+                        window.dragRefs.line = window.dragRefs.edge.querySelector("line").getAttribute("x2");
+                    }""")
+                    box = page.locator("#map [data-id='RLY-01']").bounding_box()
+                    x, y = box["x"] + box["width"]/2, box["y"] + box["height"]/2
+                    page.mouse.move(x, y)
+                    page.mouse.down()
+                    # Selection redraw occurs once at drag start; capture the retained objects after it.
+                    page.evaluate("""() => {
+                        window.dragRefs.glyph = document.querySelector('#map [data-id="RLY-01"]');
+                        window.dragRefs.edge = document.querySelector('#map [data-id="T-01"]');
+                    }""")
+                    page.mouse.move(x+55,y-15,steps=8)
+                    page.wait_for_function("""() => window.dragRefs.glyph.getAttribute("transform") !== window.dragRefs.original""")
+                    assert page.evaluate("""() => window.dragRefs.terrain === document.querySelector('#map image[href="/terrain.svg"]')
+                        && window.dragRefs.glyph === document.querySelector('#map [data-id="RLY-01"]')
+                        && window.dragRefs.edge === document.querySelector('#map [data-id="T-01"]')
+                        && window.dragRefs.edge.querySelector("line").getAttribute("x2") !== window.dragRefs.line""")
+                    page.mouse.up()
+                    page.locator("#undo").click()
+                    assert page.locator("#map [data-id='RLY-01']").get_attribute("transform") == page.evaluate("window.dragRefs.original")
+                    page.locator("#redo").click()
+                    assert page.locator("#map [data-id='RLY-01']").get_attribute("transform") != page.evaluate("window.dragRefs.original")
+                    page.locator("#validate").click()
+                    expect(page.locator("#status")).to_contain_text("Validation passed")
+                    page.locator("#save").click()
+                    expect(page.locator("#status")).to_contain_text("Saved tools/network_authoring/network.json")
+                    assert len(json.loads(server.DATA.read_text())["edges"]) == 1
+                    page.reload()
+                    expect(page.locator("#startup")).to_be_hidden()
+                    expect(page.locator("#map [data-id='RLY-01']")).to_have_count(1)
+                    expect(page.locator("#map [data-id='T-01']")).to_have_count(1)
+                    assert not failures, failures
+                    browser.close()
+            finally:
+                http.shutdown()
+                thread.join()
+    print("Network editor browser smoke passed")
+
+if __name__ == "__main__":
+    main()

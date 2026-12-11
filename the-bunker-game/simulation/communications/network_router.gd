@@ -9,12 +9,13 @@ const STATUS_REPORT_TTL := 300
 const Infrastructure = preload("res://simulation/communications/external_infrastructure.gd")
 var _world: Infrastructure
 const Catalogue = preload("res://simulation/communications/orbital_catalogue.gd")
+const Sweep = preload("res://simulation/communications/leo_strip_projection.gd")
 const LocalConfiguration = preload("res://simulation/communications/network_local_configuration.gd")
 const ConnectionRecords = preload("res://simulation/communications/network_connection_records.gd")
 const RemoteServices = preload("res://simulation/communications/remote_service_records.gd")
 const Profiler = preload("res://simulation/debug/simulation_profiler.gd")
 var profiler: Profiler
-var remote_services := RemoteServices.new()
+var remote_services: RemoteServices
 # Owned here; only model/transport callers use this internal boundary.
 var configuration: LocalConfiguration
 var _known_catalogue: Catalogue
@@ -40,6 +41,7 @@ var _queries: Array[String] = []
 var _query_notices: Dictionary = {}
 var _rotation := 0
 var _last_edge_bytes: Dictionary = {}
+var _zero_edge_bytes: Dictionary = {}
 var _interval_uplink_bytes: Dictionary = {}
 # Presentation-only projection of actual local byte grants, never saved.
 var _route_traffic: Array[Dictionary] = []
@@ -54,6 +56,9 @@ var _event_sequence := 0
 var _adjacency: Dictionary = {}
 var _prediction_time := -1
 var _prediction_cache: Dictionary = {}
+# Presentation only: one compact known-geometry projection per timestamp.
+var _coverage_time := -1
+var _coverage_cache: Dictionary = {}
 # Bounded candidate policy, not a hop or network-size limit. Each search
 # expands at most its label quota per node per physical uplink. Distinct
 # metrics retain fast small/large exchanges and long-window alternatives.
@@ -62,6 +67,11 @@ const STATUS_LABELS := 2
 const WINDOW_LABELS := 1
 var _path_cache: Dictionary = {}
 var _path_cache_ready := false
+# A bounded cache of time-independent ground-only candidate scopes. Never
+# retains verification, actual conditions, busy state or orbital windows.
+var _permanent_ground_edges: Dictionary = {}
+var _ground_scope_cache: Dictionary = {}
+var force_uncached_ground_scopes_for_test := false
 # Successful structural proofs only. Exact detached value equality protects
 # against hash collisions; dynamic eligibility is never cached. The immutable
 # known directory is the only external dependency of these proofs.
@@ -71,9 +81,10 @@ var force_full_path_validation_for_test := false
 
 func _init(world: Infrastructure, known_catalogue: Catalogue = null, scenario_fixture: RefCounted = null) -> void:
 	_world = world
+	remote_services = RemoteServices.new(_world.repository_scope())
 	_scenario_fixture = scenario_fixture
 	_known_catalogue = known_catalogue if known_catalogue != null or scenario_fixture != null else Catalogue.new()
-	_directory = Infrastructure.directory_for(_known_catalogue, scenario_fixture)
+	_directory = _world.known_directory(_known_catalogue, scenario_fixture)
 	configuration = LocalConfiguration.new(_directory)
 	_rebuild_route_index()
 	for id in _directory.nodes:
@@ -91,12 +102,20 @@ func _clear_path_cache() -> void:
 	_path_cache_ready = false
 
 func _rebuild_route_index() -> void:
+	_coverage_time = -1
+	_coverage_cache.clear()
 	_path_structure_cache.clear()
 	_adjacency.clear()
+	_zero_edge_bytes.clear()
+	_permanent_ground_edges.clear()
+	_ground_scope_cache.clear()
 	for node in _directory.nodes:
 		_adjacency[node] = []
 	for id in _directory.edges:
 		var edge: Dictionary = _directory.edges[id]
+		_zero_edge_bytes[id] = 0
+		if ConnectionRecords.edge_kind(_directory, id) == "GROUND" and edge.windows.is_empty() and not edge.has("orbital_id") and not edge.has("crosslink"):
+			_permanent_ground_edges[id] = true
 		_adjacency[edge.a].append(id)
 		if edge.b != edge.a:
 			_adjacency[edge.b].append(id)
@@ -127,7 +146,7 @@ func _path_survives_membership(path: Dictionary, directory: Dictionary) -> bool:
 # Fixed-baseline membership revision, not arbitrary geometry/identity edits.
 # Called by the station before it publishes the coherent replacement.
 func replace_known_catalogue(candidate: Catalogue, now: int) -> void:
-	var replacement := Infrastructure.directory_for(candidate)
+	var replacement := _world.known_directory(candidate, _scenario_fixture)
 	_now = now
 	for uplink in _pending.keys():
 		if not _path_survives_membership(_pending[uplink].path, replacement):
@@ -312,7 +331,7 @@ func _known_path_valid(path: Dictionary) -> bool:
 		if not configuration.configured_for_use(edge) or not _predicted_edge(edge, _now):
 			return false
 	var hops: Array = structure.hops
-	return (path.uplink == "HF-01" and hops.is_empty()) or configuration.has_active_bridge_prefix(binding, hops)
+	return (ConnectionRecords.terrestrial_uplink(path.uplink) and hops.is_empty()) or configuration.has_active_bridge_prefix(binding, hops)
 
 func _known_path_structure(path: Dictionary) -> Dictionary:
 	if not path.get("nodes") is Array or path.nodes.is_empty() or not path.nodes[-1] is String:
@@ -717,7 +736,7 @@ func _search_scope(link: Dictionary, result: Dictionary, scope: Dictionary) -> v
 # per missing target and kind in an unordered scope.
 func _build_path_cache() -> void:
 	_path_cache.clear()
-	var candidates := reconstructed_candidates(_bindings)
+	var candidates := _reconstruct_candidates(_bindings)
 	for target in candidates:
 		var indexed := {}
 		for path in candidates[target]:
@@ -727,12 +746,45 @@ func _build_path_cache() -> void:
 
 # Pure batch planning from confirmed configuration and explicit bridges.
 func reconstructed_candidates(bindings: Dictionary) -> Dictionary:
+	# The public planner remains detached even when a scope is reused.
+	return _reconstruct_candidates(bindings).duplicate(true)
+
+func _merge_scope(result: Dictionary, selected: Dictionary) -> void:
+	for target in selected:
+		if not result.has(target):
+			result[target] = {}
+		result[target].merge(selected[target], true)
+
+func _ground_candidates(link: Dictionary, binding: Dictionary, confirmed: Dictionary, result: Dictionary) -> void:
+	# Empty-hop terrestrial scope cannot traverse an orbital edge. Timed
+	# ground fixtures or finite native contact keep the original search.
+	var ground := {}
+	var permanent := int(link.get("remaining", -1)) < 0
+	for edge in confirmed:
+		if _permanent_ground_edges.has(edge):
+			ground[edge] = true
+		elif ConnectionRecords.edge_kind(_directory, edge) == "GROUND":
+			permanent = false
+	if not permanent or force_uncached_ground_scopes_for_test:
+		_search_scope(link, result, {"confirmed": confirmed, "orbital_hops": []})
+		return
+	# Exact structural inputs, not hash equality. Duration ranking depends
+	# on the formatted sequence width even for a permanent route.
+	var key := {"binding": binding.duplicate(true), "rate": link.rate,
+		"latency": link.get("latency", 1), "width": maxi(6, str(_sequence + 1).length()),
+		"confirmed": ground}
+	var cached: Dictionary = _ground_scope_cache.get(link.id, {})
+	if cached.is_empty() or cached.key != key:
+		var selected := {}
+		_search_scope(link, selected, {"confirmed": ground, "orbital_hops": []})
+		cached = {"key": key, "selected": selected}
+		_ground_scope_cache[link.id] = cached
+	_merge_scope(result, cached.selected)
+
+func _reconstruct_candidates(bindings: Dictionary) -> Dictionary:
 	if profiler != null:
 		profiler.begin_scope("network.path_reconstruct")
-	var confirmed := {}
-	for edge in _directory.edges:
-		if configuration.configured_for_use(edge):
-			confirmed[edge] = true
+	var confirmed := configuration.confirmed_edges()
 	var result := {}
 	for link in _uplinks:
 		if not link.linked or int(link.rate) <= 0 or int(link.get("remaining", -1)) == 0:
@@ -740,17 +792,15 @@ func reconstructed_candidates(bindings: Dictionary) -> Dictionary:
 		var binding: Dictionary = bindings.get(link.id, {})
 		if not ConnectionRecords.valid_binding(_directory, binding) or binding.uplink != link.id or binding.target != link.target:
 			continue
-		var scopes: Array = []
-		if link.id == "HF-01":
-			scopes.append([])
+		if ConnectionRecords.terrestrial_uplink(link.id):
+			_ground_candidates(link, binding, confirmed, result)
 		for bridge in configuration.active_bridges(binding):
-			scopes.append(bridge.orbital_hops)
-		for hops in scopes:
-			var scope := {"confirmed": confirmed, "orbital_hops": hops}
+			var scope := {"confirmed": confirmed, "orbital_hops": bridge.orbital_hops}
 			_search_scope(link, result, scope)
 	for target in result.keys():
 		result[target] = result[target].values()
-	# Paths belong only to this batch, not to an authoritative or reused cache.
+	# Internal paths are read-only derived values. Transport, observations and
+	# public candidate projections detach before retaining/exposing paths.
 	if profiler != null:
 		profiler.end_scope()
 	return result
@@ -778,7 +828,7 @@ func reconstructed_path_valid(path: Dictionary, bindings: Dictionary) -> bool:
 			return false
 		if ConnectionRecords.edge_kind(_directory, edge) == "ORBITAL":
 			hops.append([edge, path.nodes[index], path.nodes[index + 1]])
-	if path.uplink == "HF-01" and hops.is_empty():
+	if ConnectionRecords.terrestrial_uplink(path.uplink) and hops.is_empty():
 		return true
 	for bridge in configuration.active_bridges(binding):
 		if hops.size() <= bridge.orbital_hops.size() and hops == bridge.orbital_hops.slice(0, hops.size()):
@@ -828,7 +878,7 @@ func connection_chain_preview(uplink: String, nodes: Array, edges: Array, desire
 		bindings: Dictionary) -> Dictionary:
 	if desired not in ConnectionRecords.DESIRED_STATES:
 		return {}
-	if edges.is_empty() and (desired != "ENABLED" or uplink == "HF-01"):
+	if edges.is_empty() and (desired != "ENABLED" or ConnectionRecords.terrestrial_uplink(uplink)):
 		return {}
 	var binding: Dictionary = bindings.get(uplink, {})
 	var path := _selected_connection_path(binding, nodes, edges, bindings)
@@ -1063,7 +1113,7 @@ func _prepare_chain(uplink: String, nodes: Array, edges: Array, desired: String,
 	var link := _local_link(uplink, binding.target)
 	if link.is_empty() or int(link.get("rate", 0)) <= 0 or int(link.get("remaining", -1)) == 0:
 		return {"reason": "LOCAL UPLINK UNAVAILABLE"}
-	if edges.is_empty() and (desired != "ENABLED" or uplink == "HF-01"):
+	if edges.is_empty() and (desired != "ENABLED" or ConnectionRecords.terrestrial_uplink(uplink)):
 		return {"reason": "SELECT A DESTINATION"}
 	var preview := connection_chain_preview(uplink, nodes, edges, desired, bindings)
 	if preview.is_empty():
@@ -1474,8 +1524,7 @@ func _schedule_remote() -> void:
 # Add live transport fields to a detached job row, never to the retained
 # service ledger. Both the aggregate and selected-node projections agree.
 func _add_job_transport_reading(job: Dictionary, transaction: Dictionary) -> void:
-	job["path"] = transaction.path.duplicate(true)
-	job.path.rate = _capacity(transaction.path)
+	job["path"] = _terminal_path_reading(transaction.path)
 	job["phase"] = transaction.phase
 	job["bytes"] = transaction.bytes
 	job["total"] = transaction.total
@@ -1550,12 +1599,12 @@ func _finish(uplink: String, outcome: String) -> void:
 func _byte_opportunity(path: Dictionary, local: Dictionary, budgets: Dictionary) -> int:
 	var count: int = local.rate
 	for edge in path.edges:
-		count = mini(count, int(budgets[edge]))
+		count = mini(count, int(budgets.get(edge, _directory.edges[edge].rate)))
 	return count
 
 func _spend(path: Dictionary, budgets: Dictionary, count: int) -> void:
 	for edge in path.edges:
-		budgets[edge] -= count
+		budgets[edge] = int(budgets.get(edge, _directory.edges[edge].rate)) - count
 
 func _advance_pending(uplink: String, budgets: Dictionary) -> void:
 	var transaction: Dictionary = _pending[uplink]
@@ -1774,9 +1823,7 @@ func advance_interval(now: int, links: Array[Dictionary]) -> void:
 	_route_traffic.clear()
 	_route_traffic_interval = now
 	refresh_local(now, links)
-	var budgets := {}
-	for edge in _directory.edges:
-		budgets[edge] = int(_directory.edges[edge].rate)
+	var budgets := {} # Lazily materialized only for edges spending bytes.
 	var active := _pending.keys()
 	active.append_array(_control.keys())
 	active.sort()
@@ -1792,7 +1839,7 @@ func advance_interval(now: int, links: Array[Dictionary]) -> void:
 	if profiler != null and not active.is_empty():
 		profiler.end_scope()
 	_rotation = posmod(_rotation + 1, maxi(1, active.size()))
-	_last_edge_bytes.clear()
+	_last_edge_bytes = _zero_edge_bytes.duplicate()
 	for edge in budgets:
 		_last_edge_bytes[edge] = int(_directory.edges[edge].rate) - int(budgets[edge])
 	_schedule_chains()
@@ -1813,6 +1860,39 @@ func _capacity(path: Dictionary) -> int:
 	for edge in path.edges:
 		rate = mini(rate, int(_directory.edges[edge].rate))
 	return rate
+
+# Detached transport/terminal projection. The local rate is the currently
+# linked/negotiated capacity, and remote rates come from the known directory.
+# Neither shared byte budgets nor hidden delivery/health enter this diagnosis.
+func _terminal_path_reading(path: Dictionary) -> Dictionary:
+	if path.is_empty():
+		return {}
+	var result := path.duplicate(true)
+	var link := _local_link(path.uplink,path.nodes[0])
+	var local_rate: int = link.get("rate",0)
+	if local_rate <= 0:
+		result["rate"] = 0
+		result["capacity_detail"] = {}
+		return result
+	var segments: Array[Dictionary] = [{"kind":"NATIVE","id":path.uplink,"from":"MERIDIAN","to":path.nodes[0],"rate":local_rate}]
+	var rate := local_rate
+	for i in range(path.edges.size()):
+		var id: String = path.edges[i]
+		var edge: Dictionary = _directory.edges.get(id,{})
+		if edge.is_empty() or int(edge.get("rate",0)) <= 0:
+			result["capacity_detail"] = {}
+			return result
+		var edge_rate: int = edge.rate
+		var band: String = edge.get("band","X-LINK" if edge.has("crosslink") else ("SAT" if edge.has("orbital_id") else "LINK"))
+		segments.append({"kind":band,"id":id,"from":path.nodes[i],"to":path.nodes[i+1],"rate":edge_rate})
+		rate = mini(rate,edge_rate)
+	var limiting: Array[Dictionary] = []
+	for segment in segments:
+		if segment.rate == rate:
+			limiting.append(segment)
+	result["rate"] = rate
+	result["capacity_detail"] = {"uplink_rate":local_rate,"rate":rate,"segments":segments,"limiting":limiting}
+	return result
 
 func _remaining(path: Dictionary) -> int:
 	if path.is_empty() or not _known_path_valid(path):
@@ -1921,6 +2001,23 @@ func _node_reading(id: String, full: bool = true) -> Dictionary:
 # exact displayed status/path, not command eligibility, candidate lists,
 # service reports or event history. The docked map uses the same drawing
 # contract as NETWORK, including other destinations and in-progress chains.
+
+# Derive only current footprints from the immutable known pass metadata.
+# No mutable world state, route evidence or equipment readings participate.
+# Do not publish schedules or cache across known-catalogue replacement.
+func _coverage_readings() -> Dictionary:
+	if _coverage_time != _now:
+		_coverage_time = _now
+		_coverage_cache.clear()
+		var coverage: Dictionary = _directory.get("coverage", {})
+		if not coverage.is_empty():
+			for id in coverage.passes:
+				var passes: Array[Dictionary] = coverage.passes[id]
+				var spans := Sweep.active_spans(passes,_now,float(coverage.width))
+				if not spans.is_empty():
+					_coverage_cache[id] = spans
+	return _coverage_cache.duplicate(true)
+
 func map_readings() -> Dictionary:
 	if profiler != null:
 		profiler.begin_scope("network.map_readings")
@@ -1936,13 +2033,18 @@ func map_readings() -> Dictionary:
 			"configured": configuration.configured_for_use(id),
 			"connection": configuration.edge_reading(id),
 			"predicted": _predicted_edge(id, _now)}
-		for field in ["orbital_id", "crosslink"]:
+		for field in ["orbital_id", "crosslink", "band"]:
 			if definition.has(field):
 				edge[field] = definition[field]
 		edges[id] = edge
 	var result := {"nodes": nodes, "edges": edges, "uplinks": _uplinks.duplicate(true),
 		"control_pending": connection_exchange_readings(), "chains": connection_chain_readings(),
 		"bindings": _bindings.duplicate(true), "bridges": bridge_readings(), "now": _now}
+	if _world.has_authored_manifest():
+		result["authored_layout"] = true
+		result["monitoring_posts"] = _world.known_monitoring_posts()
+		result["native_candidates"] = _world.known_local_links()
+		result["leo_coverage"] = _coverage_readings()
 	if profiler != null:
 		profiler.end_scope()
 	return result
@@ -1953,6 +2055,7 @@ func remote_node_reading(id: String, expanded_log: bool = false) -> Dictionary:
 	if profiler != null:
 		profiler.begin_scope("network.remote_readings")
 	var node := _node_reading(id, false)
+	node.path = _terminal_path_reading(node.path)
 	var jobs := {}
 	for job_id in remote_services.jobs:
 		var job: Dictionary = remote_services.jobs[job_id]
@@ -1973,8 +2076,7 @@ func remote_node_reading(id: String, expanded_log: bool = false) -> Dictionary:
 	var status_progress: Dictionary = {}
 	for tr in _pending.values():
 		if tr.target == id and tr.kind == "STATUS":
-			var path: Dictionary = tr.path.duplicate(true)
-			path.rate = _capacity(tr.path)
+			var path := _terminal_path_reading(tr.path)
 			status_progress = {"phase": tr.phase, "bytes": tr.bytes, "total": tr.total, "path": path}
 	if status_progress.is_empty() and id in _queries:
 		status_progress = {"phase": "QUEUED"}
@@ -1997,7 +2099,13 @@ func readings() -> Dictionary:
 		nodes[id] = _node_reading(id)
 	var edges := {}
 	for id in _directory.edges:
-		var edge: Dictionary = _directory.edges[id].duplicate(true)
+		var definition: Dictionary = _directory.edges[id]
+		var edge := {}
+		# The large immutable schedule is consumed by prediction, not UI.
+		for field in definition:
+			if field != "projected_windows":
+				edge[field] = definition[field]
+		edge = edge.duplicate(true)
 		edge["configured"] = configuration.configured_for_use(id)
 		edge["connection"] = configuration.edge_reading(id)
 		edge["predicted"] = _predicted_edge(id, _now)
@@ -2009,6 +2117,11 @@ func readings() -> Dictionary:
 		"query_notices": _query_notices.duplicate(true), "queued_verifies": _manual.duplicate(),
 		"events": _events.duplicate(true),
 		"edge_bytes_last_interval": _last_edge_bytes.duplicate()}
+	if _world.has_authored_manifest():
+		result["authored_layout"] = true
+		result["monitoring_posts"] = _world.known_monitoring_posts()
+		result["native_candidates"] = _world.known_local_links()
+		result["leo_coverage"] = _coverage_readings()
 	if profiler != null:
 		profiler.end_scope()
 	return result
@@ -2018,7 +2131,7 @@ func readings() -> Dictionary:
 const SAVE_FIELDS := ["_uplinks", "_records", "_pending", "_sequence",
 	"_now", "_manual", "_queries", "_query_notices", "_rotation",
 	"_last_edge_bytes", "_interval_uplink_bytes", "_control", "_chains", "_chain_sequence", "_events", "_event_sequence"]
-const SAVE_UPLINKS := ["HF-01", "SAT-01", "SAT-02", "SAT-LR"]
+const SAVE_UPLINKS := ["HF-01", "SAT-01", "SAT-02", "SAT-LR", "VHF-01"]
 
 func export_state() -> Dictionary:
 	var snapshot := {}
@@ -2052,7 +2165,7 @@ func restore_state(snapshot: Dictionary, now: int, links: Array[Dictionary], bin
 	for field in SAVE_FIELDS:
 		if field not in ["_uplinks", "_manual", "_queries"]:
 			candidate.set(field, detached[field])
-	var historical := _directory if _scenario_fixture != null else Infrastructure.directory_for(Catalogue.new())
+	var historical := _directory if _scenario_fixture != null else _world.known_directory(Catalogue.new())
 	if not candidate.configuration.restore_records(snapshot.connection_configuration, now, historical):
 		return false
 	if not candidate.configuration.consistent_remote(_world.export_connection_configuration()) or not candidate.configuration.consistent_bindings(bindings):
@@ -2075,15 +2188,19 @@ func restore_state(snapshot: Dictionary, now: int, links: Array[Dictionary], bin
 	_route_traffic_interval = -1
 	# Restore may replace configuration, links and time on an existing owner.
 	# Derived route data is not part of the save schema.
+	_coverage_time = -1
+	_coverage_cache.clear()
 	_prediction_time = -1
 	_prediction_cache.clear()
 	_path_structure_cache.clear()
+	_ground_scope_cache.clear()
 	_clear_path_cache()
 	return true
 
-static func _saved_rate_limit(uplink: String) -> int:
+func _saved_rate_limit(uplink: String) -> int:
 	match uplink:
-		"HF-01": return 96
+		"HF-01": return 128 if _world.has_authored_manifest() else 96
+		"VHF-01": return 2048 if _world.has_authored_manifest() else 0
 		"SAT-LR": return 1024
 		"SAT-01", "SAT-02": return 32768
 	return 0
@@ -2198,7 +2315,7 @@ func _valid_saved_pending(uplink: Variant, transaction: Variant) -> bool:
 			return false
 		job = remote_services.jobs[transaction.job_id]
 		request = job.request
-		if job.state != "ACTIVE" or request.kind != transaction.kind or request.target != transaction.target or job.queued_at > transaction.started_at or not RemoteServices.valid_reply(request, transaction.get("report"), _now):
+		if job.state != "ACTIVE" or request.kind != transaction.kind or request.target != transaction.target or job.queued_at > transaction.started_at or not RemoteServices.valid_reply(request, transaction.get("report"), _now, _world.repository_scope()):
 			return false
 	elif not _valid_saved_report(transaction.get("report"), transaction.target, false, _directory.nodes):
 		return false
@@ -2352,7 +2469,7 @@ func _valid_saved_chains(bindings: Dictionary) -> bool:
 				return false
 		if chain.next_index < 0 or chain.next_index > length or chain.started_at < 0 or chain.started_at > _now:
 			return false
-		if length == 0 and (chain.desired != "ENABLED" or uplink == "HF-01"):
+		if length == 0 and (chain.desired != "ENABLED" or ConnectionRecords.terrestrial_uplink(uplink)):
 			return false
 		if chain.desired != "ENABLED" and chain.next_index < length - 1:
 			return false
@@ -2431,11 +2548,11 @@ func _valid_saved_events(historical: Dictionary) -> bool:
 	return true
 
 func _valid_saved_state() -> bool:
-	if _now < 0 or _sequence < 0 or _rotation < 0 or _rotation >= SAVE_UPLINKS.size():
+	if _now < 0 or _sequence < 0 or _rotation < 0 or _rotation >= (SAVE_UPLINKS.size() if _world.has_authored_manifest() else SAVE_UPLINKS.size() - 1):
 		return false
 	# Historic records for withdrawn known nodes survive, but the live graph
 	# must never gain an undisclosed actual node through save restoration.
-	var historical: Dictionary = _directory if _scenario_fixture != null else Infrastructure.directory_for(Catalogue.new())
+	var historical: Dictionary = _directory if _scenario_fixture != null else _world.known_directory(Catalogue.new())
 	if not _valid_saved_events(historical):
 		return false
 	for id in _directory.nodes:

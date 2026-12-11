@@ -7,6 +7,8 @@ signal selection_changed
 signal log_changed
 const Palettes = preload("res://ui/palettes.gd")
 const CommandButton = preload("res://ui/command_button.gd")
+const InstrumentDraw = preload("res://ui/instrumentation/instrument_draw.gd")
+const ROUTE_MEDIA := ["SAT","HF","VHF"]
 
 var palette_id: String
 var target: String
@@ -28,6 +30,11 @@ var _log_button: CommandButton
 var expanded_log := false
 var _identity: NodeIdentity
 var _route_metrics: Label
+var _capacity_limit: Label
+var _capacity_summary: Label
+var _medium_lamps: Control
+# 0 = absent, 1 = in path, 2 = limiting. No route means all off.
+var _medium_states: Array = [0,0,0]
 var _record_info: Label
 var _cache_summary: Label
 var _connection: Label
@@ -101,6 +108,24 @@ func _ready() -> void:
 	line.add_child(_org_mark)
 	_title = _label(line, target + " // REMOTE ACCESS", 15, "text_bright")
 	_title.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
+	_title.size_flags_stretch_ratio = 1.5
+	# Compact fixed-width route summary between identity and connectivity.
+	# Reserve the same space when offline so nothing shifts on acquisition.
+	_capacity_summary = _label(line,"CAP --",12,"text_bright")
+	_capacity_summary.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
+	_capacity_summary.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	_capacity_summary.custom_minimum_size.x = 116
+	_capacity_summary.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	_capacity_summary.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
+	_capacity_summary.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_medium_lamps = Control.new()
+	_medium_lamps.custom_minimum_size = Vector2(126,20)
+	_medium_lamps.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
+	_medium_lamps.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	_medium_lamps.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_medium_lamps.draw.connect(_draw_medium_lamps)
+	_medium_lamps.resized.connect(_medium_lamps.queue_redraw)
+	line.add_child(_medium_lamps)
 	_connection = _label(line, "UNVERIFIED", 12, "warning")
 	_connection.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
 	_connection.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
@@ -118,6 +143,10 @@ func _ready() -> void:
 	_route_metrics.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
 	_route = _label(header, "", 11, "muted")
 	_route.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
+	_capacity_limit = _label(header,"",11,"text")
+	_capacity_limit.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
+	_capacity_limit.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_capacity_limit.hide()
 	var workspace := HBoxContainer.new()
 	_workspace = workspace
 	workspace.size_flags_vertical = Control.SIZE_EXPAND_FILL
@@ -350,6 +379,82 @@ func _sync_entries(entries: Array) -> void:
 		button.text = "%s  //  %s  /  %d B" % [entry.title, status, entry.size]
 		button.set_pressed_no_signal(entry.id == selected_content)
 
+# Orbital crosslinks and satellite-ground legs belong to SAT; native
+# identity is explicit. Legacy untyped terrestrial links remain unknown,
+# rather than inventing a medium for a directory entry without one.
+func _segment_medium(segment: Dictionary) -> String:
+	var kind: String = segment.get("kind","")
+	if kind == "NATIVE":
+		var id: String = segment.get("id","")
+		for medium in ROUTE_MEDIA:
+			if id.begins_with(medium + "-"):
+				return medium
+	elif kind == "X-LINK":
+		return "SAT"
+	elif kind in ROUTE_MEDIA:
+		return kind
+	return ""
+
+func _sync_capacity_summary(route: Dictionary) -> void:
+	var detail: Dictionary = route.get("capacity_detail",{})
+	var states: Array = [0,0,0]
+	var rate: int = detail.get("rate",0)
+	if rate > 0:
+		for segment in detail.get("segments",[]):
+			var index: int = ROUTE_MEDIA.find(_segment_medium(segment))
+			if index >= 0:
+				states[index] = 1
+		for segment in detail.get("limiting",[]):
+			var index: int = ROUTE_MEDIA.find(_segment_medium(segment))
+			if index >= 0:
+				states[index] = 2
+	_capacity_summary.text = "CAP %d B/s" % rate if rate > 0 else "CAP --"
+	_capacity_summary.add_theme_color_override("font_color",Palettes.color(palette_id,"text_bright" if rate > 0 else "muted"))
+	if states != _medium_states:
+		_medium_states = states
+		_medium_lamps.queue_redraw()
+
+func _medium_lamp_plans() -> Array:
+	var plans: Array = []
+	var pitch := _medium_lamps.size.x / 3.0
+	for i in range(ROUTE_MEDIA.size()):
+		var state: int = _medium_states[i]
+		var rect := Rect2(float(i)*pitch,0,maxf(0.0,pitch-2.0),_medium_lamps.size.y)
+		var plan := InstrumentDraw.compact_annunciator_plan(rect,ROUTE_MEDIA[i],palette_id,"accent" if state == 2 else ("active_bg" if state == 1 else ""),10,false,false)
+		# Dim active lenses use a contrasting printed caption, while the
+		# limiting medium is fully backlit. No condition/fault glyph.
+		if state == 1:
+			plan.inks.ink = Palettes.color(palette_id,"text_bright")
+		plan.inks.on = false
+		plans.append(plan)
+	return plans
+
+func _draw_medium_lamps() -> void:
+	if _medium_lamps.size.x < 72 or _medium_lamps.size.y < 12:
+		return
+	InstrumentDraw.draw_compact_annunciator_bank(_medium_lamps,_medium_lamp_plans(),true)
+
+# A nominal bottleneck is not an alarm. TX/RX above describe actual
+# grants (including idle and waiting phases), never inferred congestion.
+func _sync_capacity_limit(route: Dictionary) -> void:
+	var detail: Dictionary = route.get("capacity_detail",{})
+	var limits: Array = detail.get("limiting",[])
+	_capacity_limit.visible = not route.is_empty() and not limits.is_empty()
+	if not _capacity_limit.visible:
+		_capacity_limit.text = ""
+		return
+	var native_limit: bool = limits[0].kind == "NATIVE"
+	if native_limit:
+		_capacity_limit.text = "LIMIT // %s (NATIVE) / %d B/s" % [route.uplink,detail.uplink_rate]
+		if limits.size() > 1:
+			_capacity_limit.text += " + %d LINK(S)" % (limits.size()-1)
+	else:
+		var first: Dictionary = limits[0]
+		var fraction := 100.0*float(detail.rate)/float(detail.uplink_rate)
+		var ties := " + %d" % (limits.size()-1) if limits.size() > 1 else ""
+		_capacity_limit.text = "LIMIT // %s %s > %s%s / %s%% OF %s (%d B/s)" % [first.kind,first.from,first.to,ties,str(snappedf(fraction,0.01)),route.uplink,detail.uplink_rate]
+	_capacity_limit.add_theme_color_override("font_color",Palettes.color(palette_id,"muted" if native_limit else "text_bright"))
+
 func _sync() -> void:
 	if _snapshot.is_empty():
 		return
@@ -383,7 +488,9 @@ func _sync() -> void:
 	var route: Dictionary = active_path if active else node.path
 	_connection.text = "REACHABLE" if _reachable() else ("TRANSFER ACTIVE / UNVERIFIED" if active else "OFFLINE / " + str(node.status))
 	_connection.add_theme_color_override("font_color", Palettes.color(palette_id, "accent" if _reachable() else "warning"))
-	_route_metrics.text = "LOCAL WORKSPACE / NO VERIFIED ROUTE" if route.is_empty() else "%s  |  %s  |  %d B/s  |  %d s" % ["ACTIVE" if active else "VERIFIED", route.uplink, route.rate, route.latency]
+	_route_metrics.text = "LOCAL WORKSPACE / NO VERIFIED ROUTE" if route.is_empty() else "%s  |  %s  |  CAP %d B/s  |  %d s" % ["ACTIVE" if active else "VERIFIED", route.uplink, route.rate, route.latency]
+	_sync_capacity_summary(route)
+	_sync_capacity_limit(route)
 	_route.text = "PATH // NOT AVAILABLE" if route.is_empty() else "MERIDIAN > " + " > ".join(PackedStringArray(route.nodes))
 	var reported := _reported()
 	for name in _service_buttons:

@@ -1573,14 +1573,13 @@ func network_bindings() -> Dictionary:
 			descriptors.append(descriptor)
 	return network.connection_bindings(descriptors)
 
-# Internal validated activation boundary for the forthcoming chain executor.
-# No activation uses a caller-supplied rack, target or antenna role.
+# Internal validated bridge activation boundary, used by the chain executor
+# and controlled fixtures. No caller-supplied equipment identity.
 func activate_network_bridge(uplink: String, nodes: Array, edges: Array) -> String:
 	return network.activate_connection_bridge(uplink, nodes, edges, network_bindings())
 
 # Internal planner entry with current station-owned equipment identities.
-# The legacy NETWORK instrument is not switched over until timed commands
-# and exchanges are integrated.
+# Player construction uses the preview and timed chain submission below.
 func reconstructed_network_candidates() -> Dictionary:
 	return network.reconstructed_candidates(network_bindings())
 
@@ -1592,7 +1591,7 @@ func network_construction_access(target: String) -> Array[Dictionary]:
 func preview_network_chain(uplink: String, nodes: Array, edges: Array, desired: String = "ENABLED") -> Dictionary:
 	return network.connection_chain_preview(uplink, nodes, edges, desired, network_bindings())
 
-# Internal single-mutation submission; chain and session commands follow.
+# Internal single-mutation submission for controlled model callers; player commands use timed chains.
 func begin_network_exchange(uplink: String, nodes: Array, edges: Array, desired: String) -> bool:
 	return network.begin_connection_exchange(uplink, nodes, edges, desired, network_bindings())
 

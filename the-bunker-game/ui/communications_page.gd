@@ -25,6 +25,7 @@ var _sequence: Label
 var _progress: ProgressBar
 var _check_rows: Array[Label] = []
 var _hf_detail: VBoxContainer
+var _hf_heading: Label
 var _hf_status: Label
 var _hf_config: Label
 var _hf_signal: Label
@@ -93,7 +94,7 @@ func _ready() -> void:
 	_hf_detail.add_theme_constant_override("separation", 3)
 	detail.add_child(_hf_detail)
 	_hf_detail.add_child(HSeparator.new())
-	_label(_hf_detail, "// HF LINK STATUS", 13, "accent")
+	_hf_heading = _label(_hf_detail, "// HF LINK STATUS", 13, "accent")
 	_hf_status = _label(_hf_detail, "", 13, "text_bright")
 	_hf_config = _label(_hf_detail, "", 13, "text")
 	_hf_signal = _label(_hf_detail, "", 13, "text")
@@ -293,6 +294,7 @@ func _update_hf_detail() -> void:
 	_hf_detail.visible = not hf.is_empty()
 	if not _hf_detail.visible:
 		return
+	_hf_heading.text = "// %s LINK STATUS" % selected_id.get_slice("-",0)
 	var status := _radio_status(selected_id)
 	_hf_status.text = "%s / %s" % [hf.relay_id, status]
 	_set_label_ink(_hf_status, Palettes.color(palette_id, _role(status)))
@@ -319,7 +321,7 @@ func _update_hf_detail() -> void:
 	var verified: String = "--" if hf.last_verified_at < 0 else "%d s ago" % maxi(0, _scenario_now - int(hf.last_verified_at))
 	var report: Dictionary = hf.last_report
 	var report_age: String = "NONE" if report.is_empty() else "%d s ago" % maxi(0, _scenario_now - int(report.received_at))
-	_hf_record.text = "VERIFIED %s   REPORT %s" % [verified, report_age]
+	_hf_record.text = "VERIFIED %s   REPORT %s%s" % [verified, (str(report.source) + " / ") if not report.is_empty() else "", report_age]
 
 func _update_sat_detail() -> void:
 	_sat_detail.visible = _sat_snapshot.has(selected_id)

@@ -32,6 +32,7 @@ func _initialize() -> void:
 	# The committed scenario is the stable gameplay baseline, not the mutable draft.
 	if args[0].ends_with("authored_network.json"):
 		_test_commissioned_integration(parsed)
+		_test_authored_retune(parsed)
 	if "--scale" in args:
 		for size in [25, 50, 100, 200]:
 			_benchmark("synthetic-%d" % size, _scale_manifest(size), 120)
@@ -303,6 +304,43 @@ func _test_commissioned_integration(manifest: Dictionary) -> void:
 		check(station.network.remote_node_reading(choice.site).node.status != "REACHABLE","Actual passage of predicted LOS retires orbital route")
 		check(station.network.remote_node_reading("RLY-05").node.status == "REACHABLE","Ground route remains reachable after orbital expiry")
 	print("Commissioned integration: %s > %s, concurrent=%s, simulated %d s" % [choice.sat,choice.site,concurrent,station.scenario_seconds()-initial])
+	session.free()
+
+# A preset change used to mean A/B on one fixed endpoint. In authored
+# operation it changes the endpoint identity; historical report ownership
+# must survive, but the prior target's handshake must not.
+func _test_authored_retune(manifest: Dictionary) -> void:
+	var session := Session.new(null,false,manifest)
+	var station := session.state
+	for id in ["HF-01","VHF-01"]:
+		var radio := station.terrestrial_radio(id)
+		var channels := radio.available_channels()
+		check(channels.size() >= 2,"Authored retune fixture has alternatives: " + id)
+		if channels.size() < 2:
+			continue
+		var first: String = channels[0]
+		var second: String = channels[1]
+		check(session.terrestrial_command(id,"rack","NET-01" if id == "HF-01" else "NET-02").accepted and session.terrestrial_command(id,"connect").accepted,"Acquire initial native target: " + id)
+		session.advance(3.0)
+		check(radio.is_linked() and radio.readings().last_verified_at == station.scenario_seconds(),"Initial target verified: " + id)
+		check(session.terrestrial_command(id,"query").accepted,"Request initial native report: " + id)
+		session.advance(12.0)
+		var report: Dictionary = radio.readings().last_report
+		check(report.get("source","") == first,"Initial report is source-specific: " + id)
+		check(session.terrestrial_command(id,"disconnect").accepted,"Drop before retune: " + id)
+		check(radio.readings().last_verified_at >= 0,"Disconnect preserves same-target historical verification: " + id)
+		var now := station.scenario_seconds()
+		check(session.terrestrial_command(id,"channel",second).accepted,"Change authored endpoint: " + id)
+		var reading := radio.readings()
+		check(reading.relay_id == second and reading.last_verified_at == -1 and reading.measurement.is_empty() and reading.handshake_seconds == 0 and not radio.network_uplink().linked,"Retune clears previous target verification: " + id)
+		check(reading.last_report == report and station.scenario_seconds() == now,"Retune preserves received source record without advancing time: " + id)
+		var before := station.export_state()
+		var restored := State.new(null,true,manifest)
+		var error := restored.restore_candidate(before)
+		check(error.is_empty() and restored.export_state() == before,"Retuned station and historical report restore exactly: " + error)
+		check(session.terrestrial_command(id,"connect").accepted,"Acquire second native target: " + id)
+		session.advance(3.0)
+		check(radio.is_linked() and radio.readings().last_verified_at == station.scenario_seconds() and radio.readings().last_report == report,"Second target establishes fresh verification without replacing history: " + id)
 	session.free()
 
 func _test_draft(manifest: Dictionary) -> void:

@@ -114,6 +114,14 @@ func configure_channel(channel: String) -> bool:
 		return false
 	_channel = channel
 	_measurement.clear()
+	# Authored presets identify different endpoints. A previous endpoint's
+	# handshake cannot be presented as verification of the new one.
+	# Keep historical received reports with their own source identity.
+	if not _legacy:
+		_last_verified_at = -1
+		_network_rate = 0
+		_acquire_elapsed = 0
+		_handshake_seconds = 0
 	_state = "IDLE"
 	_reason = "PRESET SELECTED"
 	return true

@@ -636,8 +636,7 @@ func remote_command(action: String, target: String, content: String = "", job_id
 		_publish_readings()
 	return {"accepted": accepted, "job_id": id, "message": "%s / %s / %s" % [target, action.to_upper(), "ACCEPTED" if accepted else "REJECTED: " + reason]}
 
-# Validated model-facing NETWORK commands. The graphical instrument will
-# bind to these after the legacy workflow is retired.
+# Validated NETWORK command boundary used by the graphical instrument.
 func network_chain_submit(preview: Dictionary) -> Dictionary:
 	var id := state.submit_network_chain(preview)
 	if id > 0:

@@ -255,7 +255,8 @@ class OverviewStudy:
 		b.palette_id = palette_id
 		b.lamp = lamp
 		b.indicator_on = on
-		b.text = caption
+		var compact_captions := {"ANTI-ICE":"ANTI", "SEND DIAG":"DIAG", "SAT CTRL":"CTRL", "SAT DATA":"DATA"}
+		b.text = str(compact_captions.get(caption,caption)) if variant >= 3 and rect.size.x < 52.0 else caption
 		b.disabled = not enabled
 		b.focus_mode = Control.FOCUS_NONE
 		b.add_theme_font_size_override("font_size", 9 if lamp or rect.size.y < 20.0 else 10)
@@ -568,8 +569,8 @@ class OverviewStudy:
 			draw_line(b.position+Vector2(142,109),b.position+Vector2(226,109),_ink("border_bright"))
 			draw_polyline(PackedVector2Array([anchor,Vector2(anchor.x,250),Vector2(port.x,250),port]),_ink("border"),1.0,true)
 			_art_observation(i)
-			_text(Rect2(b.position+Vector2(8,191),Vector2(126,13)),_target(i),10,"text_bright")
-			_text(Rect2(b.position+Vector2(8,205),Vector2(126,13)),_inhibitor(i),9,"alert_caution" if not _ready_unit(i) else "muted")
+			_text(Rect2(b.position+Vector2(8,190),Vector2(126,12)),_target(i),10,"text_bright")
+			_text(Rect2(b.position+Vector2(8,202),Vector2(126,11)),_inhibitor(i),9,"alert_caution" if not _ready_unit(i) else "muted")
 			_local_bank(i,Rect2(b.position+Vector2(5,214),Vector2(138,17)))
 			_text(Rect2(b.position+Vector2(167,213),Vector2(59,16)),"DATA PORT",9,"muted")
 			if i >= 2:
@@ -584,6 +585,8 @@ class OverviewStudy:
 			_local_bank(i,Rect2(b.position+Vector2(86,95),Vector2(148,17)))
 			if i >= 2:
 				_text(Rect2(b.position+Vector2(86,35),Vector2(148,17)),"HF / LONG RANGE" if i == 2 else "VHF / REGIONAL",10,"muted")
+			else:
+				_text(Rect2(b.position+Vector2(5,104),Vector2(58,11)),"0.3/0.3 kW",9,"muted")
 		else:
 			draw_polyline(PackedVector2Array([anchor,Vector2(anchor.x,b.end.y-7),Vector2(port.x,b.end.y-7),port]),_ink("border"),1.0,true)
 			_art_observation(i)
@@ -592,6 +595,8 @@ class OverviewStudy:
 			if i >= 2:
 				_text(Rect2(b.position+Vector2(242,4),Vector2(148,18)),"HF / LONG RANGE" if i == 2 else "VHF / REGIONAL",10,"muted")
 			_text(Rect2(b.position+Vector2(245,68),Vector2(124,15)),"DATA PORT",9,"muted")
+			if i < 2:
+				_text(Rect2(b.position+Vector2(98,80),Vector2(140,12)),"HEAT 0.3 / 0.3 kW",9,"muted")
 		if fixture == 3 and i == 1:
 			_text(_command_rect(i,3),"LR PAIR",9,"accent")
 			_text(_command_rect(i,4),"CTRL 01",9,"muted")
@@ -771,6 +776,12 @@ class OverviewStudy:
 			else:
 				_register_rows(traffic, [["NO EXCHANGES","muted"]])
 				_register_rows(download, [["NO ACTIVE JOB","muted"]])
+		if variant == 4:
+			var routing := Rect2(510,392,190,40)
+			_frame(routing,"ROUTING STATUS")
+			var reserved := 2 if fixture == 1 else (1 if fixture == 3 else 0)
+			var configured := 3 if fixture in [2,3] else 4
+			_text(Rect2(routing.position+Vector2(7,19),Vector2(176,15)),"%d CONFIG / %d RESERVED" % [configured,reserved],10,"text")
 		var feedback_x := 510.0 if variant == 4 else info.position.x
 		_frame(Rect2(feedback_x,436,956-feedback_x,14))
 		_text(Rect2(feedback_x+8,436,948-feedback_x,14), feedback, 9, "muted")

@@ -463,6 +463,118 @@
       "initially_known": true,
       "online": true,
       "notes": ""
+    },
+    {
+      "id": "WX-03",
+      "kind": "WX",
+      "name": "",
+      "x": 2800.5,
+      "y": 271.1,
+      "hf": true,
+      "vhf": true,
+      "sat_dishes": 0,
+      "forwarding": false,
+      "initially_known": true,
+      "online": true,
+      "notes": ""
+    },
+    {
+      "id": "RLY-22",
+      "kind": "RLY",
+      "name": "",
+      "x": 2693.6,
+      "y": 309.9,
+      "hf": true,
+      "vhf": true,
+      "sat_dishes": 0,
+      "forwarding": true,
+      "initially_known": true,
+      "online": true,
+      "notes": ""
+    },
+    {
+      "id": "RES-02",
+      "kind": "RES",
+      "name": "",
+      "x": 2229.8,
+      "y": 384.3,
+      "hf": true,
+      "vhf": true,
+      "sat_dishes": 1,
+      "forwarding": false,
+      "initially_known": true,
+      "online": true,
+      "notes": ""
+    },
+    {
+      "id": "RES-03",
+      "kind": "RES",
+      "name": "",
+      "x": 2791.8,
+      "y": 402.6,
+      "hf": true,
+      "vhf": true,
+      "sat_dishes": 1,
+      "forwarding": false,
+      "initially_known": true,
+      "online": true,
+      "notes": ""
+    },
+    {
+      "id": "RES-04",
+      "kind": "RES",
+      "name": "",
+      "x": 1915.6,
+      "y": 245.8,
+      "hf": true,
+      "vhf": true,
+      "sat_dishes": 1,
+      "forwarding": false,
+      "initially_known": true,
+      "online": true,
+      "notes": ""
+    },
+    {
+      "id": "RLY-23",
+      "kind": "RLY",
+      "name": "",
+      "x": 2347.8,
+      "y": 417.5,
+      "hf": true,
+      "vhf": true,
+      "sat_dishes": 0,
+      "forwarding": true,
+      "initially_known": true,
+      "online": true,
+      "notes": ""
+    },
+    {
+      "id": "GTE-04",
+      "kind": "GTE",
+      "name": "",
+      "x": 2598.7,
+      "y": 394.6,
+      "hf": true,
+      "vhf": true,
+      "sat_dishes": 1,
+      "forwarding": true,
+      "initially_known": true,
+      "online": true,
+      "notes": ""
+    },
+    {
+      "id": "RLY-24",
+      "kind": "RLY",
+      "name": "",
+      "x": 2695.2,
+      "y": 371.7,
+      "hf": true,
+      "vhf": true,
+      "sat_dishes": 0,
+      "forwarding": true,
+      "initially_known": true,
+      "online": true,
+      "notes": ""
     }
   ],
   "edges": [
@@ -873,6 +985,134 @@
       "hf": true,
       "vhf": false,
       "notes": ""
+    },
+    {
+      "id": "T-52",
+      "a": "LOG-02",
+      "b": "RLY-19",
+      "hf": true,
+      "vhf": false,
+      "notes": ""
+    },
+    {
+      "id": "T-53",
+      "a": "RLY-19",
+      "b": "WX-03",
+      "hf": true,
+      "vhf": false,
+      "notes": ""
+    },
+    {
+      "id": "T-54",
+      "a": "LOG-02",
+      "b": "RLY-22",
+      "hf": true,
+      "vhf": true,
+      "notes": ""
+    },
+    {
+      "id": "T-55",
+      "a": "RLY-22",
+      "b": "WX-03",
+      "hf": true,
+      "vhf": true,
+      "notes": ""
+    },
+    {
+      "id": "T-56",
+      "a": "RES-04",
+      "b": "RLY-16",
+      "hf": true,
+      "vhf": false,
+      "notes": ""
+    },
+    {
+      "id": "T-57",
+      "a": "RLY-17",
+      "b": "RES-02",
+      "hf": true,
+      "vhf": false,
+      "notes": ""
+    },
+    {
+      "id": "T-58",
+      "a": "RES-02",
+      "b": "RLY-23",
+      "hf": true,
+      "vhf": true,
+      "notes": ""
+    },
+    {
+      "id": "T-59",
+      "a": "RLY-21",
+      "b": "RLY-23",
+      "hf": true,
+      "vhf": true,
+      "notes": ""
+    },
+    {
+      "id": "T-60",
+      "a": "WX-02",
+      "b": "RES-04",
+      "hf": true,
+      "vhf": true,
+      "notes": ""
+    },
+    {
+      "id": "T-61",
+      "a": "RLY-22",
+      "b": "RLY-24",
+      "hf": true,
+      "vhf": true,
+      "notes": ""
+    },
+    {
+      "id": "T-62",
+      "a": "RLY-24",
+      "b": "RES-03",
+      "hf": true,
+      "vhf": true,
+      "notes": ""
+    },
+    {
+      "id": "T-63",
+      "a": "GTE-04",
+      "b": "RLY-24",
+      "hf": true,
+      "vhf": true,
+      "notes": ""
+    },
+    {
+      "id": "T-64",
+      "a": "GTE-04",
+      "b": "LOG-02",
+      "hf": true,
+      "vhf": true,
+      "notes": ""
+    },
+    {
+      "id": "T-65",
+      "a": "GTE-04",
+      "b": "RLY-20",
+      "hf": true,
+      "vhf": true,
+      "notes": ""
+    },
+    {
+      "id": "T-66",
+      "a": "GTE-04",
+      "b": "RES-03",
+      "hf": true,
+      "vhf": false,
+      "notes": ""
+    },
+    {
+      "id": "T-67",
+      "a": "WX-03",
+      "b": "RES-03",
+      "hf": true,
+      "vhf": false,
+      "notes": ""
     }
   ],
   "posts": [
@@ -943,8 +1183,8 @@
       "id": "WX-02-P-02",
       "parent": "WX-02",
       "name": "",
-      "x": 1845.1,
-      "y": 238.7,
+      "x": 1848.3,
+      "y": 229.2,
       "online": false,
       "notes": ""
     },
@@ -972,6 +1212,51 @@
       "name": "",
       "x": 1737.5,
       "y": 296.4,
+      "online": true,
+      "notes": ""
+    },
+    {
+      "id": "WX-03-P-01",
+      "parent": "WX-03",
+      "name": "",
+      "x": 2803.7,
+      "y": 229.9,
+      "online": true,
+      "notes": ""
+    },
+    {
+      "id": "WX-03-P-02",
+      "parent": "WX-03",
+      "name": "",
+      "x": 2861.5,
+      "y": 246.6,
+      "online": true,
+      "notes": ""
+    },
+    {
+      "id": "WX-03-P-03",
+      "parent": "WX-03",
+      "name": "",
+      "x": 2856.7,
+      "y": 287.7,
+      "online": true,
+      "notes": ""
+    },
+    {
+      "id": "WX-03-P-04",
+      "parent": "WX-03",
+      "name": "",
+      "x": 2774.4,
+      "y": 303.6,
+      "online": true,
+      "notes": ""
+    },
+    {
+      "id": "WX-03-P-05",
+      "parent": "WX-03",
+      "name": "",
+      "x": 2757,
+      "y": 256.9,
       "online": true,
       "notes": ""
     }

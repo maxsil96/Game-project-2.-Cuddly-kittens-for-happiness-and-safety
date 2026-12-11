@@ -78,6 +78,14 @@ jobs:
           timeout 120s godot --headless --path the-bunker-game --script res://tests/authored_scenario_smoke.gd -- "$RUNNER_TEMP/authored-network.json" --scale 2>&1 | tee "$RUNNER_TEMP/authored-scenario.log"
           grep -Fx 'Authored scenario smoke: 0 failure(s)' "$RUNNER_TEMP/authored-scenario.log"
           if grep -Eq '(^|[[:space:]])(SCRIPT ERROR|ERROR):' "$RUNNER_TEMP/authored-scenario.log"; then exit 1; fi
+      - name: Authored playable map resource
+        shell: bash
+        run: |
+          set -euo pipefail
+          python3 -c 'import json,sys; a=json.load(open(sys.argv[1])); b=json.load(open(sys.argv[2])); print("Commissioned resource matches draft" if a==b else "Draft changed since last commissioning; committed resource remains selected")' "$RUNNER_TEMP/authored-network.json" the-bunker-game/simulation/communications/authored_network.json
+          timeout 120s godot --headless --path the-bunker-game --script res://tests/authored_scenario_smoke.gd -- "$PWD/the-bunker-game/simulation/communications/authored_network.json" 2>&1 | tee "$RUNNER_TEMP/authored-playable.log"
+          grep -Fx 'Authored scenario smoke: 0 failure(s)' "$RUNNER_TEMP/authored-playable.log"
+          if grep -Eq '(^|[[:space:]])(SCRIPT ERROR|ERROR):' "$RUNNER_TEMP/authored-playable.log"; then exit 1; fi
       - name: Station simulation
         shell: bash
         run: |

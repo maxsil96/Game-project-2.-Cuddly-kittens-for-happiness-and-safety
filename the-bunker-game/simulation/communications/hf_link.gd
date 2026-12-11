@@ -279,6 +279,7 @@ func interval_bytes() -> Dictionary:
 
 func readings() -> Dictionary:
 	return {"relay_id": _target(), "directory_channel": RELAY_CHANNEL if _legacy else _target(),
+		"channels": available_channels(), "legacy_channels": _legacy,
 		"channel": _channel, "rack": _rack, "hf_ready": _hf_ready, "rack_ready": _rack_ready, "rack_free": _rack_free,
 		"state": _state, "reason": _reason, "active": active(), "can_connect": can_connect(),
 		"can_query": can_query(), "acquire_elapsed": _acquire_elapsed, "acquire_timeout": TIMEOUT_SECONDS,

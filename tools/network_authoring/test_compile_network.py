@@ -56,7 +56,11 @@ class CompilerTests(unittest.TestCase):
         self.d["posts"]=[dict(id="WX-07-P-01",parent="WX-07",name="",x=1400,y=300,online=True,notes="secret")]
         result,_=compile_network(self.d,self.r)
         self.assertEqual(result["actual"]["posts"]["WX-07-P-01"]["parent"],"RLY-01")
-        self.assertNotIn("posts",result["initial_known"])
+        self.assertEqual(result["initial_known"]["posts"]["WX-07-P-01"]["parent"],"RLY-01")
+        self.assertNotIn("online",result["initial_known"]["posts"]["WX-07-P-01"])
+        self.d["nodes"][1]["initially_known"] = False
+        result,_=compile_network(self.d,self.r)
+        self.assertEqual(result["initial_known"]["posts"], {})
     def test_direction_and_order(self):
         before,_=compile_network(self.d,self.r)
         self.assertEqual(before["coverage_width"], 960)

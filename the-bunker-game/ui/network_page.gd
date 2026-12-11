@@ -150,7 +150,7 @@ class NetworkMap extends Control:
 		for id in _visible_edges:
 			var edge: Dictionary = snapshot.edges[id]
 			key.append([id, edge.a, edge.b, edge.configured, edge.predicted, _active_edges.has(id),
-				not edge.connection.operation.is_empty(), edge.has("orbital_id"), edge.has("crosslink")])
+				not edge.connection.operation.is_empty(), edge.has("orbital_id"), edge.has("crosslink"), edge.get("band", "")])
 		for link in snapshot.uplinks:
 			if link.configured:
 				key.append([link.id, link.target, link.linked])
@@ -316,7 +316,7 @@ class NetworkMap extends Control:
 					var rect := _station_rect()
 					_hit_nodes[id] = rect
 					_hit_glyphs[id] = rect
-					_record_label("node", id, Rect2(p + Vector2(-33, 6), Vector2(80, 18)))
+					_record_label("node", id, Rect2(p + Vector2(-33, 18 if snapshot.get("authored_layout", false) else 6), Vector2(80, 18)))
 				"heo", "leo":
 					var heo: bool = entry[2] == "heo"
 					_hit_nodes[id] = Rect2(p - Vector2(17, 14), Vector2(34, 36))
@@ -414,11 +414,13 @@ class NetworkMap extends Control:
 		return ground_anchor(id) - Vector2(pan, 0)
 
 	func _station_rect() -> Rect2:
+		if snapshot.get("authored_layout", false):
+			return Rect2(ground_point("MERIDIAN") - Vector2(18,18), Vector2(36,36))
 		return Rect2(ground_point("MERIDIAN") - STATION_SIZE * STATION_FOOT, STATION_SIZE)
 
 	func _point(id: String) -> Vector2:
 		if id == "MERIDIAN":
-			return _station_rect().position + STATION_SIZE * STATION_COMMS
+			return ground_point("MERIDIAN") if snapshot.get("authored_layout", false) else _station_rect().position + STATION_SIZE * STATION_COMMS
 		var definition: Dictionary = snapshot.nodes[id].definition
 		if definition.kind == "ORBITAL":
 			# Keep both orbital groups fixed to the screen, not the
@@ -459,7 +461,7 @@ class NetworkMap extends Control:
 		if not preview_nodes.is_empty() or selection_kind != "node":
 			return false
 		var node: Dictionary = snapshot.nodes.get(selection_id, {})
-		if not node.get("definition", {}).get("forward", false):
+		if not snapshot.get("authored_layout", false) and not node.get("definition", {}).get("forward", false):
 			return false
 		var edge: Dictionary = snapshot.edges[id]
 		return edge.predicted and selection_id in [edge.a, edge.b]
@@ -479,6 +481,8 @@ class NetworkMap extends Control:
 			for hop in bridge.get("orbital_hops", []):
 				if hop[0] == id:
 					return true
+		if snapshot.get("authored_layout", false) and not edge.has("orbital_id") and not edge.has("crosslink"):
+			return true # All known terrestrial infrastructure; statuses remain separate.
 		return _inspection_candidate(id) or (not preview_nodes.is_empty() and id in eligible_edges and edge.predicted)
 
 	func _edge_visible(id: String, active_edges: Dictionary) -> bool:
@@ -588,8 +592,40 @@ class NetworkMap extends Control:
 				target.draw_line(corner, corner - Vector2(x * 7, 0), ink, 2.0)
 				target.draw_line(corner, corner - Vector2(0, y * 7), ink, 2.0)
 
+	func _ground_shape(points: PackedVector2Array, ink: Color, fill: Color) -> void:
+		_ground_layer.draw_colored_polygon(points, fill)
+		points.append(points[0])
+		_ground_layer.draw_polyline(points, ink, 1.5, true)
+
 	func _draw_ground_glyph(kind: String, p: Vector2, ink: Color, fill: Color) -> void:
 		match kind:
+			"MERIDIAN":
+				_ground_shape(PackedVector2Array([p+Vector2(0,-17),p+Vector2(17,0),p+Vector2(0,17),p+Vector2(-17,0)]),ink,fill)
+				_ground_layer.draw_polyline(PackedVector2Array([p+Vector2(-8,6),p+Vector2(-8,-6),p,p+Vector2(8,-6),p+Vector2(8,6)]),ink,2.0,true)
+			"OBSERVATORY":
+				_ground_layer.draw_circle(p,15,fill)
+				_ground_layer.draw_arc(p,15,0,TAU,32,ink,1.5,true)
+				_ground_layer.draw_arc(p,7,0,TAU,20,ink,1.3,true)
+				for v in [Vector2.LEFT,Vector2.RIGHT,Vector2.UP,Vector2.DOWN]:
+					_ground_layer.draw_line(p+v*7,p+v*15,ink,1.3)
+			"RESEARCH", "LOGISTICS":
+				var rect := Rect2(p-Vector2(15,13),Vector2(30,26))
+				_ground_layer.draw_rect(rect,fill)
+				_ground_layer.draw_rect(rect,ink,false,1.5)
+				_ground_layer.draw_line(p+Vector2(-15,-4),p+Vector2(15,-4),ink,1.2)
+				if kind == "LOGISTICS":
+					for x in [-5,5]:
+						_ground_layer.draw_line(p+Vector2(x,-13),p+Vector2(x,13),ink,1.2)
+				else:
+					_ground_layer.draw_rect(Rect2(p-Vector2(6,4),Vector2(12,13)),ink,false,1.2)
+					_ground_layer.draw_line(p+Vector2(-6,3),p+Vector2(6,3),ink,1.2)
+			"CONTROL":
+				_ground_shape(PackedVector2Array([p+Vector2(-8,-14),p+Vector2(8,-14),p+Vector2(16,0),p+Vector2(8,14),p+Vector2(-8,14),p+Vector2(-16,0)]),ink,fill)
+				_ground_layer.draw_rect(Rect2(p-Vector2(6,6),Vector2(12,12)),ink,false,1.4)
+			"MILITARY":
+				_ground_shape(PackedVector2Array([p+Vector2(-14,-14),p+Vector2(14,-14),p+Vector2(14,5),p+Vector2(0,16),p+Vector2(-14,5)]),ink,fill)
+				for y in [-5,2]:
+					_ground_layer.draw_line(p+Vector2(-7,y),p+Vector2(7,y),ink,1.5)
 			"WEATHER":
 				_ground_layer.draw_circle(p, 15, fill)
 				_ground_layer.draw_arc(p, 15, 0, TAU, 32, ink, 1.6, true)
@@ -601,6 +637,8 @@ class NetworkMap extends Control:
 				_ground_layer.draw_polyline(shape, ink, 1.6, true)
 				_ground_layer.draw_line(p + Vector2(0,-7), p + Vector2(0,7), ink, 1.3)
 				_ground_layer.draw_line(p + Vector2(-6,2), p + Vector2(6,2), ink, 1.3)
+				if kind == "GATEWAY":
+					_ground_layer.draw_arc(p+Vector2(0,-7),8,0.2,PI-0.2,16,ink,1.4,true)
 
 	# A retained bridge may belong to a previously tracked target or rack.
 	func bridge_uses_current_uplink(bridge: Dictionary, uplink: String) -> bool:
@@ -700,7 +738,16 @@ class NetworkMap extends Control:
 				selected_path = node.path
 		for id in _visible_edges:
 			var edge: Dictionary = snapshot.edges[id]
-			var segment := _clip_segment(_point(edge.a), _point(edge.b))
+			var start := _point(edge.a)
+			var finish := _point(edge.b)
+			var band: String = edge.get("band", "")
+			if band in ["HF", "VHF"]:
+				var other := "GROUND:%s:%s:%s" % ["VHF" if band == "HF" else "HF", edge.a, edge.b]
+				if snapshot.edges.has(other):
+					var offset := (finish-start).normalized().orthogonal() * (3.0 if band == "HF" else -3.0)
+					start += offset
+					finish += offset
+			var segment := _clip_segment(start, finish)
 			if segment.is_empty():
 				continue
 			var a: Vector2 = segment[0]
@@ -725,13 +772,18 @@ class NetworkMap extends Control:
 				var normal := (b - a).normalized().orthogonal() * 2.5
 				_dash(a + normal, b + normal, bright, 1.2, 5.0)
 				_dash(a - normal, b - normal, bright, 1.2, 5.0)
-			if active_edges.has(id):
+			if band == "HF":
+				_dash(a,b,ink,2.4 if active_edges.has(id) or is_selected else 1.2,7.0)
+			elif band == "VHF":
+				draw_line(a,b,ink,2.4 if active_edges.has(id) or is_selected else 1.2,true)
+			elif active_edges.has(id):
 				draw_line(a, b, ink, 3.0 if is_selected or eligible or hovered else 1.8, true)
 			else:
 				_dash(a, b, ink, 2.2 if is_selected or eligible or hovered else (1.8 if inspection_candidate else 1.2), 5.0 if operating else (8.0 if edge.configured else 3.0))
 			var mid := (a + b) * 0.5
-			if (not edge.has("orbital_id") and not edge.has("crosslink")) or is_selected or eligible or active_edges.has(id):
-				var caption: String = "%s [%d]" % [id, preview_edges.find(id) + 1 - preview_prefix_count] if in_preview else id
+			if (band.is_empty() and not edge.has("orbital_id") and not edge.has("crosslink")) or is_selected or eligible or operating:
+				var short_id: String = band if not band.is_empty() else (edge.a + "/" + edge.b if id.begins_with("SAT:") else id)
+				var caption: String = "%s [%d]" % [short_id, preview_edges.find(id) + 1 - preview_prefix_count] if in_preview else short_id
 				var label_width := maxf(34.0, float(caption.length()) * 7.0 + 8.0)
 				var label_rect := Rect2(mid - Vector2(label_width * 0.5, 9), Vector2(label_width, 18))
 				draw_rect(label_rect, fill)
@@ -792,12 +844,16 @@ class NetworkMap extends Control:
 			return key
 		var crop := Rect2(Vector2.ZERO, visible_extent())
 		if crop.has_point(ground_point("MERIDIAN")):
-			key.append(["MERIDIAN", _hovering("node", "MERIDIAN")])
+			key.append(["MERIDIAN", _hovering("node", "MERIDIAN"), snapshot.get("authored_layout", false)])
+		for id in snapshot.get("monitoring_posts", {}):
+			var post: Dictionary = snapshot.monitoring_posts[id]
+			if crop.has_point(post.anchor - Vector2(pan,0)):
+				key.append([id, post.anchor, post.parent, ground_anchor(post.parent)])
 		for id in snapshot.nodes:
 			var node: Dictionary = snapshot.nodes[id]
 			if node.definition.kind == "ORBITAL" or not _shown.has(id) or not crop.has_point(ground_point(id)):
 				continue
-			key.append([id, node.definition.kind, ground_anchor(id), node.status,
+			key.append([id, node.definition.kind, ground_anchor(id), node.status, node.definition.get("dishes",0),
 				selection_kind == "node" and selection_id == id, _hovering("node", id),
 				not preview_nodes.is_empty() and preview_nodes[-1] == id, id in eligible_nodes])
 		return key
@@ -829,10 +885,23 @@ class NetworkMap extends Control:
 		if crop.has_point(ground_point("MERIDIAN")):
 			var anchor := ground_anchor("MERIDIAN")
 			var station_rect := Rect2(anchor - STATION_SIZE * STATION_FOOT, STATION_SIZE)
-			_ground_layer.draw_texture_rect(STATION, station_rect, false, bright)
-			_label(anchor + Vector2(-33, 22), "MERIDIAN", bright, 15, _ground_layer)
+			if snapshot.get("authored_layout", false):
+				_draw_ground_glyph("MERIDIAN",anchor,bright,fill)
+			else:
+				_ground_layer.draw_texture_rect(STATION, station_rect, false, bright)
+			_label(anchor + Vector2(-33, 28 if snapshot.get("authored_layout", false) else 22), "MERIDIAN", bright, 13, _ground_layer)
 			if _hovering("node", "MERIDIAN"):
-				_brackets(station_rect.get_center(), 34, bright, _ground_layer)
+				_brackets(station_rect.get_center(), 22 if snapshot.get("authored_layout", false) else 34, bright, _ground_layer)
+		# Post glyphs are purely static known geography, never hit targets or
+		# actual operating-status indicators.
+		for id in snapshot.get("monitoring_posts", {}):
+			var post: Dictionary = snapshot.monitoring_posts[id]
+			var p: Vector2 = post.anchor
+			if not crop.has_point(p-Vector2(pan,0)):
+				continue
+			var parent := ground_anchor(post.parent)
+			_ground_layer.draw_dashed_line(p,parent,muted,1.0,3.0,true)
+			_ground_shape(PackedVector2Array([p+Vector2(0,-4),p+Vector2(4,0),p+Vector2(0,4),p+Vector2(-4,0)]),muted,fill)
 		for id in snapshot.nodes:
 			var node: Dictionary = snapshot.nodes[id]
 			if node.definition.kind == "ORBITAL" or not _shown.has(id) or not crop.has_point(ground_point(id)):
@@ -843,6 +912,9 @@ class NetworkMap extends Control:
 			var hovered := _hovering("node", id)
 			var ink := accent if node.status == "REACHABLE" else (warning if node.status == "NO REPLY" else muted)
 			_draw_ground_glyph(node.definition.kind, p, ink, fill)
+			if snapshot.get("authored_layout", false) and int(node.definition.get("dishes",0)) > 0:
+				_ground_layer.draw_arc(p+Vector2(17,-13),5,0,PI,12,ink,1.2,true)
+				_ground_layer.draw_line(p+Vector2(17,-13),p+Vector2(17,-6),ink,1.2)
 			if node.status == "REACHABLE":
 				_ground_layer.draw_arc(p, 21, 0, TAU, 40, ink, 1.2, true)
 			elif node.status == "STALE":
@@ -858,7 +930,8 @@ class NetworkMap extends Control:
 			elif candidate:
 				_brackets(p, 29.0, muted, _ground_layer)
 			_label(p + Vector2(-25, 28), id, ink, 13, _ground_layer)
-			_label(p + Vector2(-29,42),node.status,ink,11, _ground_layer)
+			if not snapshot.get("authored_layout", false) or node.status != "KNOWN" or selection_id == id:
+				_label(p + Vector2(-29,42),node.status,ink,11, _ground_layer)
 		if capture != null:
 			capture.end_scope()
 

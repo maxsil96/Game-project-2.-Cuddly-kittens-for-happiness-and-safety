@@ -135,6 +135,18 @@ func known_orbital_sites(catalogue: Catalogue, id: String) -> Array[String]:
 	sites.sort()
 	return sites
 
+# Known static post locations only; actual activation/health belongs to future
+# service owners. Posts are not network nodes or routable edges.
+func known_monitoring_posts() -> Dictionary:
+	var result := {}
+	if _authored_manifest.is_empty():
+		return result
+	for id in _authored_manifest.initial_known.get("posts", {}):
+		var post: Dictionary = _authored_manifest.initial_known.posts[id]
+		result[id] = {"parent": post.parent, "designation": post.designation,
+			"anchor": Vector2(float(post.anchor[0]), float(post.anchor[1]))}
+	return result
+
 func has_authored_manifest() -> bool:
 	return not _authored_manifest.is_empty()
 

@@ -97,13 +97,15 @@ def compile_network(draft, registry):
     warnings += ["Registered installation absent; identity and content retained: " + ident for ident in missing]
     # The known ground directory contains no online state, developer notes,
     # registry, hidden post data or link incident to an unknown installation.
+    # Known parent-centre diagrams disclose static post identity/position only.
     known_ids = {i for i,n in nodes.items() if n["initially_known"]}
     known_nodes = {i:{k:v for k,v in n.items() if k not in ("online","initially_known")} for i,n in nodes.items() if i in known_ids}
     known_edges = {i:e for i,e in edges.items() if e["a"] in known_ids and e["b"] in known_ids}
     known_local = {i:e for i,e in local_links.items() if e["target"] in known_ids}
+    known_posts = {i:{k:v for k,v in p.items() if k != "online"} for i,p in posts.items() if p["parent"] in known_ids}
     manifest = {
         "schema_version": 1, "coverage_width": draft["coverage_width"], "actual": {"nodes": nodes, "edges": edges, "local_links": local_links, "posts": posts},
-        "initial_known": {"nodes": known_nodes, "edges": known_edges, "local_links": known_local},
+        "initial_known": {"nodes": known_nodes, "edges": known_edges, "local_links": known_local, "posts": known_posts},
         "layout_to_identity": remap, "absent_registered": missing,
     }
     return manifest, warnings

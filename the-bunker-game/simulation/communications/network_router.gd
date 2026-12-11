@@ -1984,6 +1984,9 @@ func map_readings() -> Dictionary:
 	var result := {"nodes": nodes, "edges": edges, "uplinks": _uplinks.duplicate(true),
 		"control_pending": connection_exchange_readings(), "chains": connection_chain_readings(),
 		"bindings": _bindings.duplicate(true), "bridges": bridge_readings(), "now": _now}
+	if _world.has_authored_manifest():
+		result["authored_layout"] = true
+		result["monitoring_posts"] = _world.known_monitoring_posts()
 	if profiler != null:
 		profiler.end_scope()
 	return result
@@ -2056,6 +2059,9 @@ func readings() -> Dictionary:
 		"query_notices": _query_notices.duplicate(true), "queued_verifies": _manual.duplicate(),
 		"events": _events.duplicate(true),
 		"edge_bytes_last_interval": _last_edge_bytes.duplicate()}
+	if _world.has_authored_manifest():
+		result["authored_layout"] = true
+		result["monitoring_posts"] = _world.known_monitoring_posts()
 	if profiler != null:
 		profiler.end_scope()
 	return result

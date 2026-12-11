@@ -1,6 +1,6 @@
 extends RefCounted
-## Pure adapter for the validated compiler manifest. Not the production
-## scenario selector. Ground graph excludes Meridian native uplinks.
+## Pure adapter for the validated compiler manifest. Ground graph excludes
+## Meridian native uplinks.
 ## Do not expose the actual manifest to NETWORK or other presentation code.
 
 static func directory(manifest: Dictionary, known_only: bool) -> Dictionary:

@@ -198,7 +198,17 @@ func _ready() -> void:
 	if error != OK and error != ERR_FILE_NOT_FOUND:
 		_notice = "PREFERENCES UNREADABLE — DEFAULTS LOADED"
 	if station_session == null:
-		station_session = Session.new(null, true)
+		# The authored layout is the development-game default; injected test
+		# sessions and an explicit legacy command-line switch retain the old fixture.
+		var manifest := {}
+		if not OS.get_cmdline_user_args().has("--legacy-network"):
+			var parsed: Variant = JSON.parse_string(FileAccess.get_file_as_string("res://simulation/communications/authored_network.json"))
+			if not parsed is Dictionary or parsed.get("schema_version") != 1:
+				push_error("Authored network resource missing or invalid")
+				get_tree().quit(1)
+				return
+			manifest = parsed
+		station_session = Session.new(null, true, manifest)
 	add_child(station_session)
 	station_session.readings_changed.connect(_refresh_overview)
 	_baked_rendering_requested = default_baked_rendering(OS.get_cmdline_user_args(), DisplayServer.get_name() != "headless")

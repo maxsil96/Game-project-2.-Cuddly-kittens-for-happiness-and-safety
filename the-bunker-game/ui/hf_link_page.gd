@@ -355,7 +355,7 @@ func _build_register(panel: Control) -> void:
 func _choices() -> Array[String]:
 	var values: Array[String] = []
 	if _choice_key == "channel":
-		values.assign(["A","B"])
+		values.assign(_snapshot.get("channels", ["A","B"]))
 	elif _choice_key == "rack":
 		values.assign(["NET-01","NET-02",""])
 	return values
@@ -546,8 +546,11 @@ func command_slots() -> Dictionary:
 		slots[7] = _command("CANCEL","cancel")
 		return slots
 	if not _snapshot.active:
-		slots[0] = {"caption": "CH A" if _snapshot.channel != "A" else "CH B",
-			"action": "channel", "value": "A" if _snapshot.channel != "A" else "B"}
+		if _snapshot.get("legacy_channels", true):
+			slots[0] = {"caption": "CH A" if _snapshot.channel != "A" else "CH B",
+				"action": "channel", "value": "A" if _snapshot.channel != "A" else "B"}
+		else:
+			slots[0] = _command("TARGET", "choose", "channel")
 		slots[1] = {"caption": "NET-01" if _snapshot.rack != "NET-01" else "NET-02",
 			"action": "rack", "value": "NET-01" if _snapshot.rack != "NET-01" else "NET-02"}
 	if not _snapshot.active and not _snapshot.rack.is_empty():

@@ -1,0 +1,2885 @@
+{
+  "absent_registered": [],
+  "actual": {
+    "edges": {
+      "GROUND:HF:CTL-01:GTE-01": {
+        "a": "CTL-01",
+        "b": "GTE-01",
+        "band": "HF",
+        "latency": 1,
+        "rate": 128
+      },
+      "GROUND:HF:CTL-01:RLY-05": {
+        "a": "CTL-01",
+        "b": "RLY-05",
+        "band": "HF",
+        "latency": 1,
+        "rate": 128
+      },
+      "GROUND:HF:CTL-01:RLY-07": {
+        "a": "CTL-01",
+        "b": "RLY-07",
+        "band": "HF",
+        "latency": 1,
+        "rate": 128
+      },
+      "GROUND:HF:GTE-01:LOG-01": {
+        "a": "GTE-01",
+        "b": "LOG-01",
+        "band": "HF",
+        "latency": 1,
+        "rate": 128
+      },
+      "GROUND:HF:GTE-01:RLY-05": {
+        "a": "GTE-01",
+        "b": "RLY-05",
+        "band": "HF",
+        "latency": 1,
+        "rate": 128
+      },
+      "GROUND:HF:GTE-01:RLY-06": {
+        "a": "GTE-01",
+        "b": "RLY-06",
+        "band": "HF",
+        "latency": 1,
+        "rate": 128
+      },
+      "GROUND:HF:GTE-01:RLY-07": {
+        "a": "GTE-01",
+        "b": "RLY-07",
+        "band": "HF",
+        "latency": 1,
+        "rate": 128
+      },
+      "GROUND:HF:GTE-01:WX-01": {
+        "a": "GTE-01",
+        "b": "WX-01",
+        "band": "HF",
+        "latency": 1,
+        "rate": 128
+      },
+      "GROUND:HF:GTE-02:MIL-02": {
+        "a": "GTE-02",
+        "b": "MIL-02",
+        "band": "HF",
+        "latency": 1,
+        "rate": 128
+      },
+      "GROUND:HF:GTE-02:RES-01": {
+        "a": "GTE-02",
+        "b": "RES-01",
+        "band": "HF",
+        "latency": 1,
+        "rate": 128
+      },
+      "GROUND:HF:GTE-02:RLY-07": {
+        "a": "GTE-02",
+        "b": "RLY-07",
+        "band": "HF",
+        "latency": 1,
+        "rate": 128
+      },
+      "GROUND:HF:GTE-02:RLY-11": {
+        "a": "GTE-02",
+        "b": "RLY-11",
+        "band": "HF",
+        "latency": 1,
+        "rate": 128
+      },
+      "GROUND:HF:GTE-03:RLY-13": {
+        "a": "GTE-03",
+        "b": "RLY-13",
+        "band": "HF",
+        "latency": 1,
+        "rate": 128
+      },
+      "GROUND:HF:GTE-03:RLY-14": {
+        "a": "GTE-03",
+        "b": "RLY-14",
+        "band": "HF",
+        "latency": 1,
+        "rate": 128
+      },
+      "GROUND:HF:GTE-03:RLY-15": {
+        "a": "GTE-03",
+        "b": "RLY-15",
+        "band": "HF",
+        "latency": 1,
+        "rate": 128
+      },
+      "GROUND:HF:GTE-03:WX-02": {
+        "a": "GTE-03",
+        "b": "WX-02",
+        "band": "HF",
+        "latency": 1,
+        "rate": 128
+      },
+      "GROUND:HF:GTE-04:LOG-02": {
+        "a": "GTE-04",
+        "b": "LOG-02",
+        "band": "HF",
+        "latency": 1,
+        "rate": 128
+      },
+      "GROUND:HF:GTE-04:RES-03": {
+        "a": "GTE-04",
+        "b": "RES-03",
+        "band": "HF",
+        "latency": 1,
+        "rate": 128
+      },
+      "GROUND:HF:GTE-04:RLY-20": {
+        "a": "GTE-04",
+        "b": "RLY-20",
+        "band": "HF",
+        "latency": 1,
+        "rate": 128
+      },
+      "GROUND:HF:GTE-04:RLY-24": {
+        "a": "GTE-04",
+        "b": "RLY-24",
+        "band": "HF",
+        "latency": 1,
+        "rate": 128
+      },
+      "GROUND:HF:LOG-01:MIL-01": {
+        "a": "LOG-01",
+        "b": "MIL-01",
+        "band": "HF",
+        "latency": 1,
+        "rate": 128
+      },
+      "GROUND:HF:LOG-01:RLY-03": {
+        "a": "LOG-01",
+        "b": "RLY-03",
+        "band": "HF",
+        "latency": 1,
+        "rate": 128
+      },
+      "GROUND:HF:LOG-01:RLY-05": {
+        "a": "LOG-01",
+        "b": "RLY-05",
+        "band": "HF",
+        "latency": 1,
+        "rate": 128
+      },
+      "GROUND:HF:LOG-01:RLY-06": {
+        "a": "LOG-01",
+        "b": "RLY-06",
+        "band": "HF",
+        "latency": 1,
+        "rate": 128
+      },
+      "GROUND:HF:LOG-02:RLY-19": {
+        "a": "LOG-02",
+        "b": "RLY-19",
+        "band": "HF",
+        "latency": 1,
+        "rate": 128
+      },
+      "GROUND:HF:LOG-02:RLY-20": {
+        "a": "LOG-02",
+        "b": "RLY-20",
+        "band": "HF",
+        "latency": 1,
+        "rate": 128
+      },
+      "GROUND:HF:LOG-02:RLY-22": {
+        "a": "LOG-02",
+        "b": "RLY-22",
+        "band": "HF",
+        "latency": 1,
+        "rate": 128
+      },
+      "GROUND:HF:MIL-01:RLY-05": {
+        "a": "MIL-01",
+        "b": "RLY-05",
+        "band": "HF",
+        "latency": 1,
+        "rate": 128
+      },
+      "GROUND:HF:MIL-03:RLY-18": {
+        "a": "MIL-03",
+        "b": "RLY-18",
+        "band": "HF",
+        "latency": 1,
+        "rate": 128
+      },
+      "GROUND:HF:MIL-03:RLY-20": {
+        "a": "MIL-03",
+        "b": "RLY-20",
+        "band": "HF",
+        "latency": 1,
+        "rate": 128
+      },
+      "GROUND:HF:OBS-01:RLY-17": {
+        "a": "OBS-01",
+        "b": "RLY-17",
+        "band": "HF",
+        "latency": 1,
+        "rate": 128
+      },
+      "GROUND:HF:OBS-01:RLY-25": {
+        "a": "OBS-01",
+        "b": "RLY-25",
+        "band": "HF",
+        "latency": 1,
+        "rate": 128
+      },
+      "GROUND:HF:RES-01:RLY-08": {
+        "a": "RES-01",
+        "b": "RLY-08",
+        "band": "HF",
+        "latency": 1,
+        "rate": 128
+      },
+      "GROUND:HF:RES-01:RLY-10": {
+        "a": "RES-01",
+        "b": "RLY-10",
+        "band": "HF",
+        "latency": 1,
+        "rate": 128
+      },
+      "GROUND:HF:RES-02:RLY-17": {
+        "a": "RES-02",
+        "b": "RLY-17",
+        "band": "HF",
+        "latency": 1,
+        "rate": 128
+      },
+      "GROUND:HF:RES-02:RLY-23": {
+        "a": "RES-02",
+        "b": "RLY-23",
+        "band": "HF",
+        "latency": 1,
+        "rate": 128
+      },
+      "GROUND:HF:RES-03:RLY-24": {
+        "a": "RES-03",
+        "b": "RLY-24",
+        "band": "HF",
+        "latency": 1,
+        "rate": 128
+      },
+      "GROUND:HF:RES-03:WX-03": {
+        "a": "RES-03",
+        "b": "WX-03",
+        "band": "HF",
+        "latency": 1,
+        "rate": 128
+      },
+      "GROUND:HF:RES-04:RLY-16": {
+        "a": "RES-04",
+        "b": "RLY-16",
+        "band": "HF",
+        "latency": 1,
+        "rate": 128
+      },
+      "GROUND:HF:RES-04:RLY-25": {
+        "a": "RES-04",
+        "b": "RLY-25",
+        "band": "HF",
+        "latency": 1,
+        "rate": 128
+      },
+      "GROUND:HF:RES-04:WX-02": {
+        "a": "RES-04",
+        "b": "WX-02",
+        "band": "HF",
+        "latency": 1,
+        "rate": 128
+      },
+      "GROUND:HF:RLY-01:RLY-04": {
+        "a": "RLY-01",
+        "b": "RLY-04",
+        "band": "HF",
+        "latency": 1,
+        "rate": 128
+      },
+      "GROUND:HF:RLY-02:RLY-03": {
+        "a": "RLY-02",
+        "b": "RLY-03",
+        "band": "HF",
+        "latency": 1,
+        "rate": 128
+      },
+      "GROUND:HF:RLY-02:RLY-12": {
+        "a": "RLY-02",
+        "b": "RLY-12",
+        "band": "HF",
+        "latency": 1,
+        "rate": 128
+      },
+      "GROUND:HF:RLY-03:RLY-06": {
+        "a": "RLY-03",
+        "b": "RLY-06",
+        "band": "HF",
+        "latency": 1,
+        "rate": 128
+      },
+      "GROUND:HF:RLY-03:RLY-12": {
+        "a": "RLY-03",
+        "b": "RLY-12",
+        "band": "HF",
+        "latency": 1,
+        "rate": 128
+      },
+      "GROUND:HF:RLY-03:RLY-13": {
+        "a": "RLY-03",
+        "b": "RLY-13",
+        "band": "HF",
+        "latency": 1,
+        "rate": 128
+      },
+      "GROUND:HF:RLY-04:RLY-05": {
+        "a": "RLY-04",
+        "b": "RLY-05",
+        "band": "HF",
+        "latency": 1,
+        "rate": 128
+      },
+      "GROUND:HF:RLY-06:RLY-08": {
+        "a": "RLY-06",
+        "b": "RLY-08",
+        "band": "HF",
+        "latency": 1,
+        "rate": 128
+      },
+      "GROUND:HF:RLY-06:WX-01": {
+        "a": "RLY-06",
+        "b": "WX-01",
+        "band": "HF",
+        "latency": 1,
+        "rate": 128
+      },
+      "GROUND:HF:RLY-07:WX-01": {
+        "a": "RLY-07",
+        "b": "WX-01",
+        "band": "HF",
+        "latency": 1,
+        "rate": 128
+      },
+      "GROUND:HF:RLY-08:RLY-09": {
+        "a": "RLY-08",
+        "b": "RLY-09",
+        "band": "HF",
+        "latency": 1,
+        "rate": 128
+      },
+      "GROUND:HF:RLY-09:RLY-10": {
+        "a": "RLY-09",
+        "b": "RLY-10",
+        "band": "HF",
+        "latency": 1,
+        "rate": 128
+      },
+      "GROUND:HF:RLY-09:WX-01": {
+        "a": "RLY-09",
+        "b": "WX-01",
+        "band": "HF",
+        "latency": 1,
+        "rate": 128
+      },
+      "GROUND:HF:RLY-10:RLY-11": {
+        "a": "RLY-10",
+        "b": "RLY-11",
+        "band": "HF",
+        "latency": 1,
+        "rate": 128
+      },
+      "GROUND:HF:RLY-12:RLY-13": {
+        "a": "RLY-12",
+        "b": "RLY-13",
+        "band": "HF",
+        "latency": 1,
+        "rate": 128
+      },
+      "GROUND:HF:RLY-13:WX-02": {
+        "a": "RLY-13",
+        "b": "WX-02",
+        "band": "HF",
+        "latency": 1,
+        "rate": 128
+      },
+      "GROUND:HF:RLY-14:RLY-15": {
+        "a": "RLY-14",
+        "b": "RLY-15",
+        "band": "HF",
+        "latency": 1,
+        "rate": 128
+      },
+      "GROUND:HF:RLY-14:RLY-16": {
+        "a": "RLY-14",
+        "b": "RLY-16",
+        "band": "HF",
+        "latency": 1,
+        "rate": 128
+      },
+      "GROUND:HF:RLY-14:WX-02": {
+        "a": "RLY-14",
+        "b": "WX-02",
+        "band": "HF",
+        "latency": 1,
+        "rate": 128
+      },
+      "GROUND:HF:RLY-15:RLY-16": {
+        "a": "RLY-15",
+        "b": "RLY-16",
+        "band": "HF",
+        "latency": 1,
+        "rate": 128
+      },
+      "GROUND:HF:RLY-16:RLY-17": {
+        "a": "RLY-16",
+        "b": "RLY-17",
+        "band": "HF",
+        "latency": 1,
+        "rate": 128
+      },
+      "GROUND:HF:RLY-16:WX-02": {
+        "a": "RLY-16",
+        "b": "WX-02",
+        "band": "HF",
+        "latency": 1,
+        "rate": 128
+      },
+      "GROUND:HF:RLY-17:RLY-18": {
+        "a": "RLY-17",
+        "b": "RLY-18",
+        "band": "HF",
+        "latency": 1,
+        "rate": 128
+      },
+      "GROUND:HF:RLY-18:RLY-19": {
+        "a": "RLY-18",
+        "b": "RLY-19",
+        "band": "HF",
+        "latency": 1,
+        "rate": 128
+      },
+      "GROUND:HF:RLY-19:WX-03": {
+        "a": "RLY-19",
+        "b": "WX-03",
+        "band": "HF",
+        "latency": 1,
+        "rate": 128
+      },
+      "GROUND:HF:RLY-20:RLY-21": {
+        "a": "RLY-20",
+        "b": "RLY-21",
+        "band": "HF",
+        "latency": 1,
+        "rate": 128
+      },
+      "GROUND:HF:RLY-21:RLY-23": {
+        "a": "RLY-21",
+        "b": "RLY-23",
+        "band": "HF",
+        "latency": 1,
+        "rate": 128
+      },
+      "GROUND:HF:RLY-22:RLY-24": {
+        "a": "RLY-22",
+        "b": "RLY-24",
+        "band": "HF",
+        "latency": 1,
+        "rate": 128
+      },
+      "GROUND:HF:RLY-22:WX-03": {
+        "a": "RLY-22",
+        "b": "WX-03",
+        "band": "HF",
+        "latency": 1,
+        "rate": 128
+      },
+      "GROUND:HF:RLY-25:WX-02": {
+        "a": "RLY-25",
+        "b": "WX-02",
+        "band": "HF",
+        "latency": 1,
+        "rate": 128
+      },
+      "GROUND:VHF:CTL-01:GTE-01": {
+        "a": "CTL-01",
+        "b": "GTE-01",
+        "band": "VHF",
+        "latency": 1,
+        "rate": 2048
+      },
+      "GROUND:VHF:CTL-01:RLY-05": {
+        "a": "CTL-01",
+        "b": "RLY-05",
+        "band": "VHF",
+        "latency": 1,
+        "rate": 2048
+      },
+      "GROUND:VHF:GTE-01:LOG-01": {
+        "a": "GTE-01",
+        "b": "LOG-01",
+        "band": "VHF",
+        "latency": 1,
+        "rate": 2048
+      },
+      "GROUND:VHF:GTE-01:RLY-05": {
+        "a": "GTE-01",
+        "b": "RLY-05",
+        "band": "VHF",
+        "latency": 1,
+        "rate": 2048
+      },
+      "GROUND:VHF:GTE-01:WX-01": {
+        "a": "GTE-01",
+        "b": "WX-01",
+        "band": "VHF",
+        "latency": 1,
+        "rate": 2048
+      },
+      "GROUND:VHF:GTE-02:MIL-02": {
+        "a": "GTE-02",
+        "b": "MIL-02",
+        "band": "VHF",
+        "latency": 1,
+        "rate": 2048
+      },
+      "GROUND:VHF:GTE-02:RLY-11": {
+        "a": "GTE-02",
+        "b": "RLY-11",
+        "band": "VHF",
+        "latency": 1,
+        "rate": 2048
+      },
+      "GROUND:VHF:GTE-03:RLY-14": {
+        "a": "GTE-03",
+        "b": "RLY-14",
+        "band": "VHF",
+        "latency": 1,
+        "rate": 2048
+      },
+      "GROUND:VHF:GTE-04:LOG-02": {
+        "a": "GTE-04",
+        "b": "LOG-02",
+        "band": "VHF",
+        "latency": 1,
+        "rate": 2048
+      },
+      "GROUND:VHF:GTE-04:RLY-20": {
+        "a": "GTE-04",
+        "b": "RLY-20",
+        "band": "VHF",
+        "latency": 1,
+        "rate": 2048
+      },
+      "GROUND:VHF:GTE-04:RLY-24": {
+        "a": "GTE-04",
+        "b": "RLY-24",
+        "band": "VHF",
+        "latency": 1,
+        "rate": 2048
+      },
+      "GROUND:VHF:LOG-01:MIL-01": {
+        "a": "LOG-01",
+        "b": "MIL-01",
+        "band": "VHF",
+        "latency": 1,
+        "rate": 2048
+      },
+      "GROUND:VHF:LOG-01:RLY-05": {
+        "a": "LOG-01",
+        "b": "RLY-05",
+        "band": "VHF",
+        "latency": 1,
+        "rate": 2048
+      },
+      "GROUND:VHF:LOG-02:RLY-20": {
+        "a": "LOG-02",
+        "b": "RLY-20",
+        "band": "VHF",
+        "latency": 1,
+        "rate": 2048
+      },
+      "GROUND:VHF:LOG-02:RLY-22": {
+        "a": "LOG-02",
+        "b": "RLY-22",
+        "band": "VHF",
+        "latency": 1,
+        "rate": 2048
+      },
+      "GROUND:VHF:MIL-03:RLY-20": {
+        "a": "MIL-03",
+        "b": "RLY-20",
+        "band": "VHF",
+        "latency": 1,
+        "rate": 2048
+      },
+      "GROUND:VHF:OBS-01:RLY-25": {
+        "a": "OBS-01",
+        "b": "RLY-25",
+        "band": "VHF",
+        "latency": 1,
+        "rate": 2048
+      },
+      "GROUND:VHF:RES-01:RLY-10": {
+        "a": "RES-01",
+        "b": "RLY-10",
+        "band": "VHF",
+        "latency": 1,
+        "rate": 2048
+      },
+      "GROUND:VHF:RES-02:RLY-23": {
+        "a": "RES-02",
+        "b": "RLY-23",
+        "band": "VHF",
+        "latency": 1,
+        "rate": 2048
+      },
+      "GROUND:VHF:RES-03:RLY-24": {
+        "a": "RES-03",
+        "b": "RLY-24",
+        "band": "VHF",
+        "latency": 1,
+        "rate": 2048
+      },
+      "GROUND:VHF:RES-04:RLY-25": {
+        "a": "RES-04",
+        "b": "RLY-25",
+        "band": "VHF",
+        "latency": 1,
+        "rate": 2048
+      },
+      "GROUND:VHF:RES-04:WX-02": {
+        "a": "RES-04",
+        "b": "WX-02",
+        "band": "VHF",
+        "latency": 1,
+        "rate": 2048
+      },
+      "GROUND:VHF:RLY-01:RLY-04": {
+        "a": "RLY-01",
+        "b": "RLY-04",
+        "band": "VHF",
+        "latency": 1,
+        "rate": 2048
+      },
+      "GROUND:VHF:RLY-04:RLY-05": {
+        "a": "RLY-04",
+        "b": "RLY-05",
+        "band": "VHF",
+        "latency": 1,
+        "rate": 2048
+      },
+      "GROUND:VHF:RLY-09:RLY-10": {
+        "a": "RLY-09",
+        "b": "RLY-10",
+        "band": "VHF",
+        "latency": 1,
+        "rate": 2048
+      },
+      "GROUND:VHF:RLY-09:WX-01": {
+        "a": "RLY-09",
+        "b": "WX-01",
+        "band": "VHF",
+        "latency": 1,
+        "rate": 2048
+      },
+      "GROUND:VHF:RLY-10:RLY-11": {
+        "a": "RLY-10",
+        "b": "RLY-11",
+        "band": "VHF",
+        "latency": 1,
+        "rate": 2048
+      },
+      "GROUND:VHF:RLY-14:RLY-15": {
+        "a": "RLY-14",
+        "b": "RLY-15",
+        "band": "VHF",
+        "latency": 1,
+        "rate": 2048
+      },
+      "GROUND:VHF:RLY-14:WX-02": {
+        "a": "RLY-14",
+        "b": "WX-02",
+        "band": "VHF",
+        "latency": 1,
+        "rate": 2048
+      },
+      "GROUND:VHF:RLY-20:RLY-21": {
+        "a": "RLY-20",
+        "b": "RLY-21",
+        "band": "VHF",
+        "latency": 1,
+        "rate": 2048
+      },
+      "GROUND:VHF:RLY-21:RLY-23": {
+        "a": "RLY-21",
+        "b": "RLY-23",
+        "band": "VHF",
+        "latency": 1,
+        "rate": 2048
+      },
+      "GROUND:VHF:RLY-22:RLY-24": {
+        "a": "RLY-22",
+        "b": "RLY-24",
+        "band": "VHF",
+        "latency": 1,
+        "rate": 2048
+      },
+      "GROUND:VHF:RLY-22:WX-03": {
+        "a": "RLY-22",
+        "b": "WX-03",
+        "band": "VHF",
+        "latency": 1,
+        "rate": 2048
+      }
+    },
+    "local_links": {
+      "GROUND:HF:MERIDIAN:RLY-01": {
+        "band": "HF",
+        "latency": 1,
+        "rate": 128,
+        "target": "RLY-01"
+      },
+      "GROUND:HF:MERIDIAN:RLY-02": {
+        "band": "HF",
+        "latency": 1,
+        "rate": 128,
+        "target": "RLY-02"
+      },
+      "GROUND:HF:MERIDIAN:RLY-03": {
+        "band": "HF",
+        "latency": 1,
+        "rate": 128,
+        "target": "RLY-03"
+      },
+      "GROUND:VHF:MERIDIAN:RLY-01": {
+        "band": "VHF",
+        "latency": 1,
+        "rate": 2048,
+        "target": "RLY-01"
+      },
+      "GROUND:VHF:MERIDIAN:RLY-02": {
+        "band": "VHF",
+        "latency": 1,
+        "rate": 2048,
+        "target": "RLY-02"
+      }
+    },
+    "nodes": {
+      "CTL-01": {
+        "anchor": [
+          553.3,
+          249.7
+        ],
+        "designation": "CTL-01",
+        "dishes": 1,
+        "forward": true,
+        "hf": true,
+        "initially_known": true,
+        "kind": "CONTROL",
+        "online": true,
+        "vhf": true
+      },
+      "GTE-01": {
+        "anchor": [
+          551.7,
+          301.2
+        ],
+        "designation": "GTE-01",
+        "dishes": 1,
+        "forward": true,
+        "hf": true,
+        "initially_known": true,
+        "kind": "GATEWAY",
+        "online": true,
+        "vhf": true
+      },
+      "GTE-02": {
+        "anchor": [
+          155.9,
+          199.1
+        ],
+        "designation": "GTE-02",
+        "dishes": 1,
+        "forward": true,
+        "hf": true,
+        "initially_known": true,
+        "kind": "GATEWAY",
+        "online": true,
+        "vhf": true
+      },
+      "GTE-03": {
+        "anchor": [
+          1702.6,
+          397.8
+        ],
+        "designation": "GTE-03",
+        "dishes": 1,
+        "forward": true,
+        "hf": true,
+        "initially_known": true,
+        "kind": "GATEWAY",
+        "online": true,
+        "vhf": true
+      },
+      "GTE-04": {
+        "anchor": [
+          2598.7,
+          394.6
+        ],
+        "designation": "GTE-04",
+        "dishes": 1,
+        "forward": true,
+        "hf": true,
+        "initially_known": true,
+        "kind": "GATEWAY",
+        "online": true,
+        "vhf": true
+      },
+      "LOG-01": {
+        "anchor": [
+          651.5,
+          336.8
+        ],
+        "designation": "LOG-01",
+        "dishes": 0,
+        "forward": false,
+        "hf": true,
+        "initially_known": true,
+        "kind": "LOGISTICS",
+        "online": true,
+        "vhf": true
+      },
+      "LOG-02": {
+        "anchor": [
+          2596.3,
+          317.8
+        ],
+        "designation": "LOG-02",
+        "dishes": 0,
+        "forward": false,
+        "hf": true,
+        "initially_known": true,
+        "kind": "LOGISTICS",
+        "online": true,
+        "vhf": true
+      },
+      "MIL-01": {
+        "anchor": [
+          782.8,
+          343.2
+        ],
+        "designation": "MIL-01",
+        "dishes": 1,
+        "forward": false,
+        "hf": true,
+        "initially_known": false,
+        "kind": "MILITARY",
+        "online": true,
+        "vhf": true
+      },
+      "MIL-02": {
+        "anchor": [
+          66.5,
+          198.3
+        ],
+        "designation": "MIL-02",
+        "dishes": 1,
+        "forward": false,
+        "hf": true,
+        "initially_known": false,
+        "kind": "MILITARY",
+        "online": true,
+        "vhf": true
+      },
+      "MIL-03": {
+        "anchor": [
+          2448.4,
+          327.4
+        ],
+        "designation": "MIL-03",
+        "dishes": 1,
+        "forward": false,
+        "hf": true,
+        "initially_known": false,
+        "kind": "MILITARY",
+        "online": true,
+        "vhf": true
+      },
+      "OBS-01": {
+        "anchor": [
+          2026.4,
+          199.1
+        ],
+        "designation": "OBS-01",
+        "dishes": 0,
+        "forward": false,
+        "hf": true,
+        "initially_known": true,
+        "kind": "OBSERVATORY",
+        "online": true,
+        "vhf": true
+      },
+      "RES-01": {
+        "anchor": [
+          60,
+          401.7
+        ],
+        "designation": "RES-01",
+        "dishes": 1,
+        "forward": false,
+        "hf": true,
+        "initially_known": true,
+        "kind": "RESEARCH",
+        "online": true,
+        "vhf": true
+      },
+      "RES-02": {
+        "anchor": [
+          2229.8,
+          384.3
+        ],
+        "designation": "RES-02",
+        "dishes": 1,
+        "forward": false,
+        "hf": true,
+        "initially_known": true,
+        "kind": "RESEARCH",
+        "online": true,
+        "vhf": true
+      },
+      "RES-03": {
+        "anchor": [
+          2791.8,
+          402.6
+        ],
+        "designation": "RES-03",
+        "dishes": 1,
+        "forward": false,
+        "hf": true,
+        "initially_known": true,
+        "kind": "RESEARCH",
+        "online": true,
+        "vhf": true
+      },
+      "RES-04": {
+        "anchor": [
+          1915.6,
+          245.8
+        ],
+        "designation": "RES-04",
+        "dishes": 1,
+        "forward": false,
+        "hf": true,
+        "initially_known": true,
+        "kind": "RESEARCH",
+        "online": true,
+        "vhf": true
+      },
+      "RLY-01": {
+        "anchor": [
+          863.5,
+          237.1
+        ],
+        "designation": "RLY-01",
+        "dishes": 0,
+        "forward": true,
+        "hf": true,
+        "initially_known": true,
+        "kind": "RELAY",
+        "online": true,
+        "vhf": true
+      },
+      "RLY-02": {
+        "anchor": [
+          972,
+          311.5
+        ],
+        "designation": "RLY-02",
+        "dishes": 0,
+        "forward": true,
+        "hf": true,
+        "initially_known": true,
+        "kind": "RELAY",
+        "online": true,
+        "vhf": true
+      },
+      "RLY-03": {
+        "anchor": [
+          865.1,
+          414.5
+        ],
+        "designation": "RLY-03",
+        "dishes": 0,
+        "forward": true,
+        "hf": true,
+        "initially_known": true,
+        "kind": "RELAY",
+        "online": true,
+        "vhf": false
+      },
+      "RLY-04": {
+        "anchor": [
+          780.5,
+          212.5
+        ],
+        "designation": "RLY-04",
+        "dishes": 0,
+        "forward": true,
+        "hf": true,
+        "initially_known": true,
+        "kind": "RELAY",
+        "online": true,
+        "vhf": true
+      },
+      "RLY-05": {
+        "anchor": [
+          677.6,
+          246.6
+        ],
+        "designation": "RLY-05",
+        "dishes": 0,
+        "forward": true,
+        "hf": true,
+        "initially_known": true,
+        "kind": "RELAY",
+        "online": true,
+        "vhf": true
+      },
+      "RLY-06": {
+        "anchor": [
+          494.7,
+          387.5
+        ],
+        "designation": "RLY-06",
+        "dishes": 0,
+        "forward": true,
+        "hf": true,
+        "initially_known": true,
+        "kind": "RELAY",
+        "online": true,
+        "vhf": false
+      },
+      "RLY-07": {
+        "anchor": [
+          366.5,
+          164.2
+        ],
+        "designation": "RLY-07",
+        "dishes": 0,
+        "forward": true,
+        "hf": true,
+        "initially_known": true,
+        "kind": "RELAY",
+        "online": true,
+        "vhf": false
+      },
+      "RLY-08": {
+        "anchor": [
+          383.9,
+          417.5
+        ],
+        "designation": "RLY-08",
+        "dishes": 0,
+        "forward": true,
+        "hf": true,
+        "initially_known": true,
+        "kind": "RELAY",
+        "online": true,
+        "vhf": false
+      },
+      "RLY-09": {
+        "anchor": [
+          256.5,
+          317
+        ],
+        "designation": "RLY-09",
+        "dishes": 0,
+        "forward": true,
+        "hf": true,
+        "initially_known": true,
+        "kind": "RELAY",
+        "online": true,
+        "vhf": true
+      },
+      "RLY-10": {
+        "anchor": [
+          168.4,
+          359
+        ],
+        "designation": "RLY-10",
+        "dishes": 0,
+        "forward": true,
+        "hf": true,
+        "initially_known": true,
+        "kind": "RELAY",
+        "online": true,
+        "vhf": true
+      },
+      "RLY-11": {
+        "anchor": [
+          175,
+          275.8
+        ],
+        "designation": "RLY-11",
+        "dishes": 0,
+        "forward": true,
+        "hf": true,
+        "initially_known": true,
+        "kind": "RELAY",
+        "online": true,
+        "vhf": true
+      },
+      "RLY-12": {
+        "anchor": [
+          1195.3,
+          307.5
+        ],
+        "designation": "RLY-12",
+        "dishes": 0,
+        "forward": true,
+        "hf": true,
+        "initially_known": true,
+        "kind": "RELAY",
+        "online": true,
+        "vhf": false
+      },
+      "RLY-13": {
+        "anchor": [
+          1456.4,
+          393.8
+        ],
+        "designation": "RLY-13",
+        "dishes": 0,
+        "forward": true,
+        "hf": true,
+        "initially_known": true,
+        "kind": "RELAY",
+        "online": true,
+        "vhf": false
+      },
+      "RLY-14": {
+        "anchor": [
+          1784.9,
+          354.3
+        ],
+        "designation": "RLY-14",
+        "dishes": 0,
+        "forward": true,
+        "hf": true,
+        "initially_known": true,
+        "kind": "RELAY",
+        "online": true,
+        "vhf": true
+      },
+      "RLY-15": {
+        "anchor": [
+          1876.8,
+          424.6
+        ],
+        "designation": "RLY-15",
+        "dishes": 0,
+        "forward": true,
+        "hf": true,
+        "initially_known": true,
+        "kind": "RELAY",
+        "online": true,
+        "vhf": true
+      },
+      "RLY-16": {
+        "anchor": [
+          1936.9,
+          315.4
+        ],
+        "designation": "RLY-16",
+        "dishes": 0,
+        "forward": true,
+        "hf": true,
+        "initially_known": true,
+        "kind": "RELAY",
+        "online": true,
+        "vhf": false
+      },
+      "RLY-17": {
+        "anchor": [
+          2178.3,
+          228.3
+        ],
+        "designation": "RLY-17",
+        "dishes": 0,
+        "forward": true,
+        "hf": true,
+        "initially_known": true,
+        "kind": "RELAY",
+        "online": true,
+        "vhf": false
+      },
+      "RLY-18": {
+        "anchor": [
+          2455.4,
+          181.7
+        ],
+        "designation": "RLY-18",
+        "dishes": 0,
+        "forward": true,
+        "hf": true,
+        "initially_known": true,
+        "kind": "RELAY",
+        "online": true,
+        "vhf": false
+      },
+      "RLY-19": {
+        "anchor": [
+          2711.9,
+          175.3
+        ],
+        "designation": "RLY-19",
+        "dishes": 0,
+        "forward": true,
+        "hf": true,
+        "initially_known": true,
+        "kind": "RELAY",
+        "online": true,
+        "vhf": false
+      },
+      "RLY-20": {
+        "anchor": [
+          2524.3,
+          343.9
+        ],
+        "designation": "RLY-20",
+        "dishes": 0,
+        "forward": true,
+        "hf": true,
+        "initially_known": true,
+        "kind": "RELAY",
+        "online": true,
+        "vhf": true
+      },
+      "RLY-21": {
+        "anchor": [
+          2470.5,
+          396.2
+        ],
+        "designation": "RLY-21",
+        "dishes": 0,
+        "forward": true,
+        "hf": true,
+        "initially_known": true,
+        "kind": "RELAY",
+        "online": true,
+        "vhf": true
+      },
+      "RLY-22": {
+        "anchor": [
+          2693.6,
+          309.9
+        ],
+        "designation": "RLY-22",
+        "dishes": 0,
+        "forward": true,
+        "hf": true,
+        "initially_known": true,
+        "kind": "RELAY",
+        "online": true,
+        "vhf": true
+      },
+      "RLY-23": {
+        "anchor": [
+          2347.8,
+          417.5
+        ],
+        "designation": "RLY-23",
+        "dishes": 0,
+        "forward": true,
+        "hf": true,
+        "initially_known": true,
+        "kind": "RELAY",
+        "online": true,
+        "vhf": true
+      },
+      "RLY-24": {
+        "anchor": [
+          2695.2,
+          371.7
+        ],
+        "designation": "RLY-24",
+        "dishes": 0,
+        "forward": true,
+        "hf": true,
+        "initially_known": true,
+        "kind": "RELAY",
+        "online": true,
+        "vhf": true
+      },
+      "RLY-25": {
+        "anchor": [
+          1937.7,
+          184.1
+        ],
+        "designation": "RLY-25",
+        "dishes": 0,
+        "forward": true,
+        "hf": true,
+        "initially_known": true,
+        "kind": "RELAY",
+        "online": true,
+        "vhf": true
+      },
+      "WX-01": {
+        "anchor": [
+          349.8,
+          296.5
+        ],
+        "designation": "WX-01",
+        "dishes": 1,
+        "forward": false,
+        "hf": true,
+        "initially_known": false,
+        "kind": "WEATHER",
+        "online": true,
+        "vhf": true
+      },
+      "WX-02": {
+        "anchor": [
+          1787.3,
+          260.1
+        ],
+        "designation": "WX-02",
+        "dishes": 0,
+        "forward": false,
+        "hf": true,
+        "initially_known": true,
+        "kind": "WEATHER",
+        "online": true,
+        "vhf": true
+      },
+      "WX-03": {
+        "anchor": [
+          2800.5,
+          271.1
+        ],
+        "designation": "WX-03",
+        "dishes": 0,
+        "forward": false,
+        "hf": true,
+        "initially_known": true,
+        "kind": "WEATHER",
+        "online": true,
+        "vhf": true
+      }
+    },
+    "posts": {
+      "OBS-01-P-01": {
+        "anchor": [
+          2069.1,
+          236.3
+        ],
+        "designation": "OBS-01-P-01",
+        "online": true,
+        "parent": "OBS-01"
+      },
+      "OBS-01-P-02": {
+        "anchor": [
+          2022.4,
+          247.4
+        ],
+        "designation": "OBS-01-P-02",
+        "online": true,
+        "parent": "OBS-01"
+      },
+      "OBS-01-P-03": {
+        "anchor": [
+          2084.2,
+          187.2
+        ],
+        "designation": "OBS-01-P-03",
+        "online": true,
+        "parent": "OBS-01"
+      },
+      "OBS-01-P-04": {
+        "anchor": [
+          2000.2,
+          161.9
+        ],
+        "designation": "OBS-01-P-04",
+        "online": true,
+        "parent": "OBS-01"
+      },
+      "OBS-01-P-05": {
+        "anchor": [
+          1978.1,
+          219.7
+        ],
+        "designation": "OBS-01-P-05",
+        "online": true,
+        "parent": "OBS-01"
+      },
+      "OBS-01-P-06": {
+        "anchor": [
+          2047.8,
+          161.1
+        ],
+        "designation": "OBS-01-P-06",
+        "online": true,
+        "parent": "OBS-01"
+      },
+      "WX-01-P-01": {
+        "anchor": [
+          342,
+          259.2
+        ],
+        "designation": "WX-01-P-01",
+        "online": true,
+        "parent": "WX-01"
+      },
+      "WX-01-P-02": {
+        "anchor": [
+          285,
+          294
+        ],
+        "designation": "WX-01-P-02",
+        "online": false,
+        "parent": "WX-01"
+      },
+      "WX-01-P-03": {
+        "anchor": [
+          310.3,
+          316.2
+        ],
+        "designation": "WX-01-P-03",
+        "online": false,
+        "parent": "WX-01"
+      },
+      "WX-01-P-04": {
+        "anchor": [
+          398.2,
+          271.1
+        ],
+        "designation": "WX-01-P-04",
+        "online": false,
+        "parent": "WX-01"
+      },
+      "WX-01-P-05": {
+        "anchor": [
+          379.2,
+          333.7
+        ],
+        "designation": "WX-01-P-05",
+        "online": true,
+        "parent": "WX-01"
+      },
+      "WX-01-P-06": {
+        "anchor": [
+          413.2,
+          312.3
+        ],
+        "designation": "WX-01-P-06",
+        "online": true,
+        "parent": "WX-01"
+      },
+      "WX-02-P-01": {
+        "anchor": [
+          1841.2,
+          307.5
+        ],
+        "designation": "WX-02-P-01",
+        "online": true,
+        "parent": "WX-02"
+      },
+      "WX-02-P-02": {
+        "anchor": [
+          1848.3,
+          229.2
+        ],
+        "designation": "WX-02-P-02",
+        "online": false,
+        "parent": "WX-02"
+      },
+      "WX-02-P-03": {
+        "anchor": [
+          1789.7,
+          199.9
+        ],
+        "designation": "WX-02-P-03",
+        "online": true,
+        "parent": "WX-02"
+      },
+      "WX-02-P-04": {
+        "anchor": [
+          1726.4,
+          224.4
+        ],
+        "designation": "WX-02-P-04",
+        "online": false,
+        "parent": "WX-02"
+      },
+      "WX-02-P-05": {
+        "anchor": [
+          1737.5,
+          296.4
+        ],
+        "designation": "WX-02-P-05",
+        "online": true,
+        "parent": "WX-02"
+      },
+      "WX-03-P-01": {
+        "anchor": [
+          2803.7,
+          229.9
+        ],
+        "designation": "WX-03-P-01",
+        "online": true,
+        "parent": "WX-03"
+      },
+      "WX-03-P-02": {
+        "anchor": [
+          2861.5,
+          246.6
+        ],
+        "designation": "WX-03-P-02",
+        "online": true,
+        "parent": "WX-03"
+      },
+      "WX-03-P-03": {
+        "anchor": [
+          2856.7,
+          287.7
+        ],
+        "designation": "WX-03-P-03",
+        "online": true,
+        "parent": "WX-03"
+      },
+      "WX-03-P-04": {
+        "anchor": [
+          2774.4,
+          303.6
+        ],
+        "designation": "WX-03-P-04",
+        "online": true,
+        "parent": "WX-03"
+      },
+      "WX-03-P-05": {
+        "anchor": [
+          2757,
+          256.9
+        ],
+        "designation": "WX-03-P-05",
+        "online": true,
+        "parent": "WX-03"
+      }
+    }
+  },
+  "coverage_width": 960,
+  "initial_known": {
+    "edges": {
+      "GROUND:HF:CTL-01:GTE-01": {
+        "a": "CTL-01",
+        "b": "GTE-01",
+        "band": "HF",
+        "latency": 1,
+        "rate": 128
+      },
+      "GROUND:HF:CTL-01:RLY-05": {
+        "a": "CTL-01",
+        "b": "RLY-05",
+        "band": "HF",
+        "latency": 1,
+        "rate": 128
+      },
+      "GROUND:HF:CTL-01:RLY-07": {
+        "a": "CTL-01",
+        "b": "RLY-07",
+        "band": "HF",
+        "latency": 1,
+        "rate": 128
+      },
+      "GROUND:HF:GTE-01:LOG-01": {
+        "a": "GTE-01",
+        "b": "LOG-01",
+        "band": "HF",
+        "latency": 1,
+        "rate": 128
+      },
+      "GROUND:HF:GTE-01:RLY-05": {
+        "a": "GTE-01",
+        "b": "RLY-05",
+        "band": "HF",
+        "latency": 1,
+        "rate": 128
+      },
+      "GROUND:HF:GTE-01:RLY-06": {
+        "a": "GTE-01",
+        "b": "RLY-06",
+        "band": "HF",
+        "latency": 1,
+        "rate": 128
+      },
+      "GROUND:HF:GTE-01:RLY-07": {
+        "a": "GTE-01",
+        "b": "RLY-07",
+        "band": "HF",
+        "latency": 1,
+        "rate": 128
+      },
+      "GROUND:HF:GTE-02:RES-01": {
+        "a": "GTE-02",
+        "b": "RES-01",
+        "band": "HF",
+        "latency": 1,
+        "rate": 128
+      },
+      "GROUND:HF:GTE-02:RLY-07": {
+        "a": "GTE-02",
+        "b": "RLY-07",
+        "band": "HF",
+        "latency": 1,
+        "rate": 128
+      },
+      "GROUND:HF:GTE-02:RLY-11": {
+        "a": "GTE-02",
+        "b": "RLY-11",
+        "band": "HF",
+        "latency": 1,
+        "rate": 128
+      },
+      "GROUND:HF:GTE-03:RLY-13": {
+        "a": "GTE-03",
+        "b": "RLY-13",
+        "band": "HF",
+        "latency": 1,
+        "rate": 128
+      },
+      "GROUND:HF:GTE-03:RLY-14": {
+        "a": "GTE-03",
+        "b": "RLY-14",
+        "band": "HF",
+        "latency": 1,
+        "rate": 128
+      },
+      "GROUND:HF:GTE-03:RLY-15": {
+        "a": "GTE-03",
+        "b": "RLY-15",
+        "band": "HF",
+        "latency": 1,
+        "rate": 128
+      },
+      "GROUND:HF:GTE-03:WX-02": {
+        "a": "GTE-03",
+        "b": "WX-02",
+        "band": "HF",
+        "latency": 1,
+        "rate": 128
+      },
+      "GROUND:HF:GTE-04:LOG-02": {
+        "a": "GTE-04",
+        "b": "LOG-02",
+        "band": "HF",
+        "latency": 1,
+        "rate": 128
+      },
+      "GROUND:HF:GTE-04:RES-03": {
+        "a": "GTE-04",
+        "b": "RES-03",
+        "band": "HF",
+        "latency": 1,
+        "rate": 128
+      },
+      "GROUND:HF:GTE-04:RLY-20": {
+        "a": "GTE-04",
+        "b": "RLY-20",
+        "band": "HF",
+        "latency": 1,
+        "rate": 128
+      },
+      "GROUND:HF:GTE-04:RLY-24": {
+        "a": "GTE-04",
+        "b": "RLY-24",
+        "band": "HF",
+        "latency": 1,
+        "rate": 128
+      },
+      "GROUND:HF:LOG-01:RLY-03": {
+        "a": "LOG-01",
+        "b": "RLY-03",
+        "band": "HF",
+        "latency": 1,
+        "rate": 128
+      },
+      "GROUND:HF:LOG-01:RLY-05": {
+        "a": "LOG-01",
+        "b": "RLY-05",
+        "band": "HF",
+        "latency": 1,
+        "rate": 128
+      },
+      "GROUND:HF:LOG-01:RLY-06": {
+        "a": "LOG-01",
+        "b": "RLY-06",
+        "band": "HF",
+        "latency": 1,
+        "rate": 128
+      },
+      "GROUND:HF:LOG-02:RLY-19": {
+        "a": "LOG-02",
+        "b": "RLY-19",
+        "band": "HF",
+        "latency": 1,
+        "rate": 128
+      },
+      "GROUND:HF:LOG-02:RLY-20": {
+        "a": "LOG-02",
+        "b": "RLY-20",
+        "band": "HF",
+        "latency": 1,
+        "rate": 128
+      },
+      "GROUND:HF:LOG-02:RLY-22": {
+        "a": "LOG-02",
+        "b": "RLY-22",
+        "band": "HF",
+        "latency": 1,
+        "rate": 128
+      },
+      "GROUND:HF:OBS-01:RLY-17": {
+        "a": "OBS-01",
+        "b": "RLY-17",
+        "band": "HF",
+        "latency": 1,
+        "rate": 128
+      },
+      "GROUND:HF:OBS-01:RLY-25": {
+        "a": "OBS-01",
+        "b": "RLY-25",
+        "band": "HF",
+        "latency": 1,
+        "rate": 128
+      },
+      "GROUND:HF:RES-01:RLY-08": {
+        "a": "RES-01",
+        "b": "RLY-08",
+        "band": "HF",
+        "latency": 1,
+        "rate": 128
+      },
+      "GROUND:HF:RES-01:RLY-10": {
+        "a": "RES-01",
+        "b": "RLY-10",
+        "band": "HF",
+        "latency": 1,
+        "rate": 128
+      },
+      "GROUND:HF:RES-02:RLY-17": {
+        "a": "RES-02",
+        "b": "RLY-17",
+        "band": "HF",
+        "latency": 1,
+        "rate": 128
+      },
+      "GROUND:HF:RES-02:RLY-23": {
+        "a": "RES-02",
+        "b": "RLY-23",
+        "band": "HF",
+        "latency": 1,
+        "rate": 128
+      },
+      "GROUND:HF:RES-03:RLY-24": {
+        "a": "RES-03",
+        "b": "RLY-24",
+        "band": "HF",
+        "latency": 1,
+        "rate": 128
+      },
+      "GROUND:HF:RES-03:WX-03": {
+        "a": "RES-03",
+        "b": "WX-03",
+        "band": "HF",
+        "latency": 1,
+        "rate": 128
+      },
+      "GROUND:HF:RES-04:RLY-16": {
+        "a": "RES-04",
+        "b": "RLY-16",
+        "band": "HF",
+        "latency": 1,
+        "rate": 128
+      },
+      "GROUND:HF:RES-04:RLY-25": {
+        "a": "RES-04",
+        "b": "RLY-25",
+        "band": "HF",
+        "latency": 1,
+        "rate": 128
+      },
+      "GROUND:HF:RES-04:WX-02": {
+        "a": "RES-04",
+        "b": "WX-02",
+        "band": "HF",
+        "latency": 1,
+        "rate": 128
+      },
+      "GROUND:HF:RLY-01:RLY-04": {
+        "a": "RLY-01",
+        "b": "RLY-04",
+        "band": "HF",
+        "latency": 1,
+        "rate": 128
+      },
+      "GROUND:HF:RLY-02:RLY-03": {
+        "a": "RLY-02",
+        "b": "RLY-03",
+        "band": "HF",
+        "latency": 1,
+        "rate": 128
+      },
+      "GROUND:HF:RLY-02:RLY-12": {
+        "a": "RLY-02",
+        "b": "RLY-12",
+        "band": "HF",
+        "latency": 1,
+        "rate": 128
+      },
+      "GROUND:HF:RLY-03:RLY-06": {
+        "a": "RLY-03",
+        "b": "RLY-06",
+        "band": "HF",
+        "latency": 1,
+        "rate": 128
+      },
+      "GROUND:HF:RLY-03:RLY-12": {
+        "a": "RLY-03",
+        "b": "RLY-12",
+        "band": "HF",
+        "latency": 1,
+        "rate": 128
+      },
+      "GROUND:HF:RLY-03:RLY-13": {
+        "a": "RLY-03",
+        "b": "RLY-13",
+        "band": "HF",
+        "latency": 1,
+        "rate": 128
+      },
+      "GROUND:HF:RLY-04:RLY-05": {
+        "a": "RLY-04",
+        "b": "RLY-05",
+        "band": "HF",
+        "latency": 1,
+        "rate": 128
+      },
+      "GROUND:HF:RLY-06:RLY-08": {
+        "a": "RLY-06",
+        "b": "RLY-08",
+        "band": "HF",
+        "latency": 1,
+        "rate": 128
+      },
+      "GROUND:HF:RLY-08:RLY-09": {
+        "a": "RLY-08",
+        "b": "RLY-09",
+        "band": "HF",
+        "latency": 1,
+        "rate": 128
+      },
+      "GROUND:HF:RLY-09:RLY-10": {
+        "a": "RLY-09",
+        "b": "RLY-10",
+        "band": "HF",
+        "latency": 1,
+        "rate": 128
+      },
+      "GROUND:HF:RLY-10:RLY-11": {
+        "a": "RLY-10",
+        "b": "RLY-11",
+        "band": "HF",
+        "latency": 1,
+        "rate": 128
+      },
+      "GROUND:HF:RLY-12:RLY-13": {
+        "a": "RLY-12",
+        "b": "RLY-13",
+        "band": "HF",
+        "latency": 1,
+        "rate": 128
+      },
+      "GROUND:HF:RLY-13:WX-02": {
+        "a": "RLY-13",
+        "b": "WX-02",
+        "band": "HF",
+        "latency": 1,
+        "rate": 128
+      },
+      "GROUND:HF:RLY-14:RLY-15": {
+        "a": "RLY-14",
+        "b": "RLY-15",
+        "band": "HF",
+        "latency": 1,
+        "rate": 128
+      },
+      "GROUND:HF:RLY-14:RLY-16": {
+        "a": "RLY-14",
+        "b": "RLY-16",
+        "band": "HF",
+        "latency": 1,
+        "rate": 128
+      },
+      "GROUND:HF:RLY-14:WX-02": {
+        "a": "RLY-14",
+        "b": "WX-02",
+        "band": "HF",
+        "latency": 1,
+        "rate": 128
+      },
+      "GROUND:HF:RLY-15:RLY-16": {
+        "a": "RLY-15",
+        "b": "RLY-16",
+        "band": "HF",
+        "latency": 1,
+        "rate": 128
+      },
+      "GROUND:HF:RLY-16:RLY-17": {
+        "a": "RLY-16",
+        "b": "RLY-17",
+        "band": "HF",
+        "latency": 1,
+        "rate": 128
+      },
+      "GROUND:HF:RLY-16:WX-02": {
+        "a": "RLY-16",
+        "b": "WX-02",
+        "band": "HF",
+        "latency": 1,
+        "rate": 128
+      },
+      "GROUND:HF:RLY-17:RLY-18": {
+        "a": "RLY-17",
+        "b": "RLY-18",
+        "band": "HF",
+        "latency": 1,
+        "rate": 128
+      },
+      "GROUND:HF:RLY-18:RLY-19": {
+        "a": "RLY-18",
+        "b": "RLY-19",
+        "band": "HF",
+        "latency": 1,
+        "rate": 128
+      },
+      "GROUND:HF:RLY-19:WX-03": {
+        "a": "RLY-19",
+        "b": "WX-03",
+        "band": "HF",
+        "latency": 1,
+        "rate": 128
+      },
+      "GROUND:HF:RLY-20:RLY-21": {
+        "a": "RLY-20",
+        "b": "RLY-21",
+        "band": "HF",
+        "latency": 1,
+        "rate": 128
+      },
+      "GROUND:HF:RLY-21:RLY-23": {
+        "a": "RLY-21",
+        "b": "RLY-23",
+        "band": "HF",
+        "latency": 1,
+        "rate": 128
+      },
+      "GROUND:HF:RLY-22:RLY-24": {
+        "a": "RLY-22",
+        "b": "RLY-24",
+        "band": "HF",
+        "latency": 1,
+        "rate": 128
+      },
+      "GROUND:HF:RLY-22:WX-03": {
+        "a": "RLY-22",
+        "b": "WX-03",
+        "band": "HF",
+        "latency": 1,
+        "rate": 128
+      },
+      "GROUND:HF:RLY-25:WX-02": {
+        "a": "RLY-25",
+        "b": "WX-02",
+        "band": "HF",
+        "latency": 1,
+        "rate": 128
+      },
+      "GROUND:VHF:CTL-01:GTE-01": {
+        "a": "CTL-01",
+        "b": "GTE-01",
+        "band": "VHF",
+        "latency": 1,
+        "rate": 2048
+      },
+      "GROUND:VHF:CTL-01:RLY-05": {
+        "a": "CTL-01",
+        "b": "RLY-05",
+        "band": "VHF",
+        "latency": 1,
+        "rate": 2048
+      },
+      "GROUND:VHF:GTE-01:LOG-01": {
+        "a": "GTE-01",
+        "b": "LOG-01",
+        "band": "VHF",
+        "latency": 1,
+        "rate": 2048
+      },
+      "GROUND:VHF:GTE-01:RLY-05": {
+        "a": "GTE-01",
+        "b": "RLY-05",
+        "band": "VHF",
+        "latency": 1,
+        "rate": 2048
+      },
+      "GROUND:VHF:GTE-02:RLY-11": {
+        "a": "GTE-02",
+        "b": "RLY-11",
+        "band": "VHF",
+        "latency": 1,
+        "rate": 2048
+      },
+      "GROUND:VHF:GTE-03:RLY-14": {
+        "a": "GTE-03",
+        "b": "RLY-14",
+        "band": "VHF",
+        "latency": 1,
+        "rate": 2048
+      },
+      "GROUND:VHF:GTE-04:LOG-02": {
+        "a": "GTE-04",
+        "b": "LOG-02",
+        "band": "VHF",
+        "latency": 1,
+        "rate": 2048
+      },
+      "GROUND:VHF:GTE-04:RLY-20": {
+        "a": "GTE-04",
+        "b": "RLY-20",
+        "band": "VHF",
+        "latency": 1,
+        "rate": 2048
+      },
+      "GROUND:VHF:GTE-04:RLY-24": {
+        "a": "GTE-04",
+        "b": "RLY-24",
+        "band": "VHF",
+        "latency": 1,
+        "rate": 2048
+      },
+      "GROUND:VHF:LOG-01:RLY-05": {
+        "a": "LOG-01",
+        "b": "RLY-05",
+        "band": "VHF",
+        "latency": 1,
+        "rate": 2048
+      },
+      "GROUND:VHF:LOG-02:RLY-20": {
+        "a": "LOG-02",
+        "b": "RLY-20",
+        "band": "VHF",
+        "latency": 1,
+        "rate": 2048
+      },
+      "GROUND:VHF:LOG-02:RLY-22": {
+        "a": "LOG-02",
+        "b": "RLY-22",
+        "band": "VHF",
+        "latency": 1,
+        "rate": 2048
+      },
+      "GROUND:VHF:OBS-01:RLY-25": {
+        "a": "OBS-01",
+        "b": "RLY-25",
+        "band": "VHF",
+        "latency": 1,
+        "rate": 2048
+      },
+      "GROUND:VHF:RES-01:RLY-10": {
+        "a": "RES-01",
+        "b": "RLY-10",
+        "band": "VHF",
+        "latency": 1,
+        "rate": 2048
+      },
+      "GROUND:VHF:RES-02:RLY-23": {
+        "a": "RES-02",
+        "b": "RLY-23",
+        "band": "VHF",
+        "latency": 1,
+        "rate": 2048
+      },
+      "GROUND:VHF:RES-03:RLY-24": {
+        "a": "RES-03",
+        "b": "RLY-24",
+        "band": "VHF",
+        "latency": 1,
+        "rate": 2048
+      },
+      "GROUND:VHF:RES-04:RLY-25": {
+        "a": "RES-04",
+        "b": "RLY-25",
+        "band": "VHF",
+        "latency": 1,
+        "rate": 2048
+      },
+      "GROUND:VHF:RES-04:WX-02": {
+        "a": "RES-04",
+        "b": "WX-02",
+        "band": "VHF",
+        "latency": 1,
+        "rate": 2048
+      },
+      "GROUND:VHF:RLY-01:RLY-04": {
+        "a": "RLY-01",
+        "b": "RLY-04",
+        "band": "VHF",
+        "latency": 1,
+        "rate": 2048
+      },
+      "GROUND:VHF:RLY-04:RLY-05": {
+        "a": "RLY-04",
+        "b": "RLY-05",
+        "band": "VHF",
+        "latency": 1,
+        "rate": 2048
+      },
+      "GROUND:VHF:RLY-09:RLY-10": {
+        "a": "RLY-09",
+        "b": "RLY-10",
+        "band": "VHF",
+        "latency": 1,
+        "rate": 2048
+      },
+      "GROUND:VHF:RLY-10:RLY-11": {
+        "a": "RLY-10",
+        "b": "RLY-11",
+        "band": "VHF",
+        "latency": 1,
+        "rate": 2048
+      },
+      "GROUND:VHF:RLY-14:RLY-15": {
+        "a": "RLY-14",
+        "b": "RLY-15",
+        "band": "VHF",
+        "latency": 1,
+        "rate": 2048
+      },
+      "GROUND:VHF:RLY-14:WX-02": {
+        "a": "RLY-14",
+        "b": "WX-02",
+        "band": "VHF",
+        "latency": 1,
+        "rate": 2048
+      },
+      "GROUND:VHF:RLY-20:RLY-21": {
+        "a": "RLY-20",
+        "b": "RLY-21",
+        "band": "VHF",
+        "latency": 1,
+        "rate": 2048
+      },
+      "GROUND:VHF:RLY-21:RLY-23": {
+        "a": "RLY-21",
+        "b": "RLY-23",
+        "band": "VHF",
+        "latency": 1,
+        "rate": 2048
+      },
+      "GROUND:VHF:RLY-22:RLY-24": {
+        "a": "RLY-22",
+        "b": "RLY-24",
+        "band": "VHF",
+        "latency": 1,
+        "rate": 2048
+      },
+      "GROUND:VHF:RLY-22:WX-03": {
+        "a": "RLY-22",
+        "b": "WX-03",
+        "band": "VHF",
+        "latency": 1,
+        "rate": 2048
+      }
+    },
+    "local_links": {
+      "GROUND:HF:MERIDIAN:RLY-01": {
+        "band": "HF",
+        "latency": 1,
+        "rate": 128,
+        "target": "RLY-01"
+      },
+      "GROUND:HF:MERIDIAN:RLY-02": {
+        "band": "HF",
+        "latency": 1,
+        "rate": 128,
+        "target": "RLY-02"
+      },
+      "GROUND:HF:MERIDIAN:RLY-03": {
+        "band": "HF",
+        "latency": 1,
+        "rate": 128,
+        "target": "RLY-03"
+      },
+      "GROUND:VHF:MERIDIAN:RLY-01": {
+        "band": "VHF",
+        "latency": 1,
+        "rate": 2048,
+        "target": "RLY-01"
+      },
+      "GROUND:VHF:MERIDIAN:RLY-02": {
+        "band": "VHF",
+        "latency": 1,
+        "rate": 2048,
+        "target": "RLY-02"
+      }
+    },
+    "nodes": {
+      "CTL-01": {
+        "anchor": [
+          553.3,
+          249.7
+        ],
+        "designation": "CTL-01",
+        "dishes": 1,
+        "forward": true,
+        "hf": true,
+        "kind": "CONTROL",
+        "vhf": true
+      },
+      "GTE-01": {
+        "anchor": [
+          551.7,
+          301.2
+        ],
+        "designation": "GTE-01",
+        "dishes": 1,
+        "forward": true,
+        "hf": true,
+        "kind": "GATEWAY",
+        "vhf": true
+      },
+      "GTE-02": {
+        "anchor": [
+          155.9,
+          199.1
+        ],
+        "designation": "GTE-02",
+        "dishes": 1,
+        "forward": true,
+        "hf": true,
+        "kind": "GATEWAY",
+        "vhf": true
+      },
+      "GTE-03": {
+        "anchor": [
+          1702.6,
+          397.8
+        ],
+        "designation": "GTE-03",
+        "dishes": 1,
+        "forward": true,
+        "hf": true,
+        "kind": "GATEWAY",
+        "vhf": true
+      },
+      "GTE-04": {
+        "anchor": [
+          2598.7,
+          394.6
+        ],
+        "designation": "GTE-04",
+        "dishes": 1,
+        "forward": true,
+        "hf": true,
+        "kind": "GATEWAY",
+        "vhf": true
+      },
+      "LOG-01": {
+        "anchor": [
+          651.5,
+          336.8
+        ],
+        "designation": "LOG-01",
+        "dishes": 0,
+        "forward": false,
+        "hf": true,
+        "kind": "LOGISTICS",
+        "vhf": true
+      },
+      "LOG-02": {
+        "anchor": [
+          2596.3,
+          317.8
+        ],
+        "designation": "LOG-02",
+        "dishes": 0,
+        "forward": false,
+        "hf": true,
+        "kind": "LOGISTICS",
+        "vhf": true
+      },
+      "OBS-01": {
+        "anchor": [
+          2026.4,
+          199.1
+        ],
+        "designation": "OBS-01",
+        "dishes": 0,
+        "forward": false,
+        "hf": true,
+        "kind": "OBSERVATORY",
+        "vhf": true
+      },
+      "RES-01": {
+        "anchor": [
+          60,
+          401.7
+        ],
+        "designation": "RES-01",
+        "dishes": 1,
+        "forward": false,
+        "hf": true,
+        "kind": "RESEARCH",
+        "vhf": true
+      },
+      "RES-02": {
+        "anchor": [
+          2229.8,
+          384.3
+        ],
+        "designation": "RES-02",
+        "dishes": 1,
+        "forward": false,
+        "hf": true,
+        "kind": "RESEARCH",
+        "vhf": true
+      },
+      "RES-03": {
+        "anchor": [
+          2791.8,
+          402.6
+        ],
+        "designation": "RES-03",
+        "dishes": 1,
+        "forward": false,
+        "hf": true,
+        "kind": "RESEARCH",
+        "vhf": true
+      },
+      "RES-04": {
+        "anchor": [
+          1915.6,
+          245.8
+        ],
+        "designation": "RES-04",
+        "dishes": 1,
+        "forward": false,
+        "hf": true,
+        "kind": "RESEARCH",
+        "vhf": true
+      },
+      "RLY-01": {
+        "anchor": [
+          863.5,
+          237.1
+        ],
+        "designation": "RLY-01",
+        "dishes": 0,
+        "forward": true,
+        "hf": true,
+        "kind": "RELAY",
+        "vhf": true
+      },
+      "RLY-02": {
+        "anchor": [
+          972,
+          311.5
+        ],
+        "designation": "RLY-02",
+        "dishes": 0,
+        "forward": true,
+        "hf": true,
+        "kind": "RELAY",
+        "vhf": true
+      },
+      "RLY-03": {
+        "anchor": [
+          865.1,
+          414.5
+        ],
+        "designation": "RLY-03",
+        "dishes": 0,
+        "forward": true,
+        "hf": true,
+        "kind": "RELAY",
+        "vhf": false
+      },
+      "RLY-04": {
+        "anchor": [
+          780.5,
+          212.5
+        ],
+        "designation": "RLY-04",
+        "dishes": 0,
+        "forward": true,
+        "hf": true,
+        "kind": "RELAY",
+        "vhf": true
+      },
+      "RLY-05": {
+        "anchor": [
+          677.6,
+          246.6
+        ],
+        "designation": "RLY-05",
+        "dishes": 0,
+        "forward": true,
+        "hf": true,
+        "kind": "RELAY",
+        "vhf": true
+      },
+      "RLY-06": {
+        "anchor": [
+          494.7,
+          387.5
+        ],
+        "designation": "RLY-06",
+        "dishes": 0,
+        "forward": true,
+        "hf": true,
+        "kind": "RELAY",
+        "vhf": false
+      },
+      "RLY-07": {
+        "anchor": [
+          366.5,
+          164.2
+        ],
+        "designation": "RLY-07",
+        "dishes": 0,
+        "forward": true,
+        "hf": true,
+        "kind": "RELAY",
+        "vhf": false
+      },
+      "RLY-08": {
+        "anchor": [
+          383.9,
+          417.5
+        ],
+        "designation": "RLY-08",
+        "dishes": 0,
+        "forward": true,
+        "hf": true,
+        "kind": "RELAY",
+        "vhf": false
+      },
+      "RLY-09": {
+        "anchor": [
+          256.5,
+          317
+        ],
+        "designation": "RLY-09",
+        "dishes": 0,
+        "forward": true,
+        "hf": true,
+        "kind": "RELAY",
+        "vhf": true
+      },
+      "RLY-10": {
+        "anchor": [
+          168.4,
+          359
+        ],
+        "designation": "RLY-10",
+        "dishes": 0,
+        "forward": true,
+        "hf": true,
+        "kind": "RELAY",
+        "vhf": true
+      },
+      "RLY-11": {
+        "anchor": [
+          175,
+          275.8
+        ],
+        "designation": "RLY-11",
+        "dishes": 0,
+        "forward": true,
+        "hf": true,
+        "kind": "RELAY",
+        "vhf": true
+      },
+      "RLY-12": {
+        "anchor": [
+          1195.3,
+          307.5
+        ],
+        "designation": "RLY-12",
+        "dishes": 0,
+        "forward": true,
+        "hf": true,
+        "kind": "RELAY",
+        "vhf": false
+      },
+      "RLY-13": {
+        "anchor": [
+          1456.4,
+          393.8
+        ],
+        "designation": "RLY-13",
+        "dishes": 0,
+        "forward": true,
+        "hf": true,
+        "kind": "RELAY",
+        "vhf": false
+      },
+      "RLY-14": {
+        "anchor": [
+          1784.9,
+          354.3
+        ],
+        "designation": "RLY-14",
+        "dishes": 0,
+        "forward": true,
+        "hf": true,
+        "kind": "RELAY",
+        "vhf": true
+      },
+      "RLY-15": {
+        "anchor": [
+          1876.8,
+          424.6
+        ],
+        "designation": "RLY-15",
+        "dishes": 0,
+        "forward": true,
+        "hf": true,
+        "kind": "RELAY",
+        "vhf": true
+      },
+      "RLY-16": {
+        "anchor": [
+          1936.9,
+          315.4
+        ],
+        "designation": "RLY-16",
+        "dishes": 0,
+        "forward": true,
+        "hf": true,
+        "kind": "RELAY",
+        "vhf": false
+      },
+      "RLY-17": {
+        "anchor": [
+          2178.3,
+          228.3
+        ],
+        "designation": "RLY-17",
+        "dishes": 0,
+        "forward": true,
+        "hf": true,
+        "kind": "RELAY",
+        "vhf": false
+      },
+      "RLY-18": {
+        "anchor": [
+          2455.4,
+          181.7
+        ],
+        "designation": "RLY-18",
+        "dishes": 0,
+        "forward": true,
+        "hf": true,
+        "kind": "RELAY",
+        "vhf": false
+      },
+      "RLY-19": {
+        "anchor": [
+          2711.9,
+          175.3
+        ],
+        "designation": "RLY-19",
+        "dishes": 0,
+        "forward": true,
+        "hf": true,
+        "kind": "RELAY",
+        "vhf": false
+      },
+      "RLY-20": {
+        "anchor": [
+          2524.3,
+          343.9
+        ],
+        "designation": "RLY-20",
+        "dishes": 0,
+        "forward": true,
+        "hf": true,
+        "kind": "RELAY",
+        "vhf": true
+      },
+      "RLY-21": {
+        "anchor": [
+          2470.5,
+          396.2
+        ],
+        "designation": "RLY-21",
+        "dishes": 0,
+        "forward": true,
+        "hf": true,
+        "kind": "RELAY",
+        "vhf": true
+      },
+      "RLY-22": {
+        "anchor": [
+          2693.6,
+          309.9
+        ],
+        "designation": "RLY-22",
+        "dishes": 0,
+        "forward": true,
+        "hf": true,
+        "kind": "RELAY",
+        "vhf": true
+      },
+      "RLY-23": {
+        "anchor": [
+          2347.8,
+          417.5
+        ],
+        "designation": "RLY-23",
+        "dishes": 0,
+        "forward": true,
+        "hf": true,
+        "kind": "RELAY",
+        "vhf": true
+      },
+      "RLY-24": {
+        "anchor": [
+          2695.2,
+          371.7
+        ],
+        "designation": "RLY-24",
+        "dishes": 0,
+        "forward": true,
+        "hf": true,
+        "kind": "RELAY",
+        "vhf": true
+      },
+      "RLY-25": {
+        "anchor": [
+          1937.7,
+          184.1
+        ],
+        "designation": "RLY-25",
+        "dishes": 0,
+        "forward": true,
+        "hf": true,
+        "kind": "RELAY",
+        "vhf": true
+      },
+      "WX-02": {
+        "anchor": [
+          1787.3,
+          260.1
+        ],
+        "designation": "WX-02",
+        "dishes": 0,
+        "forward": false,
+        "hf": true,
+        "kind": "WEATHER",
+        "vhf": true
+      },
+      "WX-03": {
+        "anchor": [
+          2800.5,
+          271.1
+        ],
+        "designation": "WX-03",
+        "dishes": 0,
+        "forward": false,
+        "hf": true,
+        "kind": "WEATHER",
+        "vhf": true
+      }
+    },
+    "posts": {
+      "OBS-01-P-01": {
+        "anchor": [
+          2069.1,
+          236.3
+        ],
+        "designation": "OBS-01-P-01",
+        "parent": "OBS-01"
+      },
+      "OBS-01-P-02": {
+        "anchor": [
+          2022.4,
+          247.4
+        ],
+        "designation": "OBS-01-P-02",
+        "parent": "OBS-01"
+      },
+      "OBS-01-P-03": {
+        "anchor": [
+          2084.2,
+          187.2
+        ],
+        "designation": "OBS-01-P-03",
+        "parent": "OBS-01"
+      },
+      "OBS-01-P-04": {
+        "anchor": [
+          2000.2,
+          161.9
+        ],
+        "designation": "OBS-01-P-04",
+        "parent": "OBS-01"
+      },
+      "OBS-01-P-05": {
+        "anchor": [
+          1978.1,
+          219.7
+        ],
+        "designation": "OBS-01-P-05",
+        "parent": "OBS-01"
+      },
+      "OBS-01-P-06": {
+        "anchor": [
+          2047.8,
+          161.1
+        ],
+        "designation": "OBS-01-P-06",
+        "parent": "OBS-01"
+      },
+      "WX-02-P-01": {
+        "anchor": [
+          1841.2,
+          307.5
+        ],
+        "designation": "WX-02-P-01",
+        "parent": "WX-02"
+      },
+      "WX-02-P-02": {
+        "anchor": [
+          1848.3,
+          229.2
+        ],
+        "designation": "WX-02-P-02",
+        "parent": "WX-02"
+      },
+      "WX-02-P-03": {
+        "anchor": [
+          1789.7,
+          199.9
+        ],
+        "designation": "WX-02-P-03",
+        "parent": "WX-02"
+      },
+      "WX-02-P-04": {
+        "anchor": [
+          1726.4,
+          224.4
+        ],
+        "designation": "WX-02-P-04",
+        "parent": "WX-02"
+      },
+      "WX-02-P-05": {
+        "anchor": [
+          1737.5,
+          296.4
+        ],
+        "designation": "WX-02-P-05",
+        "parent": "WX-02"
+      },
+      "WX-03-P-01": {
+        "anchor": [
+          2803.7,
+          229.9
+        ],
+        "designation": "WX-03-P-01",
+        "parent": "WX-03"
+      },
+      "WX-03-P-02": {
+        "anchor": [
+          2861.5,
+          246.6
+        ],
+        "designation": "WX-03-P-02",
+        "parent": "WX-03"
+      },
+      "WX-03-P-03": {
+        "anchor": [
+          2856.7,
+          287.7
+        ],
+        "designation": "WX-03-P-03",
+        "parent": "WX-03"
+      },
+      "WX-03-P-04": {
+        "anchor": [
+          2774.4,
+          303.6
+        ],
+        "designation": "WX-03-P-04",
+        "parent": "WX-03"
+      },
+      "WX-03-P-05": {
+        "anchor": [
+          2757,
+          256.9
+        ],
+        "designation": "WX-03-P-05",
+        "parent": "WX-03"
+      }
+    }
+  },
+  "layout_to_identity": {
+    "CTL-01": "CTL-01",
+    "GTE-01": "GTE-01",
+    "GTE-02": "GTE-02",
+    "GTE-03": "GTE-03",
+    "GTE-04": "GTE-04",
+    "LOG-01": "LOG-01",
+    "LOG-02": "LOG-02",
+    "MERIDIAN": "MERIDIAN",
+    "MIL-01": "MIL-01",
+    "MIL-02": "MIL-02",
+    "MIL-03": "MIL-03",
+    "OBS-01": "OBS-01",
+    "RES-01": "RES-01",
+    "RES-02": "RES-02",
+    "RES-03": "RES-03",
+    "RES-04": "RES-04",
+    "RLY-01": "RLY-01",
+    "RLY-02": "RLY-02",
+    "RLY-03": "RLY-03",
+    "RLY-04": "RLY-04",
+    "RLY-05": "RLY-05",
+    "RLY-06": "RLY-06",
+    "RLY-07": "RLY-07",
+    "RLY-08": "RLY-08",
+    "RLY-09": "RLY-09",
+    "RLY-10": "RLY-10",
+    "RLY-11": "RLY-11",
+    "RLY-12": "RLY-12",
+    "RLY-13": "RLY-13",
+    "RLY-14": "RLY-14",
+    "RLY-15": "RLY-15",
+    "RLY-16": "RLY-16",
+    "RLY-17": "RLY-17",
+    "RLY-18": "RLY-18",
+    "RLY-19": "RLY-19",
+    "RLY-20": "RLY-20",
+    "RLY-21": "RLY-21",
+    "RLY-22": "RLY-22",
+    "RLY-23": "RLY-23",
+    "RLY-24": "RLY-24",
+    "RLY-25": "RLY-25",
+    "WX-01": "WX-01",
+    "WX-02": "WX-02",
+    "WX-03": "WX-03"
+  },
+  "schema_version": 1
+}

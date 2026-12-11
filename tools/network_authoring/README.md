@@ -34,3 +34,11 @@ From the repository root, with the pinned Godot executable available:
     godot --headless --path the-bunker-game --script res://tests/authored_scenario_smoke.gd -- ../authored-network-test.json --scale
 
 Prefer an **absolute** manifest path after the double dash (the relative path above assumes Godot's project working directory). Use a temporary output outside the tracked source tree for CI and delete local test output after use. This is a developer-only scenario injection, not a game launcher or save-file migration. The tests exercise the current draft plus a deterministic mixed-band and orbital transport fixture. The optional scale run reports headless idle station-step and map-projection measurements for 25, 50, 100 and 200 remote installations. The current draft also gets direct-radio acquisition and active-session timing samples. No FPS, sleep-skip or hardware acceptance is inferred from these measurements.
+
+## Commissioning the authored map
+
+The ordinary game now loads the separately compiled resource `the-bunker-game/simulation/communications/authored_network.json`. To commission a reviewed layout, run from the repository root:
+
+    python tools/network_authoring/compile_network.py --output the-bunker-game/simulation/communications/authored_network.json
+
+Commit the generated resource with the reviewed change. Draft edits alone do not silently change the game scenario. Launch with `-- --legacy-network` for the legacy development scenario. Authored save files, selected-satellite strip rendering and full VHF instrument integration remain pending. Known posts disclose parent/position only, not operating status.

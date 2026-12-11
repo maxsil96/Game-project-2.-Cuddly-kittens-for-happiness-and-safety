@@ -6,10 +6,10 @@ var palette_id := "phosphor"
 var description: Label
 const DESCRIPTIONS = [
 	"A / CURRENT GEOMETRY — 45-unit corridor, original cap order and three lower registers.",
-	"BASELINE / REFINED — corrected route lanes and full-height annunciator matrix.",
-	"C / CONTACT — station readiness, logical sessions and selected contact with prediction.",
-	"D / TRAFFIC — global SAT mode, processor reservations and fresh interval activity.",
-	"E / OPERATIONS DECK — compact rack bays, broader stacked activity and download registers."
+	"BASELINE / CONTACT — accepted four-bay layout with contextual header and side-by-side registers.",
+	"B / INSTRUMENT PANELS — enlarged local command caps, explicit equipment observations.",
+	"C / SIGNAL CHAIN — two rows of compact antennas, routing spine and processor bank on the right.",
+	"D / CHANNEL CONSOLE — four horizontal channel strips, vertical patch field and operator registers."
 ]
 
 func _ready() -> void:
@@ -17,7 +17,7 @@ func _ready() -> void:
 	var toolbar := HBoxContainer.new()
 	add_child(toolbar)
 	var variant := OptionButton.new()
-	for caption in ["A / REFERENCE", "REFINED BASELINE", "C / CONTACT", "D / TRAFFIC", "E / OPERATIONS DECK"]:
+	for caption in ["A / REFERENCE", "REFINED BASELINE", "B / INSTRUMENT PANELS", "C / SIGNAL CHAIN", "D / CHANNEL CONSOLE"]:
 		variant.add_item(caption)
 	variant.add_theme_font_size_override("font_size", 12)
 	toolbar.add_child(variant)
@@ -127,27 +127,45 @@ class OverviewStudy:
 			draw_line(rect.position + Vector2(0, 15), rect.position + Vector2(rect.size.x, 15), _ink("border"))
 
 	func _bay(i: int) -> Rect2:
+		if variant == 3:
+			if i < 4:
+				return Rect2(4+float(i%2)*246,44+floorf(float(i)/2.0)*130,242,116)
+			return Rect2(626,44+float(i-4)*130,330,116)
+		if variant == 4:
+			if i < 4:
+				return Rect2(4,44+float(i)*100,400,94)
+			return Rect2(510,44+float(i-4)*106,190,100)
 		if i < 4:
 			return Rect2(float(i) * 240.0 + 4.0, 44, 232, 212 if variant == 0 else 234)
-		return Rect2(4 + float(i - 4) * (160.0 if variant == 4 else 184.0), 305, 154 if variant == 4 else 178, 139)
+		return Rect2(4 + float(i - 4) * 184.0, 305, 178, 139)
 
 	func _rack_stack_x() -> float:
-		return 74.0 if variant == 4 else 90.0
+		return 90.0
 
 	func _rack_stack_width() -> float:
-		return 76.0 if variant == 4 else 84.0
+		return 84.0
 
 	func _face(i: int) -> Rect2:
+		var b := _bay(i)
+		if variant == 3:
+			return Rect2(b.position+Vector2(4,3),Vector2(234,30)) if i < 4 else Rect2(b.position+Vector2(130,4),Vector2(194,43))
+		if variant == 4:
+			return Rect2(b.position+Vector2(98,4),Vector2(138,34)) if i < 4 else Rect2(b.position+Vector2(92,4),Vector2(94,43))
 		if i < 4:
 			return Rect2(float(i) * 240.0 + 5.0, 45, 230, 34)
-		return Rect2(_bay(i).position + Vector2(_rack_stack_x(), 4), Vector2(_rack_stack_width(), 43))
+		return Rect2(b.position + Vector2(90, 4), Vector2(84, 43))
 
 	func _art_rect(i: int) -> Rect2:
-		var x := float(i) * 240.0
-		if i < 2:
-			return Rect2(x + 4, 102, 154, 154)
+		var b := _bay(i)
 		if i < 4:
-			return Rect2(x + 6, 104, 148, 148)
+			if variant == 2:
+				return Rect2(b.position+Vector2(7,62),Vector2(128,128))
+			if variant == 3:
+				return Rect2(b.position+Vector2(3,34),Vector2(70,70))
+			if variant == 4:
+				return Rect2(b.position+Vector2(4,3),Vector2(88,88))
+			var x := float(i) * 240.0
+			return Rect2(x + 4, 102, 154, 154) if i < 2 else Rect2(x + 6, 104, 148, 148)
 		var geometry: Dictionary = Geometry.GEOMETRY["processor"]
 		var points: Array = geometry.regions.selection_region
 		var first: Array = points[0]
@@ -155,8 +173,8 @@ class OverviewStudy:
 		for xy in points:
 			bounds = bounds.expand(Vector2(float(xy[0]), float(xy[1])))
 		var dims: Array = geometry.size
-		var extent := Vector2.ONE * (100.0 if variant == 4 else 110.0)
-		var center := _bay(i).position + Vector2(36.0 if variant == 4 else 44.0, 69.5)
+		var extent := Vector2.ONE * (94.0 if variant >= 3 else 110.0)
+		var center := b.position + Vector2(70,58) if variant == 3 else (b.position+Vector2(49,50) if variant == 4 else b.position+Vector2(44,69.5))
 		return Rect2(center - bounds.get_center() / Vector2(float(dims[0]), float(dims[1])) * extent, extent)
 
 	func _art_point(i: int, xy: Array) -> Vector2:
@@ -172,6 +190,11 @@ class OverviewStudy:
 
 	func _port(i: int) -> Vector2:
 		var anchor := _anchor(i)
+		var b := _bay(i)
+		if variant == 3:
+			return b.position+Vector2(74,107) if i < 4 else b.position+Vector2(10,58)
+		if variant == 4:
+			return b.position+Vector2(390,80) if i < 4 else b.position+Vector2(10,50)
 		if i >= 4:
 			return Vector2(anchor.x, 315)
 		if variant == 0:
@@ -264,12 +287,11 @@ class OverviewStudy:
 			var port := _port(i)
 			_cap(Rect2(port - Vector2(9, 9), Vector2(18, 18)), "o" if i >= 4 or _rack(i) >= 0 else "+", i, i >= 4 or not _linked(i))
 			if i >= 4:
-				_cap(Rect2(_bay(i).position + Vector2(_rack_stack_x(), 113), Vector2(_rack_stack_width(), 22)), "STOP", i)
+				_cap(_rack_power_rect(i), "STOP", i)
 				continue
-			var x := float(i) * 240.0
 			if i < 2:
 				for j in range(3):
-					_cap(Rect2(x + 8 + float(j) * 76.0, 81, 72, 20), ["OFF", "ANTI-ICE", "DE-ICE"][j], i, j != 1, true, j == 1)
+					_cap(_heater_rect(i,j), ["OFF", "ANTI-ICE", "DE-ICE"][j], i, j != 1, true, j == 1)
 			var linked := _linked(i)
 			var pair_secondary := fixture == 3 and i == 1
 			var ready := _ready_unit(i)
@@ -292,18 +314,44 @@ class OverviewStudy:
 				if variant > 0:
 					commands = [commands[0], commands[2], commands[1], commands[3], "", commands[5]]
 					enabled = [enabled[0], enabled[2], enabled[1], enabled[3], false, enabled[5]]
-			var rows := [106.0, 130.0, 156.0, 180.0, 204.0, 230.0]
 			for j in range(6):
 				var caption: String = commands[j]
 				if not caption.is_empty():
-					_cap(Rect2(x + 162, rows[j], 68, 22), caption, i, enabled[j])
+					_cap(_command_rect(i,j), caption, i, enabled[j])
 		var info := _info_rect()
 		var command_width := 62.0 if variant == 0 else (info.size.x - 24.0) / 3.0
 		for j in range(3):
-			_cap(Rect2(info.position.x+8+float(j)*(command_width+4), 418, command_width, 17), ["INSPECT", "DETAIL", "EQUIP"][j], -2)
+			_cap(Rect2(info.position.x+8+float(j)*(command_width+4), info.end.y-18, command_width, 17), ["INSPECT", "DETAIL", "EQUIP"][j], -2)
 		var operations := _traffic_rect()
 		_cap(Rect2(758, 416, 192, 19) if variant == 0 else Rect2(operations.position.x, 416, 950-operations.position.x, 19), "NETWORK / ACTIVITY", -1)
 		queue_redraw()
+
+	func _rack_power_rect(i: int) -> Rect2:
+		var b := _bay(i)
+		if variant == 3:
+			return Rect2(b.position+Vector2(230,85),Vector2(94,23))
+		if variant == 4:
+			return Rect2(b.position+Vector2(94,77),Vector2(90,20))
+		return Rect2(b.position + Vector2(90,113),Vector2(84,22))
+
+	func _heater_rect(i: int, j: int) -> Rect2:
+		var b := _bay(i)
+		if variant == 3:
+			return Rect2(b.position+Vector2(86+float(j)*50,35),Vector2(48,17))
+		if variant == 4:
+			return Rect2(b.position+Vector2(242+float(j)*50,4),Vector2(48,18))
+		return Rect2(float(i)*240.0+8+float(j)*76,81,72,20)
+
+	func _command_rect(i: int, j: int) -> Rect2:
+		var b := _bay(i)
+		if variant == 3:
+			return Rect2(b.position+Vector2(86+float(j%3)*50,54+floorf(float(j)/3.0)*20),Vector2(48,18))
+		if variant == 4:
+			return Rect2(b.position+Vector2(242+float(j%3)*50,25+floorf(float(j)/3.0)*21),Vector2(48,19))
+		if variant == 2:
+			return Rect2(b.position+Vector2(142,62+float(j)*25),Vector2(84,23))
+		var rows := [106.0,130.0,156.0,180.0,204.0,230.0]
+		return Rect2(float(i)*240.0+162,rows[j],68,22)
 
 	func _select(i: int) -> void:
 		selected = i
@@ -332,21 +380,26 @@ class OverviewStudy:
 		var info := _info_rect()
 		var matrix := _matrix_rect()
 		var traffic := _traffic_rect()
-		if info.intersects(matrix) or matrix.intersects(traffic) or _bay(5).intersects(info):
+		if info.intersects(matrix) or matrix.intersects(traffic) or info.intersects(traffic):
 			issues.append("Lower register intersection")
 		for j in range(10):
 			var cell := _matrix_cell(j)
 			cell.position += matrix.position
 			if not matrix.encloses(cell):
 				issues.append("Annunciator outside matrix: " + str(cell))
-		if variant > 0:
+		if variant > 0 and variant < 3:
 			var display := _corridor().grow(-2.0)
 			for i in range(4):
 				var y := _lane(i)
 				if y-2.0 < display.position.y or y+2.0 > display.end.y:
 					issues.append("Route lane or arrow outside recessed face: " + str(i))
-			if traffic.intersects(_download_rect()):
+		if variant > 0:
+			if traffic.intersects(_download_rect()) or matrix.intersects(_download_rect()) or info.intersects(_download_rect()):
 				issues.append("Activity and download register intersection")
+			for i in range(6):
+				for region in [info,matrix,traffic,_download_rect()]:
+					if _bay(i).intersects(region):
+						issues.append("Equipment/register intersection: " + IDS[i])
 		for i in range(caps.size()):
 			var r := Rect2(caps[i].position, caps[i].size)
 			if not Rect2(Vector2.ZERO, CANVAS).encloses(r):
@@ -371,20 +424,10 @@ class OverviewStudy:
 			labels = ["EQUIPMENT", "LINK", "PROCESSING", "NEXT AOS / PRED", "NEXT LOS / PRED", "EXCHANGES", "DEL / DEMAND", "UNSERVED"]
 			values = [ready, "%d LINKED" % links, free, "LEO-012 03:42", "LEO-007 06:18", active, "1.2 / 1.2 kW", "0.0 kW"]
 			widths = [88, 88, 88, 114, 114, 72, 126, 76]
-		elif variant == 2 or variant == 4:
+		else:
 			labels = ["STATION CONDITION", "SESSION / NET", "SELECTED CONTACT", "EXCHANGES", "DEL / DEMAND"]
 			values = ["DEGRADED / 5 READY" if fixture == 2 else "6 / 6 READY", "%d LINK / %d FREE" % [links, 2-links], _selected_contact(), active, "1.2 / 1.2 kW"]
 			widths = [146, 127, 175, 76, 125]
-		elif variant == 3:
-			labels = ["SAT MODE", "NATIVE SESSIONS", "NET RESERVED", "TX / RX LAST 1s", "ACTIVE EXCHANGES"]
-			# Detached fixture interval grants, not cumulative transfer counters or capacity.
-			var interval := "96 B / 160 B" if fixture == 1 else "0 B / 0 B"
-			values = ["LONG RANGE" if fixture == 3 else "STANDARD", "%d LINKED" % links, "%d / 2" % links, interval, active]
-			widths = [115, 135, 120, 157, 122]
-		else:
-			labels = ["EQUIPMENT", "SESSIONS", "PROCESSORS", "NEXT AOS / PRED", "EXCHANGES", "DEL / DEMAND"]
-			values = [ready, "%d LINKED" % links, free, "LEO-012 03:42", active, "1.2 / 1.2 kW"]
-			widths = [96, 93, 100, 145, 85, 130]
 		var x := 190.0
 		for i in range(labels.size()):
 			var width: float = widths[i]
@@ -394,7 +437,7 @@ class OverviewStudy:
 			else:
 				draw_line(rect.position, rect.position + Vector2(0, 34), _ink("border"))
 			_text(Rect2(x+5, 2, width-10, 13), labels[i], 9, "muted")
-			_text(Rect2(x+5, 16, width-10, 17), values[i], 11, "alert_caution" if fixture == 2 and i == 0 and variant != 3 else "text_bright")
+			_text(Rect2(x+5, 16, width-10, 17), values[i], 11, "alert_caution" if fixture == 2 and i == 0 else "text_bright")
 			x += width
 		draw_line(Vector2(0, 37), Vector2(960, 37), _ink("border"))
 
@@ -415,6 +458,9 @@ class OverviewStudy:
 		return 266.0 + float(i)*10.0 if variant == 0 else 284.0 + float(i)*5.0
 
 	func _routes() -> void:
+		if variant >= 3:
+			_broad_routes()
+			return
 		var corridor := _corridor()
 		if variant == 0:
 			_frame(corridor)
@@ -446,7 +492,114 @@ class OverviewStudy:
 						var half_height := 3.0 if variant == 0 else 2.0
 						draw_colored_polygon(PackedVector2Array([tip, tip+Vector2(-5*direction,-half_height), tip+Vector2(-5*direction,half_height)]), _ink("text_bright"))
 
+	func _broad_routes() -> void:
+		if variant == 3:
+			D.draw_display_housing(self,Rect2(500,44,122,260),palette_id)
+			for y in [160.0,290.0]:
+				D.draw_display_housing(self,Rect2(4,y,496,14),palette_id)
+			_text(Rect2(506,45,110,15),"ROUTING FIELD",9,"muted")
+		else:
+			D.draw_display_housing(self,Rect2(408,44,98,394),palette_id)
+			_text(Rect2(413,46,88,15),"PATCH FIELD",9,"muted")
+		for active in [false,true]:
+			for i in range(4):
+				var rack := _rack(i)
+				if rack < 0 or _linked(i) != active:
+					continue
+				var a := _port(i)
+				var b := _port(rack)
+				var lane := 518.0+float(i)*26 if variant == 3 else 423.0+float(i)*21
+				var points: PackedVector2Array
+				if variant == 3:
+					var gutter := _bay(i).end.y+4+float(i%2)*5
+					points = PackedVector2Array([a,Vector2(a.x,gutter),Vector2(lane,gutter),Vector2(lane,b.y),b])
+				else:
+					points = PackedVector2Array([a,Vector2(lane,a.y),Vector2(lane,b.y),b])
+				if active:
+					draw_polyline(points,_ink("accent"),1.5,true)
+				else:
+					for j in range(points.size()-1):
+						draw_dashed_line(points[j],points[j+1],_ink("muted"),1.0,5.0)
+				if active and fixture == 1:
+					var tip := Vector2(lane,(points[points.size()-3].y+b.y)*0.5)
+					var direction := signf(b.y-points[points.size()-3].y)
+					if i == 0:
+						direction = -direction
+					if not is_zero_approx(direction):
+						draw_colored_polygon(PackedVector2Array([tip,tip+Vector2(-2,-5*direction),tip+Vector2(2,-5*direction)]),_ink("text_bright"))
+
+	func _local_bank(i: int, rect: Rect2) -> void:
+		var labels: Array = ["RDY","TRK","RF","LINK"] if i < 2 else ["RDY","CARR","LINK"]
+		var states: Array = [_ready_unit(i),_tracking(i),_carrier(i),_linked(i)] if i < 2 else [_ready_unit(i),_carrier(i),_linked(i)]
+		if fixture == 3 and i < 2:
+			labels[3] = "PAIR"
+			if i == 0:
+				labels[2] = "TX"
+				states[2] = true
+		var width := rect.size.x/float(labels.size())
+		for j in range(labels.size()):
+			D.draw_annunciator(self,Rect2(rect.position+Vector2(float(j)*width,0),Vector2(width-2,rect.size.y)),labels[j],palette_id,"accent" if states[j] else "",9,true)
+
+	func _art_observation(i: int) -> void:
+		draw_texture_rect(ART[KINDS[i]],_art_rect(i),false,_ink("text_bright") if _ready_unit(i) else Color(_ink("muted"),0.8))
+		if _carrier(i):
+			var origin := _art_point(i,Geometry.GEOMETRY[KINDS[i]].anchors.rf_origin)
+			if i >= 2:
+				draw_arc(origin,7,PI,TAU,12,_ink("accent"),1.0,true)
+			else:
+				var axis := _art_point(i,Geometry.GEOMETRY[KINDS[i]].anchors.rf_axis)-origin
+				var direction := axis.normalized()
+				draw_line(origin,origin+direction*15+direction.orthogonal()*5,_ink("accent"),1.0,true)
+				draw_line(origin,origin+direction*15-direction.orthogonal()*5,_ink("accent"),1.0,true)
+		if selected == i:
+			var poly := PackedVector2Array()
+			for xy in Geometry.GEOMETRY[KINDS[i]].regions.selection_region:
+				poly.append(_art_point(i,xy))
+			if not poly.is_empty():
+				poly.append(poly[0])
+				draw_polyline(poly,_ink("accent"),1.3,true)
+
+	func _alternate_antenna(i: int) -> void:
+		var b := _bay(i)
+		var anchor := _anchor(i)
+		var port := _port(i)
+		if variant == 2:
+			draw_line(b.position+Vector2(138,62),b.position+Vector2(138,208),_ink("border"))
+			draw_line(b.position+Vector2(142,109),b.position+Vector2(226,109),_ink("border_bright"))
+			draw_polyline(PackedVector2Array([anchor,Vector2(anchor.x,250),Vector2(port.x,250),port]),_ink("border"),1.0,true)
+			_art_observation(i)
+			_text(Rect2(b.position+Vector2(8,191),Vector2(126,13)),_target(i),10,"text_bright")
+			_text(Rect2(b.position+Vector2(8,205),Vector2(126,13)),_inhibitor(i),9,"alert_caution" if not _ready_unit(i) else "muted")
+			_local_bank(i,Rect2(b.position+Vector2(5,214),Vector2(138,17)))
+			_text(Rect2(b.position+Vector2(167,213),Vector2(59,16)),"DATA PORT",9,"muted")
+			if i >= 2:
+				D.draw_equipment_designation(self,Rect2(b.position+Vector2(6,37),Vector2(130,16)),"HF" if i == 2 else "VHF","LONG RANGE" if i == 2 else "REGIONAL",palette_id)
+			if fixture == 3 and i == 1:
+				_text(_command_rect(i,3),"SAT-LR PAIR",9,"accent")
+				_text(_command_rect(i,4),"CTRL SAT-01",9,"muted")
+			return
+		if variant == 3:
+			draw_polyline(PackedVector2Array([anchor,Vector2(anchor.x,b.end.y-9),port]),_ink("border"),1.0,true)
+			_art_observation(i)
+			_local_bank(i,Rect2(b.position+Vector2(86,95),Vector2(148,17)))
+			if i >= 2:
+				_text(Rect2(b.position+Vector2(86,35),Vector2(148,17)),"HF / LONG RANGE" if i == 2 else "VHF / REGIONAL",10,"muted")
+		else:
+			draw_polyline(PackedVector2Array([anchor,Vector2(anchor.x,b.end.y-7),Vector2(port.x,b.end.y-7),port]),_ink("border"),1.0,true)
+			_art_observation(i)
+			_local_bank(i,Rect2(b.position+Vector2(98,43),Vector2(138,17)))
+			_text(Rect2(b.position+Vector2(98,63),Vector2(140,16)),_inhibitor(i),9,"alert_caution" if not _ready_unit(i) else "muted")
+			if i >= 2:
+				_text(Rect2(b.position+Vector2(242,4),Vector2(148,18)),"HF / LONG RANGE" if i == 2 else "VHF / REGIONAL",10,"muted")
+			_text(Rect2(b.position+Vector2(245,68),Vector2(124,15)),"DATA PORT",9,"muted")
+		if fixture == 3 and i == 1:
+			_text(_command_rect(i,3),"LR PAIR",9,"accent")
+			_text(_command_rect(i,4),"CTRL 01",9,"muted")
+
 	func _antenna(i: int) -> void:
+		if variant >= 2:
+			_alternate_antenna(i)
+			return
 		var x := float(i) * 240.0
 		var bay := _bay(i)
 		draw_line(Vector2(x+158, 103), Vector2(x+158, 252), _ink("border"))
@@ -504,6 +657,9 @@ class OverviewStudy:
 
 	func _rack_panel(i: int) -> void:
 		var bay := _bay(i)
+		if variant >= 3:
+			_broad_rack(i,bay)
+			return
 		var stack := _rack_stack_x()
 		var well := stack-2.0
 		draw_line(bay.position+Vector2(well,4), bay.position+Vector2(well,135), _ink("border"))
@@ -512,8 +668,21 @@ class OverviewStudy:
 		_text(Rect2(bay.position+Vector2(stack+4,48), Vector2(_rack_stack_width()-4,13)), "0.10 kW DEL", 10)
 		_text(Rect2(bay.position+Vector2(stack+4,63), Vector2(_rack_stack_width()-4,13)), "0.10 kW REQ", 10, "muted")
 		for n in range(6):
-			draw_rect(Rect2(bay.position+Vector2(stack+4+float(n%3)*(21 if variant == 4 else 23),82+floorf(float(n)/3.0)*12), Vector2(18,8)), _ink("accent" if n < 3 else "border"), n < 3)
+			draw_rect(Rect2(bay.position+Vector2(stack+4+float(n%3)*23,82+floorf(float(n)/3.0)*12), Vector2(18,8)), _ink("accent" if n < 3 else "border"), n < 3)
 		_text(Rect2(bay.position+Vector2(stack+6,99), Vector2(_rack_stack_width()-8,12)), "RESERVED" if _owner(i) != "FREE" else "AVAILABLE", 9, "muted")
+
+	func _broad_rack(i: int, bay: Rect2) -> void:
+		var anchor := _anchor(i)
+		var port := _port(i)
+		draw_polyline(PackedVector2Array([port,Vector2(port.x+12,port.y),Vector2(port.x+12,anchor.y),anchor]),_ink("border"),1.0,true)
+		draw_texture_rect(ART["processor"],_art_rect(i),false,_ink("text_bright"))
+		var stack := 130.0 if variant == 3 else 94.0
+		var width := 190.0 if variant == 3 else 90.0
+		_text(Rect2(bay.position+Vector2(stack,49),Vector2(width,12)),"0.10 kW DEL / REQ" if variant == 3 else "0.10 / 0.10 kW",10)
+		_text(Rect2(bay.position+Vector2(stack,63),Vector2(width,12)), "RESERVED" if _owner(i) != "FREE" else "AVAILABLE",9,"accent" if _owner(i) != "FREE" else "muted")
+		if variant == 3:
+			for n in range(6):
+				draw_rect(Rect2(bay.position+Vector2(stack+float(n%3)*23,81+floorf(float(n)/3.0)*12),Vector2(18,8)),_ink("accent" if n < 3 else "border"),n < 3)
 
 	func _register_rows(rect: Rect2, rows: Array) -> void:
 		for j in range(rows.size()):
@@ -521,43 +690,37 @@ class OverviewStudy:
 			_text(Rect2(rect.position+Vector2(7, 18+float(j)*15), Vector2(rect.size.x-14, 14)), row[0], 10, row[1])
 
 	func _info_rect() -> Rect2:
-		return Rect2(324,305,190,131) if variant == 4 else Rect2(372,305,216 if variant == 0 else 174,131)
+		if variant == 3:
+			return Rect2(4,305,300,131)
+		if variant == 4:
+			return Rect2(706,44,250,131)
+		return Rect2(372,305,216 if variant == 0 else 174,131)
 
 	func _matrix_rect() -> Rect2:
-		return Rect2(518,305,156,131) if variant == 4 else Rect2(592 if variant == 0 else 550,305,156,131)
+		if variant == 3:
+			return Rect2(308,305,156,131)
+		if variant == 4:
+			return Rect2(510,256,156,131)
+		return Rect2(592 if variant == 0 else 550,305,156,131)
 
 	func _matrix_cell(index: int) -> Rect2:
 		if variant == 0:
 			return D.compact_matrix_cell(index)
-		# Five taller lenses occupy the former legend strip; keep the two columns.
 		return Rect2(4+floori(float(index)/5.0)*75,17+(index%5)*22,73,21)
 
 	func _traffic_rect() -> Rect2:
+		if variant == 3:
+			return Rect2(468,305,240,109)
 		if variant == 4:
-			return Rect2(678,305,278,53)
+			return Rect2(706,180,122,234)
 		return Rect2(752,305,204,131) if variant == 0 else Rect2(710,305,118,109)
 
 	func _download_rect() -> Rect2:
-		return Rect2(678,361,278,53) if variant == 4 else Rect2(832,305,124,109)
-
-	func _stacked_activity(traffic: Rect2, download: Rect2) -> void:
-		if fixture == 1:
-			var second_x := traffic.position.x+traffic.size.x*0.5
-			draw_line(Vector2(second_x,traffic.position.y+16),Vector2(second_x,traffic.end.y-3),_ink("border"))
-			_text(Rect2(traffic.position+Vector2(7,18),Vector2(128,14)), "SAT-01 / NATIVE TX", 10, "text_bright")
-			_text(Rect2(traffic.position+Vector2(7,33),Vector2(128,14)), "384 / 768 B", 10)
-			_text(Rect2(second_x+7,traffic.position.y+18,128,14), "HF-01 / ROUTED RX", 10, "text_bright")
-			_text(Rect2(second_x+7,traffic.position.y+33,128,14), "1.5 / 4 KiB", 10)
-			_text(Rect2(download.position+Vector2(7,18),Vector2(133,14)), "RLY-01 / FILE", 10, "text_bright")
-			_text(Rect2(download.position+Vector2(7,33),Vector2(133,14)), "RX 1.5 / 4 KiB", 10)
-			_text(Rect2(download.position+Vector2(145,18),Vector2(125,14)), "ACTIVE / 37.5%", 10, "accent")
-			D.draw_progress(self, Rect2(download.position+Vector2(145,35),Vector2(125,9)), 0.375, palette_id, 14)
-		elif fixture == 3:
-			_register_rows(traffic, [["SAT-LR / NATIVE DIAG","text_bright"],["WAIT ACK / RX SAT-02","muted"]])
-			_register_rows(download, [["NO ACTIVE JOB","muted"]])
-		else:
-			_register_rows(traffic, [["NO ACTIVE EXCHANGES","muted"]])
-			_register_rows(download, [["NO ACTIVE JOB","muted"]])
+		if variant == 3:
+			return Rect2(712,305,244,109)
+		if variant == 4:
+			return Rect2(832,180,124,234)
+		return Rect2(832,305,124,109)
 
 	func _registers() -> void:
 		var info := _info_rect()
@@ -595,25 +758,22 @@ class OverviewStudy:
 				_register_rows(traffic, [["SAT-LR / NATIVE DIAG","text_bright"],["WAIT ACK","text"],["TX SAT-01 / RX SAT-02","muted"]])
 			else:
 				_register_rows(traffic, [["NO ACTIVE EXCHANGES","muted"]])
-		elif variant == 4:
-			var download := _download_rect()
-			_frame(download, "DOWNLOADS")
-			_stacked_activity(traffic, download)
 		else:
 			var download := _download_rect()
 			_frame(download, "DOWNLOADS")
 			if fixture == 1:
 				_register_rows(traffic, [["SAT-01 / TX","text_bright"],["384 / 768 B","text"],["HF-01 / RX","text_bright"],["1.5 KiB","text"]])
 				_register_rows(download, [["RLY-01 / FILE","text_bright"],["RX 1.5 / 4 KiB","text"],["ACTIVE","accent"]])
-				D.draw_progress(self, Rect2(840,380,108,10), 0.375, palette_id, 12)
+				D.draw_progress(self, Rect2(download.position+Vector2(8,75),Vector2(download.size.x-16,10)), 0.375, palette_id, 12)
 			elif fixture == 3:
 				_register_rows(traffic, [["SAT-LR / DIAG","text_bright"],["WAIT ACK","text"],["RX SAT-02","muted"]])
 				_register_rows(download, [["NO ACTIVE JOB","muted"]])
 			else:
 				_register_rows(traffic, [["NO EXCHANGES","muted"]])
 				_register_rows(download, [["NO ACTIVE JOB","muted"]])
-		_frame(Rect2(info.position.x,436,956-info.position.x,14))
-		_text(Rect2(info.position.x+8,436,948-info.position.x,14), feedback, 9, "muted")
+		var feedback_x := 510.0 if variant == 4 else info.position.x
+		_frame(Rect2(feedback_x,436,956-feedback_x,14))
+		_text(Rect2(feedback_x+8,436,948-feedback_x,14), feedback, 9, "muted")
 
 	func _draw() -> void:
 		draw_rect(Rect2(Vector2.ZERO, CANVAS), _ink("background"))
@@ -634,7 +794,7 @@ class OverviewStudy:
 			var state := "READY" if _ready_unit(i) else "FAULT"
 			faces.append(D.faceplate_plan(_face(i), i >= 4, identity, state, context, palette_id, "accent" if _ready_unit(i) else "alert_caution", _ink("text"), selected == i, BaseButton.DRAW_NORMAL))
 		D.draw_faceplate_bank(self, faces)
-		for i in range(2):
+		for i in range(2 if variant < 3 else 0):
 			var face := _face(i)
 			var layout := D.faceplate_layout(face.size, false)
 			var well: Rect2 = layout.status_face

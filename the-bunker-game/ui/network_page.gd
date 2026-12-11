@@ -84,6 +84,16 @@ class NetworkMap extends Control:
 	var _backdrop_key: Array = []
 	var _frame_key: Array = []
 	var _ground_layer: Node2D
+	# Spatially bounded CanvasItems allow native canvas culling without
+	# changing visibility or rebuilding geometry at viewport crossings.
+	const GROUND_REGION_WIDTH := 240.0
+	const GROUND_REGION_COUNT := 12
+	var _line_regions: Array[Node2D] = []
+	var _post_regions: Array[Node2D] = []
+	var _mark_regions: Array[Node2D] = []
+	var _line_region_keys: Array = []
+	var _post_region_keys: Array = []
+	var _mark_region_keys: Array = []
 	# Low-contrast, noninteractive ground infrastructure is retained in
 	# panorama coordinates. Only contextual routes remain viewport-drawn.
 	var _ground_lines_layer: Node2D
@@ -230,6 +240,7 @@ class NetworkMap extends Control:
 		_ground_layer.name = "GroundInstallationMarks"
 		add_child(_ground_layer)
 		_ground_layer.draw.connect(_draw_ground)
+		_create_ground_regions()
 		_orbital_layer = Node2D.new()
 		_orbital_layer.name = "FixedOrbitalMarks"
 		add_child(_orbital_layer)
@@ -269,6 +280,8 @@ class NetworkMap extends Control:
 		# A layer that drew at zero size may have no retained commands yet.
 		if is_instance_valid(_ground_layer):
 			_ground_layer.queue_redraw()
+		for layer in _post_regions + _mark_regions:
+			layer.queue_redraw()
 		_sync_traffic_geometry()
 
 	func _clear_hits() -> void:
@@ -621,53 +634,53 @@ class NetworkMap extends Control:
 				target.draw_line(corner, corner - Vector2(x * 7, 0), ink, 2.0)
 				target.draw_line(corner, corner - Vector2(0, y * 7), ink, 2.0)
 
-	func _ground_shape(points: PackedVector2Array, ink: Color, fill: Color) -> void:
-		_ground_layer.draw_colored_polygon(points, fill)
+	func _ground_shape(points: PackedVector2Array, ink: Color, fill: Color, target: CanvasItem) -> void:
+		target.draw_colored_polygon(points, fill)
 		points.append(points[0])
-		_ground_layer.draw_polyline(points, ink, 1.5, true)
+		target.draw_polyline(points, ink, 1.5, true)
 
-	func _draw_ground_glyph(kind: String, p: Vector2, ink: Color, fill: Color) -> void:
+	func _draw_ground_glyph(kind: String, p: Vector2, ink: Color, fill: Color, target: CanvasItem) -> void:
 		match kind:
 			"MERIDIAN":
-				_ground_shape(PackedVector2Array([p+Vector2(0,-17),p+Vector2(17,0),p+Vector2(0,17),p+Vector2(-17,0)]),ink,fill)
-				_ground_layer.draw_polyline(PackedVector2Array([p+Vector2(-8,6),p+Vector2(-8,-6),p,p+Vector2(8,-6),p+Vector2(8,6)]),ink,2.0,true)
+				_ground_shape(PackedVector2Array([p+Vector2(0,-17),p+Vector2(17,0),p+Vector2(0,17),p+Vector2(-17,0)]),ink,fill,target)
+				target.draw_polyline(PackedVector2Array([p+Vector2(-8,6),p+Vector2(-8,-6),p,p+Vector2(8,-6),p+Vector2(8,6)]),ink,2.0,true)
 			"OBSERVATORY":
-				_ground_layer.draw_circle(p,15,fill)
-				_ground_layer.draw_arc(p,15,0,TAU,32,ink,1.5,true)
-				_ground_layer.draw_arc(p,7,0,TAU,20,ink,1.3,true)
+				target.draw_circle(p,15,fill)
+				target.draw_arc(p,15,0,TAU,32,ink,1.5,true)
+				target.draw_arc(p,7,0,TAU,20,ink,1.3,true)
 				for v in [Vector2.LEFT,Vector2.RIGHT,Vector2.UP,Vector2.DOWN]:
-					_ground_layer.draw_line(p+v*7,p+v*15,ink,1.3)
+					target.draw_line(p+v*7,p+v*15,ink,1.3)
 			"RESEARCH", "LOGISTICS":
 				var rect := Rect2(p-Vector2(15,13),Vector2(30,26))
-				_ground_layer.draw_rect(rect,fill)
-				_ground_layer.draw_rect(rect,ink,false,1.5)
-				_ground_layer.draw_line(p+Vector2(-15,-4),p+Vector2(15,-4),ink,1.2)
+				target.draw_rect(rect,fill)
+				target.draw_rect(rect,ink,false,1.5)
+				target.draw_line(p+Vector2(-15,-4),p+Vector2(15,-4),ink,1.2)
 				if kind == "LOGISTICS":
 					for x in [-5,5]:
-						_ground_layer.draw_line(p+Vector2(x,-13),p+Vector2(x,13),ink,1.2)
+						target.draw_line(p+Vector2(x,-13),p+Vector2(x,13),ink,1.2)
 				else:
-					_ground_layer.draw_rect(Rect2(p-Vector2(6,4),Vector2(12,13)),ink,false,1.2)
-					_ground_layer.draw_line(p+Vector2(-6,3),p+Vector2(6,3),ink,1.2)
+					target.draw_rect(Rect2(p-Vector2(6,4),Vector2(12,13)),ink,false,1.2)
+					target.draw_line(p+Vector2(-6,3),p+Vector2(6,3),ink,1.2)
 			"CONTROL":
-				_ground_shape(PackedVector2Array([p+Vector2(-8,-14),p+Vector2(8,-14),p+Vector2(16,0),p+Vector2(8,14),p+Vector2(-8,14),p+Vector2(-16,0)]),ink,fill)
-				_ground_layer.draw_rect(Rect2(p-Vector2(6,6),Vector2(12,12)),ink,false,1.4)
+				_ground_shape(PackedVector2Array([p+Vector2(-8,-14),p+Vector2(8,-14),p+Vector2(16,0),p+Vector2(8,14),p+Vector2(-8,14),p+Vector2(-16,0)]),ink,fill,target)
+				target.draw_rect(Rect2(p-Vector2(6,6),Vector2(12,12)),ink,false,1.4)
 			"MILITARY":
-				_ground_shape(PackedVector2Array([p+Vector2(-14,-14),p+Vector2(14,-14),p+Vector2(14,5),p+Vector2(0,16),p+Vector2(-14,5)]),ink,fill)
+				_ground_shape(PackedVector2Array([p+Vector2(-14,-14),p+Vector2(14,-14),p+Vector2(14,5),p+Vector2(0,16),p+Vector2(-14,5)]),ink,fill,target)
 				for y in [-5,2]:
-					_ground_layer.draw_line(p+Vector2(-7,y),p+Vector2(7,y),ink,1.5)
+					target.draw_line(p+Vector2(-7,y),p+Vector2(7,y),ink,1.5)
 			"WEATHER":
-				_ground_layer.draw_circle(p, 15, fill)
-				_ground_layer.draw_arc(p, 15, 0, TAU, 32, ink, 1.6, true)
-				_ground_layer.draw_polyline(PackedVector2Array([p+Vector2(-10,3), p+Vector2(-5,-4), p, p+Vector2(5,5), p+Vector2(10,-3)]), ink, 1.5, true)
+				target.draw_circle(p, 15, fill)
+				target.draw_arc(p, 15, 0, TAU, 32, ink, 1.6, true)
+				target.draw_polyline(PackedVector2Array([p+Vector2(-10,3), p+Vector2(-5,-4), p, p+Vector2(5,5), p+Vector2(10,-3)]), ink, 1.5, true)
 			_:
 				var shape := PackedVector2Array([p+Vector2(0,-16), p+Vector2(15,12), p+Vector2(-15,12)])
-				_ground_layer.draw_colored_polygon(shape, fill)
+				target.draw_colored_polygon(shape, fill)
 				shape.append(shape[0])
-				_ground_layer.draw_polyline(shape, ink, 1.6, true)
-				_ground_layer.draw_line(p + Vector2(0,-7), p + Vector2(0,7), ink, 1.3)
-				_ground_layer.draw_line(p + Vector2(-6,2), p + Vector2(6,2), ink, 1.3)
+				target.draw_polyline(shape, ink, 1.6, true)
+				target.draw_line(p + Vector2(0,-7), p + Vector2(0,7), ink, 1.3)
+				target.draw_line(p + Vector2(-6,2), p + Vector2(6,2), ink, 1.3)
 				if kind == "GATEWAY":
-					_ground_layer.draw_arc(p+Vector2(0,-7),8,0.2,PI-0.2,16,ink,1.4,true)
+					target.draw_arc(p+Vector2(0,-7),8,0.2,PI-0.2,16,ink,1.4,true)
 
 	# A retained bridge may belong to a previously tracked target or rack.
 	func bridge_uses_current_uplink(bridge: Dictionary, uplink: String) -> bool:
@@ -771,6 +784,101 @@ class NetworkMap extends Control:
 			b += offset
 		return [a,b]
 
+
+	# Each region owns its native draw list and its exact visible-content
+	# dependency key. Region coordinates remain in the common panorama.
+	# Long segments are assigned once; the engine's actual item bounds
+	# include the entire segment, not merely its midpoint's region.
+	func _ground_region(x: float) -> int:
+		return clampi(floori(x / GROUND_REGION_WIDTH), 0, GROUND_REGION_COUNT-1)
+
+	func _create_ground_regions() -> void:
+		for i in range(GROUND_REGION_COUNT):
+			var layer := Node2D.new()
+			layer.name = "GroundLines%02d" % i
+			_ground_lines_layer.add_child(layer)
+			_line_regions.append(layer)
+			_line_region_keys.append([])
+			layer.draw.connect(_draw_line_region.bind(i))
+		# Keep every post/association below the installation glyphs.
+		for i in range(GROUND_REGION_COUNT):
+			var layer := Node2D.new()
+			layer.name = "GroundPosts%02d" % i
+			_ground_layer.add_child(layer)
+			_post_regions.append(layer)
+			_post_region_keys.append([])
+			layer.draw.connect(_draw_mark_region.bind(i,true))
+		for i in range(GROUND_REGION_COUNT):
+			var layer := Node2D.new()
+			layer.name = "GroundMarks%02d" % i
+			_ground_layer.add_child(layer)
+			_mark_regions.append(layer)
+			_mark_region_keys.append([])
+			layer.draw.connect(_draw_mark_region.bind(i,false))
+
+	func _empty_region_keys() -> Array:
+		var result: Array = []
+		for i in range(GROUND_REGION_COUNT):
+			result.append([palette_id])
+		return result
+
+	func _update_region_keys(next: Array, current: Array, layers: Array[Node2D]) -> void:
+		for i in range(layers.size()):
+			if current[i] != next[i]:
+				current[i] = next[i]
+				layers[i].queue_redraw()
+
+	func _sync_line_regions() -> void:
+		if _line_regions.is_empty():
+			return
+		var keys := _empty_region_keys()
+		for record in _retained_ground_ids.values():
+			var center: Vector2 = (record[0]+record[1])*0.5
+			keys[_ground_region(center.x)].append([record,1.2])
+		for record in _retained_native_lines:
+			var center: Vector2 = (record[0]+record[1])*0.5
+			keys[_ground_region(center.x)].append([record,1.0])
+		_update_region_keys(keys,_line_region_keys,_line_regions)
+
+	func _sync_mark_regions(key: Array) -> void:
+		if _mark_regions.is_empty():
+			return
+		var posts := _empty_region_keys()
+		var marks := _empty_region_keys()
+		if snapshot.get("authored_layout", false):
+			for i in range(1,key.size()):
+				var record: Array = key[i]
+				var id: String = record[0]
+				if id == "MERIDIAN":
+					marks[_ground_region(ground_anchor(id).x)].append(record)
+				elif snapshot.get("monitoring_posts",{}).has(id):
+					var p: Vector2 = record[1]
+					posts[_ground_region(p.x)].append(record)
+				else:
+					var p: Vector2 = record[2]
+					marks[_ground_region(p.x)].append(record)
+		_update_region_keys(posts,_post_region_keys,_post_regions)
+		_update_region_keys(marks,_mark_region_keys,_mark_regions)
+
+	func _draw_line_region(index: int) -> void:
+		var capture: Profiler = draw_profiler_source.call() if draw_profiler_source.is_valid() else null
+		if capture != null:
+			capture.begin_scope("ui.network_draw_retained_ground_lines")
+		var key: Array = _line_region_keys[index]
+		for i in range(1,key.size()):
+			_draw_retained_ground_line(key[i][0],key[i][1],_line_regions[index])
+		if capture != null:
+			capture.end_scope()
+
+	func _draw_mark_region(index: int, posts: bool) -> void:
+		var key: Array = _post_region_keys[index] if posts else _mark_region_keys[index]
+		if key.size() <= 1 or not snapshot.get("authored_layout",false):
+			return
+		var ids := {}
+		for i in range(1,key.size()):
+			ids[key[i][0]] = true
+		_draw_ground_items(_post_regions[index] if posts else _mark_regions[index],ids)
+
 	func _sync_ground_lines_transform() -> void:
 		if not is_instance_valid(_ground_lines_layer):
 			return
@@ -834,25 +942,18 @@ class NetworkMap extends Control:
 			_ground_lines_key = key
 			_retained_ground_ids = retained
 			_retained_native_lines = native
-			_ground_lines_layer.queue_redraw()
+			_sync_line_regions()
 
 	func _draw_ground_lines() -> void:
-		var capture: Profiler = draw_profiler_source.call() if draw_profiler_source.is_valid() else null
-		if capture != null:
-			capture.begin_scope("ui.network_draw_retained_ground_lines")
-		for record in _retained_ground_ids.values():
-			_draw_retained_ground_line(record,1.2)
-		for record in _retained_native_lines:
-			_draw_retained_ground_line(record,1.0)
-		if capture != null:
-			capture.end_scope()
+		# Transform container only. Regional children own the authored list.
+		pass
 
-	func _draw_retained_ground_line(record: Array, width: float) -> void:
+	func _draw_retained_ground_line(record: Array, width: float, target: CanvasItem) -> void:
 		var ink := Colors.color(palette_id,record[3])
 		if record[2] == "HF":
-			_dash(record[0],record[1],ink,width,7.0,_ground_lines_layer)
+			_dash(record[0],record[1],ink,width,7.0,target)
 		else:
-			_ground_lines_layer.draw_line(record[0],record[1],ink,width,true)
+			target.draw_line(record[0],record[1],ink,width,true)
 
 	func _draw() -> void:
 		if snapshot.is_empty() or size.x <= 0.0 or size.y <= 0.0:
@@ -1017,9 +1118,14 @@ class NetworkMap extends Control:
 		var key := _ground_signature()
 		if key != _ground_key:
 			_ground_key = key
+			_sync_mark_regions(key)
 			_ground_layer.queue_redraw()
 
 	func _draw_ground() -> void:
+		if not snapshot.get("authored_layout", false):
+			_draw_ground_items(_ground_layer,{})
+
+	func _draw_ground_items(target: CanvasItem, ids: Dictionary) -> void:
 		if snapshot.is_empty() or size.x <= 0.0 or size.y <= 0.0:
 			return
 		var capture: Profiler = draw_profiler_source.call() if draw_profiler_source.is_valid() else null
@@ -1032,28 +1138,32 @@ class NetworkMap extends Control:
 		var accent := Colors.color(palette_id, "accent")
 		var warning := Colors.color(palette_id, "warning")
 		var fill := Colors.color(palette_id, "panel")
-		if authored or crop.has_point(ground_point("MERIDIAN")):
+		if (authored and ids.has("MERIDIAN")) or (not authored and crop.has_point(ground_point("MERIDIAN"))):
 			var anchor := ground_anchor("MERIDIAN")
 			var station_rect := _station_rect()
 			station_rect.position += Vector2(pan,0)
 			if snapshot.get("authored_layout", false):
-				_draw_ground_glyph("MERIDIAN",anchor,bright,fill)
+				_draw_ground_glyph("MERIDIAN",anchor,bright,fill,target)
 			else:
-				_ground_layer.draw_texture_rect(STATION, station_rect, false, bright)
-			_label(anchor + Vector2(-33, 28 if snapshot.get("authored_layout", false) else 22), "MERIDIAN", bright, 13 if snapshot.get("authored_layout", false) else 15, _ground_layer)
+				target.draw_texture_rect(STATION, station_rect, false, bright)
+			_label(anchor + Vector2(-33, 28 if snapshot.get("authored_layout", false) else 22), "MERIDIAN", bright, 13 if snapshot.get("authored_layout", false) else 15, target)
 			if _hovering("node", "MERIDIAN"):
-				_brackets(station_rect.get_center(), 22 if snapshot.get("authored_layout", false) else 34, bright, _ground_layer)
+				_brackets(station_rect.get_center(), 22 if snapshot.get("authored_layout", false) else 34, bright, target)
 		# Post glyphs are purely static known geography, never hit targets or
 		# actual operating-status indicators.
 		for id in snapshot.get("monitoring_posts", {}):
+			if authored and not ids.has(id):
+				continue
 			var post: Dictionary = snapshot.monitoring_posts[id]
 			var p: Vector2 = post.anchor
 			if not authored and not crop.has_point(p-Vector2(pan,0)):
 				continue
 			var parent := ground_anchor(post.parent)
-			_ground_layer.draw_dashed_line(p,parent,muted,1.0,3.0,true)
-			_ground_shape(PackedVector2Array([p+Vector2(0,-4),p+Vector2(4,0),p+Vector2(0,4),p+Vector2(-4,0)]),muted,fill)
+			target.draw_dashed_line(p,parent,muted,1.0,3.0,true)
+			_ground_shape(PackedVector2Array([p+Vector2(0,-4),p+Vector2(4,0),p+Vector2(0,4),p+Vector2(-4,0)]),muted,fill,target)
 		for id in snapshot.nodes:
+			if authored and not ids.has(id):
+				continue
 			var node: Dictionary = snapshot.nodes[id]
 			if node.definition.kind == "ORBITAL" or not _shown.has(id) or (not authored and not crop.has_point(ground_point(id))):
 				continue
@@ -1062,27 +1172,27 @@ class NetworkMap extends Control:
 			var candidate: bool = id in eligible_nodes
 			var hovered := _hovering("node", id)
 			var ink := accent if node.status == "REACHABLE" else (warning if node.status == "NO REPLY" else muted)
-			_draw_ground_glyph(node.definition.kind, p, ink, fill)
+			_draw_ground_glyph(node.definition.kind, p, ink, fill,target)
 			if snapshot.get("authored_layout", false) and int(node.definition.get("dishes",0)) > 0:
-				_ground_layer.draw_arc(p+Vector2(17,-13),5,0,PI,12,ink,1.2,true)
-				_ground_layer.draw_line(p+Vector2(17,-13),p+Vector2(17,-6),ink,1.2)
+				target.draw_arc(p+Vector2(17,-13),5,0,PI,12,ink,1.2,true)
+				target.draw_line(p+Vector2(17,-13),p+Vector2(17,-6),ink,1.2)
 			if node.status == "REACHABLE":
-				_ground_layer.draw_arc(p, 21, 0, TAU, 40, ink, 1.2, true)
+				target.draw_arc(p, 21, 0, TAU, 40, ink, 1.2, true)
 			elif node.status == "STALE":
-				_ground_layer.draw_arc(p, 21, 0.2, PI-0.2, 16, ink, 1.3, true)
-				_ground_layer.draw_arc(p, 21, PI+0.2, TAU-0.2, 16, ink, 1.3, true)
+				target.draw_arc(p, 21, 0.2, PI-0.2, 16, ink, 1.3, true)
+				target.draw_arc(p, 21, PI+0.2, TAU-0.2, 16, ink, 1.3, true)
 			elif node.status == "NO REPLY":
-				_ground_layer.draw_line(p+Vector2(-22,-18),p+Vector2(-13,-9),ink,2)
-				_ground_layer.draw_line(p+Vector2(-22,-9),p+Vector2(-13,-18),ink,2)
+				target.draw_line(p+Vector2(-22,-18),p+Vector2(-13,-9),ink,2)
+				target.draw_line(p+Vector2(-22,-9),p+Vector2(-13,-18),ink,2)
 			if (selection_kind == "node" and selection_id == id) or hovered:
-				_brackets(p, 25, bright, _ground_layer)
+				_brackets(p, 25, bright, target)
 			if tail:
-				_ground_layer.draw_arc(p, 29.0, 0, TAU, 40, bright, 1.5, true)
+				target.draw_arc(p, 29.0, 0, TAU, 40, bright, 1.5, true)
 			elif candidate:
-				_brackets(p, 29.0, muted, _ground_layer)
-			_label(p + Vector2(-25, 28), id, ink, 13, _ground_layer)
+				_brackets(p, 29.0, muted, target)
+			_label(p + Vector2(-25, 28), id, ink, 13, target)
 			if not snapshot.get("authored_layout", false) or node.status != "KNOWN" or selection_id == id:
-				_label(p + Vector2(-29,42),node.status,ink,11, _ground_layer)
+				_label(p + Vector2(-29,42),node.status,ink,11, target)
 		if capture != null:
 			capture.end_scope()
 

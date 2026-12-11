@@ -263,17 +263,39 @@ func _test_commissioned_integration(manifest: Dictionary) -> void:
 	DirAccess.remove_absolute(ProjectSettings.globalize_path(directory))
 	check(station.network.remote_node_reading("RLY-05").observations.get("DISCOVER",{}).get("data",{}).get("services",[]) == ["STATUS"],"Mixed route actual service reply")
 	check(station.network.remote_node_reading(choice.site).observations.get("DISCOVER",{}).get("data",{}).get("services",[]) == ["STATUS"],"Orbital actual service reply")
-	# Involuntary loss on the native satellite, with ground traffic intact.
+	# Interrupt a real in-flight STATUS request, rather than only testing
+	# loss after the application has completed. Retain received evidence.
+	var prior_report: Dictionary = station.network.remote_node_reading(choice.site).node.report.duplicate(true)
+	check(session.network_command("query",choice.site).accepted,"Orbital STATUS request admitted before loss")
+	var in_flight := false
+	for i in range(20):
+		var progress: Dictionary = station.network.remote_node_reading(choice.site).status_progress
+		if progress.get("path",{}).get("uplink","") == "SAT-02":
+			in_flight = true
+			break
+		session.advance(1.0)
+	check(in_flight,"STATUS request active on actual orbital path before interruption")
 	check(station.external_world.set_beacon(choice.sat,false),"Inject beacon outage at live orbital target")
 	session.advance(1.0)
 	check(satellite.state == "LOST" and station.vhf_link.is_linked(),"Orbital loss isolated from ground native owner")
 	check(station.network.remote_node_reading(choice.site).node.status != "REACHABLE" and station.network.remote_node_reading("RLY-05").node.status == "REACHABLE","Only orbital evidence becomes unusable")
+	var interrupted := station.network.remote_node_reading(choice.site)
+	check(interrupted.status_progress.is_empty() and interrupted.node.report == prior_report,"Interrupted STATUS cannot publish a false reply")
+	check(str(station.network.readings().query_notices.get(choice.site,"")).contains("INTERRUPTED"),"Interrupted request has explicit operator outcome")
 	check(station.external_world.set_beacon(choice.sat,true),"Restore orbital beacon")
 	for i in range(30):
 		if satellite.state == "LINKED" and station.network.remote_node_reading(choice.site).node.status == "REACHABLE":
 			break
 		session.advance(1.0)
 	check(satellite.state == "LINKED" and station.network.remote_node_reading(choice.site).node.status == "REACHABLE","Retained intent reacquires and verifies same orbital route")
+	check(station.network.remote_node_reading(choice.site).status_progress.is_empty() and station.network.remote_node_reading(choice.site).node.report == prior_report,"Reacquisition does not silently retry interrupted application request")
+	check(session.network_command("query",choice.site).accepted,"Operator explicitly retries STATUS")
+	for i in range(20):
+		if station.network.remote_node_reading(choice.site).node.report != prior_report:
+			break
+		session.advance(1.0)
+	var report: Dictionary = station.network.remote_node_reading(choice.site).node.report
+	check(report != prior_report and report.get("source","") == choice.site,"Explicit retry obtains actual new remote report")
 	var remaining: int = station.external_world.predicted_remaining(choice.edge,station.scenario_seconds())
 	check(remaining > 0 and remaining < 1200,"Bounded remaining orbital window")
 	if remaining > 0 and remaining < 1200:

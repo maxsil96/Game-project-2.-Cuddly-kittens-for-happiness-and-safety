@@ -9728,9 +9728,12 @@ func _test_authored_playable_map() -> void:
 	check(draws.lines == 0, "Pure pan submits no retained ground line draw commands")
 	var edge_id: String = map._retained_ground_ids.keys()[0]
 	var edge: Dictionary = snapshot.edges[edge_id]
-	map.refresh(snapshot, [], "node", edge.a)
+	var now: int = state.scenario_seconds()
+	var current: Array[Dictionary] = state.satellites.contacts.timing_predictions(now)
+	var earlier: Array[Dictionary] = state.satellites.contacts.timing_predictions(now - 60)
+	map.refresh(snapshot, current, "node", edge.a, earlier)
 	check(not map._retained_ground_ids.has(edge_id), "Selected installation moves contextual connection to live pass")
-	map.refresh(snapshot, [], "node", "MERIDIAN")
+	map.refresh(snapshot, current, "node", "MERIDIAN", earlier)
 	check(map._ground_lines_key == line_key and map._retained_ground_ids.has(edge_id), "Returning to overview recovers retained linework")
 
 	for id in state.external_world.directory().nodes:

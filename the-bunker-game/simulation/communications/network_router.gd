@@ -63,6 +63,11 @@ const STATUS_LABELS := 2
 const WINDOW_LABELS := 1
 var _path_cache: Dictionary = {}
 var _path_cache_ready := false
+# A bounded cache of time-independent ground-only candidate scopes. Never
+# retains verification, actual conditions, busy state or orbital windows.
+var _permanent_ground_edges: Dictionary = {}
+var _ground_scope_cache: Dictionary = {}
+var force_uncached_ground_scopes_for_test := false
 # Successful structural proofs only. Exact detached value equality protects
 # against hash collisions; dynamic eligibility is never cached. The immutable
 # known directory is the only external dependency of these proofs.
@@ -95,11 +100,15 @@ func _rebuild_route_index() -> void:
 	_path_structure_cache.clear()
 	_adjacency.clear()
 	_zero_edge_bytes.clear()
+	_permanent_ground_edges.clear()
+	_ground_scope_cache.clear()
 	for node in _directory.nodes:
 		_adjacency[node] = []
 	for id in _directory.edges:
 		var edge: Dictionary = _directory.edges[id]
 		_zero_edge_bytes[id] = 0
+		if ConnectionRecords.edge_kind(_directory, id) == "GROUND" and edge.windows.is_empty() and not edge.has("orbital_id") and not edge.has("crosslink"):
+			_permanent_ground_edges[id] = true
 		_adjacency[edge.a].append(id)
 		if edge.b != edge.a:
 			_adjacency[edge.b].append(id)
@@ -720,7 +729,7 @@ func _search_scope(link: Dictionary, result: Dictionary, scope: Dictionary) -> v
 # per missing target and kind in an unordered scope.
 func _build_path_cache() -> void:
 	_path_cache.clear()
-	var candidates := reconstructed_candidates(_bindings)
+	var candidates := _reconstruct_candidates(_bindings)
 	for target in candidates:
 		var indexed := {}
 		for path in candidates[target]:
@@ -730,6 +739,42 @@ func _build_path_cache() -> void:
 
 # Pure batch planning from confirmed configuration and explicit bridges.
 func reconstructed_candidates(bindings: Dictionary) -> Dictionary:
+	# The public planner remains detached even when a scope is reused.
+	return _reconstruct_candidates(bindings).duplicate(true)
+
+func _merge_scope(result: Dictionary, selected: Dictionary) -> void:
+	for target in selected:
+		if not result.has(target):
+			result[target] = {}
+		result[target].merge(selected[target], true)
+
+func _ground_candidates(link: Dictionary, binding: Dictionary, confirmed: Dictionary, result: Dictionary) -> void:
+	# Empty-hop terrestrial scope cannot traverse an orbital edge. Timed
+	# ground fixtures or finite native contact keep the original search.
+	var ground := {}
+	var permanent := int(link.get("remaining", -1)) < 0
+	for edge in confirmed:
+		if _permanent_ground_edges.has(edge):
+			ground[edge] = true
+		elif ConnectionRecords.edge_kind(_directory, edge) == "GROUND":
+			permanent = false
+	if not permanent or force_uncached_ground_scopes_for_test:
+		_search_scope(link, result, {"confirmed": confirmed, "orbital_hops": []})
+		return
+	# Exact structural inputs, not hash equality. Duration ranking depends
+	# on the formatted sequence width even for a permanent route.
+	var key := {"binding": binding.duplicate(true), "rate": link.rate,
+		"latency": link.get("latency", 1), "width": maxi(6, str(_sequence + 1).length()),
+		"confirmed": ground}
+	var cached: Dictionary = _ground_scope_cache.get(link.id, {})
+	if cached.is_empty() or cached.key != key:
+		var selected := {}
+		_search_scope(link, selected, {"confirmed": ground, "orbital_hops": []})
+		cached = {"key": key, "selected": selected}
+		_ground_scope_cache[link.id] = cached
+	_merge_scope(result, cached.selected)
+
+func _reconstruct_candidates(bindings: Dictionary) -> Dictionary:
 	if profiler != null:
 		profiler.begin_scope("network.path_reconstruct")
 	var confirmed := configuration.confirmed_edges()
@@ -740,17 +785,15 @@ func reconstructed_candidates(bindings: Dictionary) -> Dictionary:
 		var binding: Dictionary = bindings.get(link.id, {})
 		if not ConnectionRecords.valid_binding(_directory, binding) or binding.uplink != link.id or binding.target != link.target:
 			continue
-		var scopes: Array = []
 		if ConnectionRecords.terrestrial_uplink(link.id):
-			scopes.append([])
+			_ground_candidates(link, binding, confirmed, result)
 		for bridge in configuration.active_bridges(binding):
-			scopes.append(bridge.orbital_hops)
-		for hops in scopes:
-			var scope := {"confirmed": confirmed, "orbital_hops": hops}
+			var scope := {"confirmed": confirmed, "orbital_hops": bridge.orbital_hops}
 			_search_scope(link, result, scope)
 	for target in result.keys():
 		result[target] = result[target].values()
-	# Paths belong only to this batch, not to an authoritative or reused cache.
+	# Internal paths are read-only derived values. Transport, observations and
+	# public candidate projections detach before retaining/exposing paths.
 	if profiler != null:
 		profiler.end_scope()
 	return result
@@ -2082,6 +2125,7 @@ func restore_state(snapshot: Dictionary, now: int, links: Array[Dictionary], bin
 	_prediction_time = -1
 	_prediction_cache.clear()
 	_path_structure_cache.clear()
+	_ground_scope_cache.clear()
 	_clear_path_cache()
 	return true
 

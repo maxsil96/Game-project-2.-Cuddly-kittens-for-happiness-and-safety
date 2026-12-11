@@ -244,6 +244,16 @@ func _test_loaded(size: int) -> void:
 	check(station.hf_link.is_linked() and station.vhf_link.is_linked(), "Loaded fixture linked")
 	var candidates := station.reconstructed_network_candidates()
 	check(candidates.has("SYN-%03d" % (size - 1)), "Loaded full ground chain routable")
+	# Reference and cached searches use the exact same immutable topology.
+	var target := "SYN-%03d" % (size - 1)
+	station.network.force_uncached_ground_scopes_for_test = true
+	var reference := station.reconstructed_network_candidates()
+	station.network.force_uncached_ground_scopes_for_test = false
+	check(candidates == reference, "Cached ground candidate identity/order equivalence")
+	if candidates.has(target):
+		candidates[target][0].rate = 1
+		check(station.reconstructed_network_candidates() == reference, "Caller cannot mutate retained candidates")
+
 	_measure("synthetic-loaded-%d" % size, station, 120)
 	var snapshot := station.export_state()
 	var partitioned := State.new(null, true, manifest)
@@ -261,8 +271,21 @@ func _test_loaded(size: int) -> void:
 		partitioned.advance(5.0)
 	var partition_usec := Time.get_ticks_usec() - start
 	start = Time.get_ticks_usec()
+	bulk.network.force_uncached_ground_scopes_for_test = true
 	bulk.advance(60.0)
 	var bulk_usec := Time.get_ticks_usec() - start
 	check(partitioned.export_state() == bulk.export_state(), "Loaded partition/bulk deterministic state")
 	check(partitioned.network.map_readings() == bulk.network.map_readings(), "Loaded map projection equivalence")
-	print("Authored loaded partition %d: 60 s in %.2f ms (5s batches), %.2f ms (bulk)" % [size, partition_usec / 1000.0, bulk_usec / 1000.0])
+	print("Authored loaded comparison %d: 60 s in %.2f ms (cached 5s batches), %.2f ms (uncached bulk)" % [size, partition_usec / 1000.0, bulk_usec / 1000.0])
+	# Pending disable is a local eligibility change even before ACK. Compare
+	# against the reference immediately and after an exact timed boundary.
+	var cut := "GROUND:HF:SYN-000:SYN-001"
+	check(not station.network.configuration.request_change(cut, "DISABLED").is_empty(), "Withdraw configured edge")
+	var changed := station.reconstructed_network_candidates()
+	station.network.force_uncached_ground_scopes_for_test = true
+	check(changed == station.reconstructed_network_candidates() and not changed.has(target), "Configuration change invalidates ground scope")
+	station.network.force_uncached_ground_scopes_for_test = false
+	station.refresh_communications_power()
+	station.advance(1.0)
+	check(not station.reconstructed_network_candidates().has(target), "Withdrawn link cannot return via cached scope")
+

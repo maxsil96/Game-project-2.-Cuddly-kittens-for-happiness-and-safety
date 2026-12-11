@@ -101,6 +101,9 @@ static func directory_for(catalogue: Catalogue = null, scenario_fixture: RefCoun
 func known_directory(catalogue: Catalogue, scenario_fixture: RefCounted = null) -> Dictionary:
 	return directory_for(catalogue, scenario_fixture, _authored_manifest, true)
 
+func has_authored_manifest() -> bool:
+	return not _authored_manifest.is_empty()
+
 func known_local_links() -> Dictionary:
 	if _authored_manifest.is_empty():
 		return {}

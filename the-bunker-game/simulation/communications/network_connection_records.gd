@@ -44,6 +44,9 @@ static func local_record(directory: Dictionary, edge_id: String, desired: String
 # Native equipment owners will validate current racks/targets/roles and supply
 # this descriptor; comparison alone is insufficient to re-enable a dormant bridge.
 # For HF channel is explicit; for SAT-LR transmitter identifies the paired roles.
+static func terrestrial_uplink(uplink: String) -> bool:
+	return uplink in ["HF-01", "VHF-01"]
+
 static func binding(directory: Dictionary, uplink: String, target: String, rack: String,
 		channel: String = "", transmitter: String = "") -> Dictionary:
 	var nodes: Dictionary = directory.get("nodes", {})
@@ -51,8 +54,15 @@ static func binding(directory: Dictionary, uplink: String, target: String, rack:
 		return {}
 	var orbital: bool = nodes[target].kind == "ORBITAL"
 	match uplink:
-		"HF-01":
-			if orbital or target != "RLY-01" or channel != "A" or not transmitter.is_empty():
+		"HF-01", "VHF-01":
+			if orbital or not transmitter.is_empty():
+				return {}
+			var definition: Dictionary = nodes[target]
+			if definition.has("ground_anchor"):
+				var band := "HF" if uplink == "HF-01" else "VHF"
+				if channel != target or band not in definition.get("local_bands", []):
+					return {}
+			elif uplink != "HF-01" or target != "RLY-01" or channel != "A":
 				return {}
 		"SAT-01", "SAT-02":
 			if not orbital or not channel.is_empty() or not transmitter.is_empty():
@@ -117,7 +127,7 @@ static func bridge_identity(directory: Dictionary, local_binding: Dictionary,
 			return {}
 		if kind == "ORBITAL":
 			orbital_hops.append([edge_id, node, next])
-	if local_binding.uplink == "HF-01" and orbital_hops.is_empty():
+	if terrestrial_uplink(local_binding.uplink) and orbital_hops.is_empty():
 		return {}
 	# Explicit ordered array makes the key independent of dictionary insertion
 	# order and avoids delimiter ambiguity. Store structured fields alongside it.
@@ -174,7 +184,7 @@ static func valid_bridge_record(directory: Dictionary, key: String, value: Varia
 		return false
 	if not valid_binding(directory, value.binding) or value.orbital_hops.size() >= directory.nodes.size():
 		return false
-	if value.binding.uplink == "HF-01" and value.orbital_hops.is_empty():
+	if terrestrial_uplink(value.binding.uplink) and value.orbital_hops.is_empty():
 		return false
 	var tail: String = value.binding.target
 	var seen_edges := {}

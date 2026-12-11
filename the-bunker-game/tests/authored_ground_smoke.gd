@@ -1,6 +1,7 @@
 extends SceneTree
 const Ground = preload("res://simulation/communications/authored_ground_directory.gd")
 const Records = preload("res://simulation/communications/network_connection_records.gd")
+const Radio = preload("res://simulation/communications/hf_link.gd")
 const Router = preload("res://simulation/communications/network_router.gd")
 const Catalogue = preload("res://simulation/communications/orbital_catalogue.gd")
 const Infrastructure = preload("res://simulation/communications/external_infrastructure.gd")
@@ -22,9 +23,11 @@ func _initialize() -> void:
 	actual_nodes["MIL-01"]["online"] = false
 	var edge := {"a": "RLY-01", "b": "MIL-01", "band": "HF", "rate": 128, "latency": 1}
 	var local := {"target": "RLY-01", "band": "VHF", "rate": 2048, "latency": 1}
+	var hf_local := {"target": "RLY-01", "band": "HF", "rate": 128, "latency": 1}
+	var hidden_local := {"target": "MIL-01", "band": "HF", "rate": 128, "latency": 1}
 	var manifest := {"actual": {"nodes": actual_nodes, "edges": {"HF": edge},
-		"local_links": {"VHF": local}, "posts": {}},
-		"initial_known": {"nodes": {"RLY-01": visible}, "edges": {}, "local_links": {"VHF": local}}}
+		"local_links": {"VHF": local, "HF": hf_local, "HIDDEN": hidden_local}, "posts": {}},
+		"initial_known": {"nodes": {"RLY-01": visible}, "edges": {}, "local_links": {"VHF": local, "HF": hf_local}}}
 	var actual := Ground.directory(manifest, false)
 	var known := Ground.directory(manifest, true)
 	check(actual.nodes.size() == 2 and known.nodes.size() == 1, "Known directory must omit hidden station")
@@ -59,5 +62,34 @@ func _initialize() -> void:
 	var state := router.export_state()
 	check(router.restore_state(state, 0, links), "Router restore uses authored historical directory")
 	check(not router.known_remote_node("MIL-01"), "Restore cannot disclose hidden station")
+	var hf := Radio.new(world, "HF-01")
+	var vhf := Radio.new(world, "VHF-01")
+	check(hf.available_channels() == ["RLY-01"] and not hf.configure_channel("MIL-01"), "Only known direct channels are selectable")
+	check(vhf.available_channels() == ["RLY-01"], "VHF channel derived from authored compatibility")
+	check(hf.configure_rack("NET-01") and vhf.configure_rack("NET-02"), "Independent rack assignments")
+	hf.refresh_local(true, true)
+	vhf.refresh_local(true, true)
+	check(hf.request_connect() and vhf.request_connect(), "Independent sessions acquire")
+	for second in range(1, 4):
+		hf.advance_interval(second)
+		vhf.advance_interval(second)
+	check(hf.is_linked() and vhf.is_linked(), "Both native radio sessions linked")
+	check(hf.network_uplink().rate == 128 and vhf.network_uplink().rate == 2048, "Provisional band rate separation")
+	var descriptors: Array[Dictionary] = [hf.network_binding_descriptor(), vhf.network_binding_descriptor()]
+	var bindings := router.connection_bindings(descriptors)
+	check(bindings.has("HF-01") and bindings.has("VHF-01"), "Both native bindings recognized")
+	check(Records.binding(known, "VHF-01", "MIL-01", "NET-01", "MIL-01").is_empty(), "Hidden binding rejected")
+	var radio_links: Array[Dictionary] = [hf.network_uplink(), vhf.network_uplink()]
+	router.refresh_local(3, radio_links)
+	router.reconcile_connection_bindings(bindings)
+	var candidates := router.reconstructed_candidates(bindings)
+	check(candidates.has("RLY-01") and candidates["RLY-01"].size() >= 2, "Both terrestrial direct routes need no orbital bridge")
+	check(vhf.restore_state(vhf.export_state(), 3), "VHF owner round trip")
+	check(hf.restore_state(hf.export_state(), 3), "HF owner round trip")
+	check(vhf.request_status(), "VHF status query")
+	for second in range(4, 10):
+		vhf.advance_interval(second)
+	check(vhf.readings().last_report.get("source") == "RLY-01", "VHF delivers source-specific status")
+	check(vhf.request_disconnect() and hf.is_linked(), "Dropping VHF leaves HF linked")
 	print("Authored ground smoke: %d failure(s)" % failures)
 	quit(0 if failures == 0 else 1)

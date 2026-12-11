@@ -445,6 +445,29 @@ Across eight plain cases, arithmetic means: FPS 49.99 → 49.82 (−0.34%); p95 
 
 No save-format increment (55); the new checks reject malformed custody, not legitimately completed repair state. Latest intended-runtime [smoke CI 48222083849](https://github.com/maxsil96/Game-project-2.-Cuddly-kittens-for-happiness-and-safety/actions/runs/48222083849) and [material benchmark CI 48222083864](https://github.com/maxsil96/Game-project-2.-Cuddly-kittens-for-happiness-and-safety/actions/runs/48222083864) both passed. Final two-hour continuations matched all 20 checkpoints and final full state/forecast; model work 8.855/8.560 s (instrumented uninterrupted/plain reconstructed). Ten-hour continuations matched all 100 checkpoints and final state/forecast; 41.757/42.351 s model work (862.13/850.04 steps/s), 5 ordinary + 5 emergency rack repairs, 50 scrap units accepted, 37 exports, all four racks at 100 and serialized snapshot 52,024 bytes. These are measurements on the final CI runner, not a controlled across-run speedup claim. Historical phase-I endurance verification remains valid evidence for its runtime; do not treat superseded/canceled workflow runs as passed. Retain automated workload, focused isolation, timing and headless endurance tools for future regressions; the dedicated CI workflow has a branch-scoped push trigger and manual dispatch, not a universal main timing gate. Broader static renderer experiments and shared station demand/Windows feeder-entry optimization are not new PR requirements. Owner approved presentation, accepted qualitative primary hardware smoke and explicitly waived a controlled cyberdeck benchmark. No merge without explicit owner approval.
 
+### Authored NETWORK and pan retention — PR #89
+
+The commissioned 43-site provisional layout expands the earlier small graph. Headless diagnostics (`tools/network_authoring/compile_network.py`, `res://tests/authored_scenario_smoke.gd`, optional `--scale`; see [tool README](tools/network_authoring/README.md)) compare legacy/owner idle, two active native radios, synthetic 25/50/100/200-site idle and configured 25/50-site chains. Timings are runner-specific, not target hardware acceptance; the earlier 40-site draft was used for initial measurements.
+
+| CI checkpoint | Legacy idle / owner idle / owner active (steps/s) | Configured 25 / 50-site map projection (ms) |
+| --- | --- | --- |
+| `a5e7e53` | 615.2 / 503.5 / 352.6 | Not measured |
+| `75ece2b` | 1049.6 / 931.8 / 770.6 | 7.931 / 18.482 |
+| `f8e5c11` | Same-run cache comparison below | 2.187 / 4.284 |
+
+Runner/shared-baseline variation prevents attributing raw cross-run gains entirely to optimization. Initial idle synthetic map projection was 2.379 ms at 25 sites and 16.381 ms at 200 sites. For `f8e5c11`, same-state cached 5 s batches versus forced-uncached bulk 60 s advancement took 163.37/206.55 ms (25 sites) and 493.13/580.54 ms (50 sites), with exact final authoritative state/map equivalence. Partitioning differs, so this is not a pure cache microbenchmark. Keep compatible-edge indexing, lazy byte budgets and bounded permanent ground candidate reuse; see [routing contract](COMMUNICATIONS_SYSTEM.md#routing-and-evidence). Loaded orbital/application concurrency and sleep wake-policy acceptance remain separate.
+
+Owner's ordinary laptop tests (subjective FPS overlay, not controlled captures):
+
+| Revision / approach | Idle FPS | Pan |
+| --- | --- | --- |
+| `dead73f` commissioned map | ~51 dense, nearly 60 elsewhere; 5x stabilizes | ~30, noticeable hitching |
+| `04c3697` retained ground lines | Not recorded | Improved, residual lag/hitching |
+| `410dac3` full panorama marks/terrain | ~27 most areas | Hitching largely gone |
+| `8b4105c` regional retention (runtime introduced in `f45abc9`) | ~40–50 stable | Hitching more or less gone |
+
+CI green at `8b4105c` (run 48705727812); owner accepts provisional map visuals and closes optimization for now. Large retained draw-list replay/culling is a plausible explanation for the idle regression and regional recovery, not isolated GPU evidence. The regional contract is in [COMMUNICATIONS_SYSTEM.md](COMMUNICATIONS_SYSTEM.md#network--reconstruction-and-further-development); exact assignment and no pan-triggered regional redraws are tested. Do not revert to full-panorama replay or start another broad optimization pass without concrete need. Final laptop/cyberdeck/desktop acceptance under representative gameplay, 5x, traffic and sleep remains outstanding. If needed, use matched on-device graphical attribution with existing profiler/runner, not repeated speculative renderer changes. No baking until design acceptance.
+
 ### Communications performance verification
 
 Use the same pinned engine and host as the prior low-end laptop measurements. Use uninstrumented 600-second bulk comparisons and separate instrumented profiles before and after a substantive change. Capture exact Git HEAD and keep the JSON/TXT reports. Do not compare instrumented times directly against uninstrumented throughput. Run the fixture regressions first; no host timing threshold in CI.

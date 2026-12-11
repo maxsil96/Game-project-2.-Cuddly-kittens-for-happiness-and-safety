@@ -29,6 +29,9 @@ func _initialize() -> void:
 	_test_repository_scope()
 	_test_mixed_and_orbital()
 	_test_draft(parsed)
+	# The committed scenario is the stable gameplay baseline, not the mutable draft.
+	if args[0].ends_with("authored_network.json"):
+		_test_commissioned_integration(parsed)
 	if "--scale" in args:
 		for size in [25, 50, 100, 200]:
 			_benchmark("synthetic-%d" % size, _scale_manifest(size), 120)
@@ -148,6 +151,137 @@ func _test_mixed_and_orbital() -> void:
 		links[0].remaining = int(local.seconds_remaining) - step
 		router.advance_interval(now + step, links)
 	check(router.remote_node_reading("GTE-A").node.status != "REACHABLE", "Orbital route loses evidence after dish fault")
+
+# A bounded representative full-station workload. No injected linked
+# uplinks, seeded ACKs, synthetic graph or hidden repository content.
+func _test_commissioned_integration(manifest: Dictionary) -> void:
+	var session := Session.new(null, false, manifest)
+	var station := session.state
+	# Keep the fixture independent of initial icing; actual drive, RF,
+	# rack reservation, electrical supply and registration still run.
+	station.environment.set_conditions(5.0,0.0)
+	var known := station.external_world.known_directory(station.known_orbits)
+	var initial := station.scenario_seconds()
+	var choice := {}
+	# Pick the first sustained known local/remote overlap after enough time
+	# for mechanical acquisition. Do not prescribe an orbital identity.
+	for offset in range(180,601,20):
+		for edge_id in known.edges:
+			var edge: Dictionary = known.edges[edge_id]
+			if not edge_id.begins_with("SAT:") or not known.nodes[edge.b].forward:
+				continue
+			var local := station.known_orbits.contact_window(station.known_orbits.object_id(edge.a),initial+offset)
+			if not local.get("visible",false) or int(local.get("seconds_remaining",0)) < 150:
+				continue
+			if Infrastructure.remaining_for(edge,station.known_orbits,initial+offset) < 150:
+				continue
+			choice = {"sat":edge.a,"site":edge.b,"edge":edge_id,"offset":offset}
+			break
+		if not choice.is_empty():
+			break
+	check(not choice.is_empty(),"Commissioned integration has sustained opening orbital window")
+	if choice.is_empty():
+		session.free()
+		return
+	var ground_nodes := ["RLY-01","RLY-04","RLY-05"]
+	var ground_edges := ["GROUND:VHF:RLY-01:RLY-04","GROUND:HF:RLY-04:RLY-05"]
+	check(session.terrestrial_command("VHF-01","rack","NET-01").accepted and session.terrestrial_command("VHF-01","connect").accepted,"Commissioned VHF acquisition")
+	check(session.satellite_command("target","SAT-02",choice.sat).accepted and session.satellite_command("track","SAT-02").accepted and session.satellite_data_command("rack","SAT-02","NET-02").accepted,"Commissioned actual dish target/tracking/rack")
+	session.advance(3.0)
+	check(station.vhf_link.is_linked(),"Commissioned ground link established")
+	var ground_preview := station.preview_network_chain("VHF-01",ground_nodes,ground_edges)
+	check(ground_preview.get("path",{}).get("rate") == 128 and session.network_chain_submit(ground_preview).accepted,"Submit real mixed-band chain")
+	session.advance(float(choice.offset)-3.0)
+	var satellite = station.satellites.data_session("SAT-02")
+	check(station.network.remote_node_reading("RLY-05").node.status == "REACHABLE","Commissioned mixed-band remote verified")
+	check(satellite.can_connect() and session.satellite_data_command("connect","SAT-02").accepted,"Real dish acquired and registers")
+	session.advance(4.0)
+	check(satellite.state == "LINKED","Real satellite registration linked")
+	var orbital_nodes: Array = [choice.sat,choice.site]
+	var orbital_edges: Array = [choice.edge]
+	var orbital_preview := station.preview_network_chain("SAT-02",orbital_nodes,orbital_edges)
+	var submitted := session.network_chain_submit(orbital_preview)
+	check(submitted.accepted,"Submit real orbital chain: " + submitted.message)
+	if not submitted.accepted:
+		session.free()
+		return
+	for i in range(45):
+		if station.network.remote_node_reading(choice.site).node.status == "REACHABLE":
+			break
+		session.advance(1.0)
+	var remote := station.network.remote_node_reading(choice.site)
+	check(remote.node.status == "REACHABLE" and remote.node.path.get("uplink","") == "SAT-02","Commissioned orbital route verified via real native session")
+	check(station.external_world.configured_edge_state(choice.edge) == "ENABLED","Actual orbital ACK received")
+	var first := session.remote_command("discover","RLY-05")
+	var second := session.remote_command("discover",choice.site)
+	check(first.accepted and second.accepted,"Concurrent real ground/orbital discovery admitted")
+	if not first.accepted or not second.accepted:
+		session.free()
+		return
+	# Auto verification may briefly occupy a native slot. Require both
+	# real exchanges to coexist rather than assuming immediate dispatch.
+	var concurrent := false
+	for i in range(20):
+		var pending := station.network.pending_exchange_readings()
+		var active := {}
+		for row in pending:
+			if row.kind == "DISCOVER":
+				active[row.uplink] = true
+		if active.has("VHF-01") and active.has("SAT-02"):
+			concurrent = true
+			break
+		session.advance(1.0)
+	check(concurrent,"Simultaneous routed application exchanges on both native racks")
+	# CONFIG file persistence with active transport; compare continuation
+	# through actual session time-rate API, not merely owner bulk stepping.
+	var snapshot := station.export_state()
+	var directory := "user://commissioned_comms_integration_%d" % OS.get_process_id()
+	var store := SaveStore.new(directory)
+	session.set_config_paused(true)
+	var saved := session.save_game(1,true,store)
+	check(saved.ok,"Save full live orbital/ground session: " + str(saved.get("error","")))
+	var reference := Session.new(null,false,manifest)
+	reference.set_config_paused(true)
+	var loaded := reference.load_game(1,store)
+	check(loaded.ok and reference.state.export_state() == snapshot,"Restore simultaneous application transport exactly: " + str(loaded.get("error","")))
+	if loaded.ok:
+		reference.set_config_paused(false)
+		reference.set_time_rate(5)
+	session.set_config_paused(false)
+	session.set_time_rate(1)
+	for batch in range(4):
+		for step in range(5):
+			session.advance_realtime(1.0)
+		if loaded.ok:
+			reference.advance_realtime(1.0)
+			check(reference.state.export_state() == station.export_state(),"Live 1x/5x continuation checkpoint %d" % batch)
+	reference.free()
+	for suffix in ["",".bak"]:
+		var path: String = store.slot_path(1)+str(suffix)
+		if FileAccess.file_exists(path):
+			DirAccess.remove_absolute(ProjectSettings.globalize_path(path))
+	DirAccess.remove_absolute(ProjectSettings.globalize_path(directory))
+	check(station.network.remote_node_reading("RLY-05").observations.get("DISCOVER",{}).get("data",{}).get("services",[]) == ["STATUS"],"Mixed route actual service reply")
+	check(station.network.remote_node_reading(choice.site).observations.get("DISCOVER",{}).get("data",{}).get("services",[]) == ["STATUS"],"Orbital actual service reply")
+	# Involuntary loss on the native satellite, with ground traffic intact.
+	check(station.external_world.set_beacon(choice.sat,false),"Inject beacon outage at live orbital target")
+	session.advance(1.0)
+	check(satellite.state == "LOST" and station.vhf_link.is_linked(),"Orbital loss isolated from ground native owner")
+	check(station.network.remote_node_reading(choice.site).node.status != "REACHABLE" and station.network.remote_node_reading("RLY-05").node.status == "REACHABLE","Only orbital evidence becomes unusable")
+	check(station.external_world.set_beacon(choice.sat,true),"Restore orbital beacon")
+	for i in range(30):
+		if satellite.state == "LINKED" and station.network.remote_node_reading(choice.site).node.status == "REACHABLE":
+			break
+		session.advance(1.0)
+	check(satellite.state == "LINKED" and station.network.remote_node_reading(choice.site).node.status == "REACHABLE","Retained intent reacquires and verifies same orbital route")
+	var remaining: int = station.external_world.predicted_remaining(choice.edge,station.scenario_seconds())
+	check(remaining > 0 and remaining < 1200,"Bounded remaining orbital window")
+	if remaining > 0 and remaining < 1200:
+		session.advance(float(remaining)+1.0)
+		check(station.network.remote_node_reading(choice.site).node.status != "REACHABLE","Actual passage of predicted LOS retires orbital route")
+		check(station.network.remote_node_reading("RLY-05").node.status == "REACHABLE","Ground route remains reachable after orbital expiry")
+	print("Commissioned integration: %s > %s, concurrent=%s, simulated %d s" % [choice.sat,choice.site,concurrent,station.scenario_seconds()-initial])
+	session.free()
 
 func _test_draft(manifest: Dictionary) -> void:
 	var begin := Time.get_ticks_usec()

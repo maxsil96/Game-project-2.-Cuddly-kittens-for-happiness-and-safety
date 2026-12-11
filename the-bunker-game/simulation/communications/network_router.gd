@@ -9,6 +9,10 @@ const AUTHORED_TRANSPORT_STEPS := 5
 # play the unchanged directory latency weights are units of 200 ms.
 var _transport_steps := 1
 var _transport_slice := 0
+# Ephemeral delivery checks for this interval only. No known/actual data
+# crosses into planning or saved state. Control mutations clear the cache.
+var _transport_delivery_cache: Dictionary = {}
+var force_uncached_transport_delivery_for_test := false
 # Provisional validity for on-demand equipment status, not a forecast TTL.
 const STATUS_REPORT_TTL := 300
 const Infrastructure = preload("res://simulation/communications/external_infrastructure.gd")
@@ -1065,6 +1069,7 @@ func _interrupt_control(uplink: String, outcome: String = "INTERRUPTED", finish_
 	var transaction: Dictionary = _control[uplink]
 	var request: Dictionary = transaction.request
 	configuration.interrupt(request.edge, request.sequence, transaction.attempt)
+	_transport_delivery_cache.clear()
 	_event("CONTROL", request.desired, outcome, uplink, transaction.path.nodes[-1], request.edge, request.sequence)
 	_control.erase(uplink)
 	if finish_chain and _chain_active(uplink):
@@ -1680,7 +1685,13 @@ func _advance_pending(uplink: String, budgets: Dictionary) -> void:
 	var transaction: Dictionary = _pending[uplink]
 	var path: Dictionary = transaction.path
 	var local := _local_link(uplink, path.nodes[0])
-	var actual := reconstructed_path_deliverable(path, _bindings)
+	var actual: bool
+	if _transport_delivery_cache.has(uplink) and not force_uncached_transport_delivery_for_test:
+		actual = _transport_delivery_cache[uplink]
+	else:
+		actual = reconstructed_path_deliverable(path, _bindings)
+		if not force_uncached_transport_delivery_for_test:
+			_transport_delivery_cache[uplink] = actual
 	if transaction.phase == "TRANSIT":
 		if transaction.transit_ticks < int(path.latency):
 			transaction.request_lost = transaction.request_lost or not actual
@@ -1754,13 +1765,19 @@ func _advance_pending(uplink: String, budgets: Dictionary) -> void:
 # state is consulted only here, never by command acceptance or previews.
 func _advance_control(uplink: String, budgets: Dictionary) -> void:
 	var tr: Dictionary = _control[uplink]
-	if not _control_current(tr):
-		_interrupt_control(uplink)
-		return
 	var path: Dictionary = tr.path
 	var binding: Dictionary = tr.binding
 	var local := _local_link(uplink, path.nodes[0])
-	var actual := connection_control_deliverable(binding, path.nodes, path.edges, {uplink: binding})
+	var actual: bool
+	if _transport_delivery_cache.has(uplink) and not force_uncached_transport_delivery_for_test:
+		actual = _transport_delivery_cache[uplink]
+	else:
+		if not _control_current(tr):
+			_interrupt_control(uplink)
+			return
+		actual = connection_control_deliverable(binding, path.nodes, path.edges, {uplink: binding})
+		if not force_uncached_transport_delivery_for_test:
+			_transport_delivery_cache[uplink] = actual
 	if tr.phase == "TRANSIT":
 		if int(tr.transit_ticks) < int(path.latency):
 			tr.request_lost = tr.request_lost or not actual
@@ -1771,6 +1788,7 @@ func _advance_control(uplink: String, budgets: Dictionary) -> void:
 			tr.turn_tick = _transport_tick()
 		if tr.transit_ticks == path.latency and not tr.request_lost:
 			tr.ack = _world.receive_connection_request(tr.request, _now)
+			_transport_delivery_cache.clear()
 			tr.reply_lost = tr.ack.is_empty()
 		if tr.transit_ticks == int(path.latency) * 2:
 			tr.phase = "WAIT REPLY"
@@ -1809,6 +1827,7 @@ func _advance_control(uplink: String, budgets: Dictionary) -> void:
 	tr.last_rx_tick = _transport_tick()
 	if tr.bytes == total:
 		if configuration.receive_ack(tr.ack, _now):
+			_transport_delivery_cache.clear()
 			_event("CONTROL", tr.request.desired, "ACKNOWLEDGED", uplink, path.nodes[-1], tr.request.edge, tr.request.sequence)
 			_control.erase(uplink)
 			_clear_path_cache()
@@ -1904,6 +1923,7 @@ func advance_interval(now: int, links: Array[Dictionary]) -> void:
 	_route_traffic.clear()
 	_route_traffic_interval = now
 	refresh_local(now, links)
+	_transport_delivery_cache.clear()
 	_last_edge_bytes = _zero_edge_bytes.duplicate()
 	# Only active transport is substepped. Native occupancy, RF/geometry and
 	# dependency observations are those of this authorized station interval.
@@ -1933,6 +1953,7 @@ func advance_interval(now: int, links: Array[Dictionary]) -> void:
 	else:
 		_rotation = 0
 	_transport_slice = 0
+	_transport_delivery_cache.clear()
 	_schedule_chains()
 	_schedule_manual()
 	if profiler != null:

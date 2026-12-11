@@ -27,6 +27,7 @@ func _initialize() -> void:
 		quit(1)
 		return
 	_test_subsecond_transport()
+	_test_subsecond_shared_budget()
 	_test_repository_scope()
 	_test_mixed_and_orbital()
 	_test_ground_tree_scopes()
@@ -81,12 +82,14 @@ func _test_subsecond_transport() -> void:
 	var now := 259200
 	var links: Array[Dictionary] = [{"id":"VHF-01","target":"RLY-A","linked":true,"configured":true,
 		"state":"LINKED","rate":2048,"busy":false,"remaining":-1,"latency":1}]
-	var descriptors: Array[Dictionary] = [{"uplink":"VHF-01","target":"RLY-A","rack":"NET-01"}]
+	var descriptors: Array[Dictionary] = [{"uplink":"VHF-01","target":"RLY-A","rack":"NET-01","channel":"RLY-A"}]
 	var bindings := router.connection_bindings(descriptors)
 	router.refresh_local(now, links)
 	router.reconcile_connection_bindings(bindings)
 	var direct: Dictionary = router._best("RLY-A","VERIFY")
 	check(not direct.is_empty() and router._duration(direct,"VERIFY") == 4, "One-hop small exchange estimate is four 200 ms ticks")
+	if direct.is_empty():
+		return
 	check(not router._duration_fits(1,4) and router._duration_fits(2,4), "No delivery in interval ending at LOS")
 	router._begin("RLY-A",direct,"VERIFY",true)
 	now += 1
@@ -127,13 +130,82 @@ func _test_subsecond_transport() -> void:
 	failed.refresh_local(failure_start,links)
 	failed.reconcile_connection_bindings(failed_bindings)
 	check(failed_world.set_receiver("RLY-A",false),"Inject hidden remote loss")
-	failed._begin("RLY-A",failed._best("RLY-A","VERIFY"),"VERIFY",true)
+	var failed_path: Dictionary = failed._best("RLY-A","VERIFY")
+	check(not failed_path.is_empty(),"Known direct route survives hidden loss")
+	if failed_path.is_empty():
+		return
+	failed._begin("RLY-A",failed_path,"VERIFY",true)
 	for second in range(1,13):
 		failed.advance_interval(failure_start+second,links)
 		check(failed.readings().nodes["RLY-A"].status != "NO REPLY","No premature subsecond timeout")
 		check(failed.interval_bytes().get("VHF-01",{}).get("rx",0) == 0,"No fabricated RX on hidden loss")
 	failed.advance_interval(failure_start+13,links)
 	check(failed.readings().nodes["RLY-A"].status == "NO REPLY","Twelve eligible receive seconds after propagation")
+
+# Two routed replies share a real confirmed HF segment, while the
+# native access uses independent radios. Check full-second conservation
+# against an otherwise identical uncached delivery execution.
+func _test_subsecond_shared_budget() -> void:
+	var shared := "GROUND:HF:RLY-A:RLY-B"
+	var edge_c := "GROUND:HF:RES-C:RLY-B"
+	var edge_d := "GROUND:HF:RES-D:RLY-B"
+	var manifest := _manifest({"RLY-A": _node("RELAY",864.0,0), "RLY-B": _node("RELAY",900.0,0),
+		"RES-C": _node("RESEARCH",940.0,0,false), "RES-D": _node("RESEARCH",980.0,0,false)},
+		{shared: _edge("RLY-A","RLY-B","HF"), edge_c: _edge("RLY-B","RES-C","HF"), edge_d: _edge("RLY-B","RES-D","HF")},
+		{"GROUND:HF:MERIDIAN:RLY-A":{"target":"RLY-A","band":"HF","rate":128,"latency":1},
+			"GROUND:VHF:MERIDIAN:RLY-A":{"target":"RLY-A","band":"VHF","rate":2048,"latency":1}})
+	var world := Infrastructure.new(Catalogue.new(true),null,manifest)
+	var router := Router.new(world,Catalogue.new())
+	var now := 259200
+	var config = router.configuration
+	for edge in [shared,edge_c,edge_d]:
+		var request: Dictionary = config.request_change(edge,"ENABLED")
+		check(not request.is_empty(),"Shared budget fixture request")
+		var ack: Dictionary = world.receive_connection_request(config.dispatch(edge,now),now)
+		check(config.receive_ack(ack,now),"Shared budget fixture ACK")
+	var links: Array[Dictionary] = [
+		{"id":"HF-01","target":"RLY-A","linked":true,"configured":true,"state":"LINKED","rate":128,"busy":false,"remaining":-1,"latency":1},
+		{"id":"VHF-01","target":"RLY-A","linked":true,"configured":true,"state":"LINKED","rate":2048,"busy":false,"remaining":-1,"latency":1}]
+	var descriptors: Array[Dictionary] = [{"uplink":"HF-01","target":"RLY-A","rack":"NET-01","channel":"RLY-A"},
+		{"uplink":"VHF-01","target":"RLY-A","rack":"NET-02","channel":"RLY-A"}]
+	var bindings := router.connection_bindings(descriptors)
+	router.refresh_local(now,links)
+	router.reconcile_connection_bindings(bindings)
+	var path_c: Dictionary = {}
+	var path_d: Dictionary = {}
+	for path in router.reconstructed_candidates(bindings).get("RES-C",[]):
+		if path.uplink == "HF-01":
+			path_c = path
+	for path in router.reconstructed_candidates(bindings).get("RES-D",[]):
+		if path.uplink == "VHF-01":
+			path_d = path
+	check(not path_c.is_empty() and not path_d.is_empty(),"Shared budget paths reconstructed")
+	if path_c.is_empty() or path_d.is_empty():
+		return
+	router._begin("RES-C",path_c,"STATUS",true)
+	router._begin("RES-D",path_d,"STATUS",true)
+	var snapshot := router.export_state()
+	var reference := Router.new(world,Catalogue.new())
+	check(reference.restore_state(snapshot,now,links,bindings),"Shared budget reference restore")
+	reference.force_uncached_transport_delivery_for_test = true
+	var shared_bytes := 0
+	var both := false
+	for second in range(1,11):
+		router.advance_interval(now+second,links)
+		reference.advance_interval(now+second,links)
+		check(router.export_state() == reference.export_state(),"Cached and uncached subsecond delivery equivalent")
+		check(router.route_traffic() == reference.route_traffic(),"Exact traffic projection across delivery cache")
+		var sum := 0
+		var active := {}
+		for sample in router.route_traffic().routes:
+			if shared in sample.edges:
+				sum += int(sample.bytes)
+				active[sample.uplink] = true
+		check(sum == router.readings().edge_bytes_last_interval.get(shared,0) and sum <= 128,"Shared bidirectional HF budget conserved")
+		shared_bytes += sum
+		both = both or active.size() == 2
+	check(shared_bytes > 128 and both,"Real shared traffic uses both uplinks")
+	check(not router.remote_node_reading("RES-C").node.report.is_empty() and not router.remote_node_reading("RES-D").node.report.is_empty(),"Both shared-edge reports delivered")
 
 func _test_repository_scope() -> void:
 	var manifest := _manifest({"WX-01": _node("WEATHER", 864.0, 0, false)}, {}, {})
@@ -702,6 +774,23 @@ func _test_loaded(size: int) -> void:
 	check(partitioned.export_state() == bulk.export_state(), "Loaded partition/bulk deterministic state")
 	check(partitioned.network.map_readings() == bulk.network.map_readings(), "Loaded map projection equivalence")
 	print("Authored loaded comparison %d: 60 s in %.2f ms (cached 5s batches), %.2f ms (uncached bulk)" % [size, partition_usec / 1000.0, bulk_usec / 1000.0])
+	# Compare only the within-interval delivery cache, using identical
+	# advancement partitions and unchanged ground-route caching.
+	var transport_cached := State.new(null,true,manifest)
+	var transport_reference := State.new(null,true,manifest)
+	var cached_error := transport_cached.restore_candidate(snapshot)
+	var reference_error := transport_reference.restore_candidate(snapshot)
+	check(cached_error.is_empty() and reference_error.is_empty(),"Delivery comparison restores")
+	if cached_error.is_empty() and reference_error.is_empty():
+		transport_reference.network.force_uncached_transport_delivery_for_test = true
+		start = Time.get_ticks_usec()
+		transport_cached.advance(60.0)
+		var cached_usec := Time.get_ticks_usec() - start
+		start = Time.get_ticks_usec()
+		transport_reference.advance(60.0)
+		var uncached_usec := Time.get_ticks_usec() - start
+		check(transport_cached.export_state() == transport_reference.export_state(),"Exact delivery-cache comparison state")
+		print("Authored transport cache %d: 60 s cached %.2f ms / uncached %.2f ms" % [size,cached_usec/1000.0,uncached_usec/1000.0])
 	# Pending disable is a local eligibility change even before ACK. Compare
 	# against the reference immediately and after an exact timed boundary.
 	var cut := "GROUND:HF:SYN-000:SYN-001"

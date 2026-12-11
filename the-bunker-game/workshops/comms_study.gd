@@ -289,7 +289,7 @@ class OverviewStudy:
 				if not caption.is_empty():
 					_cap(Rect2(x + 162, rows[j], 68, 22), caption, i, enabled[j])
 		var info := _info_rect()
-		var command_width := (info.size.x - 24.0) / 3.0
+		var command_width := 62.0 if variant == 0 else (info.size.x - 24.0) / 3.0
 		for j in range(3):
 			_cap(Rect2(info.position.x+8+float(j)*(command_width+4), 418, command_width, 17), ["INSPECT", "DETAIL", "EQUIP"][j], -2)
 		_cap(Rect2(758, 416, 192, 19) if variant == 0 else Rect2(710, 416, 240, 19), "NETWORK / ACTIVITY", -1)
@@ -492,7 +492,7 @@ class OverviewStudy:
 				["TARGET  "+_target(selected), "text"],
 				["NET     "+(str(IDS[selected_rack]) if selected_rack >= 0 else "UNASSIGNED"), "text"],
 				[_inhibitor(selected), "accent" if _linked(selected) else ("alert_caution" if fixture == 2 else "muted")],
-				["MODE  "+("LONG RANGE" if fixture == 3 else "STANDARD") if selected < 2 else "NATIVE / ROUTED", "muted"]]
+				["MODE  "+("LONG RANGE" if fixture == 3 else "STANDARD") if selected < 2 else ("NATIVE RADIO / ROUTED" if variant == 0 else "NATIVE / ROUTED"), "muted"]]
 			_register_rows(info, lines)
 		else:
 			_register_rows(info, [[IDS[selected]+" / READY","text_bright"],["OWNER  "+_owner(selected),"text"],["0.10 / 0.10 kW","text"],["POST COMPLETE","accent"]])

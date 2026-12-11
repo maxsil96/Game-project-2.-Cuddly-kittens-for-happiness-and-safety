@@ -2251,17 +2251,30 @@ func _draw_body_region(id: String, target: Control) -> void:
 		capture.end_scope()
 		capture.end_scope()
 
+# Paired-mode notices occupy the two vacated SAT-02 command slots.
+# The separate dish faceplates already identify their actual TX/RX roles.
+func _pair_notice_rows() -> Array[Rect2]:
+	var rows: Array[Rect2] = []
+	if authored_radios and _coupled():
+		var x := COLUMN_WIDTH * ANTENNAS.find("SAT-02") + ANTENNA_BANK_X
+		for i in [3,4]:
+			rows.append(Rect2(x, ANTENNA_BANK_Y[i], 68, 22))
+	return rows
+
 func _draw_pair(target: Control) -> void:
-	var accent := _ink("accent")
-	var muted := _ink("muted")
-	if _coupled():
-		# Pair bracket is above the first horizontal routing lane, while
-		# its captions occupy the legend column, never a data path.
-		var pair_ink := accent if _shared_sat.data.active else muted
-		var pair_role := "accent" if _shared_sat.data.active else "text"
-		target.draw_polyline(PackedVector2Array([Vector2(182,258),Vector2(182,263),Vector2(298,263),Vector2(298,258)]),pair_ink,1.3,true)
-		_text_at(target, Vector2(728,269),"SAT-LR PAIRED",10,pair_role)
-		_text_at(target, Vector2(728,298),"CTRL SAT-01",10,"muted")
+	if not _coupled():
+		return
+	var pair_ink := _ink("accent") if _shared_sat.data.active else _ink("muted")
+	var pair_role := "accent" if _shared_sat.data.active else "text"
+	if authored_radios:
+		var rows := _pair_notice_rows()
+		InstrumentDraw.draw_centered_label(target, rows[0], "SAT-LR PAIR", _ink(pair_role), 9)
+		InstrumentDraw.draw_centered_label(target, rows[1], "CTRL SAT-01", _ink("muted"), 9)
+		return
+	# Preserve the old corridor artwork only for the legacy fixture.
+	target.draw_polyline(PackedVector2Array([Vector2(182,258),Vector2(182,263),Vector2(298,263),Vector2(298,258)]),pair_ink,1.3,true)
+	_text_at(target, Vector2(728,269),"SAT-LR PAIRED",10,pair_role)
+	_text_at(target, Vector2(728,298),"CTRL SAT-01",10,"muted")
 
 func _draw_equipment(target: Control, unit: Dictionary) -> void:
 	var bright := _ink("text_bright")

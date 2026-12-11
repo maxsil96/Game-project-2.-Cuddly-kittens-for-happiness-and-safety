@@ -9893,6 +9893,24 @@ func _test_authored_playable_map() -> void:
 	check(app.page == "vhf_link" and app._hf_link.radio_id == "VHF-01" and app._hf_link._snapshot.active, "VHF faceplate opens dedicated active instrument")
 	_right_click()
 	check(app.page == "communications", "VHF back returns to COMMS")
+	await process_frame
+	comms = app._communications
+	check(comms._pair_notice_rows().is_empty(), "Independent dishes have no paired notice")
+	var paired: Dictionary = app.station_session.satellite_command("mode", "SAT-01", "LONG RANGE")
+	check(paired.accepted and comms._coupled(), "Authored COMMS enters paired mode while VHF is linked")
+	var notice_rows: Array[Rect2] = comms._pair_notice_rows()
+	check(notice_rows.size() == 2, "Paired notices use two vacated bank slots")
+	if notice_rows.size() == 2:
+		for i in range(2):
+			var key: String = ["assign","upload"][i]
+			var cap: Button = comms._controls["SAT-02/"+key]
+			check(not cap.visible and notice_rows[i] == Rect2(cap.position, cap.size), "Paired notice aligns to hidden cap")
+			check(not notice_rows[i].intersects(comms.ROUTE_CORRIDOR) and comms._antenna_bay_rect("SAT-02").encloses(notice_rows[i]), "Paired notice clears all routing lanes")
+	_comms_button(comms._controls["SAT-01/assign"])
+	_comms_button(comms._controls["NET-01/port"])
+	check(comms._uplink_data("SAT-01").rack == "NET-01" and comms._uplink_data("SAT-02").rack == "NET-01" and comms._uplink_data("VHF-01").rack == "NET-02", "Paired routes coexist with independent VHF route")
+	var standard: Dictionary = app.station_session.satellite_command("mode", "SAT-01", "STANDARD")
+	check(standard.accepted and comms._pair_notice_rows().is_empty() and comms._controls["SAT-02/assign"].visible, "Standard mode restores independent bank")
 
 	app.queue_free()
 	await process_frame

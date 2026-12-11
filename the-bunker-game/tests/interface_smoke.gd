@@ -9718,14 +9718,27 @@ func _test_authored_playable_map() -> void:
 	check(map._ground_lines_layer.show_behind_parent and map._ground_lines_layer.get_index() > map._backdrop_layer.get_index(), "Retained ground lines above terrain and below contextual routes")
 	var line_key: Array = map._ground_lines_key
 	var retained_count: int = map._retained_ground_ids.size()
-	var draws := {"lines": 0}
+	var draws := {"lines": 0, "ground": 0, "terrain": 0, "backdrop": 0, "routes": 0}
 	map._ground_lines_layer.draw.connect(func(): draws.lines += 1)
+	map._ground_layer.draw.connect(func(): draws.ground += 1)
+	map._terrain_layer.draw.connect(func(): draws.terrain += 1)
+	map._backdrop_layer.draw.connect(func(): draws.backdrop += 1)
+	map.draw.connect(func(): draws.routes += 1)
+	var ground_key: Array = map._ground_key
+	var terrain_key: Array = map._terrain_key
+	var backdrop_key: Array = map._backdrop_key
+	var no_dynamic: bool = map._dynamic_edge_ids.is_empty() and not map._has_dynamic_uplinks
 	for x in [0.0, 400.0, 800.0, 1200.0, 1600.0, 1900.0, 634.0]:
 		map.set_pan(x)
 		await process_frame
 		check(is_same(line_key,map._ground_lines_key) and map._retained_ground_ids.size() == retained_count, "Pan does not rebuild known ground lines")
 		check(is_equal_approx(map._ground_lines_layer.position.x, map._ground_layer.position.x), "Retained lines follow installation transform")
 	check(draws.lines == 0, "Pure pan submits no retained ground line draw commands")
+	check(draws.ground == 0 and draws.terrain == 0 and draws.backdrop == 0, "Pure pan retains terrain, captions and ground marks")
+	check(is_same(ground_key,map._ground_key) and is_same(terrain_key,map._terrain_key) and is_same(backdrop_key,map._backdrop_key), "Authored pan keeps exact retained keys across crop boundaries")
+	if no_dynamic:
+		check(draws.routes == 0, "Idle authored pan does not redraw empty contextual layer")
+	check(map._terrain_layer.position == map._ground_layer.position, "Terrain follows authored ground transform")
 	var edge_id: String = map._retained_ground_ids.keys()[0]
 	var edge: Dictionary = snapshot.edges[edge_id]
 	var now: int = state.scenario_seconds()

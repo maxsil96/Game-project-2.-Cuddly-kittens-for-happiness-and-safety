@@ -9717,7 +9717,7 @@ func _test_authored_playable_map() -> void:
 	check(not map._retained_ground_ids.is_empty(), "Authored idle ground linework retained")
 	check(map._ground_lines_layer.show_behind_parent and map._ground_lines_layer.get_index() > map._backdrop_layer.get_index(), "Retained ground lines above terrain and below contextual routes")
 	var line_key: Array = map._ground_lines_key
-	var retained_count := map._retained_ground_ids.size()
+	var retained_count: int = map._retained_ground_ids.size()
 	var draws := {"lines": 0}
 	map._ground_lines_layer.draw.connect(func(): draws.lines += 1)
 	for x in [0.0, 400.0, 800.0, 1200.0, 1600.0, 1900.0, 634.0]:

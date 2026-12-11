@@ -236,6 +236,7 @@ class NetworkMap extends Control:
 		resized.connect(_viewport_resized)
 		mouse_exited.connect(_clear_hover)
 		_viewport_resized(true)
+		_sync_ground_lines()
 		if _initial_pan_pending:
 			call_deferred("_schedule_initial_pan")
 

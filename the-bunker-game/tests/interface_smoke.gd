@@ -9728,12 +9728,33 @@ func _test_authored_playable_map() -> void:
 	var terrain_key: Array = map._terrain_key
 	var backdrop_key: Array = map._backdrop_key
 	var no_dynamic: bool = map._dynamic_edge_ids.is_empty() and not map._has_dynamic_uplinks
+	var region_draws := {"count": 0}
+	var region_keys: Array = [map._line_region_keys.duplicate(),map._post_region_keys.duplicate(),map._mark_region_keys.duplicate()]
+	var line_count := 0
+	var mark_count := 0
+	var post_count := 0
+	var populated_marks := 0
+	for key in map._line_region_keys:
+		line_count += maxi(0,key.size()-1)
+	for key in map._mark_region_keys:
+		mark_count += maxi(0,key.size()-1)
+		if key.size() > 1:
+			populated_marks += 1
+	for key in map._post_region_keys:
+		post_count += maxi(0,key.size()-1)
+	check(line_count == retained_count + map._retained_native_lines.size(), "Each background link assigned exactly once")
+	check(mark_count == 1 + known.nodes.size() - 22 and populated_marks > 1, "Known ground marks split into spatial CanvasItems")
+	check(post_count == snapshot.monitoring_posts.size(), "Each known post assigned exactly once")
+	for layer in map._line_regions + map._post_regions + map._mark_regions:
+		layer.draw.connect(func(): region_draws.count += 1)
+
 	for x in [0.0, 400.0, 800.0, 1200.0, 1600.0, 1900.0, 634.0]:
 		map.set_pan(x)
 		await process_frame
 		check(is_same(line_key,map._ground_lines_key) and map._retained_ground_ids.size() == retained_count, "Pan does not rebuild known ground lines")
 		check(is_equal_approx(map._ground_lines_layer.position.x, map._ground_layer.position.x), "Retained lines follow installation transform")
 	check(draws.lines == 0, "Pure pan submits no retained ground line draw commands")
+	check(region_draws.count == 0 and [map._line_region_keys,map._post_region_keys,map._mark_region_keys] == region_keys, "Pan preserves regional draw lists and content keys")
 	check(draws.ground == 0 and draws.terrain == 0 and draws.backdrop == 0, "Pure pan retains terrain, captions and ground marks")
 	check(is_same(ground_key,map._ground_key) and is_same(terrain_key,map._terrain_key) and is_same(backdrop_key,map._backdrop_key), "Authored pan keeps exact retained keys across crop boundaries")
 	if no_dynamic:

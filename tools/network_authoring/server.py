@@ -64,6 +64,8 @@ def validate(d):
             err(i + ": invalid category")
         if not number(n["x"], 0, 2880) or not number(n["y"], 0, 450):
             err(i + ": outside map")
+        elif n["y"] < 150:
+            warnings.append(i + ": above editor horizon; adjust Map Y in register")
         if any(type(n[k]) is not bool for k in ("hf", "vhf", "forwarding", "initially_known", "online")):
             err(i + ": invalid boolean")
         if type(n["sat_dishes"]) is not int or not 0 <= n["sat_dishes"] <= 16:
@@ -121,6 +123,8 @@ def validate(d):
             err(i + ": parent must be a WX or OBS centre")
         if not number(p["x"],0,2880) or not number(p["y"],0,450) or type(p["online"]) is not bool:
             err(i + ": invalid position or condition")
+        elif p["y"] < 150:
+            warnings.append(i + ": above editor horizon; adjust Map Y in register")
     for i,n in nodes.items():
         if i != "MERIDIAN" and i not in adjacent and n["sat_dishes"] == 0:
             warnings.append(i + ": no terrestrial connection or satellite dishes")

@@ -33,15 +33,46 @@ def main():
                     expect(page.locator("#status")).to_contain_text("Draft loaded")
                     expect(page.locator("#map image[href='/terrain.svg']")).to_have_count(1)
                     expect(page.locator("#map [data-id='MERIDIAN']")).to_have_count(1)
+                    expect(page.locator("#map")).to_have_attribute("viewBox", "0 150 2880 300")
                     page.locator("#fit").click()
                     page.locator("#kind").select_option("RLY")
                     page.locator("#add").click()
-                    page.locator("#map").click(position={"x":260,"y":100})
+                    page.locator("#map").click(position={"x":260,"y":65})
                     expect(page.locator("#map [data-id='RLY-01']")).to_have_count(1)
                     page.locator("#connect").click()
                     page.locator("#map [data-id='MERIDIAN']").click()
                     page.locator("#map [data-id='RLY-01']").click()
                     expect(page.locator("#map [data-id='T-01']")).to_have_count(1)
+                    # Retain exact terrain, glyph and connection objects during motion.
+                    page.evaluate("""() => {
+                        window.dragRefs = {
+                            terrain: document.querySelector('#map image[href="/terrain.svg"]'),
+                            glyph: document.querySelector('#map [data-id="RLY-01"]'),
+                            edge: document.querySelector('#map [data-id="T-01"]')
+                        };
+                        window.dragRefs.original = window.dragRefs.glyph.getAttribute("transform");
+                        window.dragRefs.line = window.dragRefs.edge.querySelector("line").getAttribute("x2");
+                    }""")
+                    box = page.locator("#map [data-id='RLY-01']").bounding_box()
+                    x, y = box["x"] + box["width"]/2, box["y"] + box["height"]/2
+                    page.mouse.move(x, y)
+                    page.mouse.down()
+                    # Selection redraw occurs once at drag start; capture the retained objects after it.
+                    page.evaluate("""() => {
+                        window.dragRefs.glyph = document.querySelector('#map [data-id="RLY-01"]');
+                        window.dragRefs.edge = document.querySelector('#map [data-id="T-01"]');
+                    }""")
+                    page.mouse.move(x+55,y-15,steps=8)
+                    page.wait_for_function("""() => window.dragRefs.glyph.getAttribute("transform") !== window.dragRefs.original""")
+                    assert page.evaluate("""() => window.dragRefs.terrain === document.querySelector('#map image[href="/terrain.svg"]')
+                        && window.dragRefs.glyph === document.querySelector('#map [data-id="RLY-01"]')
+                        && window.dragRefs.edge === document.querySelector('#map [data-id="T-01"]')
+                        && window.dragRefs.edge.querySelector("line").getAttribute("x2") !== window.dragRefs.line""")
+                    page.mouse.up()
+                    page.locator("#undo").click()
+                    assert page.locator("#map [data-id='RLY-01']").get_attribute("transform") == page.evaluate("window.dragRefs.original")
+                    page.locator("#redo").click()
+                    assert page.locator("#map [data-id='RLY-01']").get_attribute("transform") != page.evaluate("window.dragRefs.original")
                     page.locator("#validate").click()
                     expect(page.locator("#status")).to_contain_text("Validation passed")
                     page.locator("#save").click()

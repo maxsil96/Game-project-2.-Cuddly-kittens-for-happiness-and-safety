@@ -78,7 +78,7 @@ func _run() -> void:
 	root.add_child(study)
 	for palette in Palettes.IDS:
 		study.set_palette(palette)
-		for variant in range(2):
+		for variant in range(5):
 			study.set_variant(variant)
 			for fixture in range(4):
 				study.set_fixture(fixture)

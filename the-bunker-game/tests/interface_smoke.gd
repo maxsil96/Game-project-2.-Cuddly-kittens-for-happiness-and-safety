@@ -211,6 +211,7 @@ func _run() -> void:
 	await _test_comms_ordered_regions()
 	await _test_network_pan_layout()
 	await _test_network_graphical_chain()
+	await _test_authored_build_defaults()
 	await _test_remote_node_interface()
 	await _test_network_fault_activity()
 	await _test_comms_operator_interaction()
@@ -7490,6 +7491,77 @@ func _test_network_graphical_chain() -> void:
 	check(app.page == "network" and not page.has_preview(), "BACK cancels new preview in SYS without removing confirmed edges")
 	app.free()
 
+
+# Exercise the exact commissioned dual-band native access and parallel
+# terrestrial pair, with real acquisition but no submitted construction.
+func _test_authored_build_defaults() -> void:
+	var app = Scene.instantiate()
+	root.add_child(app)
+	await process_frame
+	var session = app.station_session
+	session.set_physics_process(false)
+	var state = session.state
+	var target := "RLY-01"
+	var destination := "RLY-04"
+	var hf_edge := "GROUND:HF:RLY-01:RLY-04"
+	var vhf_edge := "GROUND:VHF:RLY-01:RLY-04"
+	for id in ["HF-01","VHF-01"]:
+		var radio = state.terrestrial_radio(id)
+		if radio.readings().channel != target:
+			check(session.terrestrial_command(id,"channel",target).accepted,"Dual-band target")
+		check(session.terrestrial_command(id,"rack","NET-01" if id == "HF-01" else "NET-02").accepted,"Dual-band independent rack")
+		check(session.terrestrial_command(id,"connect").accepted,"Dual-band acquire")
+	session.advance(3.0)
+	check(state.hf_link.is_linked() and state.vhf_link.is_linked(),"Both authored paths linked")
+	app.page = "network"
+	app._render()
+	await process_frame
+	var page = app._network
+	var before: Dictionary = state.export_state()
+	page.select_item("node",target)
+	_comms_button(page._command_buttons[3])
+	check(page.has_preview() and page._selection.get("binding",{}).get("uplink","") == "VHF-01" and page._choices.is_empty(),"BUILD defaults to VHF access over HF")
+	if not page.has_preview():
+		app.free()
+		return
+	check(page._access_rows.size() == 2,"Both confirmed prefixes have direct access rows")
+	for row in page._access_rows.values():
+		if row.get_meta("access").binding.uplink == "HF-01":
+			_comms_button(row)
+			break
+	check(page._selection.binding.uplink == "HF-01","Explicit access row overrides default")
+	for row in page._access_rows.values():
+		if row.get_meta("access").binding.uplink == "VHF-01":
+			_comms_button(row)
+			break
+	check(page._selection.binding.uplink == "VHF-01","Explicit access returns to VHF")
+	page._map.selected.emit("node",destination)
+	check(page._selection.path.edges == [vhf_edge] and page._choices.is_empty(),"Authored destination defaults to VHF")
+	var pinned: Dictionary = page._selection.duplicate(true)
+	page.refresh(state.network.readings(),page._predictions,page._earlier_predictions)
+	check(page._selection == pinned,"Refresh never reranks the held path")
+	var map = page._map
+	map.set_pan(634.0)
+	var points: Array = map._ground_edge_points(page._snapshot.edges[hf_edge],false)
+	var mid: Vector2 = (points[0]+points[1])*0.5
+	check({"kind":"hop","id":hf_edge} in map.build_track_hits(mid),"Parallel HF track is an immediate BUILD hit")
+	var event := InputEventMouseButton.new()
+	event.button_index = MOUSE_BUTTON_LEFT
+	event.position = map._origin + mid * map._scale_factor
+	event.pressed = true
+	map._gui_input(event)
+	event.pressed = false
+	map._gui_input(event)
+	check(page._selection.path.edges == [hf_edge],"Short click replaces unsubmitted VHF hop with HF")
+	check(page._connection_rows.has(vhf_edge),"VHF override remains accessible")
+	if page._connection_rows.has(vhf_edge):
+		_comms_button(page._connection_rows[vhf_edge])
+	check(page._selection.path.edges == [vhf_edge],"Direct row replaces HF with VHF")
+	_comms_button(page._command_buttons[7])
+	check(not page.has_preview() and map.build_track_hits(mid).is_empty(),"Cancel clears BUILD-only track targets")
+	check(state.export_state() == before,"Access selection, track override and cancel are presentation-only")
+	app.free()
+	await process_frame
 
 func _test_network_fault_activity() -> void:
 	var app = Scene.instantiate()

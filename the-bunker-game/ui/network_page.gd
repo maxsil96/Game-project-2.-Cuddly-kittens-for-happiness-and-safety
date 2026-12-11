@@ -2499,7 +2499,7 @@ func _refresh_connections() -> void:
 			var band: String = edge.get("band",id)
 			var caption := "%s / %s / %s" % [other, band, _connection_status(edge)]
 			if not _selection.is_empty():
-				caption = "%s%s / %s / %d B/s" % ["USE " if _replacement_for(id) else "",other,band,edge.rate]
+				caption = ("LAST HOP / USE %s / %d B/s" % [band,edge.rate]) if _replacement_for(id) else ("%s / %s / %d B/s" % [other,band,edge.rate])
 			entries[id] = {"target": other, "text": caption, "build": not _selection.is_empty(), "owner": owner}
 	for key in _connection_rows.keys():
 		if not entries.has(key):
@@ -2523,7 +2523,7 @@ func _refresh_connections() -> void:
 		row.set_command_binding([id, entry.owner, entry.build, _selection.duplicate(true)])
 	_connection_register.visible = not entries.is_empty()
 	_connection_heading.visible = not entries.is_empty()
-	_connection_heading.text = "// NEXT DESTINATION FROM %s" % owner if not _selection.is_empty() else "// CONNECTIONS / %s" % owner
+	_connection_heading.text = "// NEXT HOPS / BAND OVERRIDES" if not _selection.is_empty() else "// CONNECTIONS / %s" % owner
 
 func _activate_connection_row(id: String) -> void:
 	var edge: Dictionary = _snapshot.edges.get(id, {})

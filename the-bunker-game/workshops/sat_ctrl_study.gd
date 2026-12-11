@@ -155,12 +155,16 @@ class ControlStudy:
 		b.text = caption
 		b.focus_mode = Control.FOCUS_NONE
 		b.add_theme_font_size_override("font_size",11)
-		b.position = rect.position
-		b.size = rect.size
+		b.clip_text = true
 		b.disabled = not enabled
 		b.lamp = lamp
 		b.indicator_on = on
 		add_child(b)
+		# Apply authored geometry after the compact cap installs its empty
+		# native styleboxes in _ready; the default theme has a taller minimum.
+		b.position = rect.position
+		b.size = rect.size
+		b.set_meta("authored_rect",rect)
 		caps.append(b)
 		b.pressed.connect(callback)
 
@@ -399,6 +403,8 @@ class ControlStudy:
 			issues.append("sky outside plot")
 		for i in range(caps.size()):
 			var rect := Rect2(caps[i].position,caps[i].size)
+			if rect != caps[i].get_meta("authored_rect",Rect2()):
+				issues.append("cap differs from authored geometry: "+caps[i].text)
 			if not bounds.encloses(rect):
 				issues.append("cap outside canvas: "+caps[i].text)
 			for j in range(i):

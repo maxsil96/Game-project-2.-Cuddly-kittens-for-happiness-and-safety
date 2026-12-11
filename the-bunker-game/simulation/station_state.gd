@@ -1969,6 +1969,10 @@ func restore_catalogue_state(snapshot: Dictionary) -> bool:
 # The save format identifies the fixed installed scenario. Fixture sessions
 # may exercise this owner interface, but are not supported gameplay files.
 const SAVE_SCENARIO_ID := "meridian-baseline-v1"
+const AUTHORED_SAVE_PREFIX := "meridian-authored-v1:"
+
+func save_scenario_id() -> String:
+	return AUTHORED_SAVE_PREFIX + _authored_scenario_digest if vhf_link != null else SAVE_SCENARIO_ID
 const SAVE_OWNER_KEYS := ["catalogue", "environment", "electrical", "electrical_diagnostics",
 	"communications", "external_world", "hf_link", "satellites", "network", "alerts", "archive", "logistics", "warehouse", "reclamation", "reclamation_transfer", "reclamation_return", "material_order", "emergency_material", "return_material", "material_assignments", "repair_jobs", "recovered_contact", "dock_scrap", "delivery_scrap", "rcl_investigation"]
 

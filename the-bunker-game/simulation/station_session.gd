@@ -10,6 +10,8 @@ const Reclamation = preload("res://simulation/logistics/reclamation_system.gd")
 const WarehouseTraversalPreview = preload("res://simulation/debug/warehouse_traversal_preview.gd")
 
 var state: StationState
+# Immutable session composition, not the editor draft or mutable live owners.
+var _save_manifest: Dictionary = {}
 var _config_paused := false
 var _time_rate := 1
 # The live station is suspended, not copied or serialized, during a debug test.
@@ -18,7 +20,8 @@ var _logistics_debug_preset := ""
 var _warehouse_traversal_preview: WarehouseTraversalPreview
 
 func _init(scenario_fixture: RefCounted = null, starting_library: bool = false, authored_manifest: Dictionary = {}) -> void:
-	state = StationState.new(scenario_fixture, true, authored_manifest)
+	_save_manifest = authored_manifest.duplicate(true)
+	state = StationState.new(scenario_fixture, true, _save_manifest)
 	# Explicit new-game composition; raw states, controlled tests and restore
 	# candidates remain unseeded. Loading replaces the archive exactly.
 	if starting_library:
@@ -277,37 +280,40 @@ func end_logistics_debug() -> bool:
 	_publish_readings()
 	return true
 
+func save_scenario_id() -> String:
+	return (_logistics_debug_original if _logistics_debug_original != null else state).save_scenario_id()
+
 # Session file operations are allowed only at the paused application boundary.
 # The same session node and its signal connections survive a successful load.
 func save_game(slot: int, overwrite: bool = false, store: SaveStore = null, expected_identity: Variant = null) -> Dictionary:
 	if not _config_paused:
 		return {"ok": false, "error": "PAUSE IN CONFIG BEFORE SAVING"}
-	if _logistics_debug_original != null or state.actual_orbits == null or state.vhf_link != null:
+	if _logistics_debug_original != null or state.actual_orbits == null:
 		return {"ok": false, "error": "TEST SCENARIO CANNOT BE SAVED"}
 	var snapshot := state.export_state()
 	if not SaveStore.valid_data(snapshot):
 		return {"ok": false, "error": "INVALID STATION SAVE DATA"}
 	# Do not create a file we already know cannot be restored.
-	var candidate := StationState.new()
+	var candidate := StationState.new(null, true, _save_manifest)
 	var problem := candidate.restore_candidate(snapshot)
 	if not problem.is_empty():
 		return {"ok": false, "error": problem}
 	var destination := store if store != null else SaveStore.new()
-	return destination.write_slot(slot, SaveStore.envelope(StationState.SAVE_SCENARIO_ID, state.elapsed_seconds(), snapshot), overwrite, expected_identity)
+	return destination.write_slot(slot, SaveStore.envelope(save_scenario_id(), state.elapsed_seconds(), snapshot), overwrite, expected_identity)
 
 func load_game(slot: int, store: SaveStore = null, expected_identity: Variant = null) -> Dictionary:
 	if not _config_paused:
 		return {"ok": false, "error": "PAUSE IN CONFIG BEFORE LOADING"}
-	if _logistics_debug_original != null or state.actual_orbits == null or state.vhf_link != null:
+	if _logistics_debug_original != null or state.actual_orbits == null:
 		return {"ok": false, "error": "TEST SCENARIO CANNOT LOAD GAMEPLAY FILES"}
 	var source := store if store != null else SaveStore.new()
 	var result := source.read_slot(slot, expected_identity)
 	if not result.ok:
 		return result
 	var data: Dictionary = result.data
-	if data.scenario_id != StationState.SAVE_SCENARIO_ID:
+	if data.scenario_id != save_scenario_id():
 		return {"ok": false, "error": "INCOMPATIBLE SCENARIO"}
-	var candidate := StationState.new()
+	var candidate := StationState.new(null, true, _save_manifest)
 	var problem := candidate.restore_candidate(data.state)
 	if not problem.is_empty():
 		return {"ok": false, "error": problem}

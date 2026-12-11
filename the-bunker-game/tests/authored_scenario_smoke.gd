@@ -6,6 +6,8 @@ const Session = preload("res://simulation/station_session.gd")
 const Infrastructure = preload("res://simulation/communications/external_infrastructure.gd")
 const Catalogue = preload("res://simulation/communications/orbital_catalogue.gd")
 const Router = preload("res://simulation/communications/network_router.gd")
+const RemoteServices = preload("res://simulation/communications/remote_service_records.gd")
+const SaveStore = preload("res://persistence/save_store.gd")
 var failures := 0
 
 func check(condition: bool, message: String) -> void:
@@ -24,6 +26,7 @@ func _initialize() -> void:
 		push_error("Invalid compiled manifest")
 		quit(1)
 		return
+	_test_repository_scope()
 	_test_mixed_and_orbital()
 	_test_draft(parsed)
 	if "--scale" in args:
@@ -49,6 +52,21 @@ func _manifest(nodes: Dictionary, edges: Dictionary, links: Dictionary) -> Dicti
 
 func _edge(a: String, b: String, band: String) -> Dictionary:
 	return {"a": a, "b": b, "band": band, "rate": 128 if band == "HF" else 2048, "latency": 1}
+
+func _test_repository_scope() -> void:
+	var manifest := _manifest({"WX-01": _node("WEATHER", 864.0, 0, false)}, {}, {})
+	var world := Infrastructure.new(Catalogue.new(true), null, manifest)
+	var request := {"kind": "DISCOVER", "target": "WX-01", "content": "", "size": 0, "offset": 0}
+	var legacy := RemoteServices.reply_for(request, 0)
+	var commissioned := world.remote_service_reply(request, 0)
+	check(legacy.data.services == ["STATUS","REPOSITORY"] and commissioned.get("data", {}).get("services", []) == ["STATUS"], "Coincident WX identity does not expose legacy document")
+	check(not RemoteServices.valid_reply(request, legacy, 0, world.repository_scope()), "Authored transport rejects legacy reply")
+	var records := {"sequence": 0, "jobs": {}, "observations": {"WX-01": {"DISCOVER": {"issued_at": 0, "received_at": 1, "data": legacy.data}}}}
+	var historical := {"WX-01": {}}
+	var owner := RemoteServices.new(world.repository_scope())
+	check(not owner.restore_state(records, 1, historical, historical), "Authored restore rejects legacy service evidence")
+	records.observations["WX-01"]["DISCOVER"].data = commissioned.get("data", {})
+	check(owner.restore_state(records, 1, historical, historical), "Authored restore retains scoped STATUS evidence")
 
 func _test_mixed_and_orbital() -> void:
 	var manifest := _manifest({"GTE-A": _node("GATEWAY", 864.0, 1),
@@ -181,8 +199,58 @@ func _test_draft(manifest: Dictionary) -> void:
 	var restored := State.new(null, true, manifest)
 	var problem := restored.restore_candidate(snapshot)
 	check(problem.is_empty() and restored.export_state() == snapshot, "Full owner snapshot round trip: " + problem)
+	_test_authored_files(session, manifest)
 	session.free()
 	_measure("legacy-idle", State.new(), 120)
+
+func _test_authored_files(session: Session, manifest: Dictionary) -> void:
+	var directory := "user://authored_save_test_%d" % OS.get_process_id()
+	var store := SaveStore.new(directory)
+	for slot in [1,2]:
+		for suffix in ["",".bak"]:
+			var path := store.slot_path(slot) + suffix
+			if FileAccess.file_exists(path):
+				DirAccess.remove_absolute(ProjectSettings.globalize_path(path))
+	var identity := session.save_scenario_id()
+	var snapshot := session.state.export_state()
+	check(identity.begins_with(State.AUTHORED_SAVE_PREFIX) and identity != State.SAVE_SCENARIO_ID, "Distinct authored slot identity")
+	check(not session.save_game(1, false, store).ok, "Authored file save requires CONFIG pause")
+	session.set_config_paused(true)
+	var saved := session.save_game(1, false, store)
+	check(saved.ok, "Authored gameplay file save: " + str(saved.get("error","")))
+	if saved.ok:
+		check(store.slot_register(identity)[0].status == "AVAILABLE" and store.slot_register(State.SAVE_SCENARIO_ID)[0].status == "INVALID", "Authored slot incompatible with legacy")
+		var changed := manifest.duplicate(true)
+		changed.coverage_width = float(manifest.get("coverage_width", 960)) + 1.0
+		var other := Session.new(null, false, changed)
+		other.set_config_paused(true)
+		var other_before := other.state.export_state()
+		check(other.save_scenario_id() != identity and store.slot_register(other.save_scenario_id())[0].status == "INVALID", "Changed manifest slot incompatible")
+		check(not other.load_game(1, store).ok and other.state.export_state() == other_before, "Incompatible file leaves station unchanged")
+		other.free()
+		var corrupted := snapshot.duplicate(true)
+		corrupted.authored_scenario.digest = "wrong"
+		check(store.write_slot(2, SaveStore.envelope(identity, session.state.elapsed_seconds(), corrupted)).ok, "Mismatched owner digest fixture")
+		check(not session.load_game(2, store).ok and session.state.export_state() == snapshot, "Owner digest validated independently of slot identity")
+		session.set_time_rate(5)
+		session.set_config_paused(false)
+		session.advance(7.5)
+		session.set_config_paused(true)
+		var loaded := session.load_game(1, store)
+		check(loaded.ok and session.state.export_state() == snapshot and session.is_config_paused() and session.time_rate() == 5, "Authored file round trip retains exact state, pause and rate: " + str(loaded.get("error","")))
+		if loaded.ok:
+			var uninterrupted := State.new(null, true, manifest)
+			check(uninterrupted.restore_candidate(snapshot).is_empty(), "Continuation reference")
+			uninterrupted.advance(17.5)
+			session.set_config_paused(false)
+			session.advance(17.5)
+			check(session.state.export_state() == uninterrupted.export_state(), "Authored file continuation matches detached reference")
+	for slot in [1,2]:
+		for suffix in ["",".bak"]:
+			var path := store.slot_path(slot) + suffix
+			if FileAccess.file_exists(path):
+				DirAccess.remove_absolute(ProjectSettings.globalize_path(path))
+	DirAccess.remove_absolute(ProjectSettings.globalize_path(directory))
 
 func _scale_manifest(size: int) -> Dictionary:
 	var nodes := {}

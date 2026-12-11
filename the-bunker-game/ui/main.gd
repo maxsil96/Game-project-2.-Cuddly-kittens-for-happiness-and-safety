@@ -2387,7 +2387,7 @@ func _open_session_view() -> void:
 	if page != "settings" or _quit_confirmation or _session_view_open or _debug_view_open or not station_session.logistics_debug_preset().is_empty():
 		return
 	_session_view_open = true
-	_session_slots = _save_store.slot_register(StationState.SAVE_SCENARIO_ID)
+	_session_slots = _save_store.slot_register(station_session.save_scenario_id())
 	_render()
 
 func _cancel_session() -> void:
@@ -2395,7 +2395,7 @@ func _cancel_session() -> void:
 		return
 	if not _session_confirmation.is_empty():
 		_session_confirmation = ""
-		_session_slots = _save_store.slot_register(StationState.SAVE_SCENARIO_ID)
+		_session_slots = _save_store.slot_register(station_session.save_scenario_id())
 	else:
 		_clear_session_view()
 	_render()
@@ -2404,7 +2404,7 @@ func _request_session_operation(operation: String) -> void:
 	if page != "settings" or not _session_view_open or not _session_confirmation.is_empty():
 		return
 	# Refresh the selected slot before offering a destructive confirmation.
-	_session_slots = _save_store.slot_register(StationState.SAVE_SCENARIO_ID)
+	_session_slots = _save_store.slot_register(station_session.save_scenario_id())
 	var info: Dictionary = _session_slots[_save_slot - 1]
 	_session_feedback = ""
 	if operation == "save":
@@ -2423,7 +2423,7 @@ func _request_session_operation(operation: String) -> void:
 func _confirm_session() -> void:
 	if page != "settings" or not _session_view_open or _session_confirmation.is_empty():
 		return
-	var current := _save_store.slot_register(StationState.SAVE_SCENARIO_ID)
+	var current := _save_store.slot_register(station_session.save_scenario_id())
 	var previous: Dictionary = _session_slots[_save_slot - 1]
 	var operation := _session_confirmation
 	_session_confirmation = ""
@@ -2449,13 +2449,13 @@ func _execute_session_operation(operation: String, expected_identity: Dictionary
 		_session_feedback += " / RECOVERY COPY"
 	if result.ok and result.get("backup_retained", false):
 		_session_feedback += " / BACKUP RETAINED"
-	_session_slots = _save_store.slot_register(StationState.SAVE_SCENARIO_ID)
+	_session_slots = _save_store.slot_register(station_session.save_scenario_id())
 	_render()
 
 func _refresh_save_slots() -> void:
 	if page != "settings" or not _session_view_open or not _session_confirmation.is_empty():
 		return
-	_session_slots = _save_store.slot_register(StationState.SAVE_SCENARIO_ID)
+	_session_slots = _save_store.slot_register(station_session.save_scenario_id())
 	_session_feedback = "SLOT REGISTER REFRESHED"
 	_session_failed = false
 	_render()

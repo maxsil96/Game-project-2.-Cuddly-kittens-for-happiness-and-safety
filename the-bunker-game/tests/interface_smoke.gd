@@ -9912,5 +9912,28 @@ func _test_authored_playable_map() -> void:
 	var standard: Dictionary = app.station_session.satellite_command("mode", "SAT-01", "STANDARD")
 	check(standard.accepted and comms._pair_notice_rows().is_empty() and comms._controls["SAT-02/assign"].visible, "Standard mode restores independent bank")
 
+	# The default authored application must use its scenario identity for
+	# all slot-register and confirmation operations, not the legacy ID.
+	var directory := "user://authored_interface_saves_%d" % OS.get_process_id()
+	var store := SaveStore.new(directory)
+	for suffix in ["",".bak"]:
+		var path := store.slot_path(1) + suffix
+		if FileAccess.file_exists(path):
+			DirAccess.remove_absolute(ProjectSettings.globalize_path(path))
+	app._save_store = store
+	app._dispatch(6)
+	check(_press_config_button(app, "SAVE / LOAD"), "Authored CONFIG opens slot register")
+	var before_file: Dictionary = app.station_session.state.export_state()
+	check(_press_config_button(app, "SLOT 01") and _press_config_button(app, "SAVE"), "Save authored gameplay through CONFIG")
+	check(app._session_slots[0].status == "AVAILABLE" and store.slot_register(app.station_session.save_scenario_id())[0].status == "AVAILABLE", "Authored slot register shows compatible save")
+	_press_config_button(app, "LOAD")
+	_press_config_button(app, "CONFIRM LOAD")
+	check(app._session_feedback.contains("LOADED") and app.station_session.state.export_state() == before_file, "Authored CONFIG load restores both radios")
+	for suffix in ["",".bak"]:
+		var path := store.slot_path(1) + suffix
+		if FileAccess.file_exists(path):
+			DirAccess.remove_absolute(ProjectSettings.globalize_path(path))
+	DirAccess.remove_absolute(ProjectSettings.globalize_path(directory))
+
 	app.queue_free()
 	await process_frame

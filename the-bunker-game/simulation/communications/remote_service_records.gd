@@ -13,6 +13,10 @@ var observations: Dictionary = {}
 var sequence := 0
 # Derived receipt index; ordinary intervals do no job scan when none completes.
 var _completed: Dictionary = {}
+var _repository_scope: String
+
+func _init(scope: String = "legacy") -> void:
+	_repository_scope = scope
 
 static func valid_request(request: Variant) -> bool:
 	if not request is Dictionary or request.size() != 5:
@@ -26,12 +30,12 @@ static func valid_request(request: Variant) -> bool:
 	return request.content.is_empty() and request.size == 0 and request.offset == 0
 
 # Called at actual remote request delivery, never during local admission.
-static func reply_for(request: Dictionary, now: int) -> Dictionary:
+static func reply_for(request: Dictionary, now: int, scope: String = "legacy") -> Dictionary:
 	if not valid_request(request):
 		return {}
 	var data := {}
 	var accepted := true
-	var entries := Authored.repository_entries(request.target)
+	var entries := Authored.repository_entries(request.target, scope)
 	match request.kind:
 		"DISCOVER":
 			data = {"services": ["STATUS", "REPOSITORY"] if not entries.is_empty() else ["STATUS"]}
@@ -40,19 +44,19 @@ static func reply_for(request: Dictionary, now: int) -> Dictionary:
 			if accepted:
 				data = {"entries": entries}
 		"DOWNLOAD":
-			var descriptor := Authored.descriptor_for(request.target, request.content)
+			var descriptor := Authored.descriptor_for(request.target, request.content, scope)
 			accepted = not descriptor.is_empty() and request.size == descriptor.size
 			if accepted:
 				data = {"descriptor": descriptor, "offset": request.offset}
 	return {"target": request.target, "kind": request.kind, "issued_at": now,
 		"accepted": accepted, "data": data}
 
-static func valid_reply(request: Dictionary, reply: Variant, now: int) -> bool:
+static func valid_reply(request: Dictionary, reply: Variant, now: int, scope: String = "legacy") -> bool:
 	if not reply is Dictionary:
 		return false
 	if reply.is_empty():
 		return true
-	return reply.get("issued_at") is int and reply.issued_at >= 0 and reply.issued_at <= now and reply == reply_for(request, reply.issued_at)
+	return reply.get("issued_at") is int and reply.issued_at >= 0 and reply.issued_at <= now and reply == reply_for(request, reply.issued_at, scope)
 
 static func request_bytes(request: Dictionary) -> int:
 	return FRAME_BYTES + request.content.to_utf8_buffer().size()
@@ -230,7 +234,7 @@ func restore_state(snapshot: Variant, now: int, historical: Dictionary, known: D
 				return false
 			if not record.get("issued_at") is int or not record.get("received_at") is int or record.issued_at < 0 or record.received_at < record.issued_at or record.received_at > now:
 				return false
-			var reply := reply_for({"kind": kind, "target": target, "content": "", "size": 0, "offset": 0}, record.issued_at)
+			var reply := reply_for({"kind": kind, "target": target, "content": "", "size": 0, "offset": 0}, record.issued_at, _repository_scope)
 			if not reply.accepted or record.get("data") != reply.data:
 				return false
 		if records.has("INDEX") and not records.has("DISCOVER"):
@@ -268,7 +272,7 @@ func restore_state(snapshot: Variant, now: int, historical: Dictionary, known: D
 		if job.state == "QUEUED" and (job.received != request.offset or job.last_rx_at != -1):
 			return false
 		if job.state == "RECEIVED":
-			var source_descriptor := Authored.descriptor_for(request.target, request.content)
+			var source_descriptor := Authored.descriptor_for(request.target, request.content, _repository_scope)
 			if source_descriptor.is_empty() or job.received != request.size or job.last_rx_at < 0 or job.receipt != {"id": request.content, "source": request.target, "size": request.size, "issued_at": source_descriptor.issued_at, "received_at": job.last_rx_at}:
 				return false
 		elif not job.receipt.is_empty() or (request.kind == "DOWNLOAD" and job.received == request.size):

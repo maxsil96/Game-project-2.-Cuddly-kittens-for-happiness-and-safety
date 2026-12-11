@@ -15,7 +15,7 @@ const ConnectionRecords = preload("res://simulation/communications/network_conne
 const RemoteServices = preload("res://simulation/communications/remote_service_records.gd")
 const Profiler = preload("res://simulation/debug/simulation_profiler.gd")
 var profiler: Profiler
-var remote_services := RemoteServices.new()
+var remote_services: RemoteServices
 # Owned here; only model/transport callers use this internal boundary.
 var configuration: LocalConfiguration
 var _known_catalogue: Catalogue
@@ -81,6 +81,7 @@ var force_full_path_validation_for_test := false
 
 func _init(world: Infrastructure, known_catalogue: Catalogue = null, scenario_fixture: RefCounted = null) -> void:
 	_world = world
+	remote_services = RemoteServices.new(_world.repository_scope())
 	_scenario_fixture = scenario_fixture
 	_known_catalogue = known_catalogue if known_catalogue != null or scenario_fixture != null else Catalogue.new()
 	_directory = _world.known_directory(_known_catalogue, scenario_fixture)
@@ -2282,7 +2283,7 @@ func _valid_saved_pending(uplink: Variant, transaction: Variant) -> bool:
 			return false
 		job = remote_services.jobs[transaction.job_id]
 		request = job.request
-		if job.state != "ACTIVE" or request.kind != transaction.kind or request.target != transaction.target or job.queued_at > transaction.started_at or not RemoteServices.valid_reply(request, transaction.get("report"), _now):
+		if job.state != "ACTIVE" or request.kind != transaction.kind or request.target != transaction.target or job.queued_at > transaction.started_at or not RemoteServices.valid_reply(request, transaction.get("report"), _now, _world.repository_scope()):
 			return false
 	elif not _valid_saved_report(transaction.get("report"), transaction.target, false, _directory.nodes):
 		return false

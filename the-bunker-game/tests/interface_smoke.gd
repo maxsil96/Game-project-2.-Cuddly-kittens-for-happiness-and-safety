@@ -9917,7 +9917,7 @@ func _test_authored_playable_map() -> void:
 	var directory := "user://authored_interface_saves_%d" % OS.get_process_id()
 	var store := SaveStore.new(directory)
 	for suffix in ["",".bak"]:
-		var path := store.slot_path(1) + suffix
+		var path: String = store.slot_path(1) + str(suffix)
 		if FileAccess.file_exists(path):
 			DirAccess.remove_absolute(ProjectSettings.globalize_path(path))
 	app._save_store = store
@@ -9930,7 +9930,7 @@ func _test_authored_playable_map() -> void:
 	_press_config_button(app, "CONFIRM LOAD")
 	check(app._session_feedback.contains("LOADED") and app.station_session.state.export_state() == before_file, "Authored CONFIG load restores both radios")
 	for suffix in ["",".bak"]:
-		var path := store.slot_path(1) + suffix
+		var path: String = store.slot_path(1) + str(suffix)
 		if FileAccess.file_exists(path):
 			DirAccess.remove_absolute(ProjectSettings.globalize_path(path))
 	DirAccess.remove_absolute(ProjectSettings.globalize_path(directory))

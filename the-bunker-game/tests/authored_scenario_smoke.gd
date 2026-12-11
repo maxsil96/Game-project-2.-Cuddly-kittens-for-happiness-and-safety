@@ -208,7 +208,7 @@ func _test_authored_files(session: Session, manifest: Dictionary) -> void:
 	var store := SaveStore.new(directory)
 	for slot in [1,2]:
 		for suffix in ["",".bak"]:
-			var path := store.slot_path(slot) + suffix
+			var path: String = store.slot_path(slot) + str(suffix)
 			if FileAccess.file_exists(path):
 				DirAccess.remove_absolute(ProjectSettings.globalize_path(path))
 	var identity := session.save_scenario_id()
@@ -247,7 +247,7 @@ func _test_authored_files(session: Session, manifest: Dictionary) -> void:
 			check(session.state.export_state() == uninterrupted.export_state(), "Authored file continuation matches detached reference")
 	for slot in [1,2]:
 		for suffix in ["",".bak"]:
-			var path := store.slot_path(slot) + suffix
+			var path: String = store.slot_path(slot) + str(suffix)
 			if FileAccess.file_exists(path):
 				DirAccess.remove_absolute(ProjectSettings.globalize_path(path))
 	DirAccess.remove_absolute(ProjectSettings.globalize_path(directory))

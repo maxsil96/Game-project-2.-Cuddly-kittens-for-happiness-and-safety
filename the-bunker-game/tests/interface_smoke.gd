@@ -217,6 +217,7 @@ func _run() -> void:
 	await _test_satellite_instrument_navigation()
 	await _test_hf_instrument()
 	await _test_secondary_presentation_retention()
+	await _test_authored_playable_map()
 	await _test_production_orbital_instruments()
 	await _test_long_range_instruments()
 	await _test_long_range_overview()
@@ -7842,6 +7843,7 @@ func _test_hf_instrument() -> void:
 
 func _test_production_orbital_instruments() -> void:
 	var app = Scene.instantiate()
+	app.station_session = Session.new(null, true)
 	root.add_child(app)
 	await process_frame
 	app.station_session.set_physics_process(false)
@@ -7940,6 +7942,7 @@ func _test_production_orbital_instruments() -> void:
 # Pointer workflow uses the same validated pair commands as contextual controls.
 func _test_long_range_instruments() -> void:
 	var app = Scene.instantiate()
+	app.station_session = Session.new(null, true)
 	root.add_child(app)
 	await process_frame
 	app.station_session.set_physics_process(false)
@@ -8042,6 +8045,7 @@ func _test_long_range_instruments() -> void:
 
 func _test_long_range_overview() -> void:
 	var app = Scene.instantiate()
+	app.station_session = Session.new(null, true)
 	root.add_child(app)
 	await process_frame
 	app.station_session.set_physics_process(false)
@@ -9680,4 +9684,43 @@ func _test_remote_node_interface() -> void:
 	_right_click()
 	check(app.page == "data", "DATA reader BACK follows its own hierarchy")
 	app.free()
+	await process_frame
+
+
+func _test_authored_playable_map() -> void:
+	var app = Scene.instantiate()
+	root.add_child(app)
+	await process_frame
+	app.station_session.set_physics_process(false)
+	var state = app.station_session.state
+	check(state.external_world.has_authored_manifest() and state.vhf_link != null, "Default application commissions authored scenario")
+	app.page = "network"
+	app._render()
+	await process_frame
+	await process_frame
+	var map = app._network._map
+	var snapshot: Dictionary = map.snapshot
+	check(snapshot.get("authored_layout", false), "Authored map presentation selected")
+	check(map._station_rect().size == Vector2(36,36) and map._point("MERIDIAN") == map.ground_point("MERIDIAN"), "Schematic Meridian centered on original anchor")
+	var known: Dictionary = state.external_world.known_directory(state.known_orbits)
+	check(snapshot.nodes.size() == known.nodes.size() and snapshot.edges.size() == known.edges.size(), "Map uses complete known directory")
+	for id in snapshot.nodes:
+		var definition: Dictionary = snapshot.nodes[id].definition
+		if definition.kind != "ORBITAL":
+			check(map.ground_anchor(id) == definition.ground_anchor, "Authored anchor " + id)
+	for id in snapshot.monitoring_posts:
+		var post: Dictionary = snapshot.monitoring_posts[id]
+		check(snapshot.nodes.has(post.parent) and not post.has("online") and not snapshot.nodes.has(id) and not map._hit_nodes.has(id), "Static known noninteractive post")
+	check(snapshot.native_candidates == state.external_world.known_local_links(), "Known native compatibility is not a bound session")
+	for id in state.external_world.directory().nodes:
+		if not known.nodes.has(id):
+			check(not snapshot.nodes.has(id), "No hidden ground/orbital truth")
+	var radio: Dictionary = state.hf_link.readings()
+	app.page = "hf_link"
+	app._render()
+	await process_frame
+	if not radio.channels.is_empty():
+		app._hf_link.execute_command({"action": "choose", "value": "channel"})
+		check(app._hf_link._choices() == radio.channels, "HF selector uses authored channels")
+	app.queue_free()
 	await process_frame

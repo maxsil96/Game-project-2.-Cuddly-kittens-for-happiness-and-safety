@@ -140,7 +140,7 @@ class NetworkMap extends Control:
 	func _visual_signature() -> Array:
 		var key: Array = [palette_id, selection_kind, selection_id, preview_edges.duplicate(),
 			preview_nodes.duplicate(), eligible_edges.duplicate(), eligible_nodes.duplicate(),
-			preview_uplink, preview_prefix_count, _shown.duplicate(), _operation_marks]
+			preview_uplink, preview_prefix_count, _shown.duplicate(), _operation_marks, snapshot.get("native_candidates", {})]
 		for id in snapshot.nodes:
 			var node: Dictionary = snapshot.nodes[id]
 			if _shown.has(id):
@@ -288,7 +288,7 @@ class NetworkMap extends Control:
 		var key: Array = []
 		if not snapshot.is_empty() and size.x > 0.0 and size.y > 0.0:
 			if crop.has_point(ground_point("MERIDIAN")):
-				key.append(["MERIDIAN", ground_point("MERIDIAN"), "station"])
+				key.append(["MERIDIAN", ground_point("MERIDIAN"), "station", snapshot.get("authored_layout", false)])
 			for id in snapshot.nodes:
 				if not _shown.has(id):
 					continue
@@ -798,6 +798,26 @@ class NetworkMap extends Control:
 				draw_rect(Rect2(mark_at, Vector2(mark_width, 15)), fill)
 				draw_rect(Rect2(mark_at, Vector2(mark_width, 15)), warning, false, 1.0)
 				_label(mark_at + Vector2(4, 11), mark, warning, 11)
+		# Known unbound direct compatibility is schematic geography, not a
+		# native session or another routable external edge.
+		for candidate in snapshot.get("native_candidates", {}).values():
+			var native_id: String = candidate.band + "-01"
+			var bound := false
+			for link in snapshot.uplinks:
+				if link.id == native_id and link.target == candidate.target and link.configured:
+					bound = true
+					break
+			if bound or not snapshot.nodes.has(candidate.target):
+				continue
+			var start := _point("MERIDIAN")
+			var finish := _point(candidate.target)
+			var offset := (finish-start).normalized().orthogonal() * (3.0 if candidate.band == "HF" else -3.0)
+			var segment := _clip_segment(start+offset,finish+offset)
+			if not segment.is_empty():
+				if candidate.band == "HF":
+					_dash(segment[0],segment[1],border,1.0,7.0)
+				else:
+					draw_line(segment[0],segment[1],border,1.0,true)
 		for link in snapshot.uplinks:
 			if not link.configured or not snapshot.nodes.has(link.target):
 				continue
@@ -884,12 +904,13 @@ class NetworkMap extends Control:
 		var fill := Colors.color(palette_id, "panel")
 		if crop.has_point(ground_point("MERIDIAN")):
 			var anchor := ground_anchor("MERIDIAN")
-			var station_rect := Rect2(anchor - STATION_SIZE * STATION_FOOT, STATION_SIZE)
+			var station_rect := _station_rect()
+			station_rect.position += Vector2(pan,0)
 			if snapshot.get("authored_layout", false):
 				_draw_ground_glyph("MERIDIAN",anchor,bright,fill)
 			else:
 				_ground_layer.draw_texture_rect(STATION, station_rect, false, bright)
-			_label(anchor + Vector2(-33, 28 if snapshot.get("authored_layout", false) else 22), "MERIDIAN", bright, 13, _ground_layer)
+			_label(anchor + Vector2(-33, 28 if snapshot.get("authored_layout", false) else 22), "MERIDIAN", bright, 13 if snapshot.get("authored_layout", false) else 15, _ground_layer)
 			if _hovering("node", "MERIDIAN"):
 				_brackets(station_rect.get_center(), 22 if snapshot.get("authored_layout", false) else 34, bright, _ground_layer)
 		# Post glyphs are purely static known geography, never hit targets or

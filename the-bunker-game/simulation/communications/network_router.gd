@@ -1987,6 +1987,7 @@ func map_readings() -> Dictionary:
 	if _world.has_authored_manifest():
 		result["authored_layout"] = true
 		result["monitoring_posts"] = _world.known_monitoring_posts()
+		result["native_candidates"] = _world.known_local_links()
 	if profiler != null:
 		profiler.end_scope()
 	return result
@@ -2062,6 +2063,7 @@ func readings() -> Dictionary:
 	if _world.has_authored_manifest():
 		result["authored_layout"] = true
 		result["monitoring_posts"] = _world.known_monitoring_posts()
+		result["native_candidates"] = _world.known_local_links()
 	if profiler != null:
 		profiler.end_scope()
 	return result

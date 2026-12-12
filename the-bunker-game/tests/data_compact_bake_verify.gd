@@ -20,7 +20,7 @@ func _compare_state(palette: String, context: String, crops: Array[Rect2i], role
 	var cartridges := 0 if context == "expanded_reader" else 6
 	_view.set_compact_baking(false)
 	_view.set_compact_capture(mode, indicator, focus)
-	var native := await _capture()
+	var native := await _capture(_timing.comparison_frames)
 	var native_status := _coverage(count, false, cartridges)
 	if native == null or not bool(native_status.valid) or int(_view.compact_acquisition_status().retained_slots) != 0:
 		_report["verify_error"] = "Native reference activation or resource release failed"
@@ -28,15 +28,15 @@ func _compare_state(palette: String, context: String, crops: Array[Rect2i], role
 	_view.set_compact_baking(true)
 	var first := await _capture(1)
 	var first_status := _coverage(count, true, cartridges)
-	var settled := await _capture()
+	var settled := await _capture(_timing.comparison_frames)
 	var settled_status := _coverage(count, true, cartridges)
 	var compare_begin := Time.get_ticks_usec()
 	var first_max := 0
 	var settled_max := 0
 	var deltas := {}
 	for i in range(count):
-		var a := crop_delta(native, first, crops[i])
-		var b := crop_delta(native, settled, crops[i])
+		var a := _timing.compare_crop(native, first, crops[i])
+		var b := _timing.compare_crop(native, settled, crops[i])
 		deltas[roles[i]] = [a,b]
 		first_max = maxi(first_max, a)
 		settled_max = maxi(settled_max, b)

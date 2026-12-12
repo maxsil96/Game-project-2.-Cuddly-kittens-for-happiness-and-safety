@@ -136,7 +136,7 @@ func _capture(frames: int = 4) -> Image:
 func _prepare(palette: String, context: String) -> bool:
 	_fixture.app.preferences.palette = palette
 	var begin := Time.get_ticks_usec()
-	var reason := _fixture.prepare_case({"page":context, "rate":1, "frozen":true})
+	var reason := _fixture.prepare_case({"page":context, "rate":1, "frozen":true},_timing.record_fixture)
 	_timing.record("fixture_prepare",begin)
 	if not reason.is_empty():
 		_report["fixture_error"] = reason
@@ -380,20 +380,20 @@ func _verify(palette: String, entries: Dictionary) -> bool:
 		for visual in FULL_STATES:
 			_view.set_cartridge_baking(false)
 			_view.set_cartridge_capture("full", visual)
-			var reference := await _capture()
+			var reference := await _capture(_timing.comparison_frames)
 			if reference == null or _view.cartridge_bake_status().baked != 0:
 				return false
 			_view.set_cartridge_baking(true)
 			var first := await _capture(1)
 			var first_status := _view.cartridge_bake_status()
-			var settled := await _capture()
+			var settled := await _capture(_timing.comparison_frames)
 			var status := _view.cartridge_bake_status()
 			var compare_begin := Time.get_ticks_usec()
 			var first_max := 0
 			var settled_max := 0
 			for crop in crops:
-				first_max = maxi(first_max, crop_delta(reference, first, crop))
-				settled_max = maxi(settled_max, crop_delta(reference, settled, crop))
+				first_max = maxi(first_max, _timing.compare_crop(reference, first, crop))
+				settled_max = maxi(settled_max, _timing.compare_crop(reference, settled, crop))
 			var outside := Generator.outside_bank_matches(settled, reference, crops) and Generator.outside_bank_matches(first, reference, crops)
 			_timing.record("pixel_compare",compare_begin)
 			var row := {"palette":palette, "context":context, "visual":visual,

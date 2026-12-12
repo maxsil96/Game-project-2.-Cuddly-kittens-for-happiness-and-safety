@@ -276,6 +276,8 @@ func _finish(reason: String = "") -> void:
 	_report["complete"] = _passed
 	_report["pass"] = _passed
 	_write()
+	if not OS.get_environment("MERIDIAN_BAKE_RUN_ID").is_empty():
+		print("BAKE_MANIFEST: ",_directory.path_join("manifest.json"))
 	if is_instance_valid(_app):
 		_app.hide()
 		_app.set_process_input(false)

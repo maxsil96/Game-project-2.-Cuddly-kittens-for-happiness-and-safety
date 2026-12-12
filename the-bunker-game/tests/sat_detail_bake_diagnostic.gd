@@ -264,7 +264,7 @@ func _compare_detail(palette: String,context: Array,profile: Resource,mask: int,
 	_set_detail_stage("native",mask,variant)
 	if not _view._rack_preview:
 		_heater_stage("native",mode,focused)
-	var native := await _capture()
+	var native := await _capture(_timing.comparison_frames)
 	var inventory := _inventory(roles,mode)
 	if native == null or inventory.is_empty() or not _fixed_detail_coverage(context):
 		return false
@@ -278,7 +278,7 @@ func _compare_detail(palette: String,context: Array,profile: Resource,mask: int,
 		_heater_stage("replay",mode,focused)
 	var first := await _capture(1)
 	var first_status := _detail.coverage(roles)
-	var settled := await _capture()
+	var settled := await _capture(_timing.comparison_frames)
 	var settled_status := _detail.coverage(roles)
 	var compare_begin := Time.get_ticks_usec()
 	var worst_first := 0
@@ -286,8 +286,8 @@ func _compare_detail(palette: String,context: Array,profile: Resource,mask: int,
 	var deltas := {}
 	for role in roles:
 		var crop: Rect2i = inventory.entries[role].entry.crop
-		var a := Pixels.crop_delta(native,first,crop)
-		var b := Pixels.crop_delta(native,settled,crop)
+		var a := _timing.compare_crop(native,first,crop)
+		var b := _timing.compare_crop(native,settled,crop)
 		deltas[role] = [a,b]
 		worst_first = maxi(worst_first,a)
 		worst_settled = maxi(worst_settled,b)

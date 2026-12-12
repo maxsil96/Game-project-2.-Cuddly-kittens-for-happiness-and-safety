@@ -349,21 +349,39 @@ func _published() -> void:
 
 # Normal and frozen tests differ only in whether station advancement and
 # its consequent publications occur. The real instrument remains rendered.
-func prepare_case(spec: Dictionary) -> String:
+# Optional developer-only nested fixture breakdown; ordinary benchmarks
+# leave it unset and retain their original fixture/measurement sequence.
+func prepare_case(spec: Dictionary, timing: Callable = Callable()) -> String:
+	var phase := Time.get_ticks_usec() if timing.is_valid() else 0
 	app.station_session.set_config_paused(true)
 	_release_sat_detail()
 	_release_sat_static()
+	if timing.is_valid():
+		timing.call("release_previous",phase)
+		phase = Time.get_ticks_usec()
 	var candidate := State.new(null, true, _comms_manifest)
+	if timing.is_valid():
+		timing.call("construct_station",phase)
+		phase = Time.get_ticks_usec()
 	var problem := candidate.restore_candidate(baseline)
 	if not problem.is_empty():
 		return problem
+	if timing.is_valid():
+		timing.call("restore_station",phase)
+		phase = Time.get_ticks_usec()
 	if candidate.export_state() != baseline:
 		return "fixture restore mismatch"
+	if timing.is_valid():
+		timing.call("validate_station",phase)
+		phase = Time.get_ticks_usec()
 	app.station_session.state = candidate
 	if not _shared_tier.is_empty():
 		if not app.station_session.set_time_rate(int(spec.rate)):
 			return "unsupported shared workload rate"
 	app._reset_loaded_workspaces()
+	if timing.is_valid():
+		timing.call("reset_workspaces",phase)
+		phase = Time.get_ticks_usec()
 	var destination: String = spec.page
 	if _shared_tier == "comms":
 		if candidate.vhf_link == null or not candidate.network.known_remote_node("RLY-01"):
@@ -394,7 +412,13 @@ func prepare_case(spec: Dictionary) -> String:
 	app._notice = "GRAPHICS COMPARE %02d/%02d // ESC CANCEL" % [index + 1, _cases.size()]
 	if data_bake_compare or sat_compact_compare:
 		_entry_start_us = Time.get_ticks_usec()
+	if timing.is_valid():
+		timing.call("configure_context",phase)
+		phase = Time.get_ticks_usec()
 	app._render()
+	if timing.is_valid():
+		timing.call("render_workspace",phase)
+		phase = Time.get_ticks_usec()
 	if sat_compact_compare:
 		if bool(spec.long_range):
 			var outcome: Dictionary = app.station_session.satellite_command("mode",app._satellite.terminal_id,"LONG RANGE")
@@ -458,6 +482,8 @@ func prepare_case(spec: Dictionary) -> String:
 		return "incorrect COMMS context"
 	if _shared_tier == "data" and not _data_case_matches(spec.page):
 		return "incorrect DATA context"
+	if timing.is_valid():
+		timing.call("finalize_context",phase)
 	return ""
 
 # Verify the actual rendered page and terminal/record identity, not only the requested case.

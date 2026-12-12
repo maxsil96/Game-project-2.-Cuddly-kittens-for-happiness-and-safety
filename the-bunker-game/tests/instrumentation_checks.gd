@@ -609,3 +609,26 @@ static func _check_bake_diagnostic_tooling(check: Callable) -> void:
 	b.set_pixel(2,2,Color8(20,40,60,253))
 	check.call(tool.crop_delta(a,b,crop) == 2,"Alpha mismatch not hidden by exact path")
 	check.call(tool.crop_delta(a,b,Rect2i(3,3,2,2)) == 256,"Invalid crop still rejected")
+
+	# Exercise exact chunk equivalence across block and tail boundaries,
+	# sparse/dense changes and alpha, including max differences > tolerance.
+	check.call(tool.validate_treatment(4,"reference",false).is_empty() and not tool.validate_treatment(2,"chunked",false).is_empty(),"Bake generation retains reference treatment")
+	check.call(tool.validate_treatment(2,"chunked",true).is_empty() and not tool.validate_treatment(3,"reference",true).is_empty(),"Bake comparison treatment constrained")
+	var rng := RandomNumberGenerator.new()
+	rng.seed = 18791
+	for length in [0,1,255,256,257,4095,4096,4097,8201]:
+		var left := PackedByteArray()
+		left.resize(length)
+		for i in range(length):
+			left[i] = rng.randi_range(0,255)
+		var right := left.duplicate()
+		check.call(tool.byte_delta(left,right,true) == 0,"Chunked exact equality "+str(length))
+		for i in [0,255,256,4095,4096,length-1]:
+			if i >= 0 and i < length:
+				right[i] = 255-left[i]
+		check.call(tool.byte_delta(left,right,true) == tool.byte_delta(left,right,false),"Chunked sparse boundary equivalence "+str(length))
+		for i in range(length):
+			right[i] = rng.randi_range(0,255)
+		check.call(tool.byte_delta(left,right,true) == tool.byte_delta(left,right,false),"Chunked dense equivalence "+str(length))
+	check.call(tool.byte_delta(PackedByteArray([0]),PackedByteArray(),true) == 256,"Chunked size mismatch rejected")
+	check.call(tool.crop_delta(a,b,crop,true) == tool.crop_delta(a,b,crop,false),"Chunked image RGBA comparison equivalence")

@@ -125,7 +125,7 @@ func _prepare(palette: String, context: Array) -> bool:
 		_view.set_compact_bake_profile(null)
 	_fixture.app.preferences.palette = palette
 	var begin := Time.get_ticks_usec()
-	_error = _fixture.prepare_case({"page":context[0],"frozen":true,"rate":1})
+	_error = _fixture.prepare_case({"page":context[0],"frozen":true,"rate":1},_timing.record_fixture)
 	_timing.record("fixture_prepare",begin)
 	if not _error.is_empty():
 		return false
@@ -266,11 +266,11 @@ func _compare(palette: String, context: Array, controls: Dictionary, installed: 
 	for mode in modes:
 		for indicator in ([false] if mode == -1 else [false,true]):
 			_stage(controls,"native",int(mode),indicator)
-			var native := await _capture()
+			var native := await _capture(_timing.comparison_frames)
 			_stage(controls,"replay",int(mode),indicator)
 			var first := await _capture(1)
 			var first_status := _view.compact_bake_status()
-			var settled := await _capture()
+			var settled := await _capture(_timing.comparison_frames)
 			var settled_status := _view.compact_bake_status()
 			var compare_begin := Time.get_ticks_usec()
 			var worst_first := 0
@@ -278,8 +278,8 @@ func _compare(palette: String, context: Array, controls: Dictionary, installed: 
 			var deltas := {}
 			for role in controls:
 				var crop: Rect2i = installed.entries[role].crop
-				var a := Pixels.crop_delta(native,first,crop)
-				var b := Pixels.crop_delta(native,settled,crop)
+				var a := _timing.compare_crop(native,first,crop)
+				var b := _timing.compare_crop(native,settled,crop)
 				deltas[role] = [a,b]
 				worst_first = maxi(worst_first,a)
 				worst_settled = maxi(worst_settled,b)

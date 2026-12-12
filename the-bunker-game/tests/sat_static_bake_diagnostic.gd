@@ -196,7 +196,7 @@ func _static_transient(palette: String, packed: Dictionary) -> Resource:
 
 func _compare_static(palette: String, context: Array, groups: Array, profile: Resource) -> bool:
 	_release_static()
-	var native := await _capture()
+	var native := await _capture(_timing.comparison_frames)
 	if native == null or not _fixed_coverage(context):
 		return false
 	var crops: Array[Rect2i] = []
@@ -217,15 +217,15 @@ func _compare_static(palette: String, context: Array, groups: Array, profile: Re
 		return false
 	var first := await _capture(1)
 	var first_status := _static_replay.coverage()
-	var settled := await _capture()
+	var settled := await _capture(_timing.comparison_frames)
 	var settled_status := _static_replay.coverage()
 	var compare_begin := Time.get_ticks_usec()
 	var worst_first := 0
 	var worst_settled := 0
 	var deltas := {}
 	for i in range(roles.size()):
-		var a := Pixels.crop_delta(native,first,crops[i])
-		var b := Pixels.crop_delta(native,settled,crops[i])
+		var a := _timing.compare_crop(native,first,crops[i])
+		var b := _timing.compare_crop(native,settled,crops[i])
 		deltas[roles[i]] = [a,b]
 		worst_first = maxi(worst_first,a)
 		worst_settled = maxi(worst_settled,b)

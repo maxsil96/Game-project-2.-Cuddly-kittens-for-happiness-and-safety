@@ -285,3 +285,18 @@ Source revision `33177ba`, assets/reports `a454923`, merged with documentation `
 224/224 capture groups, 252/252 generation and 252/252 imported comparisons; all first/settled <=1/255, outside exact, actual role coverage complete and shell 12/12. Four PNG roundtrips and four imported texture byte checks exact. Atlas extent 1905×426 (3,246,120 raw RGBA8 bytes per active palette, ~3.10 MiB, not VRAM). All four palette PNG/TRES/import sidecars present. Max delta by role across both matrices: routes/SAT-01/SAT-02/VHF-01/both NET displays/register 1; HF-01/both NET indicators 0. No production activation or throughput claim.
 
 Runner stages generation 352.53 s, import 42.38 s, preflight 1.46 s, imported verification 198.30 s = 594.67 s. Internal generation 338.72 s (waits 246.99, fixture 66.16, readback 15.21, pixel compare 3.62 s), verification 170.27 s (waits 122.72, fixture 33.05, readback 7.83, pixel compare 3.56 s). Capture comparisons/packing not separately attributed. All stages exit zero, no errors. No like-for-like old generation timing comparison. Next same-revision native/baked benchmark; other targets/active traffic/fault/lifecycle/export remain unverified.
+
+## COMMS overview static performance (PR #91)
+
+Source revision `2f55de8`, reports `174e766`. [JSON](comms_static_bake_compare/profile_2026-12-12T19-37-01_11376_124456843.json) / [TXT](comms_static_bake_compare/profile_2026-12-12T19-37-01_11376_124456843.txt). Actual laptop N4200/HD505 ANGLE 1366×768 / 1067×600, Amber, uncapped, VSync off, overlay off, standalone F6. Fresh authored COMMS, SAT-01 selected, STANDARD/LR, 1× live/frozen, one-second settle/four-second sample, native vs imported ten-role static bank, two fully reversed passes. All 16 cases complete; shell 12/12, native profile/layers absent (0/0 active, ten eligible), baked 10/10 actual at both sample boundaries. Every live case advances/publishes four seconds/four times, frozen cases zero advancement/publication and unchanged state. Report wall 101.91 s.
+
+Arithmetic means of the two per-case observations (not pooled percentiles):
+
+| Context | FPS native → baked | Gain | P50 ms | P95 ms | P99 ms | Canvas draws |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| Standard live | 30.56 → 34.81 | +13.9% | 30.65 → 27.82 | 42.37 → 30.53 | 60.14 → 51.86 | 428 → 393 |
+| Standard frozen | 33.35 → 36.91 | +10.7% | 29.77 → 27.01 | 32.47 → 28.97 | 34.89 → 29.87 | 419 → 384 |
+| LR live | 31.68 → 34.62 | +9.3% | 30.46 → 28.00 | 37.28 → 31.47 | 53.31 → 50.82 | 433 → 398 |
+| LR frozen | 32.37 → 35.26 | +8.9% | 30.66 → 27.58 | 33.09 → 35.60 | 38.35 → 36.77 | 424 → 389 |
+
+All eight individual FPS pairs improve (+7.85–19.48%); all medians improve. Frozen LR repeat 1 P95 33.484→41.402 ms and P99 41.513→41.682 ms are exceptions to otherwise improved per-pair tails. Acquisition 50.495–52.726 ms; synchronous entry/setup mean 162.8→210.8 ms (standard live), 174.5→224.5 ms (LR live), next process not first-present time. Raw active atlas ~3.10 MiB, not VRAM. Retain as fixed baseline for incremental COMMS compact-cap comparison; no ordinary production activation yet. Initial broad screening FPS is not the matched baseline. No measured active-transfer/5× or other-target result. Production lifetime/fallback, actual commands/export, active fault/traffic fidelity remain distinct. Owner reported PowerShell launch failed without error details; standalone F6 produced valid evidence. Do not repeat capture merely to resolve launch syntax.

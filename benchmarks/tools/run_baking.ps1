@@ -12,7 +12,7 @@ param(
     [switch]$IncludeAcceptance,
     [switch]$SavedPacing,
     [ValidateSet(2,4)][int]$SettleFrames = 4,
-    [ValidateSet('Reference','Chunked')][string]$PixelCompare = 'Reference',
+    [ValidateSet('Reference','Chunked')][string]$PixelCompare = 'Chunked',
     [switch]$CompareTooling,
     [switch]$Import,
     [string]$GodotExe,
@@ -41,9 +41,9 @@ foreach ($item in $selected) {
     foreach ($id in $items) { if (-not $banks.Contains($id)) { $banks.Add($id) } }
 }
 $order = @('sat_compact','sat_static','sat_detail','data','data_compact') | Where-Object { $banks.Contains($_) }
-$nonReference = $SettleFrames -ne 4 -or $PixelCompare -ne 'Reference'
-if (($nonReference -or $CompareTooling) -and (-not $Verify -or $IncludeAcceptance)) { throw 'Experimental tooling treatments are verification-only, without production acceptance.' }
-if ($CompareTooling -and ($nonReference -or $banks.Contains('data'))) { throw 'Paired tooling comparison requires default treatment options and SAT or DataCompact banks (not DataCartridge). ' }
+$shortSettling = $SettleFrames -ne 4
+if (($shortSettling -or $CompareTooling) -and (-not $Verify -or $IncludeAcceptance)) { throw 'Experimental settling and paired comparisons are verification-only, without production acceptance.' }
+if ($CompareTooling -and ($shortSettling -or $PSBoundParameters.ContainsKey('PixelCompare') -or $banks.Contains('data'))) { throw 'Paired tooling comparison requires default treatment options and SAT or DataCompact banks (not DataCartridge).' }
 if ($IncludeAcceptance -and (-not $Verify -or $Tier -ne 'Full' -or $Target -ne 'Laptop' -or -not ($banks.Contains('sat_compact') -and $banks.Contains('sat_static') -and $banks.Contains('sat_detail')))) {
     throw '-IncludeAcceptance requires full laptop verification of all SAT banks.'
 }
@@ -247,7 +247,7 @@ try {
     foreach ($id in $order) {
         $stem = switch ($id) { data { 'data_bake' } data_compact { 'data_compact_bake' } default { $id + '_bake' } }
         if ($Generate) {
-            Invoke-Stage ($id + '_generate') (@('--path','.',("res://tests/{0}_generate.tscn" -f $stem),'--') + $graphical) $true
+            Invoke-Stage ($id + '_generate') (@('--path','.',("res://tests/{0}_generate.tscn" -f $stem),'--') + $graphical + @('--bake-settle=4',"--bake-pixels=$($PixelCompare.ToLowerInvariant())")) $true
             Invoke-Stage ($id + '_import') @('--headless','--path','.','--editor','--import') $false
         }
         if ($Generate) {

@@ -612,7 +612,8 @@ static func _check_bake_diagnostic_tooling(check: Callable) -> void:
 
 	# Exercise exact chunk equivalence across block and tail boundaries,
 	# sparse/dense changes and alpha, including max differences > tolerance.
-	check.call(tool.validate_treatment(4,"reference",false).is_empty() and not tool.validate_treatment(2,"chunked",false).is_empty(),"Bake generation retains reference treatment")
+	check.call(tool.validate_treatment(4,"reference",false).is_empty() and tool.validate_treatment(4,"chunked",false).is_empty() and not tool.validate_treatment(2,"chunked",false).is_empty(),"Bake generation retains four-frame settling")
+	check.call(tool.new().pixel_policy == "chunked","Exact chunk comparator is default")
 	check.call(tool.validate_treatment(2,"chunked",true).is_empty() and not tool.validate_treatment(3,"reference",true).is_empty(),"Bake comparison treatment constrained")
 	var rng := RandomNumberGenerator.new()
 	rng.seed = 18791

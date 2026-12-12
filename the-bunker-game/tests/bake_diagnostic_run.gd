@@ -8,7 +8,7 @@ var auto_exit := false
 var uncapped := false
 var run_id := ""
 var comparison_frames := 4
-var pixel_policy := "reference"
+var pixel_policy := "chunked"
 var fixture_breakdown := {}
 var started := Time.get_ticks_usec()
 var stages := {}
@@ -44,8 +44,8 @@ func configure(verify: bool, palettes: Array) -> String:
 static func validate_treatment(frames: int, pixels: String, verify: bool) -> String:
 	if frames not in [2,4] or pixels not in ["reference","chunked"]:
 		return "Unsupported bake comparison treatment"
-	if not verify and (frames != 4 or pixels != "reference"):
-		return "Experimental comparisons are verification-only"
+	if not verify and frames != 4:
+		return "Generation requires four-frame settling"
 	return ""
 
 static func target_info(name: String) -> Dictionary:
@@ -118,6 +118,7 @@ func checkpoint(report: Dictionary, path: String, force: bool = false) -> bool:
 	report["comparison_frames"] = comparison_frames
 	report["pixel_compare_policy"] = pixel_policy
 	report["reference_treatment"] = comparison_frames == 4 and pixel_policy == "reference"
+	report["certification_settling"] = comparison_frames == 4
 	var count: int = report.get("cases",[]).size()
 	# Preserve a partial manifest with a bounded loss window on hard process
 	# termination. Failure and normal completion always force a checkpoint.

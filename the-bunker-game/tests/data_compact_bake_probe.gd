@@ -228,8 +228,8 @@ func _probe_context(palette: String, context: String, canonical: Dictionary) -> 
 			var role_deltas := {}
 			for role in entries:
 				var crop: Rect2i = entries[role].crop
-				var a := crop_delta(native, first, crop)
-				var b := crop_delta(native, settled, crop)
+				var a := _timing.compare_crop(native, first, crop)
+				var b := _timing.compare_crop(native, settled, crop)
 				role_deltas[role] = [a,b]
 				first_max = maxi(first_max, a)
 				settled_max = maxi(settled_max, b)

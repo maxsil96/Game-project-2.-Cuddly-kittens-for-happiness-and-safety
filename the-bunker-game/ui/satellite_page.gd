@@ -247,6 +247,12 @@ const FEEDBACK_COMMAND := Rect2(368,414,288,30)
 const FEEDBACK_SESSION := Rect2(668,414,280,30)
 var _holder: Control
 var _face: Control
+var _face_live: Control
+var _console_live: Control
+var _face_live_key: Array = []
+var _console_live_key: Array = []
+# One current layout per authored measurement aperture; never a history.
+var _number_layouts: Dictionary = {}
 var _mode_current: Cap
 var _catalogue_action: Button
 var _path_summary: Label
@@ -352,10 +358,14 @@ func _register_style(fill: String, border: String, vertical: bool = false, horiz
 		_register_styles[key] = style
 	return _register_styles[key]
 
+func _set_ink(control: Control, property: String, ink: Color) -> void:
+	if not control.has_theme_color_override(property) or control.get_theme_color(property) != ink:
+		control.add_theme_color_override(property,ink)
+
 func _path_status(button: Button, name: String, status: String, role: String) -> void:
 	button.text = name + "\n" + status
-	button.add_theme_color_override("font_color", Palettes.color(palette_id, role))
-	button.add_theme_color_override("font_disabled_color", Palettes.color(palette_id, role))
+	_set_ink(button,"font_color",Palettes.color(palette_id,role))
+	_set_ink(button,"font_disabled_color",Palettes.color(palette_id,role))
 	var style := _register_style("panel", "accent" if role == "accent" else "border",true,true)
 	if not button.has_theme_stylebox_override("normal") or button.get_theme_stylebox("normal") != style:
 		button.add_theme_stylebox_override("normal", style)
@@ -422,6 +432,7 @@ func _ready() -> void:
 	_face.texture_filter = CanvasItem.TEXTURE_FILTER_LINEAR # scaled technical text; numerical instruments retain vector digits
 	_holder.add_child(_face)
 	_face.draw.connect(_paint_face)
+	_face_live = _paint_layer(_face, "FaceConditions", _paint_face_live)
 	_holder.resized.connect(_fit)
 	_fit()
 	var nav := [["SAT DATA","satellite_data",terminal_id,"satellite_data"],["CATALOGUE","catalogue",terminal_id,"catalogue"],["SAT-01","satellite","SAT-01","SAT-01"],["SAT-02","satellite","SAT-02","SAT-02"],["HF-01","hf_link","HF-01","HF-01"],["VHF-01","vhf_link","VHF-01","VHF-01"]]
@@ -489,6 +500,7 @@ func _ready() -> void:
 	_face.add_child(_normal_readings)
 	_normal_readings.size = CANVAS
 	_normal_readings.draw.connect(_paint_console)
+	_console_live = _paint_layer(_normal_readings, "ConsoleReadings", _paint_console_live)
 	_mode_status = _fixed_label(_normal_readings,Rect2(584,135,225,26),"",11,"muted")
 	_mode_button = _fixed_control(_normal_readings,Rect2(768,106,176,24))
 	_mode_current = _fixed_control(_normal_readings,Rect2(584,106,176,24)) as Cap
@@ -518,13 +530,42 @@ func _ready() -> void:
 	_result = _fixed_label(_face,FEEDBACK_COMMAND,"COMMAND CHANNEL READY",11,"text")
 	_result.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 
+# Native first-child layers preserve the original paint order: parent
+# construction, live ink, then existing native controls. Their local
+# coordinate space and inherited transform/filter remain identical.
+func _paint_layer(parent: Control, layer_name: String, painter: Callable) -> Control:
+	var layer := Control.new()
+	layer.name = layer_name
+	layer.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	layer.size = CANVAS
+	parent.add_child(layer)
+	layer.draw.connect(painter)
+	return layer
+
+# Candidate inventory, not certified bake coverage. Each entry is an
+# actual native owner. Geometry/visibility/clip/backing are evaluated
+# separately in STANDARD, LONG RANGE and preview contexts.
+func bake_button_candidates() -> Dictionary:
+	var roles: Dictionary = {}
+	for key in _nav_buttons:
+		roles["nav_" + str(key)] = _nav_buttons[key]
+	roles.merge({"contact_cancel": _smart_cancel, "contact_catalogue": _catalogue_action,
+		"contact_leo_toggle": _leo_toggle, "mode_current": _mode_current,
+		"mode_switch": _mode_button, "swap_role": _role_button,
+		"track": _track_button, "session": _session_button,
+		"heat_off": _heat_buttons[0], "heat_anti_ice": _heat_buttons[1], "heat_de_ice": _heat_buttons[2],
+		"rack_apply": _apply, "rack_cancel": _cancel})
+	return roles
+
 func _fit() -> void:
 	var factor := maxf(0.001,minf(_holder.size.x/CANVAS.x,_holder.size.y/CANVAS.y))
 	_face.scale = Vector2.ONE*factor
 	_face.position = ((_holder.size-CANVAS*factor)*0.5).round()
 	_face.queue_redraw()
+	_face_live.queue_redraw()
 	if is_instance_valid(_normal_readings):
 		_normal_readings.queue_redraw()
+		_console_live.queue_redraw()
 
 func _build_target_register(panel: Control) -> void:
 	_selection_overlay = Control.new()
@@ -579,36 +620,46 @@ func _paint_face() -> void:
 	_printed(_face,Rect2(377,109,80,13),"CONTACT",10)
 	_printed(_face,Rect2(460,109,33,13),"STATE",10)
 	_printed(_face,Rect2(494,109,64,13),"AOS/LOS",10)
-	_printed(_face,Rect2(375,286,180,14),"PENDING CONTACT" if _target_preview else "CONFIGURED CONTACT",10)
 	_recess(_face,FEEDBACK_FRAME,true)
 	_face.draw_line(Vector2(662,419),Vector2(662,439),_ink("border"))
+
+func _condition_states() -> Array:
 	if _unit.is_empty():
-		return
+		return []
 	var tx: bool = _long_range and _unit.role == "TX"
-	var states := [["RDY",_operation == "READY"],["TRK",_unit.motion == "TRACK"],["TX ROLE" if tx else "RF",tx or _unit.measurement.get("carrier",false)],["PAIR" if _long_range else "LINK",_unit.data.state == "LINKED"],["ICE LK",_unit.ice_interlock == true]]
+	return [["RDY",_operation == "READY"],["TRK",_unit.motion == "TRACK"],["TX ROLE" if tx else "RF",tx or _unit.measurement.get("carrier",false)],["PAIR" if _long_range else "LINK",_unit.data.state == "LINKED"],["ICE LK",_unit.ice_interlock == true]]
+
+func _paint_face_live() -> void:
+	_printed(_face_live,Rect2(375,286,180,14),"PENDING CONTACT" if _target_preview else "CONFIGURED CONTACT",10)
+	var states := _condition_states()
 	for i in range(states.size()):
 		var condition: Array = states[i]
 		var plan := Draw.compact_annunciator_plan(Rect2(4+float(i)*70,412,66,34),condition[0],palette_id,("alert_caution" if i == 4 else "accent") if condition[1] else "",10,false,false)
 		if i != 4:
 			plan.layout.label = (plan.layout.lens as Rect2).grow(-1)
 			plan.inks.on = false
-		Draw.draw_compact_annunciator_bank(_face,[plan])
+		Draw.draw_compact_annunciator_bank(_face_live,[plan])
+
+func _number_layout(rect: Rect2,value: Variant,unit: String,pixels: int) -> Dictionary:
+	var formatted := "0.0" if value == null else "%.1f" % float(value)
+	var role := "muted" if value == null else "text_bright"
+	var key := [formatted, role, unit, pixels, rect.size]
+	var retained: Dictionary = _number_layouts.get(rect.position,{})
+	if retained.get("key",[]) != key:
+		retained = {"key":key,"display":Typography.layout_recessed_display([[[formatted,"number",role],[unit,"text","muted"]]],pixels,rect.size,rect.size.x)}
+		_number_layouts[rect.position] = retained
+	return retained.display
 
 func _number(target: CanvasItem,rect: Rect2,value: Variant,unit: String,pixels: int) -> void:
-	if value == null:
-		# Use the same numerical aperture even with no observed value.
-		var display := Typography.layout_recessed_display([[["0.0","number","muted"],[unit,"text","muted"]]],pixels,rect.size,rect.size.x)
-		if not display.is_empty():
-			var window: Rect2 = display.window
-			window.position += rect.position
-			_recess(target,window,true)
-		Draw.draw_centered_label(target,rect,"-- "+unit,_ink("muted"),10)
-		return
-	var display := Typography.layout_recessed_display([[["%.1f" % float(value),"number","text_bright"],[unit,"text","muted"]]],pixels,rect.size,rect.size.x)
+	var display := _number_layout(rect,value,unit,pixels)
 	if not display.is_empty():
 		var window: Rect2 = display.window
 		window.position += rect.position
 		_recess(target,window,true)
+	if value == null:
+		# Preserve the original unavailable aperture and conventional text.
+		Draw.draw_centered_label(target,rect,"-- "+unit,_ink("muted"),10)
+	elif not display.is_empty():
 		Typography.draw_recessed_display(target,display,palette_id,rect.position,true,false)
 
 func _paint_console() -> void:
@@ -617,6 +668,9 @@ func _paint_console() -> void:
 	_frame(face,POINTING_FRAME,"POINTING / TRACK CONTROL")
 	_frame(face,RECEIVER_FRAME,"RECEIVER OBSERVATION")
 	_frame(face,Rect2(576,354,380,52),"HEATING / ICE CONTROL")
+
+func _paint_console_live() -> void:
+	var face := _console_live
 	if _unit.is_empty():
 		return
 	if _long_range:
@@ -656,6 +710,33 @@ func _paint_console() -> void:
 		_printed(face,Rect2(584,336,360,13),"SESSION VERIFIED" if data.state == "LINKED" else "SESSION / "+str(data.state),11,"text")
 	if _unit.ice != null:
 		_printed(face,Rect2(817,389,126,13),("RF LOSS / " if float(_unit.ice)>0.55 else "")+("ICE LOCK" if _unit.ice_interlock else "ICE CLEAR"),10,"warning" if _unit.ice_interlock or float(_unit.ice)>0.55 else "muted")
+
+# Retain the live draw lists by their exact visible dependencies. Do not
+# gate command/held binding updates on a paint signature. Keep the hidden
+# normal console dirty until it next becomes visible.
+func _console_signature() -> Array:
+	if _unit.is_empty():
+		return []
+	var prediction: Dictionary = _unit.prediction
+	var obs: Dictionary = _unit.measurement
+	var data: Dictionary = _unit.data
+	return [_long_range, _pair.get("tx",""), _unit.get("target",""), _unit.get("role",""),
+		_unit.azimuth_deg, _unit.elevation_deg, _unit.motion, prediction.get("visible",false),
+		prediction.get("azimuth_deg"), prediction.get("elevation_deg"),
+		obs.is_empty(), obs.get("carrier",false), obs.get("signal_dbm"), obs.get("noise_dbm"), obs.get("snr_db"),
+		_unit.lock_seconds, data.state, data.get("registration"), data.get("registration_required",3),
+		data.get("elapsed"), data.get("registration_timeout",8), _unit.ice, _unit.ice_interlock]
+
+func _sync_paint_regions() -> void:
+	var face_key := [_target_preview, _condition_states()]
+	if face_key != _face_live_key:
+		_face_live_key = face_key
+		_face_live.queue_redraw()
+	if not _rack_preview:
+		var console_key := _console_signature()
+		if console_key != _console_live_key:
+			_console_live_key = console_key
+			_console_live.queue_redraw()
 
 func _session_summary() -> String:
 	var data: Dictionary = _unit.data
@@ -848,7 +929,7 @@ func _refresh_smart() -> void:
 		_set_button(row, "", "smart_pick", id, _target_allowed() and not _rack_preview)
 		_contact_columns[i][0].text = id
 		_contact_columns[i][1].text = "VIS" if contact.visible else "AOS"
-		_contact_columns[i][1].add_theme_color_override("font_color",_ink("accent" if contact.visible else "muted"))
+		_set_ink(_contact_columns[i][1],"font_color",_ink("accent" if contact.visible else "muted"))
 		_contact_columns[i][2].text = timing
 		var style := _register_style("active_bg" if id == _unit.target else "display", "accent" if id == _unit.target or (_target_preview and id == _candidate) else "display", true, true)
 		if not row.has_theme_stylebox_override("normal") or row.get_theme_stylebox("normal") != style:
@@ -856,7 +937,7 @@ func _refresh_smart() -> void:
 			row.add_theme_stylebox_override("disabled", style)
 			row.add_theme_stylebox_override("hover",_register_style("active_bg" if id == _unit.target else "panel_alt","accent" if id == _unit.target or (_target_preview and id == _candidate) else "border",true,true))
 			row.add_theme_stylebox_override("pressed",_register_style("active_bg","accent",true,true))
-		row.add_theme_color_override("font_disabled_color", Palettes.color(palette_id, "text" if id != _unit.target else "text_bright"))
+		_set_ink(row,"font_disabled_color",Palettes.color(palette_id,"text" if id != _unit.target else "text_bright"))
 	var inspected: String = _candidate if _target_preview else _unit.target
 	var inspected_contact: Dictionary = by_id.get(inspected,{})
 	_contact_identity.text = inspected if not inspected.is_empty() else "NO TARGET"
@@ -920,10 +1001,9 @@ func _update_controls() -> void:
 		var style := _register_style("active_bg" if chosen else "background","accent" if chosen else "border", true)
 		if not b.has_theme_stylebox_override("disabled") or b.get_theme_stylebox("disabled") != style:
 			b.add_theme_stylebox_override("disabled",style)
-		b.add_theme_color_override("font_disabled_color",Palettes.color(palette_id,"text_bright" if chosen else "muted"))
+		_set_ink(b,"font_disabled_color",Palettes.color(palette_id,"text_bright" if chosen else "muted"))
 	_normal_readings.modulate.a = 0.0 if _rack_preview else 1.0
-	_face.queue_redraw()
-	_normal_readings.queue_redraw()
+	_sync_paint_regions()
 	_selection_overlay.visible = _rack_preview
 	if not _rack_preview:
 		return
@@ -957,9 +1037,9 @@ func _refresh_path(operation: String) -> void:
 	var orbital_status: String = contact_status if prediction.is_empty() else contact_status+" / "+("LOS " if prediction.visible else "AOS ")+_duration(prediction.seconds_remaining if prediction.visible else prediction.seconds_to_start)
 	_path_status(_orb_box, _unit.target if not _unit.target.is_empty() else "ORB --", orbital_status, "accent" if contact_status in ["LOCKED", "LINKED", "REGISTERING", "ACQUIRING", "CARRIER"] else "muted")
 	_local_wire.text = "----" if data.active else ("- - " if not data.rack.is_empty() else "  --")
-	_local_wire.add_theme_color_override("font_color", Palettes.color(palette_id, "accent" if data.active else "muted"))
+	_set_ink(_local_wire,"font_color",_ink("accent" if data.active else "muted"))
 	_remote_wire.text = "<-->" if data.state == "LINKED" else ("<---" if _unit.measurement.get("carrier", false) else "- - ")
-	_remote_wire.add_theme_color_override("font_color", Palettes.color(palette_id, "accent" if data.state == "LINKED" or _unit.measurement.get("carrier", false) else "muted"))
+	_set_ink(_remote_wire,"font_color",_ink("accent" if data.state == "LINKED" or _unit.measurement.get("carrier",false) else "muted"))
 
 func refresh(snapshot: Dictionary, operation: String, rack_conditions: Dictionary = {}, now: int = 0, forecast: Callable = Callable()) -> void:
 	_now = now
@@ -1010,7 +1090,7 @@ func refresh(snapshot: Dictionary, operation: String, rack_conditions: Dictionar
 			_passes.text += "\nDIAMOND HEO / CIRCLE LEO" if _long_range else "\nCIRCLE LEO / DIAMOND HEO\nHEO PREDICTION ONLY"
 			break
 	_headline.text = "%s / %s / %s   DATA %s" % [terminal_id + (" " + String(_unit.role) if _long_range else ""), _unit.contact, _unit.motion, _unit.data.state]
-	_headline.add_theme_color_override("font_color", Palettes.color(palette_id, "warning" if _unit.motion in ["ICE LOCK", "DRIVE FAULT", "NO CONTROL"] else "text_bright"))
+	_set_ink(_headline,"font_color",_ink("warning" if _unit.motion in ["ICE LOCK","DRIVE FAULT","NO CONTROL"] else "text_bright"))
 	_target.text = "CONTROL: "+("AUTO TRACK" if _unit.track_requested else "HOLD")
 	var prediction: Dictionary = _unit.prediction
 	var actual := "AZ / EL     -- / --"
@@ -1030,14 +1110,16 @@ func refresh(snapshot: Dictionary, operation: String, rack_conditions: Dictionar
 	else:
 		_receiver.text = "NO CARRIER"
 	_heater.text = "DEL / REQ %.2f / %.2f kW" % [_unit.heater_kw, _unit.heater_requested_kw]
-	_heater.add_theme_color_override("font_color",_ink("warning" if _unit.heater_kw+0.000001 < _unit.heater_requested_kw else "muted"))
+	_set_ink(_heater,"font_color",_ink("warning" if _unit.heater_kw+0.000001 < _unit.heater_requested_kw else "muted"))
 	_ice_bar.visible = _unit.ice != null
 	if _unit.ice == null:
 		_ice.text = "NO TELEMETRY"
 	else:
 		_ice.text = "ICE %.1f%%" % (float(_unit.ice)*100.0)
-		_ice_bar.value = float(_unit.ice) * 100.0
-		_ice_bar.queue_redraw()
+		var ice_percent := float(_unit.ice) * 100.0
+		if _ice_bar.value != ice_percent:
+			_ice_bar.value = ice_percent
+			_ice_bar.queue_redraw()
 	if _preview_active() and not _preview_valid():
 		cancel_preview()
 	_update_controls()

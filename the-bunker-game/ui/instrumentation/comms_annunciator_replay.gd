@@ -190,7 +190,7 @@ func release() -> void:
 		_view.get_viewport().size_changed.disconnect(_schedule)
 	for layer in [_skin,_foreground]:
 		if is_instance_valid(layer):
-			var parent := layer.get_parent()
+			var parent: Node = layer.get_parent()
 			if parent != null:
 				parent.remove_child(layer)
 			layer.queue_free()

@@ -259,8 +259,8 @@ func _compare(palette: String, context: Array, controls: Dictionary, installed: 
 				deltas[role] = [a,b]
 				worst_first = maxi(worst_first,a)
 				worst_settled = maxi(worst_settled,b)
-			var outside := native != null and first != null and settled != null and Generator.outside_bank_matches(first,native,crops) and Generator.outside_bank_matches(settled,native,crops)
-			var passed := outside and worst_first <= 1 and worst_settled <= 1 and first_status.baked == controls.size() and settled_status.baked == controls.size()
+			var outside: bool = native != null and first != null and settled != null and Generator.outside_bank_matches(first,native,crops) and Generator.outside_bank_matches(settled,native,crops)
+			var passed: bool = outside and worst_first <= 1 and worst_settled <= 1 and int(first_status.baked) == controls.size() and int(settled_status.baked) == controls.size()
 			_report.cases.append({"palette":palette,"context":context,"mode":mode,"indicator":indicator,"roles":deltas,
 				"first_max_delta":worst_first,"settled_max_delta":worst_settled,"outside_exact":outside,
 				"first_coverage":first_status,"settled_coverage":settled_status,"passed":passed})

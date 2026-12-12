@@ -18,6 +18,8 @@ const DataCompactProbe = preload("res://tests/data_compact_bake_probe.gd")
 const DataCompactProfile = preload("res://ui/instrumentation/data_compact_profile.gd")
 const DataCompactVerify = preload("res://tests/data_compact_bake_verify.gd")
 const DataBakeAcceptance = preload("res://tests/data_bake_acceptance.gd")
+# Compile the graphical SAT diagnostic in CI without executing GPU capture.
+const SatCompactBakeDiagnostic = preload("res://tests/sat_compact_bake_diagnostic.gd")
 const InstrumentDraw = preload("res://ui/instrumentation/instrument_draw.gd")
 const State = preload("res://simulation/station_state.gd")
 const Session = preload("res://simulation/station_session.gd")
@@ -73,6 +75,7 @@ func _check_no_hover_tooltip_sources() -> void:
 			check(not source.contains(forbidden), "No floating tooltip source: " + path + " / " + forbidden)
 
 func _run() -> void:
+	check(SatCompactBakeDiagnostic.CONTEXTS.size() == 6, "SAT compact generation and verification diagnostic compiles with six real contexts")
 	var study := preload("res://workshops/comms_study.gd").OverviewStudy.new()
 	study.size = Vector2(960, 450)
 	root.add_child(study)

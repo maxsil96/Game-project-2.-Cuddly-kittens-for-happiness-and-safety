@@ -5553,6 +5553,12 @@ func _test_satellite_command_holds() -> void:
 	await process_frame
 	await process_frame
 	var antenna = app._satellite
+	check(antenna._face.size == Vector2(960,450) and antenna._sky.instrument_face and antenna._sky.size == Vector2(334,327), "Live SAT CTRL adopts accepted instrument geometry and pointing face")
+	check(antenna._holder.get_global_rect().grow(0.5).encloses(antenna._face.get_global_rect()), "Live SAT CTRL fits allocated workspace")
+	for path_node in [antenna._rack_box,antenna._terminal_box,antenna._orb_box]:
+		check(antenna.PATH.encloses(Rect2(path_node.position,path_node.size)), "SAT CTRL live path fits right-side header")
+	for row in antenna._smart_rows:
+		check(antenna.CONTACT_DISPLAY.grow(-3).encloses(Rect2(row.position,row.size)), "SAT CTRL live register rows fit recessed display")
 	var track_button: Button = antenna._track_button
 	var point := track_button.get_global_rect().get_center()
 	_left_button(point, true)

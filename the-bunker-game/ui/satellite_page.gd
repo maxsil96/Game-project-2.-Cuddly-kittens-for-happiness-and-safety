@@ -2,7 +2,7 @@ extends VBoxContainer
 ## Predicted sky contacts and measured antenna/receiver state.
 const Palettes = preload("res://ui/palettes.gd")
 const Draw = preload("res://ui/instrumentation/instrument_draw.gd")
-const Type = preload("res://ui/instrumentation/instrument_typography.gd")
+const Typography = preload("res://ui/instrumentation/instrument_typography.gd")
 const Cap = preload("res://ui/instrumentation/compact_instrument_button.gd")
 signal navigation_requested(instrument: String, terminal: String)
 signal command_requested(command: Dictionary)
@@ -200,7 +200,7 @@ class SkyPlot extends Control:
 		if instrument_face:
 			for x in [-1,1]:
 				for y in [-1,1]:
-					var corner := actual+Vector2(x*9,y*9)
+					var corner: Vector2 = actual+Vector2(x*9,y*9)
 					draw_polyline(PackedVector2Array([corner-Vector2(x*5,0),corner,corner-Vector2(0,y*5)]),bright,1.5,true)
 			draw_circle(actual,1.4,bright)
 			return
@@ -229,12 +229,12 @@ const CONFIGURED_DISPLAY := Rect2(367,283,196,78)
 const CONSOLE := Rect2(576,94,380,312)
 var _holder: Control
 var _face: Control
-var _mode_current: Button
+var _mode_current: Cap
 var _catalogue_action: Button
 var _path_summary: Label
 var _contact_identity: Label
 var _contact_prediction: Label
-var _contact_columns: Array[Array] = []
+var _contact_columns: Array = []
 var _operation := ""
 var palette_id: String
 var terminal_id: String
@@ -280,7 +280,7 @@ var _apply: Button
 var _cancel: Button
 var _track_button: Button
 var _session_button: Button
-var _heat_buttons: Array[Button] = []
+var _heat_buttons: Array[Cap] = []
 const SMART_ROWS := 5
 var _smart_ids: Array[String] = []
 var _smart_rows: Array[Button] = []
@@ -317,10 +317,15 @@ var _register_styles: Dictionary = {}
 func _register_style(fill: String, border: String, vertical: bool = false, horizontal: bool = false) -> StyleBoxFlat:
 	var key := [palette_id, fill, border, vertical, horizontal]
 	if not _register_styles.has(key):
-		var style := Palettes.style(palette_id, fill, border)
+		var style := Palettes.style(palette_id, "background" if fill == "display" else fill, "background" if border == "display" else border)
+		if fill == "display":
+			var base := Palettes.color(palette_id,"background")
+			style.bg_color = base.darkened(0.55) if base.get_luminance() < 0.5 else base.darkened(0.06)
+			if border == "display":
+				style.border_color = style.bg_color
 		if vertical:
-			style.content_margin_top = 2
-			style.content_margin_bottom = 2
+			style.content_margin_top = 0
+			style.content_margin_bottom = 0
 		if horizontal:
 			style.content_margin_left = 3
 			style.content_margin_right = 3
@@ -359,7 +364,7 @@ func _fixed_control(parent: Control, rect: Rect2, compact: bool = true) -> Butto
 	button.add_theme_font_size_override("font_size",11)
 	parent.add_child(button)
 	if button is Cap:
-		button.palette_id = palette_id
+		(button as Cap).palette_id = palette_id
 	else:
 		for state in ["normal","disabled","hover","pressed"]:
 			button.add_theme_stylebox_override(state,_register_style("panel_alt" if state in ["hover","pressed"] else "background","border" if state in ["hover","pressed"] else "background",true,true))
@@ -461,7 +466,7 @@ func _ready() -> void:
 	_normal_readings.draw.connect(_paint_console)
 	_mode_status = _fixed_label(_normal_readings,Rect2(584,140,225,24),"",11,"muted")
 	_mode_button = _fixed_control(_normal_readings,Rect2(768,113,176,22))
-	_mode_current = _fixed_control(_normal_readings,Rect2(584,113,176,22))
+	_mode_current = _fixed_control(_normal_readings,Rect2(584,113,176,22)) as Cap
 	_mode_current.disabled = true
 	_partner = _fixed_label(_normal_readings,Rect2(584,140,225,24),"",9,"muted")
 	_role_button = _fixed_control(_normal_readings,Rect2(817,143,127,23))
@@ -473,7 +478,7 @@ func _ready() -> void:
 	_session_button = _fixed_control(_normal_readings,Rect2(768,248,176,20))
 	_heater = _fixed_label(_normal_readings,Rect2(733,355,211,15),"",10,"muted")
 	for i in range(3):
-		_heat_buttons.append(_fixed_control(_normal_readings,Rect2(584+float(i)*75,373,70,27)))
+		_heat_buttons.append(_fixed_control(_normal_readings,Rect2(584+float(i)*75,373,70,27)) as Cap)
 	_ice = _fixed_label(_normal_readings,Rect2(817,370,130,12),"",9,"muted")
 	_ice_bar = ProgressBar.new()
 	_ice_bar.show_percentage = false
@@ -565,13 +570,13 @@ func _number(target: CanvasItem,rect: Rect2,value: Variant,unit: String,pixels: 
 		target.draw_rect(rect,_ink("border"),false)
 		Draw.draw_centered_label(target,rect,"-- "+unit,_ink("muted"),10)
 		return
-	var display := Type.layout_recessed_display([[["%.1f" % float(value),"number","text_bright"],[unit,"text","muted"]]],pixels,rect.size,rect.size.x)
+	var display := Typography.layout_recessed_display([[["%.1f" % float(value),"number","text_bright"],[unit,"text","muted"]]],pixels,rect.size,rect.size.x)
 	if not display.is_empty():
 		var window: Rect2 = display.window
 		window.position += rect.position
 		target.draw_rect(window,_ink("background"))
 		target.draw_rect(window,_ink("border"),false)
-		Type.draw_recessed_display(target,display,palette_id,rect.position,true,false)
+		Typography.draw_recessed_display(target,display,palette_id,rect.position,true,false)
 
 func _paint_console() -> void:
 	var face := _normal_readings
@@ -800,7 +805,7 @@ func _refresh_smart() -> void:
 		var row := _smart_rows[i]
 		var id: String = _smart_ids[i] if i < _smart_ids.size() else ""
 		var contact: Dictionary = by_id.get(id, {})
-		row.visible = not _long_range or i < _smart_ids.size()
+		row.visible = i < _smart_ids.size()
 		if contact.is_empty():
 			_set_button(row, "", "smart_pick", "", false)
 			for column in _contact_columns[i]:
@@ -812,10 +817,12 @@ func _refresh_smart() -> void:
 		_contact_columns[i][1].text = "VIS" if contact.visible else "AOS"
 		_contact_columns[i][1].add_theme_color_override("font_color",_ink("accent" if contact.visible else "muted"))
 		_contact_columns[i][2].text = timing
-		var style := _register_style("active_bg" if id == _unit.target else "background", "accent" if id == _unit.target or (_target_preview and id == _candidate) else "background", true, true)
+		var style := _register_style("active_bg" if id == _unit.target else "display", "accent" if id == _unit.target or (_target_preview and id == _candidate) else "display", true, true)
 		if not row.has_theme_stylebox_override("normal") or row.get_theme_stylebox("normal") != style:
 			row.add_theme_stylebox_override("normal", style)
 			row.add_theme_stylebox_override("disabled", style)
+			row.add_theme_stylebox_override("hover",_register_style("active_bg" if id == _unit.target else "panel_alt","accent" if id == _unit.target or (_target_preview and id == _candidate) else "border",true,true))
+			row.add_theme_stylebox_override("pressed",_register_style("active_bg","accent",true,true))
 		row.add_theme_color_override("font_disabled_color", Palettes.color(palette_id, "text" if id != _unit.target else "text_bright"))
 	var inspected: String = _candidate if _target_preview else _unit.target
 	var contact: Dictionary = by_id.get(inspected,{})
@@ -914,7 +921,7 @@ func _refresh_path(operation: String) -> void:
 	_orb_box.disabled = _unit.track_requested or data.active
 	var contact_status: String = data.state if data.state in ["REGISTERING", "LINKED"] else _unit.contact
 	var prediction: Dictionary = _unit.prediction
-	var orbital_status := contact_status if prediction.is_empty() else contact_status+" / "+("LOS " if prediction.visible else "AOS ")+_duration(prediction.seconds_remaining if prediction.visible else prediction.seconds_to_start)
+	var orbital_status: String = contact_status if prediction.is_empty() else contact_status+" / "+("LOS " if prediction.visible else "AOS ")+_duration(prediction.seconds_remaining if prediction.visible else prediction.seconds_to_start)
 	_path_status(_orb_box, _unit.target if not _unit.target.is_empty() else "ORB --", orbital_status, "accent" if contact_status in ["LOCKED", "LINKED", "REGISTERING", "ACQUIRING", "CARRIER"] else "muted")
 	_local_wire.text = "----" if data.active else ("- - " if not data.rack.is_empty() else "  --")
 	_local_wire.add_theme_color_override("font_color", Palettes.color(palette_id, "accent" if data.active else "muted"))

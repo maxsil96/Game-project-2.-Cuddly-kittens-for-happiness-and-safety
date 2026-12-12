@@ -54,6 +54,7 @@ jobs:
           godot --headless --path the-bunker-game --editor --import 2>&1 | tee "$RUNNER_TEMP/godot-import.log"
           if grep -Eq '(^|[[:space:]])(SCRIPT ERROR|ERROR):' "$RUNNER_TEMP/godot-import.log"; then
             echo "::error::Godot reported errors during import"
+            godot --headless --path the-bunker-game --check-only --script res://ui/satellite_page.gd || true
             exit 1
           fi
       - name: Authored ground directory

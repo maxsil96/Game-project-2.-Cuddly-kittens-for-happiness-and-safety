@@ -2,7 +2,9 @@ extends "res://tests/comms_annunciator_bake_probe.gd"
 ## Transient independently selectable central lens skins. Capture actual
 ## projected cell partitions with the original native painter order.
 ## No production source changes or persistent assets.
+const CellProfile = preload("res://ui/instrumentation/comms_annunciator_profile.gd")
 var _cell_crops: Array[Rect2i] = []
+var _geometry := {}
 var _canonical := {}
 var _regions := {}
 var _states: Array[int] = []
@@ -14,12 +16,13 @@ func _ready() -> void:
 		get_tree().quit(2)
 		return
 	_driver = RenderingServer.get_current_rendering_driver_name()
-	var mode := "probe"
-	_output = Report.directory().path_join("comms_annunciator_cells_%s_%s_%d" % [mode,Time.get_datetime_string_from_system(true).replace(":","-"),OS.get_process_id()])
+	var mode := "probe" if probe_only else ("verify" if verify_only else "generate")
+	_output = Report.directory().path_join("comms_annunciator_bake_%s_%s_%d" % [mode,Time.get_datetime_string_from_system(true).replace(":","-"),OS.get_process_id()])
 	_report = Report.metadata()
-	_report.merge({"protocol":"comms-annunciator-cells-v2","partitions":[],"mode":mode,"verify_only":false,"complete":false,"profiles":[],"cases":[],"captures":[],"replay_filter":"nearest","replay_coordinates":"physical_draw_transform","sources":Profile.source_hashes()})
-	_timing.tier = "quick"
-	var problem := _timing.configure(true,P.IDS)
+	_report.merge({"protocol":"comms-annunciator-bake-v1","partitions":[],"mode":mode,"verify_only":verify_only,"complete":false,"profiles":[],"cases":[],"captures":[],"replay_filter":"nearest","replay_coordinates":"physical_draw_transform","sources":CellProfile.source_hashes()})
+	if probe_only:
+		_timing.tier = "quick"
+	var problem := _timing.configure(verify_only or probe_only,P.IDS)
 	if DirAccess.make_dir_recursive_absolute(_output) != OK or _report.sources.is_empty():
 		_finish("Source identity or report directory unavailable")
 		return
@@ -48,6 +51,9 @@ func _ready() -> void:
 	_report["projection"] = str(get_viewport().get_final_transform())
 	if not _timing.target_matches(_driver,_physical,_logical) or _physical not in Generator.TARGETS or _logical != Vector2(Generator.logical_size(_physical)):
 		_finish("Actual display/driver differs from supported requested native target")
+		return
+	if not verify_only and not probe_only and DirAccess.make_dir_recursive_absolute(ProjectSettings.globalize_path(CellProfile.DIRECTORY)) != OK:
+		_finish("Cannot create COMMS annunciator bank directory")
 		return
 	await _run()
 
@@ -263,9 +269,9 @@ func _capture_cells(palette: String,context: String) -> bool:
 	_write_report()
 	return _canonical.size() == 21
 
-func _pack_cells(palette: String) -> bool:
+func _pack_cells() -> Dictionary:
 	if _canonical.size() != 21:
-		return false
+		return {}
 	var keys := _canonical.keys()
 	var sizes: Array[Vector2i] = []
 	for key in keys:
@@ -273,18 +279,71 @@ func _pack_cells(palette: String) -> bool:
 		sizes.append(image.get_size())
 	var packed := Generator.pack_sizes(sizes)
 	if packed.is_empty():
-		return false
+		return {}
 	var extent: Vector2i = packed.size
 	var atlas := Image.create_empty(extent.x,extent.y,false,Image.FORMAT_RGBA8)
 	atlas.fill(Color.BLACK)
-	_regions.clear()
+	var regions := {}
 	for i in range(keys.size()):
 		var region: Rect2i = packed.regions[i]
 		Generator.blit_padded(atlas,_canonical[keys[i]].image,region)
-		_regions[keys[i]] = region
-	_texture = ImageTexture.create_from_image(atlas)
-	_report.profiles.append({"palette":palette,"states":keys.size(),"atlas_size":str(extent),"raw_rgba_bytes":extent.x*extent.y*4})
-	return _texture != null
+		regions[keys[i]] = region
+	if not CellProfile.inventory_valid(_geometry,_cell_crops,regions,extent,_physical):
+		return {}
+	return {"image":atlas,"extent":extent,"geometry":_geometry.duplicate(true),"crops":_cell_crops.duplicate(),"regions":regions}
+
+func _metadata_cells(palette: String,packed: Dictionary) -> Dictionary:
+	return {"schema":CellProfile.SCHEMA,"driver":_driver,"physical":_physical,"logical":_logical,"palette":palette,"sources":_report.sources,"atlas_size":packed.extent,"geometry":packed.geometry,"crops":packed.crops,"regions":packed.regions,"replay_phase":CellProfile.replay_phase(_driver,_physical,_logical)}
+
+func _transient_cells(palette: String,packed: Dictionary) -> Resource:
+	var resource := Resource.new()
+	var metadata := _metadata_cells(palette,packed)
+	for key in metadata:
+		resource.set_meta(key,metadata[key])
+	resource.set_meta("atlas",ImageTexture.create_from_image(packed.image))
+	return resource
+
+func _bind_cells(profile: Resource) -> bool:
+	if profile == null:
+		return false
+	var actual := CellProfile.geometry(_view)
+	var expected: Dictionary = profile.get_meta("geometry",{})
+	if not Profile.matches(expected,actual) or actual.get("crop") != _crop:
+		_error = "Matrix projected geometry mismatch"
+		return false
+	var crops: Array = profile.get_meta("crops",[])
+	var regions: Dictionary = profile.get_meta("regions",{})
+	var atlas_size: Vector2i = profile.get_meta("atlas_size",Vector2i.ZERO)
+	if not CellProfile.inventory_valid(expected,crops,regions,atlas_size,_physical):
+		return false
+	_texture = profile.get_meta("atlas",null) as Texture2D
+	if _texture == null or Vector2i(_texture.get_size()) != atlas_size:
+		return false
+	_cell_crops.assign(crops)
+	_regions = regions
+	return true
+
+func _save_cells(palette: String,packed: Dictionary) -> Dictionary:
+	var path := CellProfile.path_for(_driver,_physical,palette)
+	var png_path := path.get_basename()+".png"
+	var image: Image = packed.image
+	if image.save_png(ProjectSettings.globalize_path(png_path)) != OK:
+		return {}
+	var reload := Image.load_from_file(ProjectSettings.globalize_path(png_path))
+	if reload == null or reload.is_empty():
+		return {}
+	reload.convert(Image.FORMAT_RGBA8)
+	if reload.get_size() != image.get_size() or reload.get_data() != image.get_data():
+		return {}
+	var file := FileAccess.open(ProjectSettings.globalize_path(path),FileAccess.WRITE)
+	if file == null:
+		return {}
+	file.store_string("[gd_resource type=\"Resource\" load_steps=2 format=3]\n\n[ext_resource type=\"Texture2D\" path=\"%s\" id=\"1_atlas\"]\n\n[resource]\nmetadata/atlas = ExtResource(\"1_atlas\")\n" % png_path)
+	var metadata := _metadata_cells(palette,packed)
+	for key in metadata:
+		file.store_string("metadata/%s = %s\n" % [key,var_to_str(metadata[key])])
+	file.close()
+	return {"resource":path,"png":png_path,"png_exact":true,"sha256":FileAccess.get_sha256(png_path)}
 
 func _compare_cells(palette: String,context: String,states: Array[int],actual: bool) -> bool:
 	if not _apply_states(states):
@@ -299,7 +358,7 @@ func _compare_cells(palette: String,context: String,states: Array[int],actual: b
 		if clone == null or _timing.compare_crop(native,clone,_crop) != 0 or not Generator.outside_bank_matches(clone,native,whole):
 			_error = "Actual native matrix clone mismatch"
 			return false
-	_phase = Profile.replay_phase(_driver,_physical,_logical)
+	_phase = CellProfile.replay_phase(_driver,_physical,_logical)
 	_drawn = 0
 	var first := await _capture_stage_matrix("replay",1)
 	var first_drawn := _drawn
@@ -323,21 +382,59 @@ func _compare_cells(palette: String,context: String,states: Array[int],actual: b
 	return passed
 
 func _run() -> void:
-	_report["scope"] = "Transient 21-state central cell atlas with measured isolated-state pixel ownership, standard/LR actual and mixed synthetic states; static fixed and caps native."
+	_report["scope"] = "21-state central cell bank, measured isolated-state ownership; actual and mixed native comparisons, static fixed and caps native."
+	var contexts: Array = ["standard","long_range"] if probe_only else CONTEXTS.duplicate()
+	var pending := {}
 	for palette in _timing.selected_palettes(P.IDS):
 		_canonical.clear()
 		_regions.clear()
-		for context in ["standard","long_range"]:
-			if not await _prepare_matrix(palette,context):
-				_finish("Matrix geometry rejected: "+context+" / "+_error)
+		_geometry.clear()
+		var packed := {}
+		var profile: Resource
+		if verify_only:
+			profile = CellProfile.load_profile(_driver,_physical,_logical,palette)
+			if profile == null:
+				_finish("Missing or stale imported matrix profile: "+palette)
+				return
+			var atlas: Texture2D = profile.get_meta("atlas")
+			var imported := atlas.get_image()
+			var png := Image.load_from_file(CellProfile.path_for(_driver,_physical,palette).get_basename()+".png")
+			if imported == null or png == null or imported.is_empty() or png.is_empty():
+				_finish("Cannot inspect imported matrix atlas")
+				return
+			imported.convert(Image.FORMAT_RGBA8)
+			png.convert(Image.FORMAT_RGBA8)
+			if imported.get_size() != png.get_size() or imported.get_data() != png.get_data():
+				_finish("Lossless matrix import mismatch: "+palette)
+				return
+			_report.profiles.append({"palette":palette,"import_exact":true,"roles":10,"states":21})
+		else:
+			for context in contexts:
+				print("COMMS ANNUNCIATOR CAPTURE: ",palette," / ",context)
+				if not await _prepare_matrix(palette,context):
+					_finish("Matrix geometry rejected: "+context+" / "+_error)
+					return
+				var actual := CellProfile.geometry(_view)
+				if actual.is_empty() or actual.get("crop") != _crop or (not _geometry.is_empty() and not Profile.matches(_geometry,actual)):
+					_finish("Matrix geometry changed: "+context)
+					return
+				_geometry = actual
+				if not await _capture_cells(palette,context):
+					_finish("Cell capture rejected: "+context+" / "+_error)
+					return
+			packed = _pack_cells()
+			if packed.is_empty():
+				_finish("Incomplete matrix atlas")
+				return
+			profile = _transient_cells(palette,packed)
+			var extent: Vector2i = packed.extent
+			_report.profiles.append({"palette":palette,"atlas_size":str(extent),"raw_rgba_bytes":extent.x*extent.y*4,"roles":10,"states":21})
+		for context in contexts:
+			print("COMMS ANNUNCIATOR VERIFY: ",palette," / ",context)
+			if not await _prepare_matrix(palette,context) or not _bind_cells(profile):
+				_finish("Matrix replay binding rejected: "+context+" / "+_error)
 				return
 			var actual := _actual_states()
-			if not await _capture_cells(palette,context):
-				_finish("Cell capture rejected: "+context+" / "+_error)
-				return
-			if not _pack_cells(palette):
-				_finish("Incomplete cell atlas")
-				return
 			if not await _compare_cells(palette,context,actual,true):
 				_finish(_error)
 				return
@@ -347,4 +444,17 @@ func _run() -> void:
 						if not await _compare_cells(palette,context,_pattern(offset,mixed,mode_on),false):
 							_finish(_error)
 							return
+		_cleanup_matrix()
+		if not verify_only and not probe_only:
+			pending[palette] = packed
+		_write_report()
+	# Persist nothing until all four palettes and seven contexts passed.
+	for palette in pending:
+		var saved := _save_cells(palette,pending[palette])
+		if saved.is_empty():
+			_finish("Matrix profile write failed; do not commit partial outputs: "+palette)
+			return
+		for row in _report.profiles:
+			if row.palette == palette:
+				row.merge(saved)
 	_finish()

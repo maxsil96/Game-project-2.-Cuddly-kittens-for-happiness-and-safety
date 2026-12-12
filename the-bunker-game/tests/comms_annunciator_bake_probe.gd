@@ -10,7 +10,7 @@ var _skin: Control
 var _foreground: Control
 var _plans := []
 var _crop := Rect2i()
-var _texture: ImageTexture
+var _texture: Texture2D
 var _stage_name := "blank"
 var _painted := false
 var _foreground_painted := false

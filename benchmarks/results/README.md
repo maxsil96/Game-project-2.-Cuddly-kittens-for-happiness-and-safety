@@ -321,3 +321,8 @@ LR frozen repeat 1 −17.26% (41.19→34.08 FPS), repeat 2 +0.98%; possible exte
 ## COMMS central annunciator construction screen (PR #91)
 
 Source `2fa96bb`, report `a0d0e1d`: [manifest](comms_annunciator_bake_probe_2026-12-12T22-31-56_7360/manifest.json). Amber laptop ANGLE, static 10/10 and shell 12/12 fixed, grouped native caps. Standard and LR actual matrix prefix (201×149 physical crop) replayed as one transient texture, captions and markers native. 2/2 first/settled <=1/255, outside exact, both native clones exact. Native matrix is not disjoint under prepared phase guard. Standard 384→336 draws (5952→5844 primitives), LR 389→341 (5978→5870); 48 fewer draws both. This is a whole-matrix upper-bound screen, not independently selectable cell replay or throughput evidence. Next independently selectable finite cell atlas; do not capture all combinations or promote whole-matrix actual-state textures to production.
+
+
+### Independent central cells
+
+Initial `b9ba7be` [manifest](comms_annunciator_cells_probe_2026-12-12T22-39-54_3524/manifest.json) passed actual and six uniform states, failed mixed states: 98 pixels on physical y=506, max 143/255. Measured isolated-state ownership correction `99f2dc5` (reports `8883ae5`), [manifest](comms_annunciator_cells_probe_2026-12-12T22-45-31_6968/manifest.json): 24 captures, 26/26 actual/mixed cases <=1/255 first/settled, outside exact and 10/10 coverage. Actual cut y=506 instead of nominal 507; identical across STD/LR. Shared 21-state atlas 1991×70, 557,480 raw RGBA bytes (~0.53 MiB). All cases −48 draws, −90 primitives; no throughput claim. Next four palettes/seven contexts, 364 generation and 364 imported comparisons; static fixed and compact native. No routine rebake of accepted banks.

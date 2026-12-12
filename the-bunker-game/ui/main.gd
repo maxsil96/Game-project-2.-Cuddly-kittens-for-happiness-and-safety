@@ -25,6 +25,7 @@ const PowerManagement = preload("res://ui/power_management.gd")
 const AuxiliaryPage = preload("res://ui/auxiliary_page.gd")
 const CommunicationsPage = preload("res://ui/communications_page.gd")
 const CommunicationsOverview = preload("res://ui/communications_overview.gd")
+const CommsBakeController = preload("res://ui/instrumentation/comms_bake_controller.gd")
 const HFLinkPage = preload("res://ui/hf_link_page.gd")
 const SatellitePage = preload("res://ui/satellite_page.gd")
 const SatelliteDataPage = preload("res://ui/satellite_data_page.gd")
@@ -148,6 +149,8 @@ var _baked_rendering_requested := false
 var _data_baking_pilot := false
 var _data_compact_pilot := false
 var _sat_baking_pilot := false
+var _comms_baking_pilot := false
+var _comms_bake: CommsBakeController
 var _baked_switch_generation := 0
 var _baked_rendering_notice := ""
 var _graphics_isolation: GraphicsIsolation
@@ -187,6 +190,9 @@ static func default_data_baking(args: PackedStringArray, graphical: bool) -> boo
 static func default_sat_baking(args: PackedStringArray, graphical: bool) -> bool:
 	return graphical and not args.has("--sat-procedural")
 
+static func default_comms_baking(args: PackedStringArray, graphical: bool) -> bool:
+	return graphical and not args.has("--comms-procedural")
+
 func _ready() -> void:
 	set_process(false)
 	_previous_max_fps = Engine.max_fps
@@ -200,6 +206,9 @@ func _ready() -> void:
 		return
 	if get_parent() == get_tree().root and OS.get_cmdline_user_args().has("--sat-bake-acceptance"):
 		get_tree().change_scene_to_file.call_deferred("res://tests/sat_bake_acceptance.tscn")
+		return
+	if get_parent() == get_tree().root and OS.get_cmdline_user_args().has("--comms-bake-acceptance"):
+		get_tree().change_scene_to_file.call_deferred("res://tests/comms_bake_acceptance.tscn")
 		return
 	var error: Error = preferences.load_settings()
 	if error != OK and error != ERR_FILE_NOT_FOUND:
@@ -223,6 +232,7 @@ func _ready() -> void:
 	_data_baking_pilot = default_data_baking(OS.get_cmdline_user_args(), data_graphical)
 	_data_compact_pilot = _data_baking_pilot
 	_sat_baking_pilot = default_sat_baking(OS.get_cmdline_user_args(),data_graphical)
+	_comms_baking_pilot = default_comms_baking(OS.get_cmdline_user_args(),data_graphical)
 	shell = Shell.new()
 	add_child(shell)
 	# The shell retains its original standalone/legacy opt-in path so the
@@ -344,6 +354,8 @@ func _set_debug_baked_rendering(enabled: bool) -> void:
 		_archive_page.set_compact_baking(enabled and _data_compact_pilot)
 	if is_instance_valid(_satellite):
 		_satellite.set_sat_baking(enabled and _sat_baking_pilot,_presentation_resources)
+	if is_instance_valid(_comms_bake):
+		_comms_bake.set_requested(enabled and _comms_baking_pilot)
 	_baked_switch_generation += 1
 	_update_baked_debug_menu()
 	_report_baked_switch(_baked_switch_generation)
@@ -385,7 +397,12 @@ func _report_baked_switch(generation: int) -> void:
 		print("DEBUG DATA COMPACT: ", _archive_page.compact_bake_status())
 	if is_instance_valid(_satellite):
 		print("DEBUG SAT CTRL: ",_satellite.sat_bake_status())
+	if is_instance_valid(_comms_bake):
+		print("DEBUG COMMS MAIN: ",_comms_bake.coverage())
 	_baked_rendering_notice = "BAKED %d/%d" % [status.baked,status.total] if status.requested else "PROCEDURAL"
+	if status.requested and is_instance_valid(_comms_bake):
+		var comms: Dictionary = _comms_bake.coverage()
+		_baked_rendering_notice = "BAKED S%d/%d C%d/%d" % [status.baked,status.total,comms.baked,comms.total]
 	if status.requested and is_instance_valid(_satellite):
 		var sat: Dictionary = _satellite.sat_bake_status()
 		_baked_rendering_notice = "BAKED S%d/%d T%d/%d" % [status.baked,status.total,sat.baked,sat.total]
@@ -755,6 +772,9 @@ func _render_page() -> void:
 	_auxiliary_page = null
 	_aux_commands.clear()
 	_power_commands.clear()
+	if is_instance_valid(_comms_bake):
+		_comms_bake.set_requested(false)
+	_comms_bake = null
 	_communications = null
 	_hf_link = null
 	_satellite = null
@@ -957,6 +977,11 @@ func _render_page() -> void:
 		shell.content.add_child(_communications)
 		_communications.selection_changed.connect(_update_communications_slots)
 		_refresh_overview()
+		if _communications is CommunicationsOverview and _comms_baking_pilot:
+			_comms_bake = CommsBakeController.new()
+			_communications.add_child(_comms_bake)
+			_comms_bake.configure(_communications)
+			_comms_bake.set_requested(_baked_rendering_requested)
 		_update_status()
 		return
 	elif page == "catalogue":
@@ -1358,6 +1383,8 @@ func _refresh_overview() -> void:
 		if _communications is CommunicationsOverview:
 			(_communications as CommunicationsOverview).refresh_network({"pending": station_session.state.network.pending_exchange_readings()})
 			(_communications as CommunicationsOverview).refresh_live(station_session.state.communications_traffic(), active_alerts)
+			if is_instance_valid(_comms_bake):
+				_comms_bake.sync_context()
 		_update_communications_slots()
 		if capture != null:
 			capture.end_scope()

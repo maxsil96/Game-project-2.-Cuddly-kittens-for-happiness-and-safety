@@ -2899,7 +2899,7 @@ func _annunciator_legend_rect() -> Rect2:
 	rect.position += ANNUNCIATOR_FRAME.position
 	return rect
 
-func _draw_annunciators() -> void:
+func _annunciator_plans() -> Array:
 	var plans: Array = []
 	for i in range(ANNUNCIATOR_COLUMNS * ANNUNCIATOR_ROWS):
 		var rect := _annunciator_cell(i)
@@ -2916,7 +2916,10 @@ func _draw_annunciators() -> void:
 			plan.inks.ink = (plan.inks.ink as Color).lerp(_ink("background"),0.20)
 			plan.source[1][2] = (_ink("border")).lerp(_ink("background"),0.55)
 		plans.append(plan)
-	InstrumentDraw.draw_compact_annunciator_bank(_annunciator_canvas,plans,true)
+	return plans
+
+func _draw_annunciators() -> void:
+	InstrumentDraw.draw_compact_annunciator_bank(_annunciator_canvas,_annunciator_plans(),true)
 	if not authored_radios:
 		InstrumentDraw.draw_centered_label(_annunciator_canvas, _annunciator_legend_rect(), "! ACTIVE / ? STALE", _ink("muted"), 9)
 

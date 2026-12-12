@@ -198,6 +198,9 @@ func _ready() -> void:
 	if get_parent() == get_tree().root and OS.get_cmdline_user_args().has("--data-bake-acceptance"):
 		get_tree().change_scene_to_file.call_deferred("res://tests/data_bake_acceptance.tscn")
 		return
+	if get_parent() == get_tree().root and OS.get_cmdline_user_args().has("--sat-bake-acceptance"):
+		get_tree().change_scene_to_file.call_deferred("res://tests/sat_bake_acceptance.tscn")
+		return
 	var error: Error = preferences.load_settings()
 	if error != OK and error != ERR_FILE_NOT_FOUND:
 		_notice = "PREFERENCES UNREADABLE — DEFAULTS LOADED"

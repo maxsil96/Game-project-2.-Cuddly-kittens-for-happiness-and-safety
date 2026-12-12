@@ -23,7 +23,7 @@ metadata/sources = {
 "res://ui/instrumentation/sat_compact_cap.gd": "ac02229d87090fa571a3ecf6cdbcc945ef54dee618e192385a563dfa2c8cd9f4",
 "res://ui/instrumentation/sat_compact_profile.gd": "e87c3264080eb34af1a8de69c97ce6fc14df471ef7752137754f246bd9fbdd7b",
 "res://ui/instrumentation/shell_baked_profile.gd": "00d96efe0aacde4e43c6b762c16ceb48364b55f3d920d371a38449a64f5fb918",
-"res://ui/main.gd": "0e528c489c025fcc13da9503dd28a3f062078ea1a3b946cfc00219b1238bd717",
+"res://ui/main.gd": "a1b5a12db6200ea742c3e7c8821d0512e557e999d378a6579926800a6056c3d1",
 "res://ui/mfd_shell.gd": "8243e44e90c24c65a292434b195f32280244a1abf3d7e08e0c8a4bfa9e67db82",
 "res://ui/palettes.gd": "11b569c15e1247ba40353cbb3896a9eb44a37572c5f81b133866b292dca895bd",
 "res://ui/presentation_resources.gd": "a9383f7e292fc98df3a7879ebf88f9a5914cd25c080df93ccc7d428c823d4a8a",

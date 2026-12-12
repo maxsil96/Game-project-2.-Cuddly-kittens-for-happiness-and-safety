@@ -21,6 +21,7 @@ const BakedProfile = preload("res://ui/instrumentation/shell_baked_profile.gd")
 static func run(tree: SceneTree, check: Callable) -> void:
 	_check_bake_probe_math(check)
 	_check_baked_profile(check)
+	_check_sat_identity(check)
 	# Native compact plans retain exact translated geometry and all state inks.
 	for palette in P.IDS:
 		for mode in [BaseButton.DRAW_NORMAL,BaseButton.DRAW_HOVER,BaseButton.DRAW_PRESSED,BaseButton.DRAW_DISABLED]:
@@ -549,3 +550,34 @@ static func _check_baked_profile(check: Callable) -> void:
 	check.call(BakedProfile.slot_states(10).size() == 4 and BakedProfile.slot_states(11).size() == 5 and BakedProfile.REGION_COUNT == 59, "Compact cap state counts")
 	for state in BakedProfile.STATES:
 		check.call(BakedProfile.compact_state(BakedProfile.compact_mode(state)) == state, "Compact state mapping is reversible")
+
+static func _check_sat_identity(check: Callable) -> void:
+	var pool := Resources.new()
+	var identity = preload("res://ui/instrumentation/data_bake_identity.gd")
+	var sat_compact = preload("res://ui/instrumentation/sat_compact_profile.gd")
+	var sat_static = preload("res://ui/instrumentation/sat_static_profile.gd")
+	var sat_detail = preload("res://ui/instrumentation/sat_detail_profile.gd")
+	var scripts := {"sat_compact":sat_compact,"sat_static":sat_static,"sat_detail":sat_detail}
+	var missing := {}
+	check.call(pool.acquire_sat_profile("sat_compact","unsupported_test_driver",Vector2i.ONE,Vector2.ONE,"amber",missing) == null and pool._sat_file_hashes.is_empty() and not missing.has("hash_us"),"Missing SAT profile avoids hashing")
+	var union := {}
+	for bank in scripts:
+		var script = scripts[bank]
+		var paths: Array = script.source_paths()
+		var hashes: Dictionary = pool._sat_source_hashes(bank,paths)
+		check.call(not hashes.is_empty() and hashes == script.source_hashes() and is_same(hashes,pool._sat_source_hashes(bank,paths)),"SAT cached identity matches disk: "+bank)
+		check.call(identity.unpack(paths,bank,{"schema":identity.SCHEMA,bank:hashes}) == hashes and identity.unpack(paths,bank,{}).is_empty(),"SAT manifest bank validation: "+bank)
+		for path in paths:
+			union[path] = true
+		for palette in P.IDS:
+			var timing := {}
+			var profile: Resource = pool.acquire_sat_profile(bank,"opengl3_angle",Vector2i(1366,768),Vector2(1067,600),palette,timing)
+			var path: String = script.path_for("opengl3_angle",Vector2i(1366,768),palette)
+			if not ResourceLoader.exists(path):
+				continue
+			var descriptor := ResourceLoader.load(path) as Resource
+			check.call(descriptor != null and (profile != null) == (descriptor.get_meta("sources",{}) == hashes),"SAT accepts current and rejects stale descriptor: "+path)
+			check.call(timing.get("hash_cache_hit",false),"SAT identity cache hit: "+bank)
+	check.call(pool._sat_file_hashes.size() == union.size(),"SAT caches one digest per unique source")
+	# Compile graphical acceptance without running it in headless CI.
+	check.call(preload("res://tests/sat_bake_acceptance.gd") != null,"SAT production acceptance scene compiles")

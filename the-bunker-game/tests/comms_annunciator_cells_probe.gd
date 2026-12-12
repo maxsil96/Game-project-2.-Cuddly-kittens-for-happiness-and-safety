@@ -17,7 +17,7 @@ func _ready() -> void:
 	var mode := "probe"
 	_output = Report.directory().path_join("comms_annunciator_cells_%s_%s_%d" % [mode,Time.get_datetime_string_from_system(true).replace(":","-"),OS.get_process_id()])
 	_report = Report.metadata()
-	_report.merge({"protocol":"comms-annunciator-cells-v1","mode":mode,"verify_only":false,"complete":false,"profiles":[],"cases":[],"captures":[],"replay_filter":"nearest","replay_coordinates":"physical_draw_transform","sources":Profile.source_hashes()})
+	_report.merge({"protocol":"comms-annunciator-cells-v2","partitions":[],"mode":mode,"verify_only":false,"complete":false,"profiles":[],"cases":[],"captures":[],"replay_filter":"nearest","replay_coordinates":"physical_draw_transform","sources":Profile.source_hashes()})
 	_timing.tier = "quick"
 	var problem := _timing.configure(true,P.IDS)
 	if DirAccess.make_dir_recursive_absolute(_output) != OK or _report.sources.is_empty():
@@ -53,18 +53,68 @@ func _ready() -> void:
 
 
 
-func _partition() -> bool:
+# State-dependent pixel ownership is measured, not inferred from the
+# nominal logical gap. A one-pixel raster rim can cross its rounded
+# midpoint. Rectangles are half-open in physical pixel coordinates.
+func _changed_bounds(reference: Image,candidate: Image) -> Rect2i:
+	if reference == null or candidate == null or reference.get_size() != candidate.get_size():
+		return Rect2i()
+	var extent := reference.get_size()
+	var a := reference.get_data()
+	var b := candidate.get_data()
+	var low := extent
+	var high := Vector2i(-1,-1)
+	for y in range(extent.y):
+		for x in range(extent.x):
+			var offset := (y*extent.x+x)*4
+			if a[offset] != b[offset] or a[offset+1] != b[offset+1] or a[offset+2] != b[offset+2] or a[offset+3] != b[offset+3]:
+				low.x = mini(low.x,x)
+				low.y = mini(low.y,y)
+				high.x = maxi(high.x,x)
+				high.y = maxi(high.y,y)
+	if high.x < low.x or high.y < low.y:
+		return Rect2i()
+	return Rect2i(_crop.position+low,high-low+Vector2i.ONE)
+
+func _partition(changes: Dictionary) -> bool:
 	_cell_crops.clear()
 	var t := Shell.project(_owner)
-	var left: Rect2 = _view._annunciator_cell(0)
-	var right: Rect2 = _view._annunciator_cell(5)
-	var split_x := roundi((t * Vector2((left.end.x+right.position.x)*0.5,left.position.y)).x)
+	var first_left: Rect2 = _view._annunciator_cell(0)
+	var first_right: Rect2 = _view._annunciator_cell(5)
+	var nominal_x := roundi((t * Vector2((first_left.end.x+first_right.position.x)*0.5,first_left.position.y)).x)
+	var min_x := _crop.position.x+1
+	var max_x := _crop.end.x-1
+	for cell in changes:
+		var changed: Rect2i = changes[cell]
+		if int(cell) < 5:
+			min_x = maxi(min_x,changed.end.x)
+		else:
+			max_x = mini(max_x,changed.position.x)
+	if min_x > max_x:
+		_error = "Overlapping state dependencies across matrix columns"
+		return false
+	var split_x := clampi(nominal_x,min_x,max_x)
 	var xs: Array[int] = [_crop.position.x,split_x,_crop.end.x]
 	var ys: Array[int] = [_crop.position.y]
+	var cuts := [{"axis":"x","nominal":nominal_x,"minimum":min_x,"maximum":max_x,"actual":split_x}]
 	for row in range(4):
 		var above: Rect2 = _view._annunciator_cell(row)
 		var below: Rect2 = _view._annunciator_cell(row+1)
-		ys.append(roundi((t * Vector2(above.position.x,(above.end.y+below.position.y)*0.5)).y))
+		var nominal_y := roundi((t * Vector2(above.position.x,(above.end.y+below.position.y)*0.5)).y)
+		var min_y := ys[-1]+1
+		var max_y := _crop.end.y-(4-row)
+		for cell in changes:
+			var changed: Rect2i = changes[cell]
+			if int(cell)%5 <= row:
+				min_y = maxi(min_y,changed.end.y)
+			else:
+				max_y = mini(max_y,changed.position.y)
+		if min_y > max_y:
+			_error = "Overlapping state dependencies across matrix row "+str(row)
+			return false
+		var split_y := clampi(nominal_y,min_y,max_y)
+		ys.append(split_y)
+		cuts.append({"axis":"y","row":row,"nominal":nominal_y,"minimum":min_y,"maximum":max_y,"actual":split_y})
 	ys.append(_crop.end.y)
 	var area := 0
 	for col in range(2):
@@ -74,6 +124,11 @@ func _partition() -> bool:
 				return false
 			area += cell.get_area()
 			_cell_crops.append(cell)
+	for cell in changes:
+		if not _cell_crops[int(cell)].encloses(changes[cell]):
+			_error = "Measured dependency escapes its cell: "+str(cell)
+			return false
+	_report.partitions.append({"palette":_view.palette_id,"cuts":cuts,"changed_bounds":changes.duplicate(true),"crops":_cell_crops.duplicate()})
 	return area == _crop.get_area()
 
 func _actual_states() -> Array[int]:
@@ -145,30 +200,67 @@ func _capture_cells(palette: String,context: String) -> bool:
 	if blank == null:
 		return false
 	var crops: Array[Rect2i] = [_crop]
-	for state in range(3):
-		var states := _pattern(state,false,state == 2)
-		if not _apply_states(states):
-			return false
-		var prefix := await _capture_stage_matrix("prefix")
-		if prefix == null or not Generator.outside_bank_matches(prefix,blank,crops):
-			_error = "Cell capture spills outside matrix"
-			return false
-		for i in range(10):
-			var key := _key(i,states[i])
-			var crop := _cell_crops[i]
-			var image := prefix.get_region(crop)
-			var backing := blank.get_region(crop)
-			if image.get_data() == backing.get_data():
+	var inactive := _pattern(0,false,false)
+	if not _apply_states(inactive):
+		return false
+	var prefix := await _capture_stage_matrix("prefix")
+	if prefix == null or not Generator.outside_bank_matches(prefix,blank,crops):
+		_error = "Inactive matrix prefix spills outside crop"
+		return false
+	var baseline := prefix.get_region(_crop)
+	var backing := blank.get_region(_crop)
+	var samples := {}
+	var changes := {}
+	# Change exactly one lamp at a time. This measures its physical
+	# dependency, including rim pixels in a nominal neighbor's gap.
+	for i in range(6):
+		for state in ([1,2] if i < 5 else [2]):
+			var states := inactive.duplicate()
+			states[i] = state
+			if not _apply_states(states):
+				return false
+			var capture := await _capture_stage_matrix("prefix")
+			if capture == null or not Generator.outside_bank_matches(capture,blank,crops):
+				_error = "Isolated cell prefix spills outside matrix: "+_key(i,state)
+				return false
+			var raster := capture.get_region(_crop)
+			var changed := _changed_bounds(baseline,raster)
+			if not changed.has_area():
+				_error = "No visible construction change for "+_key(i,state)
+				return false
+			changes[i] = (changes[i] as Rect2i).merge(changed) if changes.has(i) else changed
+			samples[_key(i,state)] = raster
+			_report.captures.append({"palette":palette,"context":context,"cell":i,"state":state,"changed":str(changed),"outside_exact":true})
+	if not _partition(changes):
+		return false
+	_report.partitions.back()["context"] = context
+	# Use the inactive matrix as the common invariant construction.
+	# Each nonzero variant comes from its own isolated native capture.
+	for i in range(10):
+		var crop := _cell_crops[i]
+		var local := Rect2i(crop.position-_crop.position,crop.size)
+		for state in ([0,1,2] if i < 5 else ([0,2] if i == 5 else [0])):
+			var key := _key(i,state)
+			var raster: Image = baseline if state == 0 else samples[key]
+			var image := raster.get_region(local)
+			var blank_cell := backing.get_region(local)
+			if image.get_data() == blank_cell.get_data():
 				_error = "Empty cell prefix: "+key
 				return false
+			if state != 0:
+				var own: Array[Rect2i] = [local]
+				if not Generator.outside_bank_matches(raster,baseline,own):
+					_error = "Isolated cell state affects another partition: "+key
+					return false
 			if _canonical.has(key):
 				var prior: Dictionary = _canonical[key]
-				if prior.crop != crop or prior.backing.get_data() != backing.get_data() or prior.image.get_data() != image.get_data():
+				if prior.crop != crop or prior.backing.get_data() != blank_cell.get_data() or prior.image.get_data() != image.get_data():
 					_error = "Context-dependent cell crop: "+context+" / "+key
 					return false
 			else:
-				_canonical[key] = {"crop":crop,"backing":backing,"image":image}
-		_report.captures.append({"palette":palette,"context":context,"states":states,"outside_exact":true,"cells":10})
+				_canonical[key] = {"crop":crop,"backing":blank_cell,"image":image}
+	_report.captures.append({"palette":palette,"context":context,"state":"inactive_base","outside_exact":true,"cells":10})
+	_write_report()
 	return _canonical.size() == 21
 
 func _pack_cells(palette: String) -> bool:
@@ -231,12 +323,12 @@ func _compare_cells(palette: String,context: String,states: Array[int],actual: b
 	return passed
 
 func _run() -> void:
-	_report["scope"] = "Transient 21-state central cell atlas, standard/LR actual and mixed synthetic states; static fixed and caps native."
+	_report["scope"] = "Transient 21-state central cell atlas with measured isolated-state pixel ownership, standard/LR actual and mixed synthetic states; static fixed and caps native."
 	for palette in _timing.selected_palettes(P.IDS):
 		_canonical.clear()
 		_regions.clear()
 		for context in ["standard","long_range"]:
-			if not await _prepare_matrix(palette,context) or not _partition():
+			if not await _prepare_matrix(palette,context):
 				_finish("Matrix geometry rejected: "+context+" / "+_error)
 				return
 			var actual := _actual_states()

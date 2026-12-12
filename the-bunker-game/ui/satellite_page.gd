@@ -424,12 +424,12 @@ func _ready() -> void:
 	_face.draw.connect(_paint_face)
 	_holder.resized.connect(_fit)
 	_fit()
-	var nav := [["COMMS","communications",terminal_id,"communications"],["CTRL","satellite",terminal_id,"satellite"],["SAT DATA","satellite_data",terminal_id,"satellite_data"],["CATALOGUE","catalogue",terminal_id,"catalogue"],["SAT-01","satellite","SAT-01","SAT-01"],["SAT-02","satellite","SAT-02","SAT-02"],["HF-01","hf_link","HF-01","HF-01"],["VHF-01","vhf_link","VHF-01","VHF-01"]]
+	var nav := [["SAT DATA","satellite_data",terminal_id,"satellite_data"],["CATALOGUE","catalogue",terminal_id,"catalogue"],["SAT-01","satellite","SAT-01","SAT-01"],["SAT-02","satellite","SAT-02","SAT-02"],["HF-01","hf_link","HF-01","HF-01"],["VHF-01","vhf_link","VHF-01","VHF-01"]]
 	for i in range(nav.size()):
 		var entry: Array = nav[i]
-		_fixed_navigation(Rect2(312+float(i)*80,9,76,28),entry[0],entry[1],entry[2],entry[3],entry[3] in ["satellite",terminal_id],entry[3] != "VHF-01" or vhf_available)
-	_header_title = _fixed_label(_face,Rect2(12,6,292,20),terminal_id+" / ANTENNA CONTROL",16,"text_bright")
-	_headline = _fixed_label(_face,Rect2(12,26,292,14),"",10,"text_bright")
+		_fixed_navigation(Rect2(472+float(i)*80,9,76,28),entry[0],entry[1],entry[2],entry[3],entry[3] in ["satellite",terminal_id],entry[3] != "VHF-01" or vhf_available)
+	_header_title = _fixed_label(_face,Rect2(12,6,452,20),terminal_id+" / ANTENNA CONTROL",16,"text_bright")
+	_headline = _fixed_label(_face,Rect2(12,26,452,14),"",10,"text_bright")
 	_headline.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
 	_rack_box = _path_box(_face)
 	_rack_box.pressed.connect(_open_rack)

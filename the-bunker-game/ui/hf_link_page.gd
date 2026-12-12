@@ -13,9 +13,11 @@ const RECEIVER_FRAME := Rect2(256,106,320,300)
 const EXCHANGE_FRAME := Rect2(582,106,374,300)
 const CONFIG_SCREEN := Rect2(12,178,230,92)
 const ACQUISITION_SCREEN := Rect2(12,290,230,70)
-const RECEIVER_SCREEN := Rect2(264,126,304,230)
-const TRANSFER_SCREEN := Rect2(590,126,358,88)
-const REPORT_SCREEN := Rect2(590,266,358,132)
+const RECEIVER_SCREEN := Rect2(264,126,304,238)
+const CONDITION_BANK := Rect2(264,370,304,28)
+const PHASE_BANK := Rect2(8,21,358,18)
+const TRANSFER_SCREEN := Rect2(590,148,358,90)
+const REPORT_SCREEN := Rect2(590,286,358,112)
 const FEEDBACK_FRAME := Rect2(4,412,952,34)
 signal command_requested(command: Dictionary)
 signal slots_changed
@@ -147,16 +149,20 @@ class ReceiverMeters extends Control:
 	const SCALES := [[-130.0,-50.0],[-150.0,-30.0],[0.0,40.0]]
 	const NAMES := ["SIGNAL","NOISE","SNR"]
 	const MeterDraw = preload("res://ui/instrumentation/instrument_draw.gd")
+	const Typography = preload("res://ui/instrumentation/instrument_typography.gd")
+	const Recess = preload("res://ui/instrumentation/recessed_screen.gd")
 	var palette_id := "amber"
 	var values: Array = [null,null,null]
+	var thresholds := Vector2(3.0,6.0)
 
-	func refresh(observation: Dictionary) -> void:
+	func refresh(observation: Dictionary, limits: Vector2 = Vector2(3.0,6.0)) -> void:
 		var next: Array = [observation.get("signal_dbm"),observation.get("noise_dbm"),observation.get("snr_db")]
 		if not observation.get("carrier",false):
 			next[0] = null
 			next[2] = null
-		if values != next:
+		if values != next or thresholds != limits:
 			values = next
+			thresholds = limits
 			queue_redraw()
 
 	func _draw() -> void:
@@ -174,11 +180,29 @@ class ReceiverMeters extends Control:
 			var units := " dB" if i == 2 else " dBm"
 			var reading := "--" if value == null else "%.1f" % float(value)
 			draw_string(font,Vector2(4,y),NAMES[i],HORIZONTAL_ALIGNMENT_LEFT,-1,11 if compact else 12,muted)
-			draw_string(font,Vector2(4,y),reading+units,HORIZONTAL_ALIGNMENT_RIGHT,width,11 if compact else 13,text)
+			if compact:
+				draw_string(font,Vector2(4,y),reading+units,HORIZONTAL_ALIGNMENT_RIGHT,width,11,text)
+			else:
+				var number_rect := Rect2(size.x-144,y-15,140,20)
+				var display := Typography.layout_recessed_display([[[reading if value != null else "0.0","number","text_bright"],[units.strip_edges(),"text","muted"]]],14,number_rect.size,number_rect.size.x)
+				if not display.is_empty():
+					var window: Rect2 = display.window
+					window.position += number_rect.position
+					Recess.draw_recess(self,window,palette_id,1.0)
+					if value == null:
+						MeterDraw.draw_centered_label(self,window,"--",muted,11)
+						MeterDraw.draw_centered_label(self,Rect2(Vector2(window.end.x+2,window.position.y),Vector2(number_rect.end.x-window.end.x-2,window.size.y)),units.strip_edges(),muted,10)
+					else:
+						Typography.draw_recessed_display(self,display,palette_id,number_rect.position,true,false)
 			var fraction := 0.0 if value == null else clampf((float(value)-low)/(high-low),0.0,1.0)
 			var track_height := 8.0 if compact else clampf(pitch-32.0,9.0,16.0)
-			MeterDraw.draw_progress(self,Rect2(4,y+4,width,track_height),fraction,palette_id,24)
-			var scale_y := y+22.0 if compact else y+track_height+18.0
+			var track := Rect2(4,y+(8.0 if not compact else 4.0),width,track_height)
+			MeterDraw.draw_progress(self,track,fraction,palette_id,24)
+			if i == 2 and not compact:
+				for threshold in [thresholds.x,thresholds.y]:
+					var x := track.position.x+1.0+(track.size.x-2.0)*clampf(float(threshold)/40.0,0.0,1.0)
+					draw_line(Vector2(x,track.position.y-2),Vector2(x,track.end.y+2),text,1.0)
+			var scale_y := y+22.0 if compact else y+track_height+22.0
 			draw_string(font,Vector2(4,scale_y),"%d" % int(low),HORIZONTAL_ALIGNMENT_LEFT,-1,9 if compact else 10,muted)
 			draw_string(font,Vector2(4,scale_y),"%d" % int(high),HORIZONTAL_ALIGNMENT_RIGHT,width,9 if compact else 10,muted)
 
@@ -194,6 +218,13 @@ var _path: LinkPath
 var _config: Label
 var _signal: Label
 var _acquisition: Label
+var _obs_summary: Label
+var _threshold_summary: Label
+var _diagnostics: Control
+var _phases: Control
+var _diagnostic_key: Array = []
+var _phase_key := ""
+var _report_source: Label
 var _transfer: Label
 var _transfer_progress: ProgressBar
 var _report_header: Label
@@ -298,15 +329,13 @@ func _ready() -> void:
 	_face.draw.connect(_paint_face)
 	_holder.resized.connect(_fit)
 	_fit()
-	_fixed_navigation("communications","COMMS",472.0,false,true,func(): overview_requested.emit())
-	_fixed_navigation("ctrl","CTRL",552.0,true,true,func(): pass)
 	var terminals := ["SAT-01","SAT-02","HF-01","VHF-01"]
 	for i in range(terminals.size()):
 		var terminal: String = terminals[i]
 		_fixed_navigation(terminal,terminal,632.0+float(i)*80.0,terminal == radio_id,terminal != "VHF-01" or vhf_available,_request_antenna.bind(terminal))
 	# Two-line heading centered as a group within the 38-unit fascia.
-	_header_title = _fixed_label(_face,Rect2(12,6,448,20),radio_id+" / "+("HF LINK CONTROL" if radio_id == "HF-01" else "VHF REGIONAL CONTROL"),16,"text_bright")
-	_headline = _fixed_label(_face,Rect2(12,26,448,14),"",10,"text")
+	_header_title = _fixed_label(_face,Rect2(12,6,608,20),radio_id+" / "+("HF LINK CONTROL" if radio_id == "HF-01" else "VHF REGIONAL CONTROL"),16,"text_bright")
+	_headline = _fixed_label(_face,Rect2(12,26,608,14),"",10,"text")
 	_headline.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
 	_path = LinkPath.new()
 	_path.palette_id = palette_id
@@ -326,39 +355,51 @@ func _ready() -> void:
 	_inhibitor.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
 	_connect_button = _button(_face,Rect2(12,368,230,30))
 	_fixed_label(_face,Rect2(264,108,304,16),"RECEIVER OBSERVATION",11,"muted")
-	_signal = _fixed_label(_face,Rect2(270,131,292,34),"",11,"text_bright")
-	_signal.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	_signal = _fixed_label(_face,Rect2(270,130,292,18),"",11,"text_bright")
+	_signal.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
+	_obs_summary = _fixed_label(_face,Rect2(270,148,292,16),"",10,"muted")
 	_meters = ReceiverMeters.new()
 	_meters.palette_id = palette_id
 	_meters.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	_face.add_child(_meters)
-	_place(_meters,Rect2(270,169,292,180))
-	_fixed_label(_face,Rect2(264,365,304,31),"CALIBRATED SCALAR READINGS / dBm · dB",10,"muted")
+	_place(_meters,Rect2(270,170,292,172))
+	_threshold_summary = _fixed_label(_face,Rect2(274,346,284,14),"",10,"muted")
+	_diagnostics = Control.new()
+	_diagnostics.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_face.add_child(_diagnostics)
+	_place(_diagnostics,Rect2(Vector2.ZERO,CANVAS))
+	_diagnostics.draw.connect(_paint_diagnostics)
 	_normal = Control.new()
 	_normal.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	_face.add_child(_normal)
 	_place(_normal,EXCHANGE_FRAME)
 	_normal.draw.connect(_paint_exchange)
 	_fixed_label(_normal,Rect2(8,2,358,16),"DATA EXCHANGE / STATUS QUERY",11,"muted")
-	_transfer = _fixed_label(_normal,Rect2(14,24,346,32),"",11,"text_bright")
+	_phases = Control.new()
+	_phases.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_normal.add_child(_phases)
+	_place(_phases,PHASE_BANK)
+	_phases.draw.connect(_paint_phases)
+	_transfer = _fixed_label(_normal,Rect2(14,46,346,30),"",11,"text_bright")
 	_transfer_progress = ProgressBar.new()
 	_transfer_progress.show_percentage = false
 	_transfer_progress.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	_transfer_progress.add_theme_stylebox_override("background",StyleBoxEmpty.new())
 	_transfer_progress.add_theme_stylebox_override("fill",StyleBoxEmpty.new())
 	_normal.add_child(_transfer_progress)
-	_place(_transfer_progress,Rect2(14,59,346,8))
+	_place(_transfer_progress,Rect2(14,78,346,8))
 	_transfer_progress.draw.connect(func(): Draw.draw_progress(_transfer_progress,Rect2(Vector2.ZERO,_transfer_progress.size),_transfer_progress.value/maxf(1.0,_transfer_progress.max_value),palette_id,16))
-	_traffic = _fixed_label(_normal,Rect2(14,68,346,39),"",10,"text")
-	_query_button = _button(_normal,Rect2(8,112,358,24))
-	_query_status = _fixed_label(_normal,Rect2(14,137,346,18),"",10,"muted")
+	_traffic = _fixed_label(_normal,Rect2(14,88,346,39),"",10,"text")
+	_query_button = _button(_normal,Rect2(8,136,358,24))
+	_query_status = _fixed_label(_normal,Rect2(14,161,346,16),"",10,"muted")
 	_query_status.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
-	_report_header = _fixed_label(_normal,Rect2(14,163,346,16),"",11,"text_bright")
+	_report_header = _fixed_label(_normal,Rect2(14,184,346,16),"",11,"text_bright")
+	_report_source = _fixed_label(_normal,Rect2(14,200,346,14),"",10,"muted")
 	_report_header.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
 	_report_scroll = ScrollContainer.new()
 	_report_scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
 	_normal.add_child(_report_scroll)
-	_place(_report_scroll,Rect2(14,184,346,102))
+	_place(_report_scroll,Rect2(14,216,346,76))
 	_report = _label(_report_scroll,"",11,"text")
 	_report.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	_report.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
@@ -386,6 +427,60 @@ func _paint_face() -> void:
 func _paint_exchange() -> void:
 	for screen in [TRANSFER_SCREEN,REPORT_SCREEN]:
 		RecessPaint.draw_recess(_normal,Rect2(screen.position-EXCHANGE_FRAME.position,screen.size),palette_id,2.0,true)
+
+# Retain a small paint key. Unrelated traffic/report changes do not
+# regenerate the local observation and acquisition instrument.
+func _condition_states() -> Array:
+	var obs: Dictionary = _snapshot.get("measurement",{})
+	return [bool(_snapshot.get("hf_ready",false)),bool(obs.get("carrier",false)),
+		bool(_snapshot.get("active",false)) and bool(_snapshot.get("rack_ready",false)),
+		_snapshot.get("state","") == "ACQUIRING",_snapshot.get("state","") == "LINKED"]
+
+func _refresh_diagnostics() -> void:
+	var key: Array = [_condition_states(),_snapshot.state,
+		_snapshot.acquire_elapsed,_snapshot.acquire_timeout,_snapshot.handshake_seconds,_snapshot.handshake_required]
+	if key != _diagnostic_key:
+		_diagnostic_key = key
+		_diagnostics.queue_redraw()
+	var phase: String = _snapshot.transfer
+	if phase != _phase_key:
+		_phase_key = phase
+		_phases.queue_redraw()
+
+func _paint_diagnostics() -> void:
+	if _snapshot.is_empty():
+		return
+	var states := _condition_states()
+	var plans: Array = []
+	for i in range(5):
+		var rect := Rect2(CONDITION_BANK.position+Vector2(float(i)*61,0),Vector2(60,28))
+		var plan := Draw.compact_annunciator_plan(rect,["RDY","CARR","NET","ACQ","LINK"][i],palette_id,"accent" if states[i] else "",10,false,false)
+		plan.layout.label = (plan.layout.lens as Rect2).grow(-1)
+		plan.inks.on = false
+		plans.append(plan)
+	Draw.draw_compact_annunciator_bank(_diagnostics,plans)
+	if _snapshot.state == "ACQUIRING":
+		var tracks := [Rect2(18,307,218,7),Rect2(18,329,218,7)]
+		var elapsed := [int(_snapshot.acquire_elapsed),int(_snapshot.handshake_seconds)]
+		var required := [maxi(1,int(_snapshot.acquire_timeout)),maxi(1,int(_snapshot.handshake_required))]
+		for i in range(2):
+			var track: Rect2 = tracks[i]
+			var caption := "%s %d/%d s" % [["ACQUIRE","VERIFY"][i],elapsed[i],required[i]]
+			Draw.draw_centered_label(_diagnostics,Rect2(track.position-Vector2(0,14),Vector2(track.size.x,13)),caption,Palettes.color(palette_id,"text_bright"),10)
+			Draw.draw_progress(_diagnostics,track,float(elapsed[i])/float(required[i]),palette_id,required[i])
+
+func _phase_index() -> int:
+	return ["TX REQUEST","WAIT REPLY","RX RESPONSE","ACKNOWLEDGED"].find(_phase_key)
+
+func _paint_phases() -> void:
+	var plans: Array = []
+	for i in range(4):
+		var rect := Rect2(float(i)*90,0,88,18)
+		var plan := Draw.compact_annunciator_plan(rect,["TX REQ","WAIT","RX REPLY","ACK"][i],palette_id,"accent" if i == _phase_index() else "",9,false,false)
+		plan.layout.label = (plan.layout.lens as Rect2).grow(-1)
+		plan.inks.on = false
+		plans.append(plan)
+	Draw.draw_compact_annunciator_bank(_phases,plans)
 
 func _command(caption: String, action: String, value: String = "") -> Dictionary:
 	return {"caption":caption,"action":action,"value":value}
@@ -583,11 +678,15 @@ func refresh(snapshot: Dictionary, now: int, rack_conditions: Dictionary = {}, t
 	var obs: Dictionary = snapshot.measurement
 	var tuned: String = snapshot.channel if not snapshot.channel.is_empty() else "--"
 	_signal.text = "CH "+tuned+" / "+("NO CURRENT OBSERVATION" if obs.is_empty() else ("RX CARRIER DETECTED" if obs.carrier else "NO CARRIER DETECTED"))
-	_meters.refresh(obs)
-	if snapshot.state == "ACQUIRING":
-		_acquisition.text = "ACQUIRE %d/%d s\nVERIFY %d/%d s" % [snapshot.acquire_elapsed,snapshot.acquire_timeout,snapshot.handshake_seconds,snapshot.handshake_required]
-	else:
-		_acquisition.text = "LAST VERIFIED "+_stamp(snapshot.last_verified_at)
+	var thresholds := Vector2(float(snapshot.carrier_threshold_db),float(snapshot.data_threshold_db))
+	_meters.refresh(obs,thresholds)
+	var age := "--" if obs.is_empty() else "%d s" % maxi(0,now-int(obs.observed_at))
+	var margin := "%+.1f dB" % (float(obs.snr_db)-thresholds.y) if obs.get("carrier",false) else "--"
+	_obs_summary.text = "OBS AGE "+age+" / RX MARGIN "+margin
+	_threshold_summary.text = "CARR %.0f dB / DATA %.0f dB" % [thresholds.x,thresholds.y]
+	_acquisition.visible = snapshot.state != "ACQUIRING"
+	_acquisition.text = "LAST VERIFIED "+_stamp(snapshot.last_verified_at)+"\nCAPACITY "+("%d B/s" % int(snapshot.network_rate) if snapshot.state == "LINKED" else "--")
+	_refresh_diagnostics()
 	var rx_total: String = str(snapshot.response_bytes) if snapshot.response_bytes > 0 else "--"
 	_transfer.text = "%s / REQ %06d\nTX %d/%d B    RX %d/%s B" % [snapshot.transfer, snapshot.request_id,
 		snapshot.sent_bytes, snapshot.request_bytes, snapshot.received_bytes, rx_total]
@@ -609,10 +708,12 @@ func refresh(snapshot: Dictionary, now: int, rack_conditions: Dictionary = {}, t
 		_traffic.text = "LAST INTERVAL / %s\nNATIVE TX %d B / RX %d B\nROUTED TX %d B / RX %d B" % [_stamp(int(traffic.interval_end)),int(interval.get("native_tx",0)),int(interval.get("native_rx",0)),int(interval.get("routed_tx",0)),int(interval.get("routed_rx",0))]
 	var report: Dictionary = snapshot.last_report
 	if report.is_empty():
+		_report_source.text = ""
 		_report_header.text = "RECEIVED REPORT / NONE"
 		_report.text = "NO ACKNOWLEDGED STATUS REPORT"
 	else:
 		_report_header.text = "LAST REPORT / %s / AGE %d s" % [report.source, maxi(0, now - int(report.received_at))]
+		_report_source.text = "CURRENT TARGET" if report.source == snapshot.relay_id else "RETAINED / DIFFERENT TARGET"
 		_report.text = "%s\n\n%d B / ISSUED %s\nRECEIVED %s" % [report.text,report.bytes,_stamp(report.issued_at),_stamp(report.received_at)]
 	if not _choice_key.is_empty() and not _preview_valid():
 		cancel_preview()

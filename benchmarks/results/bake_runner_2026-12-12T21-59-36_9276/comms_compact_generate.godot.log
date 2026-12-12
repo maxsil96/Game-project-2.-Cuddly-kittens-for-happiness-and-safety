@@ -1,0 +1,19 @@
+Godot Engine v4.7.2.stable.official.ed1daf0bf - https://godotengine.org
+WARNING: Your video card drivers are known to have low quality OpenGL 3.3 support, switching to ANGLE.
+   at: DisplayServerWindows (platform/windows/display_server_windows.cpp:8229)
+OpenGL API OpenGL ES 3.0 (ANGLE 2.1.1 git hash: aaebda1c5a40) - Compatibility - Using Device: Google Inc. (Intel) - ANGLE (Intel, Intel(R) HD Graphics 505 (0x00005A84) Direct3D11 vs_5_0 ps_5_0, D3D11-30.0.101.1003)
+
+COMMS COMPACT CAPTURE: phosphor / standard
+COMMS COMPACT CAPTURE: phosphor / deselected
+COMMS COMPACT CAPTURE: phosphor / assign_sat
+COMMS COMPACT CAPTURE: phosphor / assign_vhf
+COMMS COMPACT CAPTURE: phosphor / long_range
+BAKE_MANIFEST: C:/Users/Max/Documents/GitHub/Game-project-2.-Cuddly-kittens-for-happiness-and-safety/benchmarks/results/comms_compact_bake_generate_2026-12-12T21-59-50_6500/manifest.json
+ERROR: Capture rejected: phosphor / long_range / Native cap ownership or visibility mismatch: SAT-02/assign
+   at: push_error (core/variant/variant_utility.cpp:1023)
+   GDScript backtrace (most recent call first):
+       [0] _finish (res://tests/comms_static_bake_diagnostic.gd:103)
+       [1] _finish (res://tests/comms_compact_bake_probe.gd:94)
+       [2] _run (res://tests/comms_compact_bake_probe.gd:531)
+       [3] _prepare_caps (res://tests/comms_compact_bake_probe.gd:130)
+       [4] _capture (res://tests/comms_static_bake_diagnostic.gd:121)

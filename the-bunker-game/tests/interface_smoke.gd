@@ -10062,7 +10062,7 @@ func _test_authored_playable_map() -> void:
 			art_top = minf(art_top,point.y)
 		check(not state_area.intersects(drive_area) and state_area.end.y+4.0 < art_top and drive_area.end.y+4.0 < art_top and comms._antenna_bay_rect(terminal).encloses(state_area) and comms._antenna_bay_rect(terminal).encloses(drive_area),"Satellite status rail clears dish silhouette and adjacent controls")
 		var bay: Rect2 = comms._antenna_bay_rect(terminal)
-		var display: Rect2 = comms._sat_display_rect(terminal)
+		var display: Rect2 = comms._antenna_display_rect(terminal)
 		var port: Button = comms._controls[terminal+"/port"]
 		var socket := Rect2(port.position,port.size)
 		check(bay.encloses(display) and display.encloses(state_area) and display.encloses(drive_area),"Satellite fascia contains recessed artwork and local status rail")
@@ -10074,10 +10074,35 @@ func _test_authored_playable_map() -> void:
 			check(bay.encloses(Rect2(cap.position,cap.size)) and not display.intersects(Rect2(cap.position,cap.size)),"Satellite fascia controls clear recessed display")
 		var command: Button = comms._controls[terminal+"/target"]
 		check(is_equal_approx(command.position.x-display.end.x,bay.end.x-command.get_rect().end.x),"Satellite command stack is centered in right fascia")
-	check(not comms._sat_fascia("HF-01") and not comms._sat_fascia("VHF-01") and comms._routing_port("HF-01").x == 636.0 and comms._routing_port("VHF-01").x == 876.0,"Terrestrial radio geometry remains unchanged")
+	for terminal in ["HF-01","VHF-01"]:
+		var bay: Rect2 = comms._antenna_bay_rect(terminal)
+		var display: Rect2 = comms._antenna_display_rect(terminal)
+		var port: Button = comms._controls[terminal+"/port"]
+		var socket := Rect2(port.position,port.size)
+		check(comms._antenna_fascia(terminal) and bay.encloses(display),"Terrestrial radio uses common antenna fascia")
+		for point in comms._region(terminal,"selection_region"):
+			check(display.grow(-2.0).has_point(point),"Radio silhouette clears shell recess lip")
+		check(socket.get_center() == comms._routing_port(terminal) and is_equal_approx(socket.get_center().x,bay.get_center().x) and socket.size == Vector2(42,18) and port.text.begins_with("DATA "),"Radio DATA socket occupies center of footer")
+		for key in ["channel","assign","connect","query","power"]:
+			var cap: Button = comms._controls[terminal+"/"+key]
+			var bounds := Rect2(cap.position,cap.size)
+			check(bay.encloses(bounds) and not display.intersects(bounds) and is_equal_approx(bounds.position.x-display.end.x,bay.end.x-bounds.end.x),"Radio commands centered on fascia clear recessed display")
+	for rack in comms.RACKS:
+		var bay: Rect2 = comms._rack_bay_rect(rack)
+		var display: Rect2 = comms._rack_display_rect(rack)
+		var port: Button = comms._controls[rack+"/port"]
+		var socket := Rect2(port.position,port.size)
+		var indicators: Rect2 = comms._rack_indicator_rect(rack)
+		check(bay.encloses(display) and bay.encloses(indicators) and not display.intersects(indicators),"NET fascia separates cabinet mimic and transient status screen")
+		for point in comms._region(rack,"selection_region"):
+			check(display.grow(-2.0).has_point(point),"NET silhouette clears shell recess lip")
+		check(bay.encloses(socket) and not socket.intersects(display) and socket.get_center() == comms._routing_port(rack) and socket.size == Vector2(42,18) and port.text.begins_with("DATA "),"NET top DATA socket meets route without obscuring cabinet")
+		for control in [comms._rows[rack],comms._controls[rack+"/power"],comms._rack_supply[rack]]:
+			var bounds := Rect2(control.position,control.size)
+			check(bay.encloses(bounds) and not display.intersects(bounds) and not indicators.intersects(bounds),"NET native stack clears recessed screens")
 	check(comms._pair_canvas.get_index() > comms._equipment_root.get_index(),"Paired mode notices paint above satellite fascia")
 	check(comms._result.vertical_alignment == VERTICAL_ALIGNMENT_CENTER and comms._result.clip_text,"Authored command feedback uses centered clipped single-line text")
-	check(comms._reading_faces[comms._heat_labels["SAT-01"]].quiet_housing and comms._reading_faces[comms._rack_supply["NET-01"]].quiet_housing,"Authored microreadouts use single-perimeter housings")
+	check(comms._reading_faces[comms._heat_labels["SAT-01"]].quiet_housing and comms._reading_faces[comms._rack_supply["NET-01"]].quiet_housing,"Authored microreadouts retain shallow native housings")
 	check(comms._exchange_rows[0].get_theme_font_size("font_size") == 9 and comms._download_rows[0].get_theme_font_size("font_size") == 9,"Narrow activity registers share compact text size")
 	check(comms._controls["catalogue/open"].get_parent() == comms._header_canvas and comms._header_canvas.get_rect().size.x >= comms._controls["catalogue/open"].position.x+comms._controls["catalogue/open"].size.x,"Catalogue uses independent header transform")
 	check(comms._detail_frame() == Rect2(372,305,174,131) and comms._annunciator_frame() == Rect2(550,305,156,131) and not comms._activity_frame().intersects(comms.DOWNLOAD_FRAME),"Accepted lower register geometry")

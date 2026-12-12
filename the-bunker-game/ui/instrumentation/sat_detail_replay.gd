@@ -51,6 +51,9 @@ func _replay(owner: CanvasItem,role: String,actual: Dictionary,state: String,pal
 	statuses[role] = "procedural"
 	if stage != "replay" or profile == null or state not in Profile.states(role):
 		return false
+	var view: Variant = _view_ref.get_ref() if _view_ref != null else null
+	if not is_instance_valid(view) or (view._rack_preview and role not in Profile.CONDITIONS):
+		return false
 	if profile.get_meta("palette","") != palette or profile.get_meta("physical",Vector2i.ZERO) != owner.get_window().size or profile.get_meta("logical",Vector2.ZERO) != owner.get_viewport().get_visible_rect().size or profile.get_meta("driver","") != RenderingServer.get_current_rendering_driver_name():
 		return false
 	var entries: Dictionary = profile.get_meta("entries",{})

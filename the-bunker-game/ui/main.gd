@@ -147,6 +147,7 @@ var _graphics_uncapped := false
 var _baked_rendering_requested := false
 var _data_baking_pilot := false
 var _data_compact_pilot := false
+var _sat_baking_pilot := false
 var _baked_switch_generation := 0
 var _baked_rendering_notice := ""
 var _graphics_isolation: GraphicsIsolation
@@ -183,6 +184,9 @@ static func default_baked_rendering(args: PackedStringArray, graphical: bool) ->
 static func default_data_baking(args: PackedStringArray, graphical: bool) -> bool:
 	return graphical and not args.has("--data-procedural")
 
+static func default_sat_baking(args: PackedStringArray, graphical: bool) -> bool:
+	return graphical and not args.has("--sat-procedural")
+
 func _ready() -> void:
 	set_process(false)
 	_previous_max_fps = Engine.max_fps
@@ -215,6 +219,7 @@ func _ready() -> void:
 	var data_graphical := DisplayServer.get_name() != "headless" and not Engine.is_embedded_in_editor() and RenderingServer.get_current_rendering_method() == "gl_compatibility"
 	_data_baking_pilot = default_data_baking(OS.get_cmdline_user_args(), data_graphical)
 	_data_compact_pilot = _data_baking_pilot
+	_sat_baking_pilot = default_sat_baking(OS.get_cmdline_user_args(),data_graphical)
 	shell = Shell.new()
 	add_child(shell)
 	# The shell retains its original standalone/legacy opt-in path so the
@@ -334,6 +339,8 @@ func _set_debug_baked_rendering(enabled: bool) -> void:
 	if is_instance_valid(_archive_page):
 		_archive_page.set_cartridge_baking(enabled and _data_baking_pilot)
 		_archive_page.set_compact_baking(enabled and _data_compact_pilot)
+	if is_instance_valid(_satellite):
+		_satellite.set_sat_baking(enabled and _sat_baking_pilot,_presentation_resources)
 	_baked_switch_generation += 1
 	_update_baked_debug_menu()
 	_report_baked_switch(_baked_switch_generation)
@@ -373,7 +380,12 @@ func _report_baked_switch(generation: int) -> void:
 		print("DEBUG DATA CARTRIDGES: ", _archive_page.cartridge_bake_status())
 	if _data_compact_pilot and is_instance_valid(_archive_page):
 		print("DEBUG DATA COMPACT: ", _archive_page.compact_bake_status())
+	if is_instance_valid(_satellite):
+		print("DEBUG SAT CTRL: ",_satellite.sat_bake_status())
 	_baked_rendering_notice = "BAKED %d/%d" % [status.baked,status.total] if status.requested else "PROCEDURAL"
+	if status.requested and is_instance_valid(_satellite):
+		var sat: Dictionary = _satellite.sat_bake_status()
+		_baked_rendering_notice = "BAKED S%d/%d T%d/%d" % [status.baked,status.total,sat.baked,sat.total]
 	if status.requested and is_instance_valid(_archive_page):
 		var cartridges: Dictionary = _archive_page.cartridge_bake_status()
 		var compact: Dictionary = _archive_page.compact_bake_status()
@@ -1049,6 +1061,7 @@ func _render_page() -> void:
 		_satellite.command_requested.connect(_satellite_pointer_command.bind(_satellite))
 		_satellite.slots_changed.connect(_update_satellite_slots)
 		_refresh_overview()
+		_satellite.set_sat_baking(_baked_rendering_requested and _sat_baking_pilot,_presentation_resources)
 		_update_status()
 		return
 	elif page == "satellite_data":

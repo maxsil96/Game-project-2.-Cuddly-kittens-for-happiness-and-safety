@@ -7,6 +7,8 @@ const Cap = preload("res://ui/instrumentation/sat_compact_cap.gd")
 const BakeProfile = preload("res://ui/instrumentation/sat_compact_profile.gd")
 const RecessPaint = preload("res://ui/instrumentation/recessed_screen.gd")
 const DetailReplay = preload("res://ui/instrumentation/sat_detail_replay.gd")
+const SatBakeController = preload("res://ui/instrumentation/sat_bake_controller.gd")
+const PresentationResources = preload("res://ui/presentation_resources.gd")
 signal navigation_requested(instrument: String, terminal: String)
 signal command_requested(command: Dictionary)
 signal slots_changed
@@ -255,6 +257,7 @@ var _face_live_key: Array = []
 var _console_live_key: Array = []
 # Optional verified developer bank. Null preserves the exact native painter.
 var _detail_bank: DetailReplay
+var _sat_bake_controller: SatBakeController
 # One current layout per authored measurement aperture; never a history.
 var _number_layouts: Dictionary = {}
 var _mode_current: Cap
@@ -578,8 +581,22 @@ func compact_bake_roles() -> Dictionary:
 		result[identity] = button
 	return result
 
-# Explicit verification-stage binding. The production app continues
-# native until target generation/import/acceptance is demonstrated.
+# Ordinary application policy uses the view-owned controller.
+func set_sat_baking(enabled: bool, resources: PresentationResources) -> void:
+	if not is_instance_valid(_sat_bake_controller):
+		if not enabled:
+			return
+		_sat_bake_controller = SatBakeController.new()
+		add_child(_sat_bake_controller)
+		_sat_bake_controller.configure(self,resources)
+	_sat_bake_controller.set_requested(enabled)
+
+func sat_bake_status() -> Dictionary:
+	if is_instance_valid(_sat_bake_controller):
+		return _sat_bake_controller.coverage()
+	return SatBakeController.status_for(self)
+
+# Explicit developer fixture binding, independent of production policy.
 func set_compact_bake_profile(profile: Resource) -> void:
 	var visible := compact_bake_roles()
 	for button in bake_button_candidates().values():
@@ -606,6 +623,8 @@ func _fit() -> void:
 	if is_instance_valid(_normal_readings):
 		_normal_readings.queue_redraw()
 		_console_live.queue_redraw()
+	if is_instance_valid(_sat_bake_controller):
+		_sat_bake_controller.schedule()
 
 func _build_target_register(panel: Control) -> void:
 	_selection_overlay = Control.new()
@@ -1058,6 +1077,8 @@ func _update_controls() -> void:
 	_normal_readings.modulate.a = 0.0 if _rack_preview else 1.0
 	_sync_paint_regions()
 	_selection_overlay.visible = _rack_preview
+	if is_instance_valid(_sat_bake_controller):
+		_sat_bake_controller.sync_context()
 	if not _rack_preview:
 		return
 	_choice_status.text = "CURRENT %s\nPENDING %s" % [_original_target if not _original_target.is_empty() else "--",_candidate if not _candidate.is_empty() else "--"]

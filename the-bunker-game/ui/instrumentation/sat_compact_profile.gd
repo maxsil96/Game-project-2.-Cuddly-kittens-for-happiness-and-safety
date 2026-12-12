@@ -18,7 +18,8 @@ const SOURCES := ["res://ui/satellite_page.gd","res://ui/main.gd","res://ui/mfd_
 	"res://ui/instrumentation/recessed_screen.gd","res://ui/instrumentation/instrument_typography.gd",
 	"res://ui/instrumentation/data_compact_replay.gd","res://ui/instrumentation/data_compact_profile.gd",
 	"res://ui/instrumentation/data_baked_profile.gd","res://ui/instrumentation/shell_baked_profile.gd",
-	"res://ui/instrumentation/data_bake_identity.gd","res://ui/palettes.gd","res://ui/technical_font.tres"]
+	"res://ui/instrumentation/data_bake_identity.gd","res://ui/palettes.gd","res://ui/technical_font.tres",
+	"res://ui/instrumentation/sat_bake_controller.gd","res://ui/presentation_resources.gd"]
 
 static func path_for(driver: String, physical: Vector2i, palette: String) -> String:
 	return "%s/%s_%dx%d_%s.tres" % [DIRECTORY,driver,physical.x,physical.y,palette]

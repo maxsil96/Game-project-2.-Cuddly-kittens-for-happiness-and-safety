@@ -253,6 +253,9 @@ func _ready() -> void:
 	# Dedicated DATA comparisons explicitly select their treatment per case.
 	app._data_baking_pilot = false
 	app._data_compact_pilot = false
+	# Preserve explicitly controlled SAT captures; production COMMS screening
+	# opts in via a user argument instead of silently changing old treatments.
+	app._sat_baking_pilot = not test_mode and not sat_compact_compare and _shared_tier == "comms" and OS.get_cmdline_user_args().has("--sat-production")
 	app.station_session.set_config_paused(true)
 	app.station_session.readings_changed.connect(_published)
 	app.station_session.set_time_rate(1)

@@ -13,6 +13,8 @@ var _bank: Control
 var _skin: Control
 var _foreground: Control
 var _controls_by_role := {}
+var _installed_caps := {}
+var _hidden_roles: Array[String] = []
 var _entries := {}
 var _crops: Array[Rect2i] = []
 var _plans := {}
@@ -33,7 +35,7 @@ func _ready() -> void:
 	var mode := "probe" if probe_only else ("verify" if verify_only else "generate")
 	_output = Report.directory().path_join("comms_compact_bake_%s_%s_%d" % [mode,Time.get_datetime_string_from_system(true).replace(":","-"),OS.get_process_id()])
 	_report = Report.metadata()
-	_report.merge({"protocol":"comms-compact-bake-v1","mode":mode,"verify_only":verify_only,"complete":false,"profiles":[],"cases":[],"captures":[],"replay_filter":"nearest","replay_coordinates":"physical_draw_transform","sources":CompactProfile.source_hashes(),"native_clones":[]})
+	_report.merge({"protocol":"comms-compact-bake-v1","mode":mode,"verify_only":verify_only,"complete":false,"profiles":[],"cases":[],"captures":[],"replay_filter":"nearest","replay_coordinates":"physical_draw_transform","sources":CompactProfile.source_hashes(),"native_clones":[],"context_inventory":[]})
 	if probe_only:
 		_timing.tier = "quick" # F6 defaults to the bounded Amber screen.
 	var problem := _timing.configure(verify_only or probe_only,P.IDS)
@@ -88,6 +90,8 @@ func _cleanup_cap_probe() -> void:
 	_regions.clear()
 	_plans.clear()
 	_controls_by_role.clear()
+	_installed_caps.clear()
+	_hidden_roles.clear()
 
 func _finish(reason: String = "") -> void:
 	_cleanup_cap_probe()
@@ -121,13 +125,28 @@ func _prepare_caps(palette: String,context: String) -> bool:
 		return false
 	_entries.clear()
 	_crops.clear()
+	# Long-range mode explicitly hides two shared-bay controls. Validate
+	# the entire installed inventory but only capture/replay visible roles.
+	var coupled: bool = _view._coupled()
+	if coupled != (context in ["long_range","assign_lr"]):
+		_error = "Unexpected coupled state for context: "+context
+		return false
+	if coupled:
+		_hidden_roles.assign(["SAT-02/assign","SAT-02/upload"])
 	for role in _view._controls:
 		var button := _view._controls[role] as Cap
 		if button == null or button not in (_bank.get("caps") as Array):
 			continue
-		if role not in CompactProfile.ROLES or button.lamp != CompactProfile.has_lamp(str(role)) or not button.external_paint or not button.visible or button.get_parent() != _bank.get_parent():
-			_error = "Native cap ownership or visibility mismatch: "+str(role)
+		if role not in CompactProfile.ROLES or button.lamp != CompactProfile.has_lamp(str(role)) or not button.external_paint or button.get_parent() != _bank.get_parent():
+			_error = "Native cap ownership mismatch: "+str(role)
 			return false
+		_installed_caps[role] = button
+		var expected_visible: bool = role not in _hidden_roles
+		if button.visible != expected_visible or button.is_visible_in_tree() != expected_visible:
+			_error = "Unexpected cap visibility: "+str(role)+" / "+context
+			return false
+		if not expected_visible:
+			continue
 		var entry := Geometry.geometry(button)
 		if entry.is_empty():
 			_error = "Unsupported cap projection: "+str(role)
@@ -141,9 +160,13 @@ func _prepare_caps(palette: String,context: String) -> bool:
 		_entries[role] = entry
 		_crops.append(crop)
 		_controls_by_role[role] = button
-	if _entries.size() != 30 or _entries.size() != (_bank.get("caps") as Array).size():
-		_error = "Expected 30 grouped equipment caps; actual "+str(_entries.size())
+	if _installed_caps.size() != CompactProfile.ROLES.size() or _installed_caps.size() != (_bank.get("caps") as Array).size() or _entries.size() != CompactProfile.ROLES.size()-_hidden_roles.size():
+		_error = "Incomplete grouped cap inventory: "+str(_installed_caps.size())+" installed / "+str(_entries.size())+" visible"
 		return false
+	for role in CompactProfile.ROLES:
+		if not _installed_caps.has(role):
+			_error = "Missing installed cap: "+role
+			return false
 	var lamps := 0
 	var inventory := []
 	for role in _controls_by_role:
@@ -155,6 +178,7 @@ func _prepare_caps(palette: String,context: String) -> bool:
 		_error = "Unexpected heater lamp inventory"
 		return false
 	_report["inventory"] = inventory
+	_report.context_inventory.append({"palette":palette,"context":context,"installed":_installed_caps.size(),"visible":_entries.size(),"hidden_roles":_hidden_roles.duplicate(),"roles":_entries.keys()})
 	_skin = _new_layer("ProbeCapSkin")
 	_foreground = _new_layer("ProbeCapForeground")
 	_skin.draw.connect(_paint_skin)
@@ -177,13 +201,21 @@ func _new_layer(label: String) -> Control:
 	_bank.get_parent().add_child(layer)
 	return layer
 
+func _visibility_valid() -> bool:
+	for role in _installed_caps:
+		var button: Cap = _installed_caps[role]
+		var expected: bool = role not in _hidden_roles
+		if not is_instance_valid(button) or button.visible != expected or button.is_visible_in_tree() != expected or not button.external_paint:
+			return false
+	return true
+
 func _set_stage(stage: String,mode: int = -1,lit: bool = false) -> bool:
 	_stage_name = stage
 	_mode = mode
 	_lit = lit
 	_drawn = 0
 	_plans.clear()
-	if not is_instance_valid(_bank) or not bool(_bank.get("grouped")):
+	if not is_instance_valid(_bank) or not bool(_bank.get("grouped")) or not _visibility_valid():
 		return false
 	for role in _controls_by_role:
 		var button: Cap = _controls_by_role[role]
@@ -263,7 +295,7 @@ func _capture_stage(stage: String,mode: int = -1,lit: bool = false,frames: int =
 		_error = "Cap stage validation failed: "+stage
 		return null
 	var image := await _capture(frames)
-	if not _static_fixed() or not bool(_bank.get("grouped")):
+	if not _static_fixed() or not bool(_bank.get("grouped")) or not _visibility_valid():
 		_error = "Fixed static/shell or grouped native coverage lost"
 		return null
 	return image
@@ -334,7 +366,7 @@ func _bind_compact(profile: Resource) -> bool:
 			_error = "Compact profile geometry mismatch: "+str(role)
 			return false
 		_regions[role] = entry.regions
-	return _regions.size() == CompactProfile.ROLES.size()
+	return _regions.size() == _entries.size()
 
 func _capture_bank(canonical: Dictionary,context: String) -> bool:
 	var blank := await _capture_stage("blank")
@@ -367,7 +399,7 @@ func _capture_bank(canonical: Dictionary,context: String) -> bool:
 					_error = "Cap prefix differs across captures: "+context+" / "+str(role)+" / "+state
 					return false
 				canonical[role].states[state] = clipped
-			_report.captures.append({"palette":_view.palette_id,"context":context,"mode":int(mode),"lit":lit,"roles":_entries.size(),"outside_exact":true})
+			_report.captures.append({"palette":_view.palette_id,"context":context,"mode":int(mode),"lit":lit,"roles":_entries.size(),"hidden_roles":_hidden_roles.duplicate(),"outside_exact":true})
 			_write_report()
 	return true
 
@@ -396,8 +428,8 @@ func _compare_caps(context: String,mode: int = -1,lit: bool = false) -> bool:
 		max_first = maxi(max_first,a)
 		max_settled = maxi(max_settled,b)
 	var outside := first != null and settled != null and Generator.outside_bank_matches(first,native,_crops) and Generator.outside_bank_matches(settled,native,_crops)
-	var passed: bool = outside and max_first <= 1 and max_settled <= 1 and first_drawn == _entries.size() and _drawn == _entries.size() and _static_fixed()
-	var row := {"palette":_view.palette_id,"context":context,"mode":mode,"lit":lit,"first_max_delta":max_first,"settled_max_delta":max_settled,"outside_exact":outside,"first_coverage":first_drawn,"settled_coverage":_drawn,"roles":deltas,"native_canvas":native_counts,"candidate_canvas":candidate_counts,"passed":passed}
+	var passed: bool = outside and max_first <= 1 and max_settled <= 1 and first_drawn == _entries.size() and _drawn == _entries.size() and _static_fixed() and _visibility_valid()
+	var row := {"palette":_view.palette_id,"context":context,"mode":mode,"lit":lit,"first_max_delta":max_first,"settled_max_delta":max_settled,"outside_exact":outside,"first_coverage":first_drawn,"settled_coverage":_drawn,"expected_coverage":_entries.size(),"hidden_roles":_hidden_roles.duplicate(),"roles":deltas,"native_canvas":native_counts,"candidate_canvas":candidate_counts,"passed":passed}
 	if not passed:
 		for role in deltas:
 			if maxi(deltas[role][0],deltas[role][1]) <= 1:
@@ -487,7 +519,8 @@ func _verify_caps_context(palette: String,context: String,profile: Resource) -> 
 	if not await _prepare_caps(palette,context):
 		return false
 	if not _bind_compact(profile):
-		_error = "Cannot bind complete compact bank"
+		if _error.is_empty():
+			_error = "Cannot bind complete compact bank"
 		return false
 	if not await _compare_native_clone(context):
 		return false

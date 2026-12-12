@@ -144,6 +144,8 @@ static func commands(view: Control,profile: Resource,group: String,target: Contr
 		var crop: Rect2i = actual.crop
 		if not Shell.region_valid(region,Vector2i(atlas.get_size()),crop):
 			return []
-		var destination: Rect2 = replay_transform.affine_inverse()*Rect2(crop)
-		result.append([destination,Rect2(region)])
+		# Destination coordinates are native integer physical pixels.
+		# Apply the inverse projection as a draw transform instead of
+		# placing a fractional rectangle in the scaled body coordinates.
+		result.append([Rect2(crop),Rect2(region)])
 	return result

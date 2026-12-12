@@ -32,7 +32,7 @@ func _ready() -> void:
 	var mode := "probe" if probe_only else ("verify" if verify_only else "generate")
 	_output = Report.directory().path_join("comms_static_bake_%s_%s_%d" % [mode,Time.get_datetime_string_from_system(true).replace(":","-"),OS.get_process_id()])
 	_report = Report.metadata()
-	_report.merge({"protocol":"comms-static-bake-v1","mode":mode,"verify_only":verify_only,"complete":false,"profiles":[],"cases":[],"captures":[],"replay_filter":"nearest","sources":Profile.source_hashes()})
+	_report.merge({"protocol":"comms-static-bake-v1","mode":mode,"verify_only":verify_only,"complete":false,"profiles":[],"cases":[],"captures":[],"replay_filter":"nearest","replay_coordinates":"physical_draw_transform","sources":Profile.source_hashes()})
 	var problem := _timing.configure(verify_only or probe_only,P.IDS)
 	if DirAccess.make_dir_recursive_absolute(_output) != OK or _report.sources.is_empty():
 		_finish("Source identity or report directory unavailable")

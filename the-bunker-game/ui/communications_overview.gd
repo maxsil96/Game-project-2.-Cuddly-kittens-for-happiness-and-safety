@@ -2673,8 +2673,12 @@ func _draw_static_bake_layer(group: String,layer: Control) -> void:
 	# original parent fill would cover its behind-parent child.
 	_draw_bay_fill(layer,group)
 	var atlas: Texture2D = _static_bake_profile.get_meta("atlas")
+	# The native bay fill retains the original local transform.
+	# Cancel projection only for the already-rasterized atlas pixels.
+	layer.draw_set_transform_matrix(StaticBake.Shell.project(layer).affine_inverse())
 	for command in commands:
 		layer.draw_texture_rect_region(atlas,command[0],command[1],Color.WHITE,false,true)
+	layer.draw_set_transform_matrix(Transform2D.IDENTITY)
 
 func set_static_bake_profile(profile: Resource,groups: Array = []) -> void:
 	for layer in _static_bake_layers.values():

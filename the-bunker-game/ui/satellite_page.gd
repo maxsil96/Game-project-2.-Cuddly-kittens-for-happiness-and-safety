@@ -4,6 +4,7 @@ const Palettes = preload("res://ui/palettes.gd")
 const Draw = preload("res://ui/instrumentation/instrument_draw.gd")
 const Typography = preload("res://ui/instrumentation/instrument_typography.gd")
 const Cap = preload("res://ui/instrumentation/compact_instrument_button.gd")
+const RecessPaint = preload("res://ui/instrumentation/recessed_screen.gd")
 signal navigation_requested(instrument: String, terminal: String)
 signal command_requested(command: Dictionary)
 signal slots_changed
@@ -336,8 +337,8 @@ func _register_style(fill: String, border: String, vertical: bool = false, horiz
 	if not _register_styles.has(key):
 		var style := Palettes.style(palette_id, "background" if fill == "display" else fill, "background" if border == "display" else border)
 		if fill == "display":
-			var base := Palettes.color(palette_id,"background")
-			style.bg_color = base.darkened(0.55) if base.get_luminance() < 0.5 else base.darkened(0.06)
+			# Idle contact rows share the surrounding electronic screen face.
+			style.bg_color = Palettes.color(palette_id,"background")
 			if border == "display":
 				style.border_color = style.bg_color
 		if vertical:
@@ -555,22 +556,20 @@ func _printed(target: CanvasItem, rect: Rect2, value: String, fs: int = 10, role
 	target.draw_string(font,baseline,value,HORIZONTAL_ALIGNMENT_LEFT,rect.size.x,fs,_ink(role))
 
 func _frame(target: CanvasItem, rect: Rect2, caption: String = "") -> void:
-	target.draw_rect(rect,_ink("panel"))
+	target.draw_rect(rect,RecessPaint.fascia_ink(palette_id))
 	target.draw_rect(rect,_ink("border"),false)
 	if not caption.is_empty():
 		_printed(target,Rect2(rect.position+Vector2(7,1),Vector2(rect.size.x-14,15)),caption)
 
-func _recess(target: CanvasItem,rect: Rect2) -> void:
-	Draw.draw_display_housing(target,rect,palette_id)
-	var base := _ink("background")
-	target.draw_rect(rect.grow(-3),base.darkened(0.55) if base.get_luminance() < 0.5 else base.darkened(0.06))
+func _recess(target: CanvasItem,rect: Rect2,shallow: bool = false) -> void:
+	RecessPaint.draw_recess(target,rect,palette_id,1.0 if shallow else 2.0,not shallow)
 
 func _paint_face() -> void:
 	_frame(_face,Rect2(4,4,952,38))
 	_printed(_face,Rect2(12,5,430,20),terminal_id+" / ANTENNA CONTROL",16,"text_bright")
 	_frame(_face,PATH)
 	_frame(_face,PLOT,"SKY POSITION / PREDICTED CONTACTS")
-	Draw.draw_display_housing(_face,SKY_DISPLAY,palette_id)
+	_recess(_face,SKY_DISPLAY)
 	_frame(_face,CONTACTS)
 	_recess(_face,CONTACT_DISPLAY)
 	_recess(_face,CONFIGURED_DISPLAY)
@@ -578,7 +577,7 @@ func _paint_face() -> void:
 	_printed(_face,Rect2(460,109,33,13),"STATE",10)
 	_printed(_face,Rect2(494,109,64,13),"AOS/LOS",10)
 	_printed(_face,Rect2(375,286,180,14),"PENDING CONTACT" if _target_preview else "CONFIGURED CONTACT",10)
-	_recess(_face,FEEDBACK_FRAME)
+	_recess(_face,FEEDBACK_FRAME,true)
 	_face.draw_line(Vector2(662,419),Vector2(662,439),_ink("border"))
 	if _unit.is_empty():
 		return
@@ -594,16 +593,19 @@ func _paint_face() -> void:
 
 func _number(target: CanvasItem,rect: Rect2,value: Variant,unit: String,pixels: int) -> void:
 	if value == null:
-		target.draw_rect(rect,_ink("background"))
-		target.draw_rect(rect,_ink("border"),false)
+		# Use the same numerical aperture even with no observed value.
+		var display := Typography.layout_recessed_display([[["0.0","number","muted"],[unit,"text","muted"]]],pixels,rect.size,rect.size.x)
+		if not display.is_empty():
+			var window: Rect2 = display.window
+			window.position += rect.position
+			_recess(target,window,true)
 		Draw.draw_centered_label(target,rect,"-- "+unit,_ink("muted"),10)
 		return
 	var display := Typography.layout_recessed_display([[["%.1f" % float(value),"number","text_bright"],[unit,"text","muted"]]],pixels,rect.size,rect.size.x)
 	if not display.is_empty():
 		var window: Rect2 = display.window
 		window.position += rect.position
-		target.draw_rect(window,_ink("background"))
-		target.draw_rect(window,_ink("border"),false)
+		_recess(target,window,true)
 		Typography.draw_recessed_display(target,display,palette_id,rect.position,true,false)
 
 func _paint_console() -> void:
@@ -617,7 +619,7 @@ func _paint_console() -> void:
 	if _long_range:
 		for i in range(3):
 			var rect := Rect2(584+float(i)*76,134,71,27)
-			_recess(face,rect)
+			_recess(face,rect,true)
 			Draw.draw_centered_label(face,Rect2(rect.position,Vector2(71,12)),["SAT-01","PAIR TARGET","SAT-02"][i],_ink("muted"),8)
 			var role: String = ("TX" if _pair.get("tx","") == "SAT-01" else "RX") if i == 0 else (_unit.target if i == 1 else ("TX" if _pair.get("tx","") == "SAT-02" else "RX"))
 			Draw.draw_centered_label(face,Rect2(rect.position+Vector2(0,12),Vector2(71,13)),role if not role.is_empty() else "--",_ink("text_bright"),10)

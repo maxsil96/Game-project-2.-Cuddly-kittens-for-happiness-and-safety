@@ -5555,6 +5555,12 @@ func _test_satellite_command_holds() -> void:
 	var antenna = app._satellite
 	check(antenna._face.size == Vector2(960,450) and antenna._sky.instrument_face and antenna._sky.size == Vector2(334,327), "Live SAT CTRL adopts accepted instrument geometry and pointing face")
 	check(antenna._holder.get_global_rect().grow(0.5).encloses(antenna._face.get_global_rect()), "Live SAT CTRL fits allocated workspace")
+	check(antenna.RecessPaint == preload("res://ui/instrumentation/recessed_screen.gd"),"SAT CTRL uses the shared accepted COMMS recess profile")
+	for display in [antenna.SKY_DISPLAY,antenna.CONTACT_DISPLAY,antenna.CONFIGURED_DISPLAY]:
+		var strip: Rect2 = antenna.RecessPaint.strip_rect(display,2.0,true)
+		check(display.encloses(strip) and is_equal_approx(strip.position.y,display.position.y+1.0),"SAT CTRL deep screen left wall reaches upper lip")
+	check(antenna.SKY_DISPLAY.grow(-2).encloses(Rect2(antenna._sky.position,antenna._sky.size)) and not antenna.RecessPaint.strip_rect(antenna.SKY_DISPLAY,2.0,true).intersects(Rect2(antenna._sky.position,antenna._sky.size)),"SAT CTRL sky renderer clears recess wall without changing plot geometry")
+	check(antenna._register_style("display","display",true,true).bg_color == Palettes.color(antenna.palette_id,"background"),"Idle contact rows blend into the shared screen face")
 	check(antenna.FEEDBACK_FRAME.encloses(Rect2(antenna._result.position,antenna._result.size)) and antenna.FEEDBACK_FRAME.encloses(Rect2(antenna._path_summary.position,antenna._path_summary.size)), "SAT CTRL command and session readouts share recessed footer")
 	check(not Rect2(antenna._result.position,antenna._result.size).intersects(Rect2(antenna._path_summary.position,antenna._path_summary.size)), "SAT CTRL footer readouts remain separate")
 	check(antenna.CONSOLE.encloses(antenna.MODE_FRAME) and antenna.CONSOLE.encloses(antenna.POINTING_FRAME) and antenna.CONSOLE.encloses(antenna.RECEIVER_FRAME) and not antenna.MODE_FRAME.intersects(antenna.POINTING_FRAME) and not antenna.POINTING_FRAME.intersects(antenna.RECEIVER_FRAME), "SAT CTRL expanded instruments remain disjoint")
@@ -10164,8 +10170,13 @@ func _test_authored_playable_map() -> void:
 		var socket := Rect2(port.position,port.size)
 		var indicators: Rect2 = comms._rack_indicator_rect(rack)
 		check(bay.encloses(display) and bay.encloses(indicators) and not display.intersects(indicators),"NET fascia separates cabinet mimic and transient status screen")
-		for point in comms._region(rack,"selection_region"):
+		var body: PackedVector2Array = comms._region(rack,"selection_region")
+		var silhouette := Rect2(body[0],Vector2.ZERO)
+		for point in body:
+			silhouette = silhouette.expand(point)
 			check(display.grow(-2.0).has_point(point),"NET silhouette clears shell recess lip")
+		check(silhouette.get_center().is_equal_approx(display.get_center()),"NET visible silhouette centered on actual recessed display, not outer bay")
+		check(is_equal_approx(socket.get_center().x,comms._anchor(rack,"data_port").x),"Centered NET cabinet retains metadata DATA alignment")
 		check(bay.encloses(socket) and not socket.intersects(display) and socket.get_center() == comms._routing_port(rack) and socket.size == Vector2(42,18) and port.text.begins_with("DATA "),"NET top DATA socket meets route without obscuring cabinet")
 		for control in [comms._rows[rack],comms._controls[rack+"/power"],comms._rack_supply[rack]]:
 			var bounds := Rect2(control.position,control.size)

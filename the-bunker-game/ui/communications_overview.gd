@@ -10,6 +10,7 @@ const Alerts = preload("res://simulation/station_alerts.gd")
 const Conditions = preload("res://simulation/communications/communications_conditions.gd")
 const CompactCap = preload("res://ui/instrumentation/compact_instrument_button.gd")
 const InstrumentDraw = preload("res://ui/instrumentation/instrument_draw.gd")
+const RecessPaint = preload("res://ui/instrumentation/recessed_screen.gd")
 const PanelPalette = preload("res://ui/palettes.gd")
 const Typography = preload("res://ui/instrumentation/instrument_typography.gd")
 const Profiler = preload("res://simulation/debug/simulation_profiler.gd")
@@ -476,7 +477,7 @@ func _rack_art_well(id: String) -> Rect2:
 	var bay := _rack_bay_rect(id)
 	return Rect2(bay.position, Vector2(RACK_ART_WELL_WIDTH, bay.size.y))
 
-# Keep the existing centered cabinet silhouette and separate top DATA cap.
+# Authored cabinet display centers the visible silhouette; separate top DATA cap.
 func _rack_display_rect(id: String) -> Rect2:
 	var bay := _rack_bay_rect(id)
 	return Rect2(bay.position + Vector2(4,18), Vector2(RACK_ART_WELL_WIDTH-8,bay.size.y-22))
@@ -1436,7 +1437,8 @@ func _art_rect(id: String) -> Rect2:
 		var dims: Array = geometry.size
 		var art_size := Vector2.ONE * RACK_ART_SIZE
 		var center_in_art := bounds.get_center() / Vector2(float(dims[0]), float(dims[1])) * art_size
-		return Rect2(_rack_art_well(id).get_center() - center_in_art, art_size)
+		var well := _rack_display_rect(id) if authored_radios else _rack_art_well(id)
+		return Rect2(well.get_center() - center_in_art, art_size)
 	# Use the full left artwork well. The original source geometry,
 	# hit polygon and RF/ice anchors all follow this fitted rectangle.
 	if id.begins_with("SAT"):
@@ -2817,50 +2819,6 @@ func _draw_information_frame(target: Control) -> void:
 	for i in range(1, ACTIVITY_ROWS):
 		var y := ACTIVITY_ROW_TOP+float(i)*ACTIVITY_ROW_PITCH
 		target.draw_line(Vector2(_activity_left(),y-1),Vector2(_activity_left()+_activity_width(),y-1),frame)
-
-# COMMS-only variation of the B2.1 recess. Keep the same screen face,
-# top shadow and lower highlight, but use one slightly brighter fascia
-# ink for both the physical plate and the recess lip. No shared shell
-# or bake-source changes and no extra enclosing outline.
-class RecessPaint:
-	extends RefCounted
-	const P = preload("res://ui/palettes.gd")
-
-	static func fascia_ink(palette: String) -> Color:
-		var panel := P.color(palette,"panel")
-		# Terminal Amber needs chromatic contrast rather than a gray lift.
-		# Both source palette inks are opaque; preserve the warm hue.
-		if palette == "amber":
-			return panel.lerp(P.color(palette,"panel_alt"),0.5)
-		return panel.lightened(0.035)
-
-	static func strip_rect(rect: Rect2, lip: float, _top_shadow: bool = false) -> Rect2:
-		var inset := rect.grow(-lip)
-		# Meet the upper lip instead of starting below the face shadow.
-		var top := rect.position.y+1.0
-		var left := rect.position.x+lip*0.5
-		var right := minf(inset.end.x,inset.position.x+lip)
-		return Rect2(left,top,maxf(0.0,right-left),maxf(0.0,inset.end.y-top))
-
-	static func strip_ink(palette: String) -> Color:
-		var shade := P.color(palette,"panel_alt").lerp(P.color(palette,"background"),0.55)
-		# A modest reduction in the dark palettes; avoid an overly dark
-		# stripe on the light avionics face.
-		return shade.darkened(0.035 if shade.get_luminance() > 0.5 else 0.12)
-
-	static func draw_recess(target: CanvasItem, rect: Rect2, palette: String, lip: float, top_shadow: bool = false) -> void:
-		if rect.size.x <= 2.0*lip or rect.size.y <= 2.0*lip:
-			return
-		var bg := P.color(palette,"background")
-		var inset := rect.grow(-lip)
-		target.draw_rect(rect,fascia_ink(palette))
-		target.draw_rect(inset,bg)
-		if top_shadow:
-			target.draw_line(inset.position,Vector2(inset.end.x,inset.position.y),bg.darkened(0.35))
-		var strip := strip_rect(rect,lip,top_shadow)
-		if strip.has_area():
-			target.draw_rect(strip,strip_ink(palette))
-		target.draw_line(Vector2(inset.position.x,inset.end.y),inset.end,P.color(palette,"border_bright"))
 
 # The wide, shallow traffic cap uses the shared native compact
 # construction, but its all-uppercase caption needs a small optical

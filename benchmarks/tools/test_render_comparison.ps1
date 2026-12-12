@@ -142,7 +142,7 @@ Assert-Equal @(Get-SharedPlan 'Quick').Count 6 'quick case count'
 Assert-Equal @(Get-SharedPlan 'Standard').Count 24 'standard case count'
 Assert-Equal @(Get-SharedPlan 'Full').Count 36 'full steady case count'
 Assert-Equal @(Get-SharedPlan 'Data').Count 18 'DATA populated comparison case count'
-Assert-Equal @(Get-SharedPlan 'Comms').Count 22 'COMMS screening case count'
+Assert-Equal @(Get-SharedPlan 'Comms').Count 12 'COMMS screening case count'
 Assert-Equal (Get-ShellPolicyArgument 'baseline' $false $true) '--shell-baked' 'DATA baseline baked'
 Assert-Equal (Get-ShellPolicyArgument 'candidate' $false $true) '--shell-baked' 'DATA candidate baked'
 $sharedPlan = @(Get-SharedPlan 'Quick')
@@ -196,6 +196,9 @@ $dataRows[0].data_context.viewer_id = 'wrong'
 Assert-Rejected { Assert-SharedReport $dataReport 'abc' 'Data' 'baked' } 'unexpected DATA context'
 
 $commsPlan = @(Get-SharedPlan 'Comms')
+Assert-Equal $commsPlan[0].page 'home' 'COMMS HOME reference first'
+Assert-Equal $commsPlan[0].sample_us 5000000 'COMMS HOME duration'
+Assert-Equal @($commsPlan | Where-Object { $_.frozen }).Count 0 'COMMS screening live only'
 $commsRows = @(foreach ($p in $commsPlan) {
     $expectedPage = $p.page; $target = ''
     switch -Wildcard ($p.page) {
@@ -207,13 +210,16 @@ $commsRows = @(foreach ($p in $commsPlan) {
         'network' { $target = 'MERIDIAN' }
         'remote_node' { $target = 'RLY-01' }
     }
-    [pscustomobject]@{page=$p.page;frozen=$p.frozen;rate=$p.rate;repeat=$p.repeat;wall_us=3000000;frames=100;canvas_samples=6;
-        advanced_seconds=$(if ($p.frozen) {0} else {3});publications=$(if ($p.frozen) {0} else {3});
-        sample_start_unix_seconds=100;sample_end_unix_seconds=103;shell_geometry=@{buttons=@(1..10)};
+    [pscustomobject]@{page=$p.page;frozen=$p.frozen;rate=$p.rate;repeat=$p.repeat;sample_us=$p.sample_us;wall_us=$p.sample_us;frames=100;canvas_samples=6;
+        advanced_seconds=($p.sample_us / 1000000);publications=($p.sample_us / 1000000);
+        sample_start_unix_seconds=100;sample_end_unix_seconds=(100 + $p.sample_us / 1000000);shell_geometry=@{buttons=@(1..10)};
         comms_context=@{page=$expectedPage;target=$target}}
 })
 $commsReport = @{file='comms.json';data=[pscustomobject]@{protocol='shared-shell-compare-v1';shared_tier='comms';revision='abc';interrupted=$false;error='';max_fps=0;vsync_actual=0;embedded=$false;
-    fixture=@{sample_us=3000000;warmup_us=1000000;case_count=22};comparisons=$commsRows}}
-Assert-Equal @(Assert-SharedReport $commsReport 'abc' 'Comms').Count 22 'valid COMMS screening report'
-$commsRows[4].comms_context.target = 'SAT-02'
+    fixture=@{sample_us=4000000;home_sample_us=5000000;warmup_us=1000000;case_count=12};comparisons=$commsRows}}
+Assert-Equal @(Assert-SharedReport $commsReport 'abc' 'Comms').Count 12 'valid COMMS screening report'
+$commsRows[0].wall_us = 4000000
+Assert-Rejected { Assert-SharedReport $commsReport 'abc' 'Comms' } 'short HOME reference rejected'
+$commsRows[0].wall_us = 5000000
+$commsRows[3].comms_context.target = 'SAT-02'
 Assert-Rejected { Assert-SharedReport $commsReport 'abc' 'Comms' } 'incorrect COMMS terminal rejected'

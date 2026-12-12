@@ -5268,7 +5268,9 @@ func _test_shared_graphics_comparison() -> void:
 	var full := SharedGraphicsCompare.shared_case_plan("full")
 	var data := SharedGraphicsCompare.shared_case_plan("data")
 	var comms := SharedGraphicsCompare.shared_case_plan("comms")
-	check(comms.size() == 22, "COMMS screening covers eleven page contexts in normal and frozen modes")
+	check(comms.size() == 12 and comms[0].page == "home" and comms[0].sample_us == 5000000, "COMMS screening starts with five-second HOME reference followed by eleven instruments")
+	for spec in comms:
+		check(not spec.frozen and spec.rate == 1 and spec.sample_us == (5000000 if spec.page == "home" else 4000000), "COMMS screening uses live 1x and requested duration")
 	var bake_plan := SharedGraphicsCompare.data_bake_case_plan()
 	check(bake_plan.size() == 32, "DATA baking comparison has 32 matched cases")
 	for i in range(bake_plan.size() >> 1):
@@ -5361,8 +5363,7 @@ func _test_shared_graphics_comparison() -> void:
 	root.add_child(comms_runner)
 	await process_frame
 	check(not comms_runner._comms_manifest.is_empty() and comms_runner.app.station_session.state.vhf_link != null, "COMMS screening initializes the commissioned playable scenario")
-	for i in range(0, comms.size(), 2):
-		var spec: Dictionary = comms[i]
+	for spec in comms:
 		var problem := comms_runner.prepare_case(spec)
 		check(problem.is_empty() and comms_runner._comms_case_matches(spec.page), "COMMS screening prepares actual instrument: " + str(spec.page) + ": " + problem)
 		if not problem.is_empty():
@@ -5372,7 +5373,8 @@ func _test_shared_graphics_comparison() -> void:
 		var before := comms_runner.publications
 		comms_runner.app.station_session.advance(1.0)
 		check(comms_runner.app.station_session.state.elapsed_seconds() == 1 and comms_runner.publications - before == 1, "COMMS normal screening advances and publishes")
-		var frozen_spec: Dictionary = comms[i+1]
+		var frozen_spec: Dictionary = spec.duplicate()
+		frozen_spec.frozen = true # preserve independent restore/pause regression without a timed frozen screen
 		var frozen_problem := comms_runner.prepare_case(frozen_spec)
 		check(frozen_problem.is_empty() and comms_runner._comms_case_matches(frozen_spec.page), "COMMS frozen context prepares: " + frozen_problem)
 		if not frozen_problem.is_empty():

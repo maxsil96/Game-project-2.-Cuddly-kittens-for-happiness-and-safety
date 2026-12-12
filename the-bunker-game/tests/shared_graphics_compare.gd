@@ -14,7 +14,7 @@ const TRACE_PROTOCOL := "comms-etw-frozen-v1"
 const TRACE_SAMPLE_US := 30000000
 const SHARED_PROTOCOL := "shared-shell-compare-v1"
 const QUICK_PAGES := ["home", "communications", "logistics_service"]
-const COMMS_PAGES := ["communications", "equipment", "sat_ctrl_01", "sat_ctrl_02", "hf_link", "vhf_link", "sat_data_01", "sat_data_02", "catalogue", "network", "remote_node"]
+const COMMS_PAGES := ["home", "communications", "equipment", "sat_ctrl_01", "sat_ctrl_02", "hf_link", "vhf_link", "sat_data_01", "sat_data_02", "catalogue", "network", "remote_node"]
 const DATA_PAGES := ["data_dashboard", "data_browser", "data_reader"]
 const DATA_BAKE_PAGES := ["data_dashboard", "data_browser", "data_reader", "data_reader_expanded"]
 const DATA_BAKE_PROTOCOL := "data-cartridge-compare-v1"
@@ -83,6 +83,8 @@ static func shared_case_plan(tier: String) -> Array[Dictionary]:
 		return result
 	var pages: Array = COMMS_PAGES if tier == "comms" else (DATA_PAGES if tier == "data" else (QUICK_PAGES if tier == "quick" else PAGES))
 	var modes := [{"frozen": false, "rate": 1}, {"frozen": true, "rate": 1}]
+	if tier == "comms":
+		modes = [{"frozen": false, "rate": 1}]
 	if tier in ["full", "data"]:
 		modes.append({"frozen": false, "rate": 5})
 	for repetition in range(1 if tier in ["quick", "comms"] else 2):
@@ -90,7 +92,10 @@ static func shared_case_plan(tier: String) -> Array[Dictionary]:
 			var page: String = pages[step if repetition == 0 else pages.size() - 1 - step]
 			for offset in range(modes.size()):
 				var mode: Dictionary = modes[offset if repetition == 0 else modes.size() - 1 - offset]
-				result.append({"page": page, "frozen": mode.frozen, "rate": mode.rate, "repeat": repetition + 1})
+				var spec := {"page": page, "frozen": mode.frozen, "rate": mode.rate, "repeat": repetition + 1}
+				if tier == "comms":
+					spec["sample_us"] = 5000000 if page == "home" else 4000000
+				result.append(spec)
 	return result
 
 # Same-revision paired workload: reverse the entire sequence on pass two.
@@ -143,7 +148,9 @@ static func trace_case_plan() -> Array[Dictionary]:
 	return [{"page":"communications","frozen":true,"viewport_timing":false,"repeat":1}]
 
 func _sample_duration_us() -> int:
-	if data_bake_compare or _shared_tier in ["quick", "comms"]:
+	if _shared_tier == "comms":
+		return 4000000
+	if data_bake_compare or _shared_tier == "quick":
 		return 3000000
 	if _shared_tier in ["standard", "data"]:
 		return 5000000
@@ -229,7 +236,8 @@ func _ready() -> void:
 		"catalogue": baseline.catalogue.duplicate(true), "warmup_us": _warmup_duration_us(),
 		"sample_us": _sample_duration_us(), "case_count": _cases.size()}
 	if _shared_tier == "comms":
-		environment.fixture["scenario"] = "fresh authored COMMS / idle 1x and frozen / known offline RLY-01"
+		environment.fixture["scenario"] = "fresh authored COMMS / home reference and idle 1x / known offline RLY-01"
+		environment.fixture["home_sample_us"] = 5000000
 		environment.fixture["authored_scenario"] = baseline.authored_scenario.duplicate(true)
 	if _shared_tier == "data":
 		environment.fixture["scenario"] = "DATA samples + narrative preview + seven detached generated reports"
@@ -284,7 +292,7 @@ func prepare_case(spec: Dictionary) -> String:
 				app._catalogue_selection = "LEO-017"
 			"remote_node":
 				app._remote_target = "RLY-01"
-			"communications", "equipment", "hf_link", "vhf_link", "network":
+			"home", "communications", "equipment", "hf_link", "vhf_link", "network":
 				pass
 			_:
 				return "invalid COMMS workload"
@@ -554,7 +562,7 @@ func _process(_delta: float) -> void:
 			_primitive_sum += primitives
 			_canvas_samples += 1
 	var duration := now - _sample_start
-	if duration < _sample_duration_us():
+	if duration < int(_cases[index].get("sample_us", _sample_duration_us())):
 		return
 	var row := _cases[index].duplicate()
 	row["wall_us"] = duration

@@ -268,8 +268,9 @@ function Assert-Report($Report,[string]$Revision) {
 }
 # Mirror the scene's exact plan; validate independently, including order.
 function Get-SharedPlan([string]$Tier) {
-    $pages = if ($Tier -eq 'Comms') { @('communications','equipment','sat_ctrl_01','sat_ctrl_02','hf_link','vhf_link','sat_data_01','sat_data_02','catalogue','network','remote_node') } elseif ($Tier -eq 'Data') { @('data_dashboard','data_browser','data_reader') } elseif ($Tier -eq 'Quick') { @('home','communications','logistics_service') } else { @('home','data','electrical','communications','logistics','logistics_service') }
+    $pages = if ($Tier -eq 'Comms') { @('home','communications','equipment','sat_ctrl_01','sat_ctrl_02','hf_link','vhf_link','sat_data_01','sat_data_02','catalogue','network','remote_node') } elseif ($Tier -eq 'Data') { @('data_dashboard','data_browser','data_reader') } elseif ($Tier -eq 'Quick') { @('home','communications','logistics_service') } else { @('home','data','electrical','communications','logistics','logistics_service') }
     $modes = @(@{frozen=$false;rate=1},@{frozen=$true;rate=1})
+    if ($Tier -eq 'Comms') { $modes = @(@{frozen=$false;rate=1}) }
     if ($Tier -in @('Full','Data')) { $modes += @{frozen=$false;rate=5} }
     $passes = if ($Tier -in @('Quick','Comms')) { 1 } else { 2 }
     for ($rep=0; $rep -lt $passes; $rep++) {
@@ -277,7 +278,9 @@ function Get-SharedPlan([string]$Tier) {
             $page = $pages[$(if ($rep -eq 0) { $i } else { $pages.Count-1-$i })]
             for ($j=0; $j -lt $modes.Count; $j++) {
                 $m = $modes[$(if ($rep -eq 0) { $j } else { $modes.Count-1-$j })]
-                @{page=$page;frozen=$m.frozen;rate=$m.rate;repeat=$rep+1}
+                $spec = @{page=$page;frozen=$m.frozen;rate=$m.rate;repeat=$rep+1}
+                if ($Tier -eq 'Comms') { $spec.sample_us = if ($page -eq 'home') { 5000000 } else { 4000000 } }
+                $spec
             }
         }
     }
@@ -285,22 +288,25 @@ function Get-SharedPlan([string]$Tier) {
 function Assert-SharedReport($Report,[string]$Revision,[string]$Tier,[string]$Skin = '') {
     $d = $Report.data
     $plan = @(Get-SharedPlan $Tier)
-    $sample = switch ($Tier) { Quick { 3000000 } Standard { 5000000 } Full { 10000000 } Data { 5000000 } Comms { 3000000 } }
+    $sample = switch ($Tier) { Quick { 3000000 } Standard { 5000000 } Full { 10000000 } Data { 5000000 } Comms { 4000000 } }
     $warmup = if ($Tier -eq 'Full') { 2000000 } else { 1000000 }
     if ($d.protocol -ne 'shared-shell-compare-v1' -or $d.shared_tier -ne $Tier.ToLowerInvariant() -or
         $d.revision -ne $Revision -or $d.interrupted -or $d.error -or $d.max_fps -ne 0 -or $d.vsync_actual -ne 0 -or $d.embedded -or
         $d.fixture.sample_us -ne $sample -or $d.fixture.warmup_us -ne $warmup -or $d.fixture.case_count -ne $plan.Count -or @($d.comparisons).Count -ne $plan.Count) {
         throw "Unexpected shared-shell report/fixture: $($Report.file)"
     }
+    if ($Tier -eq 'Comms' -and $d.fixture.home_sample_us -ne 5000000) { throw 'COMMS HOME reference duration mismatch.' }
     if ($Tier -eq 'Data' -and ($d.fixture.archive_records -ne 35 -or $d.fixture.archive_generated -ne 8 -or $d.fixture.archive_authored -ne 27)) { throw 'DATA archive fixture count mismatch.' }
     for ($i=0; $i -lt $plan.Count; $i++) {
         $r = $d.comparisons[$i]; $p = $plan[$i]
+        $caseSample = if ($Tier -eq 'Comms') { $p.sample_us } else { $sample }
         if ($r.page -ne $p.page -or $r.frozen -ne $p.frozen -or $r.rate -ne $p.rate -or $r.repeat -ne $p.repeat -or
-            $r.wall_us -lt $sample -or $r.frames -le 0 -or $r.canvas_samples -le 0 -or
+            $r.wall_us -lt $caseSample -or $r.frames -le 0 -or $r.canvas_samples -le 0 -or
             $r.sample_end_unix_seconds -le $r.sample_start_unix_seconds -or @($r.shell_geometry.buttons).Count -ne 10) {
             throw "Unexpected shared-shell workload at case $i"
         }
         if ($Tier -eq 'Comms') {
+            if ($r.sample_us -ne $caseSample) { throw "Incorrect COMMS sample duration at case $i" }
             $expectedPage = $p.page; $expectedTarget = ''
             switch -Wildcard ($p.page) {
                 'sat_ctrl_*' { $expectedPage = 'satellite'; $expectedTarget = 'SAT-' + $p.page.Substring($p.page.Length-2) }

@@ -10059,9 +10059,15 @@ func _test_authored_playable_map() -> void:
 	check(traffic_fascia.position.y == comms._detail_frame().position.y and traffic_fascia.position.y == comms._annunciator_frame().position.y,"Shared traffic fascia top aligns with neighboring assemblies")
 	for screen in [comms.AUTHORED_DETAIL_SCREEN,traffic_screen,comms.AUTHORED_ROUTE_CORRIDOR,comms._antenna_display_rect("SAT-01"),comms._rack_display_rect("NET-01")]:
 		var strip: Rect2 = comms.RecessPaint.strip_rect(screen,2.0,true)
-		check(screen.encloses(strip) and is_equal_approx(strip.position.x,screen.position.x+1.0) and is_equal_approx(strip.end.x,screen.position.x+4.0) and is_equal_approx(strip.end.y,screen.end.y-2.0),"Deep left recess wall bridges lip and face without covering lower highlight")
+		check(screen.encloses(strip) and is_equal_approx(strip.position.x,screen.position.x+1.0) and is_equal_approx(strip.end.x,screen.position.x+4.0) and is_equal_approx(strip.position.y,screen.position.y+1.0) and is_equal_approx(strip.end.y,screen.end.y-2.0),"Deep left recess wall reaches upper lip and preserves lower highlight")
 	var shallow: Rect2 = comms.RecessPaint.strip_rect(comms.FEEDBACK_FRAME,1.0)
-	check(comms.FEEDBACK_FRAME.encloses(shallow) and is_equal_approx(shallow.end.x,comms.FEEDBACK_FRAME.position.x+2.0) and is_equal_approx(shallow.size.y,comms.FEEDBACK_FRAME.size.y-2.0),"Shallow left wall preserves compact screen interior")
+	check(comms.FEEDBACK_FRAME.encloses(shallow) and is_equal_approx(shallow.end.x,comms.FEEDBACK_FRAME.position.x+2.0) and is_equal_approx(shallow.position.y,comms.FEEDBACK_FRAME.position.y+1.0) and is_equal_approx(shallow.size.y,comms.FEEDBACK_FRAME.size.y-2.0),"Shallow left wall reaches upper lip and preserves compact screen interior")
+	for palette in ["amber","phosphor","spacecraft_blue","avionics_white"]:
+		var panel: Color = Palettes.color(palette,"panel")
+		var previous_shade: Color = Palettes.color(palette,"panel_alt").lerp(Palettes.color(palette,"background"),0.55)
+		var fascia_ink: Color = comms.RecessPaint.fascia_ink(palette)
+		var strip_ink: Color = comms.RecessPaint.strip_ink(palette)
+		check(fascia_ink.get_luminance() > panel.get_luminance() and strip_ink.get_luminance() < previous_shade.get_luminance(),"COMMS fascia is subtly brighter and recess wall darker in every palette")
 	var split_x: float = comms.AUTHORED_TRAFFIC_DIVIDER_X
 	for label in [comms._exchange_label]+comms._exchange_rows+comms._exchange_phases:
 		var bounds := Rect2(label.position,label.size)

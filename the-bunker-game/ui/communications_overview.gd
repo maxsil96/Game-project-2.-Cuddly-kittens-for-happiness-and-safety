@@ -2612,7 +2612,7 @@ func _draw_equipment(target: Control, unit: Dictionary) -> void:
 			# mimic. The route beneath the fascia emerges at the bay edge;
 			# the short physical lead below the centered socket is drawn
 			# on the face itself.
-			target.draw_rect(Rect2(bay.position,bay.size-Vector2(0,1)),_ink("panel"))
+			target.draw_rect(Rect2(bay.position,bay.size-Vector2(0,1)),RecessPaint.fascia_ink(palette_id))
 			RecessPaint.draw_recess(target,_antenna_display_rect(id),palette_id,2.0,true)
 		else:
 			target.draw_line(Vector2(x+158, 103), Vector2(x+158, 252), frame)
@@ -2647,7 +2647,7 @@ func _draw_equipment(target: Control, unit: Dictionary) -> void:
 		if authored_radios:
 			# Route endpoints meet the upper native socket before the
 			# filled fascia. Keep the cabinet display clear of that cap.
-			target.draw_rect(bay,_ink("panel"))
+			target.draw_rect(bay,RecessPaint.fascia_ink(palette_id))
 			RecessPaint.draw_recess(target,_rack_display_rect(id),palette_id,2.0,true)
 			RecessPaint.draw_recess(target,indicators,palette_id,1.0)
 		else:
@@ -2787,7 +2787,7 @@ func _draw_information_frame(target: Control) -> void:
 		# One perimeter per physical assembly; the shared recess provides
 		# the only screen edge. The native lower caps sit on the panel.
 		for bay in [detail,matrix,AUTHORED_TRAFFIC_FASCIA]:
-			target.draw_rect(bay,_ink("panel"))
+			target.draw_rect(bay,RecessPaint.fascia_ink(palette_id))
 			target.draw_rect(bay,frame,false)
 		RecessPaint.draw_recess(target,AUTHORED_DETAIL_SCREEN,palette_id,2.0,true)
 		RecessPaint.draw_recess(target,AUTHORED_TRAFFIC_SCREEN,palette_id,2.0,true)
@@ -2814,31 +2814,44 @@ func _draw_information_frame(target: Control) -> void:
 		var y := ACTIVITY_ROW_TOP+float(i)*ACTIVITY_ROW_PITCH
 		target.draw_line(Vector2(_activity_left(),y-1),Vector2(_activity_left()+_activity_width(),y-1),frame)
 
-# COMMS-only depth treatment. Keep the shared shell painter, lip and
-# highlights authoritative; the narrow shaded left wall crosses the
-# lip into the screen, with no second enclosing outline.
+# COMMS-only variation of the B2.1 recess. Keep the same screen face,
+# top shadow and lower highlight, but use one slightly brighter fascia
+# ink for both the physical plate and the recess lip. No shared shell
+# or bake-source changes and no extra enclosing outline.
 class RecessPaint:
 	extends RefCounted
 	const P = preload("res://ui/palettes.gd")
-	const Fascia = preload("res://ui/instrumentation/console_fascia.gd")
 
-	static func strip_rect(rect: Rect2, lip: float, top_shadow: bool = false) -> Rect2:
+	static func fascia_ink(palette: String) -> Color:
+		return P.color(palette,"panel").lightened(0.035)
+
+	static func strip_rect(rect: Rect2, lip: float, _top_shadow: bool = false) -> Rect2:
 		var inset := rect.grow(-lip)
-		var top := inset.position.y+1.0 if top_shadow else inset.position.y
+		# Meet the upper lip instead of starting below the face shadow.
+		var top := rect.position.y+1.0
 		var left := rect.position.x+lip*0.5
 		var right := minf(inset.end.x,inset.position.x+lip)
 		return Rect2(left,top,maxf(0.0,right-left),maxf(0.0,inset.end.y-top))
 
 	static func strip_ink(palette: String) -> Color:
-		return P.color(palette,"panel_alt").lerp(P.color(palette,"background"),0.55)
+		var shade := P.color(palette,"panel_alt").lerp(P.color(palette,"background"),0.55)
+		# A modest reduction in the dark palettes; avoid an overly dark
+		# stripe on the light avionics face.
+		return shade.darkened(0.035 if shade.get_luminance() > 0.5 else 0.12)
 
 	static func draw_recess(target: CanvasItem, rect: Rect2, palette: String, lip: float, top_shadow: bool = false) -> void:
-		Fascia.draw_recess(target,rect,palette,lip,top_shadow)
 		if rect.size.x <= 2.0*lip or rect.size.y <= 2.0*lip:
 			return
+		var bg := P.color(palette,"background")
+		var inset := rect.grow(-lip)
+		target.draw_rect(rect,fascia_ink(palette))
+		target.draw_rect(inset,bg)
+		if top_shadow:
+			target.draw_line(inset.position,Vector2(inset.end.x,inset.position.y),bg.darkened(0.35))
 		var strip := strip_rect(rect,lip,top_shadow)
 		if strip.has_area():
 			target.draw_rect(strip,strip_ink(palette))
+		target.draw_line(Vector2(inset.position.x,inset.end.y),inset.end,P.color(palette,"border_bright"))
 
 # A native assignment button owns input, disabled state and semantic
 # caption. This child only replaces the font-dependent visible mark.
@@ -2993,6 +3006,9 @@ class EquipmentFace:
 			# The bay already owns the perimeter. Preserve hover/press
 			# feedback and the selection stripe without an always-on frame.
 			var mode := row.get_draw_mode()
+			var active := mode in [BaseButton.DRAW_PRESSED,BaseButton.DRAW_HOVER_PRESSED]
+			var hover := mode == BaseButton.DRAW_HOVER or active
+			plate.source[0][2] = RecessPaint.fascia_ink(_key[4]).lerp(P.color(_key[4],"panel_alt"),0.55 if active else (0.25 if hover else 0.0))
 			if mode in [BaseButton.DRAW_NORMAL,BaseButton.DRAW_DISABLED]:
 				plate.source[1][2] = plate.source[0][2]
 			if not plate.rack:

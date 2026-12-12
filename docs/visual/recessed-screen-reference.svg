@@ -1,0 +1,73 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="900" height="470" viewBox="0 0 900 470" role="img" aria-labelledby="title desc">
+  <title id="title">COMMS recessed screen reference</title>
+  <desc id="desc">Enlarged Amber palette reference of a deep 2-unit recess with a top shadow and a shallow 1-unit recess without one. Both have a left shaded wall from one unit below the outer top to the inset bottom, and a single lower highlight.</desc>
+  <!-- Documentation-only illustration; both recess examples magnified 4x. Colors derived from production Amber palette, rounded to 8-bit. -->
+  <rect width="900" height="470" fill="#14110d"/>
+  <g font-family="monospace" fill="#ffe0a3">
+    <text x="26" y="34" font-size="18" font-weight="bold">RECESSED SCREENS / COMMS REFERENCE</text>
+    <text x="26" y="55" font-size="12" fill="#b18d5c">AMBER • CONSTRUCTION ENLARGED 4× • LOGICAL UNITS</text>
+    <text x="26" y="88" font-size="14">A / DEEP SCREEN</text>
+    <text x="484" y="88" font-size="14">B / SHALLOW SCREEN</text>
+  </g>
+  <!-- Deep outer fascia and screen, 88 x 48 logical units. -->
+  <rect x="26" y="100" width="422" height="254" fill="#1d1914" stroke="#70502a"/>
+  <g transform="translate(48 126) scale(4)">
+    <rect width="94" height="43" fill="#1d1914"/>
+    <rect x="2" y="2" width="90" height="39" fill="#0e0b08"/>
+    <path d="M2 2H92" stroke="#090705" stroke-width="1"/>
+    <rect x="1" y="1" width="3" height="40" fill="#170f0a"/>
+    <path d="M2 41H92" stroke="#bd8740" stroke-width="1"/>
+  </g>
+  <g font-family="monospace" fill="#e2b878">
+    <text x="83" y="165" font-size="16">TX/RX / 00</text>
+    <text x="83" y="190" font-size="13" fill="#b18d5c">NO EXCHANGES</text>
+    <path d="M236 153V276" stroke="#70502a" opacity=".7"/>
+    <text x="248" y="165" font-size="16">DOWNLOADS / 00</text>
+    <text x="248" y="190" font-size="13" fill="#b18d5c">NO ACTIVE JOB</text>
+    <rect x="48" y="316" width="376" height="26" fill="#2a1d10" stroke="#bd8740"/>
+    <text x="236" y="334" font-size="12" text-anchor="middle">NETWORK / ACTIVITY</text>
+  </g>
+  <!-- Shallow outer fascia and recess. -->
+  <rect x="484" y="100" width="390" height="254" fill="#1d1914" stroke="#70502a"/>
+  <g font-family="monospace" fill="#b18d5c" font-size="12">
+    <text x="506" y="125">OBSERVED STATE</text>
+    <text x="506" y="221">DEL / REQ</text>
+  </g>
+  <g transform="translate(506 136) scale(4)">
+    <rect width="86" height="15" fill="#1d1914"/>
+    <rect x="1" y="1" width="84" height="13" fill="#0e0b08"/>
+    <rect x=".5" y="1" width="1.5" height="13" fill="#170f0a"/>
+    <path d="M1 14H85" stroke="#bd8740" stroke-width="1"/>
+  </g>
+  <g transform="translate(506 232) scale(4)">
+    <rect width="86" height="15" fill="#1d1914"/>
+    <rect x="1" y="1" width="84" height="13" fill="#0e0b08"/>
+    <rect x=".5" y="1" width="1.5" height="13" fill="#170f0a"/>
+    <path d="M1 14H85" stroke="#bd8740" stroke-width="1"/>
+  </g>
+  <g font-family="monospace" font-size="18" fill="#ffe0a3" text-anchor="middle">
+    <text x="678" y="172">[READY] ▪</text>
+    <text x="678" y="268">0.40 / 0.40 kW</text>
+  </g>
+  <!-- Callout pointers, kept in clear margins. -->
+  <g fill="none" stroke="#d3b68d" stroke-width="1.2">
+    <path d="M54 132H38V111H109"/>
+    <path d="M420 134H436V115"/>
+    <path d="M418 290H438V370H400"/>
+    <path d="M511 141H493V111H530"/>
+    <path d="M849 192H863V370H831"/>
+  </g>
+  <g font-family="monospace" font-size="11" fill="#d3b68d">
+    <text x="116" y="115">LEFT WALL</text>
+    <text x="349" y="112">TOP SHADOW</text>
+    <text x="280" y="375">LOWER HIGHLIGHT</text>
+    <text x="536" y="114">LEFT WALL</text>
+    <text x="710" y="375">LOWER HIGHLIGHT</text>
+  </g>
+  <g font-family="monospace" font-size="12" fill="#b18d5c">
+    <text x="26" y="402">2-unit lip · 3-unit wall · top shadow</text>
+    <text x="484" y="402">1-unit lip · 1.5-unit wall · no top shadow</text>
+    <text x="26" y="425">Both: wall begins 1 unit below outer top; lower edge is continuous.</text>
+    <text x="26" y="446">One physical surround. No second enclosing screen outline. Native caps on the fascia.</text>
+  </g>
+</svg>

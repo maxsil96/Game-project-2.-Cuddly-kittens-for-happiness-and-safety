@@ -5555,6 +5555,11 @@ func _test_satellite_command_holds() -> void:
 	var antenna = app._satellite
 	check(antenna._face.size == Vector2(960,450) and antenna._sky.instrument_face and antenna._sky.size == Vector2(334,327), "Live SAT CTRL adopts accepted instrument geometry and pointing face")
 	check(antenna._holder.get_global_rect().grow(0.5).encloses(antenna._face.get_global_rect()), "Live SAT CTRL fits allocated workspace")
+	check(antenna.FEEDBACK_FRAME.encloses(Rect2(antenna._result.position,antenna._result.size)) and antenna.FEEDBACK_FRAME.encloses(Rect2(antenna._path_summary.position,antenna._path_summary.size)), "SAT CTRL command and session readouts share recessed footer")
+	check(not Rect2(antenna._result.position,antenna._result.size).intersects(Rect2(antenna._path_summary.position,antenna._path_summary.size)), "SAT CTRL footer readouts remain separate")
+	check(antenna.CONSOLE.encloses(antenna.MODE_FRAME) and antenna.CONSOLE.encloses(antenna.POINTING_FRAME) and antenna.CONSOLE.encloses(antenna.RECEIVER_FRAME) and not antenna.MODE_FRAME.intersects(antenna.POINTING_FRAME) and not antenna.POINTING_FRAME.intersects(antenna.RECEIVER_FRAME), "SAT CTRL expanded instruments remain disjoint")
+	check(is_equal_approx(antenna._rack_box.position.y-antenna.PATH.position.y,antenna.PATH.end.y-antenna._rack_box.get_rect().end.y), "SAT CTRL path has balanced vertical margins")
+	check(antenna._face.texture_filter == CanvasItem.TEXTURE_FILTER_LINEAR and antenna._target.get_theme_font_size("font_size") == 11 and antenna._receiver.get_theme_font_size("font_size") == 11, "SAT CTRL small operational text uses readable size and scaled text filtering")
 	for path_node in [antenna._rack_box,antenna._terminal_box,antenna._orb_box]:
 		check(antenna.PATH.encloses(Rect2(path_node.position,path_node.size)), "SAT CTRL live path fits right-side header")
 	for row in antenna._smart_rows:

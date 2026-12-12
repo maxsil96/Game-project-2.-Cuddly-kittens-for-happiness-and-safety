@@ -209,24 +209,41 @@ class SkyPlot extends Control:
 		draw_line(actual - Vector2(0, 10), actual + Vector2(0, 10), bright)
 
 	func _draw_legend(ink: Color,font: Font) -> void:
-		var y := size.y-25
+		var y := size.y-29.0
 		draw_circle(Vector2(8,y-4),3.0,ink)
-		draw_string(font,Vector2(16,y),"LEO / FILLED: IN VIEW",HORIZONTAL_ALIGNMENT_LEFT,-1,9,ink)
-		draw_polyline(PackedVector2Array([Vector2(8,y+5),Vector2(12,y+9),Vector2(8,y+13),Vector2(4,y+9),Vector2(8,y+5)]),ink,1.0,true)
-		draw_string(font,Vector2(16,y+13),"HEO / HOLLOW: AOS",HORIZONTAL_ALIGNMENT_LEFT,-1,9,ink)
-		_draw_actual_pointing(Vector2(size.x-104,y-4),ink)
-		draw_string(font,Vector2(size.x-85,y),"POINTING",HORIZONTAL_ALIGNMENT_LEFT,-1,9,ink)
+		draw_string(font,Vector2(15,y),"LEO",HORIZONTAL_ALIGNMENT_LEFT,-1,10,ink)
+		draw_polyline(PackedVector2Array([Vector2(47,y-8),Vector2(51,y-4),Vector2(47,y),Vector2(43,y-4),Vector2(47,y-8)]),ink,1.0,true)
+		draw_string(font,Vector2(55,y),"HEO",HORIZONTAL_ALIGNMENT_LEFT,-1,10,ink)
+		draw_string(font,Vector2(5,y+12),"FILLED / VIS",HORIZONTAL_ALIGNMENT_LEFT,-1,9,ink)
+		draw_string(font,Vector2(5,y+24),"OPEN / AOS",HORIZONTAL_ALIGNMENT_LEFT,-1,9,ink)
+		# Use a small printed reticle in the corner, not a full plot marker.
+		var at := Vector2(size.x-79,y+3)
+		for x in [-1,1]:
+			for v in [-1,1]:
+				var corner: Vector2 = at+Vector2(x*5,v*5)
+				draw_polyline(PackedVector2Array([corner-Vector2(x*3,0),corner,corner-Vector2(0,v*3)]),ink,1.0,true)
+		draw_circle(at,1.0,ink)
+		draw_string(font,Vector2(size.x-69,y+7),"POINTING",HORIZONTAL_ALIGNMENT_LEFT,-1,10,ink)
 		if show_terrain:
-			draw_string(font,Vector2(size.x-106,y+13),"TERRAIN / 10 DEG FLOOR",HORIZONTAL_ALIGNMENT_LEFT,-1,8,ink)
+			draw_string(font,Vector2(size.x-86,y+23),"TERR / 10°",HORIZONTAL_ALIGNMENT_LEFT,-1,10,ink)
+
 
 const CANVAS := Vector2(960,450)
-const PATH := Rect2(360,47,596,41)
+const PATH := Rect2(360,47,596,35)
+const PATH_NODE_SIZE := Vector2(180,27)
+const PATH_NODE_Y := 51.0
 const PLOT := Rect2(4,47,350,359)
 const SKY_DISPLAY := Rect2(8,65,342,334)
-const CONTACTS := Rect2(360,94,210,312)
-const CONTACT_DISPLAY := Rect2(367,114,196,157)
+const CONTACTS := Rect2(360,86,210,320)
+const CONTACT_DISPLAY := Rect2(367,106,196,165)
 const CONFIGURED_DISPLAY := Rect2(367,283,196,78)
-const CONSOLE := Rect2(576,94,380,312)
+const CONSOLE := Rect2(576,86,380,320)
+const MODE_FRAME := Rect2(576,86,380,79)
+const POINTING_FRAME := Rect2(576,169,380,101)
+const RECEIVER_FRAME := Rect2(576,274,380,76)
+const FEEDBACK_FRAME := Rect2(360,412,596,34)
+const FEEDBACK_COMMAND := Rect2(368,414,288,30)
+const FEEDBACK_SESSION := Rect2(668,414,280,30)
 var _holder: Control
 var _face: Control
 var _mode_current: Cap
@@ -340,7 +357,7 @@ func _path_status(button: Button, name: String, status: String, role: String) ->
 	if not button.has_theme_stylebox_override("normal") or button.get_theme_stylebox("normal") != style:
 		button.add_theme_stylebox_override("normal", style)
 		button.add_theme_stylebox_override("disabled", style)
-	button.size = Vector2(180,27)
+	button.size = PATH_NODE_SIZE
 
 func _navigate(instrument: String, id: String) -> void:
 	navigation_requested.emit(instrument,id)
@@ -351,6 +368,8 @@ func _place(node: Control, rect: Rect2) -> void:
 
 func _fixed_label(parent: Control, rect: Rect2, value: String, fs: int, role: String) -> Label:
 	var l := _label(parent,value,fs,role)
+	l.add_theme_font_override("font",Palettes.technical_font())
+	l.texture_filter = CanvasItem.TEXTURE_FILTER_LINEAR
 	l.clip_text = true
 	l.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	l.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
@@ -397,7 +416,7 @@ func _ready() -> void:
 	add_child(_holder)
 	_face = Control.new()
 	_face.size = CANVAS
-	_face.texture_filter = CanvasItem.TEXTURE_FILTER_NEAREST
+	_face.texture_filter = CanvasItem.TEXTURE_FILTER_LINEAR # scaled technical text; numerical instruments retain vector digits
 	_holder.add_child(_face)
 	_face.draw.connect(_paint_face)
 	_holder.resized.connect(_fit)
@@ -409,10 +428,10 @@ func _ready() -> void:
 	_headline = _fixed_label(_face,Rect2(12,24,430,15),"",10,"text_bright")
 	_rack_box = _path_box(_face)
 	_rack_box.pressed.connect(_open_rack)
-	_local_wire = _fixed_label(_face,Rect2(549,49,18,27),"",8,"muted")
+	_local_wire = _fixed_label(_face,Rect2(549,PATH_NODE_Y,18,27),"",8,"muted")
 	_terminal_box = _path_box(_face)
 	_terminal_box.pressed.connect(_navigate.bind("satellite_data",terminal_id))
-	_remote_wire = _fixed_label(_face,Rect2(749,49,18,27),"",8,"muted")
+	_remote_wire = _fixed_label(_face,Rect2(749,PATH_NODE_Y,18,27),"",8,"muted")
 	_orb_box = _path_box(_face)
 	_orb_box.pressed.connect(_target_shortcut)
 	var path_boxes: Array[Button] = [_rack_box,_terminal_box,_orb_box]
@@ -426,9 +445,10 @@ func _ready() -> void:
 			style.content_margin_top = 0
 			style.content_margin_bottom = 0
 			button.add_theme_stylebox_override(state,style)
-		_place(button,Rect2(368+float(i)*200,49,180,27))
-	_path_summary = _fixed_label(_face,Rect2(368,76,580,11),"",9,"muted")
-	_path_summary.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+		_place(button,Rect2(Vector2(368+float(i)*200,PATH_NODE_Y),PATH_NODE_SIZE))
+	_path_summary = _fixed_label(_face,FEEDBACK_SESSION,"",11,"text")
+	_path_summary.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
+	_path_summary.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	_sky = SkyPlot.new()
 	_sky.palette_id = palette_id
 	_sky.instrument_face = true
@@ -436,19 +456,19 @@ func _ready() -> void:
 	_face.add_child(_sky)
 	_place(_sky,Rect2(12,68,334,327))
 	_sky.target_requested.connect(_sky_target)
-	_smart_heading = _fixed_label(_face,Rect2(368,95,194,16),"CONTACT REGISTER",10,"muted")
+	_smart_heading = _fixed_label(_face,Rect2(368,87,194,16),"CONTACT REGISTER",11,"muted")
 	for i in range(SMART_ROWS):
-		var row := _fixed_control(_face,Rect2(372,132+float(i)*26,186,24),false)
+		var row := _fixed_control(_face,Rect2(372,124+float(i)*28,186,26),false)
 		_smart_rows.append(row)
 		_contact_columns.append([
-			_fixed_label(row,Rect2(5,0,80,24),"",11,"text"),
-			_fixed_label(row,Rect2(88,0,33,24),"",10,"muted"),
-			_fixed_label(row,Rect2(122,0,59,24),"",10,"text")])
+			_fixed_label(row,Rect2(5,0,80,26),"",11,"text"),
+			_fixed_label(row,Rect2(88,0,33,26),"",11,"muted"),
+			_fixed_label(row,Rect2(122,0,59,26),"",11,"text")])
 		_contact_columns[i][2].horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
-	_passes = _fixed_label(_face,Rect2(375,187,180,65),"",9,"muted")
+	_passes = _fixed_label(_face,Rect2(375,182,180,67),"",10,"muted")
 	_contact_identity = _fixed_label(_face,Rect2(375,301,180,22),"--",16,"text_bright")
 	_contact_prediction = _fixed_label(_face,Rect2(375,324,180,17),"",11,"text")
-	_smart_status = _fixed_label(_face,Rect2(375,343,180,15),"",9,"muted")
+	_smart_status = _fixed_label(_face,Rect2(375,343,180,15),"",11,"text")
 	_smart_cancel = _fixed_control(_face,Rect2(367,369,196,27))
 	_catalogue_action = Cap.new()
 	_catalogue_action.palette_id = palette_id
@@ -464,22 +484,22 @@ func _ready() -> void:
 	_face.add_child(_normal_readings)
 	_normal_readings.size = CANVAS
 	_normal_readings.draw.connect(_paint_console)
-	_mode_status = _fixed_label(_normal_readings,Rect2(584,140,225,24),"",11,"muted")
-	_mode_button = _fixed_control(_normal_readings,Rect2(768,113,176,22))
-	_mode_current = _fixed_control(_normal_readings,Rect2(584,113,176,22)) as Cap
+	_mode_status = _fixed_label(_normal_readings,Rect2(584,135,225,26),"",11,"muted")
+	_mode_button = _fixed_control(_normal_readings,Rect2(768,106,176,24))
+	_mode_current = _fixed_control(_normal_readings,Rect2(584,106,176,24)) as Cap
 	_mode_current.disabled = true
-	_partner = _fixed_label(_normal_readings,Rect2(584,140,225,24),"",9,"muted")
-	_role_button = _fixed_control(_normal_readings,Rect2(817,143,127,23))
-	_target = _fixed_label(_normal_readings,Rect2(584,235,176,12),"",9,"muted")
+	_partner = _fixed_label(_normal_readings,Rect2(584,135,225,26),"",10,"muted")
+	_role_button = _fixed_control(_normal_readings,Rect2(817,136,127,24))
+	_target = _fixed_label(_normal_readings,Rect2(584,231,176,15),"",11,"text")
 	_orientation = _label(_normal_readings,"",10,"text")
 	_orientation.hide()
-	_receiver = _fixed_label(_normal_readings,Rect2(584,323,360,12),"",9,"muted")
-	_track_button = _fixed_control(_normal_readings,Rect2(584,248,176,20))
-	_session_button = _fixed_control(_normal_readings,Rect2(768,248,176,20))
-	_heater = _fixed_label(_normal_readings,Rect2(733,355,211,15),"",10,"muted")
+	_receiver = _fixed_label(_normal_readings,Rect2(584,321,360,15),"",11,"text")
+	_track_button = _fixed_control(_normal_readings,Rect2(584,246,176,20))
+	_session_button = _fixed_control(_normal_readings,Rect2(768,246,176,20))
+	_heater = _fixed_label(_normal_readings,Rect2(733,355,211,15),"",11,"muted")
 	for i in range(3):
 		_heat_buttons.append(_fixed_control(_normal_readings,Rect2(584+float(i)*75,373,70,27)) as Cap)
-	_ice = _fixed_label(_normal_readings,Rect2(817,370,130,12),"",9,"muted")
+	_ice = _fixed_label(_normal_readings,Rect2(817,369,130,14),"",11,"text")
 	_ice_bar = ProgressBar.new()
 	_ice_bar.show_percentage = false
 	_ice_bar.max_value = 100.0
@@ -490,12 +510,13 @@ func _ready() -> void:
 	_place(_ice_bar,Rect2(817,382,126,6))
 	_ice_bar.draw.connect(func(): Draw.draw_progress(_ice_bar,Rect2(Vector2.ZERO,_ice_bar.size),_ice_bar.value/100.0,palette_id,16))
 	_build_target_register(_face)
-	_result = _fixed_label(_face,Rect2(368,416,580,26),"COMMAND CHANNEL READY",11,"muted")
+	_result = _fixed_label(_face,FEEDBACK_COMMAND,"COMMAND CHANNEL READY",11,"text")
+	_result.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 
 func _fit() -> void:
 	var factor := maxf(0.001,minf(_holder.size.x/CANVAS.x,_holder.size.y/CANVAS.y))
 	_face.scale = Vector2.ONE*factor
-	_face.position = (_holder.size-CANVAS*factor)*0.5
+	_face.position = ((_holder.size-CANVAS*factor)*0.5).round()
 	_face.queue_redraw()
 	if is_instance_valid(_normal_readings):
 		_normal_readings.queue_redraw()
@@ -512,8 +533,8 @@ func _build_target_register(panel: Control) -> void:
 		var row := _fixed_control(_selection_overlay,Rect2(8,80+float(i)*38,364,30),false)
 		row.alignment = HORIZONTAL_ALIGNMENT_LEFT
 		_target_rows.append(row)
-	_apply = _fixed_control(_selection_overlay,Rect2(8,275,176,27))
-	_cancel = _fixed_control(_selection_overlay,Rect2(192,275,180,27))
+	_apply = _fixed_control(_selection_overlay,Rect2(8,283,176,27))
+	_cancel = _fixed_control(_selection_overlay,Rect2(192,283,180,27))
 	_selection_overlay.hide()
 
 func _paint_overlay() -> void:
@@ -525,7 +546,13 @@ func _ink(role: String) -> Color:
 
 func _printed(target: CanvasItem, rect: Rect2, value: String, fs: int = 10, role: String = "muted") -> void:
 	var font := Palettes.technical_font()
-	target.draw_string(font,Vector2(rect.position.x,rect.position.y+(rect.size.y-font.get_height(fs))*0.5+font.get_ascent(fs)),value,HORIZONTAL_ALIGNMENT_LEFT,rect.size.x,fs,_ink(role))
+	var baseline := Vector2(rect.position.x,rect.position.y+(rect.size.y-font.get_height(fs))*0.5+font.get_ascent(fs))
+	# Snap the font origin in physical viewport coordinates, not only in the
+	# authored grid, where fractional scaling would reintroduce subpixels.
+	var screen := target.get_viewport().get_final_transform()*target.get_global_transform_with_canvas()
+	if absf(screen.determinant()) > 0.000001:
+		baseline = screen.affine_inverse()*(screen*baseline).round()
+	target.draw_string(font,baseline,value,HORIZONTAL_ALIGNMENT_LEFT,rect.size.x,fs,_ink(role))
 
 func _frame(target: CanvasItem, rect: Rect2, caption: String = "") -> void:
 	target.draw_rect(rect,_ink("panel"))
@@ -547,11 +574,12 @@ func _paint_face() -> void:
 	_frame(_face,CONTACTS)
 	_recess(_face,CONTACT_DISPLAY)
 	_recess(_face,CONFIGURED_DISPLAY)
-	_printed(_face,Rect2(377,117,80,13),"CONTACT",9)
-	_printed(_face,Rect2(460,117,33,13),"STATE",9)
-	_printed(_face,Rect2(494,117,64,13),"AOS/LOS",9)
+	_printed(_face,Rect2(377,109,80,13),"CONTACT",10)
+	_printed(_face,Rect2(460,109,33,13),"STATE",10)
+	_printed(_face,Rect2(494,109,64,13),"AOS/LOS",10)
 	_printed(_face,Rect2(375,286,180,14),"PENDING CONTACT" if _target_preview else "CONFIGURED CONTACT",10)
-	_frame(_face,Rect2(360,412,596,34))
+	_recess(_face,FEEDBACK_FRAME)
+	_face.draw_line(Vector2(662,419),Vector2(662,439),_ink("border"))
 	if _unit.is_empty():
 		return
 	var tx: bool = _long_range and _unit.role == "TX"
@@ -580,35 +608,35 @@ func _number(target: CanvasItem,rect: Rect2,value: Variant,unit: String,pixels: 
 
 func _paint_console() -> void:
 	var face := _normal_readings
-	_frame(face,Rect2(576,94,380,76),"ANTENNA OPERATING MODE")
-	_frame(face,Rect2(576,174,380,98),"POINTING / TRACK CONTROL")
-	_frame(face,Rect2(576,276,380,74),"RECEIVER OBSERVATION")
+	_frame(face,MODE_FRAME,"ANTENNA OPERATING MODE")
+	_frame(face,POINTING_FRAME,"POINTING / TRACK CONTROL")
+	_frame(face,RECEIVER_FRAME,"RECEIVER OBSERVATION")
 	_frame(face,Rect2(576,354,380,52),"HEATING / ICE CONTROL")
 	if _unit.is_empty():
 		return
 	if _long_range:
 		for i in range(3):
-			var rect := Rect2(584+float(i)*76,140,71,26)
+			var rect := Rect2(584+float(i)*76,134,71,27)
 			_recess(face,rect)
 			Draw.draw_centered_label(face,Rect2(rect.position,Vector2(71,12)),["SAT-01","PAIR TARGET","SAT-02"][i],_ink("muted"),8)
 			var role: String = ("TX" if _pair.get("tx","") == "SAT-01" else "RX") if i == 0 else (_unit.target if i == 1 else ("TX" if _pair.get("tx","") == "SAT-02" else "RX"))
 			Draw.draw_centered_label(face,Rect2(rect.position+Vector2(0,12),Vector2(71,13)),role if not role.is_empty() else "--",_ink("text_bright"),10)
-		face.draw_line(Vector2(655,153),Vector2(660,153),_ink("accent"))
-		face.draw_line(Vector2(731,153),Vector2(736,153),_ink("accent"))
+		face.draw_line(Vector2(655,147),Vector2(660,147),_ink("accent"))
+		face.draw_line(Vector2(731,147),Vector2(736,147),_ink("accent"))
 	var prediction: Dictionary = _unit.prediction
 	for i in range(2):
 		var x := 584.0+float(i)*184
 		var field: String = ["azimuth_deg","elevation_deg"][i]
-		_printed(face,Rect2(x,190,176,13),["ACTUAL AZIMUTH","ACTUAL ELEVATION"][i])
-		_number(face,Rect2(x,203,176,19),_unit.get(field),"deg",16)
-		_printed(face,Rect2(x,222,176,12),("PRED" if prediction.get("visible",false) else "NEXT AOS")+" "+("%.1f deg" % float(prediction[field]) if prediction.has(field) else "--"),10)
-	_printed(face,Rect2(768,235,176,12),"MOTION: "+str(_unit.motion),10,"warning" if _unit.motion in ["ICE LOCK","DRIVE FAULT","NO CONTROL"] else "text_bright")
+		_printed(face,Rect2(x,185,176,14),["ACTUAL AZIMUTH","ACTUAL ELEVATION"][i],11,"text")
+		_number(face,Rect2(x,199,176,20),_unit.get(field),"deg",16)
+		_printed(face,Rect2(x,219,176,13),("PRED" if prediction.get("visible",false) else "NEXT AOS")+" "+("%.1f deg" % float(prediction[field]) if prediction.has(field) else "--"),11,"text")
+	_printed(face,Rect2(768,231,176,15),"MOTION: "+str(_unit.motion),11,"warning" if _unit.motion in ["ICE LOCK","DRIVE FAULT","NO CONTROL"] else "text_bright")
 	var obs: Dictionary = _unit.measurement
 	var tx: bool = _long_range and _unit.role == "TX"
 	for i in range(3):
 		var x := 584.0+float(i)*122
 		var field: String = ["signal_dbm","noise_dbm","snr_db"][i]
-		_printed(face,Rect2(x,291,116,12),["SIGNAL","NOISE","SNR"][i])
+		_printed(face,Rect2(x,289,116,14),["SIGNAL","NOISE","SNR"][i],11,"text")
 		var value: Variant = obs.get(field) if not tx and (i == 1 or obs.get("carrier",false)) else null
 		_number(face,Rect2(x,303,116,19),value,"dB" if i == 2 else "dBm",14)
 	var data: Dictionary = _unit.data
@@ -616,13 +644,13 @@ func _paint_console() -> void:
 		Draw.draw_progress(face,Rect2(705,326,56,6),clampf(float(_unit.lock_seconds)/3.0,0.0,1.0),palette_id,3)
 	if data.state == "REGISTERING":
 		var required := maxi(1,int(data.get("registration_required",3)))
-		_printed(face,Rect2(768,323,108,12),"REGISTER %d/%d s" % [data.registration,required],9,"text_bright")
+		_printed(face,Rect2(768,321,108,15),"REG %d/%d s" % [data.registration,required],11,"text_bright")
 		Draw.draw_progress(face,Rect2(877,326,67,6),clampf(float(data.registration)/required,0.0,1.0),palette_id,required)
-		_printed(face,Rect2(584,336,360,12),"REGISTRATION / TIMEOUT %d/%d s" % [data.elapsed,data.get("registration_timeout",8)],9)
+		_printed(face,Rect2(584,336,360,13),"REGISTRATION / TIMEOUT %d/%d s" % [data.elapsed,data.get("registration_timeout",8)],11,"text")
 	else:
-		_printed(face,Rect2(584,336,360,12),_session_summary(),9)
+		_printed(face,Rect2(584,336,360,13),"SESSION VERIFIED" if data.state == "LINKED" else "SESSION / "+str(data.state),11,"text")
 	if _unit.ice != null:
-		_printed(face,Rect2(817,389,126,12),("RF LOSS / " if float(_unit.ice)>0.55 else "")+("ICE LOCK" if _unit.ice_interlock else "ICE CLEAR"),9,"warning" if _unit.ice_interlock or float(_unit.ice)>0.55 else "muted")
+		_printed(face,Rect2(817,389,126,13),("RF LOSS / " if float(_unit.ice)>0.55 else "")+("ICE LOCK" if _unit.ice_interlock else "ICE CLEAR"),10,"warning" if _unit.ice_interlock or float(_unit.ice)>0.55 else "muted")
 
 func _session_summary() -> String:
 	var data: Dictionary = _unit.data
@@ -959,7 +987,7 @@ func refresh(snapshot: Dictionary, operation: String, rack_conditions: Dictionar
 		if _preview_active():
 			cancel_preview()
 	_refresh_path(operation)
-	_path_summary.text = _session_summary()
+	_path_summary.text = _session_summary().replace(" / CAPACITY ","\nCAPACITY ")
 	_sky.refresh(_unit, snapshot.predictions)
 	var rows: Array[String] = []
 	var contacts: Array = _predictions.duplicate()
@@ -978,7 +1006,7 @@ func refresh(snapshot: Dictionary, operation: String, rack_conditions: Dictionar
 			break
 	_headline.text = "%s / %s / %s   DATA %s" % [terminal_id + (" " + String(_unit.role) if _long_range else ""), _unit.contact, _unit.motion, _unit.data.state]
 	_headline.add_theme_color_override("font_color", Palettes.color(palette_id, "warning" if _unit.motion in ["ICE LOCK", "DRIVE FAULT", "NO CONTROL"] else "text_bright"))
-	_target.text = "%s / %s" % [_unit.target if not _unit.target.is_empty() else "NO TARGET", "AUTO TRACK" if _unit.track_requested else "HOLD"]
+	_target.text = "CONTROL: "+("AUTO TRACK" if _unit.track_requested else "HOLD")
 	var prediction: Dictionary = _unit.prediction
 	var actual := "AZ / EL     -- / --"
 	if _unit.azimuth_deg != null:
@@ -989,9 +1017,9 @@ func refresh(snapshot: Dictionary, operation: String, rack_conditions: Dictionar
 	_orientation.text = actual + "\n" + predicted
 	var obs: Dictionary = _unit.measurement
 	if _long_range and _unit.role == "TX":
-		_receiver.text = "TX ROLE / NO RX MEASUREMENT"
+		_receiver.text = "TX ROLE / NO RX"
 	elif obs.is_empty():
-		_receiver.text = "NO CURRENT RF OBSERVATION"
+		_receiver.text = "NO RF OBSERVATION"
 	elif obs.carrier:
 		_receiver.text = "RF LOCK %d/3 s" % _unit.lock_seconds
 	else:

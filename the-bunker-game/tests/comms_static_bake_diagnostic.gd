@@ -492,7 +492,7 @@ func _verify_context(palette: String,context: String,profile: Resource) -> bool:
 	if _timing.tier != "quick" or context == "standard":
 		for group in Profile.GROUPS:
 			if not await _compare(palette,context,[group],profile):
-				var rejection := "Single-owner replay rejected: "+palette+" / "+context+" / "+group+" / "+_error
+				var rejection: String = "Single-owner replay rejected: "+palette+" / "+context+" / "+str(group)+" / "+_error
 				if probe_only and _timing.tier == "quick" and context == "standard" and not _report.cases.is_empty() and not bool(_report.cases.back().passed):
 					await _alignment_diagnose(palette,context,group,profile)
 				_error = rejection

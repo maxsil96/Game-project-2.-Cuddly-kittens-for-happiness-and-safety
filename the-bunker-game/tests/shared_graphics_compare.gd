@@ -19,6 +19,8 @@ const DATA_PAGES := ["data_dashboard", "data_browser", "data_reader"]
 const DATA_BAKE_PAGES := ["data_dashboard", "data_browser", "data_reader", "data_reader_expanded"]
 const DATA_BAKE_PROTOCOL := "data-cartridge-compare-v1"
 const DATA_COMPACT_PROTOCOL := "data-compact-compare-v1"
+const SAT_COMPACT_PROTOCOL := "sat-compact-compare-v1"
+const SatCompactProfile = preload("res://ui/instrumentation/sat_compact_profile.gd")
 const DATA_RECORD_COUNT := 35
 const DATA_DOCUMENT_ID := "narrative.sentryguns.entry.v1"
 const DATA_MESSAGE_ID := "narrative.entertainment.01.v1"
@@ -27,6 +29,7 @@ const DATA_MESSAGE_ID := "narrative.entertainment.01.v1"
 @export_enum("Ordinary", "CPU timing comparison", "ETW frozen capture") var diagnostic_mode: int = 0
 @export var data_bake_compare := false
 @export var data_compact_compare := false
+@export var sat_compact_compare := false
 var test_mode := false
 var app
 var baseline: Dictionary = {}
@@ -61,6 +64,8 @@ var _shared_tier := ""
 var _comms_manifest: Dictionary = {}
 var _shell_geometry: Dictionary = {}
 var _data_bake_start: Dictionary = {}
+var _sat_bake_start: Dictionary = {}
+var _sat_acquire_us := 0
 var _entry_start_us := 0
 var _entry_prepare_us := 0
 var _entry_first_process_us := -1
@@ -113,6 +118,22 @@ static func data_bake_case_plan(compact: bool = false) -> Array[Dictionary]:
 	for i in range(forward.size() - 1, -1, -1):
 		var row := forward[i].duplicate()
 		row["repeat"] = 2
+		result.append(row)
+	return result
+
+# Short same-revision screen: one ordinary and one long-range context,
+# each native/baked and normal/frozen, in fully reversed second order.
+static func sat_compact_case_plan() -> Array[Dictionary]:
+	var forward: Array[Dictionary] = []
+	for page in ["sat_ctrl_01","sat_ctrl_02"]:
+		for frozen in [false,true]:
+			for baked in [false,true]:
+				forward.append({"page":page,"long_range":page == "sat_ctrl_02","frozen":frozen,
+					"rate":1,"sat_compact_baked":baked,"repeat":1,"sample_us":4000000})
+	var result := forward.duplicate(true)
+	for i in range(forward.size()-1,-1,-1):
+		var row := forward[i].duplicate()
+		row.repeat = 2
 		result.append(row)
 	return result
 
@@ -173,6 +194,12 @@ func _ready() -> void:
 			get_tree().quit(2)
 			return
 		_shared_tier = "data"
+	if sat_compact_compare:
+		if diagnostic_mode != 0 or data_bake_compare or not _shared_tier.is_empty():
+			push_error("SAT compact comparison is a separate standalone workload")
+			get_tree().quit(2)
+			return
+		_shared_tier = "comms"
 	# Only the COMMS tier uses the commissioned playable network. Preserve
 	# all historical legacy fixtures and their empty archives.
 	if _shared_tier == "comms":
@@ -198,6 +225,8 @@ func _ready() -> void:
 	_cases = timing_case_plan() if diagnostic_mode == 1 else (trace_case_plan() if diagnostic_mode == 2 else (shared_case_plan(_shared_tier) if not _shared_tier.is_empty() else case_plan()))
 	if data_bake_compare:
 		_cases = data_bake_case_plan(data_compact_compare)
+	if sat_compact_compare:
+		_cases = sat_compact_case_plan()
 	if test_mode:
 		app.station_session.set_physics_process(false)
 		return
@@ -207,7 +236,7 @@ func _ready() -> void:
 	# Do not save preference overrides; retain user's resolution, palette
 	# and normal FPS overlay. Uncap both builds by the same mechanism.
 	app.preferences.vsync_enabled = false
-	if data_bake_compare:
+	if data_bake_compare or sat_compact_compare:
 		app.preferences.show_fps = false
 		app._baked_rendering_requested = true
 		app.shell.set_baked_pilot_enabled(true)
@@ -251,6 +280,13 @@ func _ready() -> void:
 			environment["compact_policy"] = "compare native versus baked 6 or 7 visible eligible controls"
 		environment["shell_policy"] = "baked 12/12 required throughout both treatments"
 		environment["entry_note"] = "Synchronous instrument render/setup and time to next process callback; neither is GPU time or cold-start latency."
+	if sat_compact_compare:
+		environment["protocol"] = SAT_COMPACT_PROTOCOL
+		environment.fixture["scenario"] = "fresh authored SAT-01 STANDARD and SAT-02 LONG RANGE; idle, normal/frozen"
+		environment.fixture.erase("home_sample_us")
+		environment["shell_policy"] = "baked 12/12 required in both treatments"
+		environment["compact_policy"] = "compare native vs verified imported cap prefix; all other SAT drawing native"
+		environment["entry_note"] = "Synchronous instrument render/setup includes profile acquisition; next process is not first-present time. Acquisition includes source identity validation."
 	environment["fps_overlay"] = app.preferences.show_fps
 	environment["embedded"] = Engine.is_embedded_in_editor()
 	environment["vsync_actual"] = int(DisplayServer.window_get_vsync_mode())
@@ -308,10 +344,26 @@ func prepare_case(spec: Dictionary) -> String:
 			app._data_compact_pilot = data_compact_compare and bool(spec.get("compact_baked", false))
 	app.page = destination
 	app._notice = "GRAPHICS COMPARE %02d/%02d // ESC CANCEL" % [index + 1, _cases.size()]
-	if data_bake_compare:
+	if data_bake_compare or sat_compact_compare:
 		_entry_start_us = Time.get_ticks_usec()
 	app._render()
-	if data_bake_compare:
+	if sat_compact_compare:
+		if bool(spec.long_range):
+			var outcome: Dictionary = app.station_session.satellite_command("mode",app._satellite.terminal_id,"LONG RANGE")
+			if not bool(outcome.get("accepted",false)):
+				return "SAT compact long range setup rejected: " + str(outcome)
+			app._refresh_overview()
+		if bool(app._satellite._long_range) != bool(spec.long_range):
+			return "SAT compact mode setup mismatch"
+		_sat_acquire_us = 0
+		if bool(spec.sat_compact_baked):
+			var started := Time.get_ticks_usec()
+			var profile := SatCompactProfile.load_profile(RenderingServer.get_current_rendering_driver_name(),get_window().size,get_viewport_rect().size,app.preferences.palette)
+			if profile == null:
+				return "SAT compact verified imported profile unavailable for current driver/window/palette"
+			app._satellite.set_compact_bake_profile(profile)
+			_sat_acquire_us = Time.get_ticks_usec()-started
+	if data_bake_compare or sat_compact_compare:
 		_entry_prepare_us = Time.get_ticks_usec() - _entry_start_us
 		_entry_first_process_us = -1
 	app.station_session.set_config_paused(spec.frozen)
@@ -432,6 +484,13 @@ func _data_bake_coverage(spec: Dictionary) -> Dictionary:
 		result["valid"] = valid and compact_status.total == compact_total and compact_status.baked == (compact_total if compact_requested else 0) and compact_status.requested == compact_requested
 	return result
 
+func _sat_compact_coverage(spec: Dictionary) -> Dictionary:
+	var shell_status: Dictionary = app._baked_rendering_status()
+	var view_status: Dictionary = app._satellite.compact_bake_status()
+	var expected := 12 if bool(spec.long_range) else 11
+	var valid: bool = _comms_case_matches(spec.page) and bool(app._satellite._long_range) == bool(spec.long_range) and not app._satellite._preview_active() and int(shell_status.baked) == 12 and int(shell_status.total) == 12 and int(view_status.total) == expected and int(view_status.baked) == (expected if bool(spec.sat_compact_baked) else 0)
+	return {"valid":valid,"shell":shell_status,"sat_compact":view_status}
+
 func _start_case() -> void:
 	if diagnostic_mode != 0:
 		_set_viewport_timing(false)
@@ -520,11 +579,17 @@ func _process(_delta: float) -> void:
 		_finish("window focus lost")
 		return
 	var now := Time.get_ticks_usec()
-	if data_bake_compare and _entry_first_process_us < 0:
+	if (data_bake_compare or sat_compact_compare) and _entry_first_process_us < 0:
 		_entry_first_process_us = now - _entry_start_us
 	if now < _warmup_until:
 		return
 	if _sample_start < 0:
+		if sat_compact_compare:
+			_sat_bake_start = _sat_compact_coverage(_cases[index])
+			if not bool(_sat_bake_start.valid):
+				environment["failed_coverage"] = _sat_bake_start
+				_finish("SAT compact bake activation mismatch at sample start")
+				return
 		if data_bake_compare:
 			_data_bake_start = _data_bake_coverage(_cases[index])
 			if not bool(_data_bake_start.valid):
@@ -591,6 +656,17 @@ func _process(_delta: float) -> void:
 			_finish("DATA case context changed")
 			return
 		row["data_context"] = _data_context()
+	if sat_compact_compare:
+		row["coverage_start"] = _sat_bake_start
+		var end_sat_coverage := _sat_compact_coverage(row)
+		row["coverage_end"] = end_sat_coverage
+		row["entry_prepare_us"] = _entry_prepare_us
+		row["entry_first_process_us"] = _entry_first_process_us
+		row["sat_profile_acquire_us"] = _sat_acquire_us
+		if not bool(end_sat_coverage.valid):
+			environment["failed_coverage"] = end_sat_coverage
+			_finish("SAT compact bake activation mismatch at sample end")
+			return
 	if data_bake_compare:
 		row["coverage_start"] = _data_bake_start
 		var end_coverage := _data_bake_coverage(row)
@@ -656,7 +732,8 @@ func _finish(reason: String) -> void:
 	result.merge({"mode": "shared_graphics_compare", "case": "comms_viewport_timing" if diagnostic_mode == 1 else ("comms_etw_trace" if diagnostic_mode == 2 else "shared_instruments"),
 		"instrumented": diagnostic_mode == 1, "interrupted": not reason.is_empty(), "error": reason,
 		"wall_us": Time.get_ticks_usec() - _start_us, "comparisons": rows.duplicate(true)}, true)
-	var written := Report.write(result, Report.directory().path_join("data_compact_bake_compare" if data_compact_compare else "data_bake_compare") if data_bake_compare else "")
+	var directory := Report.directory().path_join("sat_compact_bake_compare") if sat_compact_compare else (Report.directory().path_join("data_compact_bake_compare" if data_compact_compare else "data_bake_compare") if data_bake_compare else "")
+	var written := Report.write(result,directory)
 	var status := "COMPLETE" if reason.is_empty() else "INTERRUPTED: " + reason
 	if written.ok:
 		status += "\n" + str(written.path)
@@ -670,7 +747,7 @@ func _show_result(status: String) -> void:
 	# The DATA comparison disables viewport GUI input for the capture.
 	# Restore input after the final report is written. Keep the fixture's
 	# application input disabled, and wait for a fresh Escape after cancel.
-	if data_bake_compare:
+	if data_bake_compare or sat_compact_compare:
 		get_viewport().gui_disable_input = false
 	_result_visible = true
 	_result_escape_armed = not (Input.is_physical_key_pressed(KEY_ESCAPE) or Input.is_key_pressed(KEY_ESCAPE))

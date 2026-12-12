@@ -170,3 +170,7 @@ Windows N4200-class laptop, Godot 4.7.2, matched 120 s bulk probe, same authored
 | Ground evidence proof reuse (`6a5b0d5` / `6503528`) | [JSON](transport_20261211T180449Z/report.json) | One plain pair + profile, exact state |
 
 Use `benchmarks/tools/run_transport_comparison.py` with explicit pinned baseline/candidate; `--require-equivalence` is appropriate when policy is unchanged. These are headless simulation results, not graphics or suspension acceptance.
+
+## SAT CTRL compact baking (PR #91, 2026-12-12)
+
+Owner generation and imported verification at `1a0edcc`, assets/reports pushed `c1be1c9`. N4200 laptop, Godot 4.7.2 Compatibility, actual ANGLE, native 1366×768 physical / 1067×600 logical, four palettes. [Generation](sat_compact_bake_generate_2026-12-12T04-29-44_3308/manifest.json) and [imported replay verification](sat_compact_bake_verify_2026-12-12T04-34-28_8164/manifest.json): both 264/264 complete, maximum first/settled channel difference 1/255, outside exact in every case, PNG and import bytes exact. Four 2018×396 atlases, 3,196,512 raw RGBA8 bytes (~3.05 MiB) per active palette, 18 role-position identities × five modes, 360 regions total. Coverage both dishes STANDARD 11/11, both LONG RANGE 12/12, target preview 11/11 and rack preview 9/9. Heater trio excluded. This establishes graphical fidelity on the tested source display, not production activation, mode-transition lifetime, exported acceptance or performance. Separate same-revision comparison before production policy integration.

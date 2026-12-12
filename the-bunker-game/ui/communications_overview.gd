@@ -2698,7 +2698,11 @@ func set_static_bake_profile(profile: Resource,groups: Array = []) -> void:
 			layer.mouse_filter = Control.MOUSE_FILTER_IGNORE
 			layer.size = owner.size
 			layer.show_behind_parent = true
-			layer.texture_filter = CanvasItem.TEXTURE_FILTER_LINEAR
+			# The atlas stores already rasterized native physical pixels.
+			# The COMMS body has a fractional fit transform; linear
+			# sampling can blend its single-pixel highlights even with a
+			# matching projected crop. This layer alone uses nearest.
+			layer.texture_filter = CanvasItem.TEXTURE_FILTER_NEAREST
 			owner.add_child(layer)
 			_static_bake_layers[group] = layer
 			layer.draw.connect(_draw_static_bake_layer.bind(group,layer))

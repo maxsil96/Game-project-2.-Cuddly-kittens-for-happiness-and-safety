@@ -32,7 +32,7 @@ func _ready() -> void:
 	var mode := "probe" if probe_only else ("verify" if verify_only else "generate")
 	_output = Report.directory().path_join("comms_static_bake_%s_%s_%d" % [mode,Time.get_datetime_string_from_system(true).replace(":","-"),OS.get_process_id()])
 	_report = Report.metadata()
-	_report.merge({"protocol":"comms-static-bake-v1","mode":mode,"verify_only":verify_only,"complete":false,"profiles":[],"cases":[],"captures":[],"sources":Profile.source_hashes()})
+	_report.merge({"protocol":"comms-static-bake-v1","mode":mode,"verify_only":verify_only,"complete":false,"profiles":[],"cases":[],"captures":[],"replay_filter":"nearest","sources":Profile.source_hashes()})
 	var problem := _timing.configure(verify_only or probe_only,P.IDS)
 	if DirAccess.make_dir_recursive_absolute(_output) != OK or _report.sources.is_empty():
 		_finish("Source identity or report directory unavailable")
@@ -377,12 +377,36 @@ func _save(palette: String,packed: Dictionary) -> Dictionary:
 	file.close()
 	return {"resource":path,"png":png_path,"png_exact":true,"sha256":FileAccess.get_sha256(png_path)}
 
+func _transient_profile(palette: String,packed: Dictionary) -> Resource:
+	var profile := Resource.new()
+	var metadata := _metadata(palette,packed)
+	for key in metadata:
+		profile.set_meta(key,metadata[key])
+	profile.set_meta("atlas",ImageTexture.create_from_image(packed.image))
+	return profile
+
+func _verify_context(palette: String,context: String,profile: Resource) -> bool:
+	print("COMMS STATIC VERIFY: ",palette," / ",context)
+	if not await _prepare(palette,context):
+		_error = "Verification fixture rejected: "+context+" / "+_error
+		return false
+	if _timing.tier != "quick" or context == "standard":
+		for group in Profile.GROUPS:
+			if not await _compare(palette,context,[group],profile):
+				_error = "Single-owner replay rejected: "+palette+" / "+context+" / "+group+" / "+_error
+				return false
+	if not await _compare(palette,context,Profile.GROUPS,profile):
+		_error = "Combined replay rejected: "+palette+" / "+context+" / "+_error
+		return false
+	return true
+
 func _run() -> void:
 	var pending := {}
 	for palette in _timing.selected_palettes(P.IDS):
 		var canonical := {}
 		var packed := {}
 		var profile: Resource
+		var standard_checked := false
 		if verify_only:
 			profile = Profile.load_profile(_driver,_physical,_logical,palette)
 			if profile == null:
@@ -409,27 +433,31 @@ func _run() -> void:
 					if not await _capture_group(palette,context,group,canonical):
 						_finish("Capture rejected: "+palette+" / "+context+" / "+group+" / "+_error)
 						return
-			packed = _pack(canonical)
-			if packed.is_empty():
-				_finish("Incomplete or oversized bank: "+palette)
-				return
-			profile = Resource.new()
-			var metadata := _metadata(palette,packed)
-			for key in metadata:
-				profile.set_meta(key,metadata[key])
-			profile.set_meta("atlas",ImageTexture.create_from_image(packed.image))
-		for context in CONTEXTS:
-			print("COMMS STATIC VERIFY: ",palette," / ",context)
-			if not await _prepare(palette,context):
-				_finish("Verification fixture rejected: "+context+" / "+_error)
-				return
-			if _timing.tier != "quick" or context == "standard":
-				for group in Profile.GROUPS:
-					if not await _compare(palette,context,[group],profile):
-						_finish("Single-owner replay rejected: "+palette+" / "+context+" / "+group+" / "+_error)
+				# Quick probes first verify the standard capture against
+				# a freshly restored fixture. Reject an incorrect replay
+				# before capturing the six remaining contexts. On success
+				# still require every original capture and comparison.
+				if probe_only and _timing.tier == "quick" and context == "standard":
+					packed = _pack(canonical)
+					if packed.is_empty():
+						_finish("Incomplete or oversized bank: "+palette)
 						return
-			if not await _compare(palette,context,Profile.GROUPS,profile):
-				_finish("Combined replay rejected: "+palette+" / "+context+" / "+_error)
+					profile = _transient_profile(palette,packed)
+					if not await _verify_context(palette,context,profile):
+						_finish(_error)
+						return
+					standard_checked = true
+			if not standard_checked:
+				packed = _pack(canonical)
+				if packed.is_empty():
+					_finish("Incomplete or oversized bank: "+palette)
+					return
+				profile = _transient_profile(palette,packed)
+		for context in CONTEXTS:
+			if standard_checked and context == "standard":
+				continue
+			if not await _verify_context(palette,context,profile):
+				_finish(_error)
 				return
 		if verify_only:
 			_report.profiles.append({"palette":palette,"import_exact":true,"roles":Profile.ROLES.size()})

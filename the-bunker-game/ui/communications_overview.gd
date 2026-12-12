@@ -10,7 +10,6 @@ const Alerts = preload("res://simulation/station_alerts.gd")
 const Conditions = preload("res://simulation/communications/communications_conditions.gd")
 const CompactCap = preload("res://ui/instrumentation/compact_instrument_button.gd")
 const InstrumentDraw = preload("res://ui/instrumentation/instrument_draw.gd")
-const ConsoleFascia = preload("res://ui/instrumentation/console_fascia.gd")
 const PanelPalette = preload("res://ui/palettes.gd")
 const Typography = preload("res://ui/instrumentation/instrument_typography.gd")
 const Profiler = preload("res://simulation/debug/simulation_profiler.gd")
@@ -1795,7 +1794,7 @@ func _animate_path_pulses(path: Dictionary, bytes: int, tx: bool, index: int) ->
 func _draw_route_legend(target: Control) -> void:
 	var frame := _ink("border")
 	if authored_radios:
-		ConsoleFascia.draw_recess(target,AUTHORED_ROUTE_CORRIDOR,palette_id,2.0,true)
+		RecessPaint.draw_recess(target,AUTHORED_ROUTE_CORRIDOR,palette_id,2.0,true)
 		return
 	target.draw_rect(ROUTE_CORRIDOR, frame, false)
 	target.draw_line(Vector2(ROUTE_FIELD_RIGHT, ROUTE_CORRIDOR.position.y), Vector2(ROUTE_FIELD_RIGHT, ROUTE_CORRIDOR.end.y), frame)
@@ -1891,6 +1890,10 @@ func _status_point(id: String) -> Vector2:
 	if id in ANTENNAS:
 		# Keep the widest status/POST/drive legend clear of the control bank.
 		at.x = minf(at.x, float(ANTENNAS.find(id))*COLUMN_WIDTH + 120.0)
+	if authored_radios and id == "VHF-01":
+		# The RF indication occupies the upper side gutters. Keep the
+		# equipment state, POST progress and stale legend below it.
+		at.y = _vhf_rf_area(false).end.y+16.0
 	return at
 
 func _ice_hatch_color() -> Color:
@@ -2050,9 +2053,9 @@ func _draw_equipment_state(target: Control, unit: Dictionary) -> void:
 	if _stale_faults.has(id):
 		_text_at(target, at+Vector2(0,29),"POST?",10,"muted")
 
-# Two mirrored lateral clear areas flank the panel array; the physical
-# RF origin is unchanged. Lower placement leaves the right-hand POST
-# and stale-state legends free. These are symbolic, not measured bearings.
+# Two mirrored lateral clear areas flank the actual array elements;
+# the physical RF origin is unchanged. Wave centers are just above
+# the CONNECT/DROP cap. These are symbolic, not measured bearings.
 const VHF_RF_HALF_ANGLE := 0.78
 const VHF_RF_MIN_RADIUS := 10.0
 const VHF_RF_MAX_RADIUS := 28.0
@@ -2060,7 +2063,8 @@ const VHF_RF_MAX_RADIUS := 28.0
 func _vhf_rf_area(left_side: bool) -> Rect2:
 	var art := _fitted_art("VHF-01")
 	var x := art.position.x+4.0 if left_side else art.end.x-36.0
-	return Rect2(x,_anchor("VHF-01","rf_origin").y+17.0,32.0,62.0)
+	var drop := _antenna_cap_rect("VHF-01",2)
+	return Rect2(x,drop.position.y-44.0,32.0,62.0)
 
 func _vhf_rf_caption_rect(left_side: bool) -> Rect2:
 	var area := _vhf_rf_area(left_side)
@@ -2450,7 +2454,7 @@ func _draw_context_header(values: Array, shift: float) -> void:
 			if not retained.display.is_empty():
 				var window: Rect2 = retained.display.window
 				window.position += at
-				ConsoleFascia.draw_recess(_header_canvas,window,palette_id,1.0)
+				RecessPaint.draw_recess(_header_canvas,window,palette_id,1.0)
 			_draw_header_display(6,at,readings[i],_header_value_role(6,readings[i],bool(values[8])),width-10.0,false)
 		else:
 			var role := "warning" if i == 0 and not ready.begins_with("%d/%d" % [_devices.size(),_devices.size()]) else ("muted" if readings[i] in ["--","NO SELECTION","NO TARGET"] else "text_bright")
@@ -2609,7 +2613,7 @@ func _draw_equipment(target: Control, unit: Dictionary) -> void:
 			# the short physical lead below the centered socket is drawn
 			# on the face itself.
 			target.draw_rect(Rect2(bay.position,bay.size-Vector2(0,1)),_ink("panel"))
-			ConsoleFascia.draw_recess(target,_antenna_display_rect(id),palette_id,2.0,true)
+			RecessPaint.draw_recess(target,_antenna_display_rect(id),palette_id,2.0,true)
 		else:
 			target.draw_line(Vector2(x+158, 103), Vector2(x+158, 252), frame)
 		target.draw_rect(bay,frame,false)
@@ -2644,8 +2648,8 @@ func _draw_equipment(target: Control, unit: Dictionary) -> void:
 			# Route endpoints meet the upper native socket before the
 			# filled fascia. Keep the cabinet display clear of that cap.
 			target.draw_rect(bay,_ink("panel"))
-			ConsoleFascia.draw_recess(target,_rack_display_rect(id),palette_id,2.0,true)
-			ConsoleFascia.draw_recess(target,indicators,palette_id,1.0)
+			RecessPaint.draw_recess(target,_rack_display_rect(id),palette_id,2.0,true)
+			RecessPaint.draw_recess(target,indicators,palette_id,1.0)
 		else:
 			target.draw_line(bay.position + Vector2(RACK_ART_WELL_WIDTH, 4), bay.position + Vector2(RACK_ART_WELL_WIDTH, bay.size.y-4), frame)
 			target.draw_line(indicators.position, Vector2(indicators.end.x, indicators.position.y), frame)
@@ -2785,12 +2789,16 @@ func _draw_information_frame(target: Control) -> void:
 		for bay in [detail,matrix,AUTHORED_TRAFFIC_FASCIA]:
 			target.draw_rect(bay,_ink("panel"))
 			target.draw_rect(bay,frame,false)
-		ConsoleFascia.draw_recess(target,AUTHORED_DETAIL_SCREEN,palette_id,2.0,true)
-		ConsoleFascia.draw_recess(target,AUTHORED_TRAFFIC_SCREEN,palette_id,2.0,true)
+		RecessPaint.draw_recess(target,AUTHORED_DETAIL_SCREEN,palette_id,2.0,true)
+		RecessPaint.draw_recess(target,AUTHORED_TRAFFIC_SCREEN,palette_id,2.0,true)
+		# The screen and fascia share their upper coordinate. Restore
+		# the physical edge after opaque recess paint, not another box.
+		var top := AUTHORED_TRAFFIC_FASCIA.position
+		target.draw_line(top,Vector2(AUTHORED_TRAFFIC_FASCIA.end.x,top.y),frame)
 		var inset := AUTHORED_TRAFFIC_SCREEN.grow(-2.0)
 		var divider := frame.lerp(_ink("background"),0.35)
 		target.draw_line(Vector2(AUTHORED_TRAFFIC_DIVIDER_X,inset.position.y+2),Vector2(AUTHORED_TRAFFIC_DIVIDER_X,inset.end.y-2),divider)
-		ConsoleFascia.draw_recess(target,FEEDBACK_FRAME,palette_id,1.0)
+		RecessPaint.draw_recess(target,FEEDBACK_FRAME,palette_id,1.0)
 		_text_at(target,Vector2(DETAIL_LEFT,316),"SELECTED EQUIPMENT",10,"muted")
 		_text_at(target,matrix.position+Vector2(6,11),"ANNUNCIATORS",10,"muted")
 		return
@@ -2805,6 +2813,32 @@ func _draw_information_frame(target: Control) -> void:
 	for i in range(1, ACTIVITY_ROWS):
 		var y := ACTIVITY_ROW_TOP+float(i)*ACTIVITY_ROW_PITCH
 		target.draw_line(Vector2(_activity_left(),y-1),Vector2(_activity_left()+_activity_width(),y-1),frame)
+
+# COMMS-only depth treatment. Keep the shared shell painter, lip and
+# highlights authoritative; the narrow shaded left wall crosses the
+# lip into the screen, with no second enclosing outline.
+class RecessPaint:
+	extends RefCounted
+	const P = preload("res://ui/palettes.gd")
+	const Fascia = preload("res://ui/instrumentation/console_fascia.gd")
+
+	static func strip_rect(rect: Rect2, lip: float, top_shadow: bool = false) -> Rect2:
+		var inset := rect.grow(-lip)
+		var top := inset.position.y+1.0 if top_shadow else inset.position.y
+		var left := rect.position.x+lip*0.5
+		var right := minf(inset.end.x,inset.position.x+lip)
+		return Rect2(left,top,maxf(0.0,right-left),maxf(0.0,inset.end.y-top))
+
+	static func strip_ink(palette: String) -> Color:
+		return P.color(palette,"panel_alt").lerp(P.color(palette,"background"),0.55)
+
+	static func draw_recess(target: CanvasItem, rect: Rect2, palette: String, lip: float, top_shadow: bool = false) -> void:
+		Fascia.draw_recess(target,rect,palette,lip,top_shadow)
+		if rect.size.x <= 2.0*lip or rect.size.y <= 2.0*lip:
+			return
+		var strip := strip_rect(rect,lip,top_shadow)
+		if strip.has_area():
+			target.draw_rect(strip,strip_ink(palette))
 
 # A native assignment button owns input, disabled state and semantic
 # caption. This child only replaces the font-dependent visible mark.
@@ -2967,6 +3001,9 @@ class EquipmentFace:
 				# Retain compatible ordered paint phases for the bank.
 				plate.source[-2][2] = P.color(_key[4],"background")
 				plate.source[-1] = ["hairline",Vector2(well.position.x+1,well.end.y-1),Vector2(well.end.x-1,well.end.y-1),P.color(_key[4],"border_bright")]
+				# Keep this wall in the ordered fill phase before the
+				# lower highlight and all native state lettering.
+				plate.source.insert(plate.source.size()-1,["fill",RecessPaint.strip_rect(well,1.0),RecessPaint.strip_ink(_key[4])])
 		return plate
 
 	func _draw() -> void:
@@ -3108,7 +3145,6 @@ class ReadingFace:
 	var quiet_housing := false
 	const T = preload("res://ui/instrumentation/instrument_typography.gd")
 	const P = preload("res://ui/palettes.gd")
-	const Fascia = preload("res://ui/instrumentation/console_fascia.gd")
 	var _lines: Array = []
 	var _palette := ""
 	var _pixels := 10
@@ -3170,7 +3206,7 @@ class ReadingFace:
 	func _draw() -> void:
 		if not display.is_empty():
 			if quiet_housing:
-				Fascia.draw_recess(self,display.window,_palette,1.0)
+				RecessPaint.draw_recess(self,display.window,_palette,1.0)
 			T.draw_recessed_display(self,display,_palette,Vector2.ZERO,true,not external_housing and not quiet_housing)
 			return
 		var font := P.technical_font()

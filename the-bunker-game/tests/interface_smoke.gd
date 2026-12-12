@@ -10056,6 +10056,12 @@ func _test_authored_playable_map() -> void:
 	var traffic_screen: Rect2 = comms.AUTHORED_TRAFFIC_SCREEN
 	var network_bounds := Rect2(network_cap.position,network_cap.size)
 	check(traffic_fascia.encloses(network_bounds) and traffic_fascia.encloses(traffic_screen) and not network_bounds.intersects(traffic_screen) and is_equal_approx(network_bounds.get_center().x,traffic_fascia.get_center().x),"Network action sits centered on shared traffic fascia")
+	check(traffic_fascia.position.y == comms._detail_frame().position.y and traffic_fascia.position.y == comms._annunciator_frame().position.y,"Shared traffic fascia top aligns with neighboring assemblies")
+	for screen in [comms.AUTHORED_DETAIL_SCREEN,traffic_screen,comms.AUTHORED_ROUTE_CORRIDOR,comms._antenna_display_rect("SAT-01"),comms._rack_display_rect("NET-01")]:
+		var strip: Rect2 = comms.RecessPaint.strip_rect(screen,2.0,true)
+		check(screen.encloses(strip) and is_equal_approx(strip.position.x,screen.position.x+1.0) and is_equal_approx(strip.end.x,screen.position.x+4.0) and is_equal_approx(strip.end.y,screen.end.y-2.0),"Deep left recess wall bridges lip and face without covering lower highlight")
+	var shallow: Rect2 = comms.RecessPaint.strip_rect(comms.FEEDBACK_FRAME,1.0)
+	check(comms.FEEDBACK_FRAME.encloses(shallow) and is_equal_approx(shallow.end.x,comms.FEEDBACK_FRAME.position.x+2.0) and is_equal_approx(shallow.size.y,comms.FEEDBACK_FRAME.size.y-2.0),"Shallow left wall preserves compact screen interior")
 	var split_x: float = comms.AUTHORED_TRAFFIC_DIVIDER_X
 	for label in [comms._exchange_label]+comms._exchange_rows+comms._exchange_phases:
 		var bounds := Rect2(label.position,label.size)
@@ -10074,7 +10080,7 @@ func _test_authored_playable_map() -> void:
 	for terminal in comms.ANTENNAS:
 		var face = comms._faceplates[terminal]
 		var plate: Dictionary = face.plan(Vector2.ZERO)
-		check(face.integrated_fascia and plate.source[-1][0] == "hairline","Antenna identity uses integrated fascia and single lower status lip")
+		check(face.integrated_fascia and plate.source[-1][0] == "hairline" and plate.source[-2][0] == "fill" and plate.source[-2][1] == comms.RecessPaint.strip_rect(plate.layout.status_face,1.0),"Antenna identity uses integrated fascia, shaded left wall and single lower status lip")
 	for terminal in ["SAT-01","SAT-02"]:
 		var state_area: Rect2 = comms._sat_status_area(terminal,false)
 		var drive_area: Rect2 = comms._sat_status_area(terminal,true)
@@ -10116,6 +10122,11 @@ func _test_authored_playable_map() -> void:
 	var left_wave: Vector2 = comms._vhf_rf_wave_origin(true)
 	var right_wave: Vector2 = comms._vhf_rf_wave_origin(false)
 	check(is_equal_approx((left_wave.x+right_wave.x)*0.5,vhf_center.x) and is_equal_approx(left_wave.y,right_wave.y),"VHF wave origins mirror across antenna center")
+	var drop: Button = comms._controls["VHF-01/connect"]
+	check(is_equal_approx(left_wave.y,drop.position.y-6.0),"VHF wave center is slightly above CONNECT/DROP, alongside array elements")
+	var vhf_status: Vector2 = comms._status_point("VHF-01")
+	var vhf_status_area: Rect2 = comms._local_status_area("VHF-01",vhf_status)
+	check(vhf_status_area.position.y > comms._vhf_rf_area(false).end.y and comms._antenna_display_rect("VHF-01").has_point(vhf_status+Vector2(0,29)),"VHF status and stale legend remain clear below higher RF indication")
 	for left_side in [true,false]:
 		var vhf_rf: Rect2 = comms._vhf_rf_area(left_side)
 		var vhf_wave: Vector2 = comms._vhf_rf_wave_origin(left_side)

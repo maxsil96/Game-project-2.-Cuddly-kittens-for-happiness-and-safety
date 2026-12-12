@@ -49,17 +49,15 @@ class Forecast extends Control:
 		var border := Colors.color(palette, "border")
 		var muted := Colors.color(palette, "muted")
 		var width := maxf(1.0, size.x - 12.0)
-		var track_height := maxf(19.0, size.y - 25.0)
-		var track := Rect2(6, 9, width, track_height)
-		draw_rect(track, border, false)
+		draw_rect(Rect2(6, 9, width, 19), border, false)
 		for i in range(7):
 			var x := 6.0 + width * float(i) / 6.0
-			draw_line(Vector2(x, 8), Vector2(x, track.end.y + 3.0), border)
-			draw_string(get_theme_default_font(), Vector2(clampf(x - 8.0, 0.0, maxf(0.0, size.x - 25.0)), size.y - 1.0), "%dh" % (i * 2), HORIZONTAL_ALIGNMENT_LEFT, -1, 10, muted)
+			draw_line(Vector2(x, 8), Vector2(x, 31), border)
+			draw_string(get_theme_default_font(), Vector2(clampf(x - 8.0, 0.0, maxf(0.0, size.x - 25.0)), 43), "%dh" % (i * 2), HORIZONTAL_ALIGNMENT_LEFT, -1, 10, muted)
 		for window in windows:
 			var x := 6.0 + width * float(int(window.start) - now) / 43200.0
 			var length := width * float(int(window.end) - int(window.start)) / 43200.0
-			draw_rect(Rect2(x, 12, maxf(1.0, length), track_height - 6.0), ink)
+			draw_rect(Rect2(x, 12, maxf(1.0, length), 13), ink)
 
 var selected_id := ""
 var terminal_id := "SAT-01"
@@ -205,19 +203,19 @@ func _ready() -> void:
 	_record_scroll = ScrollContainer.new()
 	_record_scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
 	_face.add_child(_record_scroll)
-	_place(_record_scroll,Rect2(428,76,514,146))
+	_place(_record_scroll,Rect2(428,76,514,180))
 	_detail = _label(_record_scroll,"",12)
 	_detail.add_theme_font_override("font",Palettes.technical_font())
 	_detail.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	_detail.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	_detail.vertical_alignment = VERTICAL_ALIGNMENT_TOP
 	_detail.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	_fixed_label(_face,Rect2(422,232,526,16),"LOCAL PREDICTION / NEXT 12 H",11,"muted")
-	_contact = _fixed_label(_face,Rect2(428,257,514,18),"",12,"text_bright")
+	_fixed_label(_face,Rect2(422,266,526,16),"LOCAL PREDICTION / NEXT 12 H",11,"muted")
+	_contact = _fixed_label(_face,Rect2(428,294,514,18),"",12,"text_bright")
 	_forecast = Forecast.new()
 	_forecast.palette = _palette
 	_face.add_child(_forecast)
-	_place(_forecast,Rect2(428,279,514,84))
+	_place(_forecast,Rect2(428,314,514,44))
 	for i in range(2):
 		var terminal: String = ["SAT-01","SAT-02"][i]
 		var button := _button(_face,"ASSIGN "+terminal,Rect2(422+float(i)*266,370,260,28))
@@ -235,7 +233,7 @@ func _paint_face() -> void:
 	for rect in [Rect2(4,4,952,38),Rect2(4,47,404,359),Rect2(414,47,542,359)]:
 		_face.draw_rect(rect,Recess.fascia_ink(_palette))
 		_face.draw_rect(rect,Palettes.color(_palette,"border"),false)
-	for rect in [Rect2(12,69,388,294),Rect2(422,69,526,159),Rect2(422,251,526,116)]:
+	for rect in [Rect2(12,69,388,294),Rect2(422,69,526,193),Rect2(422,285,526,82)]:
 		Recess.draw_recess(_face,rect,_palette,2.0,true)
 	Recess.draw_recess(_face,Rect2(4,412,952,34),_palette,1.0)
 

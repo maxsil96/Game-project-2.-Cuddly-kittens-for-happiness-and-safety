@@ -8109,7 +8109,8 @@ func _test_production_orbital_instruments() -> void:
 	var catalogue = app._catalogue
 	check(catalogue._rows.size() == 12 and catalogue._page_count() == 2, "Catalogue fills twelve rows across two pages")
 	check(catalogue._holder.get_global_rect().grow(0.5).encloses(catalogue._face.get_global_rect()),"Catalogue authored face fits workspace")
-	check(catalogue._record_scroll.get_rect() == Rect2(428,76,514,146) and catalogue._forecast.get_rect() == Rect2(428,279,514,84),"Catalogue reserves enlarged timeline and scrollable object record")
+	check(catalogue._record_scroll.get_rect() == Rect2(428,76,514,180) and catalogue._forecast.get_rect() == Rect2(428,314,514,44),"Catalogue retains original timeline size and scrollable object record")
+	check(catalogue._contact.position.y - 285.0 == 367.0 - catalogue._forecast.get_rect().end.y,"Catalogue prediction content is vertically centered in its recess")
 	check(catalogue._contact.get_rect().end.y < catalogue._forecast.position.y and catalogue._forecast.get_rect().end.y < catalogue._assignments["SAT-01"].position.y,"Catalogue prediction and assignment controls have separate clearances")
 	check(not catalogue._nav_buttons.has("communications") and not catalogue._nav_buttons.has("catalogue"),"Catalogue omits redundant header caps")
 	for i in range(4):

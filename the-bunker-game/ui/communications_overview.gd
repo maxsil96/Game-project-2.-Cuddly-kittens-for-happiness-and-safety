@@ -299,8 +299,15 @@ func _ready() -> void:
 		_make_button(id, "port", Rect2(at-extent*0.5,extent))
 		if _antenna_fascia(id):
 			var socket: Button = _controls[id+"/port"]
-			socket.add_theme_font_size_override("font_size",11)
-			socket.alignment = HORIZONTAL_ALIGNMENT_CENTER
+			# Retain the native button, text and dispatch. Only replace
+			# visible glyph paint; font metrics cannot offset the mark.
+			for role in ["font_color","font_hover_color","font_pressed_color","font_hover_pressed_color","font_focus_color","font_disabled_color","font_outline_color"]:
+				socket.add_theme_color_override(role,Color.TRANSPARENT)
+			var mark := SocketMark.new()
+			mark.name = "SocketMark"
+			mark.mouse_filter = Control.MOUSE_FILTER_IGNORE
+			socket.add_child(mark)
+			mark.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 			_set_compact_style(socket,"hover","active_bg","accent")
 			_set_compact_style(socket,"pressed","panel","accent")
 	_result.text = "COMMAND CHANNEL READY"
@@ -415,6 +422,13 @@ func _antenna_fascia(id: String) -> bool:
 func _antenna_display_rect(id: String) -> Rect2:
 	return Rect2(float(ANTENNAS.find(id))*COLUMN_WIDTH+8,102,150,154)
 
+# The display's lower lip and bay's lower border bound the footer.
+# Derive one shared center for the native socket, routes and every lens.
+func _antenna_footer_rect(id: String) -> Rect2:
+	var bay := _antenna_bay_rect(id)
+	var top := _antenna_display_rect(id).end.y
+	return Rect2(bay.position.x,top,bay.size.x,bay.end.y-top)
+
 func _antenna_cap_rect(id: String, index: int) -> Rect2:
 	var x := float(ANTENNAS.find(id))*COLUMN_WIDTH
 	# Center the cap bank in the right-hand fascia between the display
@@ -483,7 +497,7 @@ func _routing_port(id: String) -> Vector2:
 	# Align source sockets along the bottom of their instrument
 	# frames. The original asset anchor stays the physical lead endpoint.
 	if authored_radios:
-		return Vector2(float(ANTENNAS.find(id))*COLUMN_WIDTH+120.0,268)
+		return _antenna_footer_rect(id).get_center()
 	return Vector2(_anchor(id, "data_port").x, ANTENNA_BAY_BOTTOM - 10.0)
 
 func _fit_canvas() -> void:
@@ -1356,6 +1370,8 @@ func _update_buttons() -> void:
 				# A raised, square connector is an action, not another
 				# recessed condition lens. The +/o mark reports assignment.
 				_set_compact_style(port,"normal","panel_alt","accent" if not String(data.get("rack","")).is_empty() else "border_bright")
+				var mark := port.get_node("SocketMark") as SocketMark
+				mark.publish(socket_mark,palette_id,port.disabled)
 			else:
 				_set_compact_style(port, "normal", "panel", "border_bright" if not String(data.get("rack", "")).is_empty() else "border")
 			_set_compact_style(port, "disabled", "active_bg" if source_preview or reserved else "background", "accent" if source_preview or reserved else "border")
@@ -2034,20 +2050,31 @@ func _draw_equipment_state(target: Control, unit: Dictionary) -> void:
 	if _stale_faults.has(id):
 		_text_at(target, at+Vector2(0,29),"POST?",10,"muted")
 
-# VHF's panel array has a lateral clear area; the metadata RF origin
-# remains on the physical array. This is a symbolic non-directional
-# activity display, not a measured bearing or a change to the RF model.
-func _vhf_rf_area() -> Rect2:
-	var art := _fitted_art("VHF-01")
-	return Rect2(art.position.x+4.0,_anchor("VHF-01","rf_origin").y-30.0,32.0,48.0)
+# Two mirrored lateral clear areas flank the panel array; the physical
+# RF origin is unchanged. Lower placement leaves the right-hand POST
+# and stale-state legends free. These are symbolic, not measured bearings.
+const VHF_RF_HALF_ANGLE := 0.78
+const VHF_RF_MIN_RADIUS := 10.0
+const VHF_RF_MAX_RADIUS := 28.0
 
-func _vhf_rf_wave_origin() -> Vector2:
-	var area := _vhf_rf_area()
-	return Vector2(area.end.x-2.0,area.position.y+30.0)
+func _vhf_rf_area(left_side: bool) -> Rect2:
+	var art := _fitted_art("VHF-01")
+	var x := art.position.x+4.0 if left_side else art.end.x-36.0
+	return Rect2(x,_anchor("VHF-01","rf_origin").y+17.0,32.0,62.0)
+
+func _vhf_rf_caption_rect(left_side: bool) -> Rect2:
+	var area := _vhf_rf_area(left_side)
+	return Rect2(area.position,Vector2(area.size.x,14.0))
+
+func _vhf_rf_wave_origin(left_side: bool) -> Vector2:
+	var area := _vhf_rf_area(left_side)
+	return Vector2(area.end.x-2.0 if left_side else area.position.x+2.0,area.position.y+38.0)
 
 func _draw_vhf_rf_wave(target: CanvasItem, radius: float, ink: Color, stroke: float) -> void:
-	# Lateral wave fronts stay entirely within the reserved clear area.
-	target.draw_arc(_vhf_rf_wave_origin(),radius,PI-0.60,PI+0.60,16,ink,stroke,true)
+	# Mirror the same arc and phase on both sides without crossing art.
+	for left_side in [true,false]:
+		var axis := PI if left_side else 0.0
+		target.draw_arc(_vhf_rf_wave_origin(left_side),radius,axis-VHF_RF_HALF_ANGLE,axis+VHF_RF_HALF_ANGLE,20,ink,stroke,true)
 
 func _draw_rf(target: Control, id: String, measurement: Dictionary) -> void:
 	if not measurement.get("carrier",false):
@@ -2055,7 +2082,7 @@ func _draw_rf(target: Control, id: String, measurement: Dictionary) -> void:
 	var origin := _anchor(id,"rf_origin")
 	var ink := _ink("accent")
 	if authored_radios and id == "VHF-01":
-		_draw_vhf_rf_wave(target,10.0,ink,1.0)
+		_draw_vhf_rf_wave(target,14.0,ink,1.2)
 	elif _is_radio(id):
 		target.draw_arc(origin,10,PI,TAU,16,ink,1.0,true)
 	else:
@@ -2115,7 +2142,8 @@ func _draw_rf_waves() -> void:
 			var phase := clampf(_traffic_age/PULSE_SECONDS,0.0,1.0)
 			var radius := lerpf(8.0,25.0,phase if tx else 1.0-phase)
 			if authored_radios and id == "VHF-01":
-				_draw_vhf_rf_wave(_rf_wave_canvas,radius,_ink("text_bright"),1.6)
+				var vhf_radius := lerpf(VHF_RF_MIN_RADIUS,VHF_RF_MAX_RADIUS,phase if tx else 1.0-phase)
+				_draw_vhf_rf_wave(_rf_wave_canvas,vhf_radius,_ink("text_bright"),1.8)
 			else:
 				_rf_wave_canvas.draw_arc(origin,radius,PI,TAU,20,_ink("text_bright"),1.6,true)
 		else:
@@ -2147,8 +2175,8 @@ func _draw_traffic() -> void:
 			_traffic_canvas.draw_colored_polygon(PackedVector2Array([origin,origin+d*31.0+side*10.0,origin+d*31.0-side*10.0]),Color(_ink("accent"),0.16))
 		var caption := "TX/RX" if tx and rx else ("TX" if tx else "RX")
 		if authored_radios and id == "VHF-01":
-			var area := _vhf_rf_area()
-			InstrumentDraw.draw_centered_label(_traffic_canvas,Rect2(area.position,Vector2(area.size.x,12)),caption,_ink("text_bright"),9)
+			for left_side in [true,false]:
+				InstrumentDraw.draw_centered_label(_traffic_canvas,_vhf_rf_caption_rect(left_side),caption,_ink("text_bright"),11)
 		else:
 			_traffic_canvas.draw_string(get_theme_default_font(),origin+Vector2(-14,-12),caption,HORIZONTAL_ALIGNMENT_LEFT,-1,10,_ink("text_bright"))
 	for id in RACKS:
@@ -2577,8 +2605,9 @@ func _draw_equipment(target: Control, unit: Dictionary) -> void:
 		var x := bay.position.x - 4.0
 		if _antenna_fascia(id):
 			# One continuous physical control face surrounds the electronic
-			# mimic. Stop at the socket's lower edge so the route drawn on
-			# the lower layer can emerge without being masked by the fill.
+			# mimic. The route beneath the fascia emerges at the bay edge;
+			# the short physical lead below the centered socket is drawn
+			# on the face itself.
 			target.draw_rect(Rect2(bay.position,bay.size-Vector2(0,1)),_ink("panel"))
 			ConsoleFascia.draw_recess(target,_antenna_display_rect(id),palette_id,2.0,true)
 		else:
@@ -2602,6 +2631,9 @@ func _draw_equipment(target: Control, unit: Dictionary) -> void:
 			var port := _routing_port(id)
 			if authored_radios:
 				target.draw_polyline(PackedVector2Array([anchor,Vector2(anchor.x,250),Vector2(port.x,250),port]),frame,1.0,true)
+				# The centered square has equal clearance above/below.
+				# Bridge its lower physical lip to the route corridor.
+				target.draw_line(port+Vector2(0,9),Vector2(port.x,bay.end.y),frame,1.0)
 			else:
 				target.draw_line(anchor,port,frame,1.0,true)
 	elif id in RACKS:
@@ -2666,11 +2698,12 @@ func _local_condition_rect(id: String, index: int, count: int) -> Rect2:
 	if _antenna_fascia(id):
 		# Preserve the common 42-unit lenses around the square DATA
 		# socket. HF/VHF LINK is directly below the power command.
+		var top := _antenna_footer_rect(id).get_center().y-9.0
 		if count == 3 and index == 2:
 			var power := _antenna_cap_rect(id,5)
-			return Rect2(power.get_center().x-21.0,259,42,18)
+			return Rect2(power.get_center().x-21.0,top,42,18)
 		var slot := index if index < 2 else index+1
-		return Rect2(float(ANTENNAS.find(id))*COLUMN_WIDTH+9.0+float(slot)*45.0,259,42,18)
+		return Rect2(float(ANTENNAS.find(id))*COLUMN_WIDTH+9.0+float(slot)*45.0,top,42,18)
 	var width := 138.0/float(count)
 	return Rect2(float(ANTENNAS.find(id))*COLUMN_WIDTH+9+float(index)*width,258,width-2,17)
 
@@ -2772,6 +2805,37 @@ func _draw_information_frame(target: Control) -> void:
 	for i in range(1, ACTIVITY_ROWS):
 		var y := ACTIVITY_ROW_TOP+float(i)*ACTIVITY_ROW_PITCH
 		target.draw_line(Vector2(_activity_left(),y-1),Vector2(_activity_left()+_activity_width(),y-1),frame)
+
+# A native assignment button owns input, disabled state and semantic
+# caption. This child only replaces the font-dependent visible mark.
+class SocketMark:
+	extends Control
+	const P = preload("res://ui/palettes.gd")
+	var _key: Array = []
+
+	func _ready() -> void:
+		resized.connect(queue_redraw)
+
+	func publish(mark: String, palette: String, disabled: bool) -> void:
+		var key := [mark,palette,disabled]
+		if key != _key:
+			_key = key
+			queue_redraw()
+
+	func mark_bounds() -> Rect2:
+		return Rect2(size*0.5-Vector2(4,4),Vector2(8,8))
+
+	func _draw() -> void:
+		if _key.is_empty():
+			return
+		var bounds := mark_bounds()
+		var center := bounds.get_center()
+		var ink := P.color(_key[1],"muted" if _key[2] else "text_bright")
+		if _key[0] == "+":
+			draw_rect(Rect2(center-Vector2(4,1),Vector2(8,2)),ink)
+			draw_rect(Rect2(center-Vector2(1,4),Vector2(2,8)),ink)
+		else:
+			draw_arc(center,3.0,0.0,TAU,24,ink,1.5,true)
 
 # Small bounded pool; fixed link arrows never regenerate their geometry.
 # Instance-local current layouts; no per-frame preparation or mutable

@@ -10112,16 +10112,24 @@ func _test_authored_playable_map() -> void:
 		var link: Rect2 = comms._local_condition_rect(terminal,2,3)
 		var power: Button = comms._controls[terminal+"/power"]
 		check(is_equal_approx(link.get_center().x,power.get_rect().get_center().x),"Radio LINK is centered directly below power command")
-	var vhf_rf: Rect2 = comms._vhf_rf_area()
-	var vhf_wave: Vector2 = comms._vhf_rf_wave_origin()
-	check(comms._antenna_display_rect("VHF-01").grow(-2.0).encloses(vhf_rf),"VHF lateral RF indication is contained by recessed face")
-	for point in comms._region("VHF-01","selection_region"):
-		check(point.x >= vhf_rf.end.x,"VHF traffic label and wave area clear entire selectable antenna silhouette")
-	# Check the lateral wave at the extremes of its existing animation.
-	for radius in [8.0,10.0,25.0]:
-		for angle in [PI-0.60,PI,PI+0.60]:
-			var wave_point := vhf_wave+Vector2(cos(angle),sin(angle))*float(radius)
-			check(vhf_rf.grow(-1.0).has_point(wave_point) and wave_point.y > vhf_rf.position.y+12.0,"VHF RF wave stays clear of face and traffic caption")
+	var vhf_center: Vector2 = comms._fitted_art("VHF-01").get_center()
+	var left_wave: Vector2 = comms._vhf_rf_wave_origin(true)
+	var right_wave: Vector2 = comms._vhf_rf_wave_origin(false)
+	check(is_equal_approx((left_wave.x+right_wave.x)*0.5,vhf_center.x) and is_equal_approx(left_wave.y,right_wave.y),"VHF wave origins mirror across antenna center")
+	for left_side in [true,false]:
+		var vhf_rf: Rect2 = comms._vhf_rf_area(left_side)
+		var vhf_wave: Vector2 = comms._vhf_rf_wave_origin(left_side)
+		var caption: Rect2 = comms._vhf_rf_caption_rect(left_side)
+		check(comms._antenna_display_rect("VHF-01").grow(-2.0).encloses(vhf_rf) and vhf_rf.encloses(caption),"VHF lateral RF indication is contained by recessed face")
+		for point in comms._region("VHF-01","selection_region"):
+			check(point.x >= vhf_rf.end.x if left_side else point.x <= vhf_rf.position.x,"VHF traffic label and wave area clear entire selectable antenna silhouette")
+		# Check both arcs, including the extremes of the animated radius.
+		var axis := PI if left_side else 0.0
+		var half_angle: float = comms.VHF_RF_HALF_ANGLE
+		for radius in [comms.VHF_RF_MIN_RADIUS,14.0,comms.VHF_RF_MAX_RADIUS]:
+			for angle in [axis-half_angle,axis,axis+half_angle]:
+				var wave_point := vhf_wave+Vector2(cos(angle),sin(angle))*float(radius)
+				check(vhf_rf.grow(-1.0).has_point(wave_point) and wave_point.y > caption.end.y,"Mirrored VHF RF wave stays clear of face and traffic caption")
 	for rack in comms.RACKS:
 		var bay: Rect2 = comms._rack_bay_rect(rack)
 		var display: Rect2 = comms._rack_display_rect(rack)
@@ -10149,9 +10157,15 @@ func _test_authored_playable_map() -> void:
 		var socket_style: StyleBoxFlat = port.get_theme_stylebox("normal")
 		var hover_style: StyleBoxFlat = port.get_theme_stylebox("hover")
 		check(port.get_meta("command",{}).get("action","") == "assign" and socket_style.bg_color == comms._ink("panel_alt") and hover_style.bg_color == comms._ink("active_bg") and hover_style.border_color == comms._ink("accent"),"Antenna DATA is a native assignment action with distinct raised and hover states")
+		var footer: Rect2 = comms._antenna_footer_rect(terminal)
+		var socket := Rect2(port.position,port.size)
+		var mark = port.get_node("SocketMark")
+		var mark_bounds: Rect2 = mark.mark_bounds()
+		check(footer.encloses(socket) and socket.get_center().is_equal_approx(footer.get_center()),"Antenna DATA socket shares geometric footer center")
+		check(mark.mouse_filter == Control.MOUSE_FILTER_IGNORE and mark_bounds.get_center().is_equal_approx(port.size*0.5) and mark._key[0] == port.text and port.get_theme_color("font_color") == Color.TRANSPARENT,"Socket symbol is centered independently of native text metrics and does not intercept input")
 		for i in range(bank_count):
 			var lamp: Rect2 = comms._local_condition_rect(terminal,i,bank_count)
-			check(comms._antenna_bay_rect(terminal).encloses(lamp) and not lamp.intersects(Rect2(port.position,port.size)) and not lamp.intersects(comms._fitted_art(terminal)),"Local bank clears artwork and socket")
+			check(footer.encloses(lamp) and is_equal_approx(lamp.get_center().y,footer.get_center().y) and not lamp.intersects(socket) and not lamp.intersects(comms._fitted_art(terminal)),"Local bank vertically centered in shared footer and clears artwork and socket")
 	comms.refresh_network({"pending":[{"uplink":"VHF-01","target":"RLY-01","kind":"DOWNLOAD","phase":"RX","bytes":20,"total":40}]})
 	check(comms._download_rows[0].text.contains("RLY-01") and comms._download_progress[0] == 0.5 and comms._active_exchanges == 1 and comms._exchange_rows[0].text == "NO EXCHANGES","DOWNLOAD register consumes actual pending transaction without double counting")
 	comms.refresh_network({"pending":[]})

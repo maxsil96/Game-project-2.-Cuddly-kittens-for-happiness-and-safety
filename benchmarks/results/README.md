@@ -215,3 +215,19 @@ Incremental detail comparison: [JSON](sat_detail_bake_compare/profile_2026-12-12
 | LR frozen | 50.372 → 58.941 | 17.01% | 19.943 → 16.990 | 20.816 → 17.932 | 21.745 → 18.494 | 301 → 263 |
 
 Every pair improved mean FPS/P50/P95/P99/max; coverage and binding passed at both boundaries, 16/16 completed; frozen exact state and zero publications. One native LR live case published five times vs four for its pair. Additional detail acquisition ~42 ms, combined ~157 ms in the developer comparison; measured acquisition is not first-present time. Combined raw active atlas data ~10.39 MiB, not measured VRAM. All three banks retained. No GPU attribution, 60 FPS guarantee or other-target result. Production lifetime/identity improvements and acceptance are separate gates.
+
+## SAT production source acceptance and baking workflow (PR #91)
+
+Source revision `2da4c1f`, reports `c460b3e`, 2026-12-12. [Full batch summary](bake_runner_2026-12-12T08-34-37_9064/summary.json), actual N4200/HD505 ANGLE 1366×768 / 1067×600, Godot 4.7.2, all palettes, uncapped/VSync off (saved 60 limit, VSync off). Four preflights passed, all process exit codes zero, complete fresh matching manifests. Source graphical verification passes after descriptor refresh, no regeneration.
+
+| Report | Cases passed | Runner wall s | Diagnostic wall s | Frame waits s | Pixel compare s | Fixture s | Readback s |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| [SAT compact](sat_compact_bake_verify_2026-12-12T08-34-56_6416/manifest.json) | 264/264 | 167.44 | 151.16 | 83.90 | 30.17 | 26.05 | 7.75 |
+| [SAT static](sat_static_bake_verify_2026-12-12T08-37-44_9924/manifest.json) | 92/92 | 142.12 | 126.35 | 33.64 | 59.64 | 26.19 | 3.16 |
+| [SAT detail](sat_detail_bake_verify_2026-12-12T08-40-06_8480/manifest.json) | 316/316 | 146.61 | 130.17 | 77.43 | 8.44 | 25.96 | 10.29 |
+| [DATA compact](data_bake_compact_verify_2026-12-12T08-42-32_12248/manifest.json) | 192/192 | 72.25 | 56.12 | 36.06 | 9.23 | 3.19 | 5.28 |
+| Total verifiers | 864/864 | 528.42 | 463.80 | 231.03 | 107.49 | 81.39 | 26.47 |
+
+All 848 framebuffer comparisons (672 SAT, 176 DATA) first/settled maximum channel delta <=1/255, outside exact; all 16 imported profile byte checks exact. DATA includes 16 geometry fallback/recovery checks. [SAT production acceptance](sat_bake_acceptance_2026-12-12T08-43-44_4476/manifest.json) 25/25, 28.38 s, source files identity, viewport pointer/key events; default 31/31, LR 35/35, rack 20/20, shell independent 12/12. All preview/cancel, held mode, dish navigation, role swap, palette, unsupported resize/recovery, menu policy, navigation and release cases passed. Resource weakrefs 3 profiles/3 textures active, 0/0 native/hidden; not measured VRAM. First acquisition 107.556 ms, subsequent supported acquisitions 71.572–73.785 ms, same-session cached identity. Not first-present latency. Source acceptance is not actual export acceptance; fresh Windows export and real OS pointer/key test remain pending. Desktop DATA compact and other-target SAT remain deferred.
+
+Combined stage duration 563.36 s including preflights (6.56 s) and source acceptance. Inside verifier elapsed: frame waits 49.8%, pixel comparison 23.2%, fixture preparation 17.5%, readback 5.7%; fixed profile acquisition 3.99 s, report writes 2.17 s, format conversion 0.009 s; remaining 11.25 s unclassified. Runner stage duration exceeds instrumented verifier wall by 64.62 s (~16 s per process), not yet attributed. No controlled prior timing, no quick/regression wall measurement, no GPU attribution. Static pixel compare 59.64 s particularly warrants exact fast-path investigation; fixture preparation ~1.09 s/context on SAT. See [workflow](../../docs/engineering/OFFLINE_BAKING_GUIDE.md#developer-batch-workflow-and-verification-tiers-pr-91).

@@ -223,3 +223,22 @@ Assert-Rejected { Assert-SharedReport $commsReport 'abc' 'Comms' } 'short HOME r
 $commsRows[0].wall_us = 5000000
 $commsRows[3].comms_context.target = 'SAT-02'
 Assert-Rejected { Assert-SharedReport $commsReport 'abc' 'Comms' } 'incorrect COMMS terminal rejected'
+
+# Offline baking runner: parse in Windows PowerShell 5.1 and exercise the
+# pure manifest gate without launching Godot or requiring a physical display.
+$bakeTokens = $null; $bakeErrors = $null
+$bakeAst = [System.Management.Automation.Language.Parser]::ParseFile((Join-Path $PSScriptRoot 'run_baking.ps1'),[ref]$bakeTokens,[ref]$bakeErrors)
+if ($bakeErrors.Count -ne 0) { throw ($bakeErrors | Out-String) }
+$bakeDef = $bakeAst.Find({param($node) $node -is [System.Management.Automation.Language.FunctionDefinitionAst] -and $node.Name -eq 'Assert-BakeManifest'},$true)
+if ($null -eq $bakeDef) { throw 'Missing bake manifest validation helper' }
+. ([scriptblock]::Create($bakeDef.Extent.Text))
+$bakeDoc = [pscustomobject]@{complete=$true;error='';bake_tier='quick';full_matrix=$false;cases=@([pscustomobject]@{passed=$true})}
+Assert-BakeManifest $bakeDoc 'example' 'example.json' 1 'Quick'
+Assert-Rejected { Assert-BakeManifest $bakeDoc 'example' 'example.json' 2 'Quick' } 'bake missing case'
+Assert-Rejected { Assert-BakeManifest $bakeDoc 'example' 'example.json' 1 'Full' } 'bake quick cannot certify full'
+$bakeDoc.cases[0].passed = $false
+Assert-Rejected { Assert-BakeManifest $bakeDoc 'example' 'example.json' 1 'Quick' } 'bake failed case'
+$bakeDoc.cases[0].passed = $true
+$bakeDoc.complete = $false
+Assert-Rejected { Assert-BakeManifest $bakeDoc 'example' 'example.json' 1 'Quick' } 'bake incomplete report'
+Write-Host 'Offline baking runner parser and manifest gate passed'

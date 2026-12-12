@@ -58,7 +58,7 @@ if ($GodotExe -notmatch '_console\.exe$') {
     $console = $GodotExe -replace '\.exe$','_console.exe'
     if (Test-Path -LiteralPath $console -PathType Leaf) { $GodotExe = $console }
 }
-if ($Generate -or $Import) {
+if ($Generate -or $Import -or -not (Test-Path -LiteralPath (Join-Path $project '.godot\imported') -PathType Container)) {
     Write-Warning 'Generation/import writes the current project import cache. Close other editors running this project before continuing; use -GodotExe explicitly.'
 }
 $stamp = [DateTime]::UtcNow.ToString('yyyy-MM-ddTHH-mm-ss')
@@ -73,6 +73,21 @@ $summary = [ordered]@{
 $oldRunId = [Environment]::GetEnvironmentVariable('MERIDIAN_BAKE_RUN_ID','Process')
 function Write-Summary {
     $summary | ConvertTo-Json -Depth 20 | Set-Content -LiteralPath (Join-Path $session 'summary.json') -Encoding UTF8
+}
+function Assert-BakeManifest($doc,[string]$Name,[string]$ManifestPath,[int]$ExpectedCases,[string]$ExpectedTier) {
+    $caseCount = @($doc.cases).Count
+    if (-not $doc.complete) { throw "Incomplete diagnostic: $Name ($($ManifestPath))" }
+    $errorProp = $doc.PSObject.Properties['error']
+    if ($errorProp -and $errorProp.Value) { throw "Diagnostic reported: $($errorProp.Value)" }
+    if ($ExpectedCases -ge 0 -and $caseCount -ne $ExpectedCases) { throw "Unexpected matrix size: $($caseCount), expected $ExpectedCases" }
+    if ($ExpectedCases -ge 0) {
+        if ($doc.bake_tier -ne $ExpectedTier.ToLowerInvariant() -or [bool]$doc.full_matrix -ne ($ExpectedTier -eq 'Full')) { throw 'Manifest tier mismatch' }
+    }
+    foreach ($case in @($doc.cases)) {
+        $passed = $case.PSObject.Properties['passed']
+        $pass = $case.PSObject.Properties['pass']
+        if (($passed -and -not $passed.Value) -or ($pass -and -not $pass.Value)) { throw "Failed case in $Name" }
+    }
 }
 function Invoke-Stage([string]$Name,[string[]]$Arguments,[bool]$ManifestRequired,[int]$ExpectedCases = -1) {
     $nonce = [Guid]::NewGuid().ToString('N')
@@ -107,20 +122,16 @@ function Invoke-Stage([string]$Name,[string[]]$Arguments,[bool]$ManifestRequired
             $row.cases = @($doc.cases).Count
             $timing = $doc.PSObject.Properties['timing']
             if ($timing) { $row.timing = $timing.Value }
-            if (-not $doc.complete) { throw "Incomplete diagnostic: $Name ($($row.manifest))" }
-            $errorProp = $doc.PSObject.Properties['error']
-            if ($errorProp -and $errorProp.Value) { throw "Diagnostic reported: $($errorProp.Value)" }
-            if ($ExpectedCases -ge 0 -and $row.cases -ne $ExpectedCases) { throw "Unexpected matrix size: $($row.cases), expected $ExpectedCases" }
-            if ($ExpectedCases -ge 0) {
-                if ($doc.bake_tier -ne $Tier.ToLowerInvariant() -or [bool]$doc.full_matrix -ne ($Tier -eq 'Full')) { throw 'Manifest tier mismatch' }
-            }
-            foreach ($case in @($doc.cases)) {
-                $passed = $case.PSObject.Properties['passed']
-                $pass = $case.PSObject.Properties['pass']
-                if (($passed -and -not $passed.Value) -or ($pass -and -not $pass.Value)) { throw "Failed case in $Name" }
-            }
+            Assert-BakeManifest $doc $Name $row.manifest $ExpectedCases $Tier
         }
-        if ($process.ExitCode -ne 0) { throw "Godot exited $($process.ExitCode): $Name" }
+        if ($null -eq $process.ExitCode -or $process.ExitCode -ne 0) { throw "Godot exited $($process.ExitCode): $Name" }
+        if ($Name.EndsWith('_preflight')) {
+            $lines = @(Get-Content -LiteralPath $stdout | Where-Object { $_ -match '^\{"' })
+            if ($lines.Count -ne 1) { throw "Missing or ambiguous preflight result: $Name" }
+            $proof = $lines[0] | ConvertFrom-Json
+            if ($proof.protocol -ne 'bake-preflight-v1' -or -not $proof.pass -or $proof.target -ne $Target.ToLowerInvariant() -or $proof.tier -ne $Tier.ToLowerInvariant()) { throw "Preflight result mismatch: $Name" }
+        }
+        if (Select-String -LiteralPath @($stdout,$stderr) -Pattern '(^|\s)(SCRIPT ERROR|ERROR):' -Quiet) { throw "Godot reported errors: $Name; inspect stage logs" }
         $row.pass = $true
     } finally {
         $watch.Stop()
@@ -141,13 +152,22 @@ try {
     if ($Import -or -not (Test-Path -LiteralPath (Join-Path $project '.godot\imported') -PathType Container)) {
         Invoke-Stage 'initial_import' @('--headless','--path','.','--editor','--import') $false
     }
+    # Check every selected bank before spending time in the first graphical
+    # verifier. Generation validates each bank after its import instead.
+    if (-not $Generate) {
+        foreach ($id in $order) {
+            Invoke-Stage ($id + '_preflight') (@('--headless','--path','.','--script','res://tests/bake_preflight.gd','--',"--bake-bank=$id") + $opts) $false
+        }
+    }
     foreach ($id in $order) {
         $stem = switch ($id) { data { 'data_bake' } data_compact { 'data_compact_bake' } default { $id + '_bake' } }
         if ($Generate) {
             Invoke-Stage ($id + '_generate') (@('--path','.',("res://tests/{0}_generate.tscn" -f $stem),'--') + $graphical) $true
             Invoke-Stage ($id + '_import') @('--headless','--path','.','--editor','--import') $false
         }
-        Invoke-Stage ($id + '_preflight') (@('--headless','--path','.','--script','res://tests/bake_preflight.gd','--',"--bake-bank=$id") + $opts) $false
+        if ($Generate) {
+            Invoke-Stage ($id + '_preflight') (@('--headless','--path','.','--script','res://tests/bake_preflight.gd','--',"--bake-bank=$id") + $opts) $false
+        }
         if (-not $Preflight) {
             Invoke-Stage ($id + '_verify') (@('--path','.',("res://tests/{0}_verify.tscn" -f $stem),'--') + $graphical) $true ($counts[$id][$column])
         }

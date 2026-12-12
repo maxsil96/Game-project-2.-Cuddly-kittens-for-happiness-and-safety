@@ -86,6 +86,9 @@ func record(stage: String, since: int) -> void:
 	stages[stage] = bucket
 
 func checkpoint(report: Dictionary, path: String, force: bool = false) -> bool:
+	report["run_id"] = run_id
+	report["bake_tier"] = tier
+	report["full_matrix"] = tier == "full"
 	var count: int = report.get("cases",[]).size()
 	# Preserve a partial manifest with a bounded loss window on hard process
 	# termination. Failure and normal completion always force a checkpoint.

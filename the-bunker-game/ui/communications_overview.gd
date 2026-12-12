@@ -588,7 +588,11 @@ func _make_button(id: String, key: String, rect: Rect2) -> void:
 	# Sockets and preview rows/paging are specialized interaction surfaces.
 	# Caps deliberately retain this instrument's single existing dispatcher.
 	var tactile := key != "port" and id != "choice"
-	var b: Button = CompactCap.new() if tactile else Button.new()
+	var b: Button
+	if authored_radios and id == "activity" and key == "network":
+		b = ActivityCap.new()
+	else:
+		b = CompactCap.new() if tactile else Button.new()
 	if b is CompactCap:
 		b.palette_id = palette_id
 		b.lamp = id.begins_with("SAT") and key in ["off", "anti", "deice"]
@@ -2823,7 +2827,12 @@ class RecessPaint:
 	const P = preload("res://ui/palettes.gd")
 
 	static func fascia_ink(palette: String) -> Color:
-		return P.color(palette,"panel").lightened(0.035)
+		var panel := P.color(palette,"panel")
+		# Terminal Amber needs chromatic contrast rather than a gray lift.
+		# Both source palette inks are opaque; preserve the warm hue.
+		if palette == "amber":
+			return panel.lerp(P.color(palette,"panel_alt"),0.5)
+		return panel.lightened(0.035)
 
 	static func strip_rect(rect: Rect2, lip: float, _top_shadow: bool = false) -> Rect2:
 		var inset := rect.grow(-lip)
@@ -2852,6 +2861,24 @@ class RecessPaint:
 		if strip.has_area():
 			target.draw_rect(strip,strip_ink(palette))
 		target.draw_line(Vector2(inset.position.x,inset.end.y),inset.end,P.color(palette,"border_bright"))
+
+# The wide, shallow traffic cap uses the shared native compact
+# construction, but its all-uppercase caption needs a small optical
+# correction relative to the visible bevel. No shared painter changes.
+class ActivityCap:
+	extends "res://ui/instrumentation/compact_instrument_button.gd"
+	const CAPTION_SHIFT := 1.0
+
+	func caption_plan(mode: int) -> Dictionary:
+		var plan := Draw.compact_button_plan(Rect2(Vector2.ZERO,size),text,palette_id,P.technical_font(),get_theme_font_size("font_size"),mode,lamp,indicator_on,has_focus())
+		if not plan.is_empty():
+			plan.baseline += CAPTION_SHIFT
+		return plan
+
+	func _paint(mode: int) -> void:
+		var plan := caption_plan(mode)
+		if not plan.is_empty():
+			Draw.draw_compact_bank(self,[plan],P.technical_font(),prepared_individual)
 
 # A native assignment button owns input, disabled state and semantic
 # caption. This child only replaces the font-dependent visible mark.

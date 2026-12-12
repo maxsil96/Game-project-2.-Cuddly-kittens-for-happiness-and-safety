@@ -10,12 +10,12 @@
     <text x="484" y="88" font-size="14">B / SHALLOW SCREEN</text>
   </g>
   <!-- Deep outer fascia and screen, 88 x 48 logical units. -->
-  <rect x="26" y="100" width="422" height="254" fill="#1d1914" stroke="#70502a"/>
+  <rect x="26" y="100" width="422" height="254" fill="#20170e" stroke="#70502a"/>
   <g transform="translate(48 126) scale(4)">
-    <rect width="94" height="43" fill="#1d1914"/>
+    <rect width="94" height="43" fill="#20170e"/>
     <rect x="2" y="2" width="90" height="39" fill="#0e0b08"/>
     <path d="M2 2H92" stroke="#090705" stroke-width="1"/>
-    <rect x="1" y="1" width="3" height="40" fill="#170f0a"/>
+    <rect x="1" y="1" width="3" height="40" fill="#17110a"/>
     <path d="M2 41H92" stroke="#bd8740" stroke-width="1"/>
   </g>
   <g font-family="monospace" fill="#e2b878">
@@ -25,24 +25,24 @@
     <text x="248" y="165" font-size="16">DOWNLOADS / 00</text>
     <text x="248" y="190" font-size="13" fill="#b18d5c">NO ACTIVE JOB</text>
     <rect x="48" y="316" width="376" height="26" fill="#2a1d10" stroke="#bd8740"/>
-    <text x="236" y="334" font-size="12" text-anchor="middle">NETWORK / ACTIVITY</text>
+    <text x="236" y="335" font-size="12" text-anchor="middle">NETWORK / ACTIVITY</text>
   </g>
   <!-- Shallow outer fascia and recess. -->
-  <rect x="484" y="100" width="390" height="254" fill="#1d1914" stroke="#70502a"/>
+  <rect x="484" y="100" width="390" height="254" fill="#20170e" stroke="#70502a"/>
   <g font-family="monospace" fill="#b18d5c" font-size="12">
     <text x="506" y="125">OBSERVED STATE</text>
     <text x="506" y="221">DEL / REQ</text>
   </g>
   <g transform="translate(506 136) scale(4)">
-    <rect width="86" height="15" fill="#1d1914"/>
+    <rect width="86" height="15" fill="#20170e"/>
     <rect x="1" y="1" width="84" height="13" fill="#0e0b08"/>
-    <rect x=".5" y="1" width="1.5" height="13" fill="#170f0a"/>
+    <rect x=".5" y="1" width="1.5" height="13" fill="#17110a"/>
     <path d="M1 14H85" stroke="#bd8740" stroke-width="1"/>
   </g>
   <g transform="translate(506 232) scale(4)">
-    <rect width="86" height="15" fill="#1d1914"/>
+    <rect width="86" height="15" fill="#20170e"/>
     <rect x="1" y="1" width="84" height="13" fill="#0e0b08"/>
-    <rect x=".5" y="1" width="1.5" height="13" fill="#170f0a"/>
+    <rect x=".5" y="1" width="1.5" height="13" fill="#17110a"/>
     <path d="M1 14H85" stroke="#bd8740" stroke-width="1"/>
   </g>
   <g font-family="monospace" font-size="18" fill="#ffe0a3" text-anchor="middle">

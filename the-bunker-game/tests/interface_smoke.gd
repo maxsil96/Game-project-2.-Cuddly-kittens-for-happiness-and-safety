@@ -10068,6 +10068,16 @@ func _test_authored_playable_map() -> void:
 		var fascia_ink: Color = comms.RecessPaint.fascia_ink(palette)
 		var strip_ink: Color = comms.RecessPaint.strip_ink(palette)
 		check(fascia_ink.get_luminance() > panel.get_luminance() and strip_ink.get_luminance() < previous_shade.get_luminance(),"COMMS fascia is subtly brighter and recess wall darker in every palette")
+		if palette == "amber":
+			check(fascia_ink == panel.lerp(Palettes.color(palette,"panel_alt"),0.5) and fascia_ink.s > panel.lightened(0.035).s and is_equal_approx(fascia_ink.a,1.0) and fascia_ink.get_luminance() > strip_ink.get_luminance(),"Terminal Amber uses opaque warm fascia ink instead of neutral white lift")
+		else:
+			check(fascia_ink == panel.lightened(0.035),"Other palettes retain accepted fascia ink")
+	# The activity cap retains the original hit rectangle and tactile
+	# skin; its caption alone receives the same optical offset in all modes.
+	for mode in [BaseButton.DRAW_NORMAL,BaseButton.DRAW_HOVER,BaseButton.DRAW_PRESSED,BaseButton.DRAW_HOVER_PRESSED,BaseButton.DRAW_DISABLED]:
+		var original: Dictionary = InstrumentDraw.compact_button_plan(Rect2(Vector2.ZERO,network_cap.size),network_cap.text,comms.palette_id,Palettes.technical_font(),network_cap.get_theme_font_size("font_size"),mode,false,false,false)
+		var optical: Dictionary = network_cap.caption_plan(mode)
+		check(optical.layout == original.layout and optical.inks == original.inks and is_equal_approx(float(optical.baseline),float(original.baseline)+1.0),"Activity caption has local optical centering without changing tactile geometry or state")
 	var split_x: float = comms.AUTHORED_TRAFFIC_DIVIDER_X
 	for label in [comms._exchange_label]+comms._exchange_rows+comms._exchange_phases:
 		var bounds := Rect2(label.position,label.size)

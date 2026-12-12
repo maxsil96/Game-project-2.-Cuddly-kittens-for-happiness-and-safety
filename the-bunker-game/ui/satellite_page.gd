@@ -825,9 +825,9 @@ func _refresh_smart() -> void:
 			row.add_theme_stylebox_override("pressed",_register_style("active_bg","accent",true,true))
 		row.add_theme_color_override("font_disabled_color", Palettes.color(palette_id, "text" if id != _unit.target else "text_bright"))
 	var inspected: String = _candidate if _target_preview else _unit.target
-	var contact: Dictionary = by_id.get(inspected,{})
+	var inspected_contact: Dictionary = by_id.get(inspected,{})
 	_contact_identity.text = inspected if not inspected.is_empty() else "NO TARGET"
-	_contact_prediction.text = ("IN VIEW / LOS " + _duration(contact.seconds_remaining) if contact.visible else "NEXT / AOS "+_duration(contact.seconds_to_start)) if not contact.is_empty() else "--"
+	_contact_prediction.text = ("IN VIEW / LOS " + _duration(inspected_contact.seconds_remaining) if inspected_contact.visible else "NEXT / AOS "+_duration(inspected_contact.seconds_to_start)) if not inspected_contact.is_empty() else "--"
 	_smart_status.text = "RESELECT TO CONFIRM" if _target_preview else ("DROP SESSION FIRST" if _unit.data.active else ("HOLD TRACKING FIRST" if _unit.track_requested else "SELECT TWICE"))
 	_passes.visible = _smart_ids.size() <= 2
 	_catalogue_action.visible = not _target_preview and not _long_range

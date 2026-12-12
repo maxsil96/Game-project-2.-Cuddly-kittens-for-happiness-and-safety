@@ -24,7 +24,138 @@ class BoundCap extends "res://ui/command_button.gd":
 	var palette_id := "amber"
 	var indicator_on := false
 	var lamp := false
-	func _request_antenna(id: String) -> void:
+	func _ready() -> void:
+		for mode in ["normal","hover","pressed","hover_pressed","disabled","focus"]:
+			add_theme_stylebox_override(mode,StyleBoxEmpty.new())
+		for role in ["font_color","font_hover_color","font_pressed_color","font_hover_pressed_color","font_disabled_color","font_focus_color"]:
+			add_theme_color_override(role,Color.TRANSPARENT)
+		item_rect_changed.connect(queue_redraw)
+		mouse_entered.connect(queue_redraw)
+		mouse_exited.connect(queue_redraw)
+		button_down.connect(queue_redraw)
+		button_up.connect(queue_redraw)
+	func _draw() -> void:
+		var plan := Draw.compact_button_plan(Rect2(Vector2.ZERO,size),text,palette_id,P.technical_font(),get_theme_font_size("font_size"),int(get_draw_mode()),lamp,indicator_on,has_focus())
+		if not plan.is_empty():
+			Draw.draw_compact_bank(self,[plan],P.technical_font(),true)
+
+class Forecast extends Control:
+	const Colors = preload("res://ui/palettes.gd")
+	var palette := "amber"
+	var now := 0
+	var windows: Array = []
+	func _draw() -> void:
+		var ink := Colors.color(palette, "accent")
+		var border := Colors.color(palette, "border")
+		var muted := Colors.color(palette, "muted")
+		var width := maxf(1.0, size.x - 12.0)
+		draw_rect(Rect2(6, 9, width, 19), border, false)
+		for i in range(7):
+			var x := 6.0 + width * float(i) / 6.0
+			draw_line(Vector2(x, 8), Vector2(x, 31), border)
+			draw_string(get_theme_default_font(), Vector2(clampf(x - 8.0, 0.0, maxf(0.0, size.x - 25.0)), 43), "%dh" % (i * 2), HORIZONTAL_ALIGNMENT_LEFT, -1, 10, muted)
+		for window in windows:
+			var x := 6.0 + width * float(int(window.start) - now) / 43200.0
+			var length := width * float(int(window.end) - int(window.start)) / 43200.0
+			draw_rect(Rect2(x, 12, maxf(1.0, length), 13), ink)
+
+var selected_id := ""
+var terminal_id := "SAT-01"
+var _page := 0
+var _palette: String
+var _ids: Array[String] = []
+var _predictions: Dictionary = {}
+var _units: Dictionary = {}
+var _pair: Dictionary = {}
+var _long_range := false
+var _revision := 0
+var _now := 0
+var _record_provider: Callable
+var _rows: Array[CommandButton] = []
+var _page_label: Label
+var _title: Label
+var _detail: Label
+var _contact: Label
+var _forecast: Forecast
+var _result: Label
+var _assignments: Dictionary = {}
+var _nav_buttons: Dictionary = {}
+var _prev: CommandButton
+var _next: CommandButton
+
+func _init(palette: String, initial: String, terminal: String = "SAT-01") -> void:
+	_palette = palette
+	selected_id = initial
+	terminal_id = terminal if terminal in ["SAT-01", "SAT-02"] else "SAT-01"
+
+func _label(parent: Control, caption: String, font_size: int, role: String = "text") -> Label:
+	var label := Label.new()
+	label.text = caption
+	label.add_theme_font_size_override("font_size", font_size)
+	label.add_theme_color_override("font_color", Palettes.color(_palette, role))
+	parent.add_child(label)
+	return label
+
+func _place(node: Control, rect: Rect2) -> void:
+	node.position = rect.position
+	node.size = rect.size
+
+func _fixed_label(parent: Control, rect: Rect2, caption: String, fs: int, role: String = "text") -> Label:
+	var label := _label(parent,caption,fs,role)
+	label.add_theme_font_override("font",Palettes.technical_font())
+	label.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	label.clip_text = true
+	label.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+	_place(label,rect)
+	return label
+
+func _button(parent: Control, caption: String, rect: Rect2, tactile: bool = true) -> CommandButton:
+	var button: CommandButton = BoundCap.new() if tactile else CommandButton.new()
+	button.text = caption
+	button.focus_mode = Control.FOCUS_NONE
+	button.clip_text = true
+	button.add_theme_font_size_override("font_size",11)
+	parent.add_child(button)
+	if button is BoundCap:
+		button.palette_id = _palette
+	else:
+		for role in ["normal","hover","pressed","disabled"]:
+			var idle: bool = role in ["normal","disabled"]
+			button.add_theme_stylebox_override(role,_register_style("background" if idle else "panel_alt","background" if idle else "border",true,true))
+	_place(button,rect)
+	return button
+
+func _request_control() -> void:
+	control_requested.emit(terminal_id)
+
+func _request_data() -> void:
+	data_requested.emit(terminal_id)
+
+func _select_terminal(terminal: String) -> void:
+	if terminal not in ["SAT-01", "SAT-02"] or terminal == terminal_id:
+		return
+	terminal_id = terminal
+	_update_navigation()
+	_update()
+	selection_changed.emit()
+
+func _update_navigation() -> void:
+	for id in ["SAT-01", "SAT-02"]:
+		var button: CommandButton = _nav_buttons[id]
+		button.disabled = id == terminal_id
+		(button as BoundCap).lamp = button.disabled
+		(button as BoundCap).indicator_on = button.disabled
+		button.queue_redraw()
+		button.set_command_binding([] if button.disabled else ["terminal", id])
+	_nav_buttons["satellite"].set_command_binding(["control", terminal_id])
+	_nav_buttons["satellite_data"].set_command_binding(["data", terminal_id])
+	_header_status.text = terminal_id+" / KNOWN ORBITAL DIRECTORY"
+	for id in ["HF-01","VHF-01"]:
+		var button: CommandButton = _nav_buttons[id]
+		button.set_command_binding([] if button.disabled else ["antenna",id,terminal_id])
+
+
+func _request_antenna(id: String) -> void:
 	antenna_requested.emit(id)
 
 func _ready() -> void:

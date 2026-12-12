@@ -7943,6 +7943,12 @@ func _test_hf_instrument() -> void:
 	var hf = state.hf_link
 	var now: int = state.scenario_seconds()
 	check(page._meters.values == [null,null,null] and page._connect_button.disabled, "Initial tuned receiver has no fabricated measurement or processor")
+	check(page._face.size == Vector2(960,450) and page._holder.get_global_rect().grow(0.5).encloses(page._face.get_global_rect()),"Shared radio instrument fits authored workspace")
+	check(page.CONFIG_FRAME.encloses(page.CONFIG_SCREEN) and page.CONFIG_FRAME.encloses(page.ACQUISITION_SCREEN) and page.RECEIVER_SCREEN.grow(-4).encloses(Rect2(page._meters.position,page._meters.size)),"HF/VHF configuration and receiver screen geometry")
+	check(not page.CONFIG_FRAME.intersects(page.RECEIVER_FRAME) and not page.RECEIVER_FRAME.intersects(page.EXCHANGE_FRAME),"Three radio fascia areas are disjoint")
+	check(Rect2(page._normal.position,page._normal.size) == page.EXCHANGE_FRAME and Rect2(page._register.position,page._register.size) == page.EXCHANGE_FRAME,"Radio preview replaces only exchange/report area")
+	check(page.RecessPaint == preload("res://ui/instrumentation/recessed_screen.gd"),"Radio shares accepted COMMS recess painter")
+	check(page.REPORT_SCREEN.grow(-4).encloses(Rect2(page._normal.position+page._report_scroll.position,page._report_scroll.size)),"Report scrolling remains inside recessed screen")
 	_comms_button(page._channel_button)
 	_comms_button(page._choice_rows[1])
 	check(hf.readings().channel == "A" and page._candidate == "B", "Channel browsing is nonmutating")

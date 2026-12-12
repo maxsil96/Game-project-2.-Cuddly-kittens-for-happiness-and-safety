@@ -1,0 +1,385 @@
+extends "res://tests/comms_static_bake_diagnostic.gd"
+## Developer-only grouped-cap raster screening. No production painter or
+## source fingerprint is changed. The accepted static bank remains active.
+const Cap = preload("res://ui/instrumentation/compact_instrument_button.gd")
+const Draw = preload("res://ui/instrumentation/instrument_draw.gd")
+const Geometry = preload("res://ui/instrumentation/data_compact_profile.gd")
+const Match = preload("res://ui/instrumentation/data_baked_profile.gd")
+const Shell = preload("res://ui/instrumentation/shell_baked_profile.gd")
+const Identity = preload("res://ui/instrumentation/data_bake_identity.gd")
+const SOURCES := ["res://tests/comms_compact_bake_probe.gd","res://ui/communications_overview.gd",
+	"res://ui/instrumentation/instrument_draw.gd","res://ui/instrumentation/compact_instrument_button.gd",
+	"res://ui/instrumentation/data_compact_profile.gd","res://ui/instrumentation/comms_static_profile.gd"]
+const MODES = Geometry.MODES
+var _bank: Control
+var _skin: Control
+var _foreground: Control
+var _controls_by_role := {}
+var _entries := {}
+var _crops: Array[Rect2i] = []
+var _plans := {}
+var _mode := -1
+var _lit := false
+var _stage_name := "blank"
+var _atlas: ImageTexture
+var _regions := {}
+var _drawn := 0
+
+func _ready() -> void:
+	if DisplayServer.get_name() == "headless" or Engine.is_embedded_in_editor() or RenderingServer.get_current_rendering_method() != "gl_compatibility":
+		push_error("COMMS compact probe requires standalone Compatibility")
+		get_tree().quit(2)
+		return
+	_driver = RenderingServer.get_current_rendering_driver_name()
+	var mode := "probe"
+	_output = Report.directory().path_join("comms_compact_bake_%s_%s_%d" % [mode,Time.get_datetime_string_from_system(true).replace(":","-"),OS.get_process_id()])
+	_report = Report.metadata()
+	_report.merge({"protocol":"comms-compact-probe-v1","mode":mode,"verify_only":false,"complete":false,"profiles":[],"cases":[],"captures":[],"replay_filter":"nearest","replay_coordinates":"physical_draw_transform","sources":Identity.current(SOURCES,"comms_compact_probe")})
+	_timing.tier = "quick" # F6 defaults to the bounded Amber screen.
+	var problem := _timing.configure(true,P.IDS)
+	if DirAccess.make_dir_recursive_absolute(_output) != OK or _report.sources.is_empty():
+		_finish("Source identity or report directory unavailable")
+		return
+	if not problem.is_empty():
+		_finish(problem)
+		return
+	_fixture = Shared.new()
+	_fixture.test_mode = true
+	_fixture._shared_tier = "comms"
+	add_child(_fixture)
+	_fixture.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	_fixture.set_process_input(false)
+	_fixture.app.preferences.show_fps = false
+	_fixture.app.shell.set_fps_overlay_enabled(false)
+	_fixture.app._baked_rendering_requested = true
+	_fixture.app.shell.set_baked_pilot_enabled(true)
+	_timing.configure_fixture(_fixture.app,_report)
+	get_viewport().gui_disable_input = true
+	await get_tree().create_timer(1.0).timeout
+	_physical = get_window().size
+	_logical = get_viewport_rect().size
+	_report["physical"] = str(_physical)
+	_report["logical"] = str(_logical)
+	_report["driver"] = _driver
+	_report["replay_phase"] = str(Profile.replay_phase(_driver,_physical,_logical))
+	_report["projection"] = str(get_viewport().get_final_transform())
+	if not _timing.target_matches(_driver,_physical,_logical) or _physical not in Generator.TARGETS or _logical != Vector2(Generator.logical_size(_physical)):
+		_finish("Actual display/driver differs from supported requested native target")
+		return
+	await _run()
+
+
+func _cleanup_cap_probe() -> void:
+	if is_instance_valid(_bank):
+		_bank.show()
+	for layer in [_skin,_foreground]:
+		if is_instance_valid(layer):
+			layer.hide()
+			layer.queue_free()
+	_skin = null
+	_foreground = null
+	_bank = null
+	_atlas = null
+	_regions.clear()
+	_plans.clear()
+	_controls_by_role.clear()
+
+func _finish(reason: String = "") -> void:
+	_cleanup_cap_probe()
+	super._finish(reason)
+	# Base diagnostic uses a shared status backdrop. Report protocol and
+	# directory identify this as the compact feasibility probe.
+	var backdrop := get_child(get_child_count()-1)
+	for child in backdrop.get_children():
+		if child is Label:
+			child.text = child.text.replace("COMMS STATIC BAKE","COMMS COMPACT PROBE")
+
+func _static_fixed() -> bool:
+	var status: Dictionary = _view.static_bake_status()
+	return _fixed_shell() and int(status.baked) == 10 and int(status.total) == 10
+
+func _prepare_caps(palette: String,context: String) -> bool:
+	_cleanup_cap_probe()
+	if not await _prepare(palette,context):
+		return false
+	var profile := Profile.load_profile(_driver,_physical,_logical,palette)
+	if profile == null:
+		_error = "Verified COMMS static profile missing or stale"
+		return false
+	_view.set_static_bake_profile(profile,Profile.GROUPS)
+	if await _capture() == null or not _static_fixed():
+		_error = "Static 10/10 or shell 12/12 coverage failed"
+		return false
+	_bank = _view._cap_bank
+	if not is_instance_valid(_bank) or not bool(_bank.get("grouped")) or not Draw.compact_matrix_supported(_bank):
+		_error = "Native grouped-cap bank unavailable"
+		return false
+	_entries.clear()
+	_crops.clear()
+	for role in _view._controls:
+		var button := _view._controls[role] as Cap
+		if button == null or button not in (_bank.get("caps") as Array):
+			continue
+		if not button.external_paint or not button.visible or button.get_parent() != _bank.get_parent():
+			_error = "Native cap ownership or visibility mismatch: "+str(role)
+			return false
+		var entry := Geometry.geometry(button)
+		if entry.is_empty():
+			_error = "Unsupported cap projection: "+str(role)
+			return false
+		var crop: Rect2i = entry.crop
+		for other in _crops:
+			if crop.intersects(other):
+				_error = "Overlapping projected crops: "+str(role)
+				return false
+		_entries[role] = entry
+		_crops.append(crop)
+		_controls_by_role[role] = button
+	if _entries.size() != 30 or _entries.size() != (_bank.get("caps") as Array).size():
+		_error = "Expected 30 grouped equipment caps; actual "+str(_entries.size())
+		return false
+	var lamps := 0
+	var inventory := []
+	for role in _controls_by_role:
+		var button: Cap = _controls_by_role[role]
+		if button.lamp:
+			lamps += 1
+		inventory.append({"role":role,"caption":button.text,"lamp":button.lamp,"mode":int(button.get_draw_mode()),"indicator":button.indicator_on,"geometry":_entries[role]})
+	if lamps != 6:
+		_error = "Unexpected heater lamp inventory"
+		return false
+	_report["inventory"] = inventory
+	_skin = _new_layer("ProbeCapSkin")
+	_foreground = _new_layer("ProbeCapForeground")
+	_skin.draw.connect(_paint_skin)
+	_foreground.draw.connect(_paint_foreground)
+	var parent := _bank.get_parent()
+	parent.move_child(_skin,_bank.get_index()+1)
+	parent.move_child(_foreground,_skin.get_index()+1)
+	_skin.hide()
+	_foreground.hide()
+	return true
+
+func _new_layer(label: String) -> Control:
+	var layer := Control.new()
+	layer.name = label
+	layer.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	layer.position = _bank.position
+	layer.size = _bank.size
+	layer.texture_filter = CanvasItem.TEXTURE_FILTER_NEAREST
+	_bank.get_parent().add_child(layer)
+	return layer
+
+func _set_stage(stage: String,mode: int = -1,lit: bool = false) -> bool:
+	_stage_name = stage
+	_mode = mode
+	_lit = lit
+	_drawn = 0
+	_plans.clear()
+	if not is_instance_valid(_bank) or not bool(_bank.get("grouped")):
+		return false
+	for role in _controls_by_role:
+		var button: Cap = _controls_by_role[role]
+		var draw_mode: int = int(button.get_draw_mode()) if mode < 0 else mode
+		var indicator: bool = button.indicator_on if mode < 0 else (button.lamp and lit)
+		var plan := Draw.compact_button_plan(Rect2(button.position,button.size),button.text,button.palette_id,P.technical_font(),button.get_theme_font_size("font_size"),draw_mode,button.lamp,indicator,button.has_focus())
+		if plan.is_empty() or not Match.matches(_entries[role],Geometry.geometry(button)):
+			return false
+		_plans[role] = {"plan":plan,"state":_key(draw_mode,indicator and button.lamp)}
+	if Draw.panel_cap_phases(_plan_list()).is_empty():
+		return false
+	var actual := stage == "actual"
+	_bank.visible = actual
+	_skin.visible = not actual
+	_foreground.visible = stage == "replay"
+	_skin.queue_redraw()
+	_foreground.queue_redraw()
+	return true
+
+func _plan_list() -> Array:
+	var result := []
+	for role in _plans:
+		result.append(_plans[role].plan)
+	return result
+
+func _key(mode: int,lit: bool) -> String:
+	return "%d/%d" % [mode,int(lit)]
+
+func _paint_skin() -> void:
+	var plans := _plan_list()
+	if _stage_name == "prefix":
+		var phases := Draw.panel_cap_phases(plans)
+		if not phases.is_empty():
+			Draw.draw_ordered_skin(_skin,phases[0],true)
+	elif _stage_name == "native":
+		Draw.draw_panel_cap_bank(_skin,plans,P.technical_font())
+	elif _stage_name == "replay" and _atlas != null:
+		var transform := Shell.project(_skin)
+		var reference := Shell.project(_bank)
+		if not Shell.near(transform.origin,reference.origin) or not Shell.near(transform.x,reference.x) or not Shell.near(transform.y,reference.y):
+			return
+		_skin.draw_set_transform_matrix(transform.affine_inverse())
+		for role in _plans:
+			var crop: Rect2i = _entries[role].crop
+			var region: Rect2i = _regions.get(role,{}).get(_plans[role].state,Rect2i())
+			if not Shell.region_valid(region,Vector2i(_atlas.get_size()),crop):
+				continue
+			var destination := Rect2(crop)
+			# Independent candidate: test the already observed laptop phase;
+			# acceptance is contingent on this bank's own pixel comparison.
+			destination.position += Profile.replay_phase(_driver,_physical,_logical)
+			_skin.draw_texture_rect_region(_atlas,destination,Rect2(region),Color.WHITE,false,true)
+			_drawn += 1
+		_skin.draw_set_transform_matrix(Transform2D.IDENTITY)
+
+func _paint_foreground() -> void:
+	if _stage_name != "replay":
+		return
+	var plans := _plan_list()
+	var phases := Draw.panel_cap_phases(plans)
+	if phases.is_empty():
+		return
+	Draw.draw_ordered_skin(_foreground,phases[1],true)
+	var sizes: Array[int] = []
+	for plan in plans:
+		if int(plan.pixels) not in sizes:
+			sizes.append(int(plan.pixels))
+	for pixels in sizes:
+		for plan in plans:
+			if int(plan.pixels) == pixels:
+				Draw.draw_compact_caption(_foreground,plan,P.technical_font())
+
+func _capture_stage(stage: String,mode: int = -1,lit: bool = false,frames: int = 4) -> Image:
+	if not _set_stage(stage,mode,lit):
+		_error = "Cap stage validation failed: "+stage
+		return null
+	var image := await _capture(frames)
+	if not _static_fixed() or not bool(_bank.get("grouped")):
+		_error = "Fixed static/shell or grouped native coverage lost"
+		return null
+	return image
+
+func _pack_states(canonical: Dictionary) -> bool:
+	var sizes: Array[Vector2i] = []
+	var keys := []
+	for role in canonical:
+		for state in canonical[role].states:
+			var image: Image = canonical[role].states[state]
+			sizes.append(image.get_size())
+			keys.append([role,state])
+	if keys.size() != 180:
+		_error = "Expected 180 finite cap skins; actual "+str(keys.size())
+		return false
+	var packed := Generator.pack_sizes(sizes)
+	if packed.is_empty():
+		_error = "Cap skins exceed existing 2048-square atlas limit"
+		return false
+	var extent: Vector2i = packed.size
+	var image := Image.create_empty(extent.x,extent.y,false,Image.FORMAT_RGBA8)
+	image.fill(Color.BLACK)
+	_regions.clear()
+	for i in range(keys.size()):
+		var role: String = keys[i][0]
+		var state: String = keys[i][1]
+		var region: Rect2i = packed.regions[i]
+		Generator.blit_padded(image,canonical[role].states[state],region)
+		if not _regions.has(role):
+			_regions[role] = {}
+		_regions[role][state] = region
+	_atlas = ImageTexture.create_from_image(image)
+	_report.profiles.append({"palette":_view.palette_id,"atlas_size":str(extent),"raw_rgba_bytes":extent.x*extent.y*4,"states":keys.size()})
+	return _atlas != null
+
+func _capture_bank(canonical: Dictionary) -> bool:
+	var blank := await _capture_stage("blank")
+	if blank == null:
+		return false
+	for role in _entries:
+		var crop: Rect2i = _entries[role].crop
+		canonical[role] = {"entry":_entries[role],"backing":blank.get_region(crop),"states":{}}
+	for mode in MODES:
+		for lit in [false,true]:
+			var image := await _capture_stage("prefix",int(mode),lit)
+			if image == null or not Generator.outside_bank_matches(image,blank,_crops):
+				_error = "Cap prefix spills outside reserved crops"
+				return false
+			for role in _entries:
+				var button: Cap = _controls_by_role[role]
+				var state := _key(int(mode),lit and button.lamp)
+				var crop: Rect2i = _entries[role].crop
+				var clipped := image.get_region(crop)
+				if clipped.get_data() == canonical[role].backing.get_data():
+					_error = "Blank cap prefix: "+str(role)
+					return false
+				if canonical[role].states.has(state) and canonical[role].states[state].get_data() != clipped.get_data():
+					_error = "Non-lamp skin changed with lamp state: "+str(role)
+					return false
+				canonical[role].states[state] = clipped
+			_report.captures.append({"palette":_view.palette_id,"mode":int(mode),"lit":lit,"roles":_entries.size(),"outside_exact":true})
+			_write_report()
+	return _pack_states(canonical)
+
+func _counters() -> Dictionary:
+	var viewport := get_viewport()
+	return {"draws":viewport.get_render_info(Viewport.RENDER_INFO_TYPE_CANVAS,Viewport.RENDER_INFO_DRAW_CALLS_IN_FRAME),
+		"primitives":viewport.get_render_info(Viewport.RENDER_INFO_TYPE_CANVAS,Viewport.RENDER_INFO_PRIMITIVES_IN_FRAME)}
+
+func _compare_caps(context: String,mode: int = -1,lit: bool = false) -> bool:
+	var native := await _capture_stage("actual" if mode < 0 else "native",mode,lit)
+	var native_counts := _counters()
+	if native == null:
+		return false
+	var first := await _capture_stage("replay",mode,lit,1)
+	var first_drawn := _drawn
+	var settled := await _capture(_timing.comparison_frames)
+	var candidate_counts := _counters()
+	var max_first := 0
+	var max_settled := 0
+	var deltas := {}
+	for role in _entries:
+		var crop: Rect2i = _entries[role].crop
+		var a := _timing.compare_crop(native,first,crop)
+		var b := _timing.compare_crop(native,settled,crop)
+		deltas[role] = [a,b]
+		max_first = maxi(max_first,a)
+		max_settled = maxi(max_settled,b)
+	var outside := first != null and settled != null and Generator.outside_bank_matches(first,native,_crops) and Generator.outside_bank_matches(settled,native,_crops)
+	var passed: bool = outside and max_first <= 1 and max_settled <= 1 and first_drawn == _entries.size() and _drawn == _entries.size() and _static_fixed()
+	var row := {"palette":_view.palette_id,"context":context,"mode":mode,"lit":lit,"first_max_delta":max_first,"settled_max_delta":max_settled,"outside_exact":outside,"first_coverage":first_drawn,"settled_coverage":_drawn,"roles":deltas,"native_canvas":native_counts,"candidate_canvas":candidate_counts,"passed":passed}
+	if not passed:
+		for role in deltas:
+			if maxi(deltas[role][0],deltas[role][1]) <= 1:
+				continue
+			var name: String = str(role).replace("/","_")
+			var crop: Rect2i = _entries[role].crop
+			native.get_region(crop).save_png(_output.path_join(name+"_native.png"))
+			if first != null:
+				first.get_region(crop).save_png(_output.path_join(name+"_first.png"))
+			if settled != null:
+				settled.get_region(crop).save_png(_output.path_join(name+"_settled.png"))
+			break
+		_error = "Grouped cap replay fidelity/coverage rejected"
+	_report.cases.append(row)
+	_write_report()
+	return passed
+
+func _run() -> void:
+	_report["scope"] = "Transient standard-context grouped cap feasibility only; no generated assets or production activation."
+	for palette in _timing.selected_palettes(P.IDS):
+		if not await _prepare_caps(palette,"standard"):
+			_finish(_error if not _error.is_empty() else "Cap inventory failed")
+			return
+		var canonical := {}
+		if not await _capture_bank(canonical):
+			_finish(_error if not _error.is_empty() else "Cap capture failed")
+			return
+		if not await _compare_caps("standard"):
+			_finish(_error if not _error.is_empty() else "Actual grouped cap comparison failed")
+			return
+		for mode in MODES:
+			for lit in [false,true]:
+				if not await _compare_caps("standard",int(mode),lit):
+					_finish(_error if not _error.is_empty() else "Finite cap state comparison failed")
+					return
+		_cleanup_cap_probe()
+	_finish()

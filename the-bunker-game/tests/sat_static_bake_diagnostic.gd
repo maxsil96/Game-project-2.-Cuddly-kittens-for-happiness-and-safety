@@ -14,8 +14,12 @@ func _ready() -> void:
 	_output = Report.directory().path_join("sat_static_bake_%s_%s_%d" % ["verify" if verify_only else "generate",Time.get_datetime_string_from_system(true).replace(":","-"),OS.get_process_id()])
 	_report = Report.metadata()
 	_report.merge({"protocol":"sat-static-bake-v1","verify_only":verify_only,"complete":false,"profiles":[],"cases":[],"sources":StaticProfile.source_hashes()})
+	var selection_error := _timing.configure(verify_only,P.IDS)
 	if DirAccess.make_dir_recursive_absolute(_output) != OK or _report.sources.is_empty():
 		_finish("Source identity or report directory unavailable")
+		return
+	if not selection_error.is_empty():
+		_finish(selection_error)
 		return
 	_fixture = Shared.new()
 	_fixture.test_mode = true
@@ -24,6 +28,8 @@ func _ready() -> void:
 	_fixture.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	_fixture.set_process_input(false)
 	_fixture.app.preferences.show_fps = false
+	_fixture.app.shell.set_fps_overlay_enabled(false)
+	_timing.configure_fixture(_fixture.app,_report)
 	_fixture.app._baked_rendering_requested = true
 	_fixture.app.shell.set_baked_pilot_enabled(true)
 	get_viewport().gui_disable_input = true
@@ -60,7 +66,9 @@ func _prepare_static(palette: String, context: Array) -> bool:
 	_release_static()
 	if not await super._prepare(palette,context):
 		return false
+	var begin := Time.get_ticks_usec()
 	var compact := Profile.load_profile(_driver,_physical,_logical,palette)
+	_timing.record("fixed_profile_acquire",begin)
 	if compact == null:
 		_error = "Verified compact profile missing/stale"
 		return false
@@ -208,6 +216,7 @@ func _compare_static(palette: String, context: Array, groups: Array, profile: Re
 	var first_status := _static_replay.coverage()
 	var settled := await _capture()
 	var settled_status := _static_replay.coverage()
+	var compare_begin := Time.get_ticks_usec()
 	var worst_first := 0
 	var worst_settled := 0
 	var deltas := {}
@@ -219,6 +228,7 @@ func _compare_static(palette: String, context: Array, groups: Array, profile: Re
 		worst_settled = maxi(worst_settled,b)
 	var outside: bool = native != null and first != null and settled != null and Generator.outside_bank_matches(first,native,crops) and Generator.outside_bank_matches(settled,native,crops)
 	var fixed := _fixed_coverage(context)
+	_timing.record("pixel_compare",compare_begin)
 	var passed: bool = outside and worst_first <= 1 and worst_settled <= 1 and int(first_status.baked) == roles.size() and int(settled_status.baked) == roles.size() and fixed
 	_report.cases.append({"palette":palette,"context":context,"groups":groups,"roles":deltas,
 		"first_max_delta":worst_first,"settled_max_delta":worst_settled,"outside_exact":outside,
@@ -253,7 +263,7 @@ func _save_static(palette: String, packed: Dictionary) -> Dictionary:
 
 func _run() -> void:
 	var pending := {}
-	for palette in P.IDS:
+	for palette in _timing.selected_palettes(P.IDS):
 		var canonical := {}
 		var packed := {}
 		var profile: Resource

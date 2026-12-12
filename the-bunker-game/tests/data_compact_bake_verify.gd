@@ -30,6 +30,7 @@ func _compare_state(palette: String, context: String, crops: Array[Rect2i], role
 	var first_status := _coverage(count, true, cartridges)
 	var settled := await _capture()
 	var settled_status := _coverage(count, true, cartridges)
+	var compare_begin := Time.get_ticks_usec()
 	var first_max := 0
 	var settled_max := 0
 	var deltas := {}
@@ -40,6 +41,7 @@ func _compare_state(palette: String, context: String, crops: Array[Rect2i], role
 		first_max = maxi(first_max, a)
 		settled_max = maxi(settled_max, b)
 	var outside: bool = Generator.outside_bank_matches(first, native, crops) and Generator.outside_bank_matches(settled, native, crops)
+	_timing.record("pixel_compare",compare_begin)
 	var passed: bool = bool(first_status.valid) and bool(settled_status.valid) and first_max <= 1 and settled_max <= 1 and outside
 	_report.cases.append({"palette":palette,"context":context,"mode":mode,"indicator":indicator,"focus":focus,"roles":deltas,
 		"first_max_delta":first_max,"settled_max_delta":settled_max,"outside_exact":outside,
@@ -91,7 +93,7 @@ func _run() -> void:
 	_fixture.app._baked_rendering_requested = true
 	_fixture.app.shell.set_baked_pilot_enabled(true)
 	_report["compact_sources"] = CompactProfile.source_hashes()
-	for palette in P.IDS:
+	for palette in _timing.selected_palettes(P.IDS):
 		var profile := CompactProfile.load_profile(_driver, _physical, palette)
 		if profile == null:
 			_fail("Missing/stale imported compact profile: " + palette)
@@ -115,6 +117,6 @@ func _run() -> void:
 			if not await _verify_context(palette, context, profile):
 				_fail("Compact runtime verification rejected: %s / %s / %s" % [palette, context, _report.get("verify_error", "inspect manifest")])
 				return
-	_complete = _report.profiles.size() == P.IDS.size()
+	_complete = _report.profiles.size() == _timing.selected_palettes(P.IDS).size()
 	_report["complete"] = _complete
 	_finish("DATA COMPACT BAKE VERIFICATION COMPLETE")

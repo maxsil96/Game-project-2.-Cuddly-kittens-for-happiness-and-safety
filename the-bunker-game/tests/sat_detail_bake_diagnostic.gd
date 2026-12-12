@@ -16,8 +16,12 @@ func _ready() -> void:
 	_output = Report.directory().path_join("sat_detail_bake_%s_%s_%d" % ["verify" if verify_only else "generate",Time.get_datetime_string_from_system(true).replace(":","-"),OS.get_process_id()])
 	_report = Report.metadata()
 	_report.merge({"protocol":"sat-detail-bake-v1","verify_only":verify_only,"complete":false,"profiles":[],"cases":[],"sources":DetailProfile.source_hashes()})
+	var selection_error := _timing.configure(verify_only,P.IDS)
 	if DirAccess.make_dir_recursive_absolute(_output) != OK or _report.sources.is_empty():
 		_finish("Source identity or report directory unavailable")
+		return
+	if not selection_error.is_empty():
+		_finish(selection_error)
 		return
 	_fixture = Shared.new()
 	_fixture.test_mode = true
@@ -26,6 +30,8 @@ func _ready() -> void:
 	_fixture.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	_fixture.set_process_input(false)
 	_fixture.app.preferences.show_fps = false
+	_fixture.app.shell.set_fps_overlay_enabled(false)
+	_timing.configure_fixture(_fixture.app,_report)
 	_fixture.app._baked_rendering_requested = true
 	_fixture.app.shell.set_baked_pilot_enabled(true)
 	get_viewport().gui_disable_input = true
@@ -66,7 +72,9 @@ func _prepare_detail(palette: String,context: Array) -> bool:
 	_release_detail()
 	if not await super._prepare_static(palette,context):
 		return false
+	var begin := Time.get_ticks_usec()
 	var static_profile := StaticProfile.load_profile(_driver,_physical,_logical,palette)
+	_timing.record("fixed_profile_acquire",begin)
 	if static_profile == null:
 		_error = "Verified static profile missing/stale"
 		return false
@@ -269,6 +277,7 @@ func _compare_detail(palette: String,context: Array,profile: Resource,mask: int,
 	var first_status := _detail.coverage(roles)
 	var settled := await _capture()
 	var settled_status := _detail.coverage(roles)
+	var compare_begin := Time.get_ticks_usec()
 	var worst_first := 0
 	var worst_settled := 0
 	var deltas := {}
@@ -280,6 +289,7 @@ func _compare_detail(palette: String,context: Array,profile: Resource,mask: int,
 		worst_first = maxi(worst_first,a)
 		worst_settled = maxi(worst_settled,b)
 	var outside: bool = native != null and first != null and settled != null and Generator.outside_bank_matches(first,native,inventory.crops) and Generator.outside_bank_matches(settled,native,inventory.crops)
+	_timing.record("pixel_compare",compare_begin)
 	var passed: bool = outside and worst_first <= 1 and worst_settled <= 1 and int(first_status.baked) == roles.size() and int(settled_status.baked) == roles.size() and _fixed_detail_coverage(context)
 	_report.cases.append({"palette":palette,"context":context,"heater":_view._unit.heater_mode,"mode":mode,"mask":mask,"numeric_variant":variant,"focus":focused,
 		"roles":deltas,"first_max_delta":worst_first,"settled_max_delta":worst_settled,"outside_exact":outside,
@@ -295,7 +305,7 @@ func _verify_detail_context(palette: String,context: Array,profile: Resource) ->
 	if not await _prepare_detail(palette,context):
 		return false
 	if _view._rack_preview:
-		for mask in [0,31,21,-1]:
+		for mask in ([0,31,-1] if _timing.tier == "quick" else [0,31,21,-1]):
 			if not await _compare_detail(palette,context,profile,mask,-1,-1,false):
 				return false
 		return true
@@ -304,7 +314,10 @@ func _verify_detail_context(palette: String,context: Array,profile: Resource) ->
 			return false
 		var masks := [0,31,21,10]
 		var variants := [0,1,2,-1]
-		for i in range(DetailProfile.ENABLED_MODES.size()):
+		# Quick retains all actual heater modes, one synthetic appearance per
+		# selection and the actual-state control. Full keeps every variant.
+		var indices: Array = [HEATER_MODES.find(selected)] if _timing.tier == "quick" else range(DetailProfile.ENABLED_MODES.size())
+		for i in indices:
 			if not await _compare_detail(palette,context,profile,masks[i],variants[i],DetailProfile.ENABLED_MODES[i],i%2 == 1):
 				return false
 		# Ordinary actual draw modes/readings/lens states as negative control.
@@ -314,7 +327,7 @@ func _verify_detail_context(palette: String,context: Array,profile: Resource) ->
 
 func _run() -> void:
 	var pending := {}
-	for palette in P.IDS:
+	for palette in _timing.selected_palettes(P.IDS):
 		var canonical := {}
 		var packed := {}
 		var profile: Resource

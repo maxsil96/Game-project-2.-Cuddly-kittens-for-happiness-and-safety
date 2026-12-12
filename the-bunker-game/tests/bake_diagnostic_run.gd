@@ -1,0 +1,101 @@
+extends RefCounted
+## Developer-only run options and exclusive stage timings. No game/atlas
+## ownership and no changes to capture projection or comparison tolerances.
+var tier := "full"
+var requested_palette := ""
+var auto_exit := false
+var uncapped := false
+var run_id := ""
+var started := Time.get_ticks_usec()
+var stages := {}
+var _last_checkpoint := -1
+
+func configure(verify: bool, palettes: Array) -> String:
+	for arg in OS.get_cmdline_user_args():
+		if arg.begins_with("--bake-tier="):
+			tier = arg.get_slice("=",1)
+		elif arg.begins_with("--bake-palette="):
+			requested_palette = arg.get_slice("=",1)
+		elif arg == "--bake-auto-exit":
+			auto_exit = true
+		elif arg == "--bake-uncapped":
+			uncapped = true
+	run_id = OS.get_environment("MERIDIAN_BAKE_RUN_ID")
+	return validate_selection(tier,requested_palette,verify,palettes)
+
+static func validate_selection(mode: String, palette: String, verify: bool, palettes: Array) -> String:
+	if mode not in ["full","quick","regression"]:
+		return "Unknown baking tier: "+mode
+	if not verify and (mode != "full" or not palette.is_empty()):
+		return "Generation requires full coverage of all palettes"
+	if mode == "regression":
+		if palette.is_empty() or palette not in palettes:
+			return "Regression requires one supported explicit palette"
+	elif not palette.is_empty():
+		return "Explicit palette requires regression tier"
+	if mode == "quick" and "amber" not in palettes:
+		return "Quick tier requires Amber"
+	return ""
+
+func selected_palettes(palettes: Array) -> Array:
+	if tier == "quick":
+		return ["amber"]
+	if tier == "regression":
+		return [requested_palette]
+	return palettes.duplicate()
+
+func configure_fixture(app: Control, report: Dictionary) -> void:
+	report["bake_tier"] = tier
+	report["selected_palette"] = requested_palette
+	report["full_matrix"] = tier == "full"
+	report["run_id"] = run_id
+	report["pacing_before"] = {"max_fps":Engine.max_fps,"vsync":int(DisplayServer.window_get_vsync_mode())}
+	if uncapped:
+		app.set("_graphics_uncapped",true)
+		app.preferences.vsync_enabled = false
+		app._apply_rendering_preferences()
+	report["pacing"] = {"uncapped_requested":uncapped,"max_fps":Engine.max_fps,"vsync":int(DisplayServer.window_get_vsync_mode())}
+	report["timing_note"] = "Wall-time stages; frame wait includes rendering/scheduling, readback includes synchronization. No GPU attribution."
+
+func record(stage: String, since: int) -> void:
+	var elapsed := Time.get_ticks_usec()-since
+	var bucket: Dictionary = stages.get(stage,{"calls":0,"total_us":0,"max_us":0})
+	bucket.calls = int(bucket.calls)+1
+	bucket.total_us = int(bucket.total_us)+elapsed
+	bucket.max_us = maxi(int(bucket.max_us),elapsed)
+	stages[stage] = bucket
+
+func checkpoint(report: Dictionary, path: String, force: bool = false) -> bool:
+	var count: int = report.get("cases",[]).size()
+	# Preserve a partial manifest with a bounded loss window on hard process
+	# termination. Failure and normal completion always force a checkpoint.
+	if not force and _last_checkpoint >= 0 and count-_last_checkpoint < 8:
+		return true
+	var begin := Time.get_ticks_usec()
+	report["elapsed_us"] = begin-started
+	report["timing"] = stages.duplicate(true)
+	var file := FileAccess.open(path,FileAccess.WRITE)
+	if file == null:
+		push_error("Cannot write bake manifest: "+path)
+		return false
+	file.store_string(JSON.stringify(report,"\t"))
+	file.close()
+	record("report_write",begin)
+	_last_checkpoint = count
+	return true
+
+static func crop_delta(a: Image,b: Image,crop: Rect2i) -> int:
+	if a == null or b == null or a.get_size() != b.get_size() or not Rect2i(Vector2i.ZERO,a.get_size()).encloses(crop):
+		return 256
+	var left := a.get_region(crop).get_data()
+	var right := b.get_region(crop).get_data()
+	if left.size() != right.size():
+		return 256
+	# PackedByteArray equality is exact; only differing pixels need the
+	# original full channel-delta calculation (including alpha).
+	if left == right:
+		return 0
+	var worst := 0
+	for i in range(left.size()):
+		worst = maxi(worst,absi(int(left[i])-int(right[i])))
+	return worst

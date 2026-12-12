@@ -22,6 +22,7 @@ var _passed := false
 func _ready() -> void:
 	_directory = Report.directory().path_join("sat_bake_acceptance_%s_%d" % [Time.get_datetime_string_from_system(true).replace(":","-"),OS.get_process_id()])
 	_report = Report.metadata()
+	_report["run_id"] = OS.get_environment("MERIDIAN_BAKE_RUN_ID")
 	_report.merge({"protocol":"sat-bake-acceptance-v1","exported":OS.has_feature("template"),"input_route":"native command signals / application switch" if OS.has_feature("template") else "viewport pointer / key events","cases":[],"errors":[],"pass":false,"complete":false,"identity_origin":"packed manifest" if OS.has_feature("template") else "source files","resource_note":"Weak references are Resource objects, not measured VRAM."})
 	if DirAccess.make_dir_recursive_absolute(_directory) != OK:
 		get_tree().quit(2)
@@ -292,6 +293,8 @@ func _finish(reason: String = "") -> void:
 	background.add_child(label)
 	label.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	print(label.text)
+	if OS.get_cmdline_user_args().has("--bake-auto-exit"):
+		get_tree().quit(0 if _passed else 2)
 
 func _input(event: InputEvent) -> void:
 	if _finished and event is InputEventKey and event.pressed and not event.echo and (event.keycode == KEY_ESCAPE or event.physical_keycode == KEY_ESCAPE):

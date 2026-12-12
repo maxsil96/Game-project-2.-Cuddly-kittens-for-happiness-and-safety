@@ -3,6 +3,8 @@ extends Control
 ## prefix, padded packing and independent sibling replay as DATA compact.
 ## Never run a capture or readback during ordinary gameplay.
 const Shared = preload("res://tests/shared_graphics_compare.gd")
+const BakeRun = preload("res://tests/bake_diagnostic_run.gd")
+var _timing := BakeRun.new()
 const Generator = preload("res://tests/shell_bake_generate.gd")
 const Pixels = preload("res://tests/data_bake_diagnostic.gd")
 const Profile = preload("res://ui/instrumentation/sat_compact_profile.gd")
@@ -35,8 +37,12 @@ func _ready() -> void:
 	_output = Report.directory().path_join("sat_compact_bake_%s_%s_%d" % ["verify" if verify_only else "generate",Time.get_datetime_string_from_system(true).replace(":","-"),OS.get_process_id()])
 	_report = Report.metadata()
 	_report.merge({"protocol":"sat-compact-bake-v1","verify_only":verify_only,"complete":false,"profiles":[],"cases":[],"sources":Profile.source_hashes()})
+	var selection_error := _timing.configure(verify_only,P.IDS)
 	if DirAccess.make_dir_recursive_absolute(_output) != OK or _report.sources.is_empty():
 		_finish("Source identity or report directory unavailable")
+		return
+	if not selection_error.is_empty():
+		_finish(selection_error)
 		return
 	_fixture = Shared.new()
 	_fixture.test_mode = true
@@ -45,6 +51,8 @@ func _ready() -> void:
 	_fixture.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	_fixture.set_process_input(false)
 	_fixture.app.preferences.show_fps = false
+	_fixture.app.shell.set_fps_overlay_enabled(false)
+	_timing.configure_fixture(_fixture.app,_report)
 	get_viewport().gui_disable_input = true
 	await get_tree().create_timer(1.0).timeout
 	_physical = get_window().size
@@ -63,19 +71,19 @@ func _ready() -> void:
 
 func _input(event: InputEvent) -> void:
 	if event is InputEventKey and event.pressed and not event.echo and event.keycode == KEY_ESCAPE:
+		if not _complete:
+			_report["interrupted"] = true
+			_write_report(true)
 		get_tree().quit(0 if _complete else 2)
 
-func _write_report() -> void:
-	var file := FileAccess.open(_output.path_join("manifest.json"),FileAccess.WRITE)
-	if file != null:
-		file.store_string(JSON.stringify(_report,"\t"))
-		file.close()
+func _write_report(force: bool = false) -> void:
+	_timing.checkpoint(_report,_output.path_join("manifest.json"),force)
 
 func _finish(reason: String = "") -> void:
 	_complete = reason.is_empty()
 	_report["complete"] = _complete
 	_report["error"] = reason
-	_write_report()
+	_write_report(true)
 	var backdrop := ColorRect.new()
 	backdrop.color = Color("#15110b")
 	add_child(backdrop)
@@ -90,22 +98,32 @@ func _finish(reason: String = "") -> void:
 	get_viewport().gui_disable_input = false
 	if not _complete:
 		push_error(reason)
+	if _timing.auto_exit:
+		get_tree().quit(0 if _complete else 2)
 
 func _capture(frames: int = 4) -> Image:
+	var begin := Time.get_ticks_usec()
 	for i in range(frames):
 		await get_tree().process_frame
 	await RenderingServer.frame_post_draw
+	_timing.record("frame_wait",begin)
+	begin = Time.get_ticks_usec()
 	var image := get_viewport().get_texture().get_image()
+	_timing.record("framebuffer_readback",begin)
 	if image == null or image.is_empty() or image.get_size() != _physical or get_window().size != _physical or get_viewport_rect().size != _logical or not get_window().has_focus():
 		return null
+	begin = Time.get_ticks_usec()
 	image.convert(Image.FORMAT_RGBA8)
+	_timing.record("image_format",begin)
 	return image
 
 func _prepare(palette: String, context: Array) -> bool:
 	if is_instance_valid(_view):
 		_view.set_compact_bake_profile(null)
 	_fixture.app.preferences.palette = palette
+	var begin := Time.get_ticks_usec()
 	_error = _fixture.prepare_case({"page":context[0],"frozen":true,"rate":1})
+	_timing.record("fixture_prepare",begin)
 	if not _error.is_empty():
 		return false
 	_view = _fixture.app._satellite as Page
@@ -239,6 +257,8 @@ func _compare(palette: String, context: Array, controls: Dictionary, installed: 
 	_view.set_compact_bake_profile(profile)
 	var crops: Array[Rect2i] = installed.crops
 	var modes: Array = Profile.MODES.duplicate()
+	if _timing.tier == "quick":
+		modes = [BaseButton.DRAW_NORMAL,BaseButton.DRAW_PRESSED,BaseButton.DRAW_DISABLED]
 	modes.append(-1)
 	for mode in modes:
 		for indicator in ([false] if mode == -1 else [false,true]):
@@ -249,6 +269,7 @@ func _compare(palette: String, context: Array, controls: Dictionary, installed: 
 			var first_status := _view.compact_bake_status()
 			var settled := await _capture()
 			var settled_status := _view.compact_bake_status()
+			var compare_begin := Time.get_ticks_usec()
 			var worst_first := 0
 			var worst_settled := 0
 			var deltas := {}
@@ -260,6 +281,7 @@ func _compare(palette: String, context: Array, controls: Dictionary, installed: 
 				worst_first = maxi(worst_first,a)
 				worst_settled = maxi(worst_settled,b)
 			var outside: bool = native != null and first != null and settled != null and Generator.outside_bank_matches(first,native,crops) and Generator.outside_bank_matches(settled,native,crops)
+			_timing.record("pixel_compare",compare_begin)
 			var passed: bool = outside and worst_first <= 1 and worst_settled <= 1 and int(first_status.baked) == controls.size() and int(settled_status.baked) == controls.size()
 			_report.cases.append({"palette":palette,"context":context,"mode":mode,"indicator":indicator,"roles":deltas,
 				"first_max_delta":worst_first,"settled_max_delta":worst_settled,"outside_exact":outside,
@@ -298,7 +320,7 @@ func _run() -> void:
 	# Complete the generation and transient replay checks for every palette
 	# before writing any permanent assets.
 	var pending := {}
-	for palette in P.IDS:
+	for palette in _timing.selected_palettes(P.IDS):
 		var canonical := {}
 		var packed := {}
 		var profile: Resource

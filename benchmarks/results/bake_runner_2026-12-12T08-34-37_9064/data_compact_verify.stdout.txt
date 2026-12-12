@@ -1,0 +1,19 @@
+Godot Engine v4.7.2.stable.official.ed1daf0bf - https://godotengine.org
+OpenGL API OpenGL ES 3.0 (ANGLE 2.1.1 git hash: aaebda1c5a40) - Compatibility - Using Device: Google Inc. (Intel) - ANGLE (Intel, Intel(R) HD Graphics 505 (0x00005A84) Direct3D11 vs_5_0 ps_5_0, D3D11-30.0.101.1003)
+
+DATA COMPACT VERIFY: phosphor / data_dashboard
+DATA COMPACT VERIFY: phosphor / data_browser
+DATA COMPACT VERIFY: phosphor / data_reader
+DATA COMPACT VERIFY: phosphor / expanded_reader
+DATA COMPACT VERIFY: amber / data_dashboard
+DATA COMPACT VERIFY: amber / data_browser
+DATA COMPACT VERIFY: amber / data_reader
+DATA COMPACT VERIFY: amber / expanded_reader
+DATA COMPACT VERIFY: spacecraft_blue / data_dashboard
+DATA COMPACT VERIFY: spacecraft_blue / data_browser
+DATA COMPACT VERIFY: spacecraft_blue / data_reader
+DATA COMPACT VERIFY: spacecraft_blue / expanded_reader
+DATA COMPACT VERIFY: avionics_white / data_dashboard
+DATA COMPACT VERIFY: avionics_white / data_browser
+DATA COMPACT VERIFY: avionics_white / data_reader
+DATA COMPACT VERIFY: avionics_white / expanded_reader

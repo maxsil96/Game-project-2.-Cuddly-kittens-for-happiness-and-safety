@@ -150,7 +150,6 @@ class ReceiverMeters extends Control:
 	const NAMES := ["SIGNAL","NOISE","SNR"]
 	const MeterDraw = preload("res://ui/instrumentation/instrument_draw.gd")
 	const Typography = preload("res://ui/instrumentation/instrument_typography.gd")
-	const Recess = preload("res://ui/instrumentation/recessed_screen.gd")
 	var palette_id := "amber"
 	var values: Array = [null,null,null]
 	var thresholds := Vector2(3.0,6.0)
@@ -188,7 +187,7 @@ class ReceiverMeters extends Control:
 				if not display.is_empty():
 					var window: Rect2 = display.window
 					window.position += number_rect.position
-					Recess.draw_recess(self,window,palette_id,1.0)
+					# The enclosing receiver screen is the only physical recess.
 					if value == null:
 						MeterDraw.draw_centered_label(self,window,"--",muted,11)
 						MeterDraw.draw_centered_label(self,Rect2(Vector2(window.end.x+2,window.position.y),Vector2(number_rect.end.x-window.end.x-2,window.size.y)),units.strip_edges(),muted,10)

@@ -399,7 +399,7 @@ func _ready() -> void:
 	_report_scroll = ScrollContainer.new()
 	_report_scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
 	_normal.add_child(_report_scroll)
-	_place(_report_scroll,Rect2(14,216,346,76))
+	_place(_report_scroll,Rect2(14,216,346,72))
 	_report = _label(_report_scroll,"",11,"text")
 	_report.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	_report.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART

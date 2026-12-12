@@ -8067,6 +8067,11 @@ func _test_production_orbital_instruments() -> void:
 	page._nav_buttons["satellite_data"].pressed.emit()
 	await process_frame
 	check(app.page == "satellite_data" and app._satellite_data.terminal_id == "SAT-02", "SAT DATA preserves terminal")
+	check(app._satellite_data._holder.get_global_rect().grow(0.5).encloses(app._satellite_data._face.get_global_rect()),"SAT DATA authored face fits workspace")
+	check(not app._satellite_data._nav_buttons.has("communications") and not app._satellite_data._nav_buttons.has("satellite_data"),"SAT DATA omits redundant header caps")
+	for i in range(4):
+		var id: String = ["SAT-01","SAT-02","HF-01","VHF-01"][i]
+		check(app._satellite_data._nav_buttons[id].get_rect() == Rect2(632+float(i)*80,9,76,28),"SAT DATA shares fixed antenna selector slots")
 	app._satellite_data._nav_buttons["catalogue"].pressed.emit()
 	await process_frame
 	check(app.page == "catalogue" and app._catalogue._ids.size() == 22 and app._catalogue.selected_id == "LEO-017", "SAT DATA catalogue shortcut preserves configured target")
@@ -8103,6 +8108,11 @@ func _test_production_orbital_instruments() -> void:
 	check(app._catalogue.selected_id == "LEO-020", "SAT CTRL catalogue shortcut preserves configured target")
 	var catalogue = app._catalogue
 	check(catalogue._rows.size() == 12 and catalogue._page_count() == 2, "Catalogue fills twelve rows across two pages")
+	check(catalogue._holder.get_global_rect().grow(0.5).encloses(catalogue._face.get_global_rect()),"Catalogue authored face fits workspace")
+	check(not catalogue._nav_buttons.has("communications") and not catalogue._nav_buttons.has("catalogue"),"Catalogue omits redundant header caps")
+	for i in range(4):
+		var id: String = ["SAT-01","SAT-02","HF-01","VHF-01"][i]
+		check(catalogue._nav_buttons[id].get_rect() == Rect2(632+float(i)*80,9,76,28),"Catalogue shares fixed antenna selector slots")
 	catalogue.select_id("HEO-001")
 	check(catalogue._detail.text.contains("HEO") and catalogue._detail.text.contains("LEO-014") and catalogue.assignment_binding("SAT-01").is_empty() and catalogue._assignments["SAT-01"].text.contains("LONG RANGE"), "Known HEO record and crosslinks visible without ordinary dish assignment")
 	check(catalogue._prev.disabled and not catalogue._next.disabled and catalogue._rows[11].text.contains("LEO-010"), "First catalogue page exposes twelve entries")

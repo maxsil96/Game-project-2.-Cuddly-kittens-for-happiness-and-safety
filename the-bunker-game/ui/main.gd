@@ -946,12 +946,14 @@ func _render_page() -> void:
 		return
 	elif page == "catalogue":
 		_catalogue = CataloguePage.new(preferences.palette, _catalogue_selection, _catalogue_terminal)
+		_catalogue.vhf_available = station_session.state.vhf_link != null
 		_catalogue.size_flags_vertical = Control.SIZE_EXPAND_FILL
 		shell.content.add_child(_catalogue)
 		_catalogue.selection_changed.connect(_update_catalogue_slots)
 		_catalogue.assignment_requested.connect(_catalogue_assign.bind(_catalogue))
 		_catalogue.overview_requested.connect(_catalogue_overview.bind(_catalogue))
 		_catalogue.control_requested.connect(_catalogue_control.bind(_catalogue))
+		_catalogue.antenna_requested.connect(_navigate_antenna_control.bind(_catalogue))
 		_catalogue.data_requested.connect(_catalogue_control.bind(_catalogue, "satellite_data"))
 		_refresh_overview()
 		_update_status()
@@ -1051,6 +1053,7 @@ func _render_page() -> void:
 		return
 	elif page == "satellite_data":
 		_satellite_data = SatelliteDataPage.new(preferences.palette, _communications_selection)
+		_satellite_data.vhf_available = station_session.state.vhf_link != null
 		_satellite_data.size_flags_vertical = Control.SIZE_EXPAND_FILL
 		shell.content.add_child(_satellite_data)
 		_satellite_data.navigation_requested.connect(_navigate_satellite_instrument.bind(_satellite_data))
@@ -2794,7 +2797,7 @@ func _dispatch_satellite(slot: int) -> void:
 # Antenna control jumps change presentation context only. The render path
 # cancels previews and invalidates held bindings before detaching the page.
 func _navigate_antenna_control(id: String, source: Control) -> void:
-	if not ((page == "satellite" and source == _satellite) or (page in ["hf_link","vhf_link"] and source == _hf_link)):
+	if not ((page == "satellite" and source == _satellite) or (page == "satellite_data" and source == _satellite_data) or (page == "catalogue" and source == _catalogue) or (page in ["hf_link","vhf_link"] and source == _hf_link)):
 		return
 	var destination := ""
 	match id:
@@ -2815,7 +2818,7 @@ func _navigate_antenna_control(id: String, source: Control) -> void:
 func _navigate_satellite_instrument(instrument: String, id: String, source: Control) -> void:
 	if not ((page == "satellite" and source == _satellite) or (page == "satellite_data" and source == _satellite_data)):
 		return
-	if page == "satellite" and ((instrument == "satellite" and id in ["SAT-01","SAT-02"]) or (instrument == "hf_link" and id == "HF-01") or (instrument == "vhf_link" and id == "VHF-01")):
+	if (page == "satellite" and instrument == "satellite" and id in ["SAT-01","SAT-02"]) or (instrument == "hf_link" and id == "HF-01") or (instrument == "vhf_link" and id == "VHF-01"):
 		_navigate_antenna_control(id,source)
 		return
 	if instrument not in ["communications","satellite","satellite_data","catalogue"] or id not in ["SAT-01","SAT-02"]:

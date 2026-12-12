@@ -8,178 +8,95 @@ signal data_requested(terminal: String)
 const Palettes = preload("res://ui/palettes.gd")
 const CommandButton = preload("res://ui/command_button.gd")
 const PAGE_SIZE := 12
+const Recess = preload("res://ui/instrumentation/recessed_screen.gd")
+const CANVAS := Vector2(960,450)
+var vhf_available := true
+var _holder: Control
+var _face: Control
+var _header_status: Label
+signal antenna_requested(terminal: String)
 
-class Forecast extends Control:
-	const Colors = preload("res://ui/palettes.gd")
-	var palette := "amber"
-	var now := 0
-	var windows: Array = []
-	func _draw() -> void:
-		var ink := Colors.color(palette, "accent")
-		var border := Colors.color(palette, "border")
-		var muted := Colors.color(palette, "muted")
-		var width := maxf(1.0, size.x - 12.0)
-		draw_rect(Rect2(6, 9, width, 19), border, false)
-		for i in range(7):
-			var x := 6.0 + width * float(i) / 6.0
-			draw_line(Vector2(x, 8), Vector2(x, 31), border)
-			draw_string(get_theme_default_font(), Vector2(clampf(x - 8.0, 0.0, maxf(0.0, size.x - 25.0)), 43), "%dh" % (i * 2), HORIZONTAL_ALIGNMENT_LEFT, -1, 10, muted)
-		for window in windows:
-			var x := 6.0 + width * float(int(window.start) - now) / 43200.0
-			var length := width * float(int(window.end) - int(window.start)) / 43200.0
-			draw_rect(Rect2(x, 12, maxf(1.0, length), 13), ink)
-
-var selected_id := ""
-var terminal_id := "SAT-01"
-var _page := 0
-var _palette: String
-var _ids: Array[String] = []
-var _predictions: Dictionary = {}
-var _units: Dictionary = {}
-var _pair: Dictionary = {}
-var _long_range := false
-var _revision := 0
-var _now := 0
-var _record_provider: Callable
-var _rows: Array[CommandButton] = []
-var _page_label: Label
-var _title: Label
-var _detail: Label
-var _contact: Label
-var _forecast: Forecast
-var _result: Label
-var _assignments: Dictionary = {}
-var _nav_buttons: Dictionary = {}
-var _prev: CommandButton
-var _next: CommandButton
-
-func _init(palette: String, initial: String, terminal: String = "SAT-01") -> void:
-	_palette = palette
-	selected_id = initial
-	terminal_id = terminal if terminal in ["SAT-01", "SAT-02"] else "SAT-01"
-
-func _label(parent: Control, caption: String, font_size: int, role: String = "text") -> Label:
-	var label := Label.new()
-	label.text = caption
-	label.add_theme_font_size_override("font_size", font_size)
-	label.add_theme_color_override("font_color", Palettes.color(_palette, role))
-	parent.add_child(label)
-	return label
-
-func _button(parent: Control, caption: String) -> CommandButton:
-	var button := CommandButton.new()
-	button.text = caption
-	button.focus_mode = Control.FOCUS_NONE
-	button.clip_text = true
-	button.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	button.add_theme_font_size_override("font_size", 12)
-	parent.add_child(button)
-	for role in ["normal", "hover", "pressed", "disabled"]:
-		var style := button.get_theme_stylebox(role).duplicate() as StyleBox
-		style.content_margin_top = 2
-		style.content_margin_bottom = 2
-		button.add_theme_stylebox_override(role, style)
-	return button
-
-func _panel(parent: Control, ratio: float) -> VBoxContainer:
-	var panel := PanelContainer.new()
-	panel.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	panel.size_flags_stretch_ratio = ratio
-	parent.add_child(panel)
-	var stack := VBoxContainer.new()
-	stack.add_theme_constant_override("separation", 3)
-	panel.add_child(stack)
-	return stack
-
-func _request_control() -> void:
-	control_requested.emit(terminal_id)
-
-func _request_data() -> void:
-	data_requested.emit(terminal_id)
-
-func _select_terminal(terminal: String) -> void:
-	if terminal not in ["SAT-01", "SAT-02"] or terminal == terminal_id:
-		return
-	terminal_id = terminal
-	_update_navigation()
-	_update()
-	selection_changed.emit()
-
-func _update_navigation() -> void:
-	for id in ["SAT-01", "SAT-02"]:
-		var button: CommandButton = _nav_buttons[id]
-		button.disabled = id == terminal_id
-		button.set_command_binding([] if button.disabled else ["terminal", id])
-	_nav_buttons["satellite"].set_command_binding(["control", terminal_id])
-	_nav_buttons["satellite_data"].set_command_binding(["data", terminal_id])
+# Keep the existing held-binding CommandButton contract; only its
+# visible skin is the shared compact instrument cap.
+class BoundCap extends "res://ui/command_button.gd":
+	const Draw = preload("res://ui/instrumentation/instrument_draw.gd")
+	const P = preload("res://ui/palettes.gd")
+	var palette_id := "amber"
+	var indicator_on := false
+	var lamp := false
+	func _request_antenna(id: String) -> void:
+	antenna_requested.emit(id)
 
 func _ready() -> void:
-	add_theme_constant_override("separation", 4)
-	var nav := HBoxContainer.new()
-	nav.add_theme_constant_override("separation", 4)
-	add_child(nav)
-	for item in [["COMMS", "communications"], ["SAT CTRL", "satellite"], ["SAT DATA", "satellite_data"], ["CATALOGUE", "catalogue"]]:
-		var button := _button(nav, item[0])
-		button.disabled = item[1] == "catalogue"
-		button.add_theme_stylebox_override("disabled", Palettes.style(_palette, "active_bg", "accent"))
-		button.add_theme_color_override("font_disabled_color", Palettes.color(_palette, "text_bright"))
+	_holder = Control.new()
+	_holder.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_holder.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	add_child(_holder)
+	_face = Control.new()
+	_face.size = CANVAS
+	_face.texture_filter = CanvasItem.TEXTURE_FILTER_LINEAR
+	_holder.add_child(_face)
+	_face.draw.connect(_paint_face)
+	_holder.resized.connect(_fit)
+	_fit()
+	_fixed_label(_face,Rect2(12,6,452,20),"ORBITAL CATALOGUE",16,"text_bright")
+	_header_status = _fixed_label(_face,Rect2(12,26,452,14),"",10,"muted")
+	var items := [["SAT CTRL","satellite"],["SAT DATA","satellite_data"],["SAT-01","SAT-01"],["SAT-02","SAT-02"],["HF-01","HF-01"],["VHF-01","VHF-01"]]
+	for i in range(items.size()):
+		var item: Array = items[i]
+		var button := _button(_face,item[0],Rect2(472+float(i)*80,9,76,28))
 		_nav_buttons[item[1]] = button
-	_nav_buttons["communications"].set_command_binding(["comms"])
-	_nav_buttons["communications"].command_pressed.connect(func() -> void: overview_requested.emit())
+		if i >= 4:
+			button.disabled = item[1] == "VHF-01" and not vhf_available
+			button.command_pressed.connect(_request_antenna.bind(item[1]))
+		elif i >= 2:
+			button.command_pressed.connect(_select_terminal.bind(item[1]))
 	_nav_buttons["satellite"].command_pressed.connect(_request_control)
 	_nav_buttons["satellite_data"].command_pressed.connect(_request_data)
-	nav.add_child(VSeparator.new())
-	for terminal in ["SAT-01", "SAT-02"]:
-		var button := _button(nav, terminal)
-		button.clip_text = false
-		button.size_flags_horizontal = Control.SIZE_FILL
-		button.add_theme_stylebox_override("disabled", Palettes.style(_palette, "active_bg", "accent"))
-		button.add_theme_color_override("font_disabled_color", Palettes.color(_palette, "text_bright"))
-		button.command_pressed.connect(_select_terminal.bind(terminal))
-		_nav_buttons[terminal] = button
 	_update_navigation()
-	var body := HBoxContainer.new()
-	body.size_flags_vertical = Control.SIZE_EXPAND_FILL
-	add_child(body)
-	var left := _panel(body, 1.0)
-	_label(left, "// KNOWN ORBITAL OBJECTS", 14, "accent")
-	_label(left, "DESIGNATION    PREDICTED CONTACT", 11, "muted")
+	_fixed_label(_face,Rect2(12,49,388,18),"KNOWN ORBITAL OBJECTS",11,"muted")
+	_fixed_label(_face,Rect2(18,73,376,16),"DESIGNATION / PREDICTED CONTACT",10,"muted")
 	for i in range(PAGE_SIZE):
-		var row := _button(left, "")
+		var row := _button(_face,"",Rect2(18,91+float(i)*22,376,22),false)
 		row.alignment = HORIZONTAL_ALIGNMENT_LEFT
-		row.custom_minimum_size.y = 23
-		row.size_flags_vertical = Control.SIZE_EXPAND_FILL
 		row.command_pressed.connect(_select_row.bind(i))
 		_rows.append(row)
-	var pager := HBoxContainer.new()
-	left.add_child(pager)
-	_prev = _button(pager, "PREV")
+	_prev = _button(_face,"PREV",Rect2(12,370,102,28))
 	_prev.command_pressed.connect(change_page.bind(-1))
-	_page_label = _label(pager, "--", 11, "muted")
-	_next = _button(pager, "NEXT")
+	_page_label = _fixed_label(_face,Rect2(118,370,176,28),"--",11,"muted")
+	_page_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	_next = _button(_face,"NEXT",Rect2(298,370,102,28))
 	_next.command_pressed.connect(change_page.bind(1))
-	var right := _panel(body, 1.25)
-	_title = _label(right, "// OBJECT RECORD", 15, "accent")
-	_detail = _label(right, "", 12)
+	_title = _fixed_label(_face,Rect2(422,49,526,18),"OBJECT RECORD",11,"muted")
+	_detail = _fixed_label(_face,Rect2(428,76,514,200),"",12)
+	_detail.vertical_alignment = VERTICAL_ALIGNMENT_TOP
 	_detail.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	right.add_child(HSeparator.new())
-	_contact = _label(right, "", 12, "text_bright")
-	_label(right, "// LOCAL PREDICTION / NEXT 12 H", 11, "muted")
+	_contact = _fixed_label(_face,Rect2(428,278,514,18),"",12,"text_bright")
+	_fixed_label(_face,Rect2(422,302,526,16),"LOCAL PREDICTION / NEXT 12 H",11,"muted")
 	_forecast = Forecast.new()
 	_forecast.palette = _palette
-	_forecast.custom_minimum_size.y = 48
-	right.add_child(_forecast)
-	var spacer := Control.new()
-	spacer.size_flags_vertical = Control.SIZE_EXPAND_FILL
-	right.add_child(spacer)
-	var actions := HBoxContainer.new()
-	right.add_child(actions)
-	for terminal in ["SAT-01", "SAT-02"]:
-		var button := _button(actions, "ASSIGN " + terminal)
+	_face.add_child(_forecast)
+	_place(_forecast,Rect2(428,322,514,44))
+	for i in range(2):
+		var terminal: String = ["SAT-01","SAT-02"][i]
+		var button := _button(_face,"ASSIGN "+terminal,Rect2(422+float(i)*266,370,260,28))
 		button.command_pressed.connect(assign.bind(terminal))
 		_assignments[terminal] = button
-	_result = _label(self, "KNOWN DIRECTORY / PREDICTIONS, NOT RF OBSERVATIONS", 12, "muted")
+	_result = _fixed_label(_face,Rect2(11,419,938,20),"KNOWN DIRECTORY / PREDICTIONS, NOT RF OBSERVATIONS",11,"muted")
 	_result.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
+
+func _fit() -> void:
+	var factor := maxf(0.001,minf(_holder.size.x/CANVAS.x,_holder.size.y/CANVAS.y))
+	_face.scale = Vector2.ONE*factor
+	_face.position = ((_holder.size-CANVAS*factor)*0.5).round()
+
+func _paint_face() -> void:
+	for rect in [Rect2(4,4,952,38),Rect2(4,47,404,359),Rect2(414,47,542,359)]:
+		_face.draw_rect(rect,Recess.fascia_ink(_palette))
+		_face.draw_rect(rect,Palettes.color(_palette,"border"),false)
+	for rect in [Rect2(12,69,388,294),Rect2(422,69,526,231),Rect2(422,319,526,48)]:
+		Recess.draw_recess(_face,rect,_palette,2.0,true)
+	Recess.draw_recess(_face,Rect2(4,412,952,34),_palette,1.0)
 
 func refresh(snapshot: Dictionary, revision: int, now: int, provider: Callable) -> void:
 	_now = now
@@ -272,7 +189,7 @@ func _update() -> void:
 		row.disabled = id.is_empty()
 		row.set_command_binding([] if id.is_empty() else [id, _revision])
 		row.text = "--" if id.is_empty() else "%s %-9s  %s %s" % [">" if id == selected_id else " ", id, "LOS" if contact.visible else "AOS", _duration(contact.seconds_remaining if contact.visible else contact.seconds_to_start)]
-		var style := _register_style("active_bg" if id == selected_id and not id.is_empty() else "panel", "accent" if id == selected_id and not id.is_empty() else "border", true)
+		var style := _register_style("active_bg" if id == selected_id and not id.is_empty() else "background", "accent" if id == selected_id and not id.is_empty() else "background", true,true)
 		if not row.has_theme_stylebox_override("normal") or row.get_theme_stylebox("normal") != style:
 			row.add_theme_stylebox_override("normal", style)
 	_page_label.text = "%02d/%02d  · %d KNOWN" % [_page + 1, _page_count(), _ids.size()]

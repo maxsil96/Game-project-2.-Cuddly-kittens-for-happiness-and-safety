@@ -20,6 +20,7 @@ const FEEDBACK_FRAME := Rect2(4,412,952,34)
 signal command_requested(command: Dictionary)
 signal slots_changed
 signal overview_requested
+signal antenna_requested(terminal: String)
 
 class LinkPath extends Control:
 	signal rack_requested
@@ -183,6 +184,9 @@ class ReceiverMeters extends Control:
 
 var palette_id: String
 var radio_id: String
+var vhf_available := true
+var _nav_buttons: Dictionary = {}
+var _header_title: Label
 var _radio_binding: Array = []
 var _snapshot: Dictionary = {}
 var _headline: Label
@@ -264,6 +268,24 @@ func _button(parent: Control, rect: Rect2, tactile: bool = true) -> Button:
 	b.pressed.connect(_release.bind(b))
 	return b
 
+func _fixed_navigation(key: String, caption: String, x: float, selected: bool, available: bool, action: Callable) -> void:
+	var button := Cap.new()
+	button.palette_id = palette_id
+	button.text = caption
+	button.clip_text = true
+	button.focus_mode = Control.FOCUS_NONE
+	button.disabled = selected or not available
+	button.lamp = selected
+	button.indicator_on = selected
+	button.add_theme_font_size_override("font_size",11)
+	_face.add_child(button)
+	_place(button,Rect2(x,9,76,28))
+	button.pressed.connect(action)
+	_nav_buttons[key] = button
+
+func _request_antenna(terminal: String) -> void:
+	antenna_requested.emit(terminal)
+
 func _ready() -> void:
 	_holder = Control.new()
 	_holder.size_flags_horizontal = Control.SIZE_EXPAND_FILL
@@ -276,16 +298,15 @@ func _ready() -> void:
 	_face.draw.connect(_paint_face)
 	_holder.resized.connect(_fit)
 	_fit()
-	var back := Cap.new()
-	back.palette_id = palette_id
-	back.text = "COMMS"
-	back.focus_mode = Control.FOCUS_NONE
-	back.add_theme_font_size_override("font_size",11)
-	_face.add_child(back)
-	_place(back,Rect2(856,9,92,28))
-	back.pressed.connect(func() -> void: overview_requested.emit())
-	_fixed_label(_face,Rect2(12,5,832,18),radio_id+" / "+("HF LINK CONTROL" if radio_id == "HF-01" else "VHF REGIONAL CONTROL"),16,"text_bright")
-	_headline = _fixed_label(_face,Rect2(12,23,832,16),"",11,"text")
+	_fixed_navigation("communications","COMMS",472.0,false,true,func(): overview_requested.emit())
+	_fixed_navigation("ctrl","CTRL",552.0,true,true,func(): pass)
+	var terminals := ["SAT-01","SAT-02","HF-01","VHF-01"]
+	for i in range(terminals.size()):
+		var terminal: String = terminals[i]
+		_fixed_navigation(terminal,terminal,632.0+float(i)*80.0,terminal == radio_id,terminal != "VHF-01" or vhf_available,_request_antenna.bind(terminal))
+	# Two-line heading centered as a group within the 38-unit fascia.
+	_header_title = _fixed_label(_face,Rect2(12,6,448,20),radio_id+" / "+("HF LINK CONTROL" if radio_id == "HF-01" else "VHF REGIONAL CONTROL"),16,"text_bright")
+	_headline = _fixed_label(_face,Rect2(12,26,448,14),"",10,"text")
 	_headline.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
 	_path = LinkPath.new()
 	_path.palette_id = palette_id

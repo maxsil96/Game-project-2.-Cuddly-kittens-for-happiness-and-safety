@@ -1027,16 +1027,19 @@ func _render_page() -> void:
 			_render()
 			return
 		_hf_link = HFLinkPage.new(preferences.palette,terminal)
+		_hf_link.vhf_available = station_session.state.vhf_link != null
 		_hf_link.size_flags_vertical = Control.SIZE_EXPAND_FILL
 		shell.content.add_child(_hf_link)
 		_hf_link.command_requested.connect(_hf_pointer_command.bind(_hf_link))
 		_hf_link.overview_requested.connect(_hf_overview_requested.bind(_hf_link))
+		_hf_link.antenna_requested.connect(_navigate_antenna_control.bind(_hf_link))
 		_hf_link.slots_changed.connect(_update_hf_slots)
 		_refresh_overview()
 		_update_status()
 		return
 	elif page == "satellite":
 		_satellite = SatellitePage.new(preferences.palette, _communications_selection)
+		_satellite.vhf_available = station_session.state.vhf_link != null
 		_satellite.show_leo = _satellite_show_leo
 		_satellite.size_flags_vertical = Control.SIZE_EXPAND_FILL
 		shell.content.add_child(_satellite)
@@ -2788,8 +2791,32 @@ func _dispatch_satellite(slot: int) -> void:
 		return
 	_satellite.execute_command(command)
 
+# Antenna control jumps change presentation context only. The render path
+# cancels previews and invalidates held bindings before detaching the page.
+func _navigate_antenna_control(id: String, source: Control) -> void:
+	if not ((page == "satellite" and source == _satellite) or (page in ["hf_link","vhf_link"] and source == _hf_link)):
+		return
+	var destination := ""
+	match id:
+		"SAT-01", "SAT-02":
+			destination = "satellite"
+		"HF-01", "VHF-01":
+			if station_session.state.terrestrial_radio(id) == null:
+				return
+			destination = "hf_link" if id == "HF-01" else "vhf_link"
+		_:
+			return
+	if page == destination and _communications_selection == id:
+		return
+	_communications_selection = id
+	page = destination
+	_render()
+
 func _navigate_satellite_instrument(instrument: String, id: String, source: Control) -> void:
 	if not ((page == "satellite" and source == _satellite) or (page == "satellite_data" and source == _satellite_data)):
+		return
+	if page == "satellite" and ((instrument == "satellite" and id in ["SAT-01","SAT-02"]) or (instrument == "hf_link" and id == "HF-01") or (instrument == "vhf_link" and id == "VHF-01")):
+		_navigate_antenna_control(id,source)
 		return
 	if instrument not in ["communications","satellite","satellite_data","catalogue"] or id not in ["SAT-01","SAT-02"]:
 		return

@@ -256,6 +256,8 @@ var _contact_columns: Array = []
 var _operation := ""
 var palette_id: String
 var terminal_id: String
+var vhf_available := true
+var _header_title: Label
 var _nav_buttons: Dictionary = {}
 var _unit: Dictionary = {}
 var _pair: Dictionary = {}
@@ -393,13 +395,13 @@ func _fixed_control(parent: Control, rect: Rect2, compact: bool = true) -> Butto
 	button.pressed.connect(_release_control.bind(button))
 	return button
 
-func _fixed_navigation(rect: Rect2, caption: String, instrument: String, id: String, key: String, selected: bool) -> void:
+func _fixed_navigation(rect: Rect2, caption: String, instrument: String, id: String, key: String, selected: bool, available: bool = true) -> void:
 	var button := Cap.new()
 	button.palette_id = palette_id
 	button.text = caption
 	button.clip_text = true
 	button.focus_mode = Control.FOCUS_NONE
-	button.disabled = selected
+	button.disabled = selected or not available
 	button.lamp = selected
 	button.indicator_on = selected
 	button.add_theme_font_size_override("font_size",11)
@@ -422,11 +424,13 @@ func _ready() -> void:
 	_face.draw.connect(_paint_face)
 	_holder.resized.connect(_fit)
 	_fit()
-	var nav := [["COMMS","communications",terminal_id,"communications"],["CTRL","satellite",terminal_id,"satellite"],["SAT DATA","satellite_data",terminal_id,"satellite_data"],["CATALOGUE","catalogue",terminal_id,"catalogue"],["SAT-01","satellite","SAT-01","SAT-01"],["SAT-02","satellite","SAT-02","SAT-02"]]
+	var nav := [["COMMS","communications",terminal_id,"communications"],["CTRL","satellite",terminal_id,"satellite"],["SAT DATA","satellite_data",terminal_id,"satellite_data"],["CATALOGUE","catalogue",terminal_id,"catalogue"],["SAT-01","satellite","SAT-01","SAT-01"],["SAT-02","satellite","SAT-02","SAT-02"],["HF-01","hf_link","HF-01","HF-01"],["VHF-01","vhf_link","VHF-01","VHF-01"]]
 	for i in range(nav.size()):
 		var entry: Array = nav[i]
-		_fixed_navigation(Rect2(450+float(i)*84,9,80,28),entry[0],entry[1],entry[2],entry[3],entry[3] in ["satellite",terminal_id])
-	_headline = _fixed_label(_face,Rect2(12,24,430,15),"",10,"text_bright")
+		_fixed_navigation(Rect2(312+float(i)*80,9,76,28),entry[0],entry[1],entry[2],entry[3],entry[3] in ["satellite",terminal_id],entry[3] != "VHF-01" or vhf_available)
+	_header_title = _fixed_label(_face,Rect2(12,6,292,20),terminal_id+" / ANTENNA CONTROL",16,"text_bright")
+	_headline = _fixed_label(_face,Rect2(12,26,292,14),"",10,"text_bright")
+	_headline.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
 	_rack_box = _path_box(_face)
 	_rack_box.pressed.connect(_open_rack)
 	_local_wire = _fixed_label(_face,Rect2(549,PATH_NODE_Y,18,27),"",8,"muted")
@@ -566,7 +570,6 @@ func _recess(target: CanvasItem,rect: Rect2,shallow: bool = false) -> void:
 
 func _paint_face() -> void:
 	_frame(_face,Rect2(4,4,952,38))
-	_printed(_face,Rect2(12,5,430,20),terminal_id+" / ANTENNA CONTROL",16,"text_bright")
 	_frame(_face,PATH)
 	_frame(_face,PLOT,"SKY POSITION / PREDICTED CONTACTS")
 	_recess(_face,SKY_DISPLAY)

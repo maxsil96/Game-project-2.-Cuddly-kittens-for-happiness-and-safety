@@ -195,7 +195,7 @@ The authored COMMS overview and modernized SAT CTRL are implemented and owner-ac
 | Instrument | Direction |
 | --- | --- |
 | SAT CTRL | Implemented and owner-accepted live three-column instrument; see [SAT CTRL](#sat-ctrl) for the actual composition and workflows. Final pointing glyph remains provisional; targeted rendered/performance verification remains. |
-| HF/VHF controls | First live modernization uses one shared 960 × 450 composition: configuration/acquisition, calibrated scalar receiver instruments, exchange/query and retained report. See [HF LINK](#hf-link). Preserve independent identity and native command binding; rendered review pending. Direct HF/VHF switching remains a possible later refinement. |
+| HF/VHF controls | First live modernization uses one shared 960 × 450 composition: configuration/acquisition, calibrated scalar receiver instruments, exchange/query and retained report. See [HF LINK](#hf-link). Independent identity and native command binding retained; first composition accepted. Shared four-antenna control navigation implemented; header refinement awaits rendered review. |
 | SAT DATA | Retain the screen for detailed capacity/traffic, diagnostic upload and retained acknowledgment records while routine session operations remain accessible in SAT CTRL. Reevaluate removal only after the new antenna instruments and NETWORK / ACTIVITY mature. Any removal requires explicit approval and equivalent access to SEND DIAG, acknowledgment, registration/traffic, rack assign/clear, LR identity, pointer/MFD navigation and save-return behavior at 1024 × 600. |
 | CATALOGUE / EQUIP | Retain secondary orbital directory and full POST/equipment diagnostics. Modest visual consistency work later; no new catalogue or maintenance mechanics. |
 
@@ -384,7 +384,7 @@ Actual generated weather observations/forecasts, environmental simulation, autom
 
 ## Detailed communications instruments
 
-Detailed instruments expose deeper observations, controls and retained records without inventing simulation behavior. SAT CTRL, SAT DATA and the shared HF LINK/VHF CTRL instrument are implemented. SAT CTRL/DATA and CATALOGUE share COMMS/CTRL/DATA/CATALOGUE navigation and SAT-01/02 terminal selection; explicit jumps retain the terminal, discard pending previews and do not interrupt simulation. COMMS returns with that terminal selected. Shared hierarchy and shortcuts belong to [MFD_INTERFACE.md](MFD_INTERFACE.md). No popup menu or speculative universal instrument framework is required.
+Detailed instruments expose deeper observations, controls and retained records without inventing simulation behavior. SAT CTRL, SAT DATA and the shared HF LINK/VHF CTRL instrument are implemented. SAT CTRL and HF/VHF CTRL share the same rightmost SAT-01/SAT-02/HF-01/VHF-01 selection slots, with the current antenna illuminated and unavailable legacy VHF inactive. COMMS and CTRL remain local; SAT DATA and CATALOGUE appear only in the satellite control header. SAT DATA and CATALOGUE retain their existing satellite navigation. Explicit jumps choose the requested terminal, discard pending previews and do not interrupt simulation. COMMS returns with that terminal selected. Shared hierarchy and shortcuts belong to [MFD_INTERFACE.md](MFD_INTERFACE.md). No popup menu or speculative universal instrument framework is required.
 
 ### SAT CTRL
 

@@ -7944,6 +7944,8 @@ func _test_hf_instrument() -> void:
 	var now: int = state.scenario_seconds()
 	check(page._meters.values == [null,null,null] and page._connect_button.disabled, "Initial tuned receiver has no fabricated measurement or processor")
 	check(page._face.size == Vector2(960,450) and page._holder.get_global_rect().grow(0.5).encloses(page._face.get_global_rect()),"Shared radio instrument fits authored workspace")
+	check(page._nav_buttons["HF-01"].disabled and page._nav_buttons["HF-01"].indicator_on and page._nav_buttons["VHF-01"].disabled and not page._nav_buttons["VHF-01"].indicator_on,"Legacy HF indicates current antenna and unavailable VHF without false selected lamp")
+	check(not page._nav_buttons.has("catalogue") and not page._nav_buttons.has("satellite_data"),"Terrestrial header omits satellite-only actions")
 	check(page.CONFIG_FRAME.encloses(page.CONFIG_SCREEN) and page.CONFIG_FRAME.encloses(page.ACQUISITION_SCREEN) and page.RECEIVER_SCREEN.grow(-4).encloses(Rect2(page._meters.position,page._meters.size)),"HF/VHF configuration and receiver screen geometry")
 	check(not page.CONFIG_FRAME.intersects(page.RECEIVER_FRAME) and not page.RECEIVER_FRAME.intersects(page.EXCHANGE_FRAME),"Three radio fascia areas are disjoint")
 	check(Rect2(page._normal.position,page._normal.size) == page.EXCHANGE_FRAME and Rect2(page._register.position,page._register.size) == page.EXCHANGE_FRAME,"Radio preview replaces only exchange/report area")
@@ -10032,10 +10034,32 @@ func _test_authored_playable_map() -> void:
 		check(state.hf_link.readings().channel != before and app._hf_link._choice_key.is_empty() and not app._hf_link._register.visible, "Authored HF immediate channel cycling")
 		check(state.hf_link.readings().channel in radio.channels, "HF cycles known targets only")
 	var hf_channel: String = state.hf_link.readings().channel
-	app.page = "vhf_link"
-	app._render()
+	var nav_time: int = state.scenario_seconds()
+	var hf_page = app._hf_link
+	check(hf_page._nav_buttons["HF-01"].disabled and not hf_page._nav_buttons["VHF-01"].disabled,"Authored HF header selects current radio and enables VHF")
+	_comms_button(hf_page._rack_button)
+	_comms_button(hf_page._choice_rows[0])
+	check(hf_page._register.visible,"Radio navigation fixture has uncommitted preview")
+	_comms_button(hf_page._nav_buttons["SAT-01"])
+	check(app.page == "satellite" and app._satellite.terminal_id == "SAT-01" and state.hf_link.assigned_rack().is_empty(),"HF to SAT-01 jump discards pending rack without applying it")
+	var sat_page = app._satellite
+	check(sat_page._nav_buttons.has("satellite_data") and sat_page._nav_buttons.has("catalogue"),"Satellite header retains satellite-only actions")
+	for i in range(4):
+		var id: String = ["SAT-01","SAT-02","HF-01","VHF-01"][i]
+		var expected := Rect2(632+float(i)*80,9,76,28)
+		check(sat_page._nav_buttons[id].get_rect() == expected,"SAT CTRL antenna selection uses shared rightmost slots")
+	_comms_button(sat_page._nav_buttons["SAT-02"])
+	check(app.page == "satellite" and app._satellite.terminal_id == "SAT-02","Direct dish switch preserves selected terminal")
+	_comms_button(app._satellite._nav_buttons["HF-01"])
+	check(app.page == "hf_link" and app._hf_link.radio_id == "HF-01" and app._hf_link._choice_key.is_empty() and state.hf_link.readings().channel == hf_channel,"Satellite to HF restores committed radio, not preview")
+	_comms_button(app._hf_link._nav_buttons["VHF-01"])
 	await process_frame
 	var vhf_page = app._hf_link
+	check(state.scenario_seconds() == nav_time,"Antenna header navigation does not advance simulation")
+	for i in range(4):
+		var id: String = ["SAT-01","SAT-02","HF-01","VHF-01"][i]
+		check(vhf_page._nav_buttons[id].get_rect() == Rect2(632+float(i)*80,9,76,28),"Radio antenna selector matches SAT CTRL geometry")
+	check(vhf_page._nav_buttons["VHF-01"].disabled and vhf_page._nav_buttons["VHF-01"].indicator_on and not vhf_page._nav_buttons["HF-01"].disabled,"VHF current-terminal indicator and direct HF access")
 	check(vhf_page.radio_id == "VHF-01" and vhf_page._headline.text.begins_with("VHF-01"), "Shared instrument renders independent VHF owner")
 	var vhf_before: String = state.vhf_link.readings().channel
 	_comms_button(vhf_page._channel_button)
@@ -10051,6 +10075,11 @@ func _test_authored_playable_map() -> void:
 	_comms_button(vhf_page._query_button)
 	app.station_session.advance(10.0)
 	check(not state.vhf_link.readings().last_report.is_empty() and vhf_page._report_header.text.contains(state.vhf_link.readings().channel), "VHF received report source")
+	_comms_button(vhf_page._nav_buttons["HF-01"])
+	check(app.page == "hf_link" and state.vhf_link.is_linked(),"Leaving VHF through antenna selector preserves active link")
+	_comms_button(app._hf_link._nav_buttons["VHF-01"])
+	vhf_page = app._hf_link
+	check(vhf_page._snapshot.active and vhf_page._report_header.text.contains(state.vhf_link.readings().channel),"Returning to VHF preserves active link and retained report")
 	_comms_button(vhf_page._connect_button)
 	check(not state.vhf_link.active() and not state.vhf_link.readings().last_report.is_empty(), "VHF drop retains report")
 	vhf_page.overview_requested.emit()

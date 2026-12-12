@@ -187,9 +187,13 @@ class SkyPlot extends Control:
 			draw_string(font, label_pos, caption, HORIZONTAL_ALIGNMENT_LEFT, -1, 11, color)
 		if unit.get("azimuth_deg") != null and unit.get("elevation_deg") != null:
 			var actual := _point(unit.azimuth_deg, unit.elevation_deg, center, radius)
-			draw_rect(Rect2(actual - Vector2(6, 6), Vector2(12, 12)), bright, false, 2.0)
-			draw_line(actual - Vector2(10, 0), actual + Vector2(10, 0), bright)
-			draw_line(actual - Vector2(0, 10), actual + Vector2(0, 10), bright)
+			_draw_actual_pointing(actual,bright)
+
+	# Workshop variations override the glyph, not the projection or hit tests.
+	func _draw_actual_pointing(actual: Vector2, bright: Color) -> void:
+		draw_rect(Rect2(actual - Vector2(6, 6), Vector2(12, 12)), bright, false, 2.0)
+		draw_line(actual - Vector2(10, 0), actual + Vector2(10, 0), bright)
+		draw_line(actual - Vector2(0, 10), actual + Vector2(0, 10), bright)
 
 var palette_id: String
 var terminal_id: String

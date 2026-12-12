@@ -13,6 +13,11 @@ func _ready() -> void:
 		fixture.add_item(caption)
 	fixture.add_theme_font_size_override("font_size",12)
 	toolbar.add_child(fixture)
+	var symbol := OptionButton.new()
+	for caption in ["A / BRACKET RETICLE","B / OPEN CHEVRONS","C / APERTURE RING","D / ORIGINAL REFERENCE"]:
+		symbol.add_item(caption)
+	symbol.add_theme_font_size_override("font_size",12)
+	toolbar.add_child(symbol)
 	var note := Label.new()
 	note.text = "SAT CTRL / THREE-COLUMN CONSOLE     //     SYNTHETIC READINGS"
 	note.add_theme_font_size_override("font_size",11)
@@ -30,6 +35,7 @@ func _ready() -> void:
 	holder.resized.connect(_fit.bind(holder))
 	_fit(holder)
 	fixture.item_selected.connect(sample.set_fixture)
+	symbol.item_selected.connect(sample.set_symbol)
 	var footer := Label.new()
 	footer.text = "DEV ONLY / live sky-plot painter with authored fictional observations. SAT-01/02, target repeat-selection and NET preview can be inspected; other caps show local feedback only. No station actions. Scroll to inspect the full specimen."
 	footer.add_theme_font_size_override("font_size",11)
@@ -45,6 +51,44 @@ func set_palette(id: String) -> void:
 	palette_id = id
 	if is_instance_valid(sample):
 		sample.set_palette(id)
+
+# The shared plot still owns contact geometry, input and the retained grid.
+class StudySky extends "res://ui/satellite_page.gd".SkyPlot:
+	var symbol := 0
+
+	func _draw_actual_pointing(at: Vector2, ink: Color) -> void:
+		match symbol:
+			0:
+				for x in [-1,1]:
+					for y in [-1,1]:
+						var corner := at+Vector2(x*9,y*9)
+						draw_polyline(PackedVector2Array([corner-Vector2(x*5,0),corner,corner-Vector2(0,y*5)]),ink,1.5,true)
+				draw_circle(at,1.4,ink)
+			1:
+				for side in [-1,1]:
+					draw_polyline(PackedVector2Array([at+Vector2(side*11,-6),at+Vector2(side*5,0),at+Vector2(side*11,6)]),ink,1.6,true)
+				draw_line(at+Vector2(0,-4),at+Vector2(0,4),ink,1.2,true)
+			2:
+				for i in range(4):
+					var angle := float(i)*PI*0.5
+					draw_arc(at,10.0,angle+0.20,angle+PI*0.5-0.20,10,ink,1.5,true)
+					draw_line(at+Vector2.from_angle(angle)*12,at+Vector2.from_angle(angle)*15,ink,1.2,true)
+				draw_circle(at,1.4,ink)
+			_:
+				super._draw_actual_pointing(at,ink)
+
+	func _draw() -> void:
+		super._draw()
+		var ink := Colors.color(palette_id,"muted")
+		var font := get_theme_default_font()
+		var y := size.y-25
+		draw_circle(Vector2(8,y-4),3.0,ink)
+		draw_string(font,Vector2(16,y),"LEO / IN VIEW",HORIZONTAL_ALIGNMENT_LEFT,-1,9,ink)
+		draw_polyline(PackedVector2Array([Vector2(8,y+5),Vector2(12,y+9),Vector2(8,y+13),Vector2(4,y+9),Vector2(8,y+5)]),ink,1.0,true)
+		draw_string(font,Vector2(16,y+13),"HEO / HOLLOW: AOS",HORIZONTAL_ALIGNMENT_LEFT,-1,9,ink)
+		_draw_actual_pointing(Vector2(size.x-104,y-4),ink)
+		draw_string(font,Vector2(size.x-85,y),"POINTING",HORIZONTAL_ALIGNMENT_LEFT,-1,9,ink)
+		draw_string(font,Vector2(size.x-106,y+13),"TERRAIN / 10 DEG FLOOR",HORIZONTAL_ALIGNMENT_LEFT,-1,8,ink)
 
 class ControlStudy:
 	extends Control
@@ -79,7 +123,8 @@ class ControlStudy:
 	var show_leo := true
 	var generation := 0
 	var feedback := "COMMAND CHANNEL READY / STUDY ONLY"
-	var sky: Satellite.SkyPlot
+	var sky: StudySky
+	var symbol := 0
 	var caps: Array[Button] = []
 	var contact_rows: Array[Button] = []
 	var contacts: Array[Dictionary] = []
@@ -87,7 +132,8 @@ class ControlStudy:
 	func _ready() -> void:
 		texture_filter = CanvasItem.TEXTURE_FILTER_NEAREST
 		mouse_filter = Control.MOUSE_FILTER_STOP
-		sky = Satellite.SkyPlot.new()
+		sky = StudySky.new()
+		sky.symbol = symbol
 		sky.position = SKY_DISPLAY.position+Vector2(4,3)
 		sky.size = SKY_DISPLAY.size-Vector2(8,7)
 		sky.palette_id = palette_id
@@ -105,6 +151,11 @@ class ControlStudy:
 		rack_preview = false
 		feedback = "FIXTURE CHANGED / NO STATION COMMAND"
 		_refresh()
+
+	func set_symbol(index: int) -> void:
+		symbol = clampi(index,0,3)
+		sky.symbol = symbol
+		sky.queue_redraw()
 
 	func set_terminal(index: int) -> void:
 		terminal = clampi(index,0,1)

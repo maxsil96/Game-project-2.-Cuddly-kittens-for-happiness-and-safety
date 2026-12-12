@@ -10090,7 +10090,7 @@ func _test_authored_playable_map() -> void:
 		check(bay.encloses(display) and display.encloses(state_area) and display.encloses(drive_area),"Satellite fascia contains recessed artwork and local status rail")
 		for point in silhouette:
 			check(display.grow(-3.0).has_point(point),"Satellite selectable silhouette is inside recessed face")
-		check(is_equal_approx(socket.get_center().x,bay.get_center().x) and socket.get_center() == comms._routing_port(terminal) and socket.size == Vector2(42,18) and port.text.begins_with("DATA "),"Satellite DATA socket occupies center of footer")
+		check(is_equal_approx(socket.get_center().x,bay.get_center().x) and socket.get_center() == comms._routing_port(terminal) and socket.size == Vector2(18,18) and port.text in ["+","o"],"Square satellite DATA socket occupies exact center of footer")
 		for key in ["off","anti","deice","target","assign","track","connect","upload","power"]:
 			var cap: Button = comms._controls[terminal+"/"+key]
 			check(bay.encloses(Rect2(cap.position,cap.size)) and not display.intersects(Rect2(cap.position,cap.size)),"Satellite fascia controls clear recessed display")
@@ -10104,11 +10104,24 @@ func _test_authored_playable_map() -> void:
 		check(comms._antenna_fascia(terminal) and bay.encloses(display),"Terrestrial radio uses common antenna fascia")
 		for point in comms._region(terminal,"selection_region"):
 			check(display.grow(-2.0).has_point(point),"Radio silhouette clears shell recess lip")
-		check(socket.get_center() == comms._routing_port(terminal) and is_equal_approx(socket.get_center().x,bay.get_center().x) and socket.size == Vector2(42,18) and port.text.begins_with("DATA "),"Radio DATA socket occupies center of footer")
+		check(socket.get_center() == comms._routing_port(terminal) and is_equal_approx(socket.get_center().x,bay.get_center().x) and socket.size == Vector2(18,18) and port.text in ["+","o"],"Square radio DATA socket occupies exact center of footer")
 		for key in ["channel","assign","connect","query","power"]:
 			var cap: Button = comms._controls[terminal+"/"+key]
 			var bounds := Rect2(cap.position,cap.size)
 			check(bay.encloses(bounds) and not display.intersects(bounds) and is_equal_approx(bounds.position.x-display.end.x,bay.end.x-bounds.end.x),"Radio commands centered on fascia clear recessed display")
+		var link: Rect2 = comms._local_condition_rect(terminal,2,3)
+		var power: Button = comms._controls[terminal+"/power"]
+		check(is_equal_approx(link.get_center().x,power.get_rect().get_center().x),"Radio LINK is centered directly below power command")
+	var vhf_rf: Rect2 = comms._vhf_rf_area()
+	var vhf_wave: Vector2 = comms._vhf_rf_wave_origin()
+	check(comms._antenna_display_rect("VHF-01").grow(-2.0).encloses(vhf_rf),"VHF lateral RF indication is contained by recessed face")
+	for point in comms._region("VHF-01","selection_region"):
+		check(point.x >= vhf_rf.end.x,"VHF traffic label and wave area clear entire selectable antenna silhouette")
+	# Check the lateral wave at the extremes of its existing animation.
+	for radius in [8.0,10.0,25.0]:
+		for angle in [PI-0.60,PI,PI+0.60]:
+			var wave_point := vhf_wave+Vector2(cos(angle),sin(angle))*float(radius)
+			check(vhf_rf.grow(-1.0).has_point(wave_point) and wave_point.y > vhf_rf.position.y+12.0,"VHF RF wave stays clear of face and traffic caption")
 	for rack in comms.RACKS:
 		var bay: Rect2 = comms._rack_bay_rect(rack)
 		var display: Rect2 = comms._rack_display_rect(rack)
@@ -10133,6 +10146,9 @@ func _test_authored_playable_map() -> void:
 	for terminal in comms.ANTENNAS:
 		var port: Button = comms._controls[terminal+"/port"]
 		var bank_count: int = 4 if terminal.begins_with("SAT") else 3
+		var socket_style: StyleBoxFlat = port.get_theme_stylebox("normal")
+		var hover_style: StyleBoxFlat = port.get_theme_stylebox("hover")
+		check(port.get_meta("command",{}).get("action","") == "assign" and socket_style.bg_color == comms._ink("panel_alt") and hover_style.bg_color == comms._ink("active_bg") and hover_style.border_color == comms._ink("accent"),"Antenna DATA is a native assignment action with distinct raised and hover states")
 		for i in range(bank_count):
 			var lamp: Rect2 = comms._local_condition_rect(terminal,i,bank_count)
 			check(comms._antenna_bay_rect(terminal).encloses(lamp) and not lamp.intersects(Rect2(port.position,port.size)) and not lamp.intersects(comms._fitted_art(terminal)),"Local bank clears artwork and socket")

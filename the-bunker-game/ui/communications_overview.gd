@@ -295,8 +295,14 @@ func _ready() -> void:
 		_controls["register/"+["inspect","detail","equip"][i]].hide()
 	for id in _uplink_ids() + RACKS:
 		var at := _routing_port(id)
-		var extent := Vector2(42,18) if authored_radios else Vector2(18,18)
+		var extent := Vector2(42,18) if authored_radios and id in RACKS else Vector2(18,18)
 		_make_button(id, "port", Rect2(at-extent*0.5,extent))
+		if _antenna_fascia(id):
+			var socket: Button = _controls[id+"/port"]
+			socket.add_theme_font_size_override("font_size",11)
+			socket.alignment = HORIZONTAL_ALIGNMENT_CENTER
+			_set_compact_style(socket,"hover","active_bg","accent")
+			_set_compact_style(socket,"pressed","panel","accent")
 	_result.text = "COMMAND CHANNEL READY"
 	for id in ANTENNAS:
 		var x := float(ANTENNAS.find(id)) * 240.0
@@ -1343,10 +1349,15 @@ func _update_buttons() -> void:
 			var port: Button = _controls[id+"/port"]
 			var binding: Array = [] if _is_radio(id) else [_coupled(), _shared_sat.get("tx", "") if _coupled() else ""]
 			var socket_mark := "+" if data.get("rack","").is_empty() else "o"
-			_set_control(port,("DATA "+socket_mark) if _antenna_fascia(id) else socket_mark,{"domain":"local","action":"assign","target":id,"value":data.get("rack",""),"binding":binding},not _preview_active() and not data.get("active",false))
+			_set_control(port,socket_mark,{"domain":"local","action":"assign","target":id,"value":data.get("rack",""),"binding":binding},not _preview_active() and not data.get("active",false))
 			var source_preview: bool = id == _assignment or (_coupled() and id.begins_with("SAT") and _assignment.begins_with("SAT"))
 			var reserved: bool = data.get("active", false)
-			_set_compact_style(port, "normal", "panel", "border_bright" if not String(data.get("rack", "")).is_empty() else "border")
+			if _antenna_fascia(id):
+				# A raised, square connector is an action, not another
+				# recessed condition lens. The +/o mark reports assignment.
+				_set_compact_style(port,"normal","panel_alt","accent" if not String(data.get("rack","")).is_empty() else "border_bright")
+			else:
+				_set_compact_style(port, "normal", "panel", "border_bright" if not String(data.get("rack", "")).is_empty() else "border")
 			_set_compact_style(port, "disabled", "active_bg" if source_preview or reserved else "background", "accent" if source_preview or reserved else "border")
 		elif id in RACKS:
 			var supply: Dictionary = _consumers.get(id, {})
@@ -2023,12 +2034,29 @@ func _draw_equipment_state(target: Control, unit: Dictionary) -> void:
 	if _stale_faults.has(id):
 		_text_at(target, at+Vector2(0,29),"POST?",10,"muted")
 
+# VHF's panel array has a lateral clear area; the metadata RF origin
+# remains on the physical array. This is a symbolic non-directional
+# activity display, not a measured bearing or a change to the RF model.
+func _vhf_rf_area() -> Rect2:
+	var art := _fitted_art("VHF-01")
+	return Rect2(art.position.x+4.0,_anchor("VHF-01","rf_origin").y-30.0,32.0,48.0)
+
+func _vhf_rf_wave_origin() -> Vector2:
+	var area := _vhf_rf_area()
+	return Vector2(area.end.x-2.0,area.position.y+30.0)
+
+func _draw_vhf_rf_wave(target: CanvasItem, radius: float, ink: Color, stroke: float) -> void:
+	# Lateral wave fronts stay entirely within the reserved clear area.
+	target.draw_arc(_vhf_rf_wave_origin(),radius,PI-0.60,PI+0.60,16,ink,stroke,true)
+
 func _draw_rf(target: Control, id: String, measurement: Dictionary) -> void:
 	if not measurement.get("carrier",false):
 		return
 	var origin := _anchor(id,"rf_origin")
 	var ink := _ink("accent")
-	if _is_radio(id):
+	if authored_radios and id == "VHF-01":
+		_draw_vhf_rf_wave(target,10.0,ink,1.0)
+	elif _is_radio(id):
 		target.draw_arc(origin,10,PI,TAU,16,ink,1.0,true)
 	else:
 		var d := (_anchor(id,"rf_axis")-origin).normalized()
@@ -2084,8 +2112,12 @@ func _draw_rf_waves() -> void:
 			continue
 		var origin := _anchor(id,"rf_origin")
 		if _is_radio(id):
-			var radius := lerpf(8.0,25.0,_traffic_age/PULSE_SECONDS if tx else 1.0-_traffic_age/PULSE_SECONDS)
-			_rf_wave_canvas.draw_arc(origin,radius,PI,TAU,20,_ink("text_bright"),1.6,true)
+			var phase := clampf(_traffic_age/PULSE_SECONDS,0.0,1.0)
+			var radius := lerpf(8.0,25.0,phase if tx else 1.0-phase)
+			if authored_radios and id == "VHF-01":
+				_draw_vhf_rf_wave(_rf_wave_canvas,radius,_ink("text_bright"),1.6)
+			else:
+				_rf_wave_canvas.draw_arc(origin,radius,PI,TAU,20,_ink("text_bright"),1.6,true)
 		else:
 			var d := (_anchor(id,"rf_axis")-origin).normalized()
 			var side := d.orthogonal()
@@ -2113,7 +2145,12 @@ func _draw_traffic() -> void:
 			var d := (_anchor(id,"rf_axis")-origin).normalized()
 			var side := d.orthogonal()
 			_traffic_canvas.draw_colored_polygon(PackedVector2Array([origin,origin+d*31.0+side*10.0,origin+d*31.0-side*10.0]),Color(_ink("accent"),0.16))
-		_traffic_canvas.draw_string(get_theme_default_font(),origin+Vector2(-14,-12),"TX/RX" if tx and rx else ("TX" if tx else "RX"),HORIZONTAL_ALIGNMENT_LEFT,-1,10,_ink("text_bright"))
+		var caption := "TX/RX" if tx and rx else ("TX" if tx else "RX")
+		if authored_radios and id == "VHF-01":
+			var area := _vhf_rf_area()
+			InstrumentDraw.draw_centered_label(_traffic_canvas,Rect2(area.position,Vector2(area.size.x,12)),caption,_ink("text_bright"),9)
+		else:
+			_traffic_canvas.draw_string(get_theme_default_font(),origin+Vector2(-14,-12),caption,HORIZONTAL_ALIGNMENT_LEFT,-1,10,_ink("text_bright"))
 	for id in RACKS:
 		for terminal in _traffic_pulses:
 			if _traffic_pulses[terminal].rack == id:
@@ -2627,12 +2664,13 @@ func _local_condition_key(unit: Dictionary) -> Array:
 
 func _local_condition_rect(id: String, index: int, count: int) -> Rect2:
 	if _antenna_fascia(id):
-		# Preserve the common 42-unit lens and centered DATA cap. Radios
-		# have only three real conditions: center LINK in the right half
-		# rather than invent a fourth condition or an empty lens.
+		# Preserve the common 42-unit lenses around the square DATA
+		# socket. HF/VHF LINK is directly below the power command.
+		if count == 3 and index == 2:
+			var power := _antenna_cap_rect(id,5)
+			return Rect2(power.get_center().x-21.0,259,42,18)
 		var slot := index if index < 2 else index+1
-		var left := 166.5 if count == 3 and index == 2 else 9.0+float(slot)*45.0
-		return Rect2(float(ANTENNAS.find(id))*COLUMN_WIDTH+left,259,42,18)
+		return Rect2(float(ANTENNAS.find(id))*COLUMN_WIDTH+9.0+float(slot)*45.0,259,42,18)
 	var width := 138.0/float(count)
 	return Rect2(float(ANTENNAS.find(id))*COLUMN_WIDTH+9+float(index)*width,258,width-2,17)
 

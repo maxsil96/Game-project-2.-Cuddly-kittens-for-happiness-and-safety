@@ -142,6 +142,7 @@ Assert-Equal @(Get-SharedPlan 'Quick').Count 6 'quick case count'
 Assert-Equal @(Get-SharedPlan 'Standard').Count 24 'standard case count'
 Assert-Equal @(Get-SharedPlan 'Full').Count 36 'full steady case count'
 Assert-Equal @(Get-SharedPlan 'Data').Count 18 'DATA populated comparison case count'
+Assert-Equal @(Get-SharedPlan 'Comms').Count 22 'COMMS screening case count'
 Assert-Equal (Get-ShellPolicyArgument 'baseline' $false $true) '--shell-baked' 'DATA baseline baked'
 Assert-Equal (Get-ShellPolicyArgument 'candidate' $false $true) '--shell-baked' 'DATA candidate baked'
 $sharedPlan = @(Get-SharedPlan 'Quick')
@@ -193,3 +194,26 @@ $dataReport = @{file='data.json';data=[pscustomobject]@{protocol='shared-shell-c
 Assert-Equal @(Assert-SharedReport $dataReport 'abc' 'Data' 'baked').Count 18 'valid populated DATA report'
 $dataRows[0].data_context.viewer_id = 'wrong'
 Assert-Rejected { Assert-SharedReport $dataReport 'abc' 'Data' 'baked' } 'unexpected DATA context'
+
+$commsPlan = @(Get-SharedPlan 'Comms')
+$commsRows = @(foreach ($p in $commsPlan) {
+    $expectedPage = $p.page; $target = ''
+    switch -Wildcard ($p.page) {
+        'sat_ctrl_*' { $expectedPage = 'satellite'; $target = 'SAT-' + $p.page.Substring($p.page.Length-2) }
+        'sat_data_*' { $expectedPage = 'satellite_data'; $target = 'SAT-' + $p.page.Substring($p.page.Length-2) }
+        'hf_link' { $target = 'HF-01' }
+        'vhf_link' { $target = 'VHF-01' }
+        'catalogue' { $target = 'LEO-017' }
+        'network' { $target = 'MERIDIAN' }
+        'remote_node' { $target = 'RLY-01' }
+    }
+    [pscustomobject]@{page=$p.page;frozen=$p.frozen;rate=$p.rate;repeat=$p.repeat;wall_us=3000000;frames=100;canvas_samples=6;
+        advanced_seconds=$(if ($p.frozen) {0} else {3});publications=$(if ($p.frozen) {0} else {3});
+        sample_start_unix_seconds=100;sample_end_unix_seconds=103;shell_geometry=@{buttons=@(1..10)};
+        comms_context=@{page=$expectedPage;target=$target}}
+})
+$commsReport = @{file='comms.json';data=[pscustomobject]@{protocol='shared-shell-compare-v1';shared_tier='comms';revision='abc';interrupted=$false;error='';max_fps=0;vsync_actual=0;embedded=$false;
+    fixture=@{sample_us=3000000;warmup_us=1000000;case_count=22};comparisons=$commsRows}}
+Assert-Equal @(Assert-SharedReport $commsReport 'abc' 'Comms').Count 22 'valid COMMS screening report'
+$commsRows[4].comms_context.target = 'SAT-02'
+Assert-Rejected { Assert-SharedReport $commsReport 'abc' 'Comms' } 'incorrect COMMS terminal rejected'

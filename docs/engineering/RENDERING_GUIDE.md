@@ -179,6 +179,16 @@ Controls use the same process launch/report polling but no hardware sampling. Sa
 
 The runner verifies complete frozen reports, exact revision and matching environment/fixture, copies raw JSON/TXT and `render_sampler_*.json/.txt` to results, exports the combined bundle before bounded cleanup of only its own worktrees, and retains local logs. `complete=true` means cases completed/matched, not that GPU counters exist or 60 FPS was reached. It uses native .NET Process handles (redirected Start-Process exit status previously failed), import log/cache validation, bounded GPU CIM discovery and PDH fallback; `-CpuOnly` and `-SampleSeconds 2` or higher can diagnose counter/overhead issues. CI checks real child exit codes and synthetic protocol data, not hardware. The successful four-case laptop COMMS run validates that protocol only; see [technical evidence](../../TECHNICAL_BASELINE.md#comms-modernization--paired-rendering-and-hardware-attribution-pr-83-2026-12-09). Do not infer exclusive GPU time, total device utilization or a function bottleneck from sampled counters. The [preserved troubleshooting history](https://github.com/maxsil96/Game-project-2.-Cuddly-kittens-for-happiness-and-safety/blob/f5a12934eabc3311ba231507ad072b0615c6dfc4/docs/engineering/RENDERING_GUIDE.md#automated-windows-graphical-comparison-preferred-workflow) is available if a runner problem recurs.
 
+#### COMMS instrument screening (PR #91)
+
+From the committed PR checkout root with the usual saved display settings and Godot editor open:
+
+```powershell
+powershell -NoProfile -ExecutionPolicy Bypass -File .\benchmarks\tools\run_render_comparison.ps1 -SharedTier Comms
+```
+
+One detached candidate worktree/import and one automatic run by default. Eleven real page contexts: COMMS, EQUIP, SAT-01/02 CTRL, HF/VHF CTRL, SAT-01/02 DATA, CATALOGUE (LEO-017), NETWORK (Meridian overview), unified remote interface (known offline RLY-01). Each starts from the same fresh authored station, normal 1× then frozen, one second settle and three seconds measured per case (22 cases, nominal 88 seconds plus import/startup). No live transfers, active construction, map panning or loaded remote records; this is a quick steady-state screening, not a stress or transition test. Production shell baking is requested with actual per-case coverage recorded; missing profiles fall back to native. Keep focus and resolution/palette unchanged; FPS uncapped, VSync off, no external CPU/GPU sampling. The existing runner automatically collects the raw JSON/TXT and summary under benchmarks/results. Commit the new report files. ESC cancels; the runner closes its own child. An explicit `-BaselineRef <commit>` enables paired comparison using the identical fixture; choose compatible post-modernization revisions and check recorded actual shell coverage before interpreting differences. Headless/PowerShell checks exercise fixture and validation, not GPU performance.
+
 #### Shared-shell comparison (PR #87)
 
 From the PR checkout root with the usual saved display settings and Godot editor open, run:

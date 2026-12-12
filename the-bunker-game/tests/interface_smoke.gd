@@ -5267,6 +5267,8 @@ func _test_shared_graphics_comparison() -> void:
 	var standard := SharedGraphicsCompare.shared_case_plan("standard")
 	var full := SharedGraphicsCompare.shared_case_plan("full")
 	var data := SharedGraphicsCompare.shared_case_plan("data")
+	var comms := SharedGraphicsCompare.shared_case_plan("comms")
+	check(comms.size() == 22, "COMMS screening covers eleven page contexts in normal and frozen modes")
 	var bake_plan := SharedGraphicsCompare.data_bake_case_plan()
 	check(bake_plan.size() == 32, "DATA baking comparison has 32 matched cases")
 	for i in range(bake_plan.size() >> 1):
@@ -5348,6 +5350,14 @@ func _test_shared_graphics_comparison() -> void:
 		var problem := runner.prepare_case(spec)
 		check(problem.is_empty() and runner._data_case_matches(spec.page), "DATA comparison prepares matched real archive context: " + problem)
 		check(runner.app.station_session.time_rate() == spec.rate and runner.app.station_session.is_config_paused() == spec.frozen, "DATA comparison applies matched rate and freeze")
+		await process_frame
+	runner._shared_tier = "comms"
+	for i in range(0, comms.size(), 2):
+		var spec: Dictionary = comms[i]
+		var problem := runner.prepare_case(spec)
+		check(problem.is_empty() and runner._comms_case_matches(spec.page), "COMMS screening prepares actual instrument: " + str(spec.page) + ": " + problem)
+		if not problem.is_empty():
+			break
 		await process_frame
 	runner.queue_free()
 	await process_frame

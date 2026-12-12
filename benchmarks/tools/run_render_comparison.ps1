@@ -9,7 +9,7 @@ param(
     [switch]$CpuOnly,
     [switch]$CompareBackends,
     [switch]$CompareRenderThreads,
-    [ValidateSet('Quick','Standard','Full','Data')][string]$SharedTier,
+    [ValidateSet('Quick','Standard','Full','Data','Comms')][string]$SharedTier,
     [switch]$ReverseSharedOrder,
     [switch]$BakedCandidate,
     [ValidateRange(60,600)][int]$RunTimeoutSeconds = 120,
@@ -20,10 +20,12 @@ $ErrorActionPreference = 'Stop'
 if ($SharedTier -and ($CompareBackends -or $CompareRenderThreads)) { throw 'SharedTier is separate from the COMMS diagnostics.' }
 if ($ReverseSharedOrder -and -not $SharedTier) { throw 'ReverseSharedOrder requires SharedTier.' }
 if ($BakedCandidate -and -not $SharedTier) { throw 'BakedCandidate requires SharedTier.' }
+$commsSingle = $SharedTier -eq 'Comms' -and -not $PSBoundParameters.ContainsKey('BaselineRef')
+if ($commsSingle -and $ReverseSharedOrder) { throw 'ReverseSharedOrder requires a COMMS baseline.' }
 if ($SharedTier) {
-    if ($SharedTier -eq 'Data' -and $BakedCandidate) { throw 'Data compares both revisions with production baked shell; do not use BakedCandidate.' }
+    if ($SharedTier -in @('Data','Comms') -and $BakedCandidate) { throw 'Data and Comms request production baked shell on both revisions; do not use BakedCandidate.' }
     if (-not $PSBoundParameters.ContainsKey('BaselineRef')) { $BaselineRef = if ($SharedTier -eq 'Data') { '5e46531607ad67c095cbc6894811e629085dbae0' } elseif ($BakedCandidate) { 'b8677c1d03825911612b38624a0f21fd0bf5a8b7' } else { 'c0be50da60813e002459edc131d55aa5c518aafe' } }
-    if (-not $PSBoundParameters.ContainsKey('RunTimeoutSeconds')) { $RunTimeoutSeconds = switch ($SharedTier) { Quick { 90 } Standard { 240 } Full { 600 } Data { 240 } } }
+    if (-not $PSBoundParameters.ContainsKey('RunTimeoutSeconds')) { $RunTimeoutSeconds = switch ($SharedTier) { Quick { 90 } Standard { 240 } Full { 600 } Data { 240 } Comms { 180 } } }
 }
 if ($CompareRenderThreads -and ($CompareBackends -or $PSBoundParameters.ContainsKey('BaselineRef'))) {
     throw '-CompareRenderThreads uses CandidateRef for both modes; do not combine with CompareBackends or BaselineRef.'
@@ -80,8 +82,8 @@ if (-not $CompareRenderThreads -and $BaselineRef -eq '1c5f23d889513f783a76210a28
     }
 }
 $candidate = [string](Invoke-Git @('rev-parse','--verify',"$CandidateRef^{commit}"))
-$baseline = if ($CompareRenderThreads) { $candidate } else { [string](Invoke-Git @('rev-parse','--verify',"$BaselineRef^{commit}")) }
-if (-not $CompareRenderThreads -and $baseline -eq $candidate) { throw 'Baseline and candidate resolve to the same revision.' }
+$baseline = if ($CompareRenderThreads -or $commsSingle) { $candidate } else { [string](Invoke-Git @('rev-parse','--verify',"$BaselineRef^{commit}")) }
+if (-not $CompareRenderThreads -and -not $commsSingle -and $baseline -eq $candidate) { throw 'Baseline and candidate resolve to the same revision.' }
 $runId = [DateTime]::UtcNow.ToString('yyyyMMddTHHmmssfffZ') + '-' + $PID
 $tempRoot = Join-Path ([IO.Path]::GetTempPath()) "meridian-render-$runId"
 $outputDir = Join-Path $repoRoot 'benchmarks\results'
@@ -266,10 +268,10 @@ function Assert-Report($Report,[string]$Revision) {
 }
 # Mirror the scene's exact plan; validate independently, including order.
 function Get-SharedPlan([string]$Tier) {
-    $pages = if ($Tier -eq 'Data') { @('data_dashboard','data_browser','data_reader') } elseif ($Tier -eq 'Quick') { @('home','communications','logistics_service') } else { @('home','data','electrical','communications','logistics','logistics_service') }
+    $pages = if ($Tier -eq 'Comms') { @('communications','equipment','sat_ctrl_01','sat_ctrl_02','hf_link','vhf_link','sat_data_01','sat_data_02','catalogue','network','remote_node') } elseif ($Tier -eq 'Data') { @('data_dashboard','data_browser','data_reader') } elseif ($Tier -eq 'Quick') { @('home','communications','logistics_service') } else { @('home','data','electrical','communications','logistics','logistics_service') }
     $modes = @(@{frozen=$false;rate=1},@{frozen=$true;rate=1})
     if ($Tier -in @('Full','Data')) { $modes += @{frozen=$false;rate=5} }
-    $passes = if ($Tier -eq 'Quick') { 1 } else { 2 }
+    $passes = if ($Tier -in @('Quick','Comms')) { 1 } else { 2 }
     for ($rep=0; $rep -lt $passes; $rep++) {
         for ($i=0; $i -lt $pages.Count; $i++) {
             $page = $pages[$(if ($rep -eq 0) { $i } else { $pages.Count-1-$i })]
@@ -283,7 +285,7 @@ function Get-SharedPlan([string]$Tier) {
 function Assert-SharedReport($Report,[string]$Revision,[string]$Tier,[string]$Skin = '') {
     $d = $Report.data
     $plan = @(Get-SharedPlan $Tier)
-    $sample = switch ($Tier) { Quick { 3000000 } Standard { 5000000 } Full { 10000000 } Data { 5000000 } }
+    $sample = switch ($Tier) { Quick { 3000000 } Standard { 5000000 } Full { 10000000 } Data { 5000000 } Comms { 3000000 } }
     $warmup = if ($Tier -eq 'Full') { 2000000 } else { 1000000 }
     if ($d.protocol -ne 'shared-shell-compare-v1' -or $d.shared_tier -ne $Tier.ToLowerInvariant() -or
         $d.revision -ne $Revision -or $d.interrupted -or $d.error -or $d.max_fps -ne 0 -or $d.vsync_actual -ne 0 -or $d.embedded -or
@@ -297,6 +299,19 @@ function Assert-SharedReport($Report,[string]$Revision,[string]$Tier,[string]$Sk
             $r.wall_us -lt $sample -or $r.frames -le 0 -or $r.canvas_samples -le 0 -or
             $r.sample_end_unix_seconds -le $r.sample_start_unix_seconds -or @($r.shell_geometry.buttons).Count -ne 10) {
             throw "Unexpected shared-shell workload at case $i"
+        }
+        if ($Tier -eq 'Comms') {
+            $expectedPage = $p.page; $expectedTarget = ''
+            switch -Wildcard ($p.page) {
+                'sat_ctrl_*' { $expectedPage = 'satellite'; $expectedTarget = 'SAT-' + $p.page.Substring($p.page.Length-2) }
+                'sat_data_*' { $expectedPage = 'satellite_data'; $expectedTarget = 'SAT-' + $p.page.Substring($p.page.Length-2) }
+                'hf_link' { $expectedTarget = 'HF-01' }
+                'vhf_link' { $expectedTarget = 'VHF-01' }
+                'catalogue' { $expectedTarget = 'LEO-017' }
+                'network' { $expectedTarget = 'MERIDIAN' }
+                'remote_node' { $expectedTarget = 'RLY-01' }
+            }
+            if ($r.comms_context.page -ne $expectedPage -or $r.comms_context.target -ne $expectedTarget) { throw "Incorrect COMMS context at case $i" }
         }
         if ($Tier -eq 'Data') {
             $context = $r.data_context
@@ -427,7 +442,7 @@ function Run-Case([string]$Label,[string]$Worktree,[string]$Revision,[bool]$Samp
     $backendName = if ($Driver) { $Driver } else { 'default' }
     Write-Host "Running $Label / $mode / $backendName. Do not change focus until the game closes."
     $launchArgs = if ($Driver) { "--rendering-method gl_compatibility --rendering-driver $Driver $scene" } else { $scene }
-    $launchArgs += " -- $(Get-ShellPolicyArgument $Label ([bool]$BakedCandidate) ($SharedTier -eq 'Data'))"
+    $launchArgs += " -- $(Get-ShellPolicyArgument $Label ([bool]$BakedCandidate) ($SharedTier -in @('Data','Comms')))"
     if ($SharedTier) { $launchArgs += " --shared-tier=$($SharedTier.ToLowerInvariant())" }
     if ($ThreadMode) {
         if ($Sample -or $Driver -or $ThreadMode -notin @('safe','separate')) { throw 'Invalid G8 case arguments.' }
@@ -535,7 +550,7 @@ $failure = $null
 try {
     $baseTree = Join-Path $tempRoot 'baseline'
     $candidateTree = Join-Path $tempRoot 'candidate'
-    $specs = if ($CompareRenderThreads) { @(@{path=$candidateTree; revision=$candidate}) } else { @(@{path=$baseTree; revision=$baseline},@{path=$candidateTree; revision=$candidate}) }
+    $specs = if ($CompareRenderThreads -or $commsSingle) { @(@{path=$candidateTree; revision=$candidate}) } else { @(@{path=$baseTree; revision=$baseline},@{path=$candidateTree; revision=$candidate}) }
     foreach ($spec in $specs) {
         $null = Invoke-Git @('worktree','add','--detach',$spec.path,$spec.revision)
         $worktrees.Add($spec.path)
@@ -543,7 +558,11 @@ try {
             throw 'Both revisions must contain the matched capture scene.'
         }
     }
-    if ($SharedTier) {
+    if ($commsSingle) {
+        foreach ($relative in @('tests/shared_graphics_compare.tscn','tests/shared_graphics_compare.gd','simulation/debug/profile_report.gd')) {
+            $sharedFixtureHashes[$relative] = (Get-FileHash -LiteralPath (Join-Path $candidateTree "the-bunker-game/$relative")).Hash
+        }
+    } elseif ($SharedTier) {
         # Only the two diagnostic files from the committed candidate may be
         # injected into the detached baseline. Never copy production code or
         # use the working checkout's uncommitted fixture.
@@ -566,7 +585,11 @@ try {
         if ($a -ne $b) { throw "Diagnostic differs between revisions: $relative" }
     }
     }
-    if ($SharedTier) {
+    if ($commsSingle) {
+        Import-Project (Join-Path $candidateTree 'the-bunker-game') 'candidate'
+        Run-Case 'candidate' $candidateTree $candidate $false
+        if ($results.Count -ne 1) { throw 'Incomplete COMMS screening.' }
+    } elseif ($SharedTier) {
         Import-Project (Join-Path $baseTree 'the-bunker-game') 'baseline'
         Import-Project (Join-Path $candidateTree 'the-bunker-game') 'candidate'
         if ($ReverseSharedOrder) {
@@ -656,7 +679,7 @@ try {
     # Export first: cancellation during cleanup must not lose the summary.
     $bundle = @{
         schema=1; protocol=$(if ($SharedTier) { 'windows-shared-shell-v1' } elseif ($CompareRenderThreads) { 'windows-comms-render-threads-v1' } elseif ($CompareBackends) { 'windows-comms-backends-v1' } else { 'windows-comms-sampler-v1' })
-        shared_tier=$SharedTier; shared_fixture_hashes=$sharedFixtureHashes; reverse_shared_order=[bool]$ReverseSharedOrder; baked_candidate=[bool]$BakedCandidate; baked_both=($SharedTier -eq 'Data')
+        shared_tier=$SharedTier; shared_fixture_hashes=$sharedFixtureHashes; reverse_shared_order=[bool]$ReverseSharedOrder; baked_candidate=[bool]$BakedCandidate; baked_both=($SharedTier -in @('Data','Comms')); comms_single=$commsSingle
         complete=$success; backend_comparison_status=$backendStatus; render_thread_comparison_status=$threadStatus; baseline_revision=$baseline; candidate_revision=$candidate
         requested_sample_seconds=$SampleSeconds; logical_processors=$logical; gpu_counter_class=$gpuClass
         gpu_class_available=($gpuSource -eq 'cim'); gpu_counter_available=$gpuSupported; gpu_counter_source=$gpuSource
@@ -666,7 +689,8 @@ try {
           'GPU engine instances are separate; do not sum different engines or infer total GPU saturation from process utilization.',
           'Controls use the same launch/report polling but no in-run CPU/GPU sampling. Compare control vs sampled FPS before interpreting telemetry.',
           'One run per mode; repeat close/anomalous results. No exclusive CPU/GPU decomposition, no ETW or function attribution.',
-          'Shared tiers are unsampled paired controls; raw rows and fixture hashes are authoritative. QUICK is screening, FULL is steady-state only. Repeat with ReverseSharedOrder for close results. Diagnostic files injected into the detached baseline only; production files unchanged.',
+          'COMMS without explicit BaselineRef is a single-revision screening; with a baseline it is paired. Production shell baking requested; actual coverage recorded, native fallback allowed.',
+          'Shared tiers are unsampled paired controls except COMMS screening; raw rows and fixture hashes are authoritative. QUICK is screening, FULL is steady-state only. Repeat with ReverseSharedOrder for close results. Diagnostic files injected into the detached baseline only; production files unchanged.',
           'Backend mode probes native first and preserves automatic engine fallback; group order not counterbalanced across drivers. A fallback probe is not a complete comparison.',
           'G8 uses the same revision and four unsampled verbose controls in Safe/Separate/Separate/Safe order; effective mode is inferred from pinned startup log evidence and clean completion, not a direct thread measurement. No clock/thermal control.')
     }
@@ -694,7 +718,7 @@ try {
             foreach ($engine in $t.gpu_engines) { $lines += ('  {0}: mean {1:F2}%, max {2:F2}%, n={3}' -f $engine.instance,$engine.mean_percent,$engine.max_percent,$engine.observations) }
         }
     }
-    if ($SharedTier -and $success) {
+    if ($SharedTier -and $success -and -not $commsSingle) {
         $a = @($results | Where-Object { $_.label -eq 'baseline' })[0]
         $b = @($results | Where-Object { $_.label -eq 'candidate' })[0]
         $lines += 'Matched case changes (candidate minus baseline, descriptive only):'

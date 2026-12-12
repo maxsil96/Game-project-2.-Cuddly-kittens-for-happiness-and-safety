@@ -14,6 +14,7 @@ const TRACE_PROTOCOL := "comms-etw-frozen-v1"
 const TRACE_SAMPLE_US := 30000000
 const SHARED_PROTOCOL := "shared-shell-compare-v1"
 const QUICK_PAGES := ["home", "communications", "logistics_service"]
+const COMMS_PAGES := ["communications", "equipment", "sat_ctrl_01", "sat_ctrl_02", "hf_link", "vhf_link", "sat_data_01", "sat_data_02", "catalogue", "network", "remote_node"]
 const DATA_PAGES := ["data_dashboard", "data_browser", "data_reader"]
 const DATA_BAKE_PAGES := ["data_dashboard", "data_browser", "data_reader", "data_reader_expanded"]
 const DATA_BAKE_PROTOCOL := "data-cartridge-compare-v1"
@@ -77,13 +78,13 @@ static func case_plan() -> Array[Dictionary]:
 # The ordinary historical workload remains unchanged when no tier is requested.
 static func shared_case_plan(tier: String) -> Array[Dictionary]:
 	var result: Array[Dictionary] = []
-	if tier not in ["quick", "standard", "full", "data"]:
+	if tier not in ["quick", "standard", "full", "data", "comms"]:
 		return result
-	var pages: Array = DATA_PAGES if tier == "data" else (QUICK_PAGES if tier == "quick" else PAGES)
+	var pages: Array = COMMS_PAGES if tier == "comms" else (DATA_PAGES if tier == "data" else (QUICK_PAGES if tier == "quick" else PAGES))
 	var modes := [{"frozen": false, "rate": 1}, {"frozen": true, "rate": 1}]
 	if tier in ["full", "data"]:
 		modes.append({"frozen": false, "rate": 5})
-	for repetition in range(1 if tier == "quick" else 2):
+	for repetition in range(1 if tier in ["quick", "comms"] else 2):
 		for step in range(pages.size()):
 			var page: String = pages[step if repetition == 0 else pages.size() - 1 - step]
 			for offset in range(modes.size()):
@@ -110,7 +111,7 @@ static func data_bake_case_plan(compact: bool = false) -> Array[Dictionary]:
 	return result
 
 func _warmup_duration_us() -> int:
-	return 1000000 if _shared_tier in ["quick", "standard", "data"] else WARMUP_US
+	return 1000000 if _shared_tier in ["quick", "standard", "data", "comms"] else WARMUP_US
 
 # Raw transform observations, not a claim of raster equivalence. Retain
 # physical projection inputs for the generator feasibility experiment.
@@ -141,7 +142,7 @@ static func trace_case_plan() -> Array[Dictionary]:
 	return [{"page":"communications","frozen":true,"viewport_timing":false,"repeat":1}]
 
 func _sample_duration_us() -> int:
-	if data_bake_compare or _shared_tier == "quick":
+	if data_bake_compare or _shared_tier in ["quick", "comms"]:
 		return 3000000
 	if _shared_tier in ["standard", "data"]:
 		return 5000000
@@ -154,7 +155,7 @@ func _ready() -> void:
 	for arg in OS.get_cmdline_user_args():
 		if arg.begins_with("--shared-tier="):
 			_shared_tier = arg.get_slice("=", 1)
-			if _shared_tier not in ["quick", "standard", "full", "data"] or diagnostic_mode != 0:
+			if _shared_tier not in ["quick", "standard", "full", "data", "comms"] or diagnostic_mode != 0:
 				push_error("Invalid shared-shell benchmark tier or incompatible diagnostic scene")
 				get_tree().quit(2)
 				return
@@ -218,6 +219,8 @@ func _ready() -> void:
 		"initial_scenario_second": app.station_session.state.scenario_seconds(),
 		"catalogue": baseline.catalogue.duplicate(true), "warmup_us": _warmup_duration_us(),
 		"sample_us": _sample_duration_us(), "case_count": _cases.size()}
+	if _shared_tier == "comms":
+		environment.fixture["scenario"] = "fresh authored COMMS / idle 1x and frozen / known offline RLY-01"
 	if _shared_tier == "data":
 		environment.fixture["scenario"] = "DATA samples + narrative preview + seven detached generated reports"
 		environment.fixture["archive_records"] = DATA_RECORD_COUNT
@@ -260,6 +263,21 @@ func prepare_case(spec: Dictionary) -> String:
 			return "unsupported shared workload rate"
 	app._reset_loaded_workspaces()
 	var destination: String = spec.page
+	if _shared_tier == "comms":
+		if candidate.vhf_link == null or not candidate.network.known_remote_node("RLY-01"):
+			return "COMMS fixture requires authored radios and known RLY-01"
+		match spec.page:
+			"sat_ctrl_01", "sat_ctrl_02", "sat_data_01", "sat_data_02":
+				app._communications_selection = "SAT-02" if spec.page.ends_with("02") else "SAT-01"
+				destination = "satellite" if spec.page.begins_with("sat_ctrl") else "satellite_data"
+			"catalogue":
+				app._catalogue_selection = "LEO-017"
+			"remote_node":
+				app._remote_target = "RLY-01"
+			"communications", "equipment", "hf_link", "vhf_link", "network":
+				pass
+			_:
+				return "invalid COMMS workload"
 	if _shared_tier == "data":
 		var workload: String = "data_reader" if spec.page == "data_reader_expanded" and data_bake_compare else spec.page
 		var data_problem := _prepare_data_case(candidate, workload)
@@ -282,9 +300,55 @@ func prepare_case(spec: Dictionary) -> String:
 	app._update_status()
 	if app._rendered_page != destination:
 		return "incorrect instrument"
+	if _shared_tier == "comms" and not _comms_case_matches(spec.page):
+		return "incorrect COMMS context"
 	if _shared_tier == "data" and not _data_case_matches(spec.page):
 		return "incorrect DATA context"
 	return ""
+
+# Verify the actual rendered page and terminal/record identity, not only the requested case.
+func _comms_context() -> Dictionary:
+	var page: String = app._rendered_page
+	var target := ""
+	match page:
+		"satellite":
+			if is_instance_valid(app._satellite):
+				target = app._satellite.terminal_id
+		"satellite_data":
+			if is_instance_valid(app._satellite_data):
+				target = app._satellite_data.terminal_id
+		"hf_link", "vhf_link":
+			if is_instance_valid(app._hf_link):
+				target = app._hf_link.radio_id
+		"catalogue":
+			if is_instance_valid(app._catalogue):
+				target = app._catalogue.selected_id
+		"network":
+			if is_instance_valid(app._network):
+				target = app._network.selected_id
+		"remote_node":
+			if is_instance_valid(app._remote_node):
+				target = app._remote_node.target
+	return {"page": page, "target": target}
+
+func _comms_case_matches(workload: String) -> bool:
+	var expected_page := workload
+	var expected_target := ""
+	match workload:
+		"sat_ctrl_01", "sat_ctrl_02", "sat_data_01", "sat_data_02":
+			expected_page = "satellite" if workload.begins_with("sat_ctrl") else "satellite_data"
+			expected_target = "SAT-02" if workload.ends_with("02") else "SAT-01"
+		"hf_link":
+			expected_target = "HF-01"
+		"vhf_link":
+			expected_target = "VHF-01"
+		"catalogue":
+			expected_target = "LEO-017"
+		"network":
+			expected_target = "MERIDIAN"
+		"remote_node":
+			expected_target = "RLY-01"
+	return _comms_context() == {"page": expected_page, "target": expected_target}
 
 # Match real archive content and selections, not synthetic widget trees.
 # Both revisions already own these developer definitions and archive APIs.
@@ -499,6 +563,11 @@ func _process(_delta: float) -> void:
 		row["canvas_draw_calls_max"] = _draw_max
 		row["canvas_objects_mean"] = float(_object_sum) / _canvas_samples
 		row["canvas_primitives_mean"] = float(_primitive_sum) / _canvas_samples
+	if _shared_tier == "comms":
+		if not _comms_case_matches(row.page):
+			_finish("COMMS case context changed")
+			return
+		row["comms_context"] = _comms_context()
 	if _shared_tier == "data":
 		if not _data_case_matches(row.page):
 			_finish("DATA case context changed")

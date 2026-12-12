@@ -11,6 +11,7 @@ const Conditions = preload("res://simulation/communications/communications_condi
 const CompactCap = preload("res://ui/instrumentation/compact_instrument_button.gd")
 const InstrumentDraw = preload("res://ui/instrumentation/instrument_draw.gd")
 const RecessPaint = preload("res://ui/instrumentation/recessed_screen.gd")
+const StaticBake = preload("res://ui/instrumentation/comms_static_profile.gd")
 const PanelPalette = preload("res://ui/palettes.gd")
 const Typography = preload("res://ui/instrumentation/instrument_typography.gd")
 const Profiler = preload("res://simulation/debug/simulation_profiler.gd")
@@ -153,6 +154,12 @@ var _region_cache: Dictionary = {}
 var _hatch_cache: Dictionary = {}
 var _stale_faults: Dictionary = {}
 var _stale_ice: Dictionary = {}
+# Developer-only first-bank opt-in. No ordinary application acquisition.
+var _static_bake_profile: Resource
+var _static_bake_groups: Array = []
+var _static_bake_results: Dictionary = {}
+var _static_capture_group := ""
+var _static_capture_blank := false
 
 func _ready() -> void:
 	if shared_resources == null:
@@ -212,6 +219,7 @@ func _ready() -> void:
 		_path_glyphs.append(glyph)
 	_holder.gui_input.connect(_blank_workspace_input)
 	_holder.resized.connect(_fit_canvas)
+	get_viewport().size_changed.connect(_invalidate_static_bake)
 	_fit_canvas()
 	_register = VBoxContainer.new()
 	_register.hide()
@@ -532,6 +540,8 @@ func _fit_canvas() -> void:
 	if is_instance_valid(_supply_bank):
 		_supply_bank.refresh()
 	_schedule_bank_refresh()
+	if _static_bake_profile != null:
+		_invalidate_static_bake()
 
 func _placed_label(rect: Rect2, font_size: int, role: String) -> Label:
 	var label := _label(_canvas, "", font_size, role)
@@ -1800,7 +1810,7 @@ func _animate_path_pulses(path: Dictionary, bytes: int, tx: bool, index: int) ->
 func _draw_route_legend(target: Control) -> void:
 	var frame := _ink("border")
 	if authored_radios:
-		RecessPaint.draw_recess(target,AUTHORED_ROUTE_CORRIDOR,palette_id,2.0,true)
+		_draw_static_recess("routes",target,AUTHORED_ROUTE_CORRIDOR,2.0,true)
 		return
 	target.draw_rect(ROUTE_CORRIDOR, frame, false)
 	target.draw_line(Vector2(ROUTE_FIELD_RIGHT, ROUTE_CORRIDOR.position.y), Vector2(ROUTE_FIELD_RIGHT, ROUTE_CORRIDOR.end.y), frame)
@@ -2562,6 +2572,14 @@ func _invalidate_diagram_if_changed() -> void:
 	_invalidate_body_layer("register", _register_canvas, _register_signature())
 
 func _draw_body_region(id: String, target: Control) -> void:
+	# Capture suppresses only this owner's foreground; the diagnostic
+	# isolates later CanvasItems at the original framebuffer projection.
+	if authored_radios and id == _static_capture_group:
+		match id:
+			"routes": _draw_route_legend(target)
+			"register": _draw_information_frame(target)
+			_: _draw_bay_prefix(target,id)
+		return
 	var capture: Profiler = draw_profiler_source.call() if draw_profiler_source.is_valid() else null
 	if capture != null:
 		capture.begin_scope("ui.comms_draw_body")
@@ -2603,6 +2621,62 @@ func _draw_pair(target: Control) -> void:
 	_text_at(target, Vector2(728,269),"SAT-LR PAIRED",10,pair_role)
 	_text_at(target, Vector2(728,298),"CTRL SAT-01",10,"muted")
 
+# Keep native outer fascia fills, edges and socket leads: routed paths
+# pass beneath the bay boundaries. Only the safely backed recesses replay.
+func _draw_bay_prefix(target: Control, id: String) -> void:
+	if id in ANTENNAS:
+		var bay := _antenna_bay_rect(id)
+		target.draw_rect(Rect2(bay.position,bay.size-Vector2(0,1)),RecessPaint.fascia_ink(palette_id))
+		_draw_static_recess(id,target,_antenna_display_rect(id),2.0,true)
+	elif id in RACKS:
+		var bay := _rack_bay_rect(id)
+		target.draw_rect(bay,RecessPaint.fascia_ink(palette_id))
+		_draw_static_recess(id+"/display",target,_rack_display_rect(id),2.0,true)
+		_draw_static_recess(id+"/indicators",target,_rack_indicator_rect(id),1.0)
+
+func _draw_static_recess(role: String,target: Control,rect: Rect2,lip: float,top_shadow: bool = false) -> void:
+	if _static_capture_group == StaticBake.group_for(role) and _static_capture_blank:
+		return
+	if _paint_static_bake(role,target):
+		return
+	RecessPaint.draw_recess(target,rect,palette_id,lip,top_shadow)
+
+func _paint_static_bake(role: String,target: Control) -> bool:
+	if _static_bake_profile == null or StaticBake.group_for(role) not in _static_bake_groups:
+		return false
+	var baked := StaticBake.paint(self,_static_bake_profile,role,target)
+	_static_bake_results[role] = "baked" if baked else "procedural"
+	return baked
+
+func set_static_bake_profile(profile: Resource,groups: Array = []) -> void:
+	_static_bake_profile = profile
+	_static_bake_groups = groups.duplicate() if profile != null else []
+	_static_bake_results.clear()
+	_invalidate_static_bake()
+
+func _invalidate_static_bake() -> void:
+	for group in StaticBake.GROUPS:
+		var owner := StaticBake.owner(self,group)
+		if is_instance_valid(owner):
+			owner.queue_redraw()
+
+func static_bake_status() -> Dictionary:
+	var roles := {}
+	var baked := 0
+	for role in StaticBake.ROLES:
+		if StaticBake.group_for(role) not in _static_bake_groups:
+			continue
+		var status: String = _static_bake_results.get(role,"pending")
+		roles[role] = status
+		if status == "baked":
+			baked += 1
+	return {"baked":baked,"total":roles.size(),"roles":roles}
+
+func set_static_capture(group: String,blank: bool = false) -> void:
+	_static_capture_group = group
+	_static_capture_blank = blank
+	_invalidate_static_bake()
+
 func _draw_equipment(target: Control, unit: Dictionary) -> void:
 	var bright := _ink("text_bright")
 	var muted := _ink("muted")
@@ -2618,8 +2692,7 @@ func _draw_equipment(target: Control, unit: Dictionary) -> void:
 			# mimic. The route beneath the fascia emerges at the bay edge;
 			# the short physical lead below the centered socket is drawn
 			# on the face itself.
-			target.draw_rect(Rect2(bay.position,bay.size-Vector2(0,1)),RecessPaint.fascia_ink(palette_id))
-			RecessPaint.draw_recess(target,_antenna_display_rect(id),palette_id,2.0,true)
+			_draw_bay_prefix(target,id)
 		else:
 			target.draw_line(Vector2(x+158, 103), Vector2(x+158, 252), frame)
 		target.draw_rect(bay,frame,false)
@@ -2653,9 +2726,7 @@ func _draw_equipment(target: Control, unit: Dictionary) -> void:
 		if authored_radios:
 			# Route endpoints meet the upper native socket before the
 			# filled fascia. Keep the cabinet display clear of that cap.
-			target.draw_rect(bay,RecessPaint.fascia_ink(palette_id))
-			RecessPaint.draw_recess(target,_rack_display_rect(id),palette_id,2.0,true)
-			RecessPaint.draw_recess(target,indicators,palette_id,1.0)
+			_draw_bay_prefix(target,id)
 		else:
 			target.draw_line(bay.position + Vector2(RACK_ART_WELL_WIDTH, 4), bay.position + Vector2(RACK_ART_WELL_WIDTH, bay.size.y-4), frame)
 			target.draw_line(indicators.position, Vector2(indicators.end.x, indicators.position.y), frame)
@@ -2785,6 +2856,11 @@ func _draw_annunciators() -> void:
 		InstrumentDraw.draw_centered_label(_annunciator_canvas, _annunciator_legend_rect(), "! ACTIVE / ? STALE", _ink("muted"), 9)
 
 func _draw_information_frame(target: Control) -> void:
+	if authored_radios:
+		if _static_capture_group == "register" and _static_capture_blank:
+			return
+		if _paint_static_bake("register",target):
+			return
 	var frame := _ink("border")
 	var detail := _detail_frame()
 	var matrix := _annunciator_frame()

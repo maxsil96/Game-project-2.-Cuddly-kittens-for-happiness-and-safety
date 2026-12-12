@@ -5283,7 +5283,14 @@ func _test_shared_graphics_comparison() -> void:
 	check(comms.size() == 12 and comms[0].page == "home" and comms[0].sample_us == 5000000, "COMMS screening starts with five-second HOME reference followed by eleven instruments")
 	for spec in comms:
 		check(not spec.frozen and spec.rate == 1 and spec.sample_us == (5000000 if spec.page == "home" else 4000000), "COMMS screening uses live 1x and requested duration")
+	var sat_detail_plan := SharedGraphicsCompare.sat_detail_case_plan()
 	var sat_static_plan := SharedGraphicsCompare.sat_static_case_plan()
+	check(sat_detail_plan.size() == 16, "SAT detail comparison retains sixteen matched workload cases")
+	for i in range(sat_detail_plan.size()):
+		var expected_detail: Dictionary = sat_static_plan[i].duplicate()
+		expected_detail["sat_detail_baked"] = expected_detail.sat_static_baked
+		expected_detail["sat_static_baked"] = true
+		check(sat_detail_plan[i] == expected_detail, "SAT detail comparison varies only detail, compact and static fixed baked")
 	var sat_bake_plan := SharedGraphicsCompare.sat_compact_case_plan()
 	check(sat_static_plan.size() == 16, "SAT static comparison retains sixteen matched workload cases")
 	for i in range(sat_static_plan.size()):

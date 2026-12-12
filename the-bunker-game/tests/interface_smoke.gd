@@ -90,10 +90,14 @@ func _run() -> void:
 	root.add_child(sat_study)
 	for palette in Palettes.IDS:
 		sat_study.set_palette(palette)
-		for fixture in range(4):
+		for fixture in range(sat_study.FIXTURES.size()):
 			sat_study.set_fixture(fixture)
 			for terminal in range(2):
 				sat_study.set_terminal(terminal)
+				for symbol in range(4):
+					sat_study.set_symbol(symbol)
+					await process_frame
+					check(sat_study.sky.symbol == symbol,"SAT CTRL pointing glyph variant applied")
 				await process_frame
 				check(sat_study.sky.size.y > 320 and sat_study.PLOT.position.y == sat_study.PATH.position.y and sat_study.PATH.position.x == sat_study.CONTACTS.position.x,"SAT CTRL expanded sky and compact right-side path")
 				check(sat_study.contact_rows.size() == (2 if fixture == 3 else 5),"SAT CTRL flat register shows compatible contact rows")

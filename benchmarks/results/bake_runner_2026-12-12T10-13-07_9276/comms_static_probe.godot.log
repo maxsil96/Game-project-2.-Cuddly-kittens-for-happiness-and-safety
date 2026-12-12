@@ -1,0 +1,32 @@
+Godot Engine v4.7.2.stable.official.ed1daf0bf - https://godotengine.org
+WARNING: Your video card drivers are known to have low quality OpenGL 3.3 support, switching to ANGLE.
+   at: DisplayServerWindows (platform/windows/display_server_windows.cpp:8229)
+OpenGL API OpenGL ES 3.0 (ANGLE 2.1.1 git hash: aaebda1c5a40) - Compatibility - Using Device: Google Inc. (Intel) - ANGLE (Intel, Intel(R) HD Graphics 505 (0x00005A84) Direct3D11 vs_5_0 ps_5_0, D3D11-30.0.101.1003)
+
+COMMS STATIC CAPTURE: amber / standard
+COMMS STATIC VERIFY: amber / standard
+COMMS ALIGNMENT SCREEN: SAT-01
+COMMS ALIGNMENT SCREEN: SAT-02
+COMMS ALIGNMENT SCREEN: HF-01
+COMMS ALIGNMENT SCREEN: VHF-01
+COMMS ALIGNMENT SCREEN: NET-01
+COMMS ALIGNMENT SCREEN: NET-02
+COMMS ALIGNMENT SCREEN: register
+COMMS ALIGNMENT TEST: routes / standalone
+COMMS ALIGNMENT TEST: routes / polygon
+COMMS ALIGNMENT TEST: routes / phase_left
+COMMS ALIGNMENT TEST: routes / phase_right
+COMMS ALIGNMENT TEST: SAT-01 / standalone
+COMMS ALIGNMENT TEST: SAT-01 / polygon
+COMMS ALIGNMENT TEST: SAT-01 / phase_left
+COMMS ALIGNMENT TEST: SAT-01 / phase_right
+BAKE_MANIFEST: C:/Users/Max/Documents/GitHub/Game-project-2.-Cuddly-kittens-for-happiness-and-safety/benchmarks/results/comms_static_bake_probe_2026-12-12T10-13-19_10964/manifest.json
+ERROR: Single-owner replay rejected: amber / standard / routes / Framebuffer/coverage mismatch
+   at: push_error (core/variant/variant_utility.cpp:1023)
+   GDScript backtrace (most recent call first):
+       [0] _finish (res://tests/comms_static_bake_diagnostic.gd:102)
+       [1] _run (res://tests/comms_static_bake_diagnostic.gd:549)
+       [2] _verify_context (res://tests/comms_static_bake_diagnostic.gd:499)
+       [3] _alignment_diagnose (res://tests/comms_static_bake_diagnostic.gd:485)
+       [4] _compare (res://tests/comms_static_bake_diagnostic.gd:335)
+       [5] _capture (res://tests/comms_static_bake_diagnostic.gd:120)

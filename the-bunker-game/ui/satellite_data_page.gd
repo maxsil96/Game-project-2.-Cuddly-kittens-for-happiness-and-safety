@@ -1,6 +1,15 @@
 extends VBoxContainer
 ## Session control and last-record data terminal. No transfer behavior in UI.
 const Palettes = preload("res://ui/palettes.gd")
+const Recess = preload("res://ui/instrumentation/recessed_screen.gd")
+const Cap = preload("res://ui/instrumentation/compact_instrument_button.gd")
+const Draw = preload("res://ui/instrumentation/instrument_draw.gd")
+const CANVAS := Vector2(960,450)
+const LEFT := Rect2(4,106,466,300)
+const RIGHT := Rect2(476,106,480,300)
+var vhf_available := true
+var _holder: Control
+var _face: Control
 signal navigation_requested(instrument: String, terminal: String)
 signal command_requested(command: Dictionary)
 signal slots_changed
@@ -27,7 +36,7 @@ var _session_button: Button
 var _send_button: Button
 var _inhibitor: Label
 var _traffic: Label
-var _normal: VBoxContainer
+var _normal: Control
 var _rack_register: Control
 var _rack_rows: Array[Button] = []
 var _rack_status: Label
@@ -52,129 +61,142 @@ func _label(parent: Control, text: String, size: int, role: String) -> Label:
 	parent.add_child(label)
 	return label
 
-func _panel(parent: Container) -> VBoxContainer:
-	var panel := PanelContainer.new()
-	panel.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	panel.size_flags_stretch_ratio = 1.0
-	parent.add_child(panel)
-	var stack := VBoxContainer.new()
-	stack.add_theme_constant_override("separation", 4)
-	panel.add_child(stack)
-	return stack
+func _place(node: Control, rect: Rect2) -> void:
+	node.position = rect.position
+	node.size = rect.size
 
-func _navigation_strip(active: String) -> void:
-	var nav := HBoxContainer.new()
-	nav.add_theme_constant_override("separation",4)
-	add_child(nav)
-	for item in [["COMMS","communications"],["SAT CTRL","satellite"],["SAT DATA","satellite_data"],["CATALOGUE","catalogue"]]:
-		var button := Button.new()
-		button.text = item[0]
+func _fixed_label(parent: Control, rect: Rect2, caption: String, fs: int, role: String) -> Label:
+	var label := _label(parent,caption,fs,role)
+	label.add_theme_font_override("font",Palettes.technical_font())
+	label.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	label.clip_text = true
+	label.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+	_place(label,rect)
+	return label
+
+func _navigation_strip() -> void:
+	var nav := [["SAT CTRL","satellite",terminal_id],["CATALOGUE","catalogue",terminal_id],["SAT-01","satellite_data","SAT-01"],["SAT-02","satellite_data","SAT-02"],["HF-01","hf_link","HF-01"],["VHF-01","vhf_link","VHF-01"]]
+	for i in range(nav.size()):
+		var entry: Array = nav[i]
+		var key: String = entry[1] if i < 2 else entry[2]
+		var button := Cap.new()
+		button.palette_id = palette_id
+		button.text = entry[0]
 		button.focus_mode = Control.FOCUS_NONE
-		button.add_theme_font_size_override("font_size",12)
-		button.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-		button.disabled = item[1] == active
-		button.add_theme_stylebox_override("disabled",Palettes.style(palette_id,"active_bg","accent"))
-		button.add_theme_color_override("font_disabled_color",Palettes.color(palette_id,"text_bright"))
-		button.pressed.connect(_navigate.bind(str(item[1]),terminal_id))
-		_nav_buttons[item[1]] = button
-		nav.add_child(button)
-	nav.add_child(VSeparator.new())
-	for id in ["SAT-01","SAT-02"]:
-		var button := Button.new()
-		button.text = id
-		button.focus_mode = Control.FOCUS_NONE
-		button.add_theme_font_size_override("font_size",12)
-		button.disabled = id == terminal_id
-		button.add_theme_stylebox_override("disabled",Palettes.style(palette_id,"active_bg","accent"))
-		button.add_theme_color_override("font_disabled_color",Palettes.color(palette_id,"text_bright"))
-		button.pressed.connect(_navigate.bind(active,id))
-		_nav_buttons[id] = button
-		nav.add_child(button)
+		button.add_theme_font_size_override("font_size",11)
+		var selected: bool = i >= 2 and entry[2] == terminal_id
+		button.disabled = selected or (entry[2] == "VHF-01" and not vhf_available)
+		button.lamp = selected
+		button.indicator_on = selected
+		_face.add_child(button)
+		_place(button,Rect2(472+float(i)*80,9,76,28))
+		button.pressed.connect(_navigate.bind(entry[1],entry[2]))
+		_nav_buttons[key] = button
 
 func _navigate(instrument: String, id: String) -> void:
 	navigation_requested.emit(instrument,id)
 
 func _ready() -> void:
-	add_theme_constant_override("separation", 4)
-	_navigation_strip("satellite_data")
-	_headline = _label(self, "", 17, "text_bright")
-	var path := HBoxContainer.new()
-	path.add_theme_constant_override("separation",4)
-	add_child(path)
-	_path = _button(path)
-	_path.custom_minimum_size = Vector2(130,40)
+	_holder = Control.new()
+	_holder.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_holder.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	add_child(_holder)
+	_face = Control.new()
+	_face.size = CANVAS
+	_face.texture_filter = CanvasItem.TEXTURE_FILTER_LINEAR
+	_holder.add_child(_face)
+	_face.draw.connect(_paint_face)
+	_holder.resized.connect(_fit)
+	_fit()
+	_navigation_strip()
+	_fixed_label(_face,Rect2(12,6,452,20),terminal_id+" / SATELLITE DATA",16,"text_bright")
+	_headline = _fixed_label(_face,Rect2(12,26,452,14),"",10,"text_bright")
+	_headline.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
+	_path = _button(_face,Rect2(14,53,270,42),false)
 	_path.pressed.disconnect(_release.bind(_path))
 	_path.pressed.connect(_open_rack)
-	_local_wire = _label(path,"---",13,"muted")
-	_terminal_box = _button(path)
-	_terminal_box.custom_minimum_size = Vector2(130,40)
+	_local_wire = _fixed_label(_face,Rect2(287,57,38,34),"---",13,"muted")
+	_local_wire.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	_terminal_box = _button(_face,Rect2(328,53,304,42),false)
 	_terminal_box.pressed.disconnect(_release.bind(_terminal_box))
 	_terminal_box.pressed.connect(_navigate.bind("satellite",terminal_id))
-	_remote_wire = _label(path,"---",13,"muted")
-	var orbit_panel := PanelContainer.new()
-	orbit_panel.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	path.add_child(orbit_panel)
-	_orb_box = _label(orbit_panel,"",12,"text_bright")
+	_remote_wire = _fixed_label(_face,Rect2(636,57,38,34),"---",13,"muted")
+	_remote_wire.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	_orb_box = _fixed_label(_face,Rect2(678,53,268,42),"",12,"text_bright")
 	_orb_box.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	add_child(HSeparator.new())
-	var body := HBoxContainer.new()
-	body.size_flags_vertical = Control.SIZE_EXPAND_FILL
-	body.add_theme_constant_override("separation", 10)
-	add_child(body)
-	var left := _panel(body)
-	_normal = left
-	_label(left, "// SESSION CONTROL", 13, "accent")
-	_status = _label(left, "", 12, "text")
-	_contact = _label(left, "", 12, "text")
-	_rate = _label(left, "", 12, "text_bright")
-	_session_button = _button(left)
-	_inhibitor = _label(left,"",11,"muted")
+	_normal = Control.new()
+	_face.add_child(_normal)
+	_place(_normal,LEFT)
+	_normal.draw.connect(_paint_session)
+	_fixed_label(_normal,Rect2(8,2,450,17),"SESSION CONTROL",11,"muted")
+	_status = _fixed_label(_normal,Rect2(14,26,438,64),"",12,"text")
+	_contact = _fixed_label(_normal,Rect2(14,90,438,18),"",11,"text")
+	_rate = _fixed_label(_normal,Rect2(14,108,438,18),"",12,"text_bright")
+	_session_button = _button(_normal,Rect2(8,134,450,26))
+	_inhibitor = _fixed_label(_normal,Rect2(14,160,438,16),"",10,"muted")
 	_inhibitor.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
-	left.add_child(HSeparator.new())
-	_label(left, "// ACTIVE DATA EXCHANGE", 13, "accent")
-	_transfer = _label(left, "", 12, "text_bright")
+	_fixed_label(_normal,Rect2(8,178,450,16),"ACTIVE DATA EXCHANGE",11,"muted")
+	_transfer = _fixed_label(_normal,Rect2(14,198,438,30),"",11,"text_bright")
 	_progress = ProgressBar.new()
-	_progress.custom_minimum_size.y = 13
 	_progress.show_percentage = false
-	_progress.add_theme_stylebox_override("background", Palettes.style(palette_id, "panel_alt", "border"))
-	_progress.add_theme_stylebox_override("fill", Palettes.style(palette_id, "active_bg", "accent"))
-	left.add_child(_progress)
-	_traffic = _label(left,"",11,"text")
-	var actions := HBoxContainer.new()
-	left.add_child(actions)
-	_send_button = _button(actions)
-	_build_rack_register(left.get_parent())
-	var right := _panel(body)
-	_label(right, "// DIAGNOSTIC UPLOAD / LAST ACK", 13, "accent")
-	_upload = _record(right)
-	_result = _label(self, "COMMAND CHANNEL READY", 13, "muted")
+	_progress.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_progress.add_theme_stylebox_override("background",StyleBoxEmpty.new())
+	_progress.add_theme_stylebox_override("fill",StyleBoxEmpty.new())
+	_normal.add_child(_progress)
+	_place(_progress,Rect2(14,229,438,8))
+	_progress.draw.connect(func(): Draw.draw_progress(_progress,Rect2(Vector2.ZERO,_progress.size),_progress.value/maxf(1.0,_progress.max_value),palette_id,24))
+	_traffic = _fixed_label(_normal,Rect2(14,239,438,36),"",10,"text")
+	_send_button = _button(_normal,Rect2(8,276,450,20))
+	_build_rack_register(_face)
+	_fixed_label(_face,Rect2(484,108,464,18),"DIAGNOSTIC UPLOAD / LAST ACK",11,"muted")
+	var scroll := ScrollContainer.new()
+	scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
+	_face.add_child(scroll)
+	_place(scroll,Rect2(490,134,452,258))
+	_upload = _label(scroll,"",12,"text")
+	_upload.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_upload.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	_result = _fixed_label(_face,Rect2(11,419,938,20),"COMMAND CHANNEL READY",11,"muted")
 	_result.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
 
-func _record(parent: VBoxContainer) -> Label:
-	var scroll := ScrollContainer.new()
-	scroll.size_flags_vertical = Control.SIZE_EXPAND_FILL
-	scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
-	scroll.custom_minimum_size.y = 56
-	parent.add_child(scroll)
-	var reading := _label(scroll,"",12,"text")
-	reading.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	reading.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	return reading
+func _fit() -> void:
+	var factor := maxf(0.001,minf(_holder.size.x/CANVAS.x,_holder.size.y/CANVAS.y))
+	_face.scale = Vector2.ONE*factor
+	_face.position = ((_holder.size-CANVAS*factor)*0.5).round()
 
-func _button(parent: Control) -> Button:
-	var b := Button.new()
+func _fascia(target: CanvasItem, rect: Rect2) -> void:
+	target.draw_rect(rect,Recess.fascia_ink(palette_id))
+	target.draw_rect(rect,Palettes.color(palette_id,"border"),false)
+
+func _paint_face() -> void:
+	for rect in [Rect2(4,4,952,38),Rect2(4,47,952,54),LEFT,RIGHT]:
+		_fascia(_face,rect)
+	Recess.draw_recess(_face,Rect2(678,53,268,42),palette_id,1.0)
+	Recess.draw_recess(_face,Rect2(484,128,464,270),palette_id,2.0,true)
+	Recess.draw_recess(_face,Rect2(4,412,952,34),palette_id,1.0)
+
+func _paint_session() -> void:
+	Recess.draw_recess(_normal,Rect2(8,20,450,110),palette_id,2.0,true)
+	Recess.draw_recess(_normal,Rect2(8,194,450,81),palette_id,2.0,true)
+
+func _button(parent: Control, rect: Rect2, tactile: bool = true) -> Button:
+	var b: Button = Cap.new() if tactile else Button.new()
 	b.focus_mode = Control.FOCUS_NONE
-	b.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	b.clip_text = true
-	b.add_theme_font_size_override("font_size",12)
+	b.add_theme_font_size_override("font_size",11)
 	parent.add_child(b)
-	for role in ["normal","hover","pressed","disabled"]:
-		var style := b.get_theme_stylebox(role).duplicate() as StyleBox
-		style.content_margin_top = 2
-		style.content_margin_bottom = 2
-		style.content_margin_left = 4
-		style.content_margin_right = 4
-		b.add_theme_stylebox_override(role,style)
+	if b is Cap:
+		b.palette_id = palette_id
+		b.set_prepared_individual(true)
+	else:
+		for mode in ["normal","hover","pressed","disabled"]:
+			var style := Palettes.style(palette_id,"panel_alt" if mode == "hover" or mode == "pressed" else "panel","accent" if mode == "hover" else "border")
+			if mode == "normal" or mode == "disabled":
+				style.bg_color = Recess.fascia_ink(palette_id)
+			style.content_margin_top = 0
+			style.content_margin_bottom = 0
+			b.add_theme_stylebox_override(mode,style)
+	_place(b,rect)
 	b.button_down.connect(_capture.bind(b))
 	b.pressed.connect(_release.bind(b))
 	return b
@@ -203,25 +225,21 @@ func _build_rack_register(panel: Control) -> void:
 	_rack_register = Control.new()
 	_rack_register.mouse_filter = Control.MOUSE_FILTER_STOP
 	panel.add_child(_rack_register)
-	var stack := VBoxContainer.new()
-	stack.add_theme_constant_override("separation",5)
-	_rack_register.add_child(stack)
-	stack.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
-	_label(stack,"// PROCESSOR SELECT",13,"accent")
-	_rack_status = _label(stack,"",12,"text_bright")
+	_place(_rack_register,LEFT)
+	_rack_register.draw.connect(_paint_rack)
+	_fixed_label(_rack_register,Rect2(8,2,450,18),"PROCESSOR SELECT",11,"muted")
+	_rack_status = _fixed_label(_rack_register,Rect2(16,30,434,42),"",12,"text_bright")
 	for i in range(RACK_CHOICES.size()):
-		var b := _button(stack)
-		b.custom_minimum_size.y = 28
+		var b := _button(_rack_register,Rect2(16,80+float(i)*42,434,34),false)
 		b.alignment = HORIZONTAL_ALIGNMENT_LEFT
 		_rack_rows.append(b)
-	var spacer := Control.new()
-	spacer.size_flags_vertical = Control.SIZE_EXPAND_FILL
-	stack.add_child(spacer)
-	var actions := HBoxContainer.new()
-	stack.add_child(actions)
-	_apply = _button(actions)
-	_cancel = _button(actions)
+	_apply = _button(_rack_register,Rect2(8,260,220,32))
+	_cancel = _button(_rack_register,Rect2(238,260,220,32))
 	_rack_register.hide()
+
+func _paint_rack() -> void:
+	_fascia(_rack_register,Rect2(Vector2.ZERO,LEFT.size))
+	Recess.draw_recess(_rack_register,Rect2(8,24,450,228),palette_id,2.0,true)
 
 func _rack_name(value: String) -> String:
 	return "UNASSIGNED" if value.is_empty() else value
@@ -298,6 +316,7 @@ func _update_controls() -> void:
 		reason = "NATIVE EXCHANGE IN PROGRESS"
 	_inhibitor.text = reason
 	_normal.modulate.a = 0.0 if _rack_preview else 1.0
+	_normal.visible = not _rack_preview
 	_rack_register.visible = _rack_preview
 	if not _rack_preview:
 		return
@@ -312,7 +331,7 @@ func _update_controls() -> void:
 			label += " *"
 		var selected := value == _pending_rack
 		_set_button(b,("> " if selected else "  ")+label,"rack_pick",value,true)
-		var style := _register_style("active_bg" if selected else "panel","accent" if selected else "border", true)
+		var style := _register_style("active_bg" if selected else "background","accent" if selected else "background", true)
 		if not b.has_theme_stylebox_override("normal") or b.get_theme_stylebox("normal") != style:
 			b.add_theme_stylebox_override("normal",style)
 	_set_button(_apply,"APPLY","rack_apply",_pending_rack,_pending_rack != _original_rack)

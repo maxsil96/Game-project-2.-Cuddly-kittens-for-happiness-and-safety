@@ -1,0 +1,323 @@
+[gd_resource type="Resource" load_steps=2 format=3]
+
+[ext_resource type="Texture2D" path="res://generated/sat_compact_bake/opengl3_2560x1440_phosphor.png" id="1_atlas"]
+
+[resource]
+metadata/atlas = ExtResource("1_atlas")
+metadata/schema = 1
+metadata/driver = "opengl3"
+metadata/physical = Vector2i(2560, 1440)
+metadata/logical = Vector2(1066, 600)
+metadata/palette = "phosphor"
+metadata/sources = {
+"res://project.godot": "f982c4b6bed107e39c9f8d9c5b68e576e763e50cd091b8f903cac0f307c11a18",
+"res://ui/instrumentation/compact_instrument_button.gd": "3f224f3c8ea63696f9e27d4f8b7e0c38fefa9c1eb6a755bb443950e2653cc746",
+"res://ui/instrumentation/data_bake_identity.gd": "ce74e7abd0724fbb3d2b879894e0366c0904829f4f0571673c0b0529e0e98ecc",
+"res://ui/instrumentation/data_baked_profile.gd": "94e1b0777f4bfc2cdbcd02b26b0352deae613e032caf72fe8b61b2c7e382b3fc",
+"res://ui/instrumentation/data_compact_profile.gd": "b9d151488a7a5f05ecd01fda7ebd17fb200cafa627a5c3207670cbbe8daa5eac",
+"res://ui/instrumentation/data_compact_replay.gd": "ea8cc31a2537a9deec054aa8667a643d6e5b587f5dcf76a0a164633bed772622",
+"res://ui/instrumentation/instrument_draw.gd": "3c284d99c24ad9c908c3fa2c0b6133ce0e3ffd8e9b55e9be43b630c805d94032",
+"res://ui/instrumentation/instrument_typography.gd": "385ca601aa6c779f2597c2e8173623d7edea68dafe1a8730f020b222110d4d40",
+"res://ui/instrumentation/recessed_screen.gd": "5d0406404fb659979f6f74b2253d5ca9bca65b33c1d3eda47754014c0f17b3a7",
+"res://ui/instrumentation/sat_bake_controller.gd": "48761138ef2d1a589c6fb695c19b2cb203334bc566a49da869fa82b5de7e1817",
+"res://ui/instrumentation/sat_compact_cap.gd": "ac02229d87090fa571a3ecf6cdbcc945ef54dee618e192385a563dfa2c8cd9f4",
+"res://ui/instrumentation/sat_compact_profile.gd": "e87c3264080eb34af1a8de69c97ce6fc14df471ef7752137754f246bd9fbdd7b",
+"res://ui/instrumentation/shell_baked_profile.gd": "00d96efe0aacde4e43c6b762c16ceb48364b55f3d920d371a38449a64f5fb918",
+"res://ui/main.gd": "a1b5a12db6200ea742c3e7c8821d0512e557e999d378a6579926800a6056c3d1",
+"res://ui/mfd_shell.gd": "8243e44e90c24c65a292434b195f32280244a1abf3d7e08e0c8a4bfa9e67db82",
+"res://ui/palettes.gd": "11b569c15e1247ba40353cbb3896a9eb44a37572c5f81b133866b292dca895bd",
+"res://ui/presentation_resources.gd": "a9383f7e292fc98df3a7879ebf88f9a5914cd25c080df93ccc7d428c823d4a8a",
+"res://ui/satellite_page.gd": "49348c435f4abc163a80455c6b82b981547f0892a6a8f6049db2214cf8344442",
+"res://ui/technical_font.tres": "c3514e65b65d3de188cd411b033e9bcf85e838fd280a72237cce47afc779fbae"
+}
+metadata/atlas_size = Vector2i(1980, 1249)
+metadata/entries = {
+"contact_cancel": {
+"axis_x": Vector2(2.497561, 0),
+"axis_y": Vector2(0, 2.496),
+"clip_contents": false,
+"crop": Rect2i(971, 959, 491, 68),
+"extent": Vector2(196, 27),
+"origin": Vector2(971.83936, 959.424),
+"regions": {
+"0": Rect2i(2, 2, 491, 68),
+"1": Rect2i(992, 2, 491, 68),
+"2": Rect2i(497, 2, 491, 68),
+"3": Rect2i(2, 74, 491, 68),
+"4": Rect2i(1487, 2, 491, 68)
+},
+"vertical": false
+},
+"contact_catalogue": {
+"axis_x": Vector2(2.497561, 0),
+"axis_y": Vector2(0, 2.496),
+"clip_contents": false,
+"crop": Rect2i(971, 959, 491, 68),
+"extent": Vector2(196, 27),
+"origin": Vector2(971.83936, 959.424),
+"regions": {
+"0": Rect2i(497, 74, 491, 68),
+"1": Rect2i(1487, 74, 491, 68),
+"2": Rect2i(992, 74, 491, 68),
+"3": Rect2i(497, 146, 491, 68),
+"4": Rect2i(2, 146, 491, 68)
+},
+"vertical": false
+},
+"contact_leo_toggle": {
+"axis_x": Vector2(2.497561, 0),
+"axis_y": Vector2(0, 2.496),
+"clip_contents": false,
+"crop": Rect2i(971, 959, 491, 68),
+"extent": Vector2(196, 27),
+"origin": Vector2(971.83936, 959.424),
+"regions": {
+"0": Rect2i(992, 146, 491, 68),
+"1": Rect2i(2, 218, 491, 68),
+"2": Rect2i(1487, 146, 491, 68),
+"3": Rect2i(992, 218, 491, 68),
+"4": Rect2i(497, 218, 491, 68)
+},
+"vertical": false
+},
+"mode_current_lr": {
+"axis_x": Vector2(2.497561, 0),
+"axis_y": Vector2(0, 2.496),
+"clip_contents": false,
+"crop": Rect2i(1973, 302, 440, 61),
+"extent": Vector2(176, 24),
+"origin": Vector2(1973.3613, 302.976),
+"regions": {
+"0": Rect2i(1487, 218, 440, 61),
+"1": Rect2i(446, 290, 440, 61),
+"2": Rect2i(2, 290, 440, 61),
+"3": Rect2i(1334, 290, 440, 61),
+"4": Rect2i(890, 290, 440, 61)
+},
+"vertical": false
+},
+"mode_current_std": {
+"axis_x": Vector2(2.497561, 0),
+"axis_y": Vector2(0, 2.496),
+"clip_contents": false,
+"crop": Rect2i(1513, 302, 441, 61),
+"extent": Vector2(176, 24),
+"origin": Vector2(1513.81, 302.976),
+"regions": {
+"0": Rect2i(2, 355, 441, 61),
+"1": Rect2i(892, 355, 441, 61),
+"2": Rect2i(447, 355, 441, 61),
+"3": Rect2i(2, 420, 441, 61),
+"4": Rect2i(1337, 355, 441, 61)
+},
+"vertical": false
+},
+"mode_switch_lr": {
+"axis_x": Vector2(2.497561, 0),
+"axis_y": Vector2(0, 2.496),
+"clip_contents": false,
+"crop": Rect2i(1513, 302, 441, 61),
+"extent": Vector2(176, 24),
+"origin": Vector2(1513.81, 302.976),
+"regions": {
+"0": Rect2i(447, 420, 441, 61),
+"1": Rect2i(1337, 420, 441, 61),
+"2": Rect2i(892, 420, 441, 61),
+"3": Rect2i(447, 485, 441, 61),
+"4": Rect2i(2, 485, 441, 61)
+},
+"vertical": false
+},
+"mode_switch_std": {
+"axis_x": Vector2(2.497561, 0),
+"axis_y": Vector2(0, 2.496),
+"clip_contents": false,
+"crop": Rect2i(1973, 302, 440, 61),
+"extent": Vector2(176, 24),
+"origin": Vector2(1973.3613, 302.976),
+"regions": {
+"0": Rect2i(892, 485, 440, 61),
+"1": Rect2i(2, 550, 440, 61),
+"2": Rect2i(1336, 485, 440, 61),
+"3": Rect2i(890, 550, 440, 61),
+"4": Rect2i(446, 550, 440, 61)
+},
+"vertical": false
+},
+"nav_HF-01": {
+"axis_x": Vector2(2.497561, 0),
+"axis_y": Vector2(0, 2.496),
+"clip_contents": false,
+"crop": Rect2i(2033, 60, 191, 71),
+"extent": Vector2(76, 28),
+"origin": Vector2(2033.3029, 60.864002),
+"regions": {
+"0": Rect2i(1334, 550, 191, 71),
+"1": Rect2i(1724, 550, 191, 71),
+"2": Rect2i(1529, 550, 191, 71),
+"3": Rect2i(197, 625, 191, 71),
+"4": Rect2i(2, 625, 191, 71)
+},
+"vertical": false
+},
+"nav_SAT-01": {
+"axis_x": Vector2(2.497561, 0),
+"axis_y": Vector2(0, 2.496),
+"clip_contents": false,
+"crop": Rect2i(1633, 60, 191, 71),
+"extent": Vector2(76, 28),
+"origin": Vector2(1633.693, 60.864002),
+"regions": {
+"0": Rect2i(392, 625, 191, 71),
+"1": Rect2i(782, 625, 191, 71),
+"2": Rect2i(587, 625, 191, 71),
+"3": Rect2i(1172, 625, 191, 71),
+"4": Rect2i(977, 625, 191, 71)
+},
+"vertical": false
+},
+"nav_SAT-02": {
+"axis_x": Vector2(2.497561, 0),
+"axis_y": Vector2(0, 2.496),
+"clip_contents": false,
+"crop": Rect2i(1833, 60, 191, 71),
+"extent": Vector2(76, 28),
+"origin": Vector2(1833.4979, 60.864002),
+"regions": {
+"0": Rect2i(1367, 625, 191, 71),
+"1": Rect2i(1757, 625, 191, 71),
+"2": Rect2i(1562, 625, 191, 71),
+"3": Rect2i(197, 700, 191, 71),
+"4": Rect2i(2, 700, 191, 71)
+},
+"vertical": false
+},
+"nav_VHF-01": {
+"axis_x": Vector2(2.497561, 0),
+"axis_y": Vector2(0, 2.496),
+"clip_contents": false,
+"crop": Rect2i(2233, 60, 190, 71),
+"extent": Vector2(76, 28),
+"origin": Vector2(2233.1077, 60.864002),
+"regions": {
+"0": Rect2i(392, 700, 190, 71),
+"1": Rect2i(780, 700, 190, 71),
+"2": Rect2i(586, 700, 190, 71),
+"3": Rect2i(1168, 700, 190, 71),
+"4": Rect2i(974, 700, 190, 71)
+},
+"vertical": false
+},
+"nav_catalogue": {
+"axis_x": Vector2(2.497561, 0),
+"axis_y": Vector2(0, 2.496),
+"clip_contents": false,
+"crop": Rect2i(1433, 60, 191, 71),
+"extent": Vector2(76, 28),
+"origin": Vector2(1433.8881, 60.864002),
+"regions": {
+"0": Rect2i(1362, 700, 191, 71),
+"1": Rect2i(1752, 700, 191, 71),
+"2": Rect2i(1557, 700, 191, 71),
+"3": Rect2i(197, 775, 191, 71),
+"4": Rect2i(2, 775, 191, 71)
+},
+"vertical": false
+},
+"nav_satellite_data": {
+"axis_x": Vector2(2.497561, 0),
+"axis_y": Vector2(0, 2.496),
+"clip_contents": false,
+"crop": Rect2i(1234, 60, 190, 71),
+"extent": Vector2(76, 28),
+"origin": Vector2(1234.0834, 60.864002),
+"regions": {
+"0": Rect2i(392, 775, 190, 71),
+"1": Rect2i(780, 775, 190, 71),
+"2": Rect2i(586, 775, 190, 71),
+"3": Rect2i(1168, 775, 190, 71),
+"4": Rect2i(974, 775, 190, 71)
+},
+"vertical": false
+},
+"rack_apply": {
+"axis_x": Vector2(2.497561, 0),
+"axis_y": Vector2(0, 2.496),
+"clip_contents": false,
+"crop": Rect2i(1513, 959, 441, 68),
+"extent": Vector2(176, 27),
+"origin": Vector2(1513.81, 959.424),
+"regions": {
+"0": Rect2i(1362, 775, 441, 68),
+"1": Rect2i(447, 850, 441, 68),
+"2": Rect2i(2, 850, 441, 68),
+"3": Rect2i(1337, 850, 441, 68),
+"4": Rect2i(892, 850, 441, 68)
+},
+"vertical": false
+},
+"rack_cancel": {
+"axis_x": Vector2(2.497561, 0),
+"axis_y": Vector2(0, 2.496),
+"clip_contents": false,
+"crop": Rect2i(1973, 959, 450, 68),
+"extent": Vector2(180, 27),
+"origin": Vector2(1973.3613, 959.424),
+"regions": {
+"0": Rect2i(2, 922, 450, 68),
+"1": Rect2i(910, 922, 450, 68),
+"2": Rect2i(456, 922, 450, 68),
+"3": Rect2i(2, 994, 450, 68),
+"4": Rect2i(1364, 922, 450, 68)
+},
+"vertical": false
+},
+"session": {
+"axis_x": Vector2(2.497561, 0),
+"axis_y": Vector2(0, 2.496),
+"clip_contents": false,
+"crop": Rect2i(1973, 652, 440, 51),
+"extent": Vector2(176, 20),
+"origin": Vector2(1973.3613, 652.416),
+"regions": {
+"0": Rect2i(456, 994, 440, 51),
+"1": Rect2i(1344, 994, 440, 51),
+"2": Rect2i(900, 994, 440, 51),
+"3": Rect2i(446, 1066, 440, 51),
+"4": Rect2i(2, 1066, 440, 51)
+},
+"vertical": false
+},
+"swap_role": {
+"axis_x": Vector2(2.497561, 0),
+"axis_y": Vector2(0, 2.496),
+"clip_contents": false,
+"crop": Rect2i(2095, 377, 318, 61),
+"extent": Vector2(127, 24),
+"origin": Vector2(2095.742, 377.85602),
+"regions": {
+"0": Rect2i(890, 1066, 318, 61),
+"1": Rect2i(1534, 1066, 318, 61),
+"2": Rect2i(1212, 1066, 318, 61),
+"3": Rect2i(324, 1131, 318, 61),
+"4": Rect2i(2, 1131, 318, 61)
+},
+"vertical": false
+},
+"track": {
+"axis_x": Vector2(2.497561, 0),
+"axis_y": Vector2(0, 2.496),
+"clip_contents": false,
+"crop": Rect2i(1513, 652, 441, 51),
+"extent": Vector2(176, 20),
+"origin": Vector2(1513.81, 652.416),
+"regions": {
+"0": Rect2i(646, 1131, 441, 51),
+"1": Rect2i(1536, 1131, 441, 51),
+"2": Rect2i(1091, 1131, 441, 51),
+"3": Rect2i(447, 1196, 441, 51),
+"4": Rect2i(2, 1196, 441, 51)
+},
+"vertical": false
+}
+}

@@ -1,0 +1,107 @@
+[gd_resource type="Resource" load_steps=2 format=3]
+
+[ext_resource type="Texture2D" path="res://generated/sat_static_bake/opengl3_2560x1440_phosphor.png" id="1_atlas"]
+
+[resource]
+metadata/atlas = ExtResource("1_atlas")
+metadata/schema = 1
+metadata/driver = "opengl3"
+metadata/physical = Vector2i(2560, 1440)
+metadata/logical = Vector2(1066, 600)
+metadata/palette = "phosphor"
+metadata/sources = {
+"res://project.godot": "f982c4b6bed107e39c9f8d9c5b68e576e763e50cd091b8f903cac0f307c11a18",
+"res://ui/instrumentation/compact_instrument_button.gd": "3f224f3c8ea63696f9e27d4f8b7e0c38fefa9c1eb6a755bb443950e2653cc746",
+"res://ui/instrumentation/data_bake_identity.gd": "ce74e7abd0724fbb3d2b879894e0366c0904829f4f0571673c0b0529e0e98ecc",
+"res://ui/instrumentation/data_baked_profile.gd": "94e1b0777f4bfc2cdbcd02b26b0352deae613e032caf72fe8b61b2c7e382b3fc",
+"res://ui/instrumentation/data_compact_profile.gd": "b9d151488a7a5f05ecd01fda7ebd17fb200cafa627a5c3207670cbbe8daa5eac",
+"res://ui/instrumentation/data_compact_replay.gd": "ea8cc31a2537a9deec054aa8667a643d6e5b587f5dcf76a0a164633bed772622",
+"res://ui/instrumentation/instrument_draw.gd": "3c284d99c24ad9c908c3fa2c0b6133ce0e3ffd8e9b55e9be43b630c805d94032",
+"res://ui/instrumentation/instrument_typography.gd": "385ca601aa6c779f2597c2e8173623d7edea68dafe1a8730f020b222110d4d40",
+"res://ui/instrumentation/recessed_screen.gd": "5d0406404fb659979f6f74b2253d5ca9bca65b33c1d3eda47754014c0f17b3a7",
+"res://ui/instrumentation/sat_bake_controller.gd": "48761138ef2d1a589c6fb695c19b2cb203334bc566a49da869fa82b5de7e1817",
+"res://ui/instrumentation/sat_compact_cap.gd": "ac02229d87090fa571a3ecf6cdbcc945ef54dee618e192385a563dfa2c8cd9f4",
+"res://ui/instrumentation/sat_compact_profile.gd": "e87c3264080eb34af1a8de69c97ce6fc14df471ef7752137754f246bd9fbdd7b",
+"res://ui/instrumentation/sat_static_profile.gd": "2b642933506941b2708cd3fc7230eaaea04a2434cb2d6b5359192ebe0cefec8d",
+"res://ui/instrumentation/sat_static_replay.gd": "7fbcf307ca1eaea9b3516322185366f459a2a155246e0640c599efefaf3a520a",
+"res://ui/instrumentation/shell_baked_profile.gd": "00d96efe0aacde4e43c6b762c16ceb48364b55f3d920d371a38449a64f5fb918",
+"res://ui/main.gd": "a1b5a12db6200ea742c3e7c8821d0512e557e999d378a6579926800a6056c3d1",
+"res://ui/mfd_shell.gd": "8243e44e90c24c65a292434b195f32280244a1abf3d7e08e0c8a4bfa9e67db82",
+"res://ui/palettes.gd": "11b569c15e1247ba40353cbb3896a9eb44a37572c5f81b133866b292dca895bd",
+"res://ui/presentation_resources.gd": "a9383f7e292fc98df3a7879ebf88f9a5914cd25c080df93ccc7d428c823d4a8a",
+"res://ui/satellite_page.gd": "49348c435f4abc163a80455c6b82b981547f0892a6a8f6049db2214cf8344442",
+"res://ui/technical_font.tres": "c3514e65b65d3de188cd411b033e9bcf85e838fd280a72237cce47afc779fbae"
+}
+metadata/atlas_size = Vector2i(3887, 1832)
+metadata/entries = {
+"console": {
+"axis_x": Vector2(2.497561, 0),
+"axis_y": Vector2(0, 2.496),
+"crop": Rect2i(1491, 250, 955, 805),
+"extent": Vector2(382, 322),
+"origin": Vector2(1491.332, 250.56),
+"rect": Rect2(575, 85, 382, 322),
+"region": Rect2i(2920, 107, 955, 805),
+"vertical": false
+},
+"contact_fascia": {
+"axis_x": Vector2(2.497561, 0),
+"axis_y": Vector2(0, 2.496),
+"crop": Rect2i(951, 250, 531, 805),
+"extent": Vector2(212, 322),
+"origin": Vector2(951.8589, 250.56),
+"rect": Rect2(359, 85, 212, 322),
+"region": Rect2i(886, 107, 531, 805),
+"vertical": false
+},
+"feedback": {
+"axis_x": Vector2(2.497561, 0),
+"axis_y": Vector2(0, 2.496),
+"crop": Rect2i(951, 1064, 1495, 91),
+"extent": Vector2(598, 36),
+"origin": Vector2(951.8589, 1064.2561),
+"rect": Rect2(359, 411, 598, 36),
+"region": Rect2i(1421, 107, 1495, 91),
+"vertical": false
+},
+"header": {
+"axis_x": Vector2(2.497561, 0),
+"axis_y": Vector2(0, 2.496),
+"crop": Rect2i(62, 45, 2384, 101),
+"extent": Vector2(954, 40),
+"origin": Vector2(62.727203, 45.888),
+"rect": Rect2(3, 3, 954, 40),
+"region": Rect2i(2, 2, 2384, 101),
+"vertical": false
+},
+"path": {
+"axis_x": Vector2(2.497561, 0),
+"axis_y": Vector2(0, 2.496),
+"crop": Rect2i(951, 153, 1495, 93),
+"extent": Vector2(598, 37),
+"origin": Vector2(951.8589, 153.216),
+"rect": Rect2(359, 46, 598, 37),
+"region": Rect2i(2390, 2, 1495, 93),
+"vertical": false
+},
+"sky_fascia": {
+"axis_x": Vector2(2.497561, 0),
+"axis_y": Vector2(0, 2.496),
+"crop": Rect2i(62, 153, 880, 902),
+"extent": Vector2(352, 361),
+"origin": Vector2(62.727203, 153.216),
+"rect": Rect2(3, 46, 352, 361),
+"region": Rect2i(2, 107, 880, 902),
+"vertical": false
+},
+"sky_grid": {
+"axis_x": Vector2(2.497561, 0),
+"axis_y": Vector2(0, 2.496),
+"crop": Rect2i(85, 208, 835, 817),
+"extent": Vector2(334, 327),
+"origin": Vector2(85.20525, 208.128),
+"rect": Rect2(0, 0, 334, 327),
+"region": Rect2i(2, 1013, 835, 817),
+"vertical": false
+}
+}

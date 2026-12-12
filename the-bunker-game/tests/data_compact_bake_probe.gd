@@ -222,17 +222,19 @@ func _probe_context(palette: String, context: String, canonical: Dictionary) -> 
 			_set_stage("replay", int(mode), indicator, indicator)
 			var first := await _capture(1)
 			var settled := await _capture()
+			var compare_begin := Time.get_ticks_usec()
 			var first_max := 0
 			var settled_max := 0
 			var role_deltas := {}
 			for role in entries:
 				var crop: Rect2i = entries[role].crop
-				var a := crop_delta(native, first, crop)
-				var b := crop_delta(native, settled, crop)
+				var a := _timing.compare_crop(native, first, crop)
+				var b := _timing.compare_crop(native, settled, crop)
 				role_deltas[role] = [a,b]
 				first_max = maxi(first_max, a)
 				settled_max = maxi(settled_max, b)
 			var outside: bool = Generator.outside_bank_matches(first, native, crops) and Generator.outside_bank_matches(settled, native, crops)
+			_timing.record("pixel_compare",compare_begin)
 			_report.cases.append({"palette":palette,"context":context,"mode":int(mode),"lamp_on":indicator,
 				"focus":indicator,"roles":role_deltas,"first_max_delta":first_max,"settled_max_delta":settled_max,"outside_exact":outside})
 			_write_report()

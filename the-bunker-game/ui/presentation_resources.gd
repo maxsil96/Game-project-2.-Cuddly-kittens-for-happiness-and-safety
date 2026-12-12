@@ -77,6 +77,52 @@ func acquire_data_compact_profile(driver: String, physical: Vector2i, palette: S
 		timing["hash_cache_hit"] = was_checked
 	return profile
 
+# SAT banks share normalized per-file fingerprints in a source run. In a
+# tokenized export each complete bank must independently match the manifest.
+# Neither cache retains profiles, textures or mutable presentation state.
+const SatIdentity = preload("res://ui/instrumentation/data_bake_identity.gd")
+const SatCompact = preload("res://ui/instrumentation/sat_compact_profile.gd")
+const SatStatic = preload("res://ui/instrumentation/sat_static_profile.gd")
+const SatDetail = preload("res://ui/instrumentation/sat_detail_profile.gd")
+var _sat_file_hashes: Dictionary = {}
+var _sat_bank_hashes: Dictionary = {}
+
+func _sat_source_hashes(bank: String, paths: Array) -> Dictionary:
+	if _sat_bank_hashes.has(bank):
+		return _sat_bank_hashes[bank]
+	var hashes := {}
+	if OS.has_feature("template"):
+		hashes = SatIdentity.current(paths,bank)
+	else:
+		for path in paths:
+			if not _sat_file_hashes.has(path):
+				if not FileAccess.file_exists(path):
+					_sat_bank_hashes[bank] = {}
+					return {}
+				_sat_file_hashes[path] = FileAccess.get_file_as_string(path).replace("\r\n","\n").sha256_text()
+			hashes[path] = _sat_file_hashes[path]
+	if not SatIdentity.valid_hashes(paths,hashes):
+		hashes = {}
+	_sat_bank_hashes[bank] = hashes
+	return hashes
+
+func acquire_sat_profile(bank: String, driver: String, physical: Vector2i, logical: Vector2, palette: String, timing: Dictionary) -> Resource:
+	var checked := _sat_bank_hashes.has(bank)
+	var profile: Resource
+	match bank:
+		"sat_compact":
+			profile = SatCompact.load_profile(driver,physical,logical,palette,_sat_source_hashes.bind(bank,SatCompact.source_paths()),timing)
+		"sat_static":
+			profile = SatStatic.load_profile(driver,physical,logical,palette,_sat_source_hashes.bind(bank,SatStatic.source_paths()),timing)
+		"sat_detail":
+			profile = SatDetail.load_profile(driver,physical,logical,palette,_sat_source_hashes.bind(bank,SatDetail.source_paths()),timing)
+		_:
+			return null
+	if timing.has("hash_us"):
+		timing["hash_cache_hit"] = checked
+	timing["valid"] = profile != null
+	return profile
+
 # Use actual platform font bounds when deciding whether it is safe to
 # move a fixed caption past another caption. If any reordered pair may
 # overlap, retain the original text order rather than change its coverage.

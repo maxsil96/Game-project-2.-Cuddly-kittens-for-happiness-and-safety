@@ -1,0 +1,25 @@
+WARNING: Your video card drivers are known to have low quality OpenGL 3.3 support, switching to ANGLE.
+   at: DisplayServerWindows (platform/windows/display_server_windows.cpp:8229)
+WARNING: Loaded resource as image file, this will not work on export: 'res://generated/data_compact_bake/opengl3_angle_1366x768_phosphor.png'. Instead, import the image file as an Image resource and load it normally as a resource.
+   at: load_from_file (core/io/image.cpp:2780)
+   GDScript backtrace (most recent call first):
+       [0] _run (res://tests/data_compact_bake_verify.gd:104)
+       [1] _ready (res://tests/data_bake_diagnostic.gd:82)
+WARNING: Loaded resource as image file, this will not work on export: 'res://generated/data_compact_bake/opengl3_angle_1366x768_amber.png'. Instead, import the image file as an Image resource and load it normally as a resource.
+   at: load_from_file (core/io/image.cpp:2780)
+   GDScript backtrace (most recent call first):
+       [0] _run (res://tests/data_compact_bake_verify.gd:104)
+       [1] _verify_context (res://tests/data_compact_bake_verify.gd:90)
+       [2] _settle (res://tests/data_bake_diagnostic.gd:122)
+WARNING: Loaded resource as image file, this will not work on export: 'res://generated/data_compact_bake/opengl3_angle_1366x768_spacecraft_blue.png'. Instead, import the image file as an Image resource and load it normally as a resource.
+   at: load_from_file (core/io/image.cpp:2780)
+   GDScript backtrace (most recent call first):
+       [0] _run (res://tests/data_compact_bake_verify.gd:104)
+       [1] _verify_context (res://tests/data_compact_bake_verify.gd:90)
+       [2] _settle (res://tests/data_bake_diagnostic.gd:122)
+WARNING: Loaded resource as image file, this will not work on export: 'res://generated/data_compact_bake/opengl3_angle_1366x768_avionics_white.png'. Instead, import the image file as an Image resource and load it normally as a resource.
+   at: load_from_file (core/io/image.cpp:2780)
+   GDScript backtrace (most recent call first):
+       [0] _run (res://tests/data_compact_bake_verify.gd:104)
+       [1] _verify_context (res://tests/data_compact_bake_verify.gd:90)
+       [2] _settle (res://tests/data_bake_diagnostic.gd:122)

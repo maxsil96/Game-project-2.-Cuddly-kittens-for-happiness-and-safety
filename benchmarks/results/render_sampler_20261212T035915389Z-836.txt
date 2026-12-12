@@ -1,0 +1,26 @@
+﻿Windows render comparison / complete=True / shared tier=Comms / backend status=not_requested / thread status=not_requested
+Baseline 56bcf161967da50b57aba3c26ad18508fe5dc528
+Candidate 56bcf161967da50b57aba3c26ad18508fe5dc528
+GPU counter source: none
+candidate communications 1x frozen=False repeat=1: 38,95 FPS / p50 25,01 ms / p99 44,25 ms / draws 423,0
+candidate communications 1x frozen=True repeat=1: 40,27 FPS / p50 24,83 ms / p99 26,76 ms / draws 414,0
+candidate equipment 1x frozen=False repeat=1: 110,27 FPS / p50 8,94 ms / p99 11,03 ms / draws 107,0
+candidate equipment 1x frozen=True repeat=1: 110,77 FPS / p50 8,98 ms / p99 10,63 ms / draws 107,0
+candidate sat_ctrl_01 1x frozen=False repeat=1: 29,81 FPS / p50 30,14 ms / p99 87,15 ms / draws 550,0
+candidate sat_ctrl_01 1x frozen=True repeat=1: 32,73 FPS / p50 30,33 ms / p99 39,77 ms / draws 550,0
+candidate sat_ctrl_02 1x frozen=False repeat=1: 29,62 FPS / p50 30,58 ms / p99 85,13 ms / draws 550,0
+candidate sat_ctrl_02 1x frozen=True repeat=1: 32,93 FPS / p50 30,37 ms / p99 33,98 ms / draws 550,0
+candidate hf_link 1x frozen=False repeat=1: 56,91 FPS / p50 17,30 ms / p99 30,20 ms / draws 239,0
+candidate hf_link 1x frozen=True repeat=1: 57,28 FPS / p50 17,27 ms / p99 19,96 ms / draws 241,0
+candidate vhf_link 1x frozen=False repeat=1: 56,84 FPS / p50 17,30 ms / p99 30,14 ms / draws 239,0
+candidate vhf_link 1x frozen=True repeat=1: 56,89 FPS / p50 17,47 ms / p99 19,88 ms / draws 241,0
+candidate sat_data_01 1x frozen=False repeat=1: 72,14 FPS / p50 13,52 ms / p99 30,75 ms / draws 166,0
+candidate sat_data_01 1x frozen=True repeat=1: 73,88 FPS / p50 13,40 ms / p99 15,34 ms / draws 166,0
+candidate sat_data_02 1x frozen=False repeat=1: 72,69 FPS / p50 13,41 ms / p99 30,26 ms / draws 166,0
+candidate sat_data_02 1x frozen=True repeat=1: 73,02 FPS / p50 13,65 ms / p99 14,85 ms / draws 166,0
+candidate catalogue 1x frozen=False repeat=1: 69,46 FPS / p50 13,83 ms / p99 39,85 ms / draws 163,0
+candidate catalogue 1x frozen=True repeat=1: 69,23 FPS / p50 14,01 ms / p99 19,58 ms / draws 163,0
+candidate network 1x frozen=False repeat=1: 40,86 FPS / p50 20,84 ms / p99 69,53 ms / draws 280,0
+candidate network 1x frozen=True repeat=1: 46,98 FPS / p50 21,04 ms / p99 26,49 ms / draws 280,0
+candidate remote_node 1x frozen=False repeat=1: 52,59 FPS / p50 18,22 ms / p99 58,00 ms / draws 231,0
+candidate remote_node 1x frozen=True repeat=1: 54,32 FPS / p50 18,39 ms / p99 20,36 ms / draws 231,0

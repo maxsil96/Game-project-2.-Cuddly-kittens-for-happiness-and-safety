@@ -293,6 +293,8 @@ func readings() -> Dictionary:
 		"can_query": can_query(), "acquire_elapsed": _acquire_elapsed, "acquire_timeout": TIMEOUT_SECONDS,
 		"handshake_seconds": _handshake_seconds, "handshake_required": ACQUIRE_SECONDS,
 		"last_verified_at": _last_verified_at, "measurement": _measurement.duplicate(true),
+		"carrier_threshold_db": CARRIER_SNR_DB, "data_threshold_db": DATA_SNR_DB,
+		"network_rate": int(network_uplink().rate),
 		"transfer": _transfer, "request_id": _request_id, "request_bytes": _request_bytes,
 		"sent_bytes": _sent_bytes, "response_bytes": _response_bytes, "received_bytes": _received_bytes,
 		"last_report": _last_report.duplicate(true)}

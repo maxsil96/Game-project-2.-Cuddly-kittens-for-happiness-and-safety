@@ -18,6 +18,13 @@ const DataCompactProbe = preload("res://tests/data_compact_bake_probe.gd")
 const DataCompactProfile = preload("res://ui/instrumentation/data_compact_profile.gd")
 const DataCompactVerify = preload("res://tests/data_compact_bake_verify.gd")
 const DataBakeAcceptance = preload("res://tests/data_bake_acceptance.gd")
+# Compile the graphical SAT diagnostic in CI without executing GPU capture.
+const SatCompactBakeDiagnostic = preload("res://tests/sat_compact_bake_diagnostic.gd")
+const SatStaticBakeDiagnostic = preload("res://tests/sat_static_bake_diagnostic.gd")
+const SatStaticProfile = preload("res://ui/instrumentation/sat_static_profile.gd")
+const SatDetailBakeDiagnostic = preload("res://tests/sat_detail_bake_diagnostic.gd")
+const CommsStaticBakeDiagnostic = preload("res://tests/comms_static_bake_diagnostic.gd")
+const SatDetailProfile = preload("res://ui/instrumentation/sat_detail_profile.gd")
 const InstrumentDraw = preload("res://ui/instrumentation/instrument_draw.gd")
 const State = preload("res://simulation/station_state.gd")
 const Session = preload("res://simulation/station_session.gd")
@@ -73,6 +80,53 @@ func _check_no_hover_tooltip_sources() -> void:
 			check(not source.contains(forbidden), "No floating tooltip source: " + path + " / " + forbidden)
 
 func _run() -> void:
+	check(SatCompactBakeDiagnostic.CONTEXTS.size() == 6, "SAT compact generation and verification diagnostic compiles with six real contexts")
+	check(SatStaticBakeDiagnostic.CONTEXTS.size() == 6 and SatStaticProfile.ROLES.size() == 7 and SatStaticProfile.GROUPS.size() == 3, "SAT static generation and verification compile; seven regions and three independent native owners")
+	var detail_regions := 0
+	for role in SatDetailProfile.ROLES:
+		detail_regions += SatDetailProfile.states(role).size()
+	check(SatDetailBakeDiagnostic.CONTEXTS.size() == 6 and SatDetailProfile.ROLES.size() == 16 and detail_regions == 36, "SAT detail diagnostic compiles with sixteen roles and thirty-six finite skins")
+	var study := preload("res://workshops/comms_study.gd").OverviewStudy.new()
+	study.size = Vector2(960, 450)
+	root.add_child(study)
+	for palette in Palettes.IDS:
+		study.set_palette(palette)
+		for variant in range(5):
+			study.set_variant(variant)
+			for fixture in range(4):
+				study.set_fixture(fixture)
+				check(study.geometry_issues().is_empty(), "COMMS workshop non-overlapping caps / %s / %d / %d: %s" % [palette, variant, fixture, str(study.geometry_issues())])
+				await process_frame
+	study.free()
+	var sat_study := preload("res://workshops/sat_ctrl_study.gd").ControlStudy.new()
+	sat_study.size = Vector2(960,450)
+	root.add_child(sat_study)
+	for palette in Palettes.IDS:
+		sat_study.set_palette(palette)
+		for fixture in range(sat_study.FIXTURES.size()):
+			sat_study.set_fixture(fixture)
+			for terminal in range(2):
+				sat_study.set_terminal(terminal)
+				for symbol in range(4):
+					sat_study.set_symbol(symbol)
+					await process_frame
+					check(sat_study.sky.symbol == symbol,"SAT CTRL pointing glyph variant applied")
+				await process_frame
+				check(sat_study.sky.size.y > 320 and sat_study.PLOT.position.y == sat_study.PATH.position.y and sat_study.PATH.position.x == sat_study.CONTACTS.position.x,"SAT CTRL expanded sky and compact right-side path")
+				check(sat_study.contact_rows.size() == (2 if fixture == 3 else 5),"SAT CTRL flat register shows compatible contact rows")
+				var selected_row: Button = sat_study.contact_rows[0]
+				check(selected_row.get_theme_stylebox("disabled").bg_color == Palettes.color(palette,"active_bg") and selected_row.get_theme_stylebox("disabled").border_color == Palettes.color(palette,"accent"),"Configured contact remains highlighted even when inhibited")
+				check(sat_study.geometry_issues().is_empty(),"SAT CTRL workshop geometry / %s / %d / %d: %s" % [palette,fixture,terminal,str(sat_study.geometry_issues())])
+				if fixture == 0:
+					sat_study._choose_contact("LEO-004")
+					check(sat_study.candidate == "LEO-004" and sat_study.target == "LEO-017","SAT CTRL synthetic preview retains configured contact")
+					check(sat_study.contact_rows[0].get_theme_stylebox("normal").bg_color == Palettes.color(palette,"active_bg") and sat_study.contact_rows[1].get_theme_stylebox("normal").border_color == Palettes.color(palette,"accent") and sat_study.contact_rows[1].get_theme_stylebox("normal").bg_color != Palettes.color(palette,"active_bg"),"Configured fill and pending outline remain distinct")
+					sat_study._cancel()
+					sat_study._open_rack()
+					await process_frame
+					check(sat_study.rack_preview and sat_study.geometry_issues().is_empty(),"SAT CTRL synthetic rack preview clears other caps")
+					sat_study._cancel()
+	sat_study.free()
 	check(DataBakeProfile.state_id(false, false) == "normal" and DataBakeProfile.state_id(true, false) == "highlighted" and DataBakeProfile.state_id(false, true) == "pressed" and DataBakeProfile.state_id(true, true) == "highlighted_pressed", "DATA independent cartridge skin states")
 	check(not DataBakeProfile.regions_valid({}, Vector2i(128, 128), Vector2i(1024, 600)), "DATA rejects incomplete atlas inventory")
 	check(not DataBakeDiagnostic.same_geometry({}, {}), "DATA rejects missing layout inventory")
@@ -583,7 +637,7 @@ func _run() -> void:
 	check(app._satellite._orb_box.text.contains("ORB-01") and app._satellite._rack_box.text.contains("NET-01"), "Pointer target and rack use dispatch")
 	_comms_button(app._satellite._track_button)
 	_comms_button(app._satellite._heat_buttons[2])
-	check(app._satellite._heater.text.contains("3.00 / 3.00") and app._satellite._target.text.contains("ORB-01"), "Heater and tracking configuration applied")
+	check(app._satellite._unit.heater_mode == "DE-ICE" and app._satellite._heater.text.contains("3.00 / 3.00") and app._satellite._unit.target == "ORB-01" and app._satellite._unit.track_requested and app._satellite._contact_identity.text == "ORB-01" and app._satellite._target.text == "CONTROL: AUTO TRACK", "Heater and tracking configuration applied and published in separate live readouts")
 	_right_click()
 	check(app.page == "communications" and app._communications.selected_id == "SAT-01", "Right-click returns to selected satellite")
 	check(app._communications._sat_heat.text.contains("3.00/3.00"), "Overview reports heater load")
@@ -5226,6 +5280,32 @@ func _test_shared_graphics_comparison() -> void:
 	var standard := SharedGraphicsCompare.shared_case_plan("standard")
 	var full := SharedGraphicsCompare.shared_case_plan("full")
 	var data := SharedGraphicsCompare.shared_case_plan("data")
+	var comms := SharedGraphicsCompare.shared_case_plan("comms")
+	check(comms.size() == 12 and comms[0].page == "home" and comms[0].sample_us == 5000000, "COMMS screening starts with five-second HOME reference followed by eleven instruments")
+	for spec in comms:
+		check(not spec.frozen and spec.rate == 1 and spec.sample_us == (5000000 if spec.page == "home" else 4000000), "COMMS screening uses live 1x and requested duration")
+	var sat_detail_plan := SharedGraphicsCompare.sat_detail_case_plan()
+	var sat_static_plan := SharedGraphicsCompare.sat_static_case_plan()
+	check(sat_detail_plan.size() == 16, "SAT detail comparison retains sixteen matched workload cases")
+	for i in range(sat_detail_plan.size()):
+		var expected_detail: Dictionary = sat_static_plan[i].duplicate()
+		expected_detail["sat_detail_baked"] = expected_detail.sat_static_baked
+		expected_detail["sat_static_baked"] = true
+		check(sat_detail_plan[i] == expected_detail, "SAT detail comparison varies only detail, compact and static fixed baked")
+	var sat_bake_plan := SharedGraphicsCompare.sat_compact_case_plan()
+	check(sat_static_plan.size() == 16, "SAT static comparison retains sixteen matched workload cases")
+	for i in range(sat_static_plan.size()):
+		var expected_static: Dictionary = sat_bake_plan[i].duplicate()
+		expected_static["sat_static_baked"] = expected_static.sat_compact_baked
+		expected_static["sat_compact_baked"] = true
+		check(sat_static_plan[i] == expected_static, "SAT static comparison varies only static treatment, compact fixed baked")
+	check(sat_bake_plan.size() == 16, "SAT compact comparison covers two contexts, normal/frozen, two treatments and reversed repeats")
+	for i in range(8):
+		var forward: Dictionary = sat_bake_plan[i].duplicate()
+		var reverse: Dictionary = sat_bake_plan[15-i].duplicate()
+		forward.erase("repeat")
+		reverse.erase("repeat")
+		check(forward == reverse and forward.sample_us == 4000000, "SAT compact comparison reverses exact four-second treatments")
 	var bake_plan := SharedGraphicsCompare.data_bake_case_plan()
 	check(bake_plan.size() == 32, "DATA baking comparison has 32 matched cases")
 	for i in range(bake_plan.size() >> 1):
@@ -5309,6 +5389,36 @@ func _test_shared_graphics_comparison() -> void:
 		check(runner.app.station_session.time_rate() == spec.rate and runner.app.station_session.is_config_paused() == spec.frozen, "DATA comparison applies matched rate and freeze")
 		await process_frame
 	runner.queue_free()
+	await process_frame
+	# Start a separate authored fixture through the same setup as the actual
+	# graphical benchmark, rather than relabeling the legacy session.
+	var comms_runner := SharedGraphicsCompare.new()
+	comms_runner.test_mode = true
+	comms_runner._shared_tier = "comms"
+	root.add_child(comms_runner)
+	await process_frame
+	check(not comms_runner._comms_manifest.is_empty() and comms_runner.app.station_session.state.vhf_link != null, "COMMS screening initializes the commissioned playable scenario")
+	for spec in comms:
+		var problem := comms_runner.prepare_case(spec)
+		check(problem.is_empty() and comms_runner._comms_case_matches(spec.page), "COMMS screening prepares actual instrument: " + str(spec.page) + ": " + problem)
+		if not problem.is_empty():
+			break
+		check(comms_runner.app.station_session.state.export_state() == comms_runner.baseline, "COMMS screening restores exact authored fixture")
+		await process_frame
+		var before := comms_runner.publications
+		comms_runner.app.station_session.advance(1.0)
+		check(comms_runner.app.station_session.state.elapsed_seconds() == 1 and comms_runner.publications - before == 1, "COMMS normal screening advances and publishes")
+		var frozen_spec: Dictionary = spec.duplicate()
+		frozen_spec.frozen = true # preserve independent restore/pause regression without a timed frozen screen
+		var frozen_problem := comms_runner.prepare_case(frozen_spec)
+		check(frozen_problem.is_empty() and comms_runner._comms_case_matches(frozen_spec.page), "COMMS frozen context prepares: " + frozen_problem)
+		if not frozen_problem.is_empty():
+			break
+		before = comms_runner.publications
+		comms_runner.app.station_session.advance(1.0)
+		check(comms_runner.app.station_session.state.export_state() == comms_runner.baseline and comms_runner.publications == before, "COMMS frozen screening preserves authored state and publications")
+		await process_frame
+	comms_runner.queue_free()
 	await process_frame
 
 func _test_logistics_debug() -> void:
@@ -5512,6 +5622,23 @@ func _test_satellite_command_holds() -> void:
 	await process_frame
 	await process_frame
 	var antenna = app._satellite
+	check(antenna._face.size == Vector2(960,450) and antenna._sky.instrument_face and antenna._sky.size == Vector2(334,327), "Live SAT CTRL adopts accepted instrument geometry and pointing face")
+	check(antenna._holder.get_global_rect().grow(0.5).encloses(antenna._face.get_global_rect()), "Live SAT CTRL fits allocated workspace")
+	check(antenna.RecessPaint == preload("res://ui/instrumentation/recessed_screen.gd"),"SAT CTRL uses the shared accepted COMMS recess profile")
+	for display in [antenna.SKY_DISPLAY,antenna.CONTACT_DISPLAY,antenna.CONFIGURED_DISPLAY]:
+		var strip: Rect2 = antenna.RecessPaint.strip_rect(display,2.0,true)
+		check(display.encloses(strip) and is_equal_approx(strip.position.y,display.position.y+1.0),"SAT CTRL deep screen left wall reaches upper lip")
+	check(antenna.SKY_DISPLAY.grow(-2).encloses(Rect2(antenna._sky.position,antenna._sky.size)) and not antenna.RecessPaint.strip_rect(antenna.SKY_DISPLAY,2.0,true).intersects(Rect2(antenna._sky.position,antenna._sky.size)),"SAT CTRL sky renderer clears recess wall without changing plot geometry")
+	check(antenna._register_style("display","display",true,true).bg_color == Palettes.color(antenna.palette_id,"background"),"Idle contact rows blend into the shared screen face")
+	check(antenna.FEEDBACK_FRAME.encloses(Rect2(antenna._result.position,antenna._result.size)) and antenna.FEEDBACK_FRAME.encloses(Rect2(antenna._path_summary.position,antenna._path_summary.size)), "SAT CTRL command and session readouts share recessed footer")
+	check(not Rect2(antenna._result.position,antenna._result.size).intersects(Rect2(antenna._path_summary.position,antenna._path_summary.size)), "SAT CTRL footer readouts remain separate")
+	check(antenna.CONSOLE.encloses(antenna.MODE_FRAME) and antenna.CONSOLE.encloses(antenna.POINTING_FRAME) and antenna.CONSOLE.encloses(antenna.RECEIVER_FRAME) and not antenna.MODE_FRAME.intersects(antenna.POINTING_FRAME) and not antenna.POINTING_FRAME.intersects(antenna.RECEIVER_FRAME), "SAT CTRL expanded instruments remain disjoint")
+	check(is_equal_approx(antenna._rack_box.position.y-antenna.PATH.position.y,antenna.PATH.end.y-antenna._rack_box.get_rect().end.y), "SAT CTRL path has balanced vertical margins")
+	check(antenna._face.texture_filter == CanvasItem.TEXTURE_FILTER_LINEAR and antenna._target.get_theme_font_size("font_size") == 11 and antenna._receiver.get_theme_font_size("font_size") == 11, "SAT CTRL small operational text uses readable size and scaled text filtering")
+	for path_node in [antenna._rack_box,antenna._terminal_box,antenna._orb_box]:
+		check(antenna.PATH.encloses(Rect2(path_node.position,path_node.size)), "SAT CTRL live path fits right-side header")
+	for row in antenna._smart_rows:
+		check(antenna.CONTACT_DISPLAY.grow(-3).encloses(Rect2(row.position,row.size)), "SAT CTRL live register rows fit recessed display")
 	var track_button: Button = antenna._track_button
 	var point := track_button.get_global_rect().get_center()
 	_left_button(point, true)
@@ -7864,8 +7991,9 @@ func _test_satellite_instrument_navigation() -> void:
 	page = app._satellite
 	page._orb_box.pressed.emit()
 	_comms_button(page._smart_rows[page._smart_ids.find("ORB-01")])
-	page._nav_buttons["communications"].pressed.emit()
-	check(app.page == "communications" and app._communications.selected_id == "SAT-02" and state.satellites.readings(now).units["SAT-02"].target.is_empty(), "Explicit COMMS jump preserves terminal and discards preview")
+	check(not page._nav_buttons.has("communications") and not page._nav_buttons.has("satellite"),"SAT CTRL omits redundant COMMS and CTRL caps")
+	app._dispatch(2)
+	check(app.page == "communications" and app._communications.selected_id == "SAT-02" and state.satellites.readings(now).units["SAT-02"].target.is_empty(), "MFD COMMS jump preserves terminal and discards preview")
 	check(state.scenario_seconds() == now, "Navigation and configuration do not advance time")
 	app.queue_free()
 	await process_frame
@@ -7885,6 +8013,17 @@ func _test_hf_instrument() -> void:
 	var hf = state.hf_link
 	var now: int = state.scenario_seconds()
 	check(page._meters.values == [null,null,null] and page._connect_button.disabled, "Initial tuned receiver has no fabricated measurement or processor")
+	check(page._face.size == Vector2(960,450) and page._holder.get_global_rect().grow(0.5).encloses(page._face.get_global_rect()),"Shared radio instrument fits authored workspace")
+	check(page._nav_buttons["HF-01"].disabled and page._nav_buttons["HF-01"].indicator_on and page._nav_buttons["VHF-01"].disabled and not page._nav_buttons["VHF-01"].indicator_on,"Legacy HF indicates current antenna and unavailable VHF without false selected lamp")
+	check(not page._nav_buttons.has("catalogue") and not page._nav_buttons.has("satellite_data") and not page._nav_buttons.has("communications") and not page._nav_buttons.has("ctrl"),"Terrestrial header contains only antenna selectors")
+	check(page._obs_summary.text.contains("OBS AGE -- / RX MARGIN --") and page._snapshot.network_rate == 0 and page._phase_index() == -1,"Unobserved receiver and unlinked capacity remain unknown")
+	check(page.RECEIVER_FRAME.encloses(page.CONDITION_BANK) and not page.RECEIVER_SCREEN.intersects(page.CONDITION_BANK),"Condition lenses stay on receiver fascia")
+	check(page._meters.thresholds == Vector2(3,6),"Receiver uses model-owned carrier and data thresholds")
+	check(page.CONFIG_FRAME.encloses(page.CONFIG_SCREEN) and page.CONFIG_FRAME.encloses(page.ACQUISITION_SCREEN) and page.RECEIVER_SCREEN.grow(-4).encloses(Rect2(page._meters.position,page._meters.size)),"HF/VHF configuration and receiver screen geometry")
+	check(not page.CONFIG_FRAME.intersects(page.RECEIVER_FRAME) and not page.RECEIVER_FRAME.intersects(page.EXCHANGE_FRAME),"Three radio fascia areas are disjoint")
+	check(Rect2(page._normal.position,page._normal.size) == page.EXCHANGE_FRAME and Rect2(page._register.position,page._register.size) == page.EXCHANGE_FRAME,"Radio preview replaces only exchange/report area")
+	check(page.RecessPaint == preload("res://ui/instrumentation/recessed_screen.gd"),"Radio shares accepted COMMS recess painter")
+	check(page.REPORT_SCREEN.grow(-4).encloses(Rect2(page._normal.position+page._report_scroll.position,page._report_scroll.size)),"Report scrolling remains inside recessed screen")
 	_comms_button(page._channel_button)
 	_comms_button(page._choice_rows[1])
 	check(hf.readings().channel == "A" and page._candidate == "B", "Channel browsing is nonmutating")
@@ -7930,11 +8069,15 @@ func _test_hf_instrument() -> void:
 	check(page._choice_key.is_empty(), "Upper processor block respects active lockout")
 	app.station_session.advance(3.0)
 	check(hf.is_linked() and page._meters.values[0] != null and page._meters.values[1] != null and page._meters.values[2] != null, "Receiver meters display observed scalars")
+	check(page._snapshot.network_rate == hf.network_uplink().rate and page._snapshot.network_rate > 0 and page._acquisition.text.contains("CAPACITY %d B/s" % page._snapshot.network_rate),"Linked capacity equals model two-way network rate")
+	check(page._obs_summary.text.contains("RX MARGIN") and page._condition_states() == [true,true,true,false,true],"Linked condition bank and observed margin")
 	_comms_button(page._query_button)
 	app.station_session.advance(1.0)
 	check(page._traffic.text.contains("NATIVE TX") and not page._transfer_progress.visible, "Actual interval TX and unknown reply progress")
+	check(page._phase_index() == 1,"WAIT REPLY phase lights without fabricated progress")
 	app.station_session.advance(10.0)
 	check(page._report.text.contains("NO ROUTE"), "Complete report received")
+	check(page._phase_index() == 3 and page._report_source.text == "CURRENT TARGET","ACK phase and matching retained report source")
 	_comms_button(page._connect_button)
 	check(not hf.active() and page._report.text.contains("NO ROUTE"), "Disconnect retains report")
 	await process_frame
@@ -7965,6 +8108,31 @@ func _test_production_orbital_instruments() -> void:
 	check(app.page == "satellite" and app._satellite._directory().size() == 20, "Live SAT CTRL opens the 20-entry directory")
 	var page = app._satellite
 	check(page._passes.text.split("\n").size() <= 3, "Live contact summary remains bounded")
+	var candidates: Dictionary = page.bake_button_candidates()
+	check(candidates.size() == 19, "SAT CTRL bake inventory covers nineteen tactile cap roles")
+	var eligible: Dictionary = page.compact_bake_roles()
+	check(eligible.size() == 11 and eligible.has("mode_current_std") and eligible.has("mode_switch_std") and not eligible.has("heat_off"), "SAT CTRL initial compact bank uses visible standard roles, excludes heater backing")
+	page.set_compact_bake_profile(null)
+	check(page.compact_bake_status().baked == 0, "SAT CTRL native remains the default before graphical verification")
+	for role in candidates:
+		var cap: Button = candidates[role]
+		check(cap.get_script() == SatelliteAlignmentPage.Cap and cap.size.x >= 16 and cap.size.y >= 16, "SAT CTRL bake role retains actual native compact owner: " + role)
+	check(candidates.contact_cancel.get_rect() == candidates.contact_catalogue.get_rect() and candidates.contact_catalogue.get_rect() == candidates.contact_leo_toggle.get_rect(), "SAT CTRL contact cap roles share mutually exclusive footprint")
+	check(page._face_live.get_index() == 0 and page._console_live.get_index() == 0 and page._face_live.mouse_filter == Control.MOUSE_FILTER_IGNORE and page._console_live.mouse_filter == Control.MOUSE_FILTER_IGNORE, "SAT CTRL live layers precede controls and never receive pointer input")
+	check(page._face_live.get_global_transform_with_canvas() == page._face.get_global_transform_with_canvas() and page._console_live.get_global_transform_with_canvas() == page._normal_readings.get_global_transform_with_canvas(), "SAT CTRL live layers preserve authored projection")
+	var face_key: Array = page._face_live_key.duplicate(true)
+	var console_key: Array = page._console_live_key.duplicate(true)
+	page._update_controls()
+	check(page._face_live_key == face_key and page._console_live_key == console_key, "SAT CTRL equivalent control refresh retains live paint signatures")
+	var sample_rect := Rect2(584,199,176,20)
+	var first_layout: Dictionary = page._number_layout(sample_rect,12.01,"deg",16)
+	var next_layout: Dictionary = page._number_layout(sample_rect,12.04,"deg",16)
+	check(is_same(first_layout,next_layout), "SAT CTRL formatted-equivalent values retain numerical layout")
+	var changed_layout: Dictionary = page._number_layout(sample_rect,12.16,"deg",16)
+	check(not is_same(first_layout,changed_layout) and first_layout.window == changed_layout.window, "SAT CTRL changed value replaces layout without changing aperture")
+	var unknown_layout: Dictionary = page._number_layout(sample_rect,null,"deg",16)
+	check(not is_same(changed_layout,unknown_layout) and unknown_layout.window == changed_layout.window, "SAT CTRL unavailable measurement retains aperture")
+	check(page._number_layouts.size() <= 5, "SAT CTRL numerical layout inventory remains bounded by five apertures")
 	check(page._smart_ids.size() == 5 and page._smart_ids[0] == "LEO-017" and page._smart_ids[1] == "LEO-010", "Smart register ranks nearest opening contacts")
 	check(page._sky.show_terrain, "Live terrain horizon is visible")
 	check(page._sky.predictions.size() == 22 and page._directory().size() == 20, "HEO display does not change ordinary selectable targets")
@@ -7993,6 +8161,11 @@ func _test_production_orbital_instruments() -> void:
 	page._nav_buttons["satellite_data"].pressed.emit()
 	await process_frame
 	check(app.page == "satellite_data" and app._satellite_data.terminal_id == "SAT-02", "SAT DATA preserves terminal")
+	check(app._satellite_data._holder.get_global_rect().grow(0.5).encloses(app._satellite_data._face.get_global_rect()),"SAT DATA authored face fits workspace")
+	check(not app._satellite_data._nav_buttons.has("communications") and not app._satellite_data._nav_buttons.has("satellite_data"),"SAT DATA omits redundant header caps")
+	for i in range(4):
+		var id: String = ["SAT-01","SAT-02","HF-01","VHF-01"][i]
+		check(app._satellite_data._nav_buttons[id].get_rect() == Rect2(632+float(i)*80,9,76,28),"SAT DATA shares fixed antenna selector slots")
 	app._satellite_data._nav_buttons["catalogue"].pressed.emit()
 	await process_frame
 	check(app.page == "catalogue" and app._catalogue._ids.size() == 22 and app._catalogue.selected_id == "LEO-017", "SAT DATA catalogue shortcut preserves configured target")
@@ -8029,6 +8202,14 @@ func _test_production_orbital_instruments() -> void:
 	check(app._catalogue.selected_id == "LEO-020", "SAT CTRL catalogue shortcut preserves configured target")
 	var catalogue = app._catalogue
 	check(catalogue._rows.size() == 12 and catalogue._page_count() == 2, "Catalogue fills twelve rows across two pages")
+	check(catalogue._holder.get_global_rect().grow(0.5).encloses(catalogue._face.get_global_rect()),"Catalogue authored face fits workspace")
+	check(catalogue._record_scroll.get_rect() == Rect2(428,76,514,180) and catalogue._forecast.get_rect() == Rect2(428,314,514,44),"Catalogue retains original timeline size and scrollable object record")
+	check(catalogue._contact.position.y - 285.0 == 367.0 - catalogue._forecast.get_rect().end.y,"Catalogue prediction content is vertically centered in its recess")
+	check(catalogue._contact.get_rect().end.y < catalogue._forecast.position.y and catalogue._forecast.get_rect().end.y < catalogue._assignments["SAT-01"].position.y,"Catalogue prediction and assignment controls have separate clearances")
+	check(not catalogue._nav_buttons.has("communications") and not catalogue._nav_buttons.has("catalogue"),"Catalogue omits redundant header caps")
+	for i in range(4):
+		var id: String = ["SAT-01","SAT-02","HF-01","VHF-01"][i]
+		check(catalogue._nav_buttons[id].get_rect() == Rect2(632+float(i)*80,9,76,28),"Catalogue shares fixed antenna selector slots")
 	catalogue.select_id("HEO-001")
 	check(catalogue._detail.text.contains("HEO") and catalogue._detail.text.contains("LEO-014") and catalogue.assignment_binding("SAT-01").is_empty() and catalogue._assignments["SAT-01"].text.contains("LONG RANGE"), "Known HEO record and crosslinks visible without ordinary dish assignment")
 	check(catalogue._prev.disabled and not catalogue._next.disabled and catalogue._rows[11].text.contains("LEO-010"), "First catalogue page exposes twelve entries")
@@ -8100,7 +8281,7 @@ func _test_long_range_instruments() -> void:
 	check(page._unit.target == "HEO-001" and model.readings(state.scenario_seconds()).units["SAT-01"].target == "HEO-001", "One shared target applied")
 	check(not page._sky.trajectory.is_empty(), "Selected HEO pass traced")
 	_comms_button(page._role_button)
-	check(page._unit.role == "TX" and page._receiver.text.contains("NO RX MEASUREMENT"), "Role swap updates selected dish inspection")
+	check(page._unit.role == "TX" and page._receiver.text == "TX ROLE / NO RX", "Role swap updates selected dish inspection and suppresses RX measurement on TX terminal")
 	_comms_button(page._role_button)
 	check(page._unit.role == "RX", "Role restored")
 	page._rack_box.pressed.emit()
@@ -9968,10 +10149,32 @@ func _test_authored_playable_map() -> void:
 		check(state.hf_link.readings().channel != before and app._hf_link._choice_key.is_empty() and not app._hf_link._register.visible, "Authored HF immediate channel cycling")
 		check(state.hf_link.readings().channel in radio.channels, "HF cycles known targets only")
 	var hf_channel: String = state.hf_link.readings().channel
-	app.page = "vhf_link"
-	app._render()
+	var nav_time: int = state.scenario_seconds()
+	var hf_page = app._hf_link
+	check(hf_page._nav_buttons["HF-01"].disabled and not hf_page._nav_buttons["VHF-01"].disabled,"Authored HF header selects current radio and enables VHF")
+	_comms_button(hf_page._rack_button)
+	_comms_button(hf_page._choice_rows[0])
+	check(hf_page._register.visible,"Radio navigation fixture has uncommitted preview")
+	_comms_button(hf_page._nav_buttons["SAT-01"])
+	check(app.page == "satellite" and app._satellite.terminal_id == "SAT-01" and state.hf_link.assigned_rack().is_empty(),"HF to SAT-01 jump discards pending rack without applying it")
+	var sat_page = app._satellite
+	check(sat_page._nav_buttons.has("satellite_data") and sat_page._nav_buttons.has("catalogue"),"Satellite header retains satellite-only actions")
+	for i in range(4):
+		var id: String = ["SAT-01","SAT-02","HF-01","VHF-01"][i]
+		var expected := Rect2(632+float(i)*80,9,76,28)
+		check(sat_page._nav_buttons[id].get_rect() == expected,"SAT CTRL antenna selection uses shared rightmost slots")
+	_comms_button(sat_page._nav_buttons["SAT-02"])
+	check(app.page == "satellite" and app._satellite.terminal_id == "SAT-02","Direct dish switch preserves selected terminal")
+	_comms_button(app._satellite._nav_buttons["HF-01"])
+	check(app.page == "hf_link" and app._hf_link.radio_id == "HF-01" and app._hf_link._choice_key.is_empty() and state.hf_link.readings().channel == hf_channel,"Satellite to HF restores committed radio, not preview")
+	_comms_button(app._hf_link._nav_buttons["VHF-01"])
 	await process_frame
 	var vhf_page = app._hf_link
+	check(state.scenario_seconds() == nav_time,"Antenna header navigation does not advance simulation")
+	for i in range(4):
+		var id: String = ["SAT-01","SAT-02","HF-01","VHF-01"][i]
+		check(vhf_page._nav_buttons[id].get_rect() == Rect2(632+float(i)*80,9,76,28),"Radio antenna selector matches SAT CTRL geometry")
+	check(vhf_page._nav_buttons["VHF-01"].disabled and vhf_page._nav_buttons["VHF-01"].indicator_on and not vhf_page._nav_buttons["HF-01"].disabled,"VHF current-terminal indicator and direct HF access")
 	check(vhf_page.radio_id == "VHF-01" and vhf_page._headline.text.begins_with("VHF-01"), "Shared instrument renders independent VHF owner")
 	var vhf_before: String = state.vhf_link.readings().channel
 	_comms_button(vhf_page._channel_button)
@@ -9987,6 +10190,11 @@ func _test_authored_playable_map() -> void:
 	_comms_button(vhf_page._query_button)
 	app.station_session.advance(10.0)
 	check(not state.vhf_link.readings().last_report.is_empty() and vhf_page._report_header.text.contains(state.vhf_link.readings().channel), "VHF received report source")
+	_comms_button(vhf_page._nav_buttons["HF-01"])
+	check(app.page == "hf_link" and state.vhf_link.is_linked(),"Leaving VHF through antenna selector preserves active link")
+	_comms_button(app._hf_link._nav_buttons["VHF-01"])
+	vhf_page = app._hf_link
+	check(vhf_page._snapshot.active and vhf_page._report_header.text.contains(state.vhf_link.readings().channel),"Returning to VHF preserves active link and retained report")
 	_comms_button(vhf_page._connect_button)
 	check(not state.vhf_link.active() and not state.vhf_link.readings().last_report.is_empty(), "VHF drop retains report")
 	vhf_page.overview_requested.emit()
@@ -9998,7 +10206,158 @@ func _test_authored_playable_map() -> void:
 	for terminal in comms._uplink_ids():
 		for rack in ["NET-01","NET-02"]:
 			var points: PackedVector2Array = comms._logical_path(terminal,rack).points
-			check(points[1].y == 266.0 + float(comms.ANTENNAS.find(terminal))*10.0 and points[2].y == points[1].y and points[1].x < 839.0, "Authored independent lane clears catalogue")
+			check(points[1].y == 284.0 + float(comms.ANTENNAS.find(terminal))*5.0 and points[2].y == points[1].y and comms.AUTHORED_ROUTE_CORRIDOR.grow(-2.0).has_point(points[1]) and comms.AUTHORED_ROUTE_CORRIDOR.grow(-2.0).has_point(points[2]), "Authored independent lane stays within recessed routing face")
+	var network_cap: Button = comms._controls["activity/network"]
+	var traffic_fascia: Rect2 = comms.AUTHORED_TRAFFIC_FASCIA
+	var traffic_screen: Rect2 = comms.AUTHORED_TRAFFIC_SCREEN
+	var network_bounds := Rect2(network_cap.position,network_cap.size)
+	check(traffic_fascia.encloses(network_bounds) and traffic_fascia.encloses(traffic_screen) and not network_bounds.intersects(traffic_screen) and is_equal_approx(network_bounds.get_center().x,traffic_fascia.get_center().x),"Network action sits centered on shared traffic fascia")
+	check(traffic_fascia.position.y == comms._detail_frame().position.y and traffic_fascia.position.y == comms._annunciator_frame().position.y,"Shared traffic fascia top aligns with neighboring assemblies")
+	for screen in [comms.AUTHORED_DETAIL_SCREEN,traffic_screen,comms.AUTHORED_ROUTE_CORRIDOR,comms._antenna_display_rect("SAT-01"),comms._rack_display_rect("NET-01")]:
+		var strip: Rect2 = comms.RecessPaint.strip_rect(screen,2.0,true)
+		check(screen.encloses(strip) and is_equal_approx(strip.position.x,screen.position.x+1.0) and is_equal_approx(strip.end.x,screen.position.x+4.0) and is_equal_approx(strip.position.y,screen.position.y+1.0) and is_equal_approx(strip.end.y,screen.end.y-2.0),"Deep left recess wall reaches upper lip and preserves lower highlight")
+	var shallow: Rect2 = comms.RecessPaint.strip_rect(comms.FEEDBACK_FRAME,1.0)
+	check(comms.FEEDBACK_FRAME.encloses(shallow) and is_equal_approx(shallow.end.x,comms.FEEDBACK_FRAME.position.x+2.0) and is_equal_approx(shallow.position.y,comms.FEEDBACK_FRAME.position.y+1.0) and is_equal_approx(shallow.size.y,comms.FEEDBACK_FRAME.size.y-2.0),"Shallow left wall reaches upper lip and preserves compact screen interior")
+	for palette in ["amber","phosphor","spacecraft_blue","avionics_white"]:
+		var panel: Color = Palettes.color(palette,"panel")
+		var previous_shade: Color = Palettes.color(palette,"panel_alt").lerp(Palettes.color(palette,"background"),0.55)
+		var fascia_ink: Color = comms.RecessPaint.fascia_ink(palette)
+		var strip_ink: Color = comms.RecessPaint.strip_ink(palette)
+		check(fascia_ink.get_luminance() > panel.get_luminance() and strip_ink.get_luminance() < previous_shade.get_luminance(),"COMMS fascia is subtly brighter and recess wall darker in every palette")
+		if palette == "amber":
+			check(fascia_ink == panel.lerp(Palettes.color(palette,"panel_alt"),0.5) and fascia_ink.s > panel.lightened(0.035).s and is_equal_approx(fascia_ink.a,1.0) and fascia_ink.get_luminance() > strip_ink.get_luminance(),"Terminal Amber uses opaque warm fascia ink instead of neutral white lift")
+		else:
+			check(fascia_ink == panel.lightened(0.035),"Other palettes retain accepted fascia ink")
+	# The activity cap retains the original hit rectangle and tactile
+	# skin; its caption alone receives the same optical offset in all modes.
+	for mode in [BaseButton.DRAW_NORMAL,BaseButton.DRAW_HOVER,BaseButton.DRAW_PRESSED,BaseButton.DRAW_HOVER_PRESSED,BaseButton.DRAW_DISABLED]:
+		var original: Dictionary = InstrumentDraw.compact_button_plan(Rect2(Vector2.ZERO,network_cap.size),network_cap.text,comms.palette_id,Palettes.technical_font(),network_cap.get_theme_font_size("font_size"),mode,false,false,false)
+		var optical: Dictionary = network_cap.caption_plan(mode)
+		check(optical.layout == original.layout and optical.inks == original.inks and is_equal_approx(float(optical.baseline),float(original.baseline)+1.0),"Activity caption has local optical centering without changing tactile geometry or state")
+	var split_x: float = comms.AUTHORED_TRAFFIC_DIVIDER_X
+	for label in [comms._exchange_label]+comms._exchange_rows+comms._exchange_phases:
+		var bounds := Rect2(label.position,label.size)
+		check(traffic_screen.encloses(bounds) and bounds.end.x < split_x,"TX/RX content stays left of the single display divider")
+	for label in [comms._download_label]+comms._download_rows+comms._download_phases:
+		var bounds := Rect2(label.position,label.size)
+		check(traffic_screen.encloses(bounds) and bounds.position.x > split_x,"Download content stays right of the single display divider")
+	var detail_screen: Rect2 = comms.AUTHORED_DETAIL_SCREEN
+	check(comms._detail_frame().encloses(detail_screen),"Selected equipment screen is mounted inside its fascia")
+	for control in [comms._detail_title,comms._status,comms._power,comms._hint,comms._rack_detail,comms._hf_detail,comms._sat_detail]:
+		check(detail_screen.encloses(Rect2(control.position,control.size)),"Selected equipment observations remain inside display")
+	for key in ["inspect","detail","equip"]:
+		var cap: Button = comms._controls["register/"+key]
+		var bounds := Rect2(cap.position,cap.size)
+		check(comms._detail_frame().encloses(bounds) and not detail_screen.intersects(bounds),"Selected equipment native action belongs to lower fascia")
+	for terminal in comms.ANTENNAS:
+		var face = comms._faceplates[terminal]
+		var plate: Dictionary = face.plan(Vector2.ZERO)
+		check(face.integrated_fascia and plate.source[-1][0] == "hairline" and plate.source[-2][0] == "fill" and plate.source[-2][1] == comms.RecessPaint.strip_rect(plate.layout.status_face,1.0),"Antenna identity uses integrated fascia, shaded left wall and single lower status lip")
+	for terminal in ["SAT-01","SAT-02"]:
+		var state_area: Rect2 = comms._sat_status_area(terminal,false)
+		var drive_area: Rect2 = comms._sat_status_area(terminal,true)
+		var silhouette: PackedVector2Array = comms._region(terminal,"selection_region")
+		var art_top := INF
+		for point in silhouette:
+			art_top = minf(art_top,point.y)
+		check(not state_area.intersects(drive_area) and state_area.end.y+4.0 < art_top and drive_area.end.y+4.0 < art_top and comms._antenna_bay_rect(terminal).encloses(state_area) and comms._antenna_bay_rect(terminal).encloses(drive_area),"Satellite status rail clears dish silhouette and adjacent controls")
+		var bay: Rect2 = comms._antenna_bay_rect(terminal)
+		var display: Rect2 = comms._antenna_display_rect(terminal)
+		var port: Button = comms._controls[terminal+"/port"]
+		var socket := Rect2(port.position,port.size)
+		check(bay.encloses(display) and display.encloses(state_area) and display.encloses(drive_area),"Satellite fascia contains recessed artwork and local status rail")
+		for point in silhouette:
+			check(display.grow(-3.0).has_point(point),"Satellite selectable silhouette is inside recessed face")
+		check(is_equal_approx(socket.get_center().x,bay.get_center().x) and socket.get_center() == comms._routing_port(terminal) and socket.size == Vector2(18,18) and port.text in ["+","o"],"Square satellite DATA socket occupies exact center of footer")
+		for key in ["off","anti","deice","target","assign","track","connect","upload","power"]:
+			var cap: Button = comms._controls[terminal+"/"+key]
+			check(bay.encloses(Rect2(cap.position,cap.size)) and not display.intersects(Rect2(cap.position,cap.size)),"Satellite fascia controls clear recessed display")
+		var command: Button = comms._controls[terminal+"/target"]
+		check(is_equal_approx(command.position.x-display.end.x,bay.end.x-command.get_rect().end.x),"Satellite command stack is centered in right fascia")
+	for terminal in ["HF-01","VHF-01"]:
+		var bay: Rect2 = comms._antenna_bay_rect(terminal)
+		var display: Rect2 = comms._antenna_display_rect(terminal)
+		var port: Button = comms._controls[terminal+"/port"]
+		var socket := Rect2(port.position,port.size)
+		check(comms._antenna_fascia(terminal) and bay.encloses(display),"Terrestrial radio uses common antenna fascia")
+		for point in comms._region(terminal,"selection_region"):
+			check(display.grow(-2.0).has_point(point),"Radio silhouette clears shell recess lip")
+		check(socket.get_center() == comms._routing_port(terminal) and is_equal_approx(socket.get_center().x,bay.get_center().x) and socket.size == Vector2(18,18) and port.text in ["+","o"],"Square radio DATA socket occupies exact center of footer")
+		for key in ["channel","assign","connect","query","power"]:
+			var cap: Button = comms._controls[terminal+"/"+key]
+			var bounds := Rect2(cap.position,cap.size)
+			check(bay.encloses(bounds) and not display.intersects(bounds) and is_equal_approx(bounds.position.x-display.end.x,bay.end.x-bounds.end.x),"Radio commands centered on fascia clear recessed display")
+		var link: Rect2 = comms._local_condition_rect(terminal,2,3)
+		var power: Button = comms._controls[terminal+"/power"]
+		check(is_equal_approx(link.get_center().x,power.get_rect().get_center().x),"Radio LINK is centered directly below power command")
+	var vhf_center: Vector2 = comms._fitted_art("VHF-01").get_center()
+	var left_wave: Vector2 = comms._vhf_rf_wave_origin(true)
+	var right_wave: Vector2 = comms._vhf_rf_wave_origin(false)
+	check(is_equal_approx((left_wave.x+right_wave.x)*0.5,vhf_center.x) and is_equal_approx(left_wave.y,right_wave.y),"VHF wave origins mirror across antenna center")
+	var drop: Button = comms._controls["VHF-01/connect"]
+	check(is_equal_approx(left_wave.y,drop.position.y-6.0),"VHF wave center is slightly above CONNECT/DROP, alongside array elements")
+	var vhf_status: Vector2 = comms._status_point("VHF-01")
+	var vhf_status_area: Rect2 = comms._local_status_area("VHF-01",vhf_status)
+	check(vhf_status_area.position.y > comms._vhf_rf_area(false).end.y and comms._antenna_display_rect("VHF-01").has_point(vhf_status+Vector2(0,29)),"VHF status and stale legend remain clear below higher RF indication")
+	for left_side in [true,false]:
+		var vhf_rf: Rect2 = comms._vhf_rf_area(left_side)
+		var vhf_wave: Vector2 = comms._vhf_rf_wave_origin(left_side)
+		var caption: Rect2 = comms._vhf_rf_caption_rect(left_side)
+		check(comms._antenna_display_rect("VHF-01").grow(-2.0).encloses(vhf_rf) and vhf_rf.encloses(caption),"VHF lateral RF indication is contained by recessed face")
+		for point in comms._region("VHF-01","selection_region"):
+			check(point.x >= vhf_rf.end.x if left_side else point.x <= vhf_rf.position.x,"VHF traffic label and wave area clear entire selectable antenna silhouette")
+		# Check both arcs, including the extremes of the animated radius.
+		var axis := PI if left_side else 0.0
+		var half_angle: float = comms.VHF_RF_HALF_ANGLE
+		for radius in [comms.VHF_RF_MIN_RADIUS,14.0,comms.VHF_RF_MAX_RADIUS]:
+			for angle in [axis-half_angle,axis,axis+half_angle]:
+				var wave_point := vhf_wave+Vector2(cos(angle),sin(angle))*float(radius)
+				check(vhf_rf.grow(-1.0).has_point(wave_point) and wave_point.y > caption.end.y,"Mirrored VHF RF wave stays clear of face and traffic caption")
+	for rack in comms.RACKS:
+		var bay: Rect2 = comms._rack_bay_rect(rack)
+		var display: Rect2 = comms._rack_display_rect(rack)
+		var port: Button = comms._controls[rack+"/port"]
+		var socket := Rect2(port.position,port.size)
+		var indicators: Rect2 = comms._rack_indicator_rect(rack)
+		check(bay.encloses(display) and bay.encloses(indicators) and not display.intersects(indicators),"NET fascia separates cabinet mimic and transient status screen")
+		var body: PackedVector2Array = comms._region(rack,"selection_region")
+		var silhouette := Rect2(body[0],Vector2.ZERO)
+		for point in body:
+			silhouette = silhouette.expand(point)
+			check(display.grow(-2.0).has_point(point),"NET silhouette clears shell recess lip")
+		check(silhouette.get_center().is_equal_approx(display.get_center()),"NET visible silhouette centered on actual recessed display, not outer bay")
+		check(is_equal_approx(socket.get_center().x,comms._anchor(rack,"data_port").x),"Centered NET cabinet retains metadata DATA alignment")
+		check(bay.encloses(socket) and not socket.intersects(display) and socket.get_center() == comms._routing_port(rack) and socket.size == Vector2(42,18) and port.text.begins_with("DATA "),"NET top DATA socket meets route without obscuring cabinet")
+		for control in [comms._rows[rack],comms._controls[rack+"/power"],comms._rack_supply[rack]]:
+			var bounds := Rect2(control.position,control.size)
+			check(bay.encloses(bounds) and not display.intersects(bounds) and not indicators.intersects(bounds),"NET native stack clears recessed screens")
+	check(comms._pair_canvas.get_index() > comms._equipment_root.get_index(),"Paired mode notices paint above satellite fascia")
+	check(comms._result.vertical_alignment == VERTICAL_ALIGNMENT_CENTER and comms._result.clip_text,"Authored command feedback uses centered clipped single-line text")
+	check(comms._reading_faces[comms._heat_labels["SAT-01"]].quiet_housing and comms._reading_faces[comms._rack_supply["NET-01"]].quiet_housing,"Authored microreadouts retain shallow native housings")
+	check(comms._exchange_rows[0].get_theme_font_size("font_size") == 9 and comms._download_rows[0].get_theme_font_size("font_size") == 9,"Narrow activity registers share compact text size")
+	check(comms._controls["catalogue/open"].get_parent() == comms._header_canvas and comms._header_canvas.get_rect().size.x >= comms._controls["catalogue/open"].position.x+comms._controls["catalogue/open"].size.x,"Catalogue uses independent header transform")
+	check(comms._detail_frame() == Rect2(372,305,174,131) and comms._annunciator_frame() == Rect2(550,305,156,131) and not comms._activity_frame().intersects(comms.DOWNLOAD_FRAME),"Accepted lower register geometry")
+	for i in range(10):
+		check(comms._annunciator_cell(i).size.y == 21 and comms._annunciator_frame().encloses(comms._annunciator_cell(i)),"Authored full-height matrix")
+	for terminal in comms.ANTENNAS:
+		var port: Button = comms._controls[terminal+"/port"]
+		var bank_count: int = 4 if terminal.begins_with("SAT") else 3
+		var socket_style: StyleBoxFlat = port.get_theme_stylebox("normal")
+		var hover_style: StyleBoxFlat = port.get_theme_stylebox("hover")
+		check(port.get_meta("command",{}).get("action","") == "assign" and socket_style.bg_color == comms._ink("panel_alt") and hover_style.bg_color == comms._ink("active_bg") and hover_style.border_color == comms._ink("accent"),"Antenna DATA is a native assignment action with distinct raised and hover states")
+		var footer: Rect2 = comms._antenna_footer_rect(terminal)
+		var socket := Rect2(port.position,port.size)
+		var mark = port.get_node("SocketMark")
+		var mark_bounds: Rect2 = mark.mark_bounds()
+		check(footer.encloses(socket) and socket.get_center().is_equal_approx(footer.get_center()),"Antenna DATA socket shares geometric footer center")
+		check(mark.mouse_filter == Control.MOUSE_FILTER_IGNORE and mark_bounds.get_center().is_equal_approx(port.size*0.5) and mark._key[0] == port.text and port.get_theme_color("font_color") == Color.TRANSPARENT,"Socket symbol is centered independently of native text metrics and does not intercept input")
+		for i in range(bank_count):
+			var lamp: Rect2 = comms._local_condition_rect(terminal,i,bank_count)
+			check(footer.encloses(lamp) and is_equal_approx(lamp.get_center().y,footer.get_center().y) and not lamp.intersects(socket) and not lamp.intersects(comms._fitted_art(terminal)),"Local bank vertically centered in shared footer and clears artwork and socket")
+	comms.refresh_network({"pending":[{"uplink":"VHF-01","target":"RLY-01","kind":"DOWNLOAD","phase":"RX","bytes":20,"total":40}]})
+	check(comms._download_rows[0].text.contains("RLY-01") and comms._download_progress[0] == 0.5 and comms._active_exchanges == 1 and comms._exchange_rows[0].text == "NO EXCHANGES","DOWNLOAD register consumes actual pending transaction without double counting")
+	comms.refresh_network({"pending":[]})
+	check(comms._download_progress[0] < 0 and comms._download_rows[0].text == "NO ACTIVE JOB","Download clears when no pending transaction")
 	var hf_original: String = state.hf_link.readings().channel
 	var vhf_original: String = state.vhf_link.readings().channel
 	_comms_button(comms._controls["HF-01/channel"])
@@ -10042,7 +10401,7 @@ func _test_authored_playable_map() -> void:
 		var area: Rect2 = comms._lr_mode_area(id)
 		var port: Button = comms._controls[id+"/port"]
 		var power: Button = comms._controls[id+"/power"]
-		check(comms._antenna_bay_rect(id).encloses(area) and not area.intersects(Rect2(port.position,port.size)) and not area.intersects(Rect2(power.position,power.size)) and not area.intersects(comms.ROUTE_CORRIDOR), "LR MODE legend clears socket, cap and routes")
+		check(comms._antenna_bay_rect(id).encloses(area) and not area.intersects(Rect2(port.position,port.size)) and not area.intersects(Rect2(power.position,power.size)) and not area.intersects(comms.AUTHORED_ROUTE_CORRIDOR), "LR MODE legend clears socket, cap and routes")
 	var notice_rows: Array[Rect2] = comms._pair_notice_rows()
 	check(notice_rows.size() == 2, "Paired notices use two vacated bank slots")
 	if notice_rows.size() == 2:
@@ -10050,7 +10409,7 @@ func _test_authored_playable_map() -> void:
 			var key: String = ["assign","upload"][i]
 			var cap: Button = comms._controls["SAT-02/"+key]
 			check(not cap.visible and notice_rows[i] == Rect2(cap.position, cap.size), "Paired notice aligns to hidden cap")
-			check(not notice_rows[i].intersects(comms.ROUTE_CORRIDOR) and comms._antenna_bay_rect("SAT-02").encloses(notice_rows[i]), "Paired notice clears all routing lanes")
+			check(not notice_rows[i].intersects(comms.AUTHORED_ROUTE_CORRIDOR) and comms._antenna_bay_rect("SAT-02").encloses(notice_rows[i]), "Paired notice clears all routing lanes")
 	_comms_button(comms._controls["SAT-01/assign"])
 	_comms_button(comms._controls["NET-01/port"])
 	check(comms._uplink_data("SAT-01").rack == "NET-01" and comms._uplink_data("SAT-02").rack == "NET-01" and comms._uplink_data("VHF-01").rack == "NET-02", "Paired routes coexist with independent VHF route")

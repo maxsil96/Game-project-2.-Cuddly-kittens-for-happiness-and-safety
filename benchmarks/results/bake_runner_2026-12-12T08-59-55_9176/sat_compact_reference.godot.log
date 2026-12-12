@@ -1,0 +1,17 @@
+Godot Engine v4.7.2.stable.official.ed1daf0bf - https://godotengine.org
+WARNING: Your video card drivers are known to have low quality OpenGL 3.3 support, switching to ANGLE.
+   at: DisplayServerWindows (platform/windows/display_server_windows.cpp:8229)
+OpenGL API OpenGL ES 3.0 (ANGLE 2.1.1 git hash: aaebda1c5a40) - Compatibility - Using Device: Google Inc. (Intel) - ANGLE (Intel, Intel(R) HD Graphics 505 (0x00005A84) Direct3D11 vs_5_0 ps_5_0, D3D11-30.0.101.1003)
+
+WARNING: Loaded resource as image file, this will not work on export: 'res://generated/sat_compact_bake/opengl3_angle_1366x768_amber.png'. Instead, import the image file as an Image resource and load it normally as a resource.
+   at: load_from_file (core/io/image.cpp:2780)
+   GDScript backtrace (most recent call first):
+       [0] _run (res://tests/sat_compact_bake_diagnostic.gd:338)
+       [1] _ready (res://tests/sat_compact_bake_diagnostic.gd:73)
+SAT COMPACT VERIFY: amber / ["sat_ctrl_01", "std"]
+SAT COMPACT VERIFY: amber / ["sat_ctrl_02", "std"]
+SAT COMPACT VERIFY: amber / ["sat_ctrl_01", "lr"]
+SAT COMPACT VERIFY: amber / ["sat_ctrl_02", "lr"]
+SAT COMPACT VERIFY: amber / ["sat_ctrl_01", "target"]
+SAT COMPACT VERIFY: amber / ["sat_ctrl_02", "rack"]
+BAKE_MANIFEST: C:/Users/Max/Documents/GitHub/Game-project-2.-Cuddly-kittens-for-happiness-and-safety/benchmarks/results/sat_compact_bake_verify_2026-12-12T09-00-13_12004/manifest.json

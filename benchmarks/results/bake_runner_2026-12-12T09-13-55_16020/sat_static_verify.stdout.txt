@@ -1,0 +1,28 @@
+Godot Engine v4.7.2.stable.official.ed1daf0bf - https://godotengine.org
+OpenGL API 3.3.0 Core Profile Context 26.11.2.261114 - Compatibility - Using Device: ATI Technologies Inc. - AMD Radeon RX 9070
+
+SAT STATIC VERIFY: phosphor / ["sat_ctrl_01", "std"]
+SAT STATIC VERIFY: phosphor / ["sat_ctrl_02", "std"]
+SAT STATIC VERIFY: phosphor / ["sat_ctrl_01", "lr"]
+SAT STATIC VERIFY: phosphor / ["sat_ctrl_02", "lr"]
+SAT STATIC VERIFY: phosphor / ["sat_ctrl_01", "target"]
+SAT STATIC VERIFY: phosphor / ["sat_ctrl_02", "rack"]
+SAT STATIC VERIFY: amber / ["sat_ctrl_01", "std"]
+SAT STATIC VERIFY: amber / ["sat_ctrl_02", "std"]
+SAT STATIC VERIFY: amber / ["sat_ctrl_01", "lr"]
+SAT STATIC VERIFY: amber / ["sat_ctrl_02", "lr"]
+SAT STATIC VERIFY: amber / ["sat_ctrl_01", "target"]
+SAT STATIC VERIFY: amber / ["sat_ctrl_02", "rack"]
+SAT STATIC VERIFY: spacecraft_blue / ["sat_ctrl_01", "std"]
+SAT STATIC VERIFY: spacecraft_blue / ["sat_ctrl_02", "std"]
+SAT STATIC VERIFY: spacecraft_blue / ["sat_ctrl_01", "lr"]
+SAT STATIC VERIFY: spacecraft_blue / ["sat_ctrl_02", "lr"]
+SAT STATIC VERIFY: spacecraft_blue / ["sat_ctrl_01", "target"]
+SAT STATIC VERIFY: spacecraft_blue / ["sat_ctrl_02", "rack"]
+SAT STATIC VERIFY: avionics_white / ["sat_ctrl_01", "std"]
+SAT STATIC VERIFY: avionics_white / ["sat_ctrl_02", "std"]
+SAT STATIC VERIFY: avionics_white / ["sat_ctrl_01", "lr"]
+SAT STATIC VERIFY: avionics_white / ["sat_ctrl_02", "lr"]
+SAT STATIC VERIFY: avionics_white / ["sat_ctrl_01", "target"]
+SAT STATIC VERIFY: avionics_white / ["sat_ctrl_02", "rack"]
+BAKE_MANIFEST: C:/Users/Max/Documents/GitHub/Game-project-2.-Cuddly-kittens-for-happiness-and-safety/benchmarks/results/sat_static_bake_verify_2026-12-12T09-15-43_19712/manifest.json

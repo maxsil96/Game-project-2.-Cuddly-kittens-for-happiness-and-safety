@@ -10,6 +10,8 @@ const Alerts = preload("res://simulation/station_alerts.gd")
 const Conditions = preload("res://simulation/communications/communications_conditions.gd")
 const CompactCap = preload("res://ui/instrumentation/compact_instrument_button.gd")
 const InstrumentDraw = preload("res://ui/instrumentation/instrument_draw.gd")
+const RecessPaint = preload("res://ui/instrumentation/recessed_screen.gd")
+const StaticBake = preload("res://ui/instrumentation/comms_static_profile.gd")
 const PanelPalette = preload("res://ui/palettes.gd")
 const Typography = preload("res://ui/instrumentation/instrument_typography.gd")
 const Profiler = preload("res://simulation/debug/simulation_profiler.gd")
@@ -38,7 +40,8 @@ const ANTENNA_BANK_X := 162.0
 const ANTENNA_BANK_Y := [106.0, 130.0, 156.0, 180.0, 204.0, 230.0]
 const ANTENNA_BAY_TOP := 44.0
 const ANTENNA_BAY_BOTTOM := 256.0
-const ROUTE_CORRIDOR := Rect2(4, 258, 952, 45)
+const ROUTE_CORRIDOR := Rect2(4, 258, 952, 45) # Legacy fixture.
+const AUTHORED_ROUTE_CORRIDOR := Rect2(4,280,952,24)
 const ROUTE_FIELD_RIGHT := 588.0
 const ROUTE_LANE_TOP := 270.0
 const ROUTE_LANE_PITCH := 12.0
@@ -55,6 +58,16 @@ const DETAIL_FRAME := Rect2(372, 305, 216, 131)
 const ANNUNCIATOR_FRAME := Rect2(592, 305, 156, 131)
 const ACTIVITY_FRAME := Rect2(752, 305, 204, 131)
 const FEEDBACK_FRAME := Rect2(372, 436, 584, 14)
+const AUTHORED_DETAIL_FRAME := Rect2(372,305,174,131)
+const AUTHORED_ANNUNCIATOR_FRAME := Rect2(550,305,156,131)
+const AUTHORED_ACTIVITY_FRAME := Rect2(710,305,118,109)
+const DOWNLOAD_FRAME := Rect2(832,305,124,109)
+# The two traffic columns retain their independent content allocations.
+# Their backing is one screen mounted in one physical fascia.
+const AUTHORED_DETAIL_SCREEN := Rect2(376,317,166,101)
+const AUTHORED_TRAFFIC_FASCIA := Rect2(710,305,246,131)
+const AUTHORED_TRAFFIC_SCREEN := Rect2(712,305,242,109)
+const AUTHORED_TRAFFIC_DIVIDER_X := 830.0
 const DETAIL_LEFT := 380.0
 const DETAIL_WIDTH := 200.0
 const ANNUNCIATOR_COLUMNS := 2
@@ -114,6 +127,10 @@ var _choice_page := 0
 var _choice_page_label: Label
 var _exchange_rows: Array[Label] = []
 var _exchange_phases: Array[Label] = []
+var _download_rows: Array[Label] = []
+var _download_phases: Array[Label] = []
+var _download_progress: Array[float] = [-1.0,-1.0,-1.0]
+var _download_label: Label
 const ACTIVITY_ROWS := 3
 var _activity_canvas: Control
 var _annunciator_canvas: Control
@@ -137,6 +154,13 @@ var _region_cache: Dictionary = {}
 var _hatch_cache: Dictionary = {}
 var _stale_faults: Dictionary = {}
 var _stale_ice: Dictionary = {}
+# Developer-only first-bank opt-in. No ordinary application acquisition.
+var _static_bake_profile: Resource
+var _static_bake_groups: Array = []
+var _static_bake_results: Dictionary = {}
+var _static_bake_layers: Dictionary = {}
+var _static_capture_group := ""
+var _static_capture_blank := false
 
 func _ready() -> void:
 	if shared_resources == null:
@@ -189,11 +213,14 @@ func _ready() -> void:
 	for i in range(_uplink_ids().size() * 6):
 		var glyph := TrafficGlyph.new()
 		glyph.ink = _ink("text_bright")
+		if authored_radios:
+			glyph.scale = Vector2(0.8,0.65)
 		_traffic_canvas.add_child(glyph)
 		glyph.hide()
 		_path_glyphs.append(glyph)
 	_holder.gui_input.connect(_blank_workspace_input)
 	_holder.resized.connect(_fit_canvas)
+	get_viewport().size_changed.connect(_invalidate_static_bake)
 	_fit_canvas()
 	_register = VBoxContainer.new()
 	_register.hide()
@@ -202,11 +229,15 @@ func _ready() -> void:
 	# independent header presents it on COMMS.
 	_summary = _placed_label(Rect2(), 11, "muted")
 	_summary.hide()
-	# Global navigation occupies the right end of the routing corridor.
-	_make_button("catalogue", "open", Rect2(845, 266, 107, 28))
-	_detail_title = _placed_label(Rect2(DETAIL_LEFT, 320, DETAIL_WIDTH, 14), 12, "text_bright")
-	_status = _placed_label(Rect2(DETAIL_LEFT, 334, DETAIL_WIDTH, 13), 10, "accent")
-	_power = _placed_label(Rect2(DETAIL_LEFT, 347, DETAIL_WIDTH, 13), 10, "text")
+	# The playable instrument uses independent header chrome for CATALOGUE.
+	_make_button("catalogue", "open", Rect2(845, 6, 107, 26) if authored_radios else Rect2(845,266,107,28))
+	if authored_radios:
+		var catalogue: Button = _controls["catalogue/open"]
+		catalogue.reparent(_header_canvas,false)
+		catalogue.position = Vector2(_header_canvas.size.x-115,6)
+	_detail_title = _placed_label(Rect2(DETAIL_LEFT, 320, _detail_width(), 14), 12, "text_bright")
+	_status = _placed_label(Rect2(DETAIL_LEFT, 334, _detail_width(), 13), 10, "accent")
+	_power = _placed_label(Rect2(DETAIL_LEFT, 347, _detail_width(), 13), 10, "text")
 	# EQUIP owns the full POST widgets. COMMS only draws the local POST bar.
 	_hf_detail = _detail_group()
 	_hf_status = _label(_hf_detail, "", 10, "text_bright")
@@ -223,9 +254,11 @@ func _ready() -> void:
 		for child in group.get_children():
 			if child is Label:
 				child.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
-	_rack_detail = _placed_label(Rect2(DETAIL_LEFT, 360, DETAIL_WIDTH, 42), 10, "text")
-	_hint = _placed_label(Rect2(DETAIL_LEFT, 403, DETAIL_WIDTH, 13), 10, "muted")
-	_exchange_label = _placed_label(Rect2(ACTIVITY_LEFT, 307, ACTIVITY_WIDTH, 15), 11, "text_bright")
+	_rack_detail = _placed_label(Rect2(DETAIL_LEFT, 360, _detail_width(), 42), 10, "text")
+	_hint = _placed_label(Rect2(DETAIL_LEFT, 403, _detail_width(), 13), 10, "muted")
+	_exchange_label = _placed_label(Rect2(_activity_left(), 307, _activity_width(), 15), 10 if authored_radios else 11, "text_bright")
+	if authored_radios:
+		_exchange_label.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
 	_activity_canvas = _new_body_layer(_canvas, "ActivityProgress")
 	_activity_canvas.draw.connect(_draw_activity_progress)
 	_annunciator_canvas = SkinRegion.new()
@@ -236,30 +269,56 @@ func _ready() -> void:
 	_annunciator_canvas.draw.connect(_draw_annunciators)
 	for i in range(ACTIVITY_ROWS):
 		var y := ACTIVITY_ROW_TOP + float(i)*ACTIVITY_ROW_PITCH
-		_exchange_rows.append(_placed_label(Rect2(ACTIVITY_LEFT, y, ACTIVITY_WIDTH, 13), 10, "text_bright"))
-		_exchange_phases.append(_placed_label(Rect2(ACTIVITY_LEFT, y+12, ACTIVITY_WIDTH, 13), 10, "text"))
-	_make_button("activity", "network", Rect2(ACTIVITY_LEFT, 416, ACTIVITY_WIDTH, 19))
+		_exchange_rows.append(_placed_label(Rect2(_activity_left(), y, _activity_width(), 13), 9 if authored_radios else 10, "text_bright"))
+		_exchange_phases.append(_placed_label(Rect2(_activity_left(), y+12, _activity_width(), 13), 9 if authored_radios else 10, "text"))
+	if authored_radios:
+		_download_label = _placed_label(Rect2(838,307,112,15),10,"text_bright")
+		_download_label.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+		for i in range(ACTIVITY_ROWS):
+			var y := ACTIVITY_ROW_TOP+float(i)*ACTIVITY_ROW_PITCH
+			_download_rows.append(_placed_label(Rect2(838,y,112,13),9,"text_bright"))
+			_download_phases.append(_placed_label(Rect2(838,y+12,112,13),9,"text"))
+	_make_button("activity", "network", Rect2(714,416,238,19) if authored_radios else Rect2(_activity_left(),416,_activity_width(),19))
 	_set_control(_controls["activity/network"], "NETWORK / ACTIVITY", {"domain":"navigation", "action":"network", "target":"", "value":""}, true)
 	# Use the actual line height (including font metrics), not a 12-unit
 	# nominal label inside a 13-unit strip.
 	_result = _placed_label(Rect2(DETAIL_LEFT, FEEDBACK_FRAME.position.y, FEEDBACK_FRAME.size.x-16, FEEDBACK_FRAME.size.y), 9, "muted")
+	if authored_radios:
+		_result.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+		_result.clip_text = true
 	for i in range(CHOICES_PER_PAGE):
-		_make_button("choice","row"+str(i),Rect2(DETAIL_LEFT,360+i*22,DETAIL_WIDTH,20))
+		_make_button("choice","row"+str(i),Rect2(DETAIL_LEFT,360+i*22,_detail_width(),20))
 		_controls["choice/row"+str(i)].hide()
-	_make_button("choice","prev",Rect2(DETAIL_LEFT,403,52,15))
-	_make_button("choice","next",Rect2(DETAIL_LEFT+DETAIL_WIDTH-52,403,52,15))
+	var pager_y := 402.0 if authored_radios else 403.0
+	var pager_height := 14.0 if authored_radios else 15.0
+	_make_button("choice","prev",Rect2(DETAIL_LEFT,pager_y,52,pager_height))
+	_make_button("choice","next",Rect2(DETAIL_LEFT+_detail_width()-52,pager_y,52,pager_height))
 	_controls["choice/prev"].hide()
 	_controls["choice/next"].hide()
-	_choice_page_label = _placed_label(Rect2(DETAIL_LEFT+56,403,DETAIL_WIDTH-112,15),10,"muted")
+	_choice_page_label = _placed_label(Rect2(DETAIL_LEFT+56,pager_y,_detail_width()-112,pager_height),10,"muted")
 	_choice_page_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	_choice_page_label.hide()
 	for i in range(3):
-		var button_width := (DETAIL_WIDTH - 8.0) / 3.0
+		var button_width := (_detail_width() - 8.0) / 3.0
 		_make_button("register", ["inspect", "detail", "equip"][i], Rect2(DETAIL_LEFT+float(i)*(button_width+4.0), 418, button_width, 17))
 		_controls["register/"+["inspect","detail","equip"][i]].hide()
 	for id in _uplink_ids() + RACKS:
 		var at := _routing_port(id)
-		_make_button(id, "port", Rect2(at-Vector2(9,9),Vector2(18,18)))
+		var extent := Vector2(42,18) if authored_radios and id in RACKS else Vector2(18,18)
+		_make_button(id, "port", Rect2(at-extent*0.5,extent))
+		if _antenna_fascia(id):
+			var socket: Button = _controls[id+"/port"]
+			# Retain the native button, text and dispatch. Only replace
+			# visible glyph paint; font metrics cannot offset the mark.
+			for role in ["font_color","font_hover_color","font_pressed_color","font_hover_pressed_color","font_focus_color","font_disabled_color","font_outline_color"]:
+				socket.add_theme_color_override(role,Color.TRANSPARENT)
+			var mark := SocketMark.new()
+			mark.name = "SocketMark"
+			mark.mouse_filter = Control.MOUSE_FILTER_IGNORE
+			socket.add_child(mark)
+			mark.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+			_set_compact_style(socket,"hover","active_bg","accent")
+			_set_compact_style(socket,"pressed","panel","accent")
 	_result.text = "COMMAND CHANNEL READY"
 	for id in ANTENNAS:
 		var x := float(ANTENNAS.find(id)) * 240.0
@@ -269,9 +328,9 @@ func _ready() -> void:
 			_heat_labels[id].horizontal_alignment = HORIZONTAL_ALIGNMENT_LEFT
 			# The readout is above both native and grouped faceplate paint.
 			_heat_labels[id].z_index = 1
-			_make_antenna_bank(id, ["target", "track", "connect", "assign", "upload", "power"])
+			_make_antenna_bank(id, ["target","assign","track","connect","upload","power"] if authored_radios else ["target","track","connect","assign","upload","power"])
 		elif id == "HF-01" or authored_radios:
-			_make_antenna_bank(id, ["channel", "connect", "assign", "query", "", "power"])
+			_make_antenna_bank(id, ["channel","assign","connect","query","","power"] if authored_radios else ["channel","connect","assign","query","","power"])
 		else:
 			_make_antenna_bank(id, ["", "", "", "", "", "power"])
 			# Only actual local supply is available for this receiver.
@@ -366,12 +425,31 @@ func _make_button_row(id: String, keys: Array, y: float, button_width: float) ->
 	for i in range(keys.size()):
 		_make_button(id, keys[i], Rect2(left+i*(button_width+gap), y, button_width, 20))
 
+func _antenna_fascia(id: String) -> bool:
+	return authored_radios and id in ANTENNAS
+
+func _antenna_display_rect(id: String) -> Rect2:
+	return Rect2(float(ANTENNAS.find(id))*COLUMN_WIDTH+8,102,150,154)
+
+# The display's lower lip and bay's lower border bound the footer.
+# Derive one shared center for the native socket, routes and every lens.
+func _antenna_footer_rect(id: String) -> Rect2:
+	var bay := _antenna_bay_rect(id)
+	var top := _antenna_display_rect(id).end.y
+	return Rect2(bay.position.x,top,bay.size.x,bay.end.y-top)
+
+func _antenna_cap_rect(id: String, index: int) -> Rect2:
+	var x := float(ANTENNAS.find(id))*COLUMN_WIDTH
+	# Center the cap bank in the right-hand fascia between the display
+	# and the outer edge, rather than against a separate divider.
+	var left := 163.0 if _antenna_fascia(id) else ANTENNA_BANK_X
+	return Rect2(x+left,ANTENNA_BANK_Y[index],68,22)
+
 func _make_antenna_bank(id: String, keys: Array) -> void:
-	var x := float(ANTENNAS.find(id)) * COLUMN_WIDTH
 	for i in range(keys.size()):
 		# Deliberate empty slots retain a common power-control location.
 		if not String(keys[i]).is_empty():
-			_make_button(id, keys[i], Rect2(x+ANTENNA_BANK_X, ANTENNA_BANK_Y[i], 68, 22))
+			_make_button(id,keys[i],_antenna_cap_rect(id,i))
 
 func _heater_header_rect(id: String) -> Rect2:
 	var face_position := Vector2(ANTENNAS.find(id)*COLUMN_WIDTH+(COLUMN_WIDTH-ANTENNA_STATUS_WIDTH)*0.5, 45)
@@ -379,9 +457,27 @@ func _heater_header_rect(id: String) -> Rect2:
 	var well: Rect2 = layout.status_face
 	return Rect2(face_position + Vector2(well.position.x,well.end.y+1),Vector2(well.size.x,14))
 
+func _detail_width() -> float:
+	return 158.0 if authored_radios else DETAIL_WIDTH
+
+func _activity_left() -> float:
+	return 716.0 if authored_radios else ACTIVITY_LEFT
+
+func _activity_width() -> float:
+	return 106.0 if authored_radios else ACTIVITY_WIDTH
+
+func _detail_frame() -> Rect2:
+	return AUTHORED_DETAIL_FRAME if authored_radios else DETAIL_FRAME
+
+func _annunciator_frame() -> Rect2:
+	return AUTHORED_ANNUNCIATOR_FRAME if authored_radios else ANNUNCIATOR_FRAME
+
+func _activity_frame() -> Rect2:
+	return AUTHORED_ACTIVITY_FRAME if authored_radios else ACTIVITY_FRAME
+
 func _antenna_bay_rect(id: String) -> Rect2:
 	return Rect2(float(ANTENNAS.find(id))*COLUMN_WIDTH+4, ANTENNA_BAY_TOP,
-		COLUMN_WIDTH-8, ANTENNA_BAY_BOTTOM-ANTENNA_BAY_TOP)
+		COLUMN_WIDTH-8, (278.0 if authored_radios else ANTENNA_BAY_BOTTOM)-ANTENNA_BAY_TOP)
 
 func _rack_bay_rect(id: String) -> Rect2:
 	return Rect2(RACK_BAY_ORIGIN + Vector2(float(RACKS.find(id))*RACK_BAY_PITCH, 0), RACK_BAY_SIZE)
@@ -389,6 +485,11 @@ func _rack_bay_rect(id: String) -> Rect2:
 func _rack_art_well(id: String) -> Rect2:
 	var bay := _rack_bay_rect(id)
 	return Rect2(bay.position, Vector2(RACK_ART_WELL_WIDTH, bay.size.y))
+
+# Authored cabinet display centers the visible silhouette; separate top DATA cap.
+func _rack_display_rect(id: String) -> Rect2:
+	var bay := _rack_bay_rect(id)
+	return Rect2(bay.position + Vector2(4,18), Vector2(RACK_ART_WELL_WIDTH-8,bay.size.y-22))
 
 func _rack_indicator_rect(id: String) -> Rect2:
 	var bay := _rack_bay_rect(id)
@@ -401,9 +502,11 @@ func _routing_port(id: String) -> Vector2:
 	if id in RACKS:
 		# Independent socket at the upper face of the artwork compartment.
 		# Its short internal lead meets the authored cabinet port.
-		return Vector2(_anchor(id, "data_port").x, _rack_bay_rect(id).position.y + 10.0)
+		return Vector2(_anchor(id, "data_port").x, _rack_bay_rect(id).position.y + (9.0 if authored_radios else 10.0))
 	# Align source sockets along the bottom of their instrument
 	# frames. The original asset anchor stays the physical lead endpoint.
+	if authored_radios:
+		return _antenna_footer_rect(id).get_center()
 	return Vector2(_anchor(id, "data_port").x, ANTENNA_BAY_BOTTOM - 10.0)
 
 func _fit_canvas() -> void:
@@ -429,6 +532,8 @@ func _fit_canvas() -> void:
 	if _header_canvas.scale != Vector2.ONE * chrome:
 		_header_canvas.scale = Vector2.ONE * chrome
 		_header_canvas.queue_redraw()
+	if authored_radios and _controls.has("catalogue/open"):
+		_controls["catalogue/open"].position = Vector2(_header_canvas.size.x-115,6)
 	_invalidate_header_if_changed()
 	if is_instance_valid(_header_skin):
 		_header_skin.size = _header_canvas.size
@@ -436,6 +541,8 @@ func _fit_canvas() -> void:
 	if is_instance_valid(_supply_bank):
 		_supply_bank.refresh()
 	_schedule_bank_refresh()
+	if _static_bake_profile != null:
+		_invalidate_static_bake()
 
 func _placed_label(rect: Rect2, font_size: int, role: String) -> Label:
 	var label := _label(_canvas, "", font_size, role)
@@ -448,7 +555,7 @@ func _placed_label(rect: Rect2, font_size: int, role: String) -> Label:
 func _detail_group() -> VBoxContainer:
 	var group := VBoxContainer.new()
 	group.position = Vector2(DETAIL_LEFT, 360)
-	group.size = Vector2(DETAIL_WIDTH, 58)
+	group.size = Vector2(_detail_width(), 58)
 	group.clip_contents = true
 	group.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	group.add_theme_constant_override("separation", 0)
@@ -493,7 +600,11 @@ func _make_button(id: String, key: String, rect: Rect2) -> void:
 	# Sockets and preview rows/paging are specialized interaction surfaces.
 	# Caps deliberately retain this instrument's single existing dispatcher.
 	var tactile := key != "port" and id != "choice"
-	var b: Button = CompactCap.new() if tactile else Button.new()
+	var b: Button
+	if authored_radios and id == "activity" and key == "network":
+		b = ActivityCap.new()
+	else:
+		b = CompactCap.new() if tactile else Button.new()
 	if b is CompactCap:
 		b.palette_id = palette_id
 		b.lamp = id.begins_with("SAT") and key in ["off", "anti", "deice"]
@@ -725,6 +836,7 @@ func _activity_entry(heading: String, phase: String, bytes: int = 0, total: int 
 
 func refresh_network(snapshot: Dictionary) -> void:
 	var active: Array[Dictionary] = []
+	var downloads: Array[Dictionary] = []
 	for id in ["HF-01","VHF-01"]:
 		var h := _radio_snapshot(id)
 		if h.get("transfer", "") not in ["TX REQUEST", "WAIT REPLY", "RX RESPONSE"]:
@@ -750,27 +862,34 @@ func refresh_network(snapshot: Dictionary) -> void:
 			active.append(_activity_entry("SAT-LR / "+str(shared.direction), shared.transfer,
 				shared.bytes, shared.total, shared.transfer == "TRANSFER"))
 	for txn in snapshot.get("pending", []):
-		active.append(_activity_entry(str(txn.uplink)+" / "+str(txn.target)+" "+str(txn.kind),
+		var entry := _activity_entry(str(txn.uplink)+" / "+str(txn.target)+" "+str(txn.kind),
 			str(txn.phase), txn.bytes if txn.phase in ["TX","RX"] else 0,
-			txn.total if txn.phase in ["TX","RX"] else 0))
-	if _active_exchanges != active.size():
-		_active_exchanges = active.size()
+			txn.total if txn.phase in ["TX","RX"] else 0)
+		if authored_radios and str(txn.kind) == "DOWNLOAD":
+			entry.heading = str(txn.target)+" / "+str(txn.uplink)
+			downloads.append(entry)
+		else:
+			active.append(entry)
+	var total_exchanges := active.size()+downloads.size()
+	if _active_exchanges != total_exchanges:
+		_active_exchanges = total_exchanges
 		_invalidate_header_if_changed()
-	var caption := "ACTIVITY / %02d" % _active_exchanges
-	if _active_exchanges > ACTIVITY_ROWS:
-		caption += " (+%d)" % (_active_exchanges - ACTIVITY_ROWS)
+	var activity_caption := "TX/RX / " if authored_radios else "ACTIVITY / "
+	var caption := activity_caption+"%02d" % active.size()
+	if active.size() > ACTIVITY_ROWS:
+		caption += " (+%d)" % (active.size() - ACTIVITY_ROWS)
 	if _exchange_label.text != caption:
 		_exchange_label.text = caption
-	var count_fields: Array = [["ACTIVITY / ","text","text_bright"],["%02d" % _active_exchanges,"text","text_bright"]]
-	if _active_exchanges > ACTIVITY_ROWS:
+	var count_fields: Array = [[activity_caption,"text","text_bright"],["%02d" % active.size(),"text","text_bright"]]
+	if active.size() > ACTIVITY_ROWS:
 		count_fields.append([" (","text","muted"])
-		count_fields.append(["+%d" % (_active_exchanges-ACTIVITY_ROWS),"text","text"])
+		count_fields.append(["+%d" % (active.size()-ACTIVITY_ROWS),"text","text"])
 		count_fields.append([")","text","muted"])
 	_reading(_exchange_label,[count_fields])
 	var progress: Array[float] = []
 	for i in range(ACTIVITY_ROWS):
 		var entry: Dictionary = active[i] if i < active.size() else {}
-		var heading: String = entry.get("heading", "NO ACTIVE EXCHANGES" if i == 0 else "")
+		var heading: String = entry.get("heading", ("NO EXCHANGES" if authored_radios else "NO ACTIVE EXCHANGES") if i == 0 else "")
 		var phase: String = entry.get("phase", "")
 		if _exchange_rows[i].text != heading:
 			_exchange_rows[i].text = heading
@@ -786,6 +905,28 @@ func refresh_network(snapshot: Dictionary) -> void:
 	if _activity_progress != progress:
 		_activity_progress = progress
 		_activity_canvas.queue_redraw()
+	if authored_radios:
+		_refresh_download_register(downloads)
+
+func _refresh_download_register(downloads: Array[Dictionary]) -> void:
+	var caption := "DOWNLOADS / %02d" % downloads.size()
+	if downloads.size() > ACTIVITY_ROWS:
+		caption += " (+%d)" % (downloads.size()-ACTIVITY_ROWS)
+	if _download_label.text != caption:
+		_download_label.text = caption
+	var progress: Array[float] = []
+	for i in range(ACTIVITY_ROWS):
+		var entry: Dictionary = downloads[i] if i < downloads.size() else {}
+		var heading: String = entry.get("heading","NO ACTIVE JOB" if i == 0 else "")
+		var phase: String = entry.get("phase","")
+		if _download_rows[i].text != heading:
+			_download_rows[i].text = heading
+		if _download_phases[i].text != phase:
+			_download_phases[i].text = phase
+		progress.append(float(entry.get("fraction",-1.0)))
+	if _download_progress != progress:
+		_download_progress = progress
+		_activity_canvas.queue_redraw()
 
 # Keep identifiers and exchange kinds conventional; distinguish origin
 # from the remaining context without interpreting numbers in identifiers.
@@ -800,8 +941,13 @@ func _draw_activity_progress() -> void:
 		var fraction := _activity_progress[i]
 		if fraction < 0.0:
 			continue
-		var rect := Rect2(ACTIVITY_LEFT, ACTIVITY_ROW_TOP+25+float(i)*ACTIVITY_ROW_PITCH, ACTIVITY_WIDTH, 4)
-		InstrumentDraw.draw_progress(_activity_canvas,rect,fraction,palette_id,24)
+		var rect := Rect2(_activity_left(), ACTIVITY_ROW_TOP+25+float(i)*ACTIVITY_ROW_PITCH, _activity_width(), 3 if authored_radios else 4)
+		InstrumentDraw.draw_progress(_activity_canvas,rect,fraction,palette_id,16 if authored_radios else 24)
+	if authored_radios:
+		for i in range(ACTIVITY_ROWS):
+			var fraction := _download_progress[i]
+			if fraction >= 0.0:
+				InstrumentDraw.draw_progress(_activity_canvas,Rect2(838,ACTIVITY_ROW_TOP+25+float(i)*ACTIVITY_ROW_PITCH,112,3),fraction,palette_id,16)
 
 func _byte_progress(bytes: int, total: int) -> String:
 	if total <= 0:
@@ -875,6 +1021,7 @@ func _sync_rows() -> void:
 		var face: EquipmentFace = _faceplates.get(id)
 		if face == null:
 			face = EquipmentFace.new()
+			face.integrated_fascia = authored_radios
 			face.name = "EquipmentFace"
 			face.mouse_filter = Control.MOUSE_FILTER_IGNORE
 			row.add_child(face)
@@ -946,7 +1093,7 @@ func _update_unselected_register() -> void:
 	_detail_title.text = "NO EQUIPMENT SELECTED"
 	_status.text = "SYSTEM SUMMARY"
 	_set_label_ink(_status, _ink("muted"))
-	_power.text = "HF / VHF: INDEPENDENT RADIO SESSIONS" if authored_radios else "VHF: LOCAL CONTROL ONLY"
+	_power.text = "HF / VHF: INDEPENDENT" if authored_radios else "VHF: LOCAL CONTROL ONLY"
 	_hf_detail.hide()
 	_sat_detail.hide()
 	# Count logical uplinks once, including a coupled SAT-LR session.
@@ -967,12 +1114,14 @@ func _update_unselected_register() -> void:
 		[["SAT MODE: ","text","muted"],["LONG RANGE" if _coupled() else "STANDARD","text","text"]],
 		[["ROUTES: ","text","muted"],[str(configured),"text","text"],[" CONFIG / ","text","muted"],[str(reserved),"text","text"],[" RESERVED","text","muted"]],
 		[["HEAT: ","text","muted"],[heat_1+" / "+heat_2,"text","text"]]])
-	_hint.text = "SELECT ARTWORK FOR DETAIL"
+	_hint.text = "SELECT EQUIPMENT FOR DETAIL" if authored_radios else "SELECT ARTWORK FOR DETAIL"
 	_hint.show()
 
 func _update_detail() -> void:
 	_update_detail_content()
 	_update_detail_typography()
+	if authored_radios:
+		_invalidate_header_if_changed()
 
 func _update_detail_content() -> void:
 	# Activity remains independent of selection and configuration previews.
@@ -1088,7 +1237,7 @@ func _update_detail_content() -> void:
 # Keep native Label text/layout and accessibility, but draw explicit
 # semantic fields on its noninteractive child. Self-modulate hides only
 # the parent's native glyphs, not the child's prepared drawing.
-func _reading(label: Label, lines: Array, display_width: float = 0.0, prefix_reserve: String = "") -> void:
+func _reading(label: Label, lines: Array, display_width: float = 0.0, prefix_reserve: String = "", quiet_housing: bool = false) -> void:
 	var face: ReadingFace = _reading_faces.get(label)
 	if lines.is_empty():
 		if face != null:
@@ -1105,7 +1254,7 @@ func _reading(label: Label, lines: Array, display_width: float = 0.0, prefix_res
 		_configure_digit_surface(face)
 	label.self_modulate = Color(1,1,1,0)
 	face.show()
-	face.publish(lines,palette_id,label.get_theme_font_size("font_size"),display_width,prefix_reserve)
+	face.publish(lines,palette_id,label.get_theme_font_size("font_size"),display_width,prefix_reserve,quiet_housing)
 
 func _power_fields(supply: Dictionary, suffix: String, role: String = "text") -> Array:
 	var known := supply.has("delivered_kw") and supply.has("requested_kw")
@@ -1193,7 +1342,7 @@ func _update_buttons() -> void:
 				var mode: String = ["OFF", "ANTI-ICE", "DE-ICE"][i]
 				_button(id, ["off", "anti", "deice"][i], mode, "satellite", "heater", mode, mode != s.heater_mode)
 			_heat_labels[id].text = "%s %.1f / %.1f kW" % [s.heater_mode, s.heater_kw, s.heater_requested_kw]
-			_reading(_heat_labels[id],[[[str(s.heater_mode)+" ","text","muted"],["%.1f / %.1f" % [s.heater_kw,s.heater_requested_kw],"number","warning" if float(s.heater_kw)+0.000001 < float(s.heater_requested_kw) else "text"],[" kW","text","muted"]]],50.0,"ANTI-ICE")
+			_reading(_heat_labels[id],[[[str(s.heater_mode)+" ","text","muted"],["%.1f / %.1f" % [s.heater_kw,s.heater_requested_kw],"number","warning" if float(s.heater_kw)+0.000001 < float(s.heater_requested_kw) else "text"],[" kW","text","muted"]]],50.0,"ANTI-ICE",authored_radios)
 			# Retain the timing fixture's compact target selector until test migration.
 			var expanded: bool = not _predictions.is_empty() and _predictions[0].has("orbital_id")
 			_button(id,"target","CAT" if expanded else (s.target if not s.target.is_empty() else "ORB --"),"navigation" if expanded else "local","catalogue" if expanded else "choose_target",s.target,expanded or (not s.track_requested and not data.active and not _predictions.is_empty()))
@@ -1228,10 +1377,18 @@ func _update_buttons() -> void:
 			var data := _uplink_data(id)
 			var port: Button = _controls[id+"/port"]
 			var binding: Array = [] if _is_radio(id) else [_coupled(), _shared_sat.get("tx", "") if _coupled() else ""]
-			_set_control(port,"+" if data.get("rack","").is_empty() else "o",{"domain":"local","action":"assign","target":id,"value":data.get("rack",""),"binding":binding},not _preview_active() and not data.get("active",false))
+			var socket_mark := "+" if data.get("rack","").is_empty() else "o"
+			_set_control(port,socket_mark,{"domain":"local","action":"assign","target":id,"value":data.get("rack",""),"binding":binding},not _preview_active() and not data.get("active",false))
 			var source_preview: bool = id == _assignment or (_coupled() and id.begins_with("SAT") and _assignment.begins_with("SAT"))
 			var reserved: bool = data.get("active", false)
-			_set_compact_style(port, "normal", "panel", "border_bright" if not String(data.get("rack", "")).is_empty() else "border")
+			if _antenna_fascia(id):
+				# A raised, square connector is an action, not another
+				# recessed condition lens. The +/o mark reports assignment.
+				_set_compact_style(port,"normal","panel_alt","accent" if not String(data.get("rack","")).is_empty() else "border_bright")
+				var mark := port.get_node("SocketMark") as SocketMark
+				mark.publish(socket_mark,palette_id,port.disabled)
+			else:
+				_set_compact_style(port, "normal", "panel", "border_bright" if not String(data.get("rack", "")).is_empty() else "border")
 			_set_compact_style(port, "disabled", "active_bg" if source_preview or reserved else "background", "accent" if source_preview or reserved else "border")
 		elif id in RACKS:
 			var supply: Dictionary = _consumers.get(id, {})
@@ -1241,10 +1398,11 @@ func _update_buttons() -> void:
 				reading.text = caption
 			var role := "warning" if supply.has("delivered_kw") and supply.has("requested_kw") and float(supply.delivered_kw) + 0.000001 < float(supply.requested_kw) else "text"
 			_set_label_ink(reading, _ink(role))
-			_reading(reading,_power_fields(supply," kW",role),40.0)
+			_reading(reading,_power_fields(supply," kW",role),40.0,"",authored_radios)
 			var port: Button = _controls[id+"/port"]
 			var routing := not _assignment.is_empty()
-			_set_control(port,"+" if routing and id != _assignment_original else "o",{"domain":"local","action":"assign_to" if routing else "select","target":id,"value":id},_choice_source.is_empty() and (not routing or id != _assignment_original))
+			var socket_mark := "+" if routing and id != _assignment_original else "o"
+			_set_control(port,("DATA "+socket_mark) if authored_radios else socket_mark,{"domain":"local","action":"assign_to" if routing else "select","target":id,"value":id},_choice_source.is_empty() and (not routing or id != _assignment_original))
 			_set_compact_style(port, "normal", "active_bg" if routing and id != _assignment_original else "panel", "accent" if routing and id != _assignment_original else "border")
 		if id == "VHF-01" and not authored_radios:
 			var supply: Dictionary = _consumers.get(id, {})
@@ -1290,7 +1448,8 @@ func _art_rect(id: String) -> Rect2:
 		var dims: Array = geometry.size
 		var art_size := Vector2.ONE * RACK_ART_SIZE
 		var center_in_art := bounds.get_center() / Vector2(float(dims[0]), float(dims[1])) * art_size
-		return Rect2(_rack_art_well(id).get_center() - center_in_art, art_size)
+		var well := _rack_display_rect(id) if authored_radios else _rack_art_well(id)
+		return Rect2(well.get_center() - center_in_art, art_size)
 	# Use the full left artwork well. The original source geometry,
 	# hit polygon and RF/ice anchors all follow this fitted rectangle.
 	if id.begins_with("SAT"):
@@ -1580,7 +1739,7 @@ func _logical_path(id: String, rack: String) -> Dictionary:
 		# Fixed terminal-specific lanes: both preview and committed routing
 		# use the same immutable socket-to-socket geometry. Internal leads
 		# connect the sockets to the original artwork anchors.
-		var lane := (266.0 + float(column)*10.0) if authored_radios else ROUTE_LANE_TOP + float(column)*ROUTE_LANE_PITCH
+		var lane := (284.0 + float(column)*5.0) if authored_radios else ROUTE_LANE_TOP + float(column)*ROUTE_LANE_PITCH
 		var points := PackedVector2Array([a, Vector2(a.x,lane), Vector2(b.x,lane), b])
 		var length := 0.0
 		var spans := PackedFloat32Array()
@@ -1645,14 +1804,17 @@ func _animate_path_pulses(path: Dictionary, bytes: int, tx: bool, index: int) ->
 		index += 1
 	return index
 
+# Reuse the installed shell artwork, not an approximation or an extra
+# perimeter. Larger mimics use the alert strip's shadow and two-unit lip;
+# narrow readouts use the station clock's one-unit lip.
+
 func _draw_route_legend(target: Control) -> void:
 	var frame := _ink("border")
-	target.draw_rect(ROUTE_CORRIDOR, frame, false)
 	if authored_radios:
-		# Catalogue remains in its existing right-hand compartment. The
-		# former logical-routing legend becomes usable four-lane space.
-		target.draw_line(Vector2(839, ROUTE_CORRIDOR.position.y), Vector2(839, ROUTE_CORRIDOR.end.y), frame)
+		if not _static_bake_group_ready("routes",target):
+			_draw_static_recess("routes",target,AUTHORED_ROUTE_CORRIDOR,2.0,true)
 		return
+	target.draw_rect(ROUTE_CORRIDOR, frame, false)
 	target.draw_line(Vector2(ROUTE_FIELD_RIGHT, ROUTE_CORRIDOR.position.y), Vector2(ROUTE_FIELD_RIGHT, ROUTE_CORRIDOR.end.y), frame)
 	target.draw_line(Vector2(839, ROUTE_CORRIDOR.position.y), Vector2(839, ROUTE_CORRIDOR.end.y), frame)
 	_text_at(target, Vector2(598, 269), "LOGICAL ROUTING", 10, "text_bright")
@@ -1746,6 +1908,10 @@ func _status_point(id: String) -> Vector2:
 	if id in ANTENNAS:
 		# Keep the widest status/POST/drive legend clear of the control bank.
 		at.x = minf(at.x, float(ANTENNAS.find(id))*COLUMN_WIDTH + 120.0)
+	if authored_radios and id == "VHF-01":
+		# The RF indication occupies the upper side gutters. Keep the
+		# equipment state, POST progress and stale legend below it.
+		at.y = _vhf_rf_area(false).end.y+16.0
 	return at
 
 func _ice_hatch_color() -> Color:
@@ -1776,11 +1942,50 @@ func _local_status_area(id: String, baseline: Vector2) -> Rect2:
 # A local mode legend, separate from RF lock and processor reservation.
 # Use the free space immediately right of the physical data socket.
 func _lr_mode_area(id: String) -> Rect2:
+	if _antenna_fascia(id):
+		return Rect2(float(ANTENNAS.find(id))*COLUMN_WIDTH+100,235,54,12)
 	var port := _routing_port(id)
 	return Rect2(port + Vector2(13,-9), Vector2(59,12))
 
 func _lr_mode_active() -> bool:
 	return authored_radios and _coupled()
+
+# Fixed satellite status rail in the transparent upper margin of the
+# authored dish. The silhouette begins below it; no art/hit/cache changes.
+func _sat_status_area(id: String, mechanical: bool) -> Rect2:
+	var x := float(ANTENNAS.find(id))*COLUMN_WIDTH
+	return Rect2(x+83,104,71,12) if mechanical else Rect2(x+12,104,66,12)
+
+func _draw_sat_equipment_status(target: Control, unit: Dictionary) -> void:
+	var id: String = unit.id
+	var area := _sat_status_area(id,false)
+	var caption := ""
+	var role := "muted"
+	match unit.operation_state:
+		"OFF": caption = "OFF"
+		"UNPOWERED": caption = "NO PWR"
+		"NEED START": caption = "START"
+		"INITIALIZING":
+			caption = "POST"
+			role = "accent"
+			var fraction := _post_fraction(unit)
+			if fraction >= 0.0:
+				InstrumentDraw.draw_progress(target,Rect2(area.position+Vector2(1,13),Vector2(area.size.x-2,3)),fraction,palette_id,8)
+		"DEGRADED":
+			caption = "DEGR"
+			role = "warning"
+		"FAULT":
+			caption = "FAULT"
+			role = "alert_warning"
+	if not caption.is_empty():
+		var state_area := area
+		if _stale_faults.has(id):
+			state_area.size.x = 37
+		InstrumentDraw.draw_local_status(target,state_area,caption,palette_id,role)
+	if _stale_faults.has(id):
+		var stale_area := Rect2(area.position+Vector2(39 if not caption.is_empty() else 0,0),Vector2(27 if not caption.is_empty() else area.size.x,12))
+		# Separate stale evidence even when a fresh operational state is known.
+		InstrumentDraw.draw_centered_label(target,stale_area,"POST?",_ink("muted"),9)
 
 func _draw_mechanical(target: Control, id: String, s: Dictionary) -> void:
 	var band := _ice_band(s.get("ice"))
@@ -1791,18 +1996,23 @@ func _draw_mechanical(target: Control, id: String, s: Dictionary) -> void:
 	var status := _mechanical_status(id,s)
 	if status.is_empty():
 		return
+	# The local condition bank now owns the ordinary TRACK indication.
+	# Preserve moving, interlock, fault and stale evidence at the artwork.
+	if authored_radios and status.caption == "TRK":
+		return
 	if s.ice_interlock == true:
 		_outline(target, drive,_ink("warning"),true)
 	elif _stale_ice.has(id):
 		_outline(target, drive,_ink("muted"),true)
 	elif s.motion == "DRIVE FAULT":
 		_outline(target, drive,_ink("alert_warning"))
-	InstrumentDraw.draw_local_status(target,_local_status_area(id,at+Vector2(0,16)),status.caption,palette_id,status.role)
+	var area := _sat_status_area(id,true) if authored_radios else _local_status_area(id,at+Vector2(0,16))
+	InstrumentDraw.draw_local_status(target,area,status.caption,palette_id,status.role)
 	if status.caption == "MOV":
 		# Symbolic activity advances with observed whole-second motion, not a fake pointing angle.
 		var phase := posmod(_scenario_now,3)
 		for i in range(3):
-			var mark := at + Vector2(i*7,21)
+			var mark := area.position+Vector2(5+i*7,14) if authored_radios else at + Vector2(i*7,21)
 			target.draw_line(mark,mark+Vector2(4,0),_ink("accent" if i == phase else "border"),1.5)
 
 # POST completion uses the published sequence only; no inferred total.
@@ -1830,6 +2040,9 @@ func _draw_rack_indicators(target: Control, unit: Dictionary) -> void:
 
 func _draw_equipment_state(target: Control, unit: Dictionary) -> void:
 	var id: String = unit.id
+	if authored_radios and id.begins_with("SAT"):
+		_draw_sat_equipment_status(target,unit)
+		return
 	var at := _status_point(id)
 	var role := "muted"
 	var label := ""
@@ -1842,7 +2055,7 @@ func _draw_equipment_state(target: Control, unit: Dictionary) -> void:
 			role = "accent"
 			InstrumentDraw.draw_progress(target,Rect2(at+Vector2(0,4),Vector2(32,4)),_post_fraction(unit),palette_id,6)
 		"READY":
-			label = "+"
+			label = "" if authored_radios else "+"
 			role = "accent"
 		"DEGRADED":
 			label = "!"
@@ -1853,16 +2066,46 @@ func _draw_equipment_state(target: Control, unit: Dictionary) -> void:
 	if label == "POST":
 		InstrumentDraw.draw_local_status(target,_local_status_area(id,at),label,palette_id,role)
 	else:
-		_text_at(target, at,label,11,role)
+		if not label.is_empty():
+			_text_at(target, at,label,11,role)
 	if _stale_faults.has(id):
 		_text_at(target, at+Vector2(0,29),"POST?",10,"muted")
+
+# Two mirrored lateral clear areas flank the actual array elements;
+# the physical RF origin is unchanged. Wave centers are just above
+# the CONNECT/DROP cap. These are symbolic, not measured bearings.
+const VHF_RF_HALF_ANGLE := 0.78
+const VHF_RF_MIN_RADIUS := 10.0
+const VHF_RF_MAX_RADIUS := 28.0
+
+func _vhf_rf_area(left_side: bool) -> Rect2:
+	var art := _fitted_art("VHF-01")
+	var x := art.position.x+4.0 if left_side else art.end.x-36.0
+	var drop := _antenna_cap_rect("VHF-01",2)
+	return Rect2(x,drop.position.y-44.0,32.0,62.0)
+
+func _vhf_rf_caption_rect(left_side: bool) -> Rect2:
+	var area := _vhf_rf_area(left_side)
+	return Rect2(area.position,Vector2(area.size.x,14.0))
+
+func _vhf_rf_wave_origin(left_side: bool) -> Vector2:
+	var area := _vhf_rf_area(left_side)
+	return Vector2(area.end.x-2.0 if left_side else area.position.x+2.0,area.position.y+38.0)
+
+func _draw_vhf_rf_wave(target: CanvasItem, radius: float, ink: Color, stroke: float) -> void:
+	# Mirror the same arc and phase on both sides without crossing art.
+	for left_side in [true,false]:
+		var axis := PI if left_side else 0.0
+		target.draw_arc(_vhf_rf_wave_origin(left_side),radius,axis-VHF_RF_HALF_ANGLE,axis+VHF_RF_HALF_ANGLE,20,ink,stroke,true)
 
 func _draw_rf(target: Control, id: String, measurement: Dictionary) -> void:
 	if not measurement.get("carrier",false):
 		return
 	var origin := _anchor(id,"rf_origin")
 	var ink := _ink("accent")
-	if _is_radio(id):
+	if authored_radios and id == "VHF-01":
+		_draw_vhf_rf_wave(target,14.0,ink,1.2)
+	elif _is_radio(id):
 		target.draw_arc(origin,10,PI,TAU,16,ink,1.0,true)
 	else:
 		var d := (_anchor(id,"rf_axis")-origin).normalized()
@@ -1918,8 +2161,13 @@ func _draw_rf_waves() -> void:
 			continue
 		var origin := _anchor(id,"rf_origin")
 		if _is_radio(id):
-			var radius := lerpf(8.0,25.0,_traffic_age/PULSE_SECONDS if tx else 1.0-_traffic_age/PULSE_SECONDS)
-			_rf_wave_canvas.draw_arc(origin,radius,PI,TAU,20,_ink("text_bright"),1.6,true)
+			var phase := clampf(_traffic_age/PULSE_SECONDS,0.0,1.0)
+			var radius := lerpf(8.0,25.0,phase if tx else 1.0-phase)
+			if authored_radios and id == "VHF-01":
+				var vhf_radius := lerpf(VHF_RF_MIN_RADIUS,VHF_RF_MAX_RADIUS,phase if tx else 1.0-phase)
+				_draw_vhf_rf_wave(_rf_wave_canvas,vhf_radius,_ink("text_bright"),1.8)
+			else:
+				_rf_wave_canvas.draw_arc(origin,radius,PI,TAU,20,_ink("text_bright"),1.6,true)
 		else:
 			var d := (_anchor(id,"rf_axis")-origin).normalized()
 			var side := d.orthogonal()
@@ -1947,7 +2195,12 @@ func _draw_traffic() -> void:
 			var d := (_anchor(id,"rf_axis")-origin).normalized()
 			var side := d.orthogonal()
 			_traffic_canvas.draw_colored_polygon(PackedVector2Array([origin,origin+d*31.0+side*10.0,origin+d*31.0-side*10.0]),Color(_ink("accent"),0.16))
-		_traffic_canvas.draw_string(get_theme_default_font(),origin+Vector2(-14,-12),"TX/RX" if tx and rx else ("TX" if tx else "RX"),HORIZONTAL_ALIGNMENT_LEFT,-1,10,_ink("text_bright"))
+		var caption := "TX/RX" if tx and rx else ("TX" if tx else "RX")
+		if authored_radios and id == "VHF-01":
+			for left_side in [true,false]:
+				InstrumentDraw.draw_centered_label(_traffic_canvas,_vhf_rf_caption_rect(left_side),caption,_ink("text_bright"),11)
+		else:
+			_traffic_canvas.draw_string(get_theme_default_font(),origin+Vector2(-14,-12),caption,HORIZONTAL_ALIGNMENT_LEFT,-1,10,_ink("text_bright"))
 	for id in RACKS:
 		for terminal in _traffic_pulses:
 			if _traffic_pulses[terminal].rack == id:
@@ -1986,22 +2239,48 @@ func _header_values() -> Array:
 			if s.data.state == "LINKED":
 				linked += 1
 	var values := ["%d/%d READY" % [ready,_devices.size()], "%d LINKED" % linked, "%d FREE" % free]
-	var next_aos: Dictionary = {}
-	var next_los: Dictionary = {}
-	for p in _predictions:
-		if p.visible:
-			if next_los.is_empty() or p.seconds_remaining < next_los.seconds_remaining:
-				next_los = p
-		elif next_aos.is_empty() or p.seconds_to_start < next_aos.seconds_to_start:
-			next_aos = p
-	for i in range(2):
-		var p: Dictionary = next_aos if i==0 else next_los
-		var seconds: int = p.get("seconds_to_start" if i==0 else "seconds_remaining",0)
-		values.append("--" if p.is_empty() else "%s %02d:%02d" % [p.id, seconds/60, seconds%60])
+	if authored_radios:
+		values.append_array([_selected_contact_summary(),"--"])
+	else:
+		var next_aos: Dictionary = {}
+		var next_los: Dictionary = {}
+		for p in _predictions:
+			if p.visible:
+				if next_los.is_empty() or p.seconds_remaining < next_los.seconds_remaining:
+					next_los = p
+			elif next_aos.is_empty() or p.seconds_to_start < next_aos.seconds_to_start:
+				next_aos = p
+		for i in range(2):
+			var p: Dictionary = next_aos if i==0 else next_los
+			var seconds: int = p.get("seconds_to_start" if i==0 else "seconds_remaining",0)
+			values.append("--" if p.is_empty() else "%s %02d:%02d" % [p.id,seconds/60,seconds%60])
 	values.append("%02d" % _active_exchanges)
 	values.append_array(_header_power)
-	values.append(maxf(0.0, _holder.size.x - CANVAS.x))
+	values.append(maxf(0.0, _header_canvas.size.x - CANVAS.x))
 	return values
+
+func _selected_contact_summary() -> String:
+	if selected_id in RACKS:
+		var owner := _rack_owner(selected_id)
+		return selected_id+" / "+(owner if not owner.is_empty() else _rack_condition(selected_id))
+	if _is_radio(selected_id):
+		var h := _radio_snapshot(selected_id)
+		var relay: String = h.get("relay_id","")
+		return (relay if not relay.is_empty() else "CH "+str(h.get("channel","--")))+" / "+("CARRIER" if h.get("measurement",{}).get("carrier",false) else "NO CARR")
+	if _sat_snapshot.has(selected_id):
+		var sat: Dictionary = _sat_snapshot[selected_id]
+		var identity: String = sat.get("target","")
+		if identity.is_empty():
+			return "NO TARGET"
+		if _coupled():
+			return identity+" / "+str(sat.get("role","LR"))
+		var prediction: Dictionary = sat.get("prediction",{})
+		if prediction.is_empty():
+			return identity+" / NO PRED"
+		var visible_pass: bool = prediction.get("visible",false)
+		var seconds: int = prediction.get("seconds_remaining" if visible_pass else "seconds_to_start",0)
+		return "%s / %s %02d:%02d" % [identity,"LOS" if visible_pass else "AOS",seconds/60,seconds%60]
+	return "NO SELECTION"
 
 func _invalidate_header_if_changed() -> void:
 	var key := _header_values()
@@ -2086,6 +2365,8 @@ func _header_value_role(index: int, value: String, shortfall: bool) -> String:
 # Header-only authored compartments; the unchanged foreground painter
 # still submits all captions and values at the original positions.
 func _header_skin_plan(values: Array) -> Dictionary:
+	if authored_radios:
+		return {} # Contextual header draws one native supply housing.
 	var shift: float = values[9]
 	var border := _ink("border")
 	var source: Array = []
@@ -2141,6 +2422,11 @@ func _draw_header() -> void:
 	_header_text(Vector2(0, 32), "SYSTEM OPERATIONS", 11, "muted")
 	var values := _header_key if not _header_key.is_empty() else _header_values()
 	var shift: float = values[9]
+	if authored_radios:
+		_draw_context_header(values,shift)
+		if capture != null:
+			capture.end_scope()
+		return
 	# Operational counts, not diagnostic health assessments.
 	for i in range(3):
 		var x := 190.0 + i * 88.0 + shift
@@ -2168,6 +2454,32 @@ func _draw_header() -> void:
 	if capture != null:
 		capture.end_scope()
 
+func _draw_context_header(values: Array, shift: float) -> void:
+	var ready: String = values[0]
+	var linked: String = values[1]
+	var free: String = values[2]
+	var captions := ["STATION CONDITION","SESSION / NET","SELECTED CONTACT / PRED","EXCHANGES","DEL / DEMAND"]
+	var readings := [ready,linked.replace(" LINKED"," LINK")+" / "+free,values[3],values[5],values[6]]
+	var widths := [146.0,127.0,175.0,76.0,125.0]
+	var x := 190.0+shift
+	for i in range(captions.size()):
+		var width: float = widths[i]
+		_header_canvas.draw_line(Vector2(x,1),Vector2(x,35),_ink("border"))
+		_header_text(Vector2(x+5,12),captions[i],9,"muted")
+		if i == 4:
+			var retained := _header_display(6,readings[i],_header_value_role(6,readings[i],bool(values[8])),width-10.0)
+			var at := Vector2(x+5,16)
+			if not retained.display.is_empty():
+				var window: Rect2 = retained.display.window
+				window.position += at
+				RecessPaint.draw_recess(_header_canvas,window,palette_id,1.0)
+			_draw_header_display(6,at,readings[i],_header_value_role(6,readings[i],bool(values[8])),width-10.0,false)
+		else:
+			var role := "warning" if i == 0 and not ready.begins_with("%d/%d" % [_devices.size(),_devices.size()]) else ("muted" if readings[i] in ["--","NO SELECTION","NO TARGET"] else "text_bright")
+			_header_readout(10+i,Vector2(x+5,28),readings[i],11,role,width-10.0,HORIZONTAL_ALIGNMENT_LEFT)
+		x += width
+	_header_canvas.draw_line(Vector2(0,37),Vector2(CANVAS.x+shift,37),_ink("border"))
+
 # The container and all drawing children ignore input; native controls and
 # the original canvas retain exactly the same hit coordinates. Device order
 # is the model's existing authored order, not a style or spatial sort.
@@ -2186,6 +2498,9 @@ func _create_body_layers() -> void:
 	_pair_canvas = _new_body_layer(_body_canvas, "LongRangePair")
 	_pair_canvas.draw.connect(_draw_body_region.bind("pair", _pair_canvas))
 	_equipment_root = _new_body_layer(_body_canvas, "Equipment")
+	if authored_radios:
+		# Pair notices occupy vacated caps and must be above the new fascia.
+		_body_canvas.move_child(_pair_canvas,_equipment_root.get_index())
 	_register_canvas = _new_body_layer(_body_canvas, "InformationFrame")
 	_register_canvas.draw.connect(_draw_body_region.bind("register", _register_canvas))
 
@@ -2240,6 +2555,8 @@ func _equipment_signature(unit: Dictionary) -> Array:
 			posmod(_scenario_now, 3) if sat.get("motion") in ["SLEW", "PREPOSITION"] else 0, _lr_mode_active()])
 	elif _is_radio(id):
 		key.append(_radio_snapshot(id).get("measurement", {}).get("carrier", false))
+	if authored_radios and id in ANTENNAS:
+		key.append(_local_condition_key(unit))
 	return key
 
 func _invalidate_body_layer(id: String, target: Control, key: Array) -> void:
@@ -2257,6 +2574,14 @@ func _invalidate_diagram_if_changed() -> void:
 	_invalidate_body_layer("register", _register_canvas, _register_signature())
 
 func _draw_body_region(id: String, target: Control) -> void:
+	# Capture suppresses only this owner's foreground; the diagnostic
+	# isolates later CanvasItems at the original framebuffer projection.
+	if authored_radios and id == _static_capture_group:
+		match id:
+			"routes": _draw_route_legend(target)
+			"register": _draw_information_frame(target)
+			_: _draw_bay_prefix(target,id)
+		return
 	var capture: Profiler = draw_profiler_source.call() if draw_profiler_source.is_valid() else null
 	if capture != null:
 		capture.begin_scope("ui.comms_draw_body")
@@ -2279,9 +2604,8 @@ func _draw_body_region(id: String, target: Control) -> void:
 func _pair_notice_rows() -> Array[Rect2]:
 	var rows: Array[Rect2] = []
 	if authored_radios and _coupled():
-		var x := COLUMN_WIDTH * ANTENNAS.find("SAT-02") + ANTENNA_BANK_X
-		for i in [3,4]:
-			rows.append(Rect2(x, ANTENNA_BANK_Y[i], 68, 22))
+		for i in [1,4]:
+			rows.append(_antenna_cap_rect("SAT-02",i))
 	return rows
 
 func _draw_pair(target: Control) -> void:
@@ -2299,6 +2623,125 @@ func _draw_pair(target: Control) -> void:
 	_text_at(target, Vector2(728,269),"SAT-LR PAIRED",10,pair_role)
 	_text_at(target, Vector2(728,298),"CTRL SAT-01",10,"muted")
 
+# Keep native outer fascia fills, edges and socket leads: routed paths
+# pass beneath the bay boundaries. Only the safely backed recesses replay.
+func _draw_bay_prefix(target: Control, id: String) -> void:
+	if _static_bake_group_ready(id,target):
+		return
+	_draw_bay_fill(target,id)
+	if id in ANTENNAS:
+		_draw_static_recess(id,target,_antenna_display_rect(id),2.0,true)
+	elif id in RACKS:
+		_draw_static_recess(id+"/display",target,_rack_display_rect(id),2.0,true)
+		_draw_static_recess(id+"/indicators",target,_rack_indicator_rect(id),1.0)
+
+func _draw_bay_fill(target: Control,id: String) -> void:
+	if id in ANTENNAS:
+		var bay := _antenna_bay_rect(id)
+		target.draw_rect(Rect2(bay.position,bay.size-Vector2(0,1)),RecessPaint.fascia_ink(palette_id))
+	elif id in RACKS:
+		target.draw_rect(_rack_bay_rect(id),RecessPaint.fascia_ink(palette_id))
+
+func _draw_static_recess(role: String,target: Control,rect: Rect2,lip: float,top_shadow: bool = false) -> void:
+	if _static_capture_group == StaticBake.group_for(role) and _static_capture_blank:
+		return
+	RecessPaint.draw_recess(target,rect,palette_id,lip,top_shadow)
+
+# Keep the original mixed native painter for reference and fallback.
+# Candidate replay uses an independent CanvasItem immediately behind the
+# native owner, at the same projection. Route lines and dynamic equipment
+# overlays never share its textured draw-command list.
+func _static_bake_commands(group: String,target: Control) -> Array:
+	if _static_bake_profile == null or group not in _static_bake_groups or not _static_capture_group.is_empty():
+		return []
+	var layer: Control = _static_bake_layers.get(group)
+	if not is_instance_valid(layer) or not layer.is_visible_in_tree() or layer.get_parent() != target or not layer.show_behind_parent:
+		return []
+	return StaticBake.commands(self,_static_bake_profile,group,target,layer)
+
+func _static_bake_group_ready(group: String,target: Control) -> bool:
+	return not _static_bake_commands(group,target).is_empty()
+
+func _draw_static_bake_layer(group: String,layer: Control) -> void:
+	var target := StaticBake.owner(self,group)
+	var commands := _static_bake_commands(group,target)
+	for role in StaticBake.roles_for(group):
+		_static_bake_results[role] = "baked" if not commands.is_empty() else "procedural"
+	if commands.is_empty():
+		return
+	# Move the native opaque backing with the replay, otherwise the
+	# original parent fill would cover its behind-parent child.
+	_draw_bay_fill(layer,group)
+	var atlas: Texture2D = _static_bake_profile.get_meta("atlas")
+	# The native bay fill retains the original local transform.
+	# Cancel projection only for the already-rasterized atlas pixels.
+	layer.draw_set_transform_matrix(StaticBake.Shell.project(layer).affine_inverse())
+	var phase: Vector2 = _static_bake_profile.get_meta("replay_phase")
+	for command in commands:
+		var destination: Rect2 = command[0]
+		destination.position += phase
+		layer.draw_texture_rect_region(atlas,destination,command[1],Color.WHITE,false,true)
+	layer.draw_set_transform_matrix(Transform2D.IDENTITY)
+
+func set_static_bake_profile(profile: Resource,groups: Array = []) -> void:
+	for layer in _static_bake_layers.values():
+		if is_instance_valid(layer):
+			layer.set_notify_transform(false)
+			var parent: Node = layer.get_parent()
+			if parent != null:
+				parent.remove_child(layer)
+			layer.queue_free()
+	_static_bake_layers.clear()
+	_static_bake_profile = profile
+	_static_bake_groups = groups.duplicate() if profile != null else []
+	_static_bake_results.clear()
+	if profile != null:
+		for group in _static_bake_groups:
+			var owner := StaticBake.owner(self,group)
+			if not is_instance_valid(owner):
+				continue
+			var layer := StaticBakeLayer.new()
+			layer.name = "StaticBakeSkin"
+			layer.mouse_filter = Control.MOUSE_FILTER_IGNORE
+			layer.size = owner.size
+			layer.show_behind_parent = true
+			# The atlas stores already rasterized native physical pixels.
+			# The COMMS body has a fractional fit transform; linear
+			# sampling can blend its single-pixel highlights even with a
+			# matching projected crop. This layer alone uses nearest.
+			layer.texture_filter = CanvasItem.TEXTURE_FILTER_NEAREST
+			owner.add_child(layer)
+			_static_bake_layers[group] = layer
+			layer.draw.connect(_draw_static_bake_layer.bind(group,layer))
+			layer.projection_changed.connect(_invalidate_static_bake)
+	_invalidate_static_bake()
+
+func _invalidate_static_bake() -> void:
+	for group in StaticBake.GROUPS:
+		var owner := StaticBake.owner(self,group)
+		if is_instance_valid(owner):
+			owner.queue_redraw()
+		var layer: Control = _static_bake_layers.get(group)
+		if is_instance_valid(layer):
+			layer.queue_redraw()
+
+func static_bake_status() -> Dictionary:
+	var roles := {}
+	var baked := 0
+	for role in StaticBake.ROLES:
+		if StaticBake.group_for(role) not in _static_bake_groups:
+			continue
+		var status: String = _static_bake_results.get(role,"pending")
+		roles[role] = status
+		if status == "baked":
+			baked += 1
+	return {"baked":baked,"total":roles.size(),"roles":roles}
+
+func set_static_capture(group: String,blank: bool = false) -> void:
+	_static_capture_group = group
+	_static_capture_blank = blank
+	_invalidate_static_bake()
+
 func _draw_equipment(target: Control, unit: Dictionary) -> void:
 	var bright := _ink("text_bright")
 	var muted := _ink("muted")
@@ -2308,25 +2751,51 @@ func _draw_equipment(target: Control, unit: Dictionary) -> void:
 	if id in ANTENNAS:
 		var bay := _antenna_bay_rect(id)
 		var frame := _ink("border")
-		# Single outer frame; use a subdued divider only where it
-		# separates actual controls from the equipment illustration.
-		target.draw_rect(bay, frame, false)
 		var x := bay.position.x - 4.0
-		target.draw_line(Vector2(x+158, 103), Vector2(x+158, 252), frame)
-		target.draw_line(Vector2(x+ANTENNA_BANK_X, 227), Vector2(x+230, 227), frame)
+		if _antenna_fascia(id):
+			# One continuous physical control face surrounds the electronic
+			# mimic. The route beneath the fascia emerges at the bay edge;
+			# the short physical lead below the centered socket is drawn
+			# on the face itself.
+			_draw_bay_prefix(target,id)
+		else:
+			target.draw_line(Vector2(x+158, 103), Vector2(x+158, 252), frame)
+		target.draw_rect(bay,frame,false)
+		# The spacing between command groups already supplies separation.
+		# Only the legacy fixture retains its extra partition rule.
+		if not authored_radios:
+			var cap := _antenna_cap_rect(id,0)
+			target.draw_line(Vector2(cap.position.x,227),Vector2(cap.end.x,227),frame)
 		if not id.begins_with("SAT"):
-			InstrumentDraw.draw_equipment_designation(target,Rect2(x+10,81,144,16),"HF" if id == "HF-01" else "VHF","LONG RANGE" if id == "HF-01" else ("REGIONAL" if authored_radios else "LOCAL CONTROL"),palette_id)
+			if authored_radios:
+				_text_at(target,Vector2(x+10,92),"HF" if id == "HF-01" else "VHF",10,"text_bright")
+				_text_at(target,Vector2(x+42,92),"LONG RANGE" if id == "HF-01" else "REGIONAL",10,"muted")
+			else:
+				InstrumentDraw.draw_equipment_designation(target,Rect2(x+10,81,144,16),"HF" if id == "HF-01" else "VHF","LONG RANGE" if id == "HF-01" else "LOCAL CONTROL",palette_id)
 		if id == "VHF-01" and not authored_radios:
 			_text_at(target, Vector2(x+ANTENNA_BANK_X, 117), "SUPPLY kW", 10, "muted")
 		if id in _uplink_ids():
-			target.draw_line(_anchor(id, "data_port"), _routing_port(id), frame, 1.0, true)
+			var anchor := _anchor(id,"data_port")
+			var port := _routing_port(id)
+			if authored_radios:
+				target.draw_polyline(PackedVector2Array([anchor,Vector2(anchor.x,250),Vector2(port.x,250),port]),frame,1.0,true)
+				# The centered square has equal clearance above/below.
+				# Bridge its lower physical lip to the route corridor.
+				target.draw_line(port+Vector2(0,9),Vector2(port.x,bay.end.y),frame,1.0)
+			else:
+				target.draw_line(anchor,port,frame,1.0,true)
 	elif id in RACKS:
 		var bay := _rack_bay_rect(id)
 		var frame := _ink("border")
-		target.draw_rect(bay, frame, false)
-		target.draw_line(bay.position + Vector2(RACK_ART_WELL_WIDTH, 4), bay.position + Vector2(RACK_ART_WELL_WIDTH, bay.size.y-4), frame)
 		var indicators := _rack_indicator_rect(id)
-		target.draw_line(indicators.position, Vector2(indicators.end.x, indicators.position.y), frame)
+		if authored_radios:
+			# Route endpoints meet the upper native socket before the
+			# filled fascia. Keep the cabinet display clear of that cap.
+			_draw_bay_prefix(target,id)
+		else:
+			target.draw_line(bay.position + Vector2(RACK_ART_WELL_WIDTH, 4), bay.position + Vector2(RACK_ART_WELL_WIDTH, bay.size.y-4), frame)
+			target.draw_line(indicators.position, Vector2(indicators.end.x, indicators.position.y), frame)
+		target.draw_rect(bay, frame, false)
 		# No extra PROCESSOR caption or glyph in the artwork well.
 		# The faceplate already reports identity and operational state.
 		target.draw_line(_routing_port(id), _anchor(id, "data_port"), frame, 1.0, true)
@@ -2350,11 +2819,61 @@ func _draw_equipment(target: Control, unit: Dictionary) -> void:
 			InstrumentDraw.draw_local_status(target,_lr_mode_area(id),"LR MODE",palette_id,"accent")
 	elif _is_radio(id):
 		_draw_rf(target, id,_radio_snapshot(id).get("measurement",{}))
+	if authored_radios and id in ANTENNAS:
+		_draw_local_conditions(target,unit)
 	if id == selected_id or (not _assignment.is_empty() and id in RACKS and id != _assignment_original):
 		var poly := _region(id,"selection_region")
 		if not poly.is_empty():
 			poly.append(poly[0])
 			target.draw_polyline(poly,accent,1.3,true)
+
+func _local_condition_key(unit: Dictionary) -> Array:
+	var id: String = unit.id
+	var data := _uplink_data(id)
+	var linked: bool = data.get("state","") == "LINKED"
+	var ready: bool = unit.operation_state == "READY"
+	if _sat_snapshot.has(id):
+		var sat: Dictionary = _sat_snapshot[id]
+		var paired := _coupled()
+		var tx: bool = paired and id == _shared_sat.get("tx","")
+		var observed: bool = sat.get("measurement",{}).get("carrier",false)
+		return [["RDY",ready],["TRK",sat.get("motion","") == "TRACK"],["TX" if tx else "RF",paired if tx else observed],["PAIR" if paired else "LINK",linked]]
+	return [["RDY",ready],["CARR",_radio_snapshot(id).get("measurement",{}).get("carrier",false)],["LINK",linked]]
+
+func _local_condition_rect(id: String, index: int, count: int) -> Rect2:
+	if _antenna_fascia(id):
+		# Preserve the common 42-unit lenses around the square DATA
+		# socket. HF/VHF LINK is directly below the power command.
+		var top := _antenna_footer_rect(id).get_center().y-9.0
+		if count == 3 and index == 2:
+			var power := _antenna_cap_rect(id,5)
+			return Rect2(power.get_center().x-21.0,top,42,18)
+		var slot := index if index < 2 else index+1
+		return Rect2(float(ANTENNAS.find(id))*COLUMN_WIDTH+9.0+float(slot)*45.0,top,42,18)
+	var width := 138.0/float(count)
+	return Rect2(float(ANTENNAS.find(id))*COLUMN_WIDTH+9+float(index)*width,258,width-2,17)
+
+func _draw_local_conditions(target: Control, unit: Dictionary) -> void:
+	var states := _local_condition_key(unit)
+	var plans: Array = []
+	for i in range(states.size()):
+		var state: Array = states[i]
+		var plan := InstrumentDraw.compact_annunciator_plan(_local_condition_rect(unit.id,i,states.size()),state[0],palette_id,"accent" if state[1] else "",9,false,false)
+		# Positive observations are not alarms. Reuse the recessed lens paint,
+		# but reserve its entire interior for the short legend, no fault glyph.
+		plan.layout.label = (plan.layout.lens as Rect2).grow(-1.0)
+		# Keep normal observations distinct from high-priority fault lenses.
+		var lens_fill: Color = plan.inks.face
+		if state[1]:
+			lens_fill = lens_fill.lerp(_ink("panel_alt"),0.18)
+			plan.inks.ink = Color("#101810") if lens_fill.get_luminance() > 0.35 else Color("#fff9eb")
+		else:
+			lens_fill = lens_fill.lerp(_ink("background"),0.35)
+		plan.source[3][2] = lens_fill
+		plan.source[4][3] = lens_fill.lightened(0.22) if state[1] else _ink("border").lerp(lens_fill,0.65)
+		plan.inks.on = false
+		plans.append(plan)
+	InstrumentDraw.draw_compact_annunciator_bank(target,plans,true)
 
 func _refresh_annunciators(active_alerts: Array[Dictionary]) -> void:
 	var report := Conditions.assess(_devices, _consumers, _sat_snapshot, active_alerts)
@@ -2371,8 +2890,8 @@ func _refresh_annunciators(active_alerts: Array[Dictionary]) -> void:
 
 func _annunciator_cell(index: int) -> Rect2:
 	# Fill down the left column first; the right begins with SAT-LR in authored mode.
-	var cell := InstrumentDraw.compact_matrix_cell(index)
-	cell.position += ANNUNCIATOR_FRAME.position
+	var cell := Rect2(4+floori(float(index)/5.0)*75,17+(index%5)*22,73,21) if authored_radios else InstrumentDraw.compact_matrix_cell(index)
+	cell.position += _annunciator_frame().position
 	return cell
 
 func _annunciator_legend_rect() -> Rect2:
@@ -2390,22 +2909,106 @@ func _draw_annunciators() -> void:
 		var caption: String = "SAT-LR" if mode_lamp else (ANNUNCIATOR_CAPTIONS[i] if defined else "RSVD %02d" % (i+1))
 		var role := "" if state == Conditions.State.INACTIVE else ("accent" if mode_lamp else "alert_caution")
 		# A mode lamp uses normal operating ink, not fault/caution ink.
-		plans.append(InstrumentDraw.compact_annunciator_plan(rect,caption,palette_id,role,9,state == Conditions.State.STALE,not defined))
+		var plan := InstrumentDraw.compact_annunciator_plan(rect,caption,palette_id,role,9,state == Conditions.State.STALE,not defined)
+		if mode_lamp:
+			plan.inks.on = false # Selected mode is not a fault.
+		if authored_radios and not defined:
+			plan.inks.ink = (plan.inks.ink as Color).lerp(_ink("background"),0.20)
+			plan.source[1][2] = (_ink("border")).lerp(_ink("background"),0.55)
+		plans.append(plan)
 	InstrumentDraw.draw_compact_annunciator_bank(_annunciator_canvas,plans,true)
-	InstrumentDraw.draw_centered_label(_annunciator_canvas, _annunciator_legend_rect(), "! ACTIVE / ? STALE", _ink("muted"), 9)
+	if not authored_radios:
+		InstrumentDraw.draw_centered_label(_annunciator_canvas, _annunciator_legend_rect(), "! ACTIVE / ? STALE", _ink("muted"), 9)
 
 func _draw_information_frame(target: Control) -> void:
+	if authored_radios:
+		if _static_capture_group == "register" and _static_capture_blank:
+			return
+		if _static_bake_group_ready("register",target):
+			return
 	var frame := _ink("border")
-	for rect in [DETAIL_FRAME, ANNUNCIATOR_FRAME, ACTIVITY_FRAME, FEEDBACK_FRAME]:
+	var detail := _detail_frame()
+	var matrix := _annunciator_frame()
+	var activity := _activity_frame()
+	if authored_radios:
+		# One perimeter per physical assembly; the shared recess provides
+		# the only screen edge. The native lower caps sit on the panel.
+		for bay in [detail,matrix,AUTHORED_TRAFFIC_FASCIA]:
+			target.draw_rect(bay,RecessPaint.fascia_ink(palette_id))
+			target.draw_rect(bay,frame,false)
+		RecessPaint.draw_recess(target,AUTHORED_DETAIL_SCREEN,palette_id,2.0,true)
+		RecessPaint.draw_recess(target,AUTHORED_TRAFFIC_SCREEN,palette_id,2.0,true)
+		# The screen and fascia share their upper coordinate. Restore
+		# the physical edge after opaque recess paint, not another box.
+		var top := AUTHORED_TRAFFIC_FASCIA.position
+		target.draw_line(top,Vector2(AUTHORED_TRAFFIC_FASCIA.end.x,top.y),frame)
+		var inset := AUTHORED_TRAFFIC_SCREEN.grow(-2.0)
+		var divider := frame.lerp(_ink("background"),0.35)
+		target.draw_line(Vector2(AUTHORED_TRAFFIC_DIVIDER_X,inset.position.y+2),Vector2(AUTHORED_TRAFFIC_DIVIDER_X,inset.end.y-2),divider)
+		RecessPaint.draw_recess(target,FEEDBACK_FRAME,palette_id,1.0)
+		_text_at(target,Vector2(DETAIL_LEFT,316),"SELECTED EQUIPMENT",10,"muted")
+		_text_at(target,matrix.position+Vector2(6,11),"ANNUNCIATORS",10,"muted")
+		return
+	# Preserve the legacy timing-fixture register composition.
+	for rect in [detail,matrix,activity,FEEDBACK_FRAME]:
 		target.draw_rect(rect, frame, false)
 	_text_at(target, Vector2(DETAIL_LEFT,316),"SELECTED EQUIPMENT",10,"muted")
-	_text_at(target, ANNUNCIATOR_FRAME.position+Vector2(6,11),"ANNUNCIATORS",10,"muted")
-	target.draw_line(Vector2(DETAIL_FRAME.position.x,319), Vector2(DETAIL_FRAME.end.x,319), frame)
-	target.draw_line(Vector2(ANNUNCIATOR_FRAME.position.x,319), Vector2(ANNUNCIATOR_FRAME.end.x,319), frame)
-	target.draw_line(Vector2(ACTIVITY_FRAME.position.x,322), Vector2(ACTIVITY_FRAME.end.x,322), frame)
+	_text_at(target, matrix.position+Vector2(6,11),"ANNUNCIATORS",10,"muted")
+	target.draw_line(Vector2(detail.position.x,319), Vector2(detail.end.x,319), frame)
+	target.draw_line(Vector2(matrix.position.x,319), Vector2(matrix.end.x,319), frame)
+	target.draw_line(Vector2(activity.position.x,322), Vector2(activity.end.x,322), frame)
 	for i in range(1, ACTIVITY_ROWS):
 		var y := ACTIVITY_ROW_TOP+float(i)*ACTIVITY_ROW_PITCH
-		target.draw_line(Vector2(ACTIVITY_LEFT,y-1), Vector2(ACTIVITY_LEFT+ACTIVITY_WIDTH,y-1), frame)
+		target.draw_line(Vector2(_activity_left(),y-1),Vector2(_activity_left()+_activity_width(),y-1),frame)
+
+# The wide, shallow traffic cap uses the shared native compact
+# construction, but its all-uppercase caption needs a small optical
+# correction relative to the visible bevel. No shared painter changes.
+class ActivityCap:
+	extends "res://ui/instrumentation/compact_instrument_button.gd"
+	const CAPTION_SHIFT := 1.0
+
+	func caption_plan(mode: int) -> Dictionary:
+		var plan := Draw.compact_button_plan(Rect2(Vector2.ZERO,size),text,palette_id,P.technical_font(),get_theme_font_size("font_size"),mode,lamp,indicator_on,has_focus())
+		if not plan.is_empty():
+			plan.baseline += CAPTION_SHIFT
+		return plan
+
+	func _paint(mode: int) -> void:
+		var plan := caption_plan(mode)
+		if not plan.is_empty():
+			Draw.draw_compact_bank(self,[plan],P.technical_font(),prepared_individual)
+
+# A native assignment button owns input, disabled state and semantic
+# caption. This child only replaces the font-dependent visible mark.
+class SocketMark:
+	extends Control
+	const P = preload("res://ui/palettes.gd")
+	var _key: Array = []
+
+	func _ready() -> void:
+		resized.connect(queue_redraw)
+
+	func publish(mark: String, palette: String, disabled: bool) -> void:
+		var key := [mark,palette,disabled]
+		if key != _key:
+			_key = key
+			queue_redraw()
+
+	func mark_bounds() -> Rect2:
+		return Rect2(size*0.5-Vector2(4,4),Vector2(8,8))
+
+	func _draw() -> void:
+		if _key.is_empty():
+			return
+		var bounds := mark_bounds()
+		var center := bounds.get_center()
+		var ink := P.color(_key[1],"muted" if _key[2] else "text_bright")
+		if _key[0] == "+":
+			draw_rect(Rect2(center-Vector2(4,1),Vector2(8,2)),ink)
+			draw_rect(Rect2(center-Vector2(1,4),Vector2(2,8)),ink)
+		else:
+			draw_arc(center,3.0,0.0,TAU,24,ink,1.5,true)
 
 # Small bounded pool; fixed link arrows never regenerate their geometry.
 # Instance-local current layouts; no per-frame preparation or mutable
@@ -2460,6 +3063,17 @@ class AntennaCapBank:
 			D.draw_panel_cap_bank(self,plans(),P.technical_font())
 
 # Transform-dependent native/prepared choice without frame polling.
+class StaticBakeLayer:
+	extends Control
+	signal projection_changed
+
+	func _ready() -> void:
+		set_notify_transform(true)
+
+	func _notification(what: int) -> void:
+		if what == NOTIFICATION_TRANSFORM_CHANGED and is_inside_tree():
+			projection_changed.emit()
+
 class SkinRegion:
 	extends Control
 
@@ -2473,6 +3087,8 @@ class SkinRegion:
 class EquipmentFace:
 	extends Control
 	const Draw = preload("res://ui/instrumentation/instrument_draw.gd")
+	const P = preload("res://ui/palettes.gd")
+	var integrated_fascia := false
 	signal appearance_changed
 	var _key: Array = []
 	var external_paint := false
@@ -2523,6 +3139,24 @@ class EquipmentFace:
 			var context: Rect2 = plate.layout.context
 			context.size.x = plate.layout.identity.size.x
 			plate.layout.context = context
+		if integrated_fascia:
+			# The bay already owns the perimeter. Preserve hover/press
+			# feedback and the selection stripe without an always-on frame.
+			var mode := row.get_draw_mode()
+			var active := mode in [BaseButton.DRAW_PRESSED,BaseButton.DRAW_HOVER_PRESSED]
+			var hover := mode == BaseButton.DRAW_HOVER or active
+			plate.source[0][2] = RecessPaint.fascia_ink(_key[4]).lerp(P.color(_key[4],"panel_alt"),0.55 if active else (0.25 if hover else 0.0))
+			if mode in [BaseButton.DRAW_NORMAL,BaseButton.DRAW_DISABLED]:
+				plate.source[1][2] = plate.source[0][2]
+			if not plate.rack:
+				var well: Rect2 = plate.layout.status_face
+				# Same shallow lower-lip language as the shell clock.
+				# Retain compatible ordered paint phases for the bank.
+				plate.source[-2][2] = P.color(_key[4],"background")
+				plate.source[-1] = ["hairline",Vector2(well.position.x+1,well.end.y-1),Vector2(well.end.x-1,well.end.y-1),P.color(_key[4],"border_bright")]
+				# Keep this wall in the ordered fill phase before the
+				# lower highlight and all native state lettering.
+				plate.source.insert(plate.source.size()-1,["fill",RecessPaint.strip_rect(well,1.0),RecessPaint.strip_ink(_key[4])])
 		return plate
 
 	func _draw() -> void:
@@ -2620,7 +3254,7 @@ class SupplyHousingBank:
 	func plans() -> Array:
 		var result: Array = []
 		for face in faces:
-			if not is_instance_valid(face) or not face.is_visible_in_tree() or face.display.is_empty():
+			if not is_instance_valid(face) or not face.is_visible_in_tree() or face.display.is_empty() or face.quiet_housing:
 				continue
 			var label := face.get_parent() as Label
 			if label == null or label.get_parent() != get_parent() or label.rotation != 0.0 or label.scale != Vector2.ONE or face.position != Vector2.ZERO or face.rotation != 0.0 or face.scale != Vector2.ONE:
@@ -2661,6 +3295,7 @@ class ReadingFace:
 	extends Control
 	signal housing_changed
 	var external_housing := false
+	var quiet_housing := false
 	const T = preload("res://ui/instrumentation/instrument_typography.gd")
 	const P = preload("res://ui/palettes.gd")
 	var _lines: Array = []
@@ -2693,7 +3328,8 @@ class ReadingFace:
 			external_housing = enabled
 			queue_redraw()
 
-	func publish(lines: Array, palette: String, pixels: int, display_width: float, prefix_reserve: String) -> void:
+	func publish(lines: Array, palette: String, pixels: int, display_width: float, prefix_reserve: String, quiet: bool = false) -> void:
+		quiet_housing = quiet
 		_lines = lines
 		_palette = palette
 		_pixels = pixels
@@ -2708,21 +3344,23 @@ class ReadingFace:
 			display = T.layout_recessed_display(_lines,_pixels,size,_display_width,_prefix_reserve) if _display_width > 0.0 else {}
 			layouts = display.layouts if not display.is_empty() else T.layout_field_lines(_lines,_pixels,size.x)
 		queue_redraw_if_changed()
-		var housing_key := [display.get("window",Rect2()),_palette]
+		var housing_key := [display.get("window",Rect2()),_palette,quiet_housing]
 		if housing_key != _housing_key:
 			_housing_key = housing_key
 			housing_changed.emit()
 
 	var _draw_key: Array = []
 	func queue_redraw_if_changed() -> void:
-		var key := [_key,_palette,size.y]
+		var key := [_key,_palette,size.y,quiet_housing]
 		if key != _draw_key:
 			_draw_key = key
 			queue_redraw()
 
 	func _draw() -> void:
 		if not display.is_empty():
-			T.draw_recessed_display(self,display,_palette,Vector2.ZERO,true,not external_housing)
+			if quiet_housing:
+				RecessPaint.draw_recess(self,display.window,_palette,1.0)
+			T.draw_recessed_display(self,display,_palette,Vector2.ZERO,true,not external_housing and not quiet_housing)
 			return
 		var font := P.technical_font()
 		var pitch := ceilf(font.get_height(_pixels))

@@ -27,6 +27,9 @@ const SAT_STATIC_PROTOCOL := "sat-static-compare-v1"
 const SAT_DETAIL_PROTOCOL := "sat-detail-compare-v1"
 const COMMS_STATIC_PROTOCOL := "comms-static-compare-v1"
 const COMMS_COMPACT_PROTOCOL := "comms-compact-compare-v1"
+const COMMS_ANNUNCIATOR_PROTOCOL := "comms-annunciator-compare-v1"
+const CommsAnnunciatorProfile = preload("res://ui/instrumentation/comms_annunciator_profile.gd")
+const CommsAnnunciatorReplay = preload("res://tests/comms_annunciator_benchmark_replay.gd")
 const CommsCompactProfile = preload("res://ui/instrumentation/comms_compact_profile.gd")
 const CommsCompactReplay = preload("res://tests/comms_compact_benchmark_replay.gd")
 const CompactPixels = preload("res://tests/bake_diagnostic_run.gd")
@@ -48,6 +51,7 @@ const DATA_MESSAGE_ID := "narrative.entertainment.01.v1"
 @export var sat_detail_compare := false
 @export var comms_static_compare := false
 @export var comms_compact_compare := false
+@export var comms_annunciator_compare := false
 var test_mode := false
 var app
 var baseline: Dictionary = {}
@@ -94,6 +98,8 @@ var _comms_static_acquire_us := 0
 var _comms_static_view: WeakRef
 var _comms_compact_replay: CommsCompactReplay
 var _comms_compact_acquire_us := 0
+var _comms_annunciator_replay: CommsAnnunciatorReplay
+var _comms_annunciator_acquire_us := 0
 var _entry_start_us := 0
 var _entry_prepare_us := 0
 var _entry_first_process_us := -1
@@ -206,6 +212,13 @@ static func comms_compact_case_plan() -> Array[Dictionary]:
 		row["comms_static_baked"] = true
 	return result
 
+static func comms_annunciator_case_plan() -> Array[Dictionary]:
+	var result := comms_static_case_plan()
+	for row in result:
+		row["comms_annunciator_baked"] = row.comms_static_baked
+		row["comms_static_baked"] = true
+	return result
+
 func _warmup_duration_us() -> int:
 	return 1000000 if _shared_tier in ["quick", "standard", "data", "comms"] else WARMUP_US
 
@@ -248,7 +261,7 @@ func _sample_duration_us() -> int:
 
 func _ready() -> void:
 	set_process(false)
-	if comms_compact_compare:
+	if comms_compact_compare or comms_annunciator_compare:
 		comms_static_compare = true
 	if data_compact_compare:
 		data_bake_compare = true
@@ -312,7 +325,7 @@ func _ready() -> void:
 	if sat_compact_compare:
 		_cases = sat_detail_case_plan() if sat_detail_compare else (sat_static_case_plan() if sat_static_compare else sat_compact_case_plan())
 	if comms_static_compare:
-		_cases = comms_compact_case_plan() if comms_compact_compare else comms_static_case_plan()
+		_cases = comms_annunciator_case_plan() if comms_annunciator_compare else (comms_compact_case_plan() if comms_compact_compare else comms_static_case_plan())
 	if test_mode:
 		app.station_session.set_physics_process(false)
 		return
@@ -393,6 +406,11 @@ func _ready() -> void:
 		environment["static_policy"] = "verified ten-role static bank fixed baked in both treatments"
 		environment["compact_policy"] = "native grouped cap bank vs verified imported prefix; actual engine states, event-driven benchmark adapter; 30 standard / 28 coupled"
 		environment["compact_sources"] = CommsCompactProfile.source_hashes()
+	if comms_annunciator_compare:
+		environment["protocol"] = COMMS_ANNUNCIATOR_PROTOCOL
+		environment["static_policy"] = "verified ten-role static bank fixed baked in both treatments"
+		environment["annunciator_policy"] = "native matrix vs verified 21-state imported cell atlas; native captions and markers; real readings publications"
+		environment["annunciator_sources"] = CommsAnnunciatorProfile.source_hashes()
 	environment["fps_overlay"] = app.preferences.show_fps
 	environment["embedded"] = Engine.is_embedded_in_editor()
 	environment["vsync_actual"] = int(DisplayServer.window_get_vsync_mode())
@@ -405,6 +423,11 @@ func _ready() -> void:
 		# synthetic-state capture implementation, before timing anything.
 		if not await _comms_compact_raster_preflight():
 			_finish("COMMS compact benchmark adapter preflight rejected")
+			return
+		_start_us = Time.get_ticks_usec()
+	if comms_annunciator_compare:
+		if not await _comms_annunciator_raster_preflight():
+			_finish("COMMS annunciator benchmark adapter preflight rejected")
 			return
 		_start_us = Time.get_ticks_usec()
 	_running = true
@@ -466,6 +489,48 @@ func _comms_compact_raster_preflight() -> bool:
 		var outside := first != null and settled != null and CompactCapture.outside_bank_matches(first,native,crops) and CompactCapture.outside_bank_matches(settled,native,crops)
 		var passed: bool = outside and first_max <= 1 and settled_max <= 1 and bool(first_status.valid) and bool(settled_status.valid)
 		environment.compact_preflight.append({"long_range":coupled,"passed":passed,"outside_exact":outside,"first_max_delta":first_max,"settled_max_delta":settled_max,"native":native_status,"first":first_status,"settled":settled_status})
+		_release_comms_static()
+		if not passed:
+			return false
+	return true
+
+func _comms_annunciator_raster_preflight() -> bool:
+	environment["annunciator_preflight"] = []
+	for coupled in [false,true]:
+		var spec := {"page":"communications","long_range":coupled,"frozen":true,"rate":1,"comms_static_baked":true,"comms_annunciator_baked":false}
+		var problem := prepare_case(spec)
+		if not problem.is_empty():
+			environment["annunciator_preflight_error"] = problem
+			return false
+		var native := await _compact_frame(4)
+		var native_status := _comms_static_coverage(spec)
+		if native == null or not bool(native_status.valid):
+			environment["annunciator_preflight_error"] = "Native reference or fixed bank coverage rejected"
+			return false
+		var view: Control = app._communications
+		var profile := CommsAnnunciatorProfile.load_profile(RenderingServer.get_current_rendering_driver_name(),get_window().size,get_viewport_rect().size,app.preferences.palette)
+		if profile == null:
+			environment["annunciator_preflight_error"] = "Matrix profile unavailable"
+			return false
+		var geometry := CommsAnnunciatorProfile.geometry(view)
+		if geometry.is_empty():
+			return false
+		var crop: Rect2i = geometry.crop
+		var crops: Array[Rect2i] = [crop]
+		_comms_annunciator_replay = CommsAnnunciatorReplay.new()
+		view.add_child(_comms_annunciator_replay)
+		if not _comms_annunciator_replay.install(view,profile,app.station_session):
+			return false
+		spec.comms_annunciator_baked = true
+		var first := await _compact_frame(1)
+		var first_status := _comms_static_coverage(spec)
+		var settled := await _compact_frame(4)
+		var settled_status := _comms_static_coverage(spec)
+		var first_max := CompactPixels.crop_delta(native,first,crop,true)
+		var settled_max := CompactPixels.crop_delta(native,settled,crop,true)
+		var outside := first != null and settled != null and CompactCapture.outside_bank_matches(first,native,crops) and CompactCapture.outside_bank_matches(settled,native,crops)
+		var passed: bool = outside and first_max <= 1 and settled_max <= 1 and bool(first_status.valid) and bool(settled_status.valid)
+		environment.annunciator_preflight.append({"long_range":coupled,"passed":passed,"outside_exact":outside,"first_max_delta":first_max,"settled_max_delta":settled_max,"native":native_status,"first":first_status,"settled":settled_status})
 		_release_comms_static()
 		if not passed:
 			return false
@@ -632,6 +697,18 @@ func prepare_case(spec: Dictionary, timing: Callable = Callable()) -> String:
 				if not _comms_compact_replay.install(view,compact_profile):
 					return "COMMS compact benchmark replay install rejected"
 				_comms_compact_acquire_us = Time.get_ticks_usec()-compact_started
+		if comms_annunciator_compare:
+			_comms_annunciator_acquire_us = 0
+			if bool(spec.comms_annunciator_baked):
+				var annunciator_started := Time.get_ticks_usec()
+				var matrix_profile := CommsAnnunciatorProfile.load_profile(RenderingServer.get_current_rendering_driver_name(),get_window().size,get_viewport_rect().size,app.preferences.palette)
+				if matrix_profile == null:
+					return "COMMS verified matrix profile unavailable"
+				_comms_annunciator_replay = CommsAnnunciatorReplay.new()
+				view.add_child(_comms_annunciator_replay)
+				if not _comms_annunciator_replay.install(view,matrix_profile,app.station_session):
+					return "COMMS matrix benchmark replay install rejected"
+				_comms_annunciator_acquire_us = Time.get_ticks_usec()-annunciator_started
 	if data_bake_compare or sat_compact_compare or comms_static_compare:
 		_entry_prepare_us = Time.get_ticks_usec() - _entry_start_us
 		_entry_first_process_us = -1
@@ -811,7 +888,26 @@ func _comms_static_coverage(spec: Dictionary) -> Dictionary:
 		var compact_status := _comms_compact_coverage(view,compact_requested,expected_caps)
 		result["compact"] = compact_status
 		result["valid"] = valid and bool(compact_status.valid)
+	if comms_annunciator_compare:
+		var cap_status := _comms_compact_coverage(view,false,28 if bool(spec.long_range) else 30)
+		var matrix_status := _comms_annunciator_coverage(view,bool(spec.comms_annunciator_baked))
+		result["compact"] = cap_status
+		result["annunciator"] = matrix_status
+		result["valid"] = valid and bool(cap_status.valid) and bool(matrix_status.valid)
 	return result
+
+func _comms_annunciator_coverage(view: Control,requested: bool) -> Dictionary:
+	var owner: Control = view.get("_annunciator_canvas")
+	if not is_instance_valid(owner):
+		return {"valid":false,"reason":"matrix owner missing"}
+	if requested:
+		if not is_instance_valid(_comms_annunciator_replay):
+			return {"valid":false,"reason":"matrix adapter missing"}
+		var status := _comms_annunciator_replay.coverage()
+		status["valid"] = bool(status.valid) and int(status.baked) == 10 and int(status.total) == 10
+		status["requested"] = true
+		return status
+	return {"valid":owner.is_visible_in_tree() and not is_instance_valid(_comms_annunciator_replay),"requested":false,"baked":0,"total":10,"states":view._annunciator_key.duplicate()}
 
 func _comms_compact_coverage(view: Control,requested: bool,expected: int) -> Dictionary:
 	var bank: Control = view.get("_cap_bank")
@@ -839,6 +935,10 @@ func _comms_compact_coverage(view: Control,requested: bool,expected: int) -> Dic
 	return {"valid":valid and native_roles.size() == expected,"requested":false,"baked":0,"total":expected,"native_roles":native_roles,"expected":expected}
 
 func _release_comms_static() -> void:
+	if is_instance_valid(_comms_annunciator_replay):
+		_comms_annunciator_replay.release()
+		_comms_annunciator_replay.queue_free()
+		_comms_annunciator_replay = null
 	if is_instance_valid(_comms_compact_replay):
 		_comms_compact_replay.release()
 		_comms_compact_replay.queue_free()
@@ -1063,6 +1163,8 @@ func _process(_delta: float) -> void:
 		row["comms_static_acquire_us"] = _comms_static_acquire_us
 		if comms_compact_compare:
 			row["comms_compact_acquire_us"] = _comms_compact_acquire_us
+		if comms_annunciator_compare:
+			row["comms_annunciator_acquire_us"] = _comms_annunciator_acquire_us
 		if not bool(end_comms_coverage.valid):
 			environment["failed_coverage"] = end_comms_coverage
 			_finish("COMMS static activation mismatch at sample end")
@@ -1135,7 +1237,7 @@ func _finish(reason: String) -> void:
 	_release_sat_detail()
 	_release_sat_static()
 	_release_comms_static()
-	var directory := Report.directory().path_join("comms_compact_bake_compare") if comms_compact_compare else Report.directory().path_join("comms_static_bake_compare") if comms_static_compare else Report.directory().path_join("sat_detail_bake_compare") if sat_detail_compare else (Report.directory().path_join("sat_static_bake_compare") if sat_static_compare else (Report.directory().path_join("sat_compact_bake_compare") if sat_compact_compare else (Report.directory().path_join("data_compact_bake_compare" if data_compact_compare else "data_bake_compare") if data_bake_compare else "")))
+	var directory := Report.directory().path_join("comms_annunciator_bake_compare") if comms_annunciator_compare else Report.directory().path_join("comms_compact_bake_compare") if comms_compact_compare else Report.directory().path_join("comms_static_bake_compare") if comms_static_compare else Report.directory().path_join("sat_detail_bake_compare") if sat_detail_compare else (Report.directory().path_join("sat_static_bake_compare") if sat_static_compare else (Report.directory().path_join("sat_compact_bake_compare") if sat_compact_compare else (Report.directory().path_join("data_compact_bake_compare" if data_compact_compare else "data_bake_compare") if data_bake_compare else "")))
 	var written := Report.write(result,directory)
 	var status := "COMPLETE" if reason.is_empty() else "INTERRUPTED: " + reason
 	if written.ok:

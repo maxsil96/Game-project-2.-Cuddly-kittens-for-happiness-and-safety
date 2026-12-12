@@ -3,6 +3,7 @@ extends RefCounted
 ## ownership and no changes to capture projection or comparison tolerances.
 var tier := "full"
 var requested_palette := ""
+var target := ""
 var auto_exit := false
 var uncapped := false
 var run_id := ""
@@ -16,12 +17,29 @@ func configure(verify: bool, palettes: Array) -> String:
 			tier = arg.get_slice("=",1)
 		elif arg.begins_with("--bake-palette="):
 			requested_palette = arg.get_slice("=",1)
+		elif arg.begins_with("--bake-target="):
+			target = arg.get_slice("=",1)
 		elif arg == "--bake-auto-exit":
 			auto_exit = true
 		elif arg == "--bake-uncapped":
 			uncapped = true
 	run_id = OS.get_environment("MERIDIAN_BAKE_RUN_ID")
+	if not target.is_empty() and target_info(target).is_empty():
+		return "Unknown native target: "+target
 	return validate_selection(tier,requested_palette,verify,palettes)
+
+static func target_info(name: String) -> Dictionary:
+	match name:
+		"laptop": return {"driver":"opengl3_angle","physical":Vector2i(1366,768),"logical":Vector2(1067,600)}
+		"desktop": return {"driver":"opengl3","physical":Vector2i(2560,1440),"logical":Vector2(1066,600)}
+		"cyberdeck": return {"driver":"opengl3_es","physical":Vector2i(1024,600),"logical":Vector2(1024,600)}
+		_: return {}
+
+func target_matches(driver: String,physical: Vector2i,logical: Vector2) -> bool:
+	if target.is_empty():
+		return true
+	var info := target_info(target)
+	return not info.is_empty() and info.driver == driver and info.physical == physical and info.logical == logical
 
 static func validate_selection(mode: String, palette: String, verify: bool, palettes: Array) -> String:
 	if mode not in ["full","quick","regression"]:
@@ -49,6 +67,8 @@ func configure_fixture(app: Control, report: Dictionary) -> void:
 	report["selected_palette"] = requested_palette
 	report["full_matrix"] = tier == "full"
 	report["run_id"] = run_id
+	report["requested_target"] = target
+	report["selected_palettes"] = selected_palettes(preload("res://ui/palettes.gd").IDS)
 	report["pacing_before"] = {"max_fps":Engine.max_fps,"vsync":int(DisplayServer.window_get_vsync_mode())}
 	if uncapped:
 		app.set("_graphics_uncapped",true)

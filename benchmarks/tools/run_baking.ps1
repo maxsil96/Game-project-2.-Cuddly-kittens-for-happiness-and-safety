@@ -1,0 +1,166 @@
+# Interactive Windows offline-baking runner; uses the current checkout.
+# No preference edits, source rewriting, evidence-based skips or parallel captures.
+[CmdletBinding()]
+param(
+    [string[]]$Bank = @('Sat'),
+    [switch]$Verify,
+    [switch]$Generate,
+    [switch]$Preflight,
+    [ValidateSet('Full','Quick','Regression')][string]$Tier = 'Full',
+    [ValidateSet('amber','phosphor','spacecraft_blue','avionics_white')][string]$Palette,
+    [ValidateSet('Laptop','Desktop')][string]$Target = 'Laptop',
+    [switch]$IncludeAcceptance,
+    [switch]$SavedPacing,
+    [switch]$Import,
+    [string]$GodotExe,
+    [ValidateRange(60,3600)][int]$TimeoutSeconds = 1200
+)
+Set-StrictMode -Version Latest
+$ErrorActionPreference = 'Stop'
+if ($env:OS -ne 'Windows_NT') { throw 'Use an interactive Windows desktop. The underlying F6 scenes and headless preflight are cross-platform.' }
+if (([int][bool]$Verify + [int][bool]$Generate + [int][bool]$Preflight) -ne 1) { throw 'Choose exactly one of -Verify, -Generate, or -Preflight.' }
+if ($Generate -and $Tier -ne 'Full') { throw 'Generation must use the complete palette/state matrix.' }
+if (($Tier -eq 'Regression') -ne [bool]$Palette) { throw '-Palette is required only with -Tier Regression.' }
+$selected = @($Bank | ForEach-Object { $_ -split ',' } | ForEach-Object { $_.Trim() })
+$banks = [System.Collections.Generic.List[string]]::new()
+foreach ($item in $selected) {
+    $items = switch ($item) {
+        Sat { @('sat_compact','sat_static','sat_detail') }
+        SatCompact { 'sat_compact' }
+        SatStatic { 'sat_static' }
+        SatDetail { 'sat_detail' }
+        Data { @('data','data_compact') }
+        DataCartridge { 'data' }
+        DataCompact { 'data_compact' }
+        All { @('sat_compact','sat_static','sat_detail','data','data_compact') }
+        default { throw "Unknown bank: $item" }
+    }
+    foreach ($id in $items) { if (-not $banks.Contains($id)) { $banks.Add($id) } }
+}
+$order = @('sat_compact','sat_static','sat_detail','data','data_compact') | Where-Object { $banks.Contains($_) }
+if ($IncludeAcceptance -and (-not $Verify -or $Tier -ne 'Full' -or $Target -ne 'Laptop' -or -not ($banks.Contains('sat_compact') -and $banks.Contains('sat_static') -and $banks.Contains('sat_detail')))) {
+    throw '-IncludeAcceptance requires full laptop verification of all SAT banks.'
+}
+$root = (Resolve-Path (Join-Path $PSScriptRoot '..\..')).Path
+$project = Join-Path $root 'the-bunker-game'
+$results = Join-Path $root 'benchmarks\results'
+if (-not $GodotExe) {
+    $paths = @(Get-Process -Name 'Godot*' -ErrorAction SilentlyContinue | ForEach-Object { try { $_.Path } catch {} } | Where-Object { $_ } | ForEach-Object { $_ -replace '_console\.exe$','.exe' } | Sort-Object -Unique)
+    if ($paths.Count -eq 1) { $GodotExe = $paths[0] }
+    else {
+        $command = Get-Command godot.exe -CommandType Application -ErrorAction SilentlyContinue | Select-Object -First 1
+        if ($command) { $GodotExe = $command.Source }
+    }
+}
+if (-not $GodotExe) { throw 'Specify -GodotExe or leave a single Godot editor open for discovery.' }
+$GodotExe = (Resolve-Path -LiteralPath $GodotExe).Path
+if ($GodotExe -notmatch '_console\.exe$') {
+    $console = $GodotExe -replace '\.exe$','_console.exe'
+    if (Test-Path -LiteralPath $console -PathType Leaf) { $GodotExe = $console }
+}
+if ($Generate -or $Import) {
+    Write-Warning 'Generation/import writes the current project import cache. Close other editors running this project before continuing; use -GodotExe explicitly.'
+}
+$stamp = [DateTime]::UtcNow.ToString('yyyy-MM-ddTHH-mm-ss')
+$session = Join-Path $results ("bake_runner_{0}_{1}" -f $stamp,$PID)
+New-Item -ItemType Directory -Path $session -Force | Out-Null
+$summary = [ordered]@{
+    protocol = 'bake-runner-v1'; complete = $false; target = $Target; tier = $Tier
+    palette = $Palette; banks = @($order); generated = [bool]$Generate
+    preflight_only = [bool]$Preflight; saved_pacing = [bool]$SavedPacing
+    stages = @(); error = ''
+}
+$oldRunId = [Environment]::GetEnvironmentVariable('MERIDIAN_BAKE_RUN_ID','Process')
+function Write-Summary {
+    $summary | ConvertTo-Json -Depth 20 | Set-Content -LiteralPath (Join-Path $session 'summary.json') -Encoding UTF8
+}
+function Invoke-Stage([string]$Name,[string[]]$Arguments,[bool]$ManifestRequired,[int]$ExpectedCases = -1) {
+    $nonce = [Guid]::NewGuid().ToString('N')
+    $env:MERIDIAN_BAKE_RUN_ID = $nonce
+    $stdout = Join-Path $session ($Name + '.stdout.txt')
+    $stderr = Join-Path $session ($Name + '.stderr.txt')
+    $watch = [Diagnostics.Stopwatch]::StartNew()
+    $row = [ordered]@{ name = $Name; run_id = $nonce; exit_code = $null; elapsed_seconds = 0; manifest = $null; cases = $null; timing = $null; pass = $false }
+    Write-Host ""
+    Write-Host "[$Name] Starting; keep the game window focused during graphical stages."
+    $process = $null
+    try {
+        $process = Start-Process -FilePath $GodotExe -WorkingDirectory $project -ArgumentList $Arguments -RedirectStandardOutput $stdout -RedirectStandardError $stderr -PassThru
+        if (-not $process.WaitForExit($TimeoutSeconds * 1000)) {
+            & taskkill.exe /PID $process.Id /T /F | Out-Null
+            throw "Timeout: $Name"
+        }
+        $process.WaitForExit()
+        $row.exit_code = $process.ExitCode
+        if ($ManifestRequired) {
+            $found = @()
+            foreach ($dir in Get-ChildItem -LiteralPath $results -Directory | Where-Object { $_.Name -match '^(sat|data)_.*(bake|acceptance)' }) {
+                $path = Join-Path $dir.FullName 'manifest.json'
+                if (-not (Test-Path -LiteralPath $path -PathType Leaf)) { continue }
+                try { $doc = Get-Content -LiteralPath $path -Raw | ConvertFrom-Json } catch { continue }
+                $prop = $doc.PSObject.Properties['run_id']
+                if ($prop -and $prop.Value -eq $nonce) { $found += @([pscustomobject]@{ path = $path; doc = $doc }) }
+            }
+            if ($found.Count -ne 1) { throw "Expected one new manifest for $Name; found $($found.Count). Check logs." }
+            $doc = $found[0].doc
+            $row.manifest = $found[0].path.Substring($root.Length + 1)
+            $row.cases = @($doc.cases).Count
+            $timing = $doc.PSObject.Properties['timing']
+            if ($timing) { $row.timing = $timing.Value }
+            if (-not $doc.complete) { throw "Incomplete diagnostic: $Name ($($row.manifest))" }
+            $errorProp = $doc.PSObject.Properties['error']
+            if ($errorProp -and $errorProp.Value) { throw "Diagnostic reported: $($errorProp.Value)" }
+            if ($ExpectedCases -ge 0 -and $row.cases -ne $ExpectedCases) { throw "Unexpected matrix size: $($row.cases), expected $ExpectedCases" }
+            if ($ExpectedCases -ge 0) {
+                if ($doc.bake_tier -ne $Tier.ToLowerInvariant() -or [bool]$doc.full_matrix -ne ($Tier -eq 'Full')) { throw 'Manifest tier mismatch' }
+            }
+            foreach ($case in @($doc.cases)) {
+                $passed = $case.PSObject.Properties['passed']
+                $pass = $case.PSObject.Properties['pass']
+                if (($passed -and -not $passed.Value) -or ($pass -and -not $pass.Value)) { throw "Failed case in $Name" }
+            }
+        }
+        if ($process.ExitCode -ne 0) { throw "Godot exited $($process.ExitCode): $Name" }
+        $row.pass = $true
+    } finally {
+        $watch.Stop()
+        $row.elapsed_seconds = [Math]::Round($watch.Elapsed.TotalSeconds,2)
+        $summary.stages += @($row)
+        Write-Summary
+        if ($process) { $process.Dispose() }
+        Write-Host ("[{0}] {1} s | cases {2} | pass {3}" -f $Name,$row.elapsed_seconds,$row.cases,$row.pass)
+    }
+}
+$opts = @("--bake-target=$($Target.ToLowerInvariant())","--bake-tier=$($Tier.ToLowerInvariant())")
+if ($Palette) { $opts += "--bake-palette=$Palette" }
+$graphical = $opts + @('--bake-auto-exit')
+if (-not $SavedPacing) { $graphical += '--bake-uncapped' }
+$counts = @{ sat_compact = @(264,42,66); sat_static = @(92,23,23); sat_detail = @(316,33,79); data = @(88,22,22); data_compact = @(192,48,48) }
+$column = switch ($Tier) { Full { 0 } Quick { 1 } Regression { 2 } }
+try {
+    if ($Import -or -not (Test-Path -LiteralPath (Join-Path $project '.godot\imported') -PathType Container)) {
+        Invoke-Stage 'initial_import' @('--headless','--path','.','--editor','--import') $false
+    }
+    foreach ($id in $order) {
+        $stem = switch ($id) { data { 'data_bake' } data_compact { 'data_compact_bake' } default { $id + '_bake' } }
+        if ($Generate) {
+            Invoke-Stage ($id + '_generate') (@('--path','.',("res://tests/{0}_generate.tscn" -f $stem),'--') + $graphical) $true
+            Invoke-Stage ($id + '_import') @('--headless','--path','.','--editor','--import') $false
+        }
+        Invoke-Stage ($id + '_preflight') (@('--headless','--path','.','--script','res://tests/bake_preflight.gd','--',"--bake-bank=$id") + $opts) $false
+        if (-not $Preflight) {
+            Invoke-Stage ($id + '_verify') (@('--path','.',("res://tests/{0}_verify.tscn" -f $stem),'--') + $graphical) $true ($counts[$id][$column])
+        }
+    }
+    if ($IncludeAcceptance) {
+        Invoke-Stage 'sat_acceptance' @('--path','.','res://tests/sat_bake_acceptance.tscn','--','--bake-auto-exit') $true
+    }
+    $summary.complete = $true
+} catch {
+    $summary.error = $_.Exception.Message
+    throw
+} finally {
+    [Environment]::SetEnvironmentVariable('MERIDIAN_BAKE_RUN_ID',$oldRunId,'Process')
+    Write-Summary
+    Write-Host "Summary: $session\summary.json"
+}

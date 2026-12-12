@@ -102,3 +102,34 @@ Incremental comparisons share 16 cases (SAT-01 STD/SAT-02 LR, normal/frozen, two
 **Identity refresh:** the earlier detail hook refresh passed laptop re-verification of compact/static and generation/import of detail. Production integration adds two fingerprinted sources and changes loader/replay/application sources; all 12 SAT descriptors refreshed against audited previous hashes, without changing PNGs/imports/geometry. Eight DATA compact descriptors were already stale due to conservative main.gd dependency; old laptop `a807069` and desktop `5055562` source hashes and accepted geometry/application diffs checked before changing only that digest. DATA/shell paint sources and textures unchanged. Latest production verification is required; desktop re-verification is deferred until hardware is available. Do not equate metadata refresh or headless compilation with graphical acceptance.
 
 Run the three SAT verify scenes at native laptop size, then F6 `tests/sat_bake_acceptance.tscn` for policy, native commands, mode/preview transitions, palette, size, acquisition and weak-reference lifecycle. Reverify DATA compact on the laptop with `tests/data_compact_bake_verify.tscn`. Fresh Windows export with `-- --sat-bake-acceptance` checks packaged identity and lifecycle; additionally exercise real pointer/key commands in the exported game. Record reports and exact revision. Other target SAT banks are deferred; no persistent atlas cache or universal bake framework required.
+
+### Developer batch workflow and verification tiers (PR #91)
+
+Use the Windows runner from repository root (actual target display and saved fullscreen selection required). F6 without arguments remains the full matrix at saved pacing. No production painter, source fingerprint inventory, atlas or import setting changes are required for these tooling changes.
+
+```powershell
+# Headless descriptor/source inventory check only.
+powershell -NoProfile -ExecutionPolicy Bypass -File .\benchmarks\tools\run_baking.ps1 -Bank Sat -Preflight
+# Reduced development screen; all six SAT contexts, Amber, selected modes.
+powershell -NoProfile -ExecutionPolicy Bypass -File .\benchmarks\tools\run_baking.ps1 -Bank Sat -Verify -Tier Quick
+# Complete pending laptop SAT + DATA compact verification and SAT acceptance.
+powershell -NoProfile -ExecutionPolicy Bypass -File .\benchmarks\tools\run_baking.ps1 -Bank "Sat,DataCompact" -Verify -Tier Full -IncludeAcceptance
+# One palette, full states and contexts; explicitly not full certification.
+powershell -NoProfile -ExecutionPolicy Bypass -File .\benchmarks\tools\run_baking.ps1 -Bank SatDetail -Verify -Tier Regression -Palette phosphor
+# Generate a complete bank, import and verify it; close other editor instances
+# for this checkout, supply the Godot executable if it cannot be discovered.
+powershell -NoProfile -ExecutionPolicy Bypass -File .\benchmarks\tools\run_baking.ps1 -Bank SatCompact -Generate -GodotExe C:\path\to\Godot.exe
+```
+
+Banks: Sat, SatCompact, SatStatic, SatDetail, Data (both), DataCartridge, DataCompact, All. Target defaults to Laptop (ANGLE 1366×768); use Desktop for OpenGL3 2560×1440 where profiles exist. Other targets can use F6 or the underlying headless script with `--bake-target=cyberdeck`. Actual graphical driver/physical/logical size must match requested target; keep focus and do not interact during capture. Runner stops on failures, checks fresh nonce-bound manifests, expected case counts and tier, and stores stage logs and summary in `benchmarks/results/bake_runner_*/`. Specify -Import if imported assets are missing or outdated; generation imports each bank before dependent verification. Do not run competing captures or import the same checkout concurrently. Resume by selecting remaining banks; automatic evidence reuse is deliberately not implemented. Do not interpret a successful preflight or quick/one-palette report as complete certification.
+
+| Verification tier | SAT compact | SAT static | SAT detail | DATA cartridge | DATA compact |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Full (4 palettes, original matrix) | 264 | 92 | 316 | 88 | 192 |
+| Quick (Amber, all contexts; reduced SAT modes) | 42 | 23 | 33 | 22 | 48 |
+| Regression (one explicit palette, original states) | 66 | 23 | 79 | 22 | 48 |
+
+Quick compact tests normal/pressed/disabled with both indicator states plus ordinary appearance. Quick detail uses all three real heater selections, one synthetic appearance per selection and native appearance, plus rack mask 0/31/actual. Static retains individual and combined owner tests. All selected cases retain native, first replay and settled replay framebuffer comparisons, channel tolerance, exact outside-crop checks, import byte checks and applicable coverage/fallback checks. Generation remains full only. Full certification is still required for new banks and material raster changes; use scoped regression with recorded prior evidence for narrow changes. Headless preflight checks current source identity, complete profile inventory/geometry and PNG existence for selected target/bank and its required predecessors; it does not prove actual projection or imported/framebuffer bytes.
+
+Diagnostic manifests now include elapsed wall time, stage counts/total/max microseconds (frame waiting, readback, format conversion, fixture setup, pixel comparison, applicable fixed-profile acquisition and report writes), actual frame pacing, tier and selected palettes. Exact equal byte buffers bypass the old channel loop; unequal buffers still use the original exact maximum channel difference. Checkpoint every eight cases or at completion/failure (hard termination can lose up to seven completed cases). Runner requests uncapped/no VSync unless -SavedPacing is supplied; F6 retains saved pacing. No settle-frame count reduction, dropped coverage checks, or discarded-readback substitution yet. Measure full results on target before shortening waits or claiming throughput gains. Production acceptance is separate, retains ordinary pacing and native command routes. Shared developer helper is `tests/bake_diagnostic_run.gd`; `tests/bake_preflight.gd` is standalone headless. More consolidation and structurally narrower source dependencies deferred to the next practical bank, not a universal renderer.
+

@@ -40,6 +40,9 @@ func _ready() -> void:
 	_report["logical"] = str(_logical)
 	_report["driver"] = _driver
 	_report["projection"] = str(get_viewport().get_final_transform())
+	if not _timing.target_matches(_driver,_physical,_logical):
+		_finish("Actual display/driver differs from requested native target")
+		return
 	if _physical not in Generator.TARGETS or _logical != Vector2(Generator.logical_size(_physical)):
 		_finish("Select supported native fullscreen resolution in CONFIG")
 		return

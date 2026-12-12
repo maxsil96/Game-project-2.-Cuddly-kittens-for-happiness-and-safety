@@ -22,6 +22,7 @@ static func run(tree: SceneTree, check: Callable) -> void:
 	_check_bake_probe_math(check)
 	_check_baked_profile(check)
 	_check_sat_identity(check)
+	_check_bake_diagnostic_tooling(check)
 	# Native compact plans retain exact translated geometry and all state inks.
 	for palette in P.IDS:
 		for mode in [BaseButton.DRAW_NORMAL,BaseButton.DRAW_HOVER,BaseButton.DRAW_PRESSED,BaseButton.DRAW_DISABLED]:
@@ -581,3 +582,30 @@ static func _check_sat_identity(check: Callable) -> void:
 	check.call(pool._sat_file_hashes.size() == union.size(),"SAT caches one digest per unique source")
 	# Compile graphical acceptance without running it in headless CI.
 	check.call(preload("res://tests/sat_bake_acceptance.gd") != null,"SAT production acceptance scene compiles")
+
+static func _check_bake_diagnostic_tooling(check: Callable) -> void:
+	var tool = preload("res://tests/bake_diagnostic_run.gd")
+	check.call(preload("res://tests/bake_preflight.gd") != null,"Bake preflight script compiles")
+	check.call(tool.validate_selection("full","",false,P.IDS).is_empty(),"Bake full generation allowed")
+	check.call(not tool.validate_selection("quick","",false,P.IDS).is_empty(),"Bake quick cannot generate partial banks")
+	check.call(not tool.validate_selection("full","amber",true,P.IDS).is_empty() and not tool.validate_selection("regression","",true,P.IDS).is_empty(),"Explicit palette requires regression tier")
+	check.call(tool.validate_selection("regression","phosphor",true,P.IDS).is_empty() and not tool.validate_selection("regression","bad",true,P.IDS).is_empty(),"Regression validates palette")
+	var run = tool.new()
+	check.call(run.selected_palettes(P.IDS) == P.IDS,"Full retains all palettes")
+	run.tier = "quick"
+	check.call(run.selected_palettes(P.IDS) == ["amber"],"Quick is explicitly reduced")
+	run.tier = "regression"
+	run.requested_palette = "phosphor"
+	check.call(run.selected_palettes(P.IDS) == ["phosphor"],"Regression uses selected palette")
+	run.target = "laptop"
+	check.call(run.target_matches("opengl3_angle",Vector2i(1366,768),Vector2(1067,600)) and not run.target_matches("opengl3",Vector2i(1366,768),Vector2(1067,600)),"Bake target rejects wrong driver")
+	var a := Image.create_empty(4,4,false,Image.FORMAT_RGBA8)
+	a.fill(Color8(20,40,60,255))
+	var b := a.duplicate() as Image
+	var crop := Rect2i(0,0,4,4)
+	check.call(tool.crop_delta(a,b,crop) == 0,"Exact pixel fast path")
+	b.set_pixel(1,1,Color8(21,40,60,255))
+	check.call(tool.crop_delta(a,b,crop) == 1,"One-channel tolerance unchanged")
+	b.set_pixel(2,2,Color8(20,40,60,253))
+	check.call(tool.crop_delta(a,b,crop) == 2,"Alpha mismatch not hidden by exact path")
+	check.call(tool.crop_delta(a,b,Rect2i(3,3,2,2)) == 256,"Invalid crop still rejected")

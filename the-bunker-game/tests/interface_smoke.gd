@@ -20,6 +20,8 @@ const DataCompactVerify = preload("res://tests/data_compact_bake_verify.gd")
 const DataBakeAcceptance = preload("res://tests/data_bake_acceptance.gd")
 # Compile the graphical SAT diagnostic in CI without executing GPU capture.
 const SatCompactBakeDiagnostic = preload("res://tests/sat_compact_bake_diagnostic.gd")
+const SatStaticBakeDiagnostic = preload("res://tests/sat_static_bake_diagnostic.gd")
+const SatStaticProfile = preload("res://ui/instrumentation/sat_static_profile.gd")
 const InstrumentDraw = preload("res://ui/instrumentation/instrument_draw.gd")
 const State = preload("res://simulation/station_state.gd")
 const Session = preload("res://simulation/station_session.gd")
@@ -76,6 +78,7 @@ func _check_no_hover_tooltip_sources() -> void:
 
 func _run() -> void:
 	check(SatCompactBakeDiagnostic.CONTEXTS.size() == 6, "SAT compact generation and verification diagnostic compiles with six real contexts")
+	check(SatStaticBakeDiagnostic.CONTEXTS.size() == 6 and SatStaticProfile.ROLES.size() == 7 and SatStaticProfile.GROUPS.size() == 3, "SAT static generation and verification compile; seven regions and three independent native owners")
 	var study := preload("res://workshops/comms_study.gd").OverviewStudy.new()
 	study.size = Vector2(960, 450)
 	root.add_child(study)

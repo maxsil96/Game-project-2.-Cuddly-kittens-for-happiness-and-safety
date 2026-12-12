@@ -5,7 +5,7 @@ const Shell = preload("res://ui/instrumentation/shell_baked_profile.gd")
 const Draw = preload("res://ui/instrumentation/instrument_draw.gd")
 const Cartridge = preload("res://ui/instrumentation/data_baked_profile.gd")
 const Identity = preload("res://ui/instrumentation/data_bake_identity.gd")
-const SCHEMA := 1
+const SCHEMA := 2
 const PAD := 2
 const DIRECTORY := "res://generated/comms_static_bake"
 const GROUPS := ["routes","SAT-01","SAT-02","HF-01","VHF-01","NET-01","NET-02","register"]
@@ -25,6 +25,15 @@ static func source_hashes() -> Dictionary:
 
 static func path_for(driver: String,physical: Vector2i,palette: String) -> String:
 	return "%s/%s_%dx%d_%s.tres" % [DIRECTORY,driver,physical.x,physical.y,palette]
+
+# The standard-context alignment screen proved this phase for the
+# laptop ANGLE target only (routes and SAT-01). All other targets
+# retain zero phase and must pass their own full raster gate. Profile
+# identity and per-role projected geometry remain mandatory.
+static func replay_phase(driver: String,physical: Vector2i,logical: Vector2) -> Vector2:
+	if driver == "opengl3_angle" and physical == Vector2i(1366,768) and logical == Vector2(1067,600):
+		return Vector2(-0.5,0.0)
+	return Vector2.ZERO
 
 static func atlas_limit(physical: Vector2i) -> Vector2i:
 	return Vector2i(4096,2048) if physical == Vector2i(2560,1440) else Vector2i(2048,2048)
@@ -109,6 +118,8 @@ static func load_profile(driver: String,physical: Vector2i,logical: Vector2,pale
 	var profile := ResourceLoader.load(path) as Resource
 	if profile == null or profile.get_meta("schema",0) != SCHEMA or profile.get_meta("driver","") != driver or profile.get_meta("physical",Vector2i.ZERO) != physical or profile.get_meta("logical",Vector2.ZERO) != logical or profile.get_meta("palette","") != palette:
 		return null
+	if profile.get_meta("replay_phase",Vector2.INF) != replay_phase(driver,physical,logical):
+		return null
 	var hashes := source_hashes()
 	if not Identity.valid_hashes(SOURCES,hashes) or profile.get_meta("sources",{}) != hashes:
 		return null
@@ -125,6 +136,8 @@ static func commands(view: Control,profile: Resource,group: String,target: Contr
 	if not view.authored_radios or profile.get_meta("palette","") != view.palette_id or profile.get_meta("physical",Vector2i.ZERO) != view.get_window().size or profile.get_meta("logical",Vector2.ZERO) != view.get_viewport_rect().size or profile.get_meta("driver","") != RenderingServer.get_current_rendering_driver_name() or target != owner(view,group):
 		return []
 	if not is_instance_valid(target) or not is_instance_valid(layer) or layer.get_parent() != target or not layer.show_behind_parent or not Draw.compact_geometry_supported(layer):
+		return []
+	if profile.get_meta("replay_phase",Vector2.INF) != replay_phase(RenderingServer.get_current_rendering_driver_name(),view.get_window().size,view.get_viewport_rect().size):
 		return []
 	var transform := Shell.project(target)
 	var replay_transform := Shell.project(layer)

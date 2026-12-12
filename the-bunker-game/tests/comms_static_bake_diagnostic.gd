@@ -59,6 +59,7 @@ func _ready() -> void:
 	_report["physical"] = str(_physical)
 	_report["logical"] = str(_logical)
 	_report["driver"] = _driver
+	_report["replay_phase"] = str(Profile.replay_phase(_driver,_physical,_logical))
 	_report["projection"] = str(get_viewport().get_final_transform())
 	if not _timing.target_matches(_driver,_physical,_logical) or _physical not in Generator.TARGETS or _logical != Vector2(Generator.logical_size(_physical)):
 		_finish("Actual display/driver differs from supported requested native target")
@@ -274,7 +275,8 @@ func _pack(canonical: Dictionary) -> Dictionary:
 
 func _metadata(palette: String,packed: Dictionary) -> Dictionary:
 	return {"schema":Profile.SCHEMA,"driver":_driver,"physical":_physical,"logical":_logical,"palette":palette,
-		"sources":_report.sources,"atlas_size":packed.extent,"entries":packed.entries}
+		"sources":_report.sources,"atlas_size":packed.extent,"entries":packed.entries,
+		"replay_phase":Profile.replay_phase(_driver,_physical,_logical)}
 
 func _compare(palette: String,context: String,groups: Array,profile: Resource,treatment: String = "") -> bool:
 	_view.set_static_bake_profile(null)

@@ -2676,8 +2676,11 @@ func _draw_static_bake_layer(group: String,layer: Control) -> void:
 	# The native bay fill retains the original local transform.
 	# Cancel projection only for the already-rasterized atlas pixels.
 	layer.draw_set_transform_matrix(StaticBake.Shell.project(layer).affine_inverse())
+	var phase: Vector2 = _static_bake_profile.get_meta("replay_phase")
 	for command in commands:
-		layer.draw_texture_rect_region(atlas,command[0],command[1],Color.WHITE,false,true)
+		var destination: Rect2 = command[0]
+		destination.position += phase
+		layer.draw_texture_rect_region(atlas,destination,command[1],Color.WHITE,false,true)
 	layer.draw_set_transform_matrix(Transform2D.IDENTITY)
 
 func set_static_bake_profile(profile: Resource,groups: Array = []) -> void:

@@ -644,3 +644,11 @@ static func _check_bake_diagnostic_tooling(check: Callable) -> void:
 	check.call(packer.pack_sizes(native_header).is_empty() and not packer.pack_sizes(native_header,desktop_limit.x,desktop_limit.y).is_empty(),"Wide native SAT header uses desktop bound")
 	var oversized: Array[Vector2i] = [Vector2i(4096,102)]
 	check.call(packer.pack_sizes(oversized,desktop_limit.x,desktop_limit.y).is_empty(),"Desktop SAT bound still rejects padded overflow")
+
+	# COMMS phase is a bounded target-specific raster treatment, not a
+	# general renderer offset. Unknown/other targets retain zero phase.
+	var comms_static = preload("res://ui/instrumentation/comms_static_profile.gd")
+	check.call(comms_static.replay_phase("opengl3_angle",Vector2i(1366,768),Vector2(1067,600)) == Vector2(-0.5,0.0),"COMMS laptop ANGLE phase candidate")
+	check.call(comms_static.replay_phase("opengl3",Vector2i(1366,768),Vector2(1067,600)) == Vector2.ZERO,"COMMS phase not inherited by native OpenGL")
+	check.call(comms_static.replay_phase("opengl3_angle",Vector2i(1366,768),Vector2(1066,600)) == Vector2.ZERO,"COMMS phase not inherited by changed projection")
+	check.call(comms_static.replay_phase("opengl3",Vector2i(2560,1440),Vector2(1066,600)) == Vector2.ZERO and comms_static.replay_phase("opengl3_es",Vector2i(1024,600),Vector2(1024,600)) == Vector2.ZERO,"COMMS untested desktop and cyberdeck retain zero phase")

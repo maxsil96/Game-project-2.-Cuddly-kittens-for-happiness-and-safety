@@ -300,3 +300,19 @@ Arithmetic means of the two per-case observations (not pooled percentiles):
 | LR frozen | 32.37 → 35.26 | +8.9% | 30.66 → 27.58 | 33.09 → 35.60 | 38.35 → 36.77 | 424 → 389 |
 
 All eight individual FPS pairs improve (+7.85–19.48%); all medians improve. Frozen LR repeat 1 P95 33.484→41.402 ms and P99 41.513→41.682 ms are exceptions to otherwise improved per-pair tails. Acquisition 50.495–52.726 ms; synchronous entry/setup mean 162.8→210.8 ms (standard live), 174.5→224.5 ms (LR live), next process not first-present time. Raw active atlas ~3.10 MiB, not VRAM. Retain as fixed baseline for incremental COMMS compact-cap comparison; no ordinary production activation yet. Initial broad screening FPS is not the matched baseline. No measured active-transfer/5× or other-target result. Production lifetime/fallback, actual commands/export, active fault/traffic fidelity remain distinct. Owner reported PowerShell launch failed without error details; standalone F6 produced valid evidence. Do not repeat capture merely to resolve launch syntax.
+
+
+## COMMS overview compact candidate — rejected for production (PR #91)
+
+Full laptop capture/verification at `0193f63`, assets/reports `9d47afa`: [generation](comms_compact_bake_generate_2026-12-12T22-03-51_316/manifest.json), [imported verification](comms_compact_bake_verify_2026-12-12T22-08-55_9732/manifest.json), [runner](bake_runner_2026-12-12T22-03-37_9276/summary.json). 280/280 captures; 308/308 generation and 308/308 imported comparisons, <=1/255 first/settled, exact outside, 56/56 native clone checks exact, four lossless PNG/import checks. 30 installed caps, 28 visible in coupled contexts, 180 skins per palette; 2030×309 atlas (2,509,080 raw RGBA8 bytes, 2.39 MiB, not measured VRAM).
+
+Matched performance at `cca1c47`, reports `9e478e8`: [JSON](comms_compact_bake_compare/profile_2026-12-12T22-21-05_5288_124866767.json) / [TXT](comms_compact_bake_compare/profile_2026-12-12T22-21-05_5288_124866767.txt). Laptop Amber, fixed shell 12/12 and static 10/10, actual event-driven adapter raster preflight 2/2 (<=1/255 outside exact), 16/16 matched cases and both-boundary coverage. Live advances/publishes 4/4, frozen 0/0. Two repeats, arithmetic mean FPS (not pooled):
+
+| Context | Native caps → baked | Gain | Draws | Primitives |
+| --- | ---: | ---: | ---: | ---: |
+| Standard live | 41.12 → 40.81 | −0.74% | 393 → 393 | 6306 → 5394 |
+| Standard frozen | 41.93 → 42.10 | +0.40% | 384 → 384 | 5952 → 5040 |
+| LR live | 40.44 → 40.11 | −0.81% | 398 → 398 | 6332 → 5476 |
+| LR frozen | 41.04 → 37.69 | −8.17% | 389 → 389 | 5978 → 5122 |
+
+LR frozen repeat 1 −17.26% (41.19→34.08 FPS), repeat 2 +0.98%; possible external variance, cause unconfirmed. Excluding that repeat does not establish meaningful gains. Five of eight FPS pairs regress, seven of eight P99 regress; acquisition 57.745–59.878 ms. Draw counts identical throughout, geometry reduced by 912/856 primitives. Reject production integration on current evidence; retain native grouped cap renderer and static bank baseline. Preserve candidate evidence/assets temporarily for reproducibility; remove or exclude inactive generated assets and experimental runtime paths in final PR cleanup. Do not generate other target compact banks or repeat full fidelity. Absolute FPS across separate sessions is not a controlled comparison. Next screen central annunciators and local lens opportunities individually before full generation.

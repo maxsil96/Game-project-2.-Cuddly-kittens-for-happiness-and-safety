@@ -4,6 +4,9 @@ extends EditorExportPlugin
 const Identity = preload("res://ui/instrumentation/data_bake_identity.gd")
 const Cartridge = preload("res://ui/instrumentation/data_baked_profile.gd")
 const Compact = preload("res://ui/instrumentation/data_compact_profile.gd")
+const SatCompact = preload("res://ui/instrumentation/sat_compact_profile.gd")
+const SatStatic = preload("res://ui/instrumentation/sat_static_profile.gd")
+const SatDetail = preload("res://ui/instrumentation/sat_detail_profile.gd")
 
 func _get_name() -> String:
 	return "MeridianDataBakeIdentity"
@@ -13,5 +16,11 @@ func _export_begin(_features: PackedStringArray, _is_debug: bool, _path: String,
 	var compact := Identity.disk_hashes(Compact.SOURCES)
 	if cartridges.is_empty() or compact.is_empty():
 		push_warning("DATA export source identity incomplete; affected profiles will fall back to procedural.")
-	var manifest := {"schema":Identity.SCHEMA, "cartridges":cartridges, "compact":compact}
+	var manifest := {"schema":Identity.SCHEMA, "cartridges":cartridges, "compact":compact,
+		"sat_compact":Identity.disk_hashes(SatCompact.source_paths()),
+		"sat_static":Identity.disk_hashes(SatStatic.source_paths()),
+		"sat_detail":Identity.disk_hashes(SatDetail.source_paths())}
+	for bank in ["sat_compact","sat_static","sat_detail"]:
+		if manifest[bank].is_empty():
+			push_warning("SAT export source identity incomplete: "+bank)
 	add_file(Identity.PACKED_PATH, JSON.stringify(manifest).to_utf8_buffer(), false)

@@ -53,11 +53,13 @@ static func active_roles(view: Control) -> Array:
 static func path_for(driver: String,physical: Vector2i,palette: String) -> String:
 	return "%s/%s_%dx%d_%s.tres" % [DIRECTORY,driver,physical.x,physical.y,palette]
 
+static func source_paths() -> Array:
+	var paths: Array = Static.source_paths()
+	paths.append_array(["res://ui/instrumentation/sat_detail_profile.gd","res://ui/instrumentation/sat_detail_replay.gd"])
+	return paths
+
 static func source_hashes() -> Dictionary:
-	var paths: Array = Static.Compact.SOURCES.duplicate()
-	paths.append_array(["res://ui/instrumentation/sat_static_profile.gd","res://ui/instrumentation/sat_static_replay.gd",
-		"res://ui/instrumentation/sat_detail_profile.gd","res://ui/instrumentation/sat_detail_replay.gd"])
-	return Identity.current(paths,"sat_detail")
+	return Identity.current(source_paths(),"sat_detail")
 
 static func geometry(owner: CanvasItem,rect: Rect2) -> Dictionary:
 	if not is_instance_valid(owner) or not owner.is_visible_in_tree() or not rect.has_area() or not Draw.compact_geometry_supported(owner):
@@ -109,17 +111,26 @@ static func regions_valid(entries: Dictionary,atlas_size: Vector2i,physical: Vec
 			occupied.append(padded)
 	return true
 
-static func load_profile(driver: String,physical: Vector2i,logical: Vector2,palette: String) -> Resource:
+static func load_profile(driver: String, physical: Vector2i, logical: Vector2, palette: String, hash_provider: Callable = Callable(), timing: Dictionary = {}) -> Resource:
 	var path := path_for(driver,physical,palette)
-	if not ResourceLoader.exists(path):
+	var started := Time.get_ticks_usec()
+	var exists := ResourceLoader.exists(path)
+	timing["exists_us"] = Time.get_ticks_usec()-started
+	if not exists:
 		return null
+	started = Time.get_ticks_usec()
 	var profile := ResourceLoader.load(path) as Resource
+	timing["load_us"] = Time.get_ticks_usec()-started
 	if profile == null or profile.get_meta("schema",0) != SCHEMA or profile.get_meta("driver","") != driver or profile.get_meta("physical",Vector2i.ZERO) != physical or profile.get_meta("logical",Vector2.ZERO) != logical or profile.get_meta("palette","") != palette:
 		return null
-	var hashes := source_hashes()
-	if hashes.is_empty() or profile.get_meta("sources",{}) != hashes:
+	started = Time.get_ticks_usec()
+	var hashes: Dictionary = hash_provider.call() if hash_provider.is_valid() else source_hashes()
+	timing["hash_us"] = Time.get_ticks_usec()-started
+	if not Identity.valid_hashes(source_paths(),hashes) or profile.get_meta("sources",{}) != hashes:
 		return null
+	started = Time.get_ticks_usec()
 	var atlas := profile.get_meta("atlas",null) as Texture2D
 	if atlas == null or Vector2i(atlas.get_size()) != profile.get_meta("atlas_size",Vector2i.ZERO) or not regions_valid(profile.get_meta("entries",{}),Vector2i(atlas.get_size()),physical):
 		return null
+	timing["validate_us"] = Time.get_ticks_usec()-started
 	return profile

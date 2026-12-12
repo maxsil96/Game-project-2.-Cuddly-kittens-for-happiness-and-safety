@@ -7,6 +7,9 @@ var _capture_stage := ""
 var _capture_mode := -1
 var _capture_indicator := false
 var _capture_focus := false
+# Optional detail-bank painter for the three heater caps only. The native
+# engine disabled backing is drawn before this custom same-item prefix.
+var detail_painter: Callable
 
 func set_bake_profile(profile: Resource, role: String) -> void:
 	if is_instance_valid(_replay):
@@ -43,6 +46,9 @@ func _paint(mode: int) -> void:
 		if not plan.is_empty():
 			Draw.draw_ordered_skin(self,Draw.compact_geometry_source(plan).slice(0,9),false)
 		return
+	if _capture_stage != "native" and detail_painter.is_valid():
+		if bool(detail_painter.call(actual_mode,actual_indicator,actual_focus)):
+			return
 	if _capture_stage != "native" and is_instance_valid(_replay):
 		if _replay.paint(palette_id,actual_mode,lamp,actual_indicator,actual_focus):
 			return

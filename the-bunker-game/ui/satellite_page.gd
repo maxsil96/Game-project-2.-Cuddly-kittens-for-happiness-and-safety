@@ -6,6 +6,7 @@ const Typography = preload("res://ui/instrumentation/instrument_typography.gd")
 const Cap = preload("res://ui/instrumentation/sat_compact_cap.gd")
 const BakeProfile = preload("res://ui/instrumentation/sat_compact_profile.gd")
 const RecessPaint = preload("res://ui/instrumentation/recessed_screen.gd")
+const DetailReplay = preload("res://ui/instrumentation/sat_detail_replay.gd")
 signal navigation_requested(instrument: String, terminal: String)
 signal command_requested(command: Dictionary)
 signal slots_changed
@@ -252,6 +253,8 @@ var _face_live: Control
 var _console_live: Control
 var _face_live_key: Array = []
 var _console_live_key: Array = []
+# Optional verified developer bank. Null preserves the exact native painter.
+var _detail_bank: DetailReplay
 # One current layout per authored measurement aperture; never a history.
 var _number_layouts: Dictionary = {}
 var _mode_current: Cap
@@ -671,11 +674,13 @@ func _paint_face_live() -> void:
 	var states := _condition_states()
 	for i in range(states.size()):
 		var condition: Array = states[i]
-		var plan := Draw.compact_annunciator_plan(Rect2(4+float(i)*70,412,66,34),condition[0],palette_id,("alert_caution" if i == 4 else "accent") if condition[1] else "",10,false,false)
+		var lit: bool = bool(condition[1]) if _detail_bank == null else _detail_bank.condition_lit(i,bool(condition[1]))
+		var plan := Draw.compact_annunciator_plan(Rect2(4+float(i)*70,412,66,34),condition[0],palette_id,("alert_caution" if i == 4 else "accent") if lit else "",10,false,false)
 		if i != 4:
 			plan.layout.label = (plan.layout.lens as Rect2).grow(-1)
 			plan.inks.on = false
-		Draw.draw_compact_annunciator_bank(_face_live,[plan])
+		if _detail_bank == null or not _detail_bank.paint_condition(_face_live,i,plan,lit):
+			Draw.draw_compact_annunciator_bank(_face_live,[plan])
 
 func _number_layout(rect: Rect2,value: Variant,unit: String,pixels: int) -> Dictionary:
 	var formatted := "0.0" if value == null else "%.1f" % float(value)
@@ -688,11 +693,18 @@ func _number_layout(rect: Rect2,value: Variant,unit: String,pixels: int) -> Dict
 	return retained.display
 
 func _number(target: CanvasItem,rect: Rect2,value: Variant,unit: String,pixels: int) -> void:
+	var role := ""
+	if _detail_bank != null:
+		role = _detail_bank.numeric_role(rect)
+		value = _detail_bank.numeric_value(role,value)
 	var display := _number_layout(rect,value,unit,pixels)
 	if not display.is_empty():
 		var window: Rect2 = display.window
 		window.position += rect.position
-		_recess(target,window,true)
+		if _detail_bank == null or not _detail_bank.paint_recess(target,role,window):
+			_recess(target,window,true)
+	if _detail_bank != null and _detail_bank.hide_foreground(role):
+		return
 	if value == null:
 		# Preserve the original unavailable aperture and conventional text.
 		Draw.draw_centered_label(target,rect,"-- "+unit,_ink("muted"),10)
@@ -713,7 +725,11 @@ func _paint_console_live() -> void:
 	if _long_range:
 		for i in range(3):
 			var rect := Rect2(584+float(i)*76,134,71,27)
-			_recess(face,rect,true)
+			var detail_role := "pair_%d" % i
+			if _detail_bank == null or not _detail_bank.paint_recess(face,detail_role,rect):
+				_recess(face,rect,true)
+			if _detail_bank != null and _detail_bank.hide_foreground(detail_role):
+				continue
 			Draw.draw_centered_label(face,Rect2(rect.position,Vector2(71,12)),["SAT-01","PAIR TARGET","SAT-02"][i],_ink("muted"),8)
 			var role: String = ("TX" if _pair.get("tx","") == "SAT-01" else "RX") if i == 0 else (_unit.target if i == 1 else ("TX" if _pair.get("tx","") == "SAT-02" else "RX"))
 			Draw.draw_centered_label(face,Rect2(rect.position+Vector2(0,12),Vector2(71,13)),role if not role.is_empty() else "--",_ink("text_bright"),10)

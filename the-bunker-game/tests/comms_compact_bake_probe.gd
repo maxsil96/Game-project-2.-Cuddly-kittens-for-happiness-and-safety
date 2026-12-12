@@ -24,6 +24,7 @@ var _stage_name := "blank"
 var _atlas: ImageTexture
 var _regions := {}
 var _drawn := 0
+var _replay_phase := Vector2.ZERO
 
 func _ready() -> void:
 	if DisplayServer.get_name() == "headless" or Engine.is_embedded_in_editor() or RenderingServer.get_current_rendering_method() != "gl_compatibility":
@@ -61,7 +62,9 @@ func _ready() -> void:
 	_report["physical"] = str(_physical)
 	_report["logical"] = str(_logical)
 	_report["driver"] = _driver
-	_report["replay_phase"] = str(Profile.replay_phase(_driver,_physical,_logical))
+	_replay_phase = Profile.replay_phase(_driver,_physical,_logical)
+	_report["replay_phase"] = str(_replay_phase)
+	_report["foreground_filter_policy"] = "same_as_native_bank"
 	_report["projection"] = str(get_viewport().get_final_transform())
 	if not _timing.target_matches(_driver,_physical,_logical) or _physical not in Generator.TARGETS or _logical != Vector2(Generator.logical_size(_physical)):
 		_finish("Actual display/driver differs from supported requested native target")
@@ -166,7 +169,8 @@ func _new_layer(label: String) -> Control:
 	layer.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	layer.position = _bank.position
 	layer.size = _bank.size
-	layer.texture_filter = CanvasItem.TEXTURE_FILTER_NEAREST
+	# Native glyphs must keep the original inherited font sampling.
+	layer.texture_filter = _bank.texture_filter
 	_bank.get_parent().add_child(layer)
 	return layer
 
@@ -191,6 +195,8 @@ func _set_stage(stage: String,mode: int = -1,lit: bool = false) -> bool:
 	var actual := stage == "actual"
 	_bank.visible = actual
 	_skin.visible = not actual
+	_skin.texture_filter = CanvasItem.TEXTURE_FILTER_NEAREST if stage in ["replay","prefix_replay"] else _bank.texture_filter
+	_foreground.texture_filter = _bank.texture_filter
 	_foreground.visible = stage == "replay"
 	_skin.queue_redraw()
 	_foreground.queue_redraw()
@@ -213,7 +219,7 @@ func _paint_skin() -> void:
 			Draw.draw_ordered_skin(_skin,phases[0],true)
 	elif _stage_name == "native":
 		Draw.draw_panel_cap_bank(_skin,plans,P.technical_font())
-	elif _stage_name == "replay" and _atlas != null:
+	elif _stage_name in ["replay","prefix_replay"] and _atlas != null:
 		var transform := Shell.project(_skin)
 		var reference := Shell.project(_bank)
 		if not Shell.near(transform.origin,reference.origin) or not Shell.near(transform.x,reference.x) or not Shell.near(transform.y,reference.y):
@@ -227,7 +233,7 @@ func _paint_skin() -> void:
 			var destination := Rect2(crop)
 			# Independent candidate: test the already observed laptop phase;
 			# acceptance is contingent on this bank's own pixel comparison.
-			destination.position += Profile.replay_phase(_driver,_physical,_logical)
+			destination.position += _replay_phase
 			_skin.draw_texture_rect_region(_atlas,destination,Rect2(region),Color.WHITE,false,true)
 			_drawn += 1
 		_skin.draw_set_transform_matrix(Transform2D.IDENTITY)
@@ -360,7 +366,52 @@ func _compare_caps(context: String,mode: int = -1,lit: bool = false) -> bool:
 			break
 		_error = "Grouped cap replay fidelity/coverage rejected"
 	_report.cases.append(row)
-	_write_report()
+	_write_report(true)
+	if not passed:
+		await _diagnose_prefix(mode,lit)
+	return passed
+
+# A failed complete comparison is never promoted by this diagnostic.
+# Compare the opaque prefix without captions or lamp hairlines to
+# separate sampling errors from native foreground/ordering differences.
+func _diagnose_prefix(mode: int,lit: bool) -> void:
+	var original_phase := _replay_phase
+	var native := await _capture_stage("prefix",mode,lit)
+	var rows := []
+	if native != null:
+		var phases: Array[Vector2] = [original_phase]
+		if original_phase != Vector2.ZERO:
+			phases.append(Vector2.ZERO)
+		for phase in phases:
+			_replay_phase = phase
+			var candidate := await _capture_stage("prefix_replay",mode,lit)
+			var deltas := {}
+			var worst := 0
+			for role in _entries:
+				var crop: Rect2i = _entries[role].crop
+				var delta := _timing.compare_crop(native,candidate,crop)
+				deltas[role] = delta
+				worst = maxi(worst,delta)
+			var outside := candidate != null and Generator.outside_bank_matches(candidate,native,_crops)
+			rows.append({"phase":str(phase),"max_delta":worst,"roles":deltas,"outside_exact":outside,"coverage":_drawn,"diagnostic_only":true})
+	_replay_phase = original_phase
+	_report["prefix_diagnostic"] = rows
+	_write_report(true)
+
+# Verify that the relocated native painter is identical before using
+# synthetic modes as reference. No raster atlas involved in this check.
+func _compare_native_clone() -> bool:
+	var original := await _capture_stage("actual")
+	var clone := await _capture_stage("native")
+	var worst := 0
+	for role in _entries:
+		worst = maxi(worst,_timing.compare_crop(original,clone,_entries[role].crop))
+	var outside := original != null and clone != null and Generator.outside_bank_matches(clone,original,_crops)
+	var passed := outside and worst <= 1
+	_report["native_clone"] = {"max_delta":worst,"outside_exact":outside,"passed":passed,"native_filter":int(_bank.texture_filter),"clone_filter":int(_skin.texture_filter),"foreground_filter":int(_foreground.texture_filter)}
+	_write_report(true)
+	if not passed:
+		_error = "Relocated native grouped painter differs before raster replay"
 	return passed
 
 func _run() -> void:
@@ -368,6 +419,9 @@ func _run() -> void:
 	for palette in _timing.selected_palettes(P.IDS):
 		if not await _prepare_caps(palette,"standard"):
 			_finish(_error if not _error.is_empty() else "Cap inventory failed")
+			return
+		if not await _compare_native_clone():
+			_finish(_error)
 			return
 		var canonical := {}
 		if not await _capture_bank(canonical):

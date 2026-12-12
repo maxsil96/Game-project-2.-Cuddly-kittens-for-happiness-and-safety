@@ -21,6 +21,9 @@ const DATA_BAKE_PROTOCOL := "data-cartridge-compare-v1"
 const DATA_COMPACT_PROTOCOL := "data-compact-compare-v1"
 const SAT_COMPACT_PROTOCOL := "sat-compact-compare-v1"
 const SatCompactProfile = preload("res://ui/instrumentation/sat_compact_profile.gd")
+const SatStaticProfile = preload("res://ui/instrumentation/sat_static_profile.gd")
+const SatStaticReplay = preload("res://ui/instrumentation/sat_static_replay.gd")
+const SAT_STATIC_PROTOCOL := "sat-static-compare-v1"
 const DATA_RECORD_COUNT := 35
 const DATA_DOCUMENT_ID := "narrative.sentryguns.entry.v1"
 const DATA_MESSAGE_ID := "narrative.entertainment.01.v1"
@@ -30,6 +33,7 @@ const DATA_MESSAGE_ID := "narrative.entertainment.01.v1"
 @export var data_bake_compare := false
 @export var data_compact_compare := false
 @export var sat_compact_compare := false
+@export var sat_static_compare := false
 var test_mode := false
 var app
 var baseline: Dictionary = {}
@@ -66,6 +70,8 @@ var _shell_geometry: Dictionary = {}
 var _data_bake_start: Dictionary = {}
 var _sat_bake_start: Dictionary = {}
 var _sat_acquire_us := 0
+var _sat_static_acquire_us := 0
+var _sat_static_replay: SatStaticReplay
 var _entry_start_us := 0
 var _entry_prepare_us := 0
 var _entry_first_process_us := -1
@@ -137,6 +143,15 @@ static func sat_compact_case_plan() -> Array[Dictionary]:
 		result.append(row)
 	return result
 
+# Same exact workload and reversed order as compact comparison, but
+# hold the accepted compact bank baked throughout; vary only static.
+static func sat_static_case_plan() -> Array[Dictionary]:
+	var result := sat_compact_case_plan()
+	for row in result:
+		row["sat_static_baked"] = row.sat_compact_baked
+		row["sat_compact_baked"] = true
+	return result
+
 func _warmup_duration_us() -> int:
 	return 1000000 if _shared_tier in ["quick", "standard", "data", "comms"] else WARMUP_US
 
@@ -181,6 +196,8 @@ func _ready() -> void:
 	set_process(false)
 	if data_compact_compare:
 		data_bake_compare = true
+	if sat_static_compare:
+		sat_compact_compare = true # share SAT fixture and coverage machinery
 	for arg in OS.get_cmdline_user_args():
 		if arg.begins_with("--shared-tier="):
 			_shared_tier = arg.get_slice("=", 1)
@@ -226,7 +243,7 @@ func _ready() -> void:
 	if data_bake_compare:
 		_cases = data_bake_case_plan(data_compact_compare)
 	if sat_compact_compare:
-		_cases = sat_compact_case_plan()
+		_cases = sat_static_case_plan() if sat_static_compare else sat_compact_case_plan()
 	if test_mode:
 		app.station_session.set_physics_process(false)
 		return
@@ -287,6 +304,10 @@ func _ready() -> void:
 		environment["shell_policy"] = "baked 12/12 required in both treatments"
 		environment["compact_policy"] = "compare native vs verified imported cap prefix; all other SAT drawing native"
 		environment["entry_note"] = "Synchronous instrument render/setup includes profile acquisition; next process is not first-present time. Acquisition includes source identity validation."
+	if sat_static_compare:
+		environment["protocol"] = SAT_STATIC_PROTOCOL
+		environment["compact_policy"] = "verified compact bank fixed baked in both treatments"
+		environment["static_policy"] = "native vs verified imported face/console/sky grid, seven regions; all remaining foreground native"
 	environment["fps_overlay"] = app.preferences.show_fps
 	environment["embedded"] = Engine.is_embedded_in_editor()
 	environment["vsync_actual"] = int(DisplayServer.window_get_vsync_mode())
@@ -305,6 +326,7 @@ func _published() -> void:
 # its consequent publications occur. The real instrument remains rendered.
 func prepare_case(spec: Dictionary) -> String:
 	app.station_session.set_config_paused(true)
+	_release_sat_static()
 	var candidate := State.new(null, true, _comms_manifest)
 	var problem := candidate.restore_candidate(baseline)
 	if not problem.is_empty():
@@ -363,6 +385,21 @@ func prepare_case(spec: Dictionary) -> String:
 				return "SAT compact verified imported profile unavailable for current driver/window/palette"
 			app._satellite.set_compact_bake_profile(profile)
 			_sat_acquire_us = Time.get_ticks_usec()-started
+		if sat_static_compare:
+			_sat_static_acquire_us = 0
+			if bool(spec.sat_static_baked):
+				var static_started := Time.get_ticks_usec()
+				var static_profile := SatStaticProfile.load_profile(RenderingServer.get_current_rendering_driver_name(),get_window().size,get_viewport_rect().size,app.preferences.palette)
+				if static_profile == null:
+					return "SAT static verified imported profile unavailable for current driver/window/palette"
+				var groups := SatStaticProfile.active_groups(app._satellite)
+				if groups != SatStaticProfile.GROUPS:
+					return "SAT static expected all three owners"
+				_sat_static_replay = SatStaticReplay.new()
+				app._satellite.add_child(_sat_static_replay)
+				if not _sat_static_replay.install(app._satellite,static_profile,groups):
+					return "SAT static adapter installation failed"
+				_sat_static_acquire_us = Time.get_ticks_usec()-static_started
 	if data_bake_compare or sat_compact_compare:
 		_entry_prepare_us = Time.get_ticks_usec() - _entry_start_us
 		_entry_first_process_us = -1
@@ -489,7 +526,28 @@ func _sat_compact_coverage(spec: Dictionary) -> Dictionary:
 	var view_status: Dictionary = app._satellite.compact_bake_status()
 	var expected := 12 if bool(spec.long_range) else 11
 	var valid: bool = _comms_case_matches(spec.page) and bool(app._satellite._long_range) == bool(spec.long_range) and not app._satellite._preview_active() and int(shell_status.baked) == 12 and int(shell_status.total) == 12 and int(view_status.total) == expected and int(view_status.baked) == (expected if bool(spec.sat_compact_baked) else 0)
-	return {"valid":valid,"shell":shell_status,"sat_compact":view_status}
+	var result := {"valid":valid,"shell":shell_status,"sat_compact":view_status}
+	if sat_static_compare:
+		var groups := SatStaticProfile.active_groups(app._satellite)
+		var static_status := {"baked":0,"total":7,"counts":{"procedural":7}}
+		var native_connected := true
+		if is_instance_valid(_sat_static_replay):
+			static_status = _sat_static_replay.coverage()
+		else:
+			for group in SatStaticProfile.GROUPS:
+				var owner := SatStaticProfile.group_owner(app._satellite,group)
+				if not is_instance_valid(owner) or not owner.draw.is_connected(SatStaticProfile.native_painter(app._satellite,group)):
+					native_connected = false
+		var requested: bool = bool(spec.sat_static_baked)
+		result["sat_static"] = static_status
+		result["valid"] = valid and groups == SatStaticProfile.GROUPS and int(static_status.total) == 7 and int(static_status.baked) == (7 if requested else 0) and (is_instance_valid(_sat_static_replay) if requested else (not is_instance_valid(_sat_static_replay) and native_connected))
+	return result
+
+func _release_sat_static() -> void:
+	if is_instance_valid(_sat_static_replay):
+		_sat_static_replay.release()
+		_sat_static_replay.queue_free()
+		_sat_static_replay = null
 
 func _start_case() -> void:
 	if diagnostic_mode != 0:
@@ -588,7 +646,7 @@ func _process(_delta: float) -> void:
 			_sat_bake_start = _sat_compact_coverage(_cases[index])
 			if not bool(_sat_bake_start.valid):
 				environment["failed_coverage"] = _sat_bake_start
-				_finish("SAT compact bake activation mismatch at sample start")
+				_finish("SAT bake activation mismatch at sample start")
 				return
 		if data_bake_compare:
 			_data_bake_start = _data_bake_coverage(_cases[index])
@@ -663,9 +721,11 @@ func _process(_delta: float) -> void:
 		row["entry_prepare_us"] = _entry_prepare_us
 		row["entry_first_process_us"] = _entry_first_process_us
 		row["sat_profile_acquire_us"] = _sat_acquire_us
+		if sat_static_compare:
+			row["sat_static_acquire_us"] = _sat_static_acquire_us
 		if not bool(end_sat_coverage.valid):
 			environment["failed_coverage"] = end_sat_coverage
-			_finish("SAT compact bake activation mismatch at sample end")
+			_finish("SAT bake activation mismatch at sample end")
 			return
 	if data_bake_compare:
 		row["coverage_start"] = _data_bake_start
@@ -732,7 +792,8 @@ func _finish(reason: String) -> void:
 	result.merge({"mode": "shared_graphics_compare", "case": "comms_viewport_timing" if diagnostic_mode == 1 else ("comms_etw_trace" if diagnostic_mode == 2 else "shared_instruments"),
 		"instrumented": diagnostic_mode == 1, "interrupted": not reason.is_empty(), "error": reason,
 		"wall_us": Time.get_ticks_usec() - _start_us, "comparisons": rows.duplicate(true)}, true)
-	var directory := Report.directory().path_join("sat_compact_bake_compare") if sat_compact_compare else (Report.directory().path_join("data_compact_bake_compare" if data_compact_compare else "data_bake_compare") if data_bake_compare else "")
+	_release_sat_static()
+	var directory := Report.directory().path_join("sat_static_bake_compare") if sat_static_compare else (Report.directory().path_join("sat_compact_bake_compare") if sat_compact_compare else (Report.directory().path_join("data_compact_bake_compare" if data_compact_compare else "data_bake_compare") if data_bake_compare else ""))
 	var written := Report.write(result,directory)
 	var status := "COMPLETE" if reason.is_empty() else "INTERRUPTED: " + reason
 	if written.ok:

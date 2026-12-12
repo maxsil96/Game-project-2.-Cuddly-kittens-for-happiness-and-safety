@@ -7,13 +7,20 @@ const Draw = preload("res://ui/instrumentation/instrument_draw.gd")
 const Shell = preload("res://ui/instrumentation/shell_baked_profile.gd")
 class ProjectionObserver extends Node2D:
 	var changed: Callable
+	var _observed := Transform2D.IDENTITY
 	func _ready() -> void:
 		set_notify_transform(true)
+		_observed = get_global_transform()
 	func _notification(what: int) -> void:
-		if what == NOTIFICATION_TRANSFORM_CHANGED and changed.is_valid():
-			changed.call()
+		if what == NOTIFICATION_TRANSFORM_CHANGED and is_inside_tree():
+			# Consume the dirty global transform even when no draw uses this
+			# observer. Otherwise repeated ancestor moves can be coalesced.
+			_observed = get_global_transform()
+			if changed.is_valid():
+				changed.call()
 var _view: Control
 var _observer: ProjectionObserver
+var _backing_layer: Control
 var _state_key: Array = []
 var _owner: Control
 var _skin: Control
@@ -48,7 +55,16 @@ func install(view: Control,profile: Resource) -> bool:
 	parent.move_child(_foreground,_skin.get_index()+1)
 	_observer = ProjectionObserver.new()
 	_observer.changed = _schedule
-	_owner.add_child(_observer)
+	# Keep the observer visible independently of the swapped native
+	# painter and the hidden replay layers during geometry fallback.
+	parent.add_child(_observer)
+	_owner.item_rect_changed.connect(_schedule)
+	# The certified static register backing also owns projection events.
+	# Its transform is evaluated by the existing static painter.
+	var static_layers: Dictionary = _view.get("_static_bake_layers")
+	_backing_layer = static_layers.get("register") as Control
+	if is_instance_valid(_backing_layer) and _backing_layer.has_signal("projection_changed"):
+		_backing_layer.connect("projection_changed",_schedule)
 	_view.get_viewport().size_changed.connect(_schedule)
 	sync_context()
 	_schedule()
@@ -182,10 +198,19 @@ func release() -> void:
 		return
 	_released = true
 	_fallback("released")
+	if is_instance_valid(_owner) and _owner.item_rect_changed.is_connected(_schedule):
+		_owner.item_rect_changed.disconnect(_schedule)
+	if is_instance_valid(_backing_layer) and _backing_layer.is_connected("projection_changed",_schedule):
+		_backing_layer.disconnect("projection_changed",_schedule)
+	_backing_layer = null
 	if is_instance_valid(_observer):
 		_observer.set_notify_transform(false)
 		_observer.changed = Callable()
+		var observer_parent: Node = _observer.get_parent()
+		if observer_parent != null:
+			observer_parent.remove_child(_observer)
 		_observer.queue_free()
+	_observer = null
 	if is_instance_valid(_view) and _view.is_inside_tree() and _view.get_viewport().size_changed.is_connected(_schedule):
 		_view.get_viewport().size_changed.disconnect(_schedule)
 	for layer in [_skin,_foreground]:

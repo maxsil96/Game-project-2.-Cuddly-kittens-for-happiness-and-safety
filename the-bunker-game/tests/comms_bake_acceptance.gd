@@ -67,14 +67,19 @@ func _ready() -> void:
 		_finish("Standard mode/state or unnecessary acquisition")
 		return
 	var original_position: Vector2 = view._canvas.position
-	view._canvas.position += Vector2(7,0)
-	if not await _observe("unsupported_projection",0,12,2):
-		_finish("Geometry fallback failed")
-		return
-	view._canvas.position = original_position
-	if not await _observe("projection_recovery",20,12,2):
-		_finish("Geometry recovery failed")
-		return
+	# Two independent cycles with physics stopped, unchanged readings
+	# and no renderer toggles: recovery must be projection-event driven.
+	for i in range(2):
+		var before_refresh: int = controller._replay.refreshes
+		view._canvas.position = original_position + Vector2(7 if i == 0 else -9,0)
+		if not await _observe("unsupported_projection_%d" % (i+1),0,12,2) or int(controller._replay.refreshes) <= before_refresh or int(controller.acquisition.attempts) != attempts:
+			_finish("Geometry fallback failed: cycle "+str(i+1))
+			return
+		before_refresh = controller._replay.refreshes
+		view._canvas.position = original_position
+		if not await _observe("projection_recovery_%d" % (i+1),20,12,2) or int(controller._replay.refreshes) <= before_refresh or int(controller.acquisition.attempts) != attempts:
+			_finish("Geometry recovery failed: cycle "+str(i+1))
+			return
 	_open("satellite")
 	if not await _observe("leave_for_sat",0,12,0):
 		_finish("COMMS resources retained after SAT navigation")

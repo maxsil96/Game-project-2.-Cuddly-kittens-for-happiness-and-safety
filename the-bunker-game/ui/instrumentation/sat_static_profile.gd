@@ -87,8 +87,15 @@ static func matches(entry: Dictionary, actual: Dictionary) -> bool:
 	var t := Transform2D(actual.axis_x,actual.axis_y,actual.origin)
 	return Shell.geometry_matches(entry,t,actual.extent,false)
 
+# Desktop's unscaled native header is wider than 2048 physical pixels.
+# Keep the existing laptop/cyberdeck bound; only this desktop bank needs
+# a wider single page. Actual used extent, not the limit, is allocated.
+static func atlas_limit(physical: Vector2i) -> Vector2i:
+	return Vector2i(4096,2048) if physical == Vector2i(2560,1440) else Vector2i(2048,2048)
+
 static func regions_valid(entries: Dictionary, atlas_size: Vector2i, physical: Vector2i) -> bool:
-	if entries.size() != ROLES.size() or atlas_size.x <= 0 or atlas_size.y <= 0 or atlas_size.x > 2048 or atlas_size.y > 2048:
+	var limit := atlas_limit(physical)
+	if entries.size() != ROLES.size() or atlas_size.x <= 0 or atlas_size.y <= 0 or atlas_size.x > limit.x or atlas_size.y > limit.y:
 		return false
 	var bounds := Rect2i(Vector2i.ZERO,atlas_size)
 	var screen := Rect2i(Vector2i.ZERO,physical)

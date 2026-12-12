@@ -166,7 +166,8 @@ func _pack_static(canonical: Dictionary) -> Dictionary:
 			return {}
 		var image: Image = canonical[role].image
 		sizes.append(image.get_size())
-	var packed := Generator.pack_sizes(sizes)
+	var limit := StaticProfile.atlas_limit(_physical)
+	var packed := Generator.pack_sizes(sizes,limit.x,limit.y)
 	if packed.is_empty():
 		return {}
 	var extent: Vector2i = packed.size

@@ -633,3 +633,14 @@ static func _check_bake_diagnostic_tooling(check: Callable) -> void:
 		check.call(tool.byte_delta(left,right,true) == tool.byte_delta(left,right,false),"Chunked dense equivalence "+str(length))
 	check.call(tool.byte_delta(PackedByteArray([0]),PackedByteArray(),true) == 256,"Chunked size mismatch rejected")
 	check.call(tool.crop_delta(a,b,crop,true) == tool.crop_delta(a,b,crop,false),"Chunked image RGBA comparison equivalence")
+
+	# SAT static desktop alone needs a wider native atlas. Test bounded
+	# packing without changing the existing small-target shelf behavior.
+	var static_profile = preload("res://ui/instrumentation/sat_static_profile.gd")
+	var packer = preload("res://tests/shell_bake_generate.gd")
+	var desktop_limit: Vector2i = static_profile.atlas_limit(Vector2i(2560,1440))
+	check.call(desktop_limit == Vector2i(4096,2048) and static_profile.atlas_limit(Vector2i(1366,768)) == Vector2i(2048,2048),"SAT static desktop-only atlas bound")
+	var native_header: Array[Vector2i] = [Vector2i(2385,102)]
+	check.call(packer.pack_sizes(native_header).is_empty() and not packer.pack_sizes(native_header,desktop_limit.x,desktop_limit.y).is_empty(),"Wide native SAT header uses desktop bound")
+	var oversized: Array[Vector2i] = [Vector2i(4096,102)]
+	check.call(packer.pack_sizes(oversized,desktop_limit.x,desktop_limit.y).is_empty(),"Desktop SAT bound still rejects padded overflow")

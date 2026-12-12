@@ -24,7 +24,7 @@ metadata/sources = {
 "res://ui/instrumentation/sat_compact_profile.gd": "e87c3264080eb34af1a8de69c97ce6fc14df471ef7752137754f246bd9fbdd7b",
 "res://ui/instrumentation/sat_detail_profile.gd": "967d626a89c5928d238a2ea10fc4e1e2e6bc6a9b9ca164031f43048a5299c5bf",
 "res://ui/instrumentation/sat_detail_replay.gd": "e2ba1b78b74245a22cfba12d5a842e319051592b73efcc100da5f112bb289719",
-"res://ui/instrumentation/sat_static_profile.gd": "3523814496adfed9c467bb9812f2e74b77472002533806ce6d00fdab6144bd39",
+"res://ui/instrumentation/sat_static_profile.gd": "2b642933506941b2708cd3fc7230eaaea04a2434cb2d6b5359192ebe0cefec8d",
 "res://ui/instrumentation/sat_static_replay.gd": "7fbcf307ca1eaea9b3516322185366f459a2a155246e0640c599efefaf3a520a",
 "res://ui/instrumentation/shell_baked_profile.gd": "00d96efe0aacde4e43c6b762c16ceb48364b55f3d920d371a38449a64f5fb918",
 "res://ui/main.gd": "a1b5a12db6200ea742c3e7c8821d0512e557e999d378a6579926800a6056c3d1",

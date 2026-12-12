@@ -22,6 +22,7 @@ var _output := ""
 var _report := {}
 var _complete := false
 var _error := ""
+var _alignment_textures := {}
 
 func _ready() -> void:
 	if DisplayServer.get_name() == "headless" or Engine.is_embedded_in_editor() or RenderingServer.get_current_rendering_method() != "gl_compatibility":
@@ -275,7 +276,7 @@ func _metadata(palette: String,packed: Dictionary) -> Dictionary:
 	return {"schema":Profile.SCHEMA,"driver":_driver,"physical":_physical,"logical":_logical,"palette":palette,
 		"sources":_report.sources,"atlas_size":packed.extent,"entries":packed.entries}
 
-func _compare(palette: String,context: String,groups: Array,profile: Resource) -> bool:
+func _compare(palette: String,context: String,groups: Array,profile: Resource,treatment: String = "") -> bool:
 	_view.set_static_bake_profile(null)
 	var native := await _capture(_timing.comparison_frames)
 	if native == null or not _fixed_shell():
@@ -293,6 +294,11 @@ func _compare(palette: String,context: String,groups: Array,profile: Resource) -
 			roles.append(role)
 			crops.append(actual.crop)
 	_view.set_static_bake_profile(profile,groups)
+	if not treatment.is_empty() and treatment != "current":
+		if not _install_alignment_treatment(profile,groups,treatment):
+			_view.set_static_bake_profile(null)
+			_error = "Alignment treatment install rejected: "+treatment
+			return false
 	var first := await _capture(1)
 	var first_status := _view.static_bake_status()
 	var settled := await _capture(_timing.comparison_frames)
@@ -312,10 +318,17 @@ func _compare(palette: String,context: String,groups: Array,profile: Resource) -
 	_timing.record("pixel_compare",begin)
 	var passed := outside and first_max <= 1 and settled_max <= 1 and int(first_status.baked) == roles.size() and int(first_status.total) == roles.size() and int(settled_status.baked) == roles.size() and int(settled_status.total) == roles.size() and fixed
 	var row := {"palette":palette,"context":context,"groups":groups,"roles":deltas,"first_max_delta":first_max,"settled_max_delta":settled_max,"outside_exact":outside,"first_coverage":first_status,"settled_coverage":settled_status,"shell":_fixture.app._baked_rendering_status(),"passed":passed}
-	if not passed:
-		row["failure_artifacts"] = _save_failure_images(native,first,settled,profile,roles,crops,deltas,outside)
-	_report.cases.append(row)
-	_write_report()
+	if treatment.is_empty():
+		if not passed:
+			row["failure_artifacts"] = _save_failure_images(native,first,settled,profile,roles,crops,deltas,outside)
+		_report.cases.append(row)
+		_write_report()
+	else:
+		row["treatment"] = treatment
+		row["diagnostic_only"] = true
+		if not passed:
+			row["failure_artifacts"] = _save_failure_images(native,first,settled,profile,roles,crops,deltas,outside,"alignment_%s_" % treatment)
+		_report.alignment_cases.append(row)
 	_view.set_static_bake_profile(null)
 	if not passed:
 		_error = "Framebuffer/coverage mismatch"
@@ -324,7 +337,7 @@ func _compare(palette: String,context: String,groups: Array,profile: Resource) -
 # Keep exact diagnostic crops on rejection only, plus the actual atlas
 # region. This makes line-order, sampling and foreground discrepancies
 # distinguishable from a bare maximum delta in the next report.
-func _save_failure_images(native: Image,first: Image,settled: Image,profile: Resource,roles: Array,crops: Array[Rect2i],deltas: Dictionary,outside: bool) -> Array:
+func _save_failure_images(native: Image,first: Image,settled: Image,profile: Resource,roles: Array,crops: Array[Rect2i],deltas: Dictionary,outside: bool,prefix: String = "failure_") -> Array:
 	var files := []
 	var atlas: Texture2D = profile.get_meta("atlas")
 	var atlas_image := atlas.get_image()
@@ -334,7 +347,7 @@ func _save_failure_images(native: Image,first: Image,settled: Image,profile: Res
 		var delta: Array = deltas[role]
 		if delta[0] <= 1 and delta[1] <= 1:
 			continue
-		var stem := "failure_%03d_%s" % [_report.cases.size(),role.replace("/","_")]
+		var stem := prefix+"%03d_%s" % [_report.cases.size(),role.replace("/","_")]
 		var images := {"native":native,"first":first,"settled":settled}
 		for key in images:
 			var image: Image = images[key]
@@ -351,7 +364,7 @@ func _save_failure_images(native: Image,first: Image,settled: Image,profile: Res
 		for pair in [["native",native],["first",first],["settled",settled]]:
 			var image: Image = pair[1]
 			if image != null:
-				var name := "failure_%03d_full_%s.png" % [_report.cases.size(),pair[0]]
+				var name := prefix+"%03d_full_%s.png" % [_report.cases.size(),pair[0]]
 				if image.save_png(_output.path_join(name)) == OK:
 					files.append(name)
 	return files
@@ -385,6 +398,92 @@ func _transient_profile(palette: String,packed: Dictionary) -> Resource:
 	profile.set_meta("atlas",ImageTexture.create_from_image(packed.image))
 	return profile
 
+# Failure-only, transient diagnostic. Never changes the ordinary replay
+# implementation or the accepted case rows; the original failure remains.
+func _install_alignment_treatment(profile: Resource,groups: Array,treatment: String) -> bool:
+	_alignment_textures.clear()
+	var atlas: Texture2D = profile.get_meta("atlas")
+	var entries: Dictionary = profile.get_meta("entries",{})
+	if treatment == "standalone":
+		var image := atlas.get_image()
+		if image == null or image.is_empty():
+			return false
+		for group in groups:
+			for role in Profile.roles_for(group):
+				var region: Rect2i = entries[role].region
+				_alignment_textures[role] = ImageTexture.create_from_image(image.get_region(region))
+	for group in groups:
+		var layer: Control = _view._static_bake_layers.get(group)
+		if not is_instance_valid(layer):
+			return false
+		var original := Callable(_view,"_draw_static_bake_layer").bind(group,layer)
+		if not layer.draw.is_connected(original):
+			return false
+		layer.draw.disconnect(original)
+		layer.draw.connect(_paint_alignment.bind(group,layer,profile,treatment))
+		layer.queue_redraw()
+	return true
+
+func _paint_alignment(group: String,layer: Control,profile: Resource,treatment: String) -> void:
+	var target := Profile.owner(_view,group)
+	var commands: Array = _view._static_bake_commands(group,target)
+	var roles := Profile.roles_for(group)
+	for role in roles:
+		_view._static_bake_results[role] = "baked" if not commands.is_empty() else "procedural"
+	if commands.is_empty():
+		return
+	_view._draw_bay_fill(layer,group)
+	var atlas: Texture2D = profile.get_meta("atlas")
+	var inverse := Profile.Shell.project(layer).affine_inverse()
+	layer.draw_set_transform_matrix(inverse)
+	for i in range(commands.size()):
+		var dest: Rect2 = commands[i][0]
+		var region: Rect2 = commands[i][1]
+		match treatment:
+			"standalone":
+				var texture: Texture2D = _alignment_textures[roles[i]]
+				layer.draw_texture_rect(texture,dest,false)
+			"polygon":
+				var extent := atlas.get_size()
+				var points := PackedVector2Array([dest.position,Vector2(dest.end.x,dest.position.y),dest.end,Vector2(dest.position.x,dest.end.y)])
+				var uv := PackedVector2Array([region.position/extent,Vector2(region.end.x,region.position.y)/extent,region.end/extent,Vector2(region.position.x,region.end.y)/extent])
+				layer.draw_polygon(points,PackedColorArray([Color.WHITE]),uv,atlas)
+			"phase_left":
+				dest.position.x -= 0.5
+				layer.draw_texture_rect_region(atlas,dest,region,Color.WHITE,false,true)
+			"phase_right":
+				dest.position.x += 0.5
+				layer.draw_texture_rect_region(atlas,dest,region,Color.WHITE,false,true)
+			_:
+				layer.draw_texture_rect_region(atlas,dest,region,Color.WHITE,false,true)
+	layer.draw_set_transform_matrix(Transform2D.IDENTITY)
+
+func _alignment_diagnose(palette: String,context: String,failed_group: String,profile: Resource) -> void:
+	_report["alignment_cases"] = []
+	_report["alignment_geometry"] = {}
+	var entries: Dictionary = profile.get_meta("entries",{})
+	var atlas: Texture2D = profile.get_meta("atlas")
+	_report["alignment_atlas_size"] = str(atlas.get_size())
+	for role in Profile.ROLES:
+		var owner := Profile.owner(_view,Profile.group_for(role))
+		var actual := Profile.geometry(_view,role)
+		_report.alignment_geometry[role] = {"owner_transform":str(owner.get_global_transform_with_canvas()),"projected_transform":str(Profile.Shell.project(owner)),"rect":str(actual.get("rect")),"crop":str(actual.get("crop")),"origin":str(actual.get("origin")),"region":str(entries.get(role,{}).get("region"))}
+	# Screen every other owner with the current treatment, even after the
+	# first rejection. Then isolate atlas-vs-standalone, rectangle-vs-quad
+	# and horizontal sampling phase on at most two failed owners.
+	var failed: Array = [failed_group]
+	for group in Profile.GROUPS:
+		if group == failed_group:
+			continue
+		print("COMMS ALIGNMENT SCREEN: ",group)
+		if not await _compare(palette,context,[group],profile,"current"):
+			failed.append(group)
+	for group in failed.slice(0,2):
+		for treatment in ["standalone","polygon","phase_left","phase_right"]:
+			print("COMMS ALIGNMENT TEST: ",group," / ",treatment)
+			await _compare(palette,context,[group],profile,treatment)
+	_alignment_textures.clear()
+
 func _verify_context(palette: String,context: String,profile: Resource) -> bool:
 	print("COMMS STATIC VERIFY: ",palette," / ",context)
 	if not await _prepare(palette,context):
@@ -393,7 +492,10 @@ func _verify_context(palette: String,context: String,profile: Resource) -> bool:
 	if _timing.tier != "quick" or context == "standard":
 		for group in Profile.GROUPS:
 			if not await _compare(palette,context,[group],profile):
-				_error = "Single-owner replay rejected: "+palette+" / "+context+" / "+group+" / "+_error
+				var rejection := "Single-owner replay rejected: "+palette+" / "+context+" / "+group+" / "+_error
+				if probe_only and _timing.tier == "quick" and context == "standard" and not _report.cases.is_empty() and not bool(_report.cases.back().passed):
+					await _alignment_diagnose(palette,context,group,profile)
+				_error = rejection
 				return false
 	if not await _compare(palette,context,Profile.GROUPS,profile):
 		_error = "Combined replay rejected: "+palette+" / "+context+" / "+_error

@@ -1,0 +1,6137 @@
+{
+	"case": "shared_instruments",
+	"compact_policy": "verified compact bank fixed baked in both treatments",
+	"comparisons": [
+		{
+			"advanced_seconds": 4,
+			"canvas_draw_calls_max": 298,
+			"canvas_draw_calls_mean": 298.0,
+			"canvas_objects_mean": 2364.0,
+			"canvas_primitives_mean": 4586.0,
+			"canvas_samples": 13,
+			"comms_context": {
+				"page": "satellite",
+				"target": "SAT-01"
+			},
+			"coverage_end": {
+				"sat_compact": {
+					"baked": 11,
+					"counts": {
+						"baked": 11
+					},
+					"total": 11
+				},
+				"sat_detail": {
+					"baked": 0,
+					"counts": {
+						"procedural": 13
+					},
+					"total": 13
+				},
+				"sat_static": {
+					"baked": 7,
+					"counts": {
+						"baked": 7
+					},
+					"groups": {
+						"console": "baked",
+						"face": "baked",
+						"sky_grid": "baked"
+					},
+					"total": 7
+				},
+				"shell": {
+					"baked": 12,
+					"counts": {
+						"baked": 12
+					},
+					"requested": true,
+					"total": 12
+				},
+				"valid": true
+			},
+			"coverage_start": {
+				"sat_compact": {
+					"baked": 11,
+					"counts": {
+						"baked": 11
+					},
+					"total": 11
+				},
+				"sat_detail": {
+					"baked": 0,
+					"counts": {
+						"procedural": 13
+					},
+					"total": 13
+				},
+				"sat_static": {
+					"baked": 7,
+					"counts": {
+						"baked": 7
+					},
+					"groups": {
+						"console": "baked",
+						"face": "baked",
+						"sky_grid": "baked"
+					},
+					"total": 7
+				},
+				"shell": {
+					"baked": 12,
+					"counts": {
+						"baked": 12
+					},
+					"requested": true,
+					"total": 12
+				},
+				"valid": true
+			},
+			"entry_first_process_us": 422507,
+			"entry_prepare_us": 228361,
+			"frames": 201,
+			"frozen": false,
+			"long_range": false,
+			"max_gap_us": 53261,
+			"mean_fps": 50.1602007006956,
+			"p50_us": 18550,
+			"p95_us": 21657,
+			"p99_us": 50583,
+			"page": "sat_ctrl_01",
+			"publications": 4,
+			"rate": 1,
+			"repeat": 1,
+			"sample_end_unix_seconds": 1797054281.127,
+			"sample_start_unix_seconds": 1797054277.119,
+			"sample_us": 4000000,
+			"sat_compact_baked": true,
+			"sat_detail_acquire_us": 0,
+			"sat_detail_baked": false,
+			"sat_profile_acquire_us": 51440,
+			"sat_static_acquire_us": 63858,
+			"sat_static_baked": true,
+			"shell_geometry": {
+				"buttons": [
+					{
+						"canvas_transform": "[X: (1.0, 0.0), Y: (0.0, 1.0), O: (8.0, 557.0)]",
+						"screen_transform": "[X: (1.0, 0.0), Y: (0.0, 1.0), O: (8.0, 557.0)]",
+						"size": [
+							145.0,
+							38.0
+						],
+						"skin": "baked",
+						"vertical": false
+					},
+					{
+						"canvas_transform": "[X: (1.0, 0.0), Y: (0.0, 1.0), O: (158.0, 557.0)]",
+						"screen_transform": "[X: (1.0, 0.0), Y: (0.0, 1.0), O: (158.0, 557.0)]",
+						"size": [
+							146.0,
+							38.0
+						],
+						"skin": "baked",
+						"vertical": false
+					},
+					{
+						"canvas_transform": "[X: (1.0, 0.0), Y: (0.0, 1.0), O: (309.0, 557.0)]",
+						"screen_transform": "[X: (1.0, 0.0), Y: (0.0, 1.0), O: (309.0, 557.0)]",
+						"size": [
+							146.0,
+							38.0
+						],
+						"skin": "baked",
+						"vertical": false
+					},
+					{
+						"canvas_transform": "[X: (1.0, 0.0), Y: (0.0, 1.0), O: (460.0, 557.0)]",
+						"screen_transform": "[X: (1.0, 0.0), Y: (0.0, 1.0), O: (460.0, 557.0)]",
+						"size": [
+							146.0,
+							38.0
+						],
+						"skin": "baked",
+						"vertical": false
+					},
+					{
+						"canvas_transform": "[X: (1.0, 0.0), Y: (0.0, 1.0), O: (611.0, 557.0)]",
+						"screen_transform": "[X: (1.0, 0.0), Y: (0.0, 1.0), O: (611.0, 557.0)]",
+						"size": [
+							146.0,
+							38.0
+						],
+						"skin": "baked",
+						"vertical": false
+					},
+					{
+						"canvas_transform": "[X: (1.0, 0.0), Y: (0.0, 1.0), O: (762.0, 557.0)]",
+						"screen_transform": "[X: (1.0, 0.0), Y: (0.0, 1.0), O: (762.0, 557.0)]",
+						"size": [
+							146.0,
+							38.0
+						],
+						"skin": "baked",
+						"vertical": false
+					},
+					{
+						"canvas_transform": "[X: (1.0, 0.0), Y: (0.0, 1.0), O: (913.0, 557.0)]",
+						"screen_transform": "[X: (1.0, 0.0), Y: (0.0, 1.0), O: (913.0, 557.0)]",
+						"size": [
+							146.0,
+							38.0
+						],
+						"skin": "baked",
+						"vertical": false
+					},
+					{
+						"canvas_transform": "[X: (1.0, 0.0), Y: (0.0, 1.0), O: (1042.0, 166.5)]",
+						"screen_transform": "[X: (1.0, 0.0), Y: (0.0, 1.0), O: (1042.0, 166.5)]",
+						"size": [
+							23.0,
+							69.0
+						],
+						"skin": "baked",
+						"vertical": true
+					},
+					{
+						"canvas_transform": "[X: (1.0, 0.0), Y: (0.0, 1.0), O: (1042.0, 265.5)]",
+						"screen_transform": "[X: (1.0, 0.0), Y: (0.0, 1.0), O: (1042.0, 265.5)]",
+						"size": [
+							23.0,
+							69.0
+						],
+						"skin": "baked",
+						"vertical": true
+					},
+					{
+						"canvas_transform": "[X: (1.0, 0.0), Y: (0.0, 1.0), O: (1042.0, 364.5)]",
+						"screen_transform": "[X: (1.0, 0.0), Y: (0.0, 1.0), O: (1042.0, 364.5)]",
+						"size": [
+							23.0,
+							69.0
+						],
+						"skin": "baked",
+						"vertical": true
+					}
+				],
+				"compact": [
+					{
+						"canvas_transform": "[X: (1.0, 0.0), Y: (0.0, 1.0), O: (8.0, 495.0)]",
+						"size": [
+							933.0,
+							38.0
+						],
+						"skin": "baked"
+					},
+					{
+						"canvas_transform": "[X: (1.0, 0.0), Y: (0.0, 1.0), O: (947.0, 495.0)]",
+						"size": [
+							112.0,
+							38.0
+						],
+						"skin": "baked"
+					}
+				],
+				"viewport_final_transform": "[X: (1.280225, 0.0), Y: (0.0, 1.28), O: (0.0, 0.0)]",
+				"viewport_screen_transform": "[X: (1.280225, 0.0), Y: (0.0, 1.28), O: (0.0, 0.0)]"
+			},
+			"shell_geometry_end": {
+				"buttons": [
+					{
+						"canvas_transform": "[X: (1.0, 0.0), Y: (0.0, 1.0), O: (8.0, 557.0)]",
+						"screen_transform": "[X: (1.0, 0.0), Y: (0.0, 1.0), O: (8.0, 557.0)]",
+						"size": [
+							145.0,
+							38.0
+						],
+						"skin": "baked",
+						"vertical": false
+					},
+					{
+						"canvas_transform": "[X: (1.0, 0.0), Y: (0.0, 1.0), O: (158.0, 557.0)]",
+						"screen_transform": "[X: (1.0, 0.0), Y: (0.0, 1.0), O: (158.0, 557.0)]",
+						"size": [
+							146.0,
+							38.0
+						],
+						"skin": "baked",
+						"vertical": false
+					},
+					{
+						"canvas_transform": "[X: (1.0, 0.0), Y: (0.0, 1.0), O: (309.0, 557.0)]",
+						"screen_transform": "[X: (1.0, 0.0), Y: (0.0, 1.0), O: (309.0, 557.0)]",
+						"size": [
+							146.0,
+							38.0
+						],
+						"skin": "baked",
+						"vertical": false
+					},
+					{
+						"canvas_transform": "[X: (1.0, 0.0), Y: (0.0, 1.0), O: (460.0, 557.0)]",
+						"screen_transform": "[X: (1.0, 0.0), Y: (0.0, 1.0), O: (460.0, 557.0)]",
+						"size": [
+							146.0,
+							38.0
+						],
+						"skin": "baked",
+						"vertical": false
+					},
+					{
+						"canvas_transform": "[X: (1.0, 0.0), Y: (0.0, 1.0), O: (611.0, 557.0)]",
+						"screen_transform": "[X: (1.0, 0.0), Y: (0.0, 1.0), O: (611.0, 557.0)]",
+						"size": [
+							146.0,
+							38.0
+						],
+						"skin": "baked",
+						"vertical": false
+					},
+					{
+						"canvas_transform": "[X: (1.0, 0.0), Y: (0.0, 1.0), O: (762.0, 557.0)]",
+						"screen_transform": "[X: (1.0, 0.0), Y: (0.0, 1.0), O: (762.0, 557.0)]",
+						"size": [
+							146.0,
+							38.0
+						],
+						"skin": "baked",
+						"vertical": false
+					},
+					{
+						"canvas_transform": "[X: (1.0, 0.0), Y: (0.0, 1.0), O: (913.0, 557.0)]",
+						"screen_transform": "[X: (1.0, 0.0), Y: (0.0, 1.0), O: (913.0, 557.0)]",
+						"size": [
+							146.0,
+							38.0
+						],
+						"skin": "baked",
+						"vertical": false
+					},
+					{
+						"canvas_transform": "[X: (1.0, 0.0), Y: (0.0, 1.0), O: (1042.0, 166.5)]",
+						"screen_transform": "[X: (1.0, 0.0), Y: (0.0, 1.0), O: (1042.0, 166.5)]",
+						"size": [
+							23.0,
+							69.0
+						],
+						"skin": "baked",
+						"vertical": true
+					},
+					{
+						"canvas_transform": "[X: (1.0, 0.0), Y: (0.0, 1.0), O: (1042.0, 265.5)]",
+						"screen_transform": "[X: (1.0, 0.0), Y: (0.0, 1.0), O: (1042.0, 265.5)]",
+						"size": [
+							23.0,
+							69.0
+						],
+						"skin": "baked",
+						"vertical": true
+					},
+					{
+						"canvas_transform": "[X: (1.0, 0.0), Y: (0.0, 1.0), O: (1042.0, 364.5)]",
+						"screen_transform": "[X: (1.0, 0.0), Y: (0.0, 1.0), O: (1042.0, 364.5)]",
+						"size": [
+							23.0,
+							69.0
+						],
+						"skin": "baked",
+						"vertical": true
+					}
+				],
+				"compact": [
+					{
+						"canvas_transform": "[X: (1.0, 0.0), Y: (0.0, 1.0), O: (8.0, 495.0)]",
+						"size": [
+							933.0,
+							38.0
+						],
+						"skin": "baked"
+					},
+					{
+						"canvas_transform": "[X: (1.0, 0.0), Y: (0.0, 1.0), O: (947.0, 495.0)]",
+						"size": [
+							112.0,
+							38.0
+						],
+						"skin": "baked"
+					}
+				],
+				"viewport_final_transform": "[X: (1.280225, 0.0), Y: (0.0, 1.28), O: (0.0, 0.0)]",
+				"viewport_screen_transform": "[X: (1.280225, 0.0), Y: (0.0, 1.28), O: (0.0, 0.0)]"
+			},
+			"wall_us": 4007161
+		},
+		{
+			"advanced_seconds": 4,
+			"canvas_draw_calls_max": 263,
+			"canvas_draw_calls_mean": 263.0,
+			"canvas_objects_mean": 2293.0,
+			"canvas_primitives_mean": 4432.0,
+			"canvas_samples": 15,
+			"comms_context": {
+				"page": "satellite",
+				"target": "SAT-01"
+			},
+			"coverage_end": {
+				"sat_compact": {
+					"baked": 11,
+					"counts": {
+						"baked": 11
+					},
+					"total": 11
+				},
+				"sat_detail": {
+					"baked": 13,
+					"counts": {
+						"baked": 13
+					},
+					"roles": {
+						"azimuth": "baked",
+						"condition_0": "baked",
+						"condition_1": "baked",
+						"condition_2": "baked",
+						"condition_3": "baked",
+						"condition_4": "baked",
+						"elevation": "baked",
+						"heat_anti_ice": "baked",
+						"heat_de_ice": "baked",
+						"heat_off": "baked",
+						"noise": "baked",
+						"signal": "baked",
+						"snr": "baked"
+					},
+					"total": 13
+				},
+				"sat_static": {
+					"baked": 7,
+					"counts": {
+						"baked": 7
+					},
+					"groups": {
+						"console": "baked",
+						"face": "baked",
+						"sky_grid": "baked"
+					},
+					"total": 7
+				},
+				"shell": {
+					"baked": 12,
+					"counts": {
+						"baked": 12
+					},
+					"requested": true,
+					"total": 12
+				},
+				"valid": true
+			},
+			"coverage_start": {
+				"sat_compact": {
+					"baked": 11,
+					"counts": {
+						"baked": 11
+					},
+					"total": 11
+				},
+				"sat_detail": {
+					"baked": 13,
+					"counts": {
+						"baked": 13
+					},
+					"roles": {
+						"azimuth": "baked",
+						"condition_0": "baked",
+						"condition_1": "baked",
+						"condition_2": "baked",
+						"condition_3": "baked",
+						"condition_4": "baked",
+						"elevation": "baked",
+						"heat_anti_ice": "baked",
+						"heat_de_ice": "baked",
+						"heat_off": "baked",
+						"noise": "baked",
+						"signal": "baked",
+						"snr": "baked"
+					},
+					"total": 13
+				},
+				"sat_static": {
+					"baked": 7,
+					"counts": {
+						"baked": 7
+					},
+					"groups": {
+						"console": "baked",
+						"face": "baked",
+						"sky_grid": "baked"
+					},
+					"total": 7
+				},
+				"shell": {
+					"baked": 12,
+					"counts": {
+						"baked": 12
+					},
+					"requested": true,
+					"total": 12
+				},
+				"valid": true
+			},
+			"entry_first_process_us": 388301,
+			"entry_prepare_us": 272430,
+			"frames": 231,
+			"frozen": false,
+			"long_range": false,
+			"max_gap_us": 50750,
+			"mean_fps": 57.197812319864,
+			"p50_us": 16191,
+			"p95_us": 20371,
+			"p99_us": 48736,
+			"page": "sat_ctrl_01",
+			"publications": 4,
+			"rate": 1,
+			"repeat": 1,
+			"sample_end_unix_seconds": 1797054287.57,
+			"sample_start_unix_seconds": 1797054283.529,
+			"sample_us": 4000000,
+			"sat_compact_baked": true,
+			"sat_detail_acquire_us": 42540,
+			"sat_detail_baked": true,
+			"sat_profile_acquire_us": 52024,
+			"sat_static_acquire_us": 63321,
+			"sat_static_baked": true,
+			"shell_geometry": {
+				"buttons": [
+					{
+						"canvas_transform": "[X: (1.0, 0.0), Y: (0.0, 1.0), O: (8.0, 557.0)]",
+						"screen_transform": "[X: (1.0, 0.0), Y: (0.0, 1.0), O: (8.0, 557.0)]",
+						"size": [
+							145.0,
+							38.0
+						],
+						"skin": "baked",
+						"vertical": false
+					},
+					{
+						"canvas_transform": "[X: (1.0, 0.0), Y: (0.0, 1.0), O: (158.0, 557.0)]",
+						"screen_transform": "[X: (1.0, 0.0), Y: (0.0, 1.0), O: (158.0, 557.0)]",
+						"size": [
+							146.0,
+							38.0
+						],
+						"skin": "baked",
+						"vertical": false
+					},
+					{
+						"canvas_transform": "[X: (1.0, 0.0), Y: (0.0, 1.0), O: (309.0, 557.0)]",
+						"screen_transform": "[X: (1.0, 0.0), Y: (0.0, 1.0), O: (309.0, 557.0)]",
+						"size": [
+							146.0,
+							38.0
+						],
+						"skin": "baked",
+						"vertical": false
+					},
+					{
+						"canvas_transform": "[X: (1.0, 0.0), Y: (0.0, 1.0), O: (460.0, 557.0)]",
+						"screen_transform": "[X: (1.0, 0.0), Y: (0.0, 1.0), O: (460.0, 557.0)]",
+						"size": [
+							146.0,
+							38.0
+						],
+						"skin": "baked",
+						"vertical": false
+					},
+					{
+						"canvas_transform": "[X: (1.0, 0.0), Y: (0.0, 1.0), O: (611.0, 557.0)]",
+						"screen_transform": "[X: (1.0, 0.0), Y: (0.0, 1.0), O: (611.0, 557.0)]",
+						"size": [
+							146.0,
+							38.0
+						],
+						"skin": "baked",
+						"vertical": false
+					},
+					{
+						"canvas_transform": "[X: (1.0, 0.0), Y: (0.0, 1.0), O: (762.0, 557.0)]",
+						"screen_transform": "[X: (1.0, 0.0), Y: (0.0, 1.0), O: (762.0, 557.0)]",
+						"size": [
+							146.0,
+							38.0
+						],
+						"skin": "baked",
+						"vertical": false
+					},
+					{
+						"canvas_transform": "[X: (1.0, 0.0), Y: (0.0, 1.0), O: (913.0, 557.0)]",
+						"screen_transform": "[X: (1.0, 0.0), Y: (0.0, 1.0), O: (913.0, 557.0)]",
+						"size": [
+							146.0,
+							38.0
+						],
+						"skin": "baked",
+						"vertical": false
+					},
+					{
+						"canvas_transform": "[X: (1.0, 0.0), Y: (0.0, 1.0), O: (1042.0, 166.5)]",
+						"screen_transform": "[X: (1.0, 0.0), Y: (0.0, 1.0), O: (1042.0, 166.5)]",
+						"size": [
+							23.0,
+							69.0
+						],
+						"skin": "baked",
+						"vertical": true
+					},
+					{
+						"canvas_transform": "[X: (1.0, 0.0), Y: (0.0, 1.0), O: (1042.0, 265.5)]",
+						"screen_transform": "[X: (1.0, 0.0), Y: (0.0, 1.0), O: (1042.0, 265.5)]",
+						"size": [
+							23.0,
+							69.0
+						],
+						"skin": "baked",
+						"vertical": true
+					},
+					{
+						"canvas_transform": "[X: (1.0, 0.0), Y: (0.0, 1.0), O: (1042.0, 364.5)]",
+						"screen_transform": "[X: (1.0, 0.0), Y: (0.0, 1.0), O: (1042.0, 364.5)]",
+						"size": [
+							23.0,
+							69.0
+						],
+						"skin": "baked",
+						"vertical": true
+					}
+				],
+				"compact": [
+					{
+						"canvas_transform": "[X: (1.0, 0.0), Y: (0.0, 1.0), O: (8.0, 495.0)]",
+						"size": [
+							933.0,
+							38.0
+						],
+						"skin": "baked"
+					},
+					{
+						"canvas_transform": "[X: (1.0, 0.0), Y: (0.0, 1.0), O: (947.0, 495.0)]",
+						"size": [
+							112.0,
+							38.0
+						],
+						"skin": "baked"
+					}
+				],
+				"viewport_final_transform": "[X: (1.280225, 0.0), Y: (0.0, 1.28), O: (0.0, 0.0)]",
+				"viewport_screen_transform": "[X: (1.280225, 0.0), Y: (0.0, 1.28), O: (0.0, 0.0)]"
+			},
+			"shell_geometry_end": {
+				"buttons": [
+					{
+						"canvas_transform": "[X: (1.0, 0.0), Y: (0.0, 1.0), O: (8.0, 557.0)]",
+						"screen_transform": "[X: (1.0, 0.0), Y: (0.0, 1.0), O: (8.0, 557.0)]",
+						"size": [
+							145.0,
+							38.0
+						],
+						"skin": "baked",
+						"vertical": false
+					},
+					{
+						"canvas_transform": "[X: (1.0, 0.0), Y: (0.0, 1.0), O: (158.0, 557.0)]",
+						"screen_transform": "[X: (1.0, 0.0), Y: (0.0, 1.0), O: (158.0, 557.0)]",
+						"size": [
+							146.0,
+							38.0
+						],
+						"skin": "baked",
+						"vertical": false
+					},
+					{
+						"canvas_transform": "[X: (1.0, 0.0), Y: (0.0, 1.0), O: (309.0, 557.0)]",
+						"screen_transform": "[X: (1.0, 0.0), Y: (0.0, 1.0), O: (309.0, 557.0)]",
+						"size": [
+							146.0,
+							38.0
+						],
+						"skin": "baked",
+						"vertical": false
+					},
+					{
+						"canvas_transform": "[X: (1.0, 0.0), Y: (0.0, 1.0), O: (460.0, 557.0)]",
+						"screen_transform": "[X: (1.0, 0.0), Y: (0.0, 1.0), O: (460.0, 557.0)]",
+						"size": [
+							146.0,
+							38.0
+						],
+						"skin": "baked",
+						"vertical": false
+					},
+					{
+						"canvas_transform": "[X: (1.0, 0.0), Y: (0.0, 1.0), O: (611.0, 557.0)]",
+						"screen_transform": "[X: (1.0, 0.0), Y: (0.0, 1.0), O: (611.0, 557.0)]",
+						"size": [
+							146.0,
+							38.0
+						],
+						"skin": "baked",
+						"vertical": false
+					},
+					{
+						"canvas_transform": "[X: (1.0, 0.0), Y: (0.0, 1.0), O: (762.0, 557.0)]",
+						"screen_transform": "[X: (1.0, 0.0), Y: (0.0, 1.0), O: (762.0, 557.0)]",
+						"size": [
+							146.0,
+							38.0
+						],
+						"skin": "baked",
+						"vertical": false
+					},
+					{
+						"canvas_transform": "[X: (1.0, 0.0), Y: (0.0, 1.0), O: (913.0, 557.0)]",
+						"screen_transform": "[X: (1.0, 0.0), Y: (0.0, 1.0), O: (913.0, 557.0)]",
+						"size": [
+							146.0,
+							38.0
+						],
+						"skin": "baked",
+						"vertical": false
+					},
+					{
+						"canvas_transform": "[X: (1.0, 0.0), Y: (0.0, 1.0), O: (1042.0, 166.5)]",
+						"screen_transform": "[X: (1.0, 0.0), Y: (0.0, 1.0), O: (1042.0, 166.5)]",
+						"size": [
+							23.0,
+							69.0
+						],
+						"skin": "baked",
+						"vertical": true
+					},
+					{
+						"canvas_transform": "[X: (1.0, 0.0), Y: (0.0, 1.0), O: (1042.0, 265.5)]",
+						"screen_transform": "[X: (1.0, 0.0), Y: (0.0, 1.0), O: (1042.0, 265.5)]",
+						"size": [
+							23.0,
+							69.0
+						],
+						"skin": "baked",
+						"vertical": true
+					},
+					{
+						"canvas_transform": "[X: (1.0, 0.0), Y: (0.0, 1.0), O: (1042.0, 364.5)]",
+						"screen_transform": "[X: (1.0, 0.0), Y: (0.0, 1.0), O: (1042.0, 364.5)]",
+						"size": [
+							23.0,
+							69.0
+						],
+						"skin": "baked",
+						"vertical": true
+					}
+				],
+				"compact": [
+					{
+						"canvas_transform": "[X: (1.0, 0.0), Y: (0.0, 1.0), O: (8.0, 495.0)]",
+						"size": [
+							933.0,
+							38.0
+						],
+						"skin": "baked"
+					},
+					{
+						"canvas_transform": "[X: (1.0, 0.0), Y: (0.0, 1.0), O: (947.0, 495.0)]",
+						"size": [
+							112.0,
+							38.0
+						],
+						"skin": "baked"
+					}
+				],
+				"viewport_final_transform": "[X: (1.280225, 0.0), Y: (0.0, 1.28), O: (0.0, 0.0)]",
+				"viewport_screen_transform": "[X: (1.280225, 0.0), Y: (0.0, 1.28), O: (0.0, 0.0)]"
+			},
+			"wall_us": 4038616
+		},
+		{
+			"advanced_seconds": 0,
+			"canvas_draw_calls_max": 298,
+			"canvas_draw_calls_mean": 298.0,
+			"canvas_objects_mean": 2367.0,
+			"canvas_primitives_mean": 4592.0,
+			"canvas_samples": 14,
+			"comms_context": {
+				"page": "satellite",
+				"target": "SAT-01"
+			},
+			"coverage_end": {
+				"sat_compact": {
+					"baked": 11,
+					"counts": {
+						"baked": 11
+					},
+					"total": 11
+				},
+				"sat_detail": {
+					"baked": 0,
+					"counts": {
+						"procedural": 13
+					},
+					"total": 13
+				},
+				"sat_static": {
+					"baked": 7,
+					"counts": {
+						"baked": 7
+					},
+					"groups": {
+						"console": "baked",
+						"face": "baked",
+						"sky_grid": "baked"
+					},
+					"total": 7
+				},
+				"shell": {
+					"baked": 12,
+					"counts": {
+						"baked": 12
+					},
+					"requested": true,
+					"total": 12
+				},
+				"valid": true
+			},
+			"coverage_start": {
+				"sat_compact": {
+					"baked": 11,
+					"counts": {
+						"baked": 11
+					},
+					"total": 11
+				},
+				"sat_detail": {
+					"baked": 0,
+					"counts": {
+						"procedural": 13
+					},
+					"total": 13
+				},
+				"sat_static": {
+					"baked": 7,
+					"counts": {
+						"baked": 7
+					},
+					"groups": {
+						"console": "baked",
+						"face": "baked",
+						"sky_grid": "baked"
+					},
+					"total": 7
+				},
+				"shell": {
+					"baked": 12,
+					"counts": {
+						"baked": 12
+					},
+					"requested": true,
+					"total": 12
+				},
+				"valid": true
+			},
+			"entry_first_process_us": 360651,
+			"entry_prepare_us": 224662,
+			"frames": 215,
+			"frozen": true,
+			"long_range": false,
+			"max_gap_us": 27076,
+			"mean_fps": 53.5036691074294,
+			"p50_us": 18547,
+			"p95_us": 19738,
+			"p99_us": 20661,
+			"page": "sat_ctrl_01",
+			"publications": 0,
+			"rate": 1,
+			"repeat": 1,
+			"sample_end_unix_seconds": 1797054293.924,
+			"sample_start_unix_seconds": 1797054289.905,
+			"sample_us": 4000000,
+			"sat_compact_baked": true,
+			"sat_detail_acquire_us": 0,
+			"sat_detail_baked": false,
+			"sat_profile_acquire_us": 49144,
+			"sat_static_acquire_us": 62436,
+			"sat_static_baked": true,
+			"shell_geometry": {
+				"buttons": [
+					{
+						"canvas_transform": "[X: (1.0, 0.0), Y: (0.0, 1.0), O: (8.0, 557.0)]",
+						"screen_transform": "[X: (1.0, 0.0), Y: (0.0, 1.0), O: (8.0, 557.0)]",
+						"size": [
+							145.0,
+							38.0
+						],
+						"skin": "baked",
+						"vertical": false
+					},
+					{
+						"canvas_transform": "[X: (1.0, 0.0), Y: (0.0, 1.0), O: (158.0, 557.0)]",
+						"screen_transform": "[X: (1.0, 0.0), Y: (0.0, 1.0), O: (158.0, 557.0)]",
+						"size": [
+							146.0,
+							38.0
+						],
+						"skin": "baked",
+						"vertical": false
+					},
+					{
+						"canvas_transform": "[X: (1.0, 0.0), Y: (0.0, 1.0), O: (309.0, 557.0)]",
+						"screen_transform": "[X: (1.0, 0.0), Y: (0.0, 1.0), O: (309.0, 557.0)]",
+						"size": [
+							146.0,
+							38.0
+						],
+						"skin": "baked",
+						"vertical": false
+					},
+					{
+						"canvas_transform": "[X: (1.0, 0.0), Y: (0.0, 1.0), O: (460.0, 557.0)]",
+						"screen_transform": "[X: (1.0, 0.0), Y: (0.0, 1.0), O: (460.0, 557.0)]",
+						"size": [
+							146.0,
+							38.0
+						],
+						"skin": "baked",
+						"vertical": false
+					},
+					{
+						"canvas_transform": "[X: (1.0, 0.0), Y: (0.0, 1.0), O: (611.0, 557.0)]",
+						"screen_transform": "[X: (1.0, 0.0), Y: (0.0, 1.0), O: (611.0, 557.0)]",
+						"size": [
+							146.0,
+							38.0
+						],
+						"skin": "baked",
+						"vertical": false
+					},
+					{
+						"canvas_transform": "[X: (1.0, 0.0), Y: (0.0, 1.0), O: (762.0, 557.0)]",
+						"screen_transform": "[X: (1.0, 0.0), Y: (0.0, 1.0), O: (762.0, 557.0)]",
+						"size": [
+							146.0,
+							38.0
+						],
+						"skin": "baked",
+						"vertical": false
+					},
+					{
+						"canvas_transform": "[X: (1.0, 0.0), Y: (0.0, 1.0), O: (913.0, 557.0)]",
+						"screen_transform": "[X: (1.0, 0.0), Y: (0.0, 1.0), O: (913.0, 557.0)]",
+						"size": [
+							146.0,
+							38.0
+						],
+						"skin": "baked",
+						"vertical": false
+					},
+					{
+						"canvas_transform": "[X: (1.0, 0.0), Y: (0.0, 1.0), O: (1042.0, 166.5)]",
+						"screen_transform": "[X: (1.0, 0.0), Y: (0.0, 1.0), O: (1042.0, 166.5)]",
+						"size": [
+							23.0,
+							69.0
+						],
+						"skin": "baked",
+						"vertical": true
+					},
+					{
+						"canvas_transform": "[X: (1.0, 0.0), Y: (0.0, 1.0), O: (1042.0, 265.5)]",
+						"screen_transform": "[X: (1.0, 0.0), Y: (0.0, 1.0), O: (1042.0, 265.5)]",
+						"size": [
+							23.0,
+							69.0
+						],
+						"skin": "baked",
+						"vertical": true
+					},
+					{
+						"canvas_transform": "[X: (1.0, 0.0), Y: (0.0, 1.0), O: (1042.0, 364.5)]",
+						"screen_transform": "[X: (1.0, 0.0), Y: (0.0, 1.0), O: (1042.0, 364.5)]",
+						"size": [
+							23.0,
+							69.0
+						],
+						"skin": "baked",
+						"vertical": true
+					}
+				],
+				"compact": [
+					{
+						"canvas_transform": "[X: (1.0, 0.0), Y: (0.0, 1.0), O: (8.0, 495.0)]",
+						"size": [
+							933.0,
+							38.0
+						],
+						"skin": "baked"
+					},
+					{
+						"canvas_transform": "[X: (1.0, 0.0), Y: (0.0, 1.0), O: (947.0, 495.0)]",
+						"size": [
+							112.0,
+							38.0
+						],
+						"skin": "baked"
+					}
+				],
+				"viewport_final_transform": "[X: (1.280225, 0.0), Y: (0.0, 1.28), O: (0.0, 0.0)]",
+				"viewport_screen_transform": "[X: (1.280225, 0.0), Y: (0.0, 1.28), O: (0.0, 0.0)]"
+			},
+			"shell_geometry_end": {
+				"buttons": [
+					{
+						"canvas_transform": "[X: (1.0, 0.0), Y: (0.0, 1.0), O: (8.0, 557.0)]",
+						"screen_transform": "[X: (1.0, 0.0), Y: (0.0, 1.0), O: (8.0, 557.0)]",
+						"size": [
+							145.0,
+							38.0
+						],
+						"skin": "baked",
+						"vertical": false
+					},
+					{
+						"canvas_transform": "[X: (1.0, 0.0), Y: (0.0, 1.0), O: (158.0, 557.0)]",
+						"screen_transform": "[X: (1.0, 0.0), Y: (0.0, 1.0), O: (158.0, 557.0)]",
+						"size": [
+							146.0,
+							38.0
+						],
+						"skin": "baked",
+						"vertical": false
+					},
+					{
+						"canvas_transform": "[X: (1.0, 0.0), Y: (0.0, 1.0), O: (309.0, 557.0)]",
+						"screen_transform": "[X: (1.0, 0.0), Y: (0.0, 1.0), O: (309.0, 557.0)]",
+						"size": [
+							146.0,
+							38.0
+						],
+						"skin": "baked",
+						"vertical": false
+					},
+					{
+						"canvas_transform": "[X: (1.0, 0.0), Y: (0.0, 1.0), O: (460.0, 557.0)]",
+						"screen_transform": "[X: (1.0, 0.0), Y: (0.0, 1.0), O: (460.0, 557.0)]",
+						"size": [
+							146.0,
+							38.0
+						],
+						"skin": "baked",
+						"vertical": false
+					},
+					{
+						"canvas_transform": "[X: (1.0, 0.0), Y: (0.0, 1.0), O: (611.0, 557.0)]",
+						"screen_transform": "[X: (1.0, 0.0), Y: (0.0, 1.0), O: (611.0, 557.0)]",
+						"size": [
+							146.0,
+							38.0
+						],
+						"skin": "baked",
+						"vertical": false
+					},
+					{
+						"canvas_transform": "[X: (1.0, 0.0), Y: (0.0, 1.0), O: (762.0, 557.0)]",
+						"screen_transform": "[X: (1.0, 0.0), Y: (0.0, 1.0), O: (762.0, 557.0)]",
+						"size": [
+							146.0,
+							38.0
+						],
+						"skin": "baked",
+						"vertical": false
+					},
+					{
+						"canvas_transform": "[X: (1.0, 0.0), Y: (0.0, 1.0), O: (913.0, 557.0)]",
+						"screen_transform": "[X: (1.0, 0.0), Y: (0.0, 1.0), O: (913.0, 557.0)]",
+						"size": [
+							146.0,
+							38.0
+						],
+						"skin": "baked",
+						"vertical": false
+					},
+					{
+						"canvas_transform": "[X: (1.0, 0.0), Y: (0.0, 1.0), O: (1042.0, 166.5)]",
+						"screen_transform": "[X: (1.0, 0.0), Y: (0.0, 1.0), O: (1042.0, 166.5)]",
+						"size": [
+							23.0,
+							69.0
+						],
+						"skin": "baked",
+						"vertical": true
+					},
+					{
+						"canvas_transform": "[X: (1.0, 0.0), Y: (0.0, 1.0), O: (1042.0, 265.5)]",
+						"screen_transform": "[X: (1.0, 0.0), Y: (0.0, 1.0), O: (1042.0, 265.5)]",
+						"size": [
+							23.0,
+							69.0
+						],
+						"skin": "baked",
+						"vertical": true
+					},
+					{
+						"canvas_transform": "[X: (1.0, 0.0), Y: (0.0, 1.0), O: (1042.0, 364.5)]",
+						"screen_transform": "[X: (1.0, 0.0), Y: (0.0, 1.0), O: (1042.0, 364.5)]",
+						"size": [
+							23.0,
+							69.0
+						],
+						"skin": "baked",
+						"vertical": true
+					}
+				],
+				"compact": [
+					{
+						"canvas_transform": "[X: (1.0, 0.0), Y: (0.0, 1.0), O: (8.0, 495.0)]",
+						"size": [
+							933.0,
+							38.0
+						],
+						"skin": "baked"
+					},
+					{
+						"canvas_transform": "[X: (1.0, 0.0), Y: (0.0, 1.0), O: (947.0, 495.0)]",
+						"size": [
+							112.0,
+							38.0
+						],
+						"skin": "baked"
+					}
+				],
+				"viewport_final_transform": "[X: (1.280225, 0.0), Y: (0.0, 1.28), O: (0.0, 0.0)]",
+				"viewport_screen_transform": "[X: (1.280225, 0.0), Y: (0.0, 1.28), O: (0.0, 0.0)]"
+			},
+			"wall_us": 4018416
+		},
+		{
+			"advanced_seconds": 0,
+			"canvas_draw_calls_max": 263,
+			"canvas_draw_calls_mean": 263.0,
+			"canvas_objects_mean": 2296.0,
+			"canvas_primitives_mean": 4438.0,
+			"canvas_samples": 15,
+			"comms_context": {
+				"page": "satellite",
+				"target": "SAT-01"
+			},
+			"coverage_end": {
+				"sat_compact": {
+					"baked": 11,
+					"counts": {
+						"baked": 11
+					},
+					"total": 11
+				},
+				"sat_detail": {
+					"baked": 13,
+					"counts": {
+						"baked": 13
+					},
+					"roles": {
+						"azimuth": "baked",
+						"condition_0": "baked",
+						"condition_1": "baked",
+						"condition_2": "baked",
+						"condition_3": "baked",
+						"condition_4": "baked",
+						"elevation": "baked",
+						"heat_anti_ice": "baked",
+						"heat_de_ice": "baked",
+						"heat_off": "baked",
+						"noise": "baked",
+						"signal": "baked",
+						"snr": "baked"
+					},
+					"total": 13
+				},
+				"sat_static": {
+					"baked": 7,
+					"counts": {
+						"baked": 7
+					},
+					"groups": {
+						"console": "baked",
+						"face": "baked",
+						"sky_grid": "baked"
+					},
+					"total": 7
+				},
+				"shell": {
+					"baked": 12,
+					"counts": {
+						"baked": 12
+					},
+					"requested": true,
+					"total": 12
+				},
+				"valid": true
+			},
+			"coverage_start": {
+				"sat_compact": {
+					"baked": 11,
+					"counts": {
+						"baked": 11
+					},
+					"total": 11
+				},
+				"sat_detail": {
+					"baked": 13,
+					"counts": {
+						"baked": 13
+					},
+					"roles": {
+						"azimuth": "baked",
+						"condition_0": "baked",
+						"condition_1": "baked",
+						"condition_2": "baked",
+						"condition_3": "baked",
+						"condition_4": "baked",
+						"elevation": "baked",
+						"heat_anti_ice": "baked",
+						"heat_de_ice": "baked",
+						"heat_off": "baked",
+						"noise": "baked",
+						"signal": "baked",
+						"snr": "baked"
+					},
+					"total": 13
+				},
+				"sat_static": {
+					"baked": 7,
+					"counts": {
+						"baked": 7
+					},
+					"groups": {
+						"console": "baked",
+						"face": "baked",
+						"sky_grid": "baked"
+					},
+					"total": 7
+				},
+				"shell": {
+					"baked": 12,
+					"counts": {
+						"baked": 12
+					},
+					"requested": true,
+					"total": 12
+				},
+				"valid": true
+			},
+			"entry_first_process_us": 426929,
+			"entry_prepare_us": 271904,
+			"frames": 236,
+			"frozen": true,
+			"long_range": false,
+			"max_gap_us": 22033,
+			"mean_fps": 58.7454998084548,
+			"p50_us": 17129,
+			"p95_us": 18153,
+			"p99_us": 19395,
+			"page": "sat_ctrl_01",
+			"publications": 0,
+			"rate": 1,
+			"repeat": 1,
+			"sample_end_unix_seconds": 1797054300.307,
+			"sample_start_unix_seconds": 1797054296.288,
+			"sample_us": 4000000,
+			"sat_compact_baked": true,
+			"sat_detail_acquire_us": 41661,
+			"sat_detail_baked": true,
+			"sat_profile_acquire_us": 51785,
+			"sat_static_acquire_us": 64639,
+			"sat_static_baked": true,
+			"shell_geometry": {
+				"buttons": [
+					{
+						"canvas_transform": "[X: (1.0, 0.0), Y: (0.0, 1.0), O: (8.0, 557.0)]",
+						"screen_transform": "[X: (1.0, 0.0), Y: (0.0, 1.0), O: (8.0, 557.0)]",
+						"size": [
+							145.0,
+							38.0
+						],
+						"skin": "baked",
+						"vertical": false
+					},
+					{
+						"canvas_transform": "[X: (1.0, 0.0), Y: (0.0, 1.0), O: (158.0, 557.0)]",
+						"screen_transform": "[X: (1.0, 0.0), Y: (0.0, 1.0), O: (158.0, 557.0)]",
+						"size": [
+							146.0,
+							38.0
+						],
+						"skin": "baked",
+						"vertical": false
+					},
+					{
+						"canvas_transform": "[X: (1.0, 0.0), Y: (0.0, 1.0), O: (309.0, 557.0)]",
+						"screen_transform": "[X: (1.0, 0.0), Y: (0.0, 1.0), O: (309.0, 557.0)]",
+						"size": [
+							146.0,
+							38.0
+						],
+						"skin": "baked",
+						"vertical": false
+					},
+					{
+						"canvas_transform": "[X: (1.0, 0.0), Y: (0.0, 1.0), O: (460.0, 557.0)]",
+						"screen_transform": "[X: (1.0, 0.0), Y: (0.0, 1.0), O: (460.0, 557.0)]",
+						"size": [
+							146.0,
+							38.0
+						],
+						"skin": "baked",
+						"vertical": false
+					},
+					{
+						"canvas_transform": "[X: (1.0, 0.0), Y: (0.0, 1.0), O: (611.0, 557.0)]",
+						"screen_transform": "[X: (1.0, 0.0), Y: (0.0, 1.0), O: (611.0, 557.0)]",
+						"size": [
+							146.0,
+							38.0
+						],
+						"skin": "baked",
+						"vertical": false
+					},
+					{
+						"canvas_transform": "[X: (1.0, 0.0), Y: (0.0, 1.0), O: (762.0, 557.0)]",
+						"screen_transform": "[X: (1.0, 0.0), Y: (0.0, 1.0), O: (762.0, 557.0)]",
+						"size": [
+							146.0,
+							38.0
+						],
+						"skin": "baked",
+						"vertical": false
+					},
+					{
+						"canvas_transform": "[X: (1.0, 0.0), Y: (0.0, 1.0), O: (913.0, 557.0)]",
+						"screen_transform": "[X: (1.0, 0.0), Y: (0.0, 1.0), O: (913.0, 557.0)]",
+						"size": [
+							146.0,
+							38.0
+						],
+						"skin": "baked",
+						"vertical": false
+					},
+					{
+						"canvas_transform": "[X: (1.0, 0.0), Y: (0.0, 1.0), O: (1042.0, 166.5)]",
+						"screen_transform": "[X: (1.0, 0.0), Y: (0.0, 1.0), O: (1042.0, 166.5)]",
+						"size": [
+							23.0,
+							69.0
+						],
+						"skin": "baked",
+						"vertical": true
+					},
+					{
+						"canvas_transform": "[X: (1.0, 0.0), Y: (0.0, 1.0), O: (1042.0, 265.5)]",
+						"screen_transform": "[X: (1.0, 0.0), Y: (0.0, 1.0), O: (1042.0, 265.5)]",
+						"size": [
+							23.0,
+							69.0
+						],
+						"skin": "baked",
+						"vertical": true
+					},
+					{
+						"canvas_transform": "[X: (1.0, 0.0), Y: (0.0, 1.0), O: (1042.0, 364.5)]",
+						"screen_transform": "[X: (1.0, 0.0), Y: (0.0, 1.0), O: (1042.0, 364.5)]",
+						"size": [
+							23.0,
+							69.0
+						],
+						"skin": "baked",
+						"vertical": true
+					}
+				],
+				"compact": [
+					{
+						"canvas_transform": "[X: (1.0, 0.0), Y: (0.0, 1.0), O: (8.0, 495.0)]",
+						"size": [
+							933.0,
+							38.0
+						],
+						"skin": "baked"
+					},
+					{
+						"canvas_transform": "[X: (1.0, 0.0), Y: (0.0, 1.0), O: (947.0, 495.0)]",
+						"size": [
+							112.0,
+							38.0
+						],
+						"skin": "baked"
+					}
+				],
+				"viewport_final_transform": "[X: (1.280225, 0.0), Y: (0.0, 1.28), O: (0.0, 0.0)]",
+				"viewport_screen_transform": "[X: (1.280225, 0.0), Y: (0.0, 1.28), O: (0.0, 0.0)]"
+			},
+			"shell_geometry_end": {
+				"buttons": [
+					{
+						"canvas_transform": "[X: (1.0, 0.0), Y: (0.0, 1.0), O: (8.0, 557.0)]",
+						"screen_transform": "[X: (1.0, 0.0), Y: (0.0, 1.0), O: (8.0, 557.0)]",
+						"size": [
+							145.0,
+							38.0
+						],
+						"skin": "baked",
+						"vertical": false
+					},
+					{
+						"canvas_transform": "[X: (1.0, 0.0), Y: (0.0, 1.0), O: (158.0, 557.0)]",
+						"screen_transform": "[X: (1.0, 0.0), Y: (0.0, 1.0), O: (158.0, 557.0)]",
+						"size": [
+							146.0,
+							38.0
+						],
+						"skin": "baked",
+						"vertical": false
+					},
+					{
+						"canvas_transform": "[X: (1.0, 0.0), Y: (0.0, 1.0), O: (309.0, 557.0)]",
+						"screen_transform": "[X: (1.0, 0.0), Y: (0.0, 1.0), O: (309.0, 557.0)]",
+						"size": [
+							146.0,
+							38.0
+						],
+						"skin": "baked",
+						"vertical": false
+					},
+					{
+						"canvas_transform": "[X: (1.0, 0.0), Y: (0.0, 1.0), O: (460.0, 557.0)]",
+						"screen_transform": "[X: (1.0, 0.0), Y: (0.0, 1.0), O: (460.0, 557.0)]",
+						"size": [
+							146.0,
+							38.0
+						],
+						"skin": "baked",
+						"vertical": false
+					},
+					{
+						"canvas_transform": "[X: (1.0, 0.0), Y: (0.0, 1.0), O: (611.0, 557.0)]",
+						"screen_transform": "[X: (1.0, 0.0), Y: (0.0, 1.0), O: (611.0, 557.0)]",
+						"size": [
+							146.0,
+							38.0
+						],
+						"skin": "baked",
+						"vertical": false
+					},
+					{
+						"canvas_transform": "[X: (1.0, 0.0), Y: (0.0, 1.0), O: (762.0, 557.0)]",
+						"screen_transform": "[X: (1.0, 0.0), Y: (0.0, 1.0), O: (762.0, 557.0)]",
+						"size": [
+							146.0,
+							38.0
+						],
+						"skin": "baked",
+						"vertical": false
+					},
+					{
+						"canvas_transform": "[X: (1.0, 0.0), Y: (0.0, 1.0), O: (913.0, 557.0)]",
+						"screen_transform": "[X: (1.0, 0.0), Y: (0.0, 1.0), O: (913.0, 557.0)]",
+						"size": [
+							146.0,
+							38.0
+						],
+						"skin": "baked",
+						"vertical": false
+					},
+					{
+						"canvas_transform": "[X: (1.0, 0.0), Y: (0.0, 1.0), O: (1042.0, 166.5)]",
+						"screen_transform": "[X: (1.0, 0.0), Y: (0.0, 1.0), O: (1042.0, 166.5)]",
+						"size": [
+							23.0,
+							69.0
+						],
+						"skin": "baked",
+						"vertical": true
+					},
+					{
+						"canvas_transform": "[X: (1.0, 0.0), Y: (0.0, 1.0), O: (1042.0, 265.5)]",
+						"screen_transform": "[X: (1.0, 0.0), Y: (0.0, 1.0), O: (1042.0, 265.5)]",
+						"size": [
+							23.0,
+							69.0
+						],
+						"skin": "baked",
+						"vertical": true
+					},
+					{
+						"canvas_transform": "[X: (1.0, 0.0), Y: (0.0, 1.0), O: (1042.0, 364.5)]",
+						"screen_transform": "[X: (1.0, 0.0), Y: (0.0, 1.0), O: (1042.0, 364.5)]",
+						"size": [
+							23.0,
+							69.0
+						],
+						"skin": "baked",
+						"vertical": true
+					}
+				],
+				"compact": [
+					{
+						"canvas_transform": "[X: (1.0, 0.0), Y: (0.0, 1.0), O: (8.0, 495.0)]",
+						"size": [
+							933.0,
+							38.0
+						],
+						"skin": "baked"
+					},
+					{
+						"canvas_transform": "[X: (1.0, 0.0), Y: (0.0, 1.0), O: (947.0, 495.0)]",
+						"size": [
+							112.0,
+							38.0
+						],
+						"skin": "baked"
+					}
+				],
+				"viewport_final_transform": "[X: (1.280225, 0.0), Y: (0.0, 1.28), O: (0.0, 0.0)]",
+				"viewport_screen_transform": "[X: (1.280225, 0.0), Y: (0.0, 1.28), O: (0.0, 0.0)]"
+			},
+			"wall_us": 4017329
+		},
+		{
+			"advanced_seconds": 5,
+			"canvas_draw_calls_max": 301,
+			"canvas_draw_calls_mean": 301.0,
+			"canvas_objects_mean": 2424.0,
+			"canvas_primitives_mean": 4641.0,
+			"canvas_samples": 12,
+			"comms_context": {
+				"page": "satellite",
+				"target": "SAT-02"
+			},
+			"coverage_end": {
+				"sat_compact": {
+					"baked": 12,
+					"counts": {
+						"baked": 12
+					},
+					"total": 12
+				},
+				"sat_detail": {
+					"baked": 0,
+					"counts": {
+						"procedural": 16
+					},
+					"total": 16
+				},
+				"sat_static": {
+					"baked": 7,
+					"counts": {
+						"baked": 7
+					},
+					"groups": {
+						"console": "baked",
+						"face": "baked",
+						"sky_grid": "baked"
+					},
+					"total": 7
+				},
+				"shell": {
+					"baked": 12,
+					"counts": {
+						"baked": 12
+					},
+					"requested": true,
+					"total": 12
+				},
+				"valid": true
+			},
+			"coverage_start": {
+				"sat_compact": {
+					"baked": 12,
+					"counts": {
+						"baked": 12
+					},
+					"total": 12
+				},
+				"sat_detail": {
+					"baked": 0,
+					"counts": {
+						"procedural": 16
+					},
+					"total": 16
+				},
+				"sat_static": {
+					"baked": 7,
+					"counts": {
+						"baked": 7
+					},
+					"groups": {
+						"console": "baked",
+						"face": "baked",
+						"sky_grid": "baked"
+					},
+					"total": 7
+				},
+				"shell": {
+					"baked": 12,
+					"counts": {
+						"baked": 12
+					},
+					"requested": true,
+					"total": 12
+				},
+				"valid": true
+			},
+			"entry_first_process_us": 411740,
+			"entry_prepare_us": 248592,
+			"frames": 191,
+			"frozen": false,
+			"long_range": true,
+			"max_gap_us": 51650,
+			"mean_fps": 47.2759522082201,
+			"p50_us": 19860,
+			"p95_us": 22695,
+			"p99_us": 51306,
+			"page": "sat_ctrl_02",
+			"publications": 5,
+			"rate": 1,
+			"repeat": 1,
+			"sample_end_unix_seconds": 1797054306.693,
+			"sample_start_unix_seconds": 1797054302.652,
+			"sample_us": 4000000,
+			"sat_compact_baked": true,
+			"sat_detail_acquire_us": 0,
+			"sat_detail_baked": false,
+			"sat_profile_acquire_us": 51594,
+			"sat_static_acquire_us": 63400,
+			"sat_static_baked": true,
+			"shell_geometry": {
+				"buttons": [
+					{
+						"canvas_transform": "[X: (1.0, 0.0), Y: (0.0, 1.0), O: (8.0, 557.0)]",
+						"screen_transform": "[X: (1.0, 0.0), Y: (0.0, 1.0), O: (8.0, 557.0)]",
+						"size": [
+							145.0,
+							38.0
+						],
+						"skin": "baked",
+						"vertical": false
+					},
+					{
+						"canvas_transform": "[X: (1.0, 0.0), Y: (0.0, 1.0), O: (158.0, 557.0)]",
+						"screen_transform": "[X: (1.0, 0.0), Y: (0.0, 1.0), O: (158.0, 557.0)]",
+						"size": [
+							146.0,
+							38.0
+						],
+						"skin": "baked",
+						"vertical": false
+					},
+					{
+						"canvas_transform": "[X: (1.0, 0.0), Y: (0.0, 1.0), O: (309.0, 557.0)]",
+						"screen_transform": "[X: (1.0, 0.0), Y: (0.0, 1.0), O: (309.0, 557.0)]",
+						"size": [
+							146.0,
+							38.0
+						],
+						"skin": "baked",
+						"vertical": false
+					},
+					{
+						"canvas_transform": "[X: (1.0, 0.0), Y: (0.0, 1.0), O: (460.0, 557.0)]",
+						"screen_transform": "[X: (1.0, 0.0), Y: (0.0, 1.0), O: (460.0, 557.0)]",
+						"size": [
+							146.0,
+							38.0
+						],
+						"skin": "baked",
+						"vertical": false
+					},
+					{
+						"canvas_transform": "[X: (1.0, 0.0), Y: (0.0, 1.0), O: (611.0, 557.0)]",
+						"screen_transform": "[X: (1.0, 0.0), Y: (0.0, 1.0), O: (611.0, 557.0)]",
+						"size": [
+							146.0,
+							38.0
+						],
+						"skin": "baked",
+						"vertical": false
+					},
+					{
+						"canvas_transform": "[X: (1.0, 0.0), Y: (0.0, 1.0), O: (762.0, 557.0)]",
+						"screen_transform": "[X: (1.0, 0.0), Y: (0.0, 1.0), O: (762.0, 557.0)]",
+						"size": [
+							146.0,
+							38.0
+						],
+						"skin": "baked",
+						"vertical": false
+					},
+					{
+						"canvas_transform": "[X: (1.0, 0.0), Y: (0.0, 1.0), O: (913.0, 557.0)]",
+						"screen_transform": "[X: (1.0, 0.0), Y: (0.0, 1.0), O: (913.0, 557.0)]",
+						"size": [
+							146.0,
+							38.0
+						],
+						"skin": "baked",
+						"vertical": false
+					},
+					{
+						"canvas_transform": "[X: (1.0, 0.0), Y: (0.0, 1.0), O: (1042.0, 166.5)]",
+						"screen_transform": "[X: (1.0, 0.0), Y: (0.0, 1.0), O: (1042.0, 166.5)]",
+						"size": [
+							23.0,
+							69.0
+						],
+						"skin": "baked",
+						"vertical": true
+					},
+					{
+						"canvas_transform": "[X: (1.0, 0.0), Y: (0.0, 1.0), O: (1042.0, 265.5)]",
+						"screen_transform": "[X: (1.0, 0.0), Y: (0.0, 1.0), O: (1042.0, 265.5)]",
+						"size": [
+							23.0,
+							69.0
+						],
+						"skin": "baked",
+						"vertical": true
+					},
+					{
+						"canvas_transform": "[X: (1.0, 0.0), Y: (0.0, 1.0), O: (1042.0, 364.5)]",
+						"screen_transform": "[X: (1.0, 0.0), Y: (0.0, 1.0), O: (1042.0, 364.5)]",
+						"size": [
+							23.0,
+							69.0
+						],
+						"skin": "baked",
+						"vertical": true
+					}
+				],
+				"compact": [
+					{
+						"canvas_transform": "[X: (1.0, 0.0), Y: (0.0, 1.0), O: (8.0, 495.0)]",
+						"size": [
+							933.0,
+							38.0
+						],
+						"skin": "baked"
+					},
+					{
+						"canvas_transform": "[X: (1.0, 0.0), Y: (0.0, 1.0), O: (947.0, 495.0)]",
+						"size": [
+							112.0,
+							38.0
+						],
+						"skin": "baked"
+					}
+				],
+				"viewport_final_transform": "[X: (1.280225, 0.0), Y: (0.0, 1.28), O: (0.0, 0.0)]",
+				"viewport_screen_transform": "[X: (1.280225, 0.0), Y: (0.0, 1.28), O: (0.0, 0.0)]"
+			},
+			"shell_geometry_end": {
+				"buttons": [
+					{
+						"canvas_transform": "[X: (1.0, 0.0), Y: (0.0, 1.0), O: (8.0, 557.0)]",
+						"screen_transform": "[X: (1.0, 0.0), Y: (0.0, 1.0), O: (8.0, 557.0)]",
+						"size": [
+							145.0,
+							38.0
+						],
+						"skin": "baked",
+						"vertical": false
+					},
+					{
+						"canvas_transform": "[X: (1.0, 0.0), Y: (0.0, 1.0), O: (158.0, 557.0)]",
+						"screen_transform": "[X: (1.0, 0.0), Y: (0.0, 1.0), O: (158.0, 557.0)]",
+						"size": [
+							146.0,
+							38.0
+						],
+						"skin": "baked",
+						"vertical": false
+					},
+					{
+						"canvas_transform": "[X: (1.0, 0.0), Y: (0.0, 1.0), O: (309.0, 557.0)]",
+						"screen_transform": "[X: (1.0, 0.0), Y: (0.0, 1.0), O: (309.0, 557.0)]",
+						"size": [
+							146.0,
+							38.0
+						],
+						"skin": "baked",
+						"vertical": false
+					},
+					{
+						"canvas_transform": "[X: (1.0, 0.0), Y: (0.0, 1.0), O: (460.0, 557.0)]",
+						"screen_transform": "[X: (1.0, 0.0), Y: (0.0, 1.0), O: (460.0, 557.0)]",
+						"size": [
+							146.0,
+							38.0
+						],
+						"skin": "baked",
+						"vertical": false
+					},
+					{
+						"canvas_transform": "[X: (1.0, 0.0), Y: (0.0, 1.0), O: (611.0, 557.0)]",
+						"screen_transform": "[X: (1.0, 0.0), Y: (0.0, 1.0), O: (611.0, 557.0)]",
+						"size": [
+							146.0,
+							38.0
+						],
+						"skin": "baked",
+						"vertical": false
+					},
+					{
+						"canvas_transform": "[X: (1.0, 0.0), Y: (0.0, 1.0), O: (762.0, 557.0)]",
+						"screen_transform": "[X: (1.0, 0.0), Y: (0.0, 1.0), O: (762.0, 557.0)]",
+						"size": [
+							146.0,
+							38.0
+						],
+						"skin": "baked",
+						"vertical": false
+					},
+					{
+						"canvas_transform": "[X: (1.0, 0.0), Y: (0.0, 1.0), O: (913.0, 557.0)]",
+						"screen_transform": "[X: (1.0, 0.0), Y: (0.0, 1.0), O: (913.0, 557.0)]",
+						"size": [
+							146.0,
+							38.0
+						],
+						"skin": "baked",
+						"vertical": false
+					},
+					{
+						"canvas_transform": "[X: (1.0, 0.0), Y: (0.0, 1.0), O: (1042.0, 166.5)]",
+						"screen_transform": "[X: (1.0, 0.0), Y: (0.0, 1.0), O: (1042.0, 166.5)]",
+						"size": [
+							23.0,
+							69.0
+						],
+						"skin": "baked",
+						"vertical": true
+					},
+					{
+						"canvas_transform": "[X: (1.0, 0.0), Y: (0.0, 1.0), O: (1042.0, 265.5)]",
+						"screen_transform": "[X: (1.0, 0.0), Y: (0.0, 1.0), O: (1042.0, 265.5)]",
+						"size": [
+							23.0,
+							69.0
+						],
+						"skin": "baked",
+						"vertical": true
+					},
+					{
+						"canvas_transform": "[X: (1.0, 0.0), Y: (0.0, 1.0), O: (1042.0, 364.5)]",
+						"screen_transform": "[X: (1.0, 0.0), Y: (0.0, 1.0), O: (1042.0, 364.5)]",
+						"size": [
+							23.0,
+							69.0
+						],
+						"skin": "baked",
+						"vertical": true
+					}
+				],
+				"compact": [
+					{
+						"canvas_transform": "[X: (1.0, 0.0), Y: (0.0, 1.0), O: (8.0, 495.0)]",
+						"size": [
+							933.0,
+							38.0
+						],
+						"skin": "baked"
+					},
+					{
+						"canvas_transform": "[X: (1.0, 0.0), Y: (0.0, 1.0), O: (947.0, 495.0)]",
+						"size": [
+							112.0,
+							38.0
+						],
+						"skin": "baked"
+					}
+				],
+				"viewport_final_transform": "[X: (1.280225, 0.0), Y: (0.0, 1.28), O: (0.0, 0.0)]",
+				"viewport_screen_transform": "[X: (1.280225, 0.0), Y: (0.0, 1.28), O: (0.0, 0.0)]"
+			},
+			"wall_us": 4040109
+		},
+		{
+			"advanced_seconds": 4,
+			"canvas_draw_calls_max": 263,
+			"canvas_draw_calls_mean": 263.0,
+			"canvas_objects_mean": 2344.0,
+			"canvas_primitives_mean": 4472.0,
+			"canvas_samples": 14,
+			"comms_context": {
+				"page": "satellite",
+				"target": "SAT-02"
+			},
+			"coverage_end": {
+				"sat_compact": {
+					"baked": 12,
+					"counts": {
+						"baked": 12
+					},
+					"total": 12
+				},
+				"sat_detail": {
+					"baked": 16,
+					"counts": {
+						"baked": 16
+					},
+					"roles": {
+						"azimuth": "baked",
+						"condition_0": "baked",
+						"condition_1": "baked",
+						"condition_2": "baked",
+						"condition_3": "baked",
+						"condition_4": "baked",
+						"elevation": "baked",
+						"heat_anti_ice": "baked",
+						"heat_de_ice": "baked",
+						"heat_off": "baked",
+						"noise": "baked",
+						"pair_0": "baked",
+						"pair_1": "baked",
+						"pair_2": "baked",
+						"signal": "baked",
+						"snr": "baked"
+					},
+					"total": 16
+				},
+				"sat_static": {
+					"baked": 7,
+					"counts": {
+						"baked": 7
+					},
+					"groups": {
+						"console": "baked",
+						"face": "baked",
+						"sky_grid": "baked"
+					},
+					"total": 7
+				},
+				"shell": {
+					"baked": 12,
+					"counts": {
+						"baked": 12
+					},
+					"requested": true,
+					"total": 12
+				},
+				"valid": true
+			},
+			"coverage_start": {
+				"sat_compact": {
+					"baked": 12,
+					"counts": {
+						"baked": 12
+					},
+					"total": 12
+				},
+				"sat_detail": {
+					"baked": 16,
+					"counts": {
+						"baked": 16
+					},
+					"roles": {
+						"azimuth": "baked",
+						"condition_0": "baked",
+						"condition_1": "baked",
+						"condition_2": "baked",
+						"condition_3": "baked",
+						"condition_4": "baked",
+						"elevation": "baked",
+						"heat_anti_ice": "baked",
+						"heat_de_ice": "baked",
+						"heat_off": "baked",
+						"noise": "baked",
+						"pair_0": "baked",
+						"pair_1": "baked",
+						"pair_2": "baked",
+						"signal": "baked",
+						"snr": "baked"
+					},
+					"total": 16
+				},
+				"sat_static": {
+					"baked": 7,
+					"counts": {
+						"baked": 7
+					},
+					"groups": {
+						"console": "baked",
+						"face": "baked",
+						"sky_grid": "baked"
+					},
+					"total": 7
+				},
+				"shell": {
+					"baked": 12,
+					"counts": {
+						"baked": 12
+					},
+					"requested": true,
+					"total": 12
+				},
+				"valid": true
+			},
+			"entry_first_process_us": 411089,
+			"entry_prepare_us": 293743,
+			"frames": 223,
+			"frozen": false,
+			"long_range": true,
+			"max_gap_us": 49329,
+			"mean_fps": 55.1904379472622,
+			"p50_us": 17050,
+			"p95_us": 18221,
+			"p99_us": 49236,
+			"page": "sat_ctrl_02",
+			"publications": 4,
+			"rate": 1,
+			"repeat": 1,
+			"sample_end_unix_seconds": 1797054313.136,
+			"sample_start_unix_seconds": 1797054309.094,
+			"sample_us": 4000000,
+			"sat_compact_baked": true,
+			"sat_detail_acquire_us": 41522,
+			"sat_detail_baked": true,
+			"sat_profile_acquire_us": 50853,
+			"sat_static_acquire_us": 64589,
+			"sat_static_baked": true,
+			"shell_geometry": {
+				"buttons": [
+					{
+						"canvas_transform": "[X: (1.0, 0.0), Y: (0.0, 1.0), O: (8.0, 557.0)]",
+						"screen_transform": "[X: (1.0, 0.0), Y: (0.0, 1.0), O: (8.0, 557.0)]",
+						"size": [
+							145.0,
+							38.0
+						],
+						"skin": "baked",
+						"vertical": false
+					},
+					{
+						"canvas_transform": "[X: (1.0, 0.0), Y: (0.0, 1.0), O: (158.0, 557.0)]",
+						"screen_transform": "[X: (1.0, 0.0), Y: (0.0, 1.0), O: (158.0, 557.0)]",
+						"size": [
+							146.0,
+							38.0
+						],
+						"skin": "baked",
+						"vertical": false
+					},
+					{
+						"canvas_transform": "[X: (1.0, 0.0), Y: (0.0, 1.0), O: (309.0, 557.0)]",
+						"screen_transform": "[X: (1.0, 0.0), Y: (0.0, 1.0), O: (309.0, 557.0)]",
+						"size": [
+							146.0,
+							38.0
+						],
+						"skin": "baked",
+						"vertical": false
+					},
+					{
+						"canvas_transform": "[X: (1.0, 0.0), Y: (0.0, 1.0), O: (460.0, 557.0)]",
+						"screen_transform": "[X: (1.0, 0.0), Y: (0.0, 1.0), O: (460.0, 557.0)]",
+						"size": [
+							146.0,
+							38.0
+						],
+						"skin": "baked",
+						"vertical": false
+					},
+					{
+						"canvas_transform": "[X: (1.0, 0.0), Y: (0.0, 1.0), O: (611.0, 557.0)]",
+						"screen_transform": "[X: (1.0, 0.0), Y: (0.0, 1.0), O: (611.0, 557.0)]",
+						"size": [
+							146.0,
+							38.0
+						],
+						"skin": "baked",
+						"vertical": false
+					},
+					{
+						"canvas_transform": "[X: (1.0, 0.0), Y: (0.0, 1.0), O: (762.0, 557.0)]",
+						"screen_transform": "[X: (1.0, 0.0), Y: (0.0, 1.0), O: (762.0, 557.0)]",
+						"size": [
+							146.0,
+							38.0
+						],
+						"skin": "baked",
+						"vertical": false
+					},
+					{
+						"canvas_transform": "[X: (1.0, 0.0), Y: (0.0, 1.0), O: (913.0, 557.0)]",
+						"screen_transform": "[X: (1.0, 0.0), Y: (0.0, 1.0), O: (913.0, 557.0)]",
+						"size": [
+							146.0,
+							38.0
+						],
+						"skin": "baked",
+						"vertical": false
+					},
+					{
+						"canvas_transform": "[X: (1.0, 0.0), Y: (0.0, 1.0), O: (1042.0, 166.5)]",
+						"screen_transform": "[X: (1.0, 0.0), Y: (0.0, 1.0), O: (1042.0, 166.5)]",
+						"size": [
+							23.0,
+							69.0
+						],
+						"skin": "baked",
+						"vertical": true
+					},
+					{
+						"canvas_transform": "[X: (1.0, 0.0), Y: (0.0, 1.0), O: (1042.0, 265.5)]",
+						"screen_transform": "[X: (1.0, 0.0), Y: (0.0, 1.0), O: (1042.0, 265.5)]",
+						"size": [
+							23.0,
+							69.0
+						],
+						"skin": "baked",
+						"vertical": true
+					},
+					{
+						"canvas_transform": "[X: (1.0, 0.0), Y: (0.0, 1.0), O: (1042.0, 364.5)]",
+						"screen_transform": "[X: (1.0, 0.0), Y: (0.0, 1.0), O: (1042.0, 364.5)]",
+						"size": [
+							23.0,
+							69.0
+						],
+						"skin": "baked",
+						"vertical": true
+					}
+				],
+				"compact": [
+					{
+						"canvas_transform": "[X: (1.0, 0.0), Y: (0.0, 1.0), O: (8.0, 495.0)]",
+						"size": [
+							933.0,
+							38.0
+						],
+						"skin": "baked"
+					},
+					{
+						"canvas_transform": "[X: (1.0, 0.0), Y: (0.0, 1.0), O: (947.0, 495.0)]",
+						"size": [
+							112.0,
+							38.0
+						],
+						"skin": "baked"
+					}
+				],
+				"viewport_final_transform": "[X: (1.280225, 0.0), Y: (0.0, 1.28), O: (0.0, 0.0)]",
+				"viewport_screen_transform": "[X: (1.280225, 0.0), Y: (0.0, 1.28), O: (0.0, 0.0)]"
+			},
+			"shell_geometry_end": {
+				"buttons": [
+					{
+						"canvas_transform": "[X: (1.0, 0.0), Y: (0.0, 1.0), O: (8.0, 557.0)]",
+						"screen_transform": "[X: (1.0, 0.0), Y: (0.0, 1.0), O: (8.0, 557.0)]",
+						"size": [
+							145.0,
+							38.0
+						],
+						"skin": "baked",
+						"vertical": false
+					},
+					{
+						"canvas_transform": "[X: (1.0, 0.0), Y: (0.0, 1.0), O: (158.0, 557.0)]",
+						"screen_transform": "[X: (1.0, 0.0), Y: (0.0, 1.0), O: (158.0, 557.0)]",
+						"size": [
+							146.0,
+							38.0
+						],
+						"skin": "baked",
+						"vertical": false
+					},
+					{
+						"canvas_transform": "[X: (1.0, 0.0), Y: (0.0, 1.0), O: (309.0, 557.0)]",
+						"screen_transform": "[X: (1.0, 0.0), Y: (0.0, 1.0), O: (309.0, 557.0)]",
+						"size": [
+							146.0,
+							38.0
+						],
+						"skin": "baked",
+						"vertical": false
+					},
+					{
+						"canvas_transform": "[X: (1.0, 0.0), Y: (0.0, 1.0), O: (460.0, 557.0)]",
+						"screen_transform": "[X: (1.0, 0.0), Y: (0.0, 1.0), O: (460.0, 557.0)]",
+						"size": [
+							146.0,
+							38.0
+						],
+						"skin": "baked",
+						"vertical": false
+					},
+					{
+						"canvas_transform": "[X: (1.0, 0.0), Y: (0.0, 1.0), O: (611.0, 557.0)]",
+						"screen_transform": "[X: (1.0, 0.0), Y: (0.0, 1.0), O: (611.0, 557.0)]",
+						"size": [
+							146.0,
+							38.0
+						],
+						"skin": "baked",
+						"vertical": false
+					},
+					{
+						"canvas_transform": "[X: (1.0, 0.0), Y: (0.0, 1.0), O: (762.0, 557.0)]",
+						"screen_transform": "[X: (1.0, 0.0), Y: (0.0, 1.0), O: (762.0, 557.0)]",
+						"size": [
+							146.0,
+							38.0
+						],
+						"skin": "baked",
+						"vertical": false
+					},
+					{
+						"canvas_transform": "[X: (1.0, 0.0), Y: (0.0, 1.0), O: (913.0, 557.0)]",
+						"screen_transform": "[X: (1.0, 0.0), Y: (0.0, 1.0), O: (913.0, 557.0)]",
+						"size": [
+							146.0,
+							38.0
+						],
+						"skin": "baked",
+						"vertical": false
+					},
+					{
+						"canvas_transform": "[X: (1.0, 0.0), Y: (0.0, 1.0), O: (1042.0, 166.5)]",
+						"screen_transform": "[X: (1.0, 0.0), Y: (0.0, 1.0), O: (1042.0, 166.5)]",
+						"size": [
+							23.0,
+							69.0
+						],
+						"skin": "baked",
+						"vertical": true
+					},
+					{
+						"canvas_transform": "[X: (1.0, 0.0), Y: (0.0, 1.0), O: (1042.0, 265.5)]",
+						"screen_transform": "[X: (1.0, 0.0), Y: (0.0, 1.0), O: (1042.0, 265.5)]",
+						"size": [
+							23.0,
+							69.0
+						],
+						"skin": "baked",
+						"vertical": true
+					},
+					{
+						"canvas_transform": "[X: (1.0, 0.0), Y: (0.0, 1.0), O: (1042.0, 364.5)]",
+						"screen_transform": "[X: (1.0, 0.0), Y: (0.0, 1.0), O: (1042.0, 364.5)]",
+						"size": [
+							23.0,
+							69.0
+						],
+						"skin": "baked",
+						"vertical": true
+					}
+				],
+				"compact": [
+					{
+						"canvas_transform": "[X: (1.0, 0.0), Y: (0.0, 1.0), O: (8.0, 495.0)]",
+						"size": [
+							933.0,
+							38.0
+						],
+						"skin": "baked"
+					},
+					{
+						"canvas_transform": "[X: (1.0, 0.0), Y: (0.0, 1.0), O: (947.0, 495.0)]",
+						"size": [
+							112.0,
+							38.0
+						],
+						"skin": "baked"
+					}
+				],
+				"viewport_final_transform": "[X: (1.280225, 0.0), Y: (0.0, 1.28), O: (0.0, 0.0)]",
+				"viewport_screen_transform": "[X: (1.280225, 0.0), Y: (0.0, 1.28), O: (0.0, 0.0)]"
+			},
+			"wall_us": 4040555
+		},
+		{
+			"advanced_seconds": 0,
+			"canvas_draw_calls_max": 301,
+			"canvas_draw_calls_mean": 301.0,
+			"canvas_objects_mean": 2427.0,
+			"canvas_primitives_mean": 4647.0,
+			"canvas_samples": 13,
+			"comms_context": {
+				"page": "satellite",
+				"target": "SAT-02"
+			},
+			"coverage_end": {
+				"sat_compact": {
+					"baked": 12,
+					"counts": {
+						"baked": 12
+					},
+					"total": 12
+				},
+				"sat_detail": {
+					"baked": 0,
+					"counts": {
+						"procedural": 16
+					},
+					"total": 16
+				},
+				"sat_static": {
+					"baked": 7,
+					"counts": {
+						"baked": 7
+					},
+					"groups": {
+						"console": "baked",
+						"face": "baked",
+						"sky_grid": "baked"
+					},
+					"total": 7
+				},
+				"shell": {
+					"baked": 12,
+					"counts": {
+						"baked": 12
+					},
+					"requested": true,
+					"total": 12
+				},
+				"valid": true
+			},
+			"coverage_start": {
+				"sat_compact": {
+					"baked": 12,
+					"counts": {
+						"baked": 12
+					},
+					"total": 12
+				},
+				"sat_detail": {
+					"baked": 0,
+					"counts": {
+						"procedural": 16
+					},
+					"total": 16
+				},
+				"sat_static": {
+					"baked": 7,
+					"counts": {
+						"baked": 7
+					},
+					"groups": {
+						"console": "baked",
+						"face": "baked",
+						"sky_grid": "baked"
+					},
+					"total": 7
+				},
+				"shell": {
+					"baked": 12,
+					"counts": {
+						"baked": 12
+					},
+					"requested": true,
+					"total": 12
+				},
+				"valid": true
+			},
+			"entry_first_process_us": 374612,
+			"entry_prepare_us": 248331,
+			"frames": 202,
+			"frozen": true,
+			"long_range": true,
+			"max_gap_us": 23371,
+			"mean_fps": 50.4046595863923,
+			"p50_us": 19952,
+			"p95_us": 20855,
+			"p99_us": 21845,
+			"page": "sat_ctrl_02",
+			"publications": 0,
+			"rate": 1,
+			"repeat": 1,
+			"sample_end_unix_seconds": 1797054319.499,
+			"sample_start_unix_seconds": 1797054315.49,
+			"sample_us": 4000000,
+			"sat_compact_baked": true,
+			"sat_detail_acquire_us": 0,
+			"sat_detail_baked": false,
+			"sat_profile_acquire_us": 49526,
+			"sat_static_acquire_us": 62616,
+			"sat_static_baked": true,
+			"shell_geometry": {
+				"buttons": [
+					{
+						"canvas_transform": "[X: (1.0, 0.0), Y: (0.0, 1.0), O: (8.0, 557.0)]",
+						"screen_transform": "[X: (1.0, 0.0), Y: (0.0, 1.0), O: (8.0, 557.0)]",
+						"size": [
+							145.0,
+							38.0
+						],
+						"skin": "baked",
+						"vertical": false
+					},
+					{
+						"canvas_transform": "[X: (1.0, 0.0), Y: (0.0, 1.0), O: (158.0, 557.0)]",
+						"screen_transform": "[X: (1.0, 0.0), Y: (0.0, 1.0), O: (158.0, 557.0)]",
+						"size": [
+							146.0,
+							38.0
+						],
+						"skin": "baked",
+						"vertical": false
+					},
+					{
+						"canvas_transform": "[X: (1.0, 0.0), Y: (0.0, 1.0), O: (309.0, 557.0)]",
+						"screen_transform": "[X: (1.0, 0.0), Y: (0.0, 1.0), O: (309.0, 557.0)]",
+						"size": [
+							146.0,
+							38.0
+						],
+						"skin": "baked",
+						"vertical": false
+					},
+					{
+						"canvas_transform": "[X: (1.0, 0.0), Y: (0.0, 1.0), O: (460.0, 557.0)]",
+						"screen_transform": "[X: (1.0, 0.0), Y: (0.0, 1.0), O: (460.0, 557.0)]",
+						"size": [
+							146.0,
+							38.0
+						],
+						"skin": "baked",
+						"vertical": false
+					},
+					{
+						"canvas_transform": "[X: (1.0, 0.0), Y: (0.0, 1.0), O: (611.0, 557.0)]",
+						"screen_transform": "[X: (1.0, 0.0), Y: (0.0, 1.0), O: (611.0, 557.0)]",
+						"size": [
+							146.0,
+							38.0
+						],
+						"skin": "baked",
+						"vertical": false
+					},
+					{
+						"canvas_transform": "[X: (1.0, 0.0), Y: (0.0, 1.0), O: (762.0, 557.0)]",
+						"screen_transform": "[X: (1.0, 0.0), Y: (0.0, 1.0), O: (762.0, 557.0)]",
+						"size": [
+							146.0,
+							38.0
+						],
+						"skin": "baked",
+						"vertical": false
+					},
+					{
+						"canvas_transform": "[X: (1.0, 0.0), Y: (0.0, 1.0), O: (913.0, 557.0)]",
+						"screen_transform": "[X: (1.0, 0.0), Y: (0.0, 1.0), O: (913.0, 557.0)]",
+						"size": [
+							146.0,
+							38.0
+						],
+						"skin": "baked",
+						"vertical": false
+					},
+					{
+						"canvas_transform": "[X: (1.0, 0.0), Y: (0.0, 1.0), O: (1042.0, 166.5)]",
+						"screen_transform": "[X: (1.0, 0.0), Y: (0.0, 1.0), O: (1042.0, 166.5)]",
+						"size": [
+							23.0,
+							69.0
+						],
+						"skin": "baked",
+						"vertical": true
+					},
+					{
+						"canvas_transform": "[X: (1.0, 0.0), Y: (0.0, 1.0), O: (1042.0, 265.5)]",
+						"screen_transform": "[X: (1.0, 0.0), Y: (0.0, 1.0), O: (1042.0, 265.5)]",
+						"size": [
+							23.0,
+							69.0
+						],
+						"skin": "baked",
+						"vertical": true
+					},
+					{
+						"canvas_transform": "[X: (1.0, 0.0), Y: (0.0, 1.0), O: (1042.0, 364.5)]",
+						"screen_transform": "[X: (1.0, 0.0), Y: (0.0, 1.0), O: (1042.0, 364.5)]",
+						"size": [
+							23.0,
+							69.0
+						],
+						"skin": "baked",
+						"vertical": true
+					}
+				],
+				"compact": [
+					{
+						"canvas_transform": "[X: (1.0, 0.0), Y: (0.0, 1.0), O: (8.0, 495.0)]",
+						"size": [
+							933.0,
+							38.0
+						],
+						"skin": "baked"
+					},
+					{
+						"canvas_transform": "[X: (1.0, 0.0), Y: (0.0, 1.0), O: (947.0, 495.0)]",
+						"size": [
+							112.0,
+							38.0
+						],
+						"skin": "baked"
+					}
+				],
+				"viewport_final_transform": "[X: (1.280225, 0.0), Y: (0.0, 1.28), O: (0.0, 0.0)]",
+				"viewport_screen_transform": "[X: (1.280225, 0.0), Y: (0.0, 1.28), O: (0.0, 0.0)]"
+			},
+			"shell_geometry_end": {
+				"buttons": [
+					{
+						"canvas_transform": "[X: (1.0, 0.0), Y: (0.0, 1.0), O: (8.0, 557.0)]",
+						"screen_transform": "[X: (1.0, 0.0), Y: (0.0, 1.0), O: (8.0, 557.0)]",
+						"size": [
+							145.0,
+							38.0
+						],
+						"skin": "baked",
+						"vertical": false
+					},
+					{
+						"canvas_transform": "[X: (1.0, 0.0), Y: (0.0, 1.0), O: (158.0, 557.0)]",
+						"screen_transform": "[X: (1.0, 0.0), Y: (0.0, 1.0), O: (158.0, 557.0)]",
+						"size": [
+							146.0,
+							38.0
+						],
+						"skin": "baked",
+						"vertical": false
+					},
+					{
+						"canvas_transform": "[X: (1.0, 0.0), Y: (0.0, 1.0), O: (309.0, 557.0)]",
+						"screen_transform": "[X: (1.0, 0.0), Y: (0.0, 1.0), O: (309.0, 557.0)]",
+						"size": [
+							146.0,
+							38.0
+						],
+						"skin": "baked",
+						"vertical": false
+					},
+					{
+						"canvas_transform": "[X: (1.0, 0.0), Y: (0.0, 1.0), O: (460.0, 557.0)]",
+						"screen_transform": "[X: (1.0, 0.0), Y: (0.0, 1.0), O: (460.0, 557.0)]",
+						"size": [
+							146.0,
+							38.0
+						],
+						"skin": "baked",
+						"vertical": false
+					},
+					{
+						"canvas_transform": "[X: (1.0, 0.0), Y: (0.0, 1.0), O: (611.0, 557.0)]",
+						"screen_transform": "[X: (1.0, 0.0), Y: (0.0, 1.0), O: (611.0, 557.0)]",
+						"size": [
+							146.0,
+							38.0
+						],
+						"skin": "baked",
+						"vertical": false
+					},
+					{
+						"canvas_transform": "[X: (1.0, 0.0), Y: (0.0, 1.0), O: (762.0, 557.0)]",
+						"screen_transform": "[X: (1.0, 0.0), Y: (0.0, 1.0), O: (762.0, 557.0)]",
+						"size": [
+							146.0,
+							38.0
+						],
+						"skin": "baked",
+						"vertical": false
+					},
+					{
+						"canvas_transform": "[X: (1.0, 0.0), Y: (0.0, 1.0), O: (913.0, 557.0)]",
+						"screen_transform": "[X: (1.0, 0.0), Y: (0.0, 1.0), O: (913.0, 557.0)]",
+						"size": [
+							146.0,
+							38.0
+						],
+						"skin": "baked",
+						"vertical": false
+					},
+					{
+						"canvas_transform": "[X: (1.0, 0.0), Y: (0.0, 1.0), O: (1042.0, 166.5)]",
+						"screen_transform": "[X: (1.0, 0.0), Y: (0.0, 1.0), O: (1042.0, 166.5)]",
+						"size": [
+							23.0,
+							69.0
+						],
+						"skin": "baked",
+						"vertical": true
+					},
+					{
+						"canvas_transform": "[X: (1.0, 0.0), Y: (0.0, 1.0), O: (1042.0, 265.5)]",
+						"screen_transform": "[X: (1.0, 0.0), Y: (0.0, 1.0), O: (1042.0, 265.5)]",
+						"size": [
+							23.0,
+							69.0
+						],
+						"skin": "baked",
+						"vertical": true
+					},
+					{
+						"canvas_transform": "[X: (1.0, 0.0), Y: (0.0, 1.0), O: (1042.0, 364.5)]",
+						"screen_transform": "[X: (1.0, 0.0), Y: (0.0, 1.0), O: (1042.0, 364.5)]",
+						"size": [
+							23.0,
+							69.0
+						],
+						"skin": "baked",
+						"vertical": true
+					}
+				],
+				"compact": [
+					{
+						"canvas_transform": "[X: (1.0, 0.0), Y: (0.0, 1.0), O: (8.0, 495.0)]",
+						"size": [
+							933.0,
+							38.0
+						],
+						"skin": "baked"
+					},
+					{
+						"canvas_transform": "[X: (1.0, 0.0), Y: (0.0, 1.0), O: (947.0, 495.0)]",
+						"size": [
+							112.0,
+							38.0
+						],
+						"skin": "baked"
+					}
+				],
+				"viewport_final_transform": "[X: (1.280225, 0.0), Y: (0.0, 1.28), O: (0.0, 0.0)]",
+				"viewport_screen_transform": "[X: (1.280225, 0.0), Y: (0.0, 1.28), O: (0.0, 0.0)]"
+			},
+			"wall_us": 4007566
+		},
+		{
+			"advanced_seconds": 0,
+			"canvas_draw_calls_max": 263,
+			"canvas_draw_calls_mean": 263.0,
+			"canvas_objects_mean": 2347.0,
+			"canvas_primitives_mean": 4478.0,
+			"canvas_samples": 15,
+			"comms_context": {
+				"page": "satellite",
+				"target": "SAT-02"
+			},
+			"coverage_end": {
+				"sat_compact": {
+					"baked": 12,
+					"counts": {
+						"baked": 12
+					},
+					"total": 12
+				},
+				"sat_detail": {
+					"baked": 16,
+					"counts": {
+						"baked": 16
+					},
+					"roles": {
+						"azimuth": "baked",
+						"condition_0": "baked",
+						"condition_1": "baked",
+						"condition_2": "baked",
+						"condition_3": "baked",
+						"condition_4": "baked",
+						"elevation": "baked",
+						"heat_anti_ice": "baked",
+						"heat_de_ice": "baked",
+						"heat_off": "baked",
+						"noise": "baked",
+						"pair_0": "baked",
+						"pair_1": "baked",
+						"pair_2": "baked",
+						"signal": "baked",
+						"snr": "baked"
+					},
+					"total": 16
+				},
+				"sat_static": {
+					"baked": 7,
+					"counts": {
+						"baked": 7
+					},
+					"groups": {
+						"console": "baked",
+						"face": "baked",
+						"sky_grid": "baked"
+					},
+					"total": 7
+				},
+				"shell": {
+					"baked": 12,
+					"counts": {
+						"baked": 12
+					},
+					"requested": true,
+					"total": 12
+				},
+				"valid": true
+			},
+			"coverage_start": {
+				"sat_compact": {
+					"baked": 12,
+					"counts": {
+						"baked": 12
+					},
+					"total": 12
+				},
+				"sat_detail": {
+					"baked": 16,
+					"counts": {
+						"baked": 16
+					},
+					"roles": {
+						"azimuth": "baked",
+						"condition_0": "baked",
+						"condition_1": "baked",
+						"condition_2": "baked",
+						"condition_3": "baked",
+						"condition_4": "baked",
+						"elevation": "baked",
+						"heat_anti_ice": "baked",
+						"heat_de_ice": "baked",
+						"heat_off": "baked",
+						"noise": "baked",
+						"pair_0": "baked",
+						"pair_1": "baked",
+						"pair_2": "baked",
+						"signal": "baked",
+						"snr": "baked"
+					},
+					"total": 16
+				},
+				"sat_static": {
+					"baked": 7,
+					"counts": {
+						"baked": 7
+					},
+					"groups": {
+						"console": "baked",
+						"face": "baked",
+						"sky_grid": "baked"
+					},
+					"total": 7
+				},
+				"shell": {
+					"baked": 12,
+					"counts": {
+						"baked": 12
+					},
+					"requested": true,
+					"total": 12
+				},
+				"valid": true
+			},
+			"entry_first_process_us": 431503,
+			"entry_prepare_us": 288140,
+			"frames": 235,
+			"frozen": true,
+			"long_range": true,
+			"max_gap_us": 21231,
+			"mean_fps": 58.6990638873118,
+			"p50_us": 17022,
+			"p95_us": 18031,
+			"p99_us": 18536,
+			"page": "sat_ctrl_02",
+			"publications": 0,
+			"rate": 1,
+			"repeat": 1,
+			"sample_end_unix_seconds": 1797054325.91,
+			"sample_start_unix_seconds": 1797054321.904,
+			"sample_us": 4000000,
+			"sat_compact_baked": true,
+			"sat_detail_acquire_us": 41399,
+			"sat_detail_baked": true,
+			"sat_profile_acquire_us": 49081,
+			"sat_static_acquire_us": 63815,
+			"sat_static_baked": true,
+			"shell_geometry": {
+				"buttons": [
+					{
+						"canvas_transform": "[X: (1.0, 0.0), Y: (0.0, 1.0), O: (8.0, 557.0)]",
+						"screen_transform": "[X: (1.0, 0.0), Y: (0.0, 1.0), O: (8.0, 557.0)]",
+						"size": [
+							145.0,
+							38.0
+						],
+						"skin": "baked",
+						"vertical": false
+					},
+					{
+						"canvas_transform": "[X: (1.0, 0.0), Y: (0.0, 1.0), O: (158.0, 557.0)]",
+						"screen_transform": "[X: (1.0, 0.0), Y: (0.0, 1.0), O: (158.0, 557.0)]",
+						"size": [
+							146.0,
+							38.0
+						],
+						"skin": "baked",
+						"vertical": false
+					},
+					{
+						"canvas_transform": "[X: (1.0, 0.0), Y: (0.0, 1.0), O: (309.0, 557.0)]",
+						"screen_transform": "[X: (1.0, 0.0), Y: (0.0, 1.0), O: (309.0, 557.0)]",
+						"size": [
+							146.0,
+							38.0
+						],
+						"skin": "baked",
+						"vertical": false
+					},
+					{
+						"canvas_transform": "[X: (1.0, 0.0), Y: (0.0, 1.0), O: (460.0, 557.0)]",
+						"screen_transform": "[X: (1.0, 0.0), Y: (0.0, 1.0), O: (460.0, 557.0)]",
+						"size": [
+							146.0,
+							38.0
+						],
+						"skin": "baked",
+						"vertical": false
+					},
+					{
+						"canvas_transform": "[X: (1.0, 0.0), Y: (0.0, 1.0), O: (611.0, 557.0)]",
+						"screen_transform": "[X: (1.0, 0.0), Y: (0.0, 1.0), O: (611.0, 557.0)]",
+						"size": [
+							146.0,
+							38.0
+						],
+						"skin": "baked",
+						"vertical": false
+					},
+					{
+						"canvas_transform": "[X: (1.0, 0.0), Y: (0.0, 1.0), O: (762.0, 557.0)]",
+						"screen_transform": "[X: (1.0, 0.0), Y: (0.0, 1.0), O: (762.0, 557.0)]",
+						"size": [
+							146.0,
+							38.0
+						],
+						"skin": "baked",
+						"vertical": false
+					},
+					{
+						"canvas_transform": "[X: (1.0, 0.0), Y: (0.0, 1.0), O: (913.0, 557.0)]",
+						"screen_transform": "[X: (1.0, 0.0), Y: (0.0, 1.0), O: (913.0, 557.0)]",
+						"size": [
+							146.0,
+							38.0
+						],
+						"skin": "baked",
+						"vertical": false
+					},
+					{
+						"canvas_transform": "[X: (1.0, 0.0), Y: (0.0, 1.0), O: (1042.0, 166.5)]",
+						"screen_transform": "[X: (1.0, 0.0), Y: (0.0, 1.0), O: (1042.0, 166.5)]",
+						"size": [
+							23.0,
+							69.0
+						],
+						"skin": "baked",
+						"vertical": true
+					},
+					{
+						"canvas_transform": "[X: (1.0, 0.0), Y: (0.0, 1.0), O: (1042.0, 265.5)]",
+						"screen_transform": "[X: (1.0, 0.0), Y: (0.0, 1.0), O: (1042.0, 265.5)]",
+						"size": [
+							23.0,
+							69.0
+						],
+						"skin": "baked",
+						"vertical": true
+					},
+					{
+						"canvas_transform": "[X: (1.0, 0.0), Y: (0.0, 1.0), O: (1042.0, 364.5)]",
+						"screen_transform": "[X: (1.0, 0.0), Y: (0.0, 1.0), O: (1042.0, 364.5)]",
+						"size": [
+							23.0,
+							69.0
+						],
+						"skin": "baked",
+						"vertical": true
+					}
+				],
+				"compact": [
+					{
+						"canvas_transform": "[X: (1.0, 0.0), Y: (0.0, 1.0), O: (8.0, 495.0)]",
+						"size": [
+							933.0,
+							38.0
+						],
+						"skin": "baked"
+					},
+					{
+						"canvas_transform": "[X: (1.0, 0.0), Y: (0.0, 1.0), O: (947.0, 495.0)]",
+						"size": [
+							112.0,
+							38.0
+						],
+						"skin": "baked"
+					}
+				],
+				"viewport_final_transform": "[X: (1.280225, 0.0), Y: (0.0, 1.28), O: (0.0, 0.0)]",
+				"viewport_screen_transform": "[X: (1.280225, 0.0), Y: (0.0, 1.28), O: (0.0, 0.0)]"
+			},
+			"shell_geometry_end": {
+				"buttons": [
+					{
+						"canvas_transform": "[X: (1.0, 0.0), Y: (0.0, 1.0), O: (8.0, 557.0)]",
+						"screen_transform": "[X: (1.0, 0.0), Y: (0.0, 1.0), O: (8.0, 557.0)]",
+						"size": [
+							145.0,
+							38.0
+						],
+						"skin": "baked",
+						"vertical": false
+					},
+					{
+						"canvas_transform": "[X: (1.0, 0.0), Y: (0.0, 1.0), O: (158.0, 557.0)]",
+						"screen_transform": "[X: (1.0, 0.0), Y: (0.0, 1.0), O: (158.0, 557.0)]",
+						"size": [
+							146.0,
+							38.0
+						],
+						"skin": "baked",
+						"vertical": false
+					},
+					{
+						"canvas_transform": "[X: (1.0, 0.0), Y: (0.0, 1.0), O: (309.0, 557.0)]",
+						"screen_transform": "[X: (1.0, 0.0), Y: (0.0, 1.0), O: (309.0, 557.0)]",
+						"size": [
+							146.0,
+							38.0
+						],
+						"skin": "baked",
+						"vertical": false
+					},
+					{
+						"canvas_transform": "[X: (1.0, 0.0), Y: (0.0, 1.0), O: (460.0, 557.0)]",
+						"screen_transform": "[X: (1.0, 0.0), Y: (0.0, 1.0), O: (460.0, 557.0)]",
+						"size": [
+							146.0,
+							38.0
+						],
+						"skin": "baked",
+						"vertical": false
+					},
+					{
+						"canvas_transform": "[X: (1.0, 0.0), Y: (0.0, 1.0), O: (611.0, 557.0)]",
+						"screen_transform": "[X: (1.0, 0.0), Y: (0.0, 1.0), O: (611.0, 557.0)]",
+						"size": [
+							146.0,
+							38.0
+						],
+						"skin": "baked",
+						"vertical": false
+					},
+					{
+						"canvas_transform": "[X: (1.0, 0.0), Y: (0.0, 1.0), O: (762.0, 557.0)]",
+						"screen_transform": "[X: (1.0, 0.0), Y: (0.0, 1.0), O: (762.0, 557.0)]",
+						"size": [
+							146.0,
+							38.0
+						],
+						"skin": "baked",
+						"vertical": false
+					},
+					{
+						"canvas_transform": "[X: (1.0, 0.0), Y: (0.0, 1.0), O: (913.0, 557.0)]",
+						"screen_transform": "[X: (1.0, 0.0), Y: (0.0, 1.0), O: (913.0, 557.0)]",
+						"size": [
+							146.0,
+							38.0
+						],
+						"skin": "baked",
+						"vertical": false
+					},
+					{
+						"canvas_transform": "[X: (1.0, 0.0), Y: (0.0, 1.0), O: (1042.0, 166.5)]",
+						"screen_transform": "[X: (1.0, 0.0), Y: (0.0, 1.0), O: (1042.0, 166.5)]",
+						"size": [
+							23.0,
+							69.0
+						],
+						"skin": "baked",
+						"vertical": true
+					},
+					{
+						"canvas_transform": "[X: (1.0, 0.0), Y: (0.0, 1.0), O: (1042.0, 265.5)]",
+						"screen_transform": "[X: (1.0, 0.0), Y: (0.0, 1.0), O: (1042.0, 265.5)]",
+						"size": [
+							23.0,
+							69.0
+						],
+						"skin": "baked",
+						"vertical": true
+					},
+					{
+						"canvas_transform": "[X: (1.0, 0.0), Y: (0.0, 1.0), O: (1042.0, 364.5)]",
+						"screen_transform": "[X: (1.0, 0.0), Y: (0.0, 1.0), O: (1042.0, 364.5)]",
+						"size": [
+							23.0,
+							69.0
+						],
+						"skin": "baked",
+						"vertical": true
+					}
+				],
+				"compact": [
+					{
+						"canvas_transform": "[X: (1.0, 0.0), Y: (0.0, 1.0), O: (8.0, 495.0)]",
+						"size": [
+							933.0,
+							38.0
+						],
+						"skin": "baked"
+					},
+					{
+						"canvas_transform": "[X: (1.0, 0.0), Y: (0.0, 1.0), O: (947.0, 495.0)]",
+						"size": [
+							112.0,
+							38.0
+						],
+						"skin": "baked"
+					}
+				],
+				"viewport_final_transform": "[X: (1.280225, 0.0), Y: (0.0, 1.28), O: (0.0, 0.0)]",
+				"viewport_screen_transform": "[X: (1.280225, 0.0), Y: (0.0, 1.28), O: (0.0, 0.0)]"
+			},
+			"wall_us": 4003471
+		},
+		{
+			"advanced_seconds": 0,
+			"canvas_draw_calls_max": 263,
+			"canvas_draw_calls_mean": 263.0,
+			"canvas_objects_mean": 2347.0,
+			"canvas_primitives_mean": 4478.0,
+			"canvas_samples": 15,
+			"comms_context": {
+				"page": "satellite",
+				"target": "SAT-02"
+			},
+			"coverage_end": {
+				"sat_compact": {
+					"baked": 12,
+					"counts": {
+						"baked": 12
+					},
+					"total": 12
+				},
+				"sat_detail": {
+					"baked": 16,
+					"counts": {
+						"baked": 16
+					},
+					"roles": {
+						"azimuth": "baked",
+						"condition_0": "baked",
+						"condition_1": "baked",
+						"condition_2": "baked",
+						"condition_3": "baked",
+						"condition_4": "baked",
+						"elevation": "baked",
+						"heat_anti_ice": "baked",
+						"heat_de_ice": "baked",
+						"heat_off": "baked",
+						"noise": "baked",
+						"pair_0": "baked",
+						"pair_1": "baked",
+						"pair_2": "baked",
+						"signal": "baked",
+						"snr": "baked"
+					},
+					"total": 16
+				},
+				"sat_static": {
+					"baked": 7,
+					"counts": {
+						"baked": 7
+					},
+					"groups": {
+						"console": "baked",
+						"face": "baked",
+						"sky_grid": "baked"
+					},
+					"total": 7
+				},
+				"shell": {
+					"baked": 12,
+					"counts": {
+						"baked": 12
+					},
+					"requested": true,
+					"total": 12
+				},
+				"valid": true
+			},
+			"coverage_start": {
+				"sat_compact": {
+					"baked": 12,
+					"counts": {
+						"baked": 12
+					},
+					"total": 12
+				},
+				"sat_detail": {
+					"baked": 16,
+					"counts": {
+						"baked": 16
+					},
+					"roles": {
+						"azimuth": "baked",
+						"condition_0": "baked",
+						"condition_1": "baked",
+						"condition_2": "baked",
+						"condition_3": "baked",
+						"condition_4": "baked",
+						"elevation": "baked",
+						"heat_anti_ice": "baked",
+						"heat_de_ice": "baked",
+						"heat_off": "baked",
+						"noise": "baked",
+						"pair_0": "baked",
+						"pair_1": "baked",
+						"pair_2": "baked",
+						"signal": "baked",
+						"snr": "baked"
+					},
+					"total": 16
+				},
+				"sat_static": {
+					"baked": 7,
+					"counts": {
+						"baked": 7
+					},
+					"groups": {
+						"console": "baked",
+						"face": "baked",
+						"sky_grid": "baked"
+					},
+					"total": 7
+				},
+				"shell": {
+					"baked": 12,
+					"counts": {
+						"baked": 12
+					},
+					"requested": true,
+					"total": 12
+				},
+				"valid": true
+			},
+			"entry_first_process_us": 440124,
+			"entry_prepare_us": 293292,
+			"frames": 237,
+			"frozen": true,
+			"long_range": true,
+			"max_gap_us": 18670,
+			"mean_fps": 59.1823102326714,
+			"p50_us": 16958,
+			"p95_us": 17833,
+			"p99_us": 18452,
+			"page": "sat_ctrl_02",
+			"publications": 0,
+			"rate": 1,
+			"repeat": 2,
+			"sample_end_unix_seconds": 1797054332.319,
+			"sample_start_unix_seconds": 1797054328.313,
+			"sample_us": 4000000,
+			"sat_compact_baked": true,
+			"sat_detail_acquire_us": 41545,
+			"sat_detail_baked": true,
+			"sat_profile_acquire_us": 51239,
+			"sat_static_acquire_us": 64829,
+			"sat_static_baked": true,
+			"shell_geometry": {
+				"buttons": [
+					{
+						"canvas_transform": "[X: (1.0, 0.0), Y: (0.0, 1.0), O: (8.0, 557.0)]",
+						"screen_transform": "[X: (1.0, 0.0), Y: (0.0, 1.0), O: (8.0, 557.0)]",
+						"size": [
+							145.0,
+							38.0
+						],
+						"skin": "baked",
+						"vertical": false
+					},
+					{
+						"canvas_transform": "[X: (1.0, 0.0), Y: (0.0, 1.0), O: (158.0, 557.0)]",
+						"screen_transform": "[X: (1.0, 0.0), Y: (0.0, 1.0), O: (158.0, 557.0)]",
+						"size": [
+							146.0,
+							38.0
+						],
+						"skin": "baked",
+						"vertical": false
+					},
+					{
+						"canvas_transform": "[X: (1.0, 0.0), Y: (0.0, 1.0), O: (309.0, 557.0)]",
+						"screen_transform": "[X: (1.0, 0.0), Y: (0.0, 1.0), O: (309.0, 557.0)]",
+						"size": [
+							146.0,
+							38.0
+						],
+						"skin": "baked",
+						"vertical": false
+					},
+					{
+						"canvas_transform": "[X: (1.0, 0.0), Y: (0.0, 1.0), O: (460.0, 557.0)]",
+						"screen_transform": "[X: (1.0, 0.0), Y: (0.0, 1.0), O: (460.0, 557.0)]",
+						"size": [
+							146.0,
+							38.0
+						],
+						"skin": "baked",
+						"vertical": false
+					},
+					{
+						"canvas_transform": "[X: (1.0, 0.0), Y: (0.0, 1.0), O: (611.0, 557.0)]",
+						"screen_transform": "[X: (1.0, 0.0), Y: (0.0, 1.0), O: (611.0, 557.0)]",
+						"size": [
+							146.0,
+							38.0
+						],
+						"skin": "baked",
+						"vertical": false
+					},
+					{
+						"canvas_transform": "[X: (1.0, 0.0), Y: (0.0, 1.0), O: (762.0, 557.0)]",
+						"screen_transform": "[X: (1.0, 0.0), Y: (0.0, 1.0), O: (762.0, 557.0)]",
+						"size": [
+							146.0,
+							38.0
+						],
+						"skin": "baked",
+						"vertical": false
+					},
+					{
+						"canvas_transform": "[X: (1.0, 0.0), Y: (0.0, 1.0), O: (913.0, 557.0)]",
+						"screen_transform": "[X: (1.0, 0.0), Y: (0.0, 1.0), O: (913.0, 557.0)]",
+						"size": [
+							146.0,
+							38.0
+						],
+						"skin": "baked",
+						"vertical": false
+					},
+					{
+						"canvas_transform": "[X: (1.0, 0.0), Y: (0.0, 1.0), O: (1042.0, 166.5)]",
+						"screen_transform": "[X: (1.0, 0.0), Y: (0.0, 1.0), O: (1042.0, 166.5)]",
+						"size": [
+							23.0,
+							69.0
+						],
+						"skin": "baked",
+						"vertical": true
+					},
+					{
+						"canvas_transform": "[X: (1.0, 0.0), Y: (0.0, 1.0), O: (1042.0, 265.5)]",
+						"screen_transform": "[X: (1.0, 0.0), Y: (0.0, 1.0), O: (1042.0, 265.5)]",
+						"size": [
+							23.0,
+							69.0
+						],
+						"skin": "baked",
+						"vertical": true
+					},
+					{
+						"canvas_transform": "[X: (1.0, 0.0), Y: (0.0, 1.0), O: (1042.0, 364.5)]",
+						"screen_transform": "[X: (1.0, 0.0), Y: (0.0, 1.0), O: (1042.0, 364.5)]",
+						"size": [
+							23.0,
+							69.0
+						],
+						"skin": "baked",
+						"vertical": true
+					}
+				],
+				"compact": [
+					{
+						"canvas_transform": "[X: (1.0, 0.0), Y: (0.0, 1.0), O: (8.0, 495.0)]",
+						"size": [
+							933.0,
+							38.0
+						],
+						"skin": "baked"
+					},
+					{
+						"canvas_transform": "[X: (1.0, 0.0), Y: (0.0, 1.0), O: (947.0, 495.0)]",
+						"size": [
+							112.0,
+							38.0
+						],
+						"skin": "baked"
+					}
+				],
+				"viewport_final_transform": "[X: (1.280225, 0.0), Y: (0.0, 1.28), O: (0.0, 0.0)]",
+				"viewport_screen_transform": "[X: (1.280225, 0.0), Y: (0.0, 1.28), O: (0.0, 0.0)]"
+			},
+			"shell_geometry_end": {
+				"buttons": [
+					{
+						"canvas_transform": "[X: (1.0, 0.0), Y: (0.0, 1.0), O: (8.0, 557.0)]",
+						"screen_transform": "[X: (1.0, 0.0), Y: (0.0, 1.0), O: (8.0, 557.0)]",
+						"size": [
+							145.0,
+							38.0
+						],
+						"skin": "baked",
+						"vertical": false
+					},
+					{
+						"canvas_transform": "[X: (1.0, 0.0), Y: (0.0, 1.0), O: (158.0, 557.0)]",
+						"screen_transform": "[X: (1.0, 0.0), Y: (0.0, 1.0), O: (158.0, 557.0)]",
+						"size": [
+							146.0,
+							38.0
+						],
+						"skin": "baked",
+						"vertical": false
+					},
+					{
+						"canvas_transform": "[X: (1.0, 0.0), Y: (0.0, 1.0), O: (309.0, 557.0)]",
+						"screen_transform": "[X: (1.0, 0.0), Y: (0.0, 1.0), O: (309.0, 557.0)]",
+						"size": [
+							146.0,
+							38.0
+						],
+						"skin": "baked",
+						"vertical": false
+					},
+					{
+						"canvas_transform": "[X: (1.0, 0.0), Y: (0.0, 1.0), O: (460.0, 557.0)]",
+						"screen_transform": "[X: (1.0, 0.0), Y: (0.0, 1.0), O: (460.0, 557.0)]",
+						"size": [
+							146.0,
+							38.0
+						],
+						"skin": "baked",
+						"vertical": false
+					},
+					{
+						"canvas_transform": "[X: (1.0, 0.0), Y: (0.0, 1.0), O: (611.0, 557.0)]",
+						"screen_transform": "[X: (1.0, 0.0), Y: (0.0, 1.0), O: (611.0, 557.0)]",
+						"size": [
+							146.0,
+							38.0
+						],
+						"skin": "baked",
+						"vertical": false
+					},
+					{
+						"canvas_transform": "[X: (1.0, 0.0), Y: (0.0, 1.0), O: (762.0, 557.0)]",
+						"screen_transform": "[X: (1.0, 0.0), Y: (0.0, 1.0), O: (762.0, 557.0)]",
+						"size": [
+							146.0,
+							38.0
+						],
+						"skin": "baked",
+						"vertical": false
+					},
+					{
+						"canvas_transform": "[X: (1.0, 0.0), Y: (0.0, 1.0), O: (913.0, 557.0)]",
+						"screen_transform": "[X: (1.0, 0.0), Y: (0.0, 1.0), O: (913.0, 557.0)]",
+						"size": [
+							146.0,
+							38.0
+						],
+						"skin": "baked",
+						"vertical": false
+					},
+					{
+						"canvas_transform": "[X: (1.0, 0.0), Y: (0.0, 1.0), O: (1042.0, 166.5)]",
+						"screen_transform": "[X: (1.0, 0.0), Y: (0.0, 1.0), O: (1042.0, 166.5)]",
+						"size": [
+							23.0,
+							69.0
+						],
+						"skin": "baked",
+						"vertical": true
+					},
+					{
+						"canvas_transform": "[X: (1.0, 0.0), Y: (0.0, 1.0), O: (1042.0, 265.5)]",
+						"screen_transform": "[X: (1.0, 0.0), Y: (0.0, 1.0), O: (1042.0, 265.5)]",
+						"size": [
+							23.0,
+							69.0
+						],
+						"skin": "baked",
+						"vertical": true
+					},
+					{
+						"canvas_transform": "[X: (1.0, 0.0), Y: (0.0, 1.0), O: (1042.0, 364.5)]",
+						"screen_transform": "[X: (1.0, 0.0), Y: (0.0, 1.0), O: (1042.0, 364.5)]",
+						"size": [
+							23.0,
+							69.0
+						],
+						"skin": "baked",
+						"vertical": true
+					}
+				],
+				"compact": [
+					{
+						"canvas_transform": "[X: (1.0, 0.0), Y: (0.0, 1.0), O: (8.0, 495.0)]",
+						"size": [
+							933.0,
+							38.0
+						],
+						"skin": "baked"
+					},
+					{
+						"canvas_transform": "[X: (1.0, 0.0), Y: (0.0, 1.0), O: (947.0, 495.0)]",
+						"size": [
+							112.0,
+							38.0
+						],
+						"skin": "baked"
+					}
+				],
+				"viewport_final_transform": "[X: (1.280225, 0.0), Y: (0.0, 1.28), O: (0.0, 0.0)]",
+				"viewport_screen_transform": "[X: (1.280225, 0.0), Y: (0.0, 1.28), O: (0.0, 0.0)]"
+			},
+			"wall_us": 4004575
+		},
+		{
+			"advanced_seconds": 0,
+			"canvas_draw_calls_max": 301,
+			"canvas_draw_calls_mean": 301.0,
+			"canvas_objects_mean": 2427.0,
+			"canvas_primitives_mean": 4647.0,
+			"canvas_samples": 13,
+			"comms_context": {
+				"page": "satellite",
+				"target": "SAT-02"
+			},
+			"coverage_end": {
+				"sat_compact": {
+					"baked": 12,
+					"counts": {
+						"baked": 12
+					},
+					"total": 12
+				},
+				"sat_detail": {
+					"baked": 0,
+					"counts": {
+						"procedural": 16
+					},
+					"total": 16
+				},
+				"sat_static": {
+					"baked": 7,
+					"counts": {
+						"baked": 7
+					},
+					"groups": {
+						"console": "baked",
+						"face": "baked",
+						"sky_grid": "baked"
+					},
+					"total": 7
+				},
+				"shell": {
+					"baked": 12,
+					"counts": {
+						"baked": 12
+					},
+					"requested": true,
+					"total": 12
+				},
+				"valid": true
+			},
+			"coverage_start": {
+				"sat_compact": {
+					"baked": 12,
+					"counts": {
+						"baked": 12
+					},
+					"total": 12
+				},
+				"sat_detail": {
+					"baked": 0,
+					"counts": {
+						"procedural": 16
+					},
+					"total": 16
+				},
+				"sat_static": {
+					"baked": 7,
+					"counts": {
+						"baked": 7
+					},
+					"groups": {
+						"console": "baked",
+						"face": "baked",
+						"sky_grid": "baked"
+					},
+					"total": 7
+				},
+				"shell": {
+					"baked": 12,
+					"counts": {
+						"baked": 12
+					},
+					"requested": true,
+					"total": 12
+				},
+				"valid": true
+			},
+			"entry_first_process_us": 404951,
+			"entry_prepare_us": 247615,
+			"frames": 202,
+			"frozen": true,
+			"long_range": true,
+			"max_gap_us": 26126,
+			"mean_fps": 50.3394799832036,
+			"p50_us": 19933,
+			"p95_us": 20776,
+			"p99_us": 21644,
+			"page": "sat_ctrl_02",
+			"publications": 0,
+			"rate": 1,
+			"repeat": 2,
+			"sample_end_unix_seconds": 1797054338.701,
+			"sample_start_unix_seconds": 1797054334.687,
+			"sample_us": 4000000,
+			"sat_compact_baked": true,
+			"sat_detail_acquire_us": 0,
+			"sat_detail_baked": false,
+			"sat_profile_acquire_us": 49859,
+			"sat_static_acquire_us": 63756,
+			"sat_static_baked": true,
+			"shell_geometry": {
+				"buttons": [
+					{
+						"canvas_transform": "[X: (1.0, 0.0), Y: (0.0, 1.0), O: (8.0, 557.0)]",
+						"screen_transform": "[X: (1.0, 0.0), Y: (0.0, 1.0), O: (8.0, 557.0)]",
+						"size": [
+							145.0,
+							38.0
+						],
+						"skin": "baked",
+						"vertical": false
+					},
+					{
+						"canvas_transform": "[X: (1.0, 0.0), Y: (0.0, 1.0), O: (158.0, 557.0)]",
+						"screen_transform": "[X: (1.0, 0.0), Y: (0.0, 1.0), O: (158.0, 557.0)]",
+						"size": [
+							146.0,
+							38.0
+						],
+						"skin": "baked",
+						"vertical": false
+					},
+					{
+						"canvas_transform": "[X: (1.0, 0.0), Y: (0.0, 1.0), O: (309.0, 557.0)]",
+						"screen_transform": "[X: (1.0, 0.0), Y: (0.0, 1.0), O: (309.0, 557.0)]",
+						"size": [
+							146.0,
+							38.0
+						],
+						"skin": "baked",
+						"vertical": false
+					},
+					{
+						"canvas_transform": "[X: (1.0, 0.0), Y: (0.0, 1.0), O: (460.0, 557.0)]",
+						"screen_transform": "[X: (1.0, 0.0), Y: (0.0, 1.0), O: (460.0, 557.0)]",
+						"size": [
+							146.0,
+							38.0
+						],
+						"skin": "baked",
+						"vertical": false
+					},
+					{
+						"canvas_transform": "[X: (1.0, 0.0), Y: (0.0, 1.0), O: (611.0, 557.0)]",
+						"screen_transform": "[X: (1.0, 0.0), Y: (0.0, 1.0), O: (611.0, 557.0)]",
+						"size": [
+							146.0,
+							38.0
+						],
+						"skin": "baked",
+						"vertical": false
+					},
+					{
+						"canvas_transform": "[X: (1.0, 0.0), Y: (0.0, 1.0), O: (762.0, 557.0)]",
+						"screen_transform": "[X: (1.0, 0.0), Y: (0.0, 1.0), O: (762.0, 557.0)]",
+						"size": [
+							146.0,
+							38.0
+						],
+						"skin": "baked",
+						"vertical": false
+					},
+					{
+						"canvas_transform": "[X: (1.0, 0.0), Y: (0.0, 1.0), O: (913.0, 557.0)]",
+						"screen_transform": "[X: (1.0, 0.0), Y: (0.0, 1.0), O: (913.0, 557.0)]",
+						"size": [
+							146.0,
+							38.0
+						],
+						"skin": "baked",
+						"vertical": false
+					},
+					{
+						"canvas_transform": "[X: (1.0, 0.0), Y: (0.0, 1.0), O: (1042.0, 166.5)]",
+						"screen_transform": "[X: (1.0, 0.0), Y: (0.0, 1.0), O: (1042.0, 166.5)]",
+						"size": [
+							23.0,
+							69.0
+						],
+						"skin": "baked",
+						"vertical": true
+					},
+					{
+						"canvas_transform": "[X: (1.0, 0.0), Y: (0.0, 1.0), O: (1042.0, 265.5)]",
+						"screen_transform": "[X: (1.0, 0.0), Y: (0.0, 1.0), O: (1042.0, 265.5)]",
+						"size": [
+							23.0,
+							69.0
+						],
+						"skin": "baked",
+						"vertical": true
+					},
+					{
+						"canvas_transform": "[X: (1.0, 0.0), Y: (0.0, 1.0), O: (1042.0, 364.5)]",
+						"screen_transform": "[X: (1.0, 0.0), Y: (0.0, 1.0), O: (1042.0, 364.5)]",
+						"size": [
+							23.0,
+							69.0
+						],
+						"skin": "baked",
+						"vertical": true
+					}
+				],
+				"compact": [
+					{
+						"canvas_transform": "[X: (1.0, 0.0), Y: (0.0, 1.0), O: (8.0, 495.0)]",
+						"size": [
+							933.0,
+							38.0
+						],
+						"skin": "baked"
+					},
+					{
+						"canvas_transform": "[X: (1.0, 0.0), Y: (0.0, 1.0), O: (947.0, 495.0)]",
+						"size": [
+							112.0,
+							38.0
+						],
+						"skin": "baked"
+					}
+				],
+				"viewport_final_transform": "[X: (1.280225, 0.0), Y: (0.0, 1.28), O: (0.0, 0.0)]",
+				"viewport_screen_transform": "[X: (1.280225, 0.0), Y: (0.0, 1.28), O: (0.0, 0.0)]"
+			},
+			"shell_geometry_end": {
+				"buttons": [
+					{
+						"canvas_transform": "[X: (1.0, 0.0), Y: (0.0, 1.0), O: (8.0, 557.0)]",
+						"screen_transform": "[X: (1.0, 0.0), Y: (0.0, 1.0), O: (8.0, 557.0)]",
+						"size": [
+							145.0,
+							38.0
+						],
+						"skin": "baked",
+						"vertical": false
+					},
+					{
+						"canvas_transform": "[X: (1.0, 0.0), Y: (0.0, 1.0), O: (158.0, 557.0)]",
+						"screen_transform": "[X: (1.0, 0.0), Y: (0.0, 1.0), O: (158.0, 557.0)]",
+						"size": [
+							146.0,
+							38.0
+						],
+						"skin": "baked",
+						"vertical": false
+					},
+					{
+						"canvas_transform": "[X: (1.0, 0.0), Y: (0.0, 1.0), O: (309.0, 557.0)]",
+						"screen_transform": "[X: (1.0, 0.0), Y: (0.0, 1.0), O: (309.0, 557.0)]",
+						"size": [
+							146.0,
+							38.0
+						],
+						"skin": "baked",
+						"vertical": false
+					},
+					{
+						"canvas_transform": "[X: (1.0, 0.0), Y: (0.0, 1.0), O: (460.0, 557.0)]",
+						"screen_transform": "[X: (1.0, 0.0), Y: (0.0, 1.0), O: (460.0, 557.0)]",
+						"size": [
+							146.0,
+							38.0
+						],
+						"skin": "baked",
+						"vertical": false
+					},
+					{
+						"canvas_transform": "[X: (1.0, 0.0), Y: (0.0, 1.0), O: (611.0, 557.0)]",
+						"screen_transform": "[X: (1.0, 0.0), Y: (0.0, 1.0), O: (611.0, 557.0)]",
+						"size": [
+							146.0,
+							38.0
+						],
+						"skin": "baked",
+						"vertical": false
+					},
+					{
+						"canvas_transform": "[X: (1.0, 0.0), Y: (0.0, 1.0), O: (762.0, 557.0)]",
+						"screen_transform": "[X: (1.0, 0.0), Y: (0.0, 1.0), O: (762.0, 557.0)]",
+						"size": [
+							146.0,
+							38.0
+						],
+						"skin": "baked",
+						"vertical": false
+					},
+					{
+						"canvas_transform": "[X: (1.0, 0.0), Y: (0.0, 1.0), O: (913.0, 557.0)]",
+						"screen_transform": "[X: (1.0, 0.0), Y: (0.0, 1.0), O: (913.0, 557.0)]",
+						"size": [
+							146.0,
+							38.0
+						],
+						"skin": "baked",
+						"vertical": false
+					},
+					{
+						"canvas_transform": "[X: (1.0, 0.0), Y: (0.0, 1.0), O: (1042.0, 166.5)]",
+						"screen_transform": "[X: (1.0, 0.0), Y: (0.0, 1.0), O: (1042.0, 166.5)]",
+						"size": [
+							23.0,
+							69.0
+						],
+						"skin": "baked",
+						"vertical": true
+					},
+					{
+						"canvas_transform": "[X: (1.0, 0.0), Y: (0.0, 1.0), O: (1042.0, 265.5)]",
+						"screen_transform": "[X: (1.0, 0.0), Y: (0.0, 1.0), O: (1042.0, 265.5)]",
+						"size": [
+							23.0,
+							69.0
+						],
+						"skin": "baked",
+						"vertical": true
+					},
+					{
+						"canvas_transform": "[X: (1.0, 0.0), Y: (0.0, 1.0), O: (1042.0, 364.5)]",
+						"screen_transform": "[X: (1.0, 0.0), Y: (0.0, 1.0), O: (1042.0, 364.5)]",
+						"size": [
+							23.0,
+							69.0
+						],
+						"skin": "baked",
+						"vertical": true
+					}
+				],
+				"compact": [
+					{
+						"canvas_transform": "[X: (1.0, 0.0), Y: (0.0, 1.0), O: (8.0, 495.0)]",
+						"size": [
+							933.0,
+							38.0
+						],
+						"skin": "baked"
+					},
+					{
+						"canvas_transform": "[X: (1.0, 0.0), Y: (0.0, 1.0), O: (947.0, 495.0)]",
+						"size": [
+							112.0,
+							38.0
+						],
+						"skin": "baked"
+					}
+				],
+				"viewport_final_transform": "[X: (1.280225, 0.0), Y: (0.0, 1.28), O: (0.0, 0.0)]",
+				"viewport_screen_transform": "[X: (1.280225, 0.0), Y: (0.0, 1.28), O: (0.0, 0.0)]"
+			},
+			"wall_us": 4012755
+		},
+		{
+			"advanced_seconds": 4,
+			"canvas_draw_calls_max": 263,
+			"canvas_draw_calls_mean": 263.0,
+			"canvas_objects_mean": 2344.0,
+			"canvas_primitives_mean": 4472.0,
+			"canvas_samples": 14,
+			"comms_context": {
+				"page": "satellite",
+				"target": "SAT-02"
+			},
+			"coverage_end": {
+				"sat_compact": {
+					"baked": 12,
+					"counts": {
+						"baked": 12
+					},
+					"total": 12
+				},
+				"sat_detail": {
+					"baked": 16,
+					"counts": {
+						"baked": 16
+					},
+					"roles": {
+						"azimuth": "baked",
+						"condition_0": "baked",
+						"condition_1": "baked",
+						"condition_2": "baked",
+						"condition_3": "baked",
+						"condition_4": "baked",
+						"elevation": "baked",
+						"heat_anti_ice": "baked",
+						"heat_de_ice": "baked",
+						"heat_off": "baked",
+						"noise": "baked",
+						"pair_0": "baked",
+						"pair_1": "baked",
+						"pair_2": "baked",
+						"signal": "baked",
+						"snr": "baked"
+					},
+					"total": 16
+				},
+				"sat_static": {
+					"baked": 7,
+					"counts": {
+						"baked": 7
+					},
+					"groups": {
+						"console": "baked",
+						"face": "baked",
+						"sky_grid": "baked"
+					},
+					"total": 7
+				},
+				"shell": {
+					"baked": 12,
+					"counts": {
+						"baked": 12
+					},
+					"requested": true,
+					"total": 12
+				},
+				"valid": true
+			},
+			"coverage_start": {
+				"sat_compact": {
+					"baked": 12,
+					"counts": {
+						"baked": 12
+					},
+					"total": 12
+				},
+				"sat_detail": {
+					"baked": 16,
+					"counts": {
+						"baked": 16
+					},
+					"roles": {
+						"azimuth": "baked",
+						"condition_0": "baked",
+						"condition_1": "baked",
+						"condition_2": "baked",
+						"condition_3": "baked",
+						"condition_4": "baked",
+						"elevation": "baked",
+						"heat_anti_ice": "baked",
+						"heat_de_ice": "baked",
+						"heat_off": "baked",
+						"noise": "baked",
+						"pair_0": "baked",
+						"pair_1": "baked",
+						"pair_2": "baked",
+						"signal": "baked",
+						"snr": "baked"
+					},
+					"total": 16
+				},
+				"sat_static": {
+					"baked": 7,
+					"counts": {
+						"baked": 7
+					},
+					"groups": {
+						"console": "baked",
+						"face": "baked",
+						"sky_grid": "baked"
+					},
+					"total": 7
+				},
+				"shell": {
+					"baked": 12,
+					"counts": {
+						"baked": 12
+					},
+					"requested": true,
+					"total": 12
+				},
+				"valid": true
+			},
+			"entry_first_process_us": 436360,
+			"entry_prepare_us": 289623,
+			"frames": 223,
+			"frozen": false,
+			"long_range": true,
+			"max_gap_us": 48759,
+			"mean_fps": 55.1544968970031,
+			"p50_us": 17012,
+			"p95_us": 18640,
+			"p99_us": 48332,
+			"page": "sat_ctrl_02",
+			"publications": 4,
+			"rate": 1,
+			"repeat": 2,
+			"sample_end_unix_seconds": 1797054345.136,
+			"sample_start_unix_seconds": 1797054341.092,
+			"sample_us": 4000000,
+			"sat_compact_baked": true,
+			"sat_detail_acquire_us": 42481,
+			"sat_detail_baked": true,
+			"sat_profile_acquire_us": 51060,
+			"sat_static_acquire_us": 64157,
+			"sat_static_baked": true,
+			"shell_geometry": {
+				"buttons": [
+					{
+						"canvas_transform": "[X: (1.0, 0.0), Y: (0.0, 1.0), O: (8.0, 557.0)]",
+						"screen_transform": "[X: (1.0, 0.0), Y: (0.0, 1.0), O: (8.0, 557.0)]",
+						"size": [
+							145.0,
+							38.0
+						],
+						"skin": "baked",
+						"vertical": false
+					},
+					{
+						"canvas_transform": "[X: (1.0, 0.0), Y: (0.0, 1.0), O: (158.0, 557.0)]",
+						"screen_transform": "[X: (1.0, 0.0), Y: (0.0, 1.0), O: (158.0, 557.0)]",
+						"size": [
+							146.0,
+							38.0
+						],
+						"skin": "baked",
+						"vertical": false
+					},
+					{
+						"canvas_transform": "[X: (1.0, 0.0), Y: (0.0, 1.0), O: (309.0, 557.0)]",
+						"screen_transform": "[X: (1.0, 0.0), Y: (0.0, 1.0), O: (309.0, 557.0)]",
+						"size": [
+							146.0,
+							38.0
+						],
+						"skin": "baked",
+						"vertical": false
+					},
+					{
+						"canvas_transform": "[X: (1.0, 0.0), Y: (0.0, 1.0), O: (460.0, 557.0)]",
+						"screen_transform": "[X: (1.0, 0.0), Y: (0.0, 1.0), O: (460.0, 557.0)]",
+						"size": [
+							146.0,
+							38.0
+						],
+						"skin": "baked",
+						"vertical": false
+					},
+					{
+						"canvas_transform": "[X: (1.0, 0.0), Y: (0.0, 1.0), O: (611.0, 557.0)]",
+						"screen_transform": "[X: (1.0, 0.0), Y: (0.0, 1.0), O: (611.0, 557.0)]",
+						"size": [
+							146.0,
+							38.0
+						],
+						"skin": "baked",
+						"vertical": false
+					},
+					{
+						"canvas_transform": "[X: (1.0, 0.0), Y: (0.0, 1.0), O: (762.0, 557.0)]",
+						"screen_transform": "[X: (1.0, 0.0), Y: (0.0, 1.0), O: (762.0, 557.0)]",
+						"size": [
+							146.0,
+							38.0
+						],
+						"skin": "baked",
+						"vertical": false
+					},
+					{
+						"canvas_transform": "[X: (1.0, 0.0), Y: (0.0, 1.0), O: (913.0, 557.0)]",
+						"screen_transform": "[X: (1.0, 0.0), Y: (0.0, 1.0), O: (913.0, 557.0)]",
+						"size": [
+							146.0,
+							38.0
+						],
+						"skin": "baked",
+						"vertical": false
+					},
+					{
+						"canvas_transform": "[X: (1.0, 0.0), Y: (0.0, 1.0), O: (1042.0, 166.5)]",
+						"screen_transform": "[X: (1.0, 0.0), Y: (0.0, 1.0), O: (1042.0, 166.5)]",
+						"size": [
+							23.0,
+							69.0
+						],
+						"skin": "baked",
+						"vertical": true
+					},
+					{
+						"canvas_transform": "[X: (1.0, 0.0), Y: (0.0, 1.0), O: (1042.0, 265.5)]",
+						"screen_transform": "[X: (1.0, 0.0), Y: (0.0, 1.0), O: (1042.0, 265.5)]",
+						"size": [
+							23.0,
+							69.0
+						],
+						"skin": "baked",
+						"vertical": true
+					},
+					{
+						"canvas_transform": "[X: (1.0, 0.0), Y: (0.0, 1.0), O: (1042.0, 364.5)]",
+						"screen_transform": "[X: (1.0, 0.0), Y: (0.0, 1.0), O: (1042.0, 364.5)]",
+						"size": [
+							23.0,
+							69.0
+						],
+						"skin": "baked",
+						"vertical": true
+					}
+				],
+				"compact": [
+					{
+						"canvas_transform": "[X: (1.0, 0.0), Y: (0.0, 1.0), O: (8.0, 495.0)]",
+						"size": [
+							933.0,
+							38.0
+						],
+						"skin": "baked"
+					},
+					{
+						"canvas_transform": "[X: (1.0, 0.0), Y: (0.0, 1.0), O: (947.0, 495.0)]",
+						"size": [
+							112.0,
+							38.0
+						],
+						"skin": "baked"
+					}
+				],
+				"viewport_final_transform": "[X: (1.280225, 0.0), Y: (0.0, 1.28), O: (0.0, 0.0)]",
+				"viewport_screen_transform": "[X: (1.280225, 0.0), Y: (0.0, 1.28), O: (0.0, 0.0)]"
+			},
+			"shell_geometry_end": {
+				"buttons": [
+					{
+						"canvas_transform": "[X: (1.0, 0.0), Y: (0.0, 1.0), O: (8.0, 557.0)]",
+						"screen_transform": "[X: (1.0, 0.0), Y: (0.0, 1.0), O: (8.0, 557.0)]",
+						"size": [
+							145.0,
+							38.0
+						],
+						"skin": "baked",
+						"vertical": false
+					},
+					{
+						"canvas_transform": "[X: (1.0, 0.0), Y: (0.0, 1.0), O: (158.0, 557.0)]",
+						"screen_transform": "[X: (1.0, 0.0), Y: (0.0, 1.0), O: (158.0, 557.0)]",
+						"size": [
+							146.0,
+							38.0
+						],
+						"skin": "baked",
+						"vertical": false
+					},
+					{
+						"canvas_transform": "[X: (1.0, 0.0), Y: (0.0, 1.0), O: (309.0, 557.0)]",
+						"screen_transform": "[X: (1.0, 0.0), Y: (0.0, 1.0), O: (309.0, 557.0)]",
+						"size": [
+							146.0,
+							38.0
+						],
+						"skin": "baked",
+						"vertical": false
+					},
+					{
+						"canvas_transform": "[X: (1.0, 0.0), Y: (0.0, 1.0), O: (460.0, 557.0)]",
+						"screen_transform": "[X: (1.0, 0.0), Y: (0.0, 1.0), O: (460.0, 557.0)]",
+						"size": [
+							146.0,
+							38.0
+						],
+						"skin": "baked",
+						"vertical": false
+					},
+					{
+						"canvas_transform": "[X: (1.0, 0.0), Y: (0.0, 1.0), O: (611.0, 557.0)]",
+						"screen_transform": "[X: (1.0, 0.0), Y: (0.0, 1.0), O: (611.0, 557.0)]",
+						"size": [
+							146.0,
+							38.0
+						],
+						"skin": "baked",
+						"vertical": false
+					},
+					{
+						"canvas_transform": "[X: (1.0, 0.0), Y: (0.0, 1.0), O: (762.0, 557.0)]",
+						"screen_transform": "[X: (1.0, 0.0), Y: (0.0, 1.0), O: (762.0, 557.0)]",
+						"size": [
+							146.0,
+							38.0
+						],
+						"skin": "baked",
+						"vertical": false
+					},
+					{
+						"canvas_transform": "[X: (1.0, 0.0), Y: (0.0, 1.0), O: (913.0, 557.0)]",
+						"screen_transform": "[X: (1.0, 0.0), Y: (0.0, 1.0), O: (913.0, 557.0)]",
+						"size": [
+							146.0,
+							38.0
+						],
+						"skin": "baked",
+						"vertical": false
+					},
+					{
+						"canvas_transform": "[X: (1.0, 0.0), Y: (0.0, 1.0), O: (1042.0, 166.5)]",
+						"screen_transform": "[X: (1.0, 0.0), Y: (0.0, 1.0), O: (1042.0, 166.5)]",
+						"size": [
+							23.0,
+							69.0
+						],
+						"skin": "baked",
+						"vertical": true
+					},
+					{
+						"canvas_transform": "[X: (1.0, 0.0), Y: (0.0, 1.0), O: (1042.0, 265.5)]",
+						"screen_transform": "[X: (1.0, 0.0), Y: (0.0, 1.0), O: (1042.0, 265.5)]",
+						"size": [
+							23.0,
+							69.0
+						],
+						"skin": "baked",
+						"vertical": true
+					},
+					{
+						"canvas_transform": "[X: (1.0, 0.0), Y: (0.0, 1.0), O: (1042.0, 364.5)]",
+						"screen_transform": "[X: (1.0, 0.0), Y: (0.0, 1.0), O: (1042.0, 364.5)]",
+						"size": [
+							23.0,
+							69.0
+						],
+						"skin": "baked",
+						"vertical": true
+					}
+				],
+				"compact": [
+					{
+						"canvas_transform": "[X: (1.0, 0.0), Y: (0.0, 1.0), O: (8.0, 495.0)]",
+						"size": [
+							933.0,
+							38.0
+						],
+						"skin": "baked"
+					},
+					{
+						"canvas_transform": "[X: (1.0, 0.0), Y: (0.0, 1.0), O: (947.0, 495.0)]",
+						"size": [
+							112.0,
+							38.0
+						],
+						"skin": "baked"
+					}
+				],
+				"viewport_final_transform": "[X: (1.280225, 0.0), Y: (0.0, 1.28), O: (0.0, 0.0)]",
+				"viewport_screen_transform": "[X: (1.280225, 0.0), Y: (0.0, 1.28), O: (0.0, 0.0)]"
+			},
+			"wall_us": 4043188
+		},
+		{
+			"advanced_seconds": 4,
+			"canvas_draw_calls_max": 301,
+			"canvas_draw_calls_mean": 301.0,
+			"canvas_objects_mean": 2424.0,
+			"canvas_primitives_mean": 4641.0,
+			"canvas_samples": 12,
+			"comms_context": {
+				"page": "satellite",
+				"target": "SAT-02"
+			},
+			"coverage_end": {
+				"sat_compact": {
+					"baked": 12,
+					"counts": {
+						"baked": 12
+					},
+					"total": 12
+				},
+				"sat_detail": {
+					"baked": 0,
+					"counts": {
+						"procedural": 16
+					},
+					"total": 16
+				},
+				"sat_static": {
+					"baked": 7,
+					"counts": {
+						"baked": 7
+					},
+					"groups": {
+						"console": "baked",
+						"face": "baked",
+						"sky_grid": "baked"
+					},
+					"total": 7
+				},
+				"shell": {
+					"baked": 12,
+					"counts": {
+						"baked": 12
+					},
+					"requested": true,
+					"total": 12
+				},
+				"valid": true
+			},
+			"coverage_start": {
+				"sat_compact": {
+					"baked": 12,
+					"counts": {
+						"baked": 12
+					},
+					"total": 12
+				},
+				"sat_detail": {
+					"baked": 0,
+					"counts": {
+						"procedural": 16
+					},
+					"total": 16
+				},
+				"sat_static": {
+					"baked": 7,
+					"counts": {
+						"baked": 7
+					},
+					"groups": {
+						"console": "baked",
+						"face": "baked",
+						"sky_grid": "baked"
+					},
+					"total": 7
+				},
+				"shell": {
+					"baked": 12,
+					"counts": {
+						"baked": 12
+					},
+					"requested": true,
+					"total": 12
+				},
+				"valid": true
+			},
+			"entry_first_process_us": 378424,
+			"entry_prepare_us": 252191,
+			"frames": 192,
+			"frozen": false,
+			"long_range": true,
+			"max_gap_us": 51287,
+			"mean_fps": 47.8932340080875,
+			"p50_us": 19752,
+			"p95_us": 21095,
+			"p99_us": 51162,
+			"page": "sat_ctrl_02",
+			"publications": 4,
+			"rate": 1,
+			"repeat": 2,
+			"sample_end_unix_seconds": 1797054351.519,
+			"sample_start_unix_seconds": 1797054347.508,
+			"sample_us": 4000000,
+			"sat_compact_baked": true,
+			"sat_detail_acquire_us": 0,
+			"sat_detail_baked": false,
+			"sat_profile_acquire_us": 51462,
+			"sat_static_acquire_us": 65170,
+			"sat_static_baked": true,
+			"shell_geometry": {
+				"buttons": [
+					{
+						"canvas_transform": "[X: (1.0, 0.0), Y: (0.0, 1.0), O: (8.0, 557.0)]",
+						"screen_transform": "[X: (1.0, 0.0), Y: (0.0, 1.0), O: (8.0, 557.0)]",
+						"size": [
+							145.0,
+							38.0
+						],
+						"skin": "baked",
+						"vertical": false
+					},
+					{
+						"canvas_transform": "[X: (1.0, 0.0), Y: (0.0, 1.0), O: (158.0, 557.0)]",
+						"screen_transform": "[X: (1.0, 0.0), Y: (0.0, 1.0), O: (158.0, 557.0)]",
+						"size": [
+							146.0,
+							38.0
+						],
+						"skin": "baked",
+						"vertical": false
+					},
+					{
+						"canvas_transform": "[X: (1.0, 0.0), Y: (0.0, 1.0), O: (309.0, 557.0)]",
+						"screen_transform": "[X: (1.0, 0.0), Y: (0.0, 1.0), O: (309.0, 557.0)]",
+						"size": [
+							146.0,
+							38.0
+						],
+						"skin": "baked",
+						"vertical": false
+					},
+					{
+						"canvas_transform": "[X: (1.0, 0.0), Y: (0.0, 1.0), O: (460.0, 557.0)]",
+						"screen_transform": "[X: (1.0, 0.0), Y: (0.0, 1.0), O: (460.0, 557.0)]",
+						"size": [
+							146.0,
+							38.0
+						],
+						"skin": "baked",
+						"vertical": false
+					},
+					{
+						"canvas_transform": "[X: (1.0, 0.0), Y: (0.0, 1.0), O: (611.0, 557.0)]",
+						"screen_transform": "[X: (1.0, 0.0), Y: (0.0, 1.0), O: (611.0, 557.0)]",
+						"size": [
+							146.0,
+							38.0
+						],
+						"skin": "baked",
+						"vertical": false
+					},
+					{
+						"canvas_transform": "[X: (1.0, 0.0), Y: (0.0, 1.0), O: (762.0, 557.0)]",
+						"screen_transform": "[X: (1.0, 0.0), Y: (0.0, 1.0), O: (762.0, 557.0)]",
+						"size": [
+							146.0,
+							38.0
+						],
+						"skin": "baked",
+						"vertical": false
+					},
+					{
+						"canvas_transform": "[X: (1.0, 0.0), Y: (0.0, 1.0), O: (913.0, 557.0)]",
+						"screen_transform": "[X: (1.0, 0.0), Y: (0.0, 1.0), O: (913.0, 557.0)]",
+						"size": [
+							146.0,
+							38.0
+						],
+						"skin": "baked",
+						"vertical": false
+					},
+					{
+						"canvas_transform": "[X: (1.0, 0.0), Y: (0.0, 1.0), O: (1042.0, 166.5)]",
+						"screen_transform": "[X: (1.0, 0.0), Y: (0.0, 1.0), O: (1042.0, 166.5)]",
+						"size": [
+							23.0,
+							69.0
+						],
+						"skin": "baked",
+						"vertical": true
+					},
+					{
+						"canvas_transform": "[X: (1.0, 0.0), Y: (0.0, 1.0), O: (1042.0, 265.5)]",
+						"screen_transform": "[X: (1.0, 0.0), Y: (0.0, 1.0), O: (1042.0, 265.5)]",
+						"size": [
+							23.0,
+							69.0
+						],
+						"skin": "baked",
+						"vertical": true
+					},
+					{
+						"canvas_transform": "[X: (1.0, 0.0), Y: (0.0, 1.0), O: (1042.0, 364.5)]",
+						"screen_transform": "[X: (1.0, 0.0), Y: (0.0, 1.0), O: (1042.0, 364.5)]",
+						"size": [
+							23.0,
+							69.0
+						],
+						"skin": "baked",
+						"vertical": true
+					}
+				],
+				"compact": [
+					{
+						"canvas_transform": "[X: (1.0, 0.0), Y: (0.0, 1.0), O: (8.0, 495.0)]",
+						"size": [
+							933.0,
+							38.0
+						],
+						"skin": "baked"
+					},
+					{
+						"canvas_transform": "[X: (1.0, 0.0), Y: (0.0, 1.0), O: (947.0, 495.0)]",
+						"size": [
+							112.0,
+							38.0
+						],
+						"skin": "baked"
+					}
+				],
+				"viewport_final_transform": "[X: (1.280225, 0.0), Y: (0.0, 1.28), O: (0.0, 0.0)]",
+				"viewport_screen_transform": "[X: (1.280225, 0.0), Y: (0.0, 1.28), O: (0.0, 0.0)]"
+			},
+			"shell_geometry_end": {
+				"buttons": [
+					{
+						"canvas_transform": "[X: (1.0, 0.0), Y: (0.0, 1.0), O: (8.0, 557.0)]",
+						"screen_transform": "[X: (1.0, 0.0), Y: (0.0, 1.0), O: (8.0, 557.0)]",
+						"size": [
+							145.0,
+							38.0
+						],
+						"skin": "baked",
+						"vertical": false
+					},
+					{
+						"canvas_transform": "[X: (1.0, 0.0), Y: (0.0, 1.0), O: (158.0, 557.0)]",
+						"screen_transform": "[X: (1.0, 0.0), Y: (0.0, 1.0), O: (158.0, 557.0)]",
+						"size": [
+							146.0,
+							38.0
+						],
+						"skin": "baked",
+						"vertical": false
+					},
+					{
+						"canvas_transform": "[X: (1.0, 0.0), Y: (0.0, 1.0), O: (309.0, 557.0)]",
+						"screen_transform": "[X: (1.0, 0.0), Y: (0.0, 1.0), O: (309.0, 557.0)]",
+						"size": [
+							146.0,
+							38.0
+						],
+						"skin": "baked",
+						"vertical": false
+					},
+					{
+						"canvas_transform": "[X: (1.0, 0.0), Y: (0.0, 1.0), O: (460.0, 557.0)]",
+						"screen_transform": "[X: (1.0, 0.0), Y: (0.0, 1.0), O: (460.0, 557.0)]",
+						"size": [
+							146.0,
+							38.0
+						],
+						"skin": "baked",
+						"vertical": false
+					},
+					{
+						"canvas_transform": "[X: (1.0, 0.0), Y: (0.0, 1.0), O: (611.0, 557.0)]",
+						"screen_transform": "[X: (1.0, 0.0), Y: (0.0, 1.0), O: (611.0, 557.0)]",
+						"size": [
+							146.0,
+							38.0
+						],
+						"skin": "baked",
+						"vertical": false
+					},
+					{
+						"canvas_transform": "[X: (1.0, 0.0), Y: (0.0, 1.0), O: (762.0, 557.0)]",
+						"screen_transform": "[X: (1.0, 0.0), Y: (0.0, 1.0), O: (762.0, 557.0)]",
+						"size": [
+							146.0,
+							38.0
+						],
+						"skin": "baked",
+						"vertical": false
+					},
+					{
+						"canvas_transform": "[X: (1.0, 0.0), Y: (0.0, 1.0), O: (913.0, 557.0)]",
+						"screen_transform": "[X: (1.0, 0.0), Y: (0.0, 1.0), O: (913.0, 557.0)]",
+						"size": [
+							146.0,
+							38.0
+						],
+						"skin": "baked",
+						"vertical": false
+					},
+					{
+						"canvas_transform": "[X: (1.0, 0.0), Y: (0.0, 1.0), O: (1042.0, 166.5)]",
+						"screen_transform": "[X: (1.0, 0.0), Y: (0.0, 1.0), O: (1042.0, 166.5)]",
+						"size": [
+							23.0,
+							69.0
+						],
+						"skin": "baked",
+						"vertical": true
+					},
+					{
+						"canvas_transform": "[X: (1.0, 0.0), Y: (0.0, 1.0), O: (1042.0, 265.5)]",
+						"screen_transform": "[X: (1.0, 0.0), Y: (0.0, 1.0), O: (1042.0, 265.5)]",
+						"size": [
+							23.0,
+							69.0
+						],
+						"skin": "baked",
+						"vertical": true
+					},
+					{
+						"canvas_transform": "[X: (1.0, 0.0), Y: (0.0, 1.0), O: (1042.0, 364.5)]",
+						"screen_transform": "[X: (1.0, 0.0), Y: (0.0, 1.0), O: (1042.0, 364.5)]",
+						"size": [
+							23.0,
+							69.0
+						],
+						"skin": "baked",
+						"vertical": true
+					}
+				],
+				"compact": [
+					{
+						"canvas_transform": "[X: (1.0, 0.0), Y: (0.0, 1.0), O: (8.0, 495.0)]",
+						"size": [
+							933.0,
+							38.0
+						],
+						"skin": "baked"
+					},
+					{
+						"canvas_transform": "[X: (1.0, 0.0), Y: (0.0, 1.0), O: (947.0, 495.0)]",
+						"size": [
+							112.0,
+							38.0
+						],
+						"skin": "baked"
+					}
+				],
+				"viewport_final_transform": "[X: (1.280225, 0.0), Y: (0.0, 1.28), O: (0.0, 0.0)]",
+				"viewport_screen_transform": "[X: (1.280225, 0.0), Y: (0.0, 1.28), O: (0.0, 0.0)]"
+			},
+			"wall_us": 4008917
+		},
+		{
+			"advanced_seconds": 0,
+			"canvas_draw_calls_max": 263,
+			"canvas_draw_calls_mean": 263.0,
+			"canvas_objects_mean": 2296.0,
+			"canvas_primitives_mean": 4438.0,
+			"canvas_samples": 15,
+			"comms_context": {
+				"page": "satellite",
+				"target": "SAT-01"
+			},
+			"coverage_end": {
+				"sat_compact": {
+					"baked": 11,
+					"counts": {
+						"baked": 11
+					},
+					"total": 11
+				},
+				"sat_detail": {
+					"baked": 13,
+					"counts": {
+						"baked": 13
+					},
+					"roles": {
+						"azimuth": "baked",
+						"condition_0": "baked",
+						"condition_1": "baked",
+						"condition_2": "baked",
+						"condition_3": "baked",
+						"condition_4": "baked",
+						"elevation": "baked",
+						"heat_anti_ice": "baked",
+						"heat_de_ice": "baked",
+						"heat_off": "baked",
+						"noise": "baked",
+						"signal": "baked",
+						"snr": "baked"
+					},
+					"total": 13
+				},
+				"sat_static": {
+					"baked": 7,
+					"counts": {
+						"baked": 7
+					},
+					"groups": {
+						"console": "baked",
+						"face": "baked",
+						"sky_grid": "baked"
+					},
+					"total": 7
+				},
+				"shell": {
+					"baked": 12,
+					"counts": {
+						"baked": 12
+					},
+					"requested": true,
+					"total": 12
+				},
+				"valid": true
+			},
+			"coverage_start": {
+				"sat_compact": {
+					"baked": 11,
+					"counts": {
+						"baked": 11
+					},
+					"total": 11
+				},
+				"sat_detail": {
+					"baked": 13,
+					"counts": {
+						"baked": 13
+					},
+					"roles": {
+						"azimuth": "baked",
+						"condition_0": "baked",
+						"condition_1": "baked",
+						"condition_2": "baked",
+						"condition_3": "baked",
+						"condition_4": "baked",
+						"elevation": "baked",
+						"heat_anti_ice": "baked",
+						"heat_de_ice": "baked",
+						"heat_off": "baked",
+						"noise": "baked",
+						"signal": "baked",
+						"snr": "baked"
+					},
+					"total": 13
+				},
+				"sat_static": {
+					"baked": 7,
+					"counts": {
+						"baked": 7
+					},
+					"groups": {
+						"console": "baked",
+						"face": "baked",
+						"sky_grid": "baked"
+					},
+					"total": 7
+				},
+				"shell": {
+					"baked": 12,
+					"counts": {
+						"baked": 12
+					},
+					"requested": true,
+					"total": 12
+				},
+				"valid": true
+			},
+			"entry_first_process_us": 391353,
+			"entry_prepare_us": 269101,
+			"frames": 236,
+			"frozen": true,
+			"long_range": false,
+			"max_gap_us": 18957,
+			"mean_fps": 58.7665206136022,
+			"p50_us": 17009,
+			"p95_us": 17928,
+			"p99_us": 18192,
+			"page": "sat_ctrl_01",
+			"publications": 0,
+			"rate": 1,
+			"repeat": 2,
+			"sample_end_unix_seconds": 1797054357.918,
+			"sample_start_unix_seconds": 1797054353.901,
+			"sample_us": 4000000,
+			"sat_compact_baked": true,
+			"sat_detail_acquire_us": 41784,
+			"sat_detail_baked": true,
+			"sat_profile_acquire_us": 49420,
+			"sat_static_acquire_us": 64819,
+			"sat_static_baked": true,
+			"shell_geometry": {
+				"buttons": [
+					{
+						"canvas_transform": "[X: (1.0, 0.0), Y: (0.0, 1.0), O: (8.0, 557.0)]",
+						"screen_transform": "[X: (1.0, 0.0), Y: (0.0, 1.0), O: (8.0, 557.0)]",
+						"size": [
+							145.0,
+							38.0
+						],
+						"skin": "baked",
+						"vertical": false
+					},
+					{
+						"canvas_transform": "[X: (1.0, 0.0), Y: (0.0, 1.0), O: (158.0, 557.0)]",
+						"screen_transform": "[X: (1.0, 0.0), Y: (0.0, 1.0), O: (158.0, 557.0)]",
+						"size": [
+							146.0,
+							38.0
+						],
+						"skin": "baked",
+						"vertical": false
+					},
+					{
+						"canvas_transform": "[X: (1.0, 0.0), Y: (0.0, 1.0), O: (309.0, 557.0)]",
+						"screen_transform": "[X: (1.0, 0.0), Y: (0.0, 1.0), O: (309.0, 557.0)]",
+						"size": [
+							146.0,
+							38.0
+						],
+						"skin": "baked",
+						"vertical": false
+					},
+					{
+						"canvas_transform": "[X: (1.0, 0.0), Y: (0.0, 1.0), O: (460.0, 557.0)]",
+						"screen_transform": "[X: (1.0, 0.0), Y: (0.0, 1.0), O: (460.0, 557.0)]",
+						"size": [
+							146.0,
+							38.0
+						],
+						"skin": "baked",
+						"vertical": false
+					},
+					{
+						"canvas_transform": "[X: (1.0, 0.0), Y: (0.0, 1.0), O: (611.0, 557.0)]",
+						"screen_transform": "[X: (1.0, 0.0), Y: (0.0, 1.0), O: (611.0, 557.0)]",
+						"size": [
+							146.0,
+							38.0
+						],
+						"skin": "baked",
+						"vertical": false
+					},
+					{
+						"canvas_transform": "[X: (1.0, 0.0), Y: (0.0, 1.0), O: (762.0, 557.0)]",
+						"screen_transform": "[X: (1.0, 0.0), Y: (0.0, 1.0), O: (762.0, 557.0)]",
+						"size": [
+							146.0,
+							38.0
+						],
+						"skin": "baked",
+						"vertical": false
+					},
+					{
+						"canvas_transform": "[X: (1.0, 0.0), Y: (0.0, 1.0), O: (913.0, 557.0)]",
+						"screen_transform": "[X: (1.0, 0.0), Y: (0.0, 1.0), O: (913.0, 557.0)]",
+						"size": [
+							146.0,
+							38.0
+						],
+						"skin": "baked",
+						"vertical": false
+					},
+					{
+						"canvas_transform": "[X: (1.0, 0.0), Y: (0.0, 1.0), O: (1042.0, 166.5)]",
+						"screen_transform": "[X: (1.0, 0.0), Y: (0.0, 1.0), O: (1042.0, 166.5)]",
+						"size": [
+							23.0,
+							69.0
+						],
+						"skin": "baked",
+						"vertical": true
+					},
+					{
+						"canvas_transform": "[X: (1.0, 0.0), Y: (0.0, 1.0), O: (1042.0, 265.5)]",
+						"screen_transform": "[X: (1.0, 0.0), Y: (0.0, 1.0), O: (1042.0, 265.5)]",
+						"size": [
+							23.0,
+							69.0
+						],
+						"skin": "baked",
+						"vertical": true
+					},
+					{
+						"canvas_transform": "[X: (1.0, 0.0), Y: (0.0, 1.0), O: (1042.0, 364.5)]",
+						"screen_transform": "[X: (1.0, 0.0), Y: (0.0, 1.0), O: (1042.0, 364.5)]",
+						"size": [
+							23.0,
+							69.0
+						],
+						"skin": "baked",
+						"vertical": true
+					}
+				],
+				"compact": [
+					{
+						"canvas_transform": "[X: (1.0, 0.0), Y: (0.0, 1.0), O: (8.0, 495.0)]",
+						"size": [
+							933.0,
+							38.0
+						],
+						"skin": "baked"
+					},
+					{
+						"canvas_transform": "[X: (1.0, 0.0), Y: (0.0, 1.0), O: (947.0, 495.0)]",
+						"size": [
+							112.0,
+							38.0
+						],
+						"skin": "baked"
+					}
+				],
+				"viewport_final_transform": "[X: (1.280225, 0.0), Y: (0.0, 1.28), O: (0.0, 0.0)]",
+				"viewport_screen_transform": "[X: (1.280225, 0.0), Y: (0.0, 1.28), O: (0.0, 0.0)]"
+			},
+			"shell_geometry_end": {
+				"buttons": [
+					{
+						"canvas_transform": "[X: (1.0, 0.0), Y: (0.0, 1.0), O: (8.0, 557.0)]",
+						"screen_transform": "[X: (1.0, 0.0), Y: (0.0, 1.0), O: (8.0, 557.0)]",
+						"size": [
+							145.0,
+							38.0
+						],
+						"skin": "baked",
+						"vertical": false
+					},
+					{
+						"canvas_transform": "[X: (1.0, 0.0), Y: (0.0, 1.0), O: (158.0, 557.0)]",
+						"screen_transform": "[X: (1.0, 0.0), Y: (0.0, 1.0), O: (158.0, 557.0)]",
+						"size": [
+							146.0,
+							38.0
+						],
+						"skin": "baked",
+						"vertical": false
+					},
+					{
+						"canvas_transform": "[X: (1.0, 0.0), Y: (0.0, 1.0), O: (309.0, 557.0)]",
+						"screen_transform": "[X: (1.0, 0.0), Y: (0.0, 1.0), O: (309.0, 557.0)]",
+						"size": [
+							146.0,
+							38.0
+						],
+						"skin": "baked",
+						"vertical": false
+					},
+					{
+						"canvas_transform": "[X: (1.0, 0.0), Y: (0.0, 1.0), O: (460.0, 557.0)]",
+						"screen_transform": "[X: (1.0, 0.0), Y: (0.0, 1.0), O: (460.0, 557.0)]",
+						"size": [
+							146.0,
+							38.0
+						],
+						"skin": "baked",
+						"vertical": false
+					},
+					{
+						"canvas_transform": "[X: (1.0, 0.0), Y: (0.0, 1.0), O: (611.0, 557.0)]",
+						"screen_transform": "[X: (1.0, 0.0), Y: (0.0, 1.0), O: (611.0, 557.0)]",
+						"size": [
+							146.0,
+							38.0
+						],
+						"skin": "baked",
+						"vertical": false
+					},
+					{
+						"canvas_transform": "[X: (1.0, 0.0), Y: (0.0, 1.0), O: (762.0, 557.0)]",
+						"screen_transform": "[X: (1.0, 0.0), Y: (0.0, 1.0), O: (762.0, 557.0)]",
+						"size": [
+							146.0,
+							38.0
+						],
+						"skin": "baked",
+						"vertical": false
+					},
+					{
+						"canvas_transform": "[X: (1.0, 0.0), Y: (0.0, 1.0), O: (913.0, 557.0)]",
+						"screen_transform": "[X: (1.0, 0.0), Y: (0.0, 1.0), O: (913.0, 557.0)]",
+						"size": [
+							146.0,
+							38.0
+						],
+						"skin": "baked",
+						"vertical": false
+					},
+					{
+						"canvas_transform": "[X: (1.0, 0.0), Y: (0.0, 1.0), O: (1042.0, 166.5)]",
+						"screen_transform": "[X: (1.0, 0.0), Y: (0.0, 1.0), O: (1042.0, 166.5)]",
+						"size": [
+							23.0,
+							69.0
+						],
+						"skin": "baked",
+						"vertical": true
+					},
+					{
+						"canvas_transform": "[X: (1.0, 0.0), Y: (0.0, 1.0), O: (1042.0, 265.5)]",
+						"screen_transform": "[X: (1.0, 0.0), Y: (0.0, 1.0), O: (1042.0, 265.5)]",
+						"size": [
+							23.0,
+							69.0
+						],
+						"skin": "baked",
+						"vertical": true
+					},
+					{
+						"canvas_transform": "[X: (1.0, 0.0), Y: (0.0, 1.0), O: (1042.0, 364.5)]",
+						"screen_transform": "[X: (1.0, 0.0), Y: (0.0, 1.0), O: (1042.0, 364.5)]",
+						"size": [
+							23.0,
+							69.0
+						],
+						"skin": "baked",
+						"vertical": true
+					}
+				],
+				"compact": [
+					{
+						"canvas_transform": "[X: (1.0, 0.0), Y: (0.0, 1.0), O: (8.0, 495.0)]",
+						"size": [
+							933.0,
+							38.0
+						],
+						"skin": "baked"
+					},
+					{
+						"canvas_transform": "[X: (1.0, 0.0), Y: (0.0, 1.0), O: (947.0, 495.0)]",
+						"size": [
+							112.0,
+							38.0
+						],
+						"skin": "baked"
+					}
+				],
+				"viewport_final_transform": "[X: (1.280225, 0.0), Y: (0.0, 1.28), O: (0.0, 0.0)]",
+				"viewport_screen_transform": "[X: (1.280225, 0.0), Y: (0.0, 1.28), O: (0.0, 0.0)]"
+			},
+			"wall_us": 4015892
+		},
+		{
+			"advanced_seconds": 0,
+			"canvas_draw_calls_max": 298,
+			"canvas_draw_calls_mean": 298.0,
+			"canvas_objects_mean": 2367.0,
+			"canvas_primitives_mean": 4592.0,
+			"canvas_samples": 13,
+			"comms_context": {
+				"page": "satellite",
+				"target": "SAT-01"
+			},
+			"coverage_end": {
+				"sat_compact": {
+					"baked": 11,
+					"counts": {
+						"baked": 11
+					},
+					"total": 11
+				},
+				"sat_detail": {
+					"baked": 0,
+					"counts": {
+						"procedural": 13
+					},
+					"total": 13
+				},
+				"sat_static": {
+					"baked": 7,
+					"counts": {
+						"baked": 7
+					},
+					"groups": {
+						"console": "baked",
+						"face": "baked",
+						"sky_grid": "baked"
+					},
+					"total": 7
+				},
+				"shell": {
+					"baked": 12,
+					"counts": {
+						"baked": 12
+					},
+					"requested": true,
+					"total": 12
+				},
+				"valid": true
+			},
+			"coverage_start": {
+				"sat_compact": {
+					"baked": 11,
+					"counts": {
+						"baked": 11
+					},
+					"total": 11
+				},
+				"sat_detail": {
+					"baked": 0,
+					"counts": {
+						"procedural": 13
+					},
+					"total": 13
+				},
+				"sat_static": {
+					"baked": 7,
+					"counts": {
+						"baked": 7
+					},
+					"groups": {
+						"console": "baked",
+						"face": "baked",
+						"sky_grid": "baked"
+					},
+					"total": 7
+				},
+				"shell": {
+					"baked": 12,
+					"counts": {
+						"baked": 12
+					},
+					"requested": true,
+					"total": 12
+				},
+				"valid": true
+			},
+			"entry_first_process_us": 381196,
+			"entry_prepare_us": 229883,
+			"frames": 205,
+			"frozen": true,
+			"long_range": false,
+			"max_gap_us": 22690,
+			"mean_fps": 51.2133184606526,
+			"p50_us": 19627,
+			"p95_us": 20626,
+			"p99_us": 21683,
+			"page": "sat_ctrl_01",
+			"publications": 0,
+			"rate": 1,
+			"repeat": 2,
+			"sample_end_unix_seconds": 1797054364.246,
+			"sample_start_unix_seconds": 1797054360.241,
+			"sample_us": 4000000,
+			"sat_compact_baked": true,
+			"sat_detail_acquire_us": 0,
+			"sat_detail_baked": false,
+			"sat_profile_acquire_us": 51355,
+			"sat_static_acquire_us": 65578,
+			"sat_static_baked": true,
+			"shell_geometry": {
+				"buttons": [
+					{
+						"canvas_transform": "[X: (1.0, 0.0), Y: (0.0, 1.0), O: (8.0, 557.0)]",
+						"screen_transform": "[X: (1.0, 0.0), Y: (0.0, 1.0), O: (8.0, 557.0)]",
+						"size": [
+							145.0,
+							38.0
+						],
+						"skin": "baked",
+						"vertical": false
+					},
+					{
+						"canvas_transform": "[X: (1.0, 0.0), Y: (0.0, 1.0), O: (158.0, 557.0)]",
+						"screen_transform": "[X: (1.0, 0.0), Y: (0.0, 1.0), O: (158.0, 557.0)]",
+						"size": [
+							146.0,
+							38.0
+						],
+						"skin": "baked",
+						"vertical": false
+					},
+					{
+						"canvas_transform": "[X: (1.0, 0.0), Y: (0.0, 1.0), O: (309.0, 557.0)]",
+						"screen_transform": "[X: (1.0, 0.0), Y: (0.0, 1.0), O: (309.0, 557.0)]",
+						"size": [
+							146.0,
+							38.0
+						],
+						"skin": "baked",
+						"vertical": false
+					},
+					{
+						"canvas_transform": "[X: (1.0, 0.0), Y: (0.0, 1.0), O: (460.0, 557.0)]",
+						"screen_transform": "[X: (1.0, 0.0), Y: (0.0, 1.0), O: (460.0, 557.0)]",
+						"size": [
+							146.0,
+							38.0
+						],
+						"skin": "baked",
+						"vertical": false
+					},
+					{
+						"canvas_transform": "[X: (1.0, 0.0), Y: (0.0, 1.0), O: (611.0, 557.0)]",
+						"screen_transform": "[X: (1.0, 0.0), Y: (0.0, 1.0), O: (611.0, 557.0)]",
+						"size": [
+							146.0,
+							38.0
+						],
+						"skin": "baked",
+						"vertical": false
+					},
+					{
+						"canvas_transform": "[X: (1.0, 0.0), Y: (0.0, 1.0), O: (762.0, 557.0)]",
+						"screen_transform": "[X: (1.0, 0.0), Y: (0.0, 1.0), O: (762.0, 557.0)]",
+						"size": [
+							146.0,
+							38.0
+						],
+						"skin": "baked",
+						"vertical": false
+					},
+					{
+						"canvas_transform": "[X: (1.0, 0.0), Y: (0.0, 1.0), O: (913.0, 557.0)]",
+						"screen_transform": "[X: (1.0, 0.0), Y: (0.0, 1.0), O: (913.0, 557.0)]",
+						"size": [
+							146.0,
+							38.0
+						],
+						"skin": "baked",
+						"vertical": false
+					},
+					{
+						"canvas_transform": "[X: (1.0, 0.0), Y: (0.0, 1.0), O: (1042.0, 166.5)]",
+						"screen_transform": "[X: (1.0, 0.0), Y: (0.0, 1.0), O: (1042.0, 166.5)]",
+						"size": [
+							23.0,
+							69.0
+						],
+						"skin": "baked",
+						"vertical": true
+					},
+					{
+						"canvas_transform": "[X: (1.0, 0.0), Y: (0.0, 1.0), O: (1042.0, 265.5)]",
+						"screen_transform": "[X: (1.0, 0.0), Y: (0.0, 1.0), O: (1042.0, 265.5)]",
+						"size": [
+							23.0,
+							69.0
+						],
+						"skin": "baked",
+						"vertical": true
+					},
+					{
+						"canvas_transform": "[X: (1.0, 0.0), Y: (0.0, 1.0), O: (1042.0, 364.5)]",
+						"screen_transform": "[X: (1.0, 0.0), Y: (0.0, 1.0), O: (1042.0, 364.5)]",
+						"size": [
+							23.0,
+							69.0
+						],
+						"skin": "baked",
+						"vertical": true
+					}
+				],
+				"compact": [
+					{
+						"canvas_transform": "[X: (1.0, 0.0), Y: (0.0, 1.0), O: (8.0, 495.0)]",
+						"size": [
+							933.0,
+							38.0
+						],
+						"skin": "baked"
+					},
+					{
+						"canvas_transform": "[X: (1.0, 0.0), Y: (0.0, 1.0), O: (947.0, 495.0)]",
+						"size": [
+							112.0,
+							38.0
+						],
+						"skin": "baked"
+					}
+				],
+				"viewport_final_transform": "[X: (1.280225, 0.0), Y: (0.0, 1.28), O: (0.0, 0.0)]",
+				"viewport_screen_transform": "[X: (1.280225, 0.0), Y: (0.0, 1.28), O: (0.0, 0.0)]"
+			},
+			"shell_geometry_end": {
+				"buttons": [
+					{
+						"canvas_transform": "[X: (1.0, 0.0), Y: (0.0, 1.0), O: (8.0, 557.0)]",
+						"screen_transform": "[X: (1.0, 0.0), Y: (0.0, 1.0), O: (8.0, 557.0)]",
+						"size": [
+							145.0,
+							38.0
+						],
+						"skin": "baked",
+						"vertical": false
+					},
+					{
+						"canvas_transform": "[X: (1.0, 0.0), Y: (0.0, 1.0), O: (158.0, 557.0)]",
+						"screen_transform": "[X: (1.0, 0.0), Y: (0.0, 1.0), O: (158.0, 557.0)]",
+						"size": [
+							146.0,
+							38.0
+						],
+						"skin": "baked",
+						"vertical": false
+					},
+					{
+						"canvas_transform": "[X: (1.0, 0.0), Y: (0.0, 1.0), O: (309.0, 557.0)]",
+						"screen_transform": "[X: (1.0, 0.0), Y: (0.0, 1.0), O: (309.0, 557.0)]",
+						"size": [
+							146.0,
+							38.0
+						],
+						"skin": "baked",
+						"vertical": false
+					},
+					{
+						"canvas_transform": "[X: (1.0, 0.0), Y: (0.0, 1.0), O: (460.0, 557.0)]",
+						"screen_transform": "[X: (1.0, 0.0), Y: (0.0, 1.0), O: (460.0, 557.0)]",
+						"size": [
+							146.0,
+							38.0
+						],
+						"skin": "baked",
+						"vertical": false
+					},
+					{
+						"canvas_transform": "[X: (1.0, 0.0), Y: (0.0, 1.0), O: (611.0, 557.0)]",
+						"screen_transform": "[X: (1.0, 0.0), Y: (0.0, 1.0), O: (611.0, 557.0)]",
+						"size": [
+							146.0,
+							38.0
+						],
+						"skin": "baked",
+						"vertical": false
+					},
+					{
+						"canvas_transform": "[X: (1.0, 0.0), Y: (0.0, 1.0), O: (762.0, 557.0)]",
+						"screen_transform": "[X: (1.0, 0.0), Y: (0.0, 1.0), O: (762.0, 557.0)]",
+						"size": [
+							146.0,
+							38.0
+						],
+						"skin": "baked",
+						"vertical": false
+					},
+					{
+						"canvas_transform": "[X: (1.0, 0.0), Y: (0.0, 1.0), O: (913.0, 557.0)]",
+						"screen_transform": "[X: (1.0, 0.0), Y: (0.0, 1.0), O: (913.0, 557.0)]",
+						"size": [
+							146.0,
+							38.0
+						],
+						"skin": "baked",
+						"vertical": false
+					},
+					{
+						"canvas_transform": "[X: (1.0, 0.0), Y: (0.0, 1.0), O: (1042.0, 166.5)]",
+						"screen_transform": "[X: (1.0, 0.0), Y: (0.0, 1.0), O: (1042.0, 166.5)]",
+						"size": [
+							23.0,
+							69.0
+						],
+						"skin": "baked",
+						"vertical": true
+					},
+					{
+						"canvas_transform": "[X: (1.0, 0.0), Y: (0.0, 1.0), O: (1042.0, 265.5)]",
+						"screen_transform": "[X: (1.0, 0.0), Y: (0.0, 1.0), O: (1042.0, 265.5)]",
+						"size": [
+							23.0,
+							69.0
+						],
+						"skin": "baked",
+						"vertical": true
+					},
+					{
+						"canvas_transform": "[X: (1.0, 0.0), Y: (0.0, 1.0), O: (1042.0, 364.5)]",
+						"screen_transform": "[X: (1.0, 0.0), Y: (0.0, 1.0), O: (1042.0, 364.5)]",
+						"size": [
+							23.0,
+							69.0
+						],
+						"skin": "baked",
+						"vertical": true
+					}
+				],
+				"compact": [
+					{
+						"canvas_transform": "[X: (1.0, 0.0), Y: (0.0, 1.0), O: (8.0, 495.0)]",
+						"size": [
+							933.0,
+							38.0
+						],
+						"skin": "baked"
+					},
+					{
+						"canvas_transform": "[X: (1.0, 0.0), Y: (0.0, 1.0), O: (947.0, 495.0)]",
+						"size": [
+							112.0,
+							38.0
+						],
+						"skin": "baked"
+					}
+				],
+				"viewport_final_transform": "[X: (1.280225, 0.0), Y: (0.0, 1.28), O: (0.0, 0.0)]",
+				"viewport_screen_transform": "[X: (1.280225, 0.0), Y: (0.0, 1.28), O: (0.0, 0.0)]"
+			},
+			"wall_us": 4002865
+		},
+		{
+			"advanced_seconds": 4,
+			"canvas_draw_calls_max": 263,
+			"canvas_draw_calls_mean": 263.0,
+			"canvas_objects_mean": 2293.0,
+			"canvas_primitives_mean": 4432.0,
+			"canvas_samples": 14,
+			"comms_context": {
+				"page": "satellite",
+				"target": "SAT-01"
+			},
+			"coverage_end": {
+				"sat_compact": {
+					"baked": 11,
+					"counts": {
+						"baked": 11
+					},
+					"total": 11
+				},
+				"sat_detail": {
+					"baked": 13,
+					"counts": {
+						"baked": 13
+					},
+					"roles": {
+						"azimuth": "baked",
+						"condition_0": "baked",
+						"condition_1": "baked",
+						"condition_2": "baked",
+						"condition_3": "baked",
+						"condition_4": "baked",
+						"elevation": "baked",
+						"heat_anti_ice": "baked",
+						"heat_de_ice": "baked",
+						"heat_off": "baked",
+						"noise": "baked",
+						"signal": "baked",
+						"snr": "baked"
+					},
+					"total": 13
+				},
+				"sat_static": {
+					"baked": 7,
+					"counts": {
+						"baked": 7
+					},
+					"groups": {
+						"console": "baked",
+						"face": "baked",
+						"sky_grid": "baked"
+					},
+					"total": 7
+				},
+				"shell": {
+					"baked": 12,
+					"counts": {
+						"baked": 12
+					},
+					"requested": true,
+					"total": 12
+				},
+				"valid": true
+			},
+			"coverage_start": {
+				"sat_compact": {
+					"baked": 11,
+					"counts": {
+						"baked": 11
+					},
+					"total": 11
+				},
+				"sat_detail": {
+					"baked": 13,
+					"counts": {
+						"baked": 13
+					},
+					"roles": {
+						"azimuth": "baked",
+						"condition_0": "baked",
+						"condition_1": "baked",
+						"condition_2": "baked",
+						"condition_3": "baked",
+						"condition_4": "baked",
+						"elevation": "baked",
+						"heat_anti_ice": "baked",
+						"heat_de_ice": "baked",
+						"heat_off": "baked",
+						"noise": "baked",
+						"signal": "baked",
+						"snr": "baked"
+					},
+					"total": 13
+				},
+				"sat_static": {
+					"baked": 7,
+					"counts": {
+						"baked": 7
+					},
+					"groups": {
+						"console": "baked",
+						"face": "baked",
+						"sky_grid": "baked"
+					},
+					"total": 7
+				},
+				"shell": {
+					"baked": 12,
+					"counts": {
+						"baked": 12
+					},
+					"requested": true,
+					"total": 12
+				},
+				"valid": true
+			},
+			"entry_first_process_us": 424048,
+			"entry_prepare_us": 274966,
+			"frames": 222,
+			"frozen": false,
+			"long_range": false,
+			"max_gap_us": 52317,
+			"mean_fps": 54.9205470383353,
+			"p50_us": 17010,
+			"p95_us": 18192,
+			"p99_us": 51642,
+			"page": "sat_ctrl_01",
+			"publications": 4,
+			"rate": 1,
+			"repeat": 2,
+			"sample_end_unix_seconds": 1797054370.671,
+			"sample_start_unix_seconds": 1797054366.627,
+			"sample_us": 4000000,
+			"sat_compact_baked": true,
+			"sat_detail_acquire_us": 43442,
+			"sat_detail_baked": true,
+			"sat_profile_acquire_us": 53229,
+			"sat_static_acquire_us": 65134,
+			"sat_static_baked": true,
+			"shell_geometry": {
+				"buttons": [
+					{
+						"canvas_transform": "[X: (1.0, 0.0), Y: (0.0, 1.0), O: (8.0, 557.0)]",
+						"screen_transform": "[X: (1.0, 0.0), Y: (0.0, 1.0), O: (8.0, 557.0)]",
+						"size": [
+							145.0,
+							38.0
+						],
+						"skin": "baked",
+						"vertical": false
+					},
+					{
+						"canvas_transform": "[X: (1.0, 0.0), Y: (0.0, 1.0), O: (158.0, 557.0)]",
+						"screen_transform": "[X: (1.0, 0.0), Y: (0.0, 1.0), O: (158.0, 557.0)]",
+						"size": [
+							146.0,
+							38.0
+						],
+						"skin": "baked",
+						"vertical": false
+					},
+					{
+						"canvas_transform": "[X: (1.0, 0.0), Y: (0.0, 1.0), O: (309.0, 557.0)]",
+						"screen_transform": "[X: (1.0, 0.0), Y: (0.0, 1.0), O: (309.0, 557.0)]",
+						"size": [
+							146.0,
+							38.0
+						],
+						"skin": "baked",
+						"vertical": false
+					},
+					{
+						"canvas_transform": "[X: (1.0, 0.0), Y: (0.0, 1.0), O: (460.0, 557.0)]",
+						"screen_transform": "[X: (1.0, 0.0), Y: (0.0, 1.0), O: (460.0, 557.0)]",
+						"size": [
+							146.0,
+							38.0
+						],
+						"skin": "baked",
+						"vertical": false
+					},
+					{
+						"canvas_transform": "[X: (1.0, 0.0), Y: (0.0, 1.0), O: (611.0, 557.0)]",
+						"screen_transform": "[X: (1.0, 0.0), Y: (0.0, 1.0), O: (611.0, 557.0)]",
+						"size": [
+							146.0,
+							38.0
+						],
+						"skin": "baked",
+						"vertical": false
+					},
+					{
+						"canvas_transform": "[X: (1.0, 0.0), Y: (0.0, 1.0), O: (762.0, 557.0)]",
+						"screen_transform": "[X: (1.0, 0.0), Y: (0.0, 1.0), O: (762.0, 557.0)]",
+						"size": [
+							146.0,
+							38.0
+						],
+						"skin": "baked",
+						"vertical": false
+					},
+					{
+						"canvas_transform": "[X: (1.0, 0.0), Y: (0.0, 1.0), O: (913.0, 557.0)]",
+						"screen_transform": "[X: (1.0, 0.0), Y: (0.0, 1.0), O: (913.0, 557.0)]",
+						"size": [
+							146.0,
+							38.0
+						],
+						"skin": "baked",
+						"vertical": false
+					},
+					{
+						"canvas_transform": "[X: (1.0, 0.0), Y: (0.0, 1.0), O: (1042.0, 166.5)]",
+						"screen_transform": "[X: (1.0, 0.0), Y: (0.0, 1.0), O: (1042.0, 166.5)]",
+						"size": [
+							23.0,
+							69.0
+						],
+						"skin": "baked",
+						"vertical": true
+					},
+					{
+						"canvas_transform": "[X: (1.0, 0.0), Y: (0.0, 1.0), O: (1042.0, 265.5)]",
+						"screen_transform": "[X: (1.0, 0.0), Y: (0.0, 1.0), O: (1042.0, 265.5)]",
+						"size": [
+							23.0,
+							69.0
+						],
+						"skin": "baked",
+						"vertical": true
+					},
+					{
+						"canvas_transform": "[X: (1.0, 0.0), Y: (0.0, 1.0), O: (1042.0, 364.5)]",
+						"screen_transform": "[X: (1.0, 0.0), Y: (0.0, 1.0), O: (1042.0, 364.5)]",
+						"size": [
+							23.0,
+							69.0
+						],
+						"skin": "baked",
+						"vertical": true
+					}
+				],
+				"compact": [
+					{
+						"canvas_transform": "[X: (1.0, 0.0), Y: (0.0, 1.0), O: (8.0, 495.0)]",
+						"size": [
+							933.0,
+							38.0
+						],
+						"skin": "baked"
+					},
+					{
+						"canvas_transform": "[X: (1.0, 0.0), Y: (0.0, 1.0), O: (947.0, 495.0)]",
+						"size": [
+							112.0,
+							38.0
+						],
+						"skin": "baked"
+					}
+				],
+				"viewport_final_transform": "[X: (1.280225, 0.0), Y: (0.0, 1.28), O: (0.0, 0.0)]",
+				"viewport_screen_transform": "[X: (1.280225, 0.0), Y: (0.0, 1.28), O: (0.0, 0.0)]"
+			},
+			"shell_geometry_end": {
+				"buttons": [
+					{
+						"canvas_transform": "[X: (1.0, 0.0), Y: (0.0, 1.0), O: (8.0, 557.0)]",
+						"screen_transform": "[X: (1.0, 0.0), Y: (0.0, 1.0), O: (8.0, 557.0)]",
+						"size": [
+							145.0,
+							38.0
+						],
+						"skin": "baked",
+						"vertical": false
+					},
+					{
+						"canvas_transform": "[X: (1.0, 0.0), Y: (0.0, 1.0), O: (158.0, 557.0)]",
+						"screen_transform": "[X: (1.0, 0.0), Y: (0.0, 1.0), O: (158.0, 557.0)]",
+						"size": [
+							146.0,
+							38.0
+						],
+						"skin": "baked",
+						"vertical": false
+					},
+					{
+						"canvas_transform": "[X: (1.0, 0.0), Y: (0.0, 1.0), O: (309.0, 557.0)]",
+						"screen_transform": "[X: (1.0, 0.0), Y: (0.0, 1.0), O: (309.0, 557.0)]",
+						"size": [
+							146.0,
+							38.0
+						],
+						"skin": "baked",
+						"vertical": false
+					},
+					{
+						"canvas_transform": "[X: (1.0, 0.0), Y: (0.0, 1.0), O: (460.0, 557.0)]",
+						"screen_transform": "[X: (1.0, 0.0), Y: (0.0, 1.0), O: (460.0, 557.0)]",
+						"size": [
+							146.0,
+							38.0
+						],
+						"skin": "baked",
+						"vertical": false
+					},
+					{
+						"canvas_transform": "[X: (1.0, 0.0), Y: (0.0, 1.0), O: (611.0, 557.0)]",
+						"screen_transform": "[X: (1.0, 0.0), Y: (0.0, 1.0), O: (611.0, 557.0)]",
+						"size": [
+							146.0,
+							38.0
+						],
+						"skin": "baked",
+						"vertical": false
+					},
+					{
+						"canvas_transform": "[X: (1.0, 0.0), Y: (0.0, 1.0), O: (762.0, 557.0)]",
+						"screen_transform": "[X: (1.0, 0.0), Y: (0.0, 1.0), O: (762.0, 557.0)]",
+						"size": [
+							146.0,
+							38.0
+						],
+						"skin": "baked",
+						"vertical": false
+					},
+					{
+						"canvas_transform": "[X: (1.0, 0.0), Y: (0.0, 1.0), O: (913.0, 557.0)]",
+						"screen_transform": "[X: (1.0, 0.0), Y: (0.0, 1.0), O: (913.0, 557.0)]",
+						"size": [
+							146.0,
+							38.0
+						],
+						"skin": "baked",
+						"vertical": false
+					},
+					{
+						"canvas_transform": "[X: (1.0, 0.0), Y: (0.0, 1.0), O: (1042.0, 166.5)]",
+						"screen_transform": "[X: (1.0, 0.0), Y: (0.0, 1.0), O: (1042.0, 166.5)]",
+						"size": [
+							23.0,
+							69.0
+						],
+						"skin": "baked",
+						"vertical": true
+					},
+					{
+						"canvas_transform": "[X: (1.0, 0.0), Y: (0.0, 1.0), O: (1042.0, 265.5)]",
+						"screen_transform": "[X: (1.0, 0.0), Y: (0.0, 1.0), O: (1042.0, 265.5)]",
+						"size": [
+							23.0,
+							69.0
+						],
+						"skin": "baked",
+						"vertical": true
+					},
+					{
+						"canvas_transform": "[X: (1.0, 0.0), Y: (0.0, 1.0), O: (1042.0, 364.5)]",
+						"screen_transform": "[X: (1.0, 0.0), Y: (0.0, 1.0), O: (1042.0, 364.5)]",
+						"size": [
+							23.0,
+							69.0
+						],
+						"skin": "baked",
+						"vertical": true
+					}
+				],
+				"compact": [
+					{
+						"canvas_transform": "[X: (1.0, 0.0), Y: (0.0, 1.0), O: (8.0, 495.0)]",
+						"size": [
+							933.0,
+							38.0
+						],
+						"skin": "baked"
+					},
+					{
+						"canvas_transform": "[X: (1.0, 0.0), Y: (0.0, 1.0), O: (947.0, 495.0)]",
+						"size": [
+							112.0,
+							38.0
+						],
+						"skin": "baked"
+					}
+				],
+				"viewport_final_transform": "[X: (1.280225, 0.0), Y: (0.0, 1.28), O: (0.0, 0.0)]",
+				"viewport_screen_transform": "[X: (1.280225, 0.0), Y: (0.0, 1.28), O: (0.0, 0.0)]"
+			},
+			"wall_us": 4042203
+		},
+		{
+			"advanced_seconds": 4,
+			"canvas_draw_calls_max": 298,
+			"canvas_draw_calls_mean": 298.0,
+			"canvas_objects_mean": 2364.0,
+			"canvas_primitives_mean": 4586.0,
+			"canvas_samples": 12,
+			"comms_context": {
+				"page": "satellite",
+				"target": "SAT-01"
+			},
+			"coverage_end": {
+				"sat_compact": {
+					"baked": 11,
+					"counts": {
+						"baked": 11
+					},
+					"total": 11
+				},
+				"sat_detail": {
+					"baked": 0,
+					"counts": {
+						"procedural": 13
+					},
+					"total": 13
+				},
+				"sat_static": {
+					"baked": 7,
+					"counts": {
+						"baked": 7
+					},
+					"groups": {
+						"console": "baked",
+						"face": "baked",
+						"sky_grid": "baked"
+					},
+					"total": 7
+				},
+				"shell": {
+					"baked": 12,
+					"counts": {
+						"baked": 12
+					},
+					"requested": true,
+					"total": 12
+				},
+				"valid": true
+			},
+			"coverage_start": {
+				"sat_compact": {
+					"baked": 11,
+					"counts": {
+						"baked": 11
+					},
+					"total": 11
+				},
+				"sat_detail": {
+					"baked": 0,
+					"counts": {
+						"procedural": 13
+					},
+					"total": 13
+				},
+				"sat_static": {
+					"baked": 7,
+					"counts": {
+						"baked": 7
+					},
+					"groups": {
+						"console": "baked",
+						"face": "baked",
+						"sky_grid": "baked"
+					},
+					"total": 7
+				},
+				"shell": {
+					"baked": 12,
+					"counts": {
+						"baked": 12
+					},
+					"requested": true,
+					"total": 12
+				},
+				"valid": true
+			},
+			"entry_first_process_us": 351194,
+			"entry_prepare_us": 228456,
+			"frames": 193,
+			"frozen": false,
+			"long_range": false,
+			"max_gap_us": 54591,
+			"mean_fps": 48.13949578742,
+			"p50_us": 19579,
+			"p95_us": 21362,
+			"p99_us": 54131,
+			"page": "sat_ctrl_01",
+			"publications": 4,
+			"rate": 1,
+			"repeat": 2,
+			"sample_end_unix_seconds": 1797054377.001,
+			"sample_start_unix_seconds": 1797054372.991,
+			"sample_us": 4000000,
+			"sat_compact_baked": true,
+			"sat_detail_acquire_us": 0,
+			"sat_detail_baked": false,
+			"sat_profile_acquire_us": 50689,
+			"sat_static_acquire_us": 63868,
+			"sat_static_baked": true,
+			"shell_geometry": {
+				"buttons": [
+					{
+						"canvas_transform": "[X: (1.0, 0.0), Y: (0.0, 1.0), O: (8.0, 557.0)]",
+						"screen_transform": "[X: (1.0, 0.0), Y: (0.0, 1.0), O: (8.0, 557.0)]",
+						"size": [
+							145.0,
+							38.0
+						],
+						"skin": "baked",
+						"vertical": false
+					},
+					{
+						"canvas_transform": "[X: (1.0, 0.0), Y: (0.0, 1.0), O: (158.0, 557.0)]",
+						"screen_transform": "[X: (1.0, 0.0), Y: (0.0, 1.0), O: (158.0, 557.0)]",
+						"size": [
+							146.0,
+							38.0
+						],
+						"skin": "baked",
+						"vertical": false
+					},
+					{
+						"canvas_transform": "[X: (1.0, 0.0), Y: (0.0, 1.0), O: (309.0, 557.0)]",
+						"screen_transform": "[X: (1.0, 0.0), Y: (0.0, 1.0), O: (309.0, 557.0)]",
+						"size": [
+							146.0,
+							38.0
+						],
+						"skin": "baked",
+						"vertical": false
+					},
+					{
+						"canvas_transform": "[X: (1.0, 0.0), Y: (0.0, 1.0), O: (460.0, 557.0)]",
+						"screen_transform": "[X: (1.0, 0.0), Y: (0.0, 1.0), O: (460.0, 557.0)]",
+						"size": [
+							146.0,
+							38.0
+						],
+						"skin": "baked",
+						"vertical": false
+					},
+					{
+						"canvas_transform": "[X: (1.0, 0.0), Y: (0.0, 1.0), O: (611.0, 557.0)]",
+						"screen_transform": "[X: (1.0, 0.0), Y: (0.0, 1.0), O: (611.0, 557.0)]",
+						"size": [
+							146.0,
+							38.0
+						],
+						"skin": "baked",
+						"vertical": false
+					},
+					{
+						"canvas_transform": "[X: (1.0, 0.0), Y: (0.0, 1.0), O: (762.0, 557.0)]",
+						"screen_transform": "[X: (1.0, 0.0), Y: (0.0, 1.0), O: (762.0, 557.0)]",
+						"size": [
+							146.0,
+							38.0
+						],
+						"skin": "baked",
+						"vertical": false
+					},
+					{
+						"canvas_transform": "[X: (1.0, 0.0), Y: (0.0, 1.0), O: (913.0, 557.0)]",
+						"screen_transform": "[X: (1.0, 0.0), Y: (0.0, 1.0), O: (913.0, 557.0)]",
+						"size": [
+							146.0,
+							38.0
+						],
+						"skin": "baked",
+						"vertical": false
+					},
+					{
+						"canvas_transform": "[X: (1.0, 0.0), Y: (0.0, 1.0), O: (1042.0, 166.5)]",
+						"screen_transform": "[X: (1.0, 0.0), Y: (0.0, 1.0), O: (1042.0, 166.5)]",
+						"size": [
+							23.0,
+							69.0
+						],
+						"skin": "baked",
+						"vertical": true
+					},
+					{
+						"canvas_transform": "[X: (1.0, 0.0), Y: (0.0, 1.0), O: (1042.0, 265.5)]",
+						"screen_transform": "[X: (1.0, 0.0), Y: (0.0, 1.0), O: (1042.0, 265.5)]",
+						"size": [
+							23.0,
+							69.0
+						],
+						"skin": "baked",
+						"vertical": true
+					},
+					{
+						"canvas_transform": "[X: (1.0, 0.0), Y: (0.0, 1.0), O: (1042.0, 364.5)]",
+						"screen_transform": "[X: (1.0, 0.0), Y: (0.0, 1.0), O: (1042.0, 364.5)]",
+						"size": [
+							23.0,
+							69.0
+						],
+						"skin": "baked",
+						"vertical": true
+					}
+				],
+				"compact": [
+					{
+						"canvas_transform": "[X: (1.0, 0.0), Y: (0.0, 1.0), O: (8.0, 495.0)]",
+						"size": [
+							933.0,
+							38.0
+						],
+						"skin": "baked"
+					},
+					{
+						"canvas_transform": "[X: (1.0, 0.0), Y: (0.0, 1.0), O: (947.0, 495.0)]",
+						"size": [
+							112.0,
+							38.0
+						],
+						"skin": "baked"
+					}
+				],
+				"viewport_final_transform": "[X: (1.280225, 0.0), Y: (0.0, 1.28), O: (0.0, 0.0)]",
+				"viewport_screen_transform": "[X: (1.280225, 0.0), Y: (0.0, 1.28), O: (0.0, 0.0)]"
+			},
+			"shell_geometry_end": {
+				"buttons": [
+					{
+						"canvas_transform": "[X: (1.0, 0.0), Y: (0.0, 1.0), O: (8.0, 557.0)]",
+						"screen_transform": "[X: (1.0, 0.0), Y: (0.0, 1.0), O: (8.0, 557.0)]",
+						"size": [
+							145.0,
+							38.0
+						],
+						"skin": "baked",
+						"vertical": false
+					},
+					{
+						"canvas_transform": "[X: (1.0, 0.0), Y: (0.0, 1.0), O: (158.0, 557.0)]",
+						"screen_transform": "[X: (1.0, 0.0), Y: (0.0, 1.0), O: (158.0, 557.0)]",
+						"size": [
+							146.0,
+							38.0
+						],
+						"skin": "baked",
+						"vertical": false
+					},
+					{
+						"canvas_transform": "[X: (1.0, 0.0), Y: (0.0, 1.0), O: (309.0, 557.0)]",
+						"screen_transform": "[X: (1.0, 0.0), Y: (0.0, 1.0), O: (309.0, 557.0)]",
+						"size": [
+							146.0,
+							38.0
+						],
+						"skin": "baked",
+						"vertical": false
+					},
+					{
+						"canvas_transform": "[X: (1.0, 0.0), Y: (0.0, 1.0), O: (460.0, 557.0)]",
+						"screen_transform": "[X: (1.0, 0.0), Y: (0.0, 1.0), O: (460.0, 557.0)]",
+						"size": [
+							146.0,
+							38.0
+						],
+						"skin": "baked",
+						"vertical": false
+					},
+					{
+						"canvas_transform": "[X: (1.0, 0.0), Y: (0.0, 1.0), O: (611.0, 557.0)]",
+						"screen_transform": "[X: (1.0, 0.0), Y: (0.0, 1.0), O: (611.0, 557.0)]",
+						"size": [
+							146.0,
+							38.0
+						],
+						"skin": "baked",
+						"vertical": false
+					},
+					{
+						"canvas_transform": "[X: (1.0, 0.0), Y: (0.0, 1.0), O: (762.0, 557.0)]",
+						"screen_transform": "[X: (1.0, 0.0), Y: (0.0, 1.0), O: (762.0, 557.0)]",
+						"size": [
+							146.0,
+							38.0
+						],
+						"skin": "baked",
+						"vertical": false
+					},
+					{
+						"canvas_transform": "[X: (1.0, 0.0), Y: (0.0, 1.0), O: (913.0, 557.0)]",
+						"screen_transform": "[X: (1.0, 0.0), Y: (0.0, 1.0), O: (913.0, 557.0)]",
+						"size": [
+							146.0,
+							38.0
+						],
+						"skin": "baked",
+						"vertical": false
+					},
+					{
+						"canvas_transform": "[X: (1.0, 0.0), Y: (0.0, 1.0), O: (1042.0, 166.5)]",
+						"screen_transform": "[X: (1.0, 0.0), Y: (0.0, 1.0), O: (1042.0, 166.5)]",
+						"size": [
+							23.0,
+							69.0
+						],
+						"skin": "baked",
+						"vertical": true
+					},
+					{
+						"canvas_transform": "[X: (1.0, 0.0), Y: (0.0, 1.0), O: (1042.0, 265.5)]",
+						"screen_transform": "[X: (1.0, 0.0), Y: (0.0, 1.0), O: (1042.0, 265.5)]",
+						"size": [
+							23.0,
+							69.0
+						],
+						"skin": "baked",
+						"vertical": true
+					},
+					{
+						"canvas_transform": "[X: (1.0, 0.0), Y: (0.0, 1.0), O: (1042.0, 364.5)]",
+						"screen_transform": "[X: (1.0, 0.0), Y: (0.0, 1.0), O: (1042.0, 364.5)]",
+						"size": [
+							23.0,
+							69.0
+						],
+						"skin": "baked",
+						"vertical": true
+					}
+				],
+				"compact": [
+					{
+						"canvas_transform": "[X: (1.0, 0.0), Y: (0.0, 1.0), O: (8.0, 495.0)]",
+						"size": [
+							933.0,
+							38.0
+						],
+						"skin": "baked"
+					},
+					{
+						"canvas_transform": "[X: (1.0, 0.0), Y: (0.0, 1.0), O: (947.0, 495.0)]",
+						"size": [
+							112.0,
+							38.0
+						],
+						"skin": "baked"
+					}
+				],
+				"viewport_final_transform": "[X: (1.280225, 0.0), Y: (0.0, 1.28), O: (0.0, 0.0)]",
+				"viewport_screen_transform": "[X: (1.280225, 0.0), Y: (0.0, 1.28), O: (0.0, 0.0)]"
+			},
+			"wall_us": 4009182
+		}
+	],
+	"cpu": "Intel(R) Pentium(R) CPU N4200 @ 1.10GHz",
+	"detail_policy": "native null hooks vs imported numerical/role recesses, condition lenses and heater prefixes; actual readings/engine states, no appearance overrides",
+	"display_driver": "Windows",
+	"embedded": false,
+	"engine": "4.7.2-stable (official)",
+	"entry_note": "Synchronous instrument render/setup includes profile acquisition; next process is not first-present time. Acquisition includes source identity validation.",
+	"error": "",
+	"fixture": {
+		"authored_scenario": {
+			"digest": "948bb357b6be18b1ee45d7a390bda5e51eb451db905d542b20f8d157e38e5d7a"
+		},
+		"case_count": 16,
+		"catalogue": {
+			"actual_ids": [
+				"orbital-001",
+				"orbital-002",
+				"orbital-003",
+				"orbital-004",
+				"orbital-005",
+				"orbital-006",
+				"orbital-007",
+				"orbital-008",
+				"orbital-009",
+				"orbital-010",
+				"orbital-011",
+				"orbital-012",
+				"orbital-013",
+				"orbital-014",
+				"orbital-015",
+				"orbital-016",
+				"orbital-017",
+				"orbital-018",
+				"orbital-019",
+				"orbital-020",
+				"orbital-021",
+				"orbital-022"
+			],
+			"known_ids": [
+				"orbital-001",
+				"orbital-002",
+				"orbital-003",
+				"orbital-004",
+				"orbital-005",
+				"orbital-006",
+				"orbital-007",
+				"orbital-008",
+				"orbital-009",
+				"orbital-010",
+				"orbital-011",
+				"orbital-012",
+				"orbital-013",
+				"orbital-014",
+				"orbital-015",
+				"orbital-016",
+				"orbital-017",
+				"orbital-018",
+				"orbital-019",
+				"orbital-020",
+				"orbital-021",
+				"orbital-022"
+			],
+			"revision": 0
+		},
+		"initial_scenario_second": 259200,
+		"sample_us": 4000000,
+		"scenario": "fresh authored SAT-01 STANDARD and SAT-02 LONG RANGE; idle, normal/frozen",
+		"warmup_us": 1000000
+	},
+	"fps_limit": 60,
+	"fps_overlay": false,
+	"geometry_mode": "shapes",
+	"gpu": "ANGLE (Intel, Intel(R) HD Graphics 505 (0x00005A84) Direct3D11 vs_5_0 ps_5_0, D3D11-30.0.101.1003)",
+	"gpu_api": "OpenGL ES 3.0 (ANGLE 2.1.1 git hash: aaebda1c5a40)",
+	"gpu_driver_info": [
+		"",
+		""
+	],
+	"instrumented": false,
+	"interrupted": false,
+	"logical_cpus": 4,
+	"logistics_activity_preview": false,
+	"max_fps": 0,
+	"mesh_backend": "triangle_array",
+	"mode": "shared_graphics_compare",
+	"narrow_invalidation": false,
+	"os": "Windows",
+	"palette": "amber",
+	"power_static_cache": false,
+	"prepared_reuse": true,
+	"process_id": 7492,
+	"production_renderers": {
+		"comms": "native_grouped_instruments_ordered_equipment",
+		"distribution": "cached",
+		"electrical": "native_prepared_shapes_regions",
+		"logistics": "native_retained_logical_infrastructure",
+		"network": "native_retained_backdrop_map",
+		"reclamation": "native_grouped_mimic_grouped_lamps",
+		"remote_node": "native_retained_backdrop_context_map",
+		"service": "native_batched_regions"
+	},
+	"protocol": "sat-detail-compare-v1",
+	"regional_geometry": true,
+	"render_omit": "none",
+	"rendering_driver": "opengl3_angle",
+	"rendering_method": "gl_compatibility",
+	"resolution": "(1067.0, 600.0)",
+	"resolution_audit": {
+		"content_scale_aspect": 4,
+		"content_scale_factor": 1.0,
+		"content_scale_mode": 1,
+		"content_scale_size": "(1024, 600)",
+		"requested": "(1366, 768)",
+		"root_final": "[X: (1.280225, 0.0), Y: (0.0, 1.28), O: (0.0, 0.0)]",
+		"root_screen": "[X: (1.280225, 0.0), Y: (0.0, 1.28), O: (0.0, 0.0)]",
+		"root_stretch": "[X: (1.280225, 0.0), Y: (0.0, 1.28), O: (0.0, 0.0)]",
+		"root_visible_rect": "[P: (0.0, 0.0), S: (1067.0, 600.0)]",
+		"screen_dpi": 96,
+		"screen_scale": 1.0,
+		"screen_size": "(1366, 768)",
+		"window_mode": 3
+	},
+	"retained_mesh_resources": false,
+	"revision": "161a0e013b2e8216f2032c99fe58379b9a315e01",
+	"root_texture_size": "(1749.0, 984.0)",
+	"root_texture_size_note": "ViewportTexture.get_size() reported value; not physical framebuffer proof (Godot #110922)",
+	"schema": 1,
+	"section_invalidation": true,
+	"service_geometry_mode": "regional",
+	"shape_factor": "shapes",
+	"shared_tier": "comms",
+	"shell_policy": "baked 12/12 required in both treatments",
+	"static_policy": "verified seven-region static bank fixed baked in both treatments",
+	"time_rate": 1,
+	"utc": "2026-12-12T05:44:29",
+	"vsync": false,
+	"vsync_actual": 0,
+	"vsync_reported": "0",
+	"wall_us": 102237666,
+	"window_size": "(1366, 768)"
+}

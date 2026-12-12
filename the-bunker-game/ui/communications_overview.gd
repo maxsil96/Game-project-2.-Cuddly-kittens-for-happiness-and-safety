@@ -286,7 +286,8 @@ func _ready() -> void:
 		_controls["register/"+["inspect","detail","equip"][i]].hide()
 	for id in _uplink_ids() + RACKS:
 		var at := _routing_port(id)
-		_make_button(id, "port", Rect2(at-Vector2(9,9),Vector2(18,18)))
+		var extent := Vector2(42,18) if _sat_fascia(id) else Vector2(18,18)
+		_make_button(id, "port", Rect2(at-extent*0.5,extent))
 	_result.text = "COMMAND CHANNEL READY"
 	for id in ANTENNAS:
 		var x := float(ANTENNAS.find(id)) * 240.0
@@ -393,12 +394,24 @@ func _make_button_row(id: String, keys: Array, y: float, button_width: float) ->
 	for i in range(keys.size()):
 		_make_button(id, keys[i], Rect2(left+i*(button_width+gap), y, button_width, 20))
 
+func _sat_fascia(id: String) -> bool:
+	return authored_radios and id in ["SAT-01","SAT-02"]
+
+func _sat_display_rect(id: String) -> Rect2:
+	return Rect2(float(ANTENNAS.find(id))*COLUMN_WIDTH+8,102,150,154)
+
+func _antenna_cap_rect(id: String, index: int) -> Rect2:
+	var x := float(ANTENNAS.find(id))*COLUMN_WIDTH
+	# Center the cap bank in the right-hand fascia between the display
+	# and the outer edge, rather than against a separate divider.
+	var left := 163.0 if _sat_fascia(id) else ANTENNA_BANK_X
+	return Rect2(x+left,ANTENNA_BANK_Y[index],68,22)
+
 func _make_antenna_bank(id: String, keys: Array) -> void:
-	var x := float(ANTENNAS.find(id)) * COLUMN_WIDTH
 	for i in range(keys.size()):
 		# Deliberate empty slots retain a common power-control location.
 		if not String(keys[i]).is_empty():
-			_make_button(id, keys[i], Rect2(x+ANTENNA_BANK_X, ANTENNA_BANK_Y[i], 68, 22))
+			_make_button(id,keys[i],_antenna_cap_rect(id,i))
 
 func _heater_header_rect(id: String) -> Rect2:
 	var face_position := Vector2(ANTENNAS.find(id)*COLUMN_WIDTH+(COLUMN_WIDTH-ANTENNA_STATUS_WIDTH)*0.5, 45)
@@ -450,7 +463,7 @@ func _routing_port(id: String) -> Vector2:
 	# Align source sockets along the bottom of their instrument
 	# frames. The original asset anchor stays the physical lead endpoint.
 	if authored_radios:
-		return Vector2(float(ANTENNAS.find(id))*COLUMN_WIDTH+156,268)
+		return Vector2(float(ANTENNAS.find(id))*COLUMN_WIDTH+(120.0 if _sat_fascia(id) else 156.0),268)
 	return Vector2(_anchor(id, "data_port").x, ANTENNA_BAY_BOTTOM - 10.0)
 
 func _fit_canvas() -> void:
@@ -1314,7 +1327,8 @@ func _update_buttons() -> void:
 			var data := _uplink_data(id)
 			var port: Button = _controls[id+"/port"]
 			var binding: Array = [] if _is_radio(id) else [_coupled(), _shared_sat.get("tx", "") if _coupled() else ""]
-			_set_control(port,"+" if data.get("rack","").is_empty() else "o",{"domain":"local","action":"assign","target":id,"value":data.get("rack",""),"binding":binding},not _preview_active() and not data.get("active",false))
+			var socket_mark := "+" if data.get("rack","").is_empty() else "o"
+			_set_control(port,("DATA "+socket_mark) if _sat_fascia(id) else socket_mark,{"domain":"local","action":"assign","target":id,"value":data.get("rack",""),"binding":binding},not _preview_active() and not data.get("active",false))
 			var source_preview: bool = id == _assignment or (_coupled() and id.begins_with("SAT") and _assignment.begins_with("SAT"))
 			var reserved: bool = data.get("active", false)
 			_set_compact_style(port, "normal", "panel", "border_bright" if not String(data.get("rack", "")).is_empty() else "border")
@@ -1869,6 +1883,8 @@ func _local_status_area(id: String, baseline: Vector2) -> Rect2:
 # A local mode legend, separate from RF lock and processor reservation.
 # Use the free space immediately right of the physical data socket.
 func _lr_mode_area(id: String) -> Rect2:
+	if _sat_fascia(id):
+		return Rect2(float(ANTENNAS.find(id))*COLUMN_WIDTH+100,235,54,12)
 	var port := _routing_port(id)
 	return Rect2(port + Vector2(13,-9), Vector2(59,12))
 
@@ -1879,7 +1895,7 @@ func _lr_mode_active() -> bool:
 # authored dish. The silhouette begins below it; no art/hit/cache changes.
 func _sat_status_area(id: String, mechanical: bool) -> Rect2:
 	var x := float(ANTENNAS.find(id))*COLUMN_WIDTH
-	return Rect2(x+83,104,72,12) if mechanical else Rect2(x+8,104,70,12)
+	return Rect2(x+83,104,71,12) if mechanical else Rect2(x+12,104,66,12)
 
 func _draw_sat_equipment_status(target: Control, unit: Dictionary) -> void:
 	var id: String = unit.id
@@ -1895,7 +1911,7 @@ func _draw_sat_equipment_status(target: Control, unit: Dictionary) -> void:
 			role = "accent"
 			var fraction := _post_fraction(unit)
 			if fraction >= 0.0:
-				InstrumentDraw.draw_progress(target,Rect2(area.position+Vector2(1,13),Vector2(69,3)),fraction,palette_id,8)
+				InstrumentDraw.draw_progress(target,Rect2(area.position+Vector2(1,13),Vector2(area.size.x-2,3)),fraction,palette_id,8)
 		"DEGRADED":
 			caption = "DEGR"
 			role = "warning"
@@ -1908,7 +1924,7 @@ func _draw_sat_equipment_status(target: Control, unit: Dictionary) -> void:
 			state_area.size.x = 37
 		InstrumentDraw.draw_local_status(target,state_area,caption,palette_id,role)
 	if _stale_faults.has(id):
-		var stale_area := Rect2(area.position+Vector2(39 if not caption.is_empty() else 0,0),Vector2(31 if not caption.is_empty() else 70,12))
+		var stale_area := Rect2(area.position+Vector2(39 if not caption.is_empty() else 0,0),Vector2(27 if not caption.is_empty() else area.size.x,12))
 		# Separate stale evidence even when a fresh operational state is known.
 		InstrumentDraw.draw_centered_label(target,stale_area,"POST?",_ink("muted"),9)
 
@@ -2384,6 +2400,9 @@ func _create_body_layers() -> void:
 	_pair_canvas = _new_body_layer(_body_canvas, "LongRangePair")
 	_pair_canvas.draw.connect(_draw_body_region.bind("pair", _pair_canvas))
 	_equipment_root = _new_body_layer(_body_canvas, "Equipment")
+	if authored_radios:
+		# Pair notices occupy vacated caps and must be above the new fascia.
+		_body_canvas.move_child(_pair_canvas,_equipment_root.get_index())
 	_register_canvas = _new_body_layer(_body_canvas, "InformationFrame")
 	_register_canvas.draw.connect(_draw_body_region.bind("register", _register_canvas))
 
@@ -2479,9 +2498,8 @@ func _draw_body_region(id: String, target: Control) -> void:
 func _pair_notice_rows() -> Array[Rect2]:
 	var rows: Array[Rect2] = []
 	if authored_radios and _coupled():
-		var x := COLUMN_WIDTH * ANTENNAS.find("SAT-02") + ANTENNA_BANK_X
 		for i in [1,4]:
-			rows.append(Rect2(x, ANTENNA_BANK_Y[i], 68, 22))
+			rows.append(_antenna_cap_rect("SAT-02",i))
 	return rows
 
 func _draw_pair(target: Control) -> void:
@@ -2508,14 +2526,23 @@ func _draw_equipment(target: Control, unit: Dictionary) -> void:
 	if id in ANTENNAS:
 		var bay := _antenna_bay_rect(id)
 		var frame := _ink("border")
-		# Single outer frame; use a subdued divider only where it
-		# separates actual controls from the equipment illustration.
-		target.draw_rect(bay, frame, false)
 		var x := bay.position.x - 4.0
-		target.draw_line(Vector2(x+158, 103), Vector2(x+158, 252), frame)
-		target.draw_line(Vector2(x+ANTENNA_BANK_X, 227), Vector2(x+230, 227), frame)
+		if _sat_fascia(id):
+			# One continuous physical control face surrounds the electronic
+			# mimic. Stop at the socket's lower edge so the route drawn on
+			# the lower layer can emerge without being masked by the fill.
+			target.draw_rect(Rect2(bay.position,bay.size-Vector2(0,1)),_ink("panel"))
+			var display := _sat_display_rect(id)
+			InstrumentDraw.draw_display_housing(target,display,palette_id)
+			var face := _ink("background")
+			target.draw_rect(display.grow(-3),face.darkened(0.55) if face.get_luminance() < 0.5 else face.darkened(0.06))
+		else:
+			target.draw_line(Vector2(x+158, 103), Vector2(x+158, 252), frame)
+		target.draw_rect(bay,frame,false)
+		var cap := _antenna_cap_rect(id,0)
+		target.draw_line(Vector2(cap.position.x,227),Vector2(cap.end.x,227),frame)
 		if authored_radios:
-			target.draw_line(Vector2(x+ANTENNA_BANK_X,153),Vector2(x+230,153),_ink("border_bright"))
+			target.draw_line(Vector2(cap.position.x,153),Vector2(cap.end.x,153),_ink("border_bright"))
 		if not id.begins_with("SAT"):
 			InstrumentDraw.draw_equipment_designation(target,Rect2(x+10,81,144,16),"HF" if id == "HF-01" else "VHF","LONG RANGE" if id == "HF-01" else ("REGIONAL" if authored_radios else "LOCAL CONTROL"),palette_id)
 		if id == "VHF-01" and not authored_radios:
@@ -2559,7 +2586,7 @@ func _draw_equipment(target: Control, unit: Dictionary) -> void:
 		_draw_rf(target, id,_radio_snapshot(id).get("measurement",{}))
 	if authored_radios and id in ANTENNAS:
 		_draw_local_conditions(target,unit)
-		if not (_lr_mode_active() and id.begins_with("SAT")):
+		if not _sat_fascia(id):
 			_text_at(target,Vector2(float(ANTENNAS.find(id))*COLUMN_WIDTH+171,270),"DATA PORT",8,"muted")
 	if id == selected_id or (not _assignment.is_empty() and id in RACKS and id != _assignment_original):
 		var poly := _region(id,"selection_region")
@@ -2581,6 +2608,11 @@ func _local_condition_key(unit: Dictionary) -> Array:
 	return [["RDY",ready],["CARR",_radio_snapshot(id).get("measurement",{}).get("carrier",false)],["LINK",linked]]
 
 func _local_condition_rect(id: String, index: int, count: int) -> Rect2:
+	if _sat_fascia(id):
+		# Five equally sized footer positions; the center is the native
+		# assignment socket, flanked by two observed conditions per side.
+		var slot := index if index < 2 else index+1
+		return Rect2(float(ANTENNAS.find(id))*COLUMN_WIDTH+9+float(slot)*45,259,42,18)
 	var width := 138.0/float(count)
 	return Rect2(float(ANTENNAS.find(id))*COLUMN_WIDTH+9+float(index)*width,258,width-2,17)
 

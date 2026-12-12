@@ -25,6 +25,8 @@ const SatStaticProfile = preload("res://ui/instrumentation/sat_static_profile.gd
 const SatStaticReplay = preload("res://ui/instrumentation/sat_static_replay.gd")
 const SAT_STATIC_PROTOCOL := "sat-static-compare-v1"
 const SAT_DETAIL_PROTOCOL := "sat-detail-compare-v1"
+const COMMS_STATIC_PROTOCOL := "comms-static-compare-v1"
+const CommsStaticProfile = preload("res://ui/instrumentation/comms_static_profile.gd")
 const SatDetailProfile = preload("res://ui/instrumentation/sat_detail_profile.gd")
 const SatDetailReplay = preload("res://ui/instrumentation/sat_detail_replay.gd")
 const DATA_RECORD_COUNT := 35
@@ -38,6 +40,7 @@ const DATA_MESSAGE_ID := "narrative.entertainment.01.v1"
 @export var sat_compact_compare := false
 @export var sat_static_compare := false
 @export var sat_detail_compare := false
+@export var comms_static_compare := false
 var test_mode := false
 var app
 var baseline: Dictionary = {}
@@ -79,6 +82,9 @@ var _sat_static_replay: SatStaticReplay
 var _sat_detail_replay: SatDetailReplay
 var _sat_detail_view: WeakRef
 var _sat_detail_acquire_us := 0
+var _comms_static_start: Dictionary = {}
+var _comms_static_acquire_us := 0
+var _comms_static_view: WeakRef
 var _entry_start_us := 0
 var _entry_prepare_us := 0
 var _entry_first_process_us := -1
@@ -168,6 +174,22 @@ static func sat_detail_case_plan() -> Array[Dictionary]:
 		row["sat_static_baked"] = true
 	return result
 
+# COMMS main: same accepted standard/LR fixture, all ten roles, paired
+# live/frozen native/imported treatments. Reverse the entire first pass.
+static func comms_static_case_plan() -> Array[Dictionary]:
+	var forward: Array[Dictionary] = []
+	for long_range in [false,true]:
+		for frozen in [false,true]:
+			for baked in [false,true]:
+				forward.append({"page":"communications","long_range":long_range,"frozen":frozen,
+					"rate":1,"comms_static_baked":baked,"repeat":1,"sample_us":4000000})
+	var result := forward.duplicate(true)
+	for i in range(forward.size()-1,-1,-1):
+		var row := forward[i].duplicate()
+		row.repeat = 2
+		result.append(row)
+	return result
+
 func _warmup_duration_us() -> int:
 	return 1000000 if _shared_tier in ["quick", "standard", "data", "comms"] else WARMUP_US
 
@@ -235,6 +257,12 @@ func _ready() -> void:
 			get_tree().quit(2)
 			return
 		_shared_tier = "comms"
+	if comms_static_compare:
+		if diagnostic_mode != 0 or data_bake_compare or sat_compact_compare or not _shared_tier.is_empty():
+			push_error("COMMS static comparison is a separate standalone workload")
+			get_tree().quit(2)
+			return
+		_shared_tier = "comms"
 	# Only the COMMS tier uses the commissioned playable network. Preserve
 	# all historical legacy fixtures and their empty archives.
 	if _shared_tier == "comms":
@@ -255,7 +283,7 @@ func _ready() -> void:
 	app._data_compact_pilot = false
 	# Preserve explicitly controlled SAT captures; production COMMS screening
 	# opts in via a user argument instead of silently changing old treatments.
-	app._sat_baking_pilot = not test_mode and not sat_compact_compare and _shared_tier == "comms" and OS.get_cmdline_user_args().has("--sat-production")
+	app._sat_baking_pilot = not test_mode and not sat_compact_compare and not comms_static_compare and _shared_tier == "comms" and OS.get_cmdline_user_args().has("--sat-production")
 	app.station_session.set_config_paused(true)
 	app.station_session.readings_changed.connect(_published)
 	app.station_session.set_time_rate(1)
@@ -265,6 +293,8 @@ func _ready() -> void:
 		_cases = data_bake_case_plan(data_compact_compare)
 	if sat_compact_compare:
 		_cases = sat_detail_case_plan() if sat_detail_compare else (sat_static_case_plan() if sat_static_compare else sat_compact_case_plan())
+	if comms_static_compare:
+		_cases = comms_static_case_plan()
 	if test_mode:
 		app.station_session.set_physics_process(false)
 		return
@@ -274,7 +304,7 @@ func _ready() -> void:
 	# Do not save preference overrides; retain user's resolution, palette
 	# and normal FPS overlay. Uncap both builds by the same mechanism.
 	app.preferences.vsync_enabled = false
-	if data_bake_compare or sat_compact_compare:
+	if data_bake_compare or sat_compact_compare or comms_static_compare:
 		app.preferences.show_fps = false
 		app._baked_rendering_requested = true
 		app.shell.set_baked_pilot_enabled(true)
@@ -333,6 +363,13 @@ func _ready() -> void:
 		environment["protocol"] = SAT_DETAIL_PROTOCOL
 		environment["static_policy"] = "verified seven-region static bank fixed baked in both treatments"
 		environment["detail_policy"] = "native null hooks vs imported numerical/role recesses, condition lenses and heater prefixes; actual readings/engine states, no appearance overrides"
+	if comms_static_compare:
+		environment["protocol"] = COMMS_STATIC_PROTOCOL
+		environment.fixture["scenario"] = "fresh authored COMMS main, SAT-01 selected, STANDARD and LONG RANGE; idle live/frozen"
+		environment.fixture.erase("home_sample_us")
+		environment["shell_policy"] = "baked 12/12 required in both treatments"
+		environment["static_policy"] = "native vs verified imported ten-role COMMS static bank; all live foreground native"
+		environment["entry_note"] = "Synchronous instrument render/setup includes profile acquisition; next process is not first-present time."
 	environment["fps_overlay"] = app.preferences.show_fps
 	environment["embedded"] = Engine.is_embedded_in_editor()
 	environment["vsync_actual"] = int(DisplayServer.window_get_vsync_mode())
@@ -356,6 +393,7 @@ func prepare_case(spec: Dictionary, timing: Callable = Callable()) -> String:
 	app.station_session.set_config_paused(true)
 	_release_sat_detail()
 	_release_sat_static()
+	_release_comms_static()
 	if timing.is_valid():
 		timing.call("release_previous",phase)
 		phase = Time.get_ticks_usec()
@@ -410,7 +448,7 @@ func prepare_case(spec: Dictionary, timing: Callable = Callable()) -> String:
 			app._data_compact_pilot = data_compact_compare and bool(spec.get("compact_baked", false))
 	app.page = destination
 	app._notice = "GRAPHICS COMPARE %02d/%02d // ESC CANCEL" % [index + 1, _cases.size()]
-	if data_bake_compare or sat_compact_compare:
+	if data_bake_compare or sat_compact_compare or comms_static_compare:
 		_entry_start_us = Time.get_ticks_usec()
 	if timing.is_valid():
 		timing.call("configure_context",phase)
@@ -471,7 +509,28 @@ func prepare_case(spec: Dictionary, timing: Callable = Callable()) -> String:
 				detail_view._face_live.queue_redraw()
 				detail_view._console_live.queue_redraw()
 				_sat_detail_acquire_us = Time.get_ticks_usec()-detail_started
-	if data_bake_compare or sat_compact_compare:
+	if comms_static_compare:
+		_comms_static_acquire_us = 0
+		var view: Control = app._communications
+		if not is_instance_valid(view) or not bool(view.authored_radios) or view._equipment_canvases.size() != 6:
+			return "COMMS static authored overview missing"
+		view.select_device("SAT-01")
+		if bool(spec.long_range):
+			var outcome: Dictionary = app.station_session.satellite_command("mode","SAT-01","LONG RANGE")
+			if not bool(outcome.get("accepted",false)):
+				return "COMMS static long range setup rejected: " + str(outcome)
+			app._refresh_overview()
+		if bool(view._coupled()) != bool(spec.long_range) or view.selected_id != "SAT-01":
+			return "COMMS static context setup mismatch"
+		_comms_static_view = weakref(view)
+		if bool(spec.comms_static_baked):
+			var started := Time.get_ticks_usec()
+			var profile := CommsStaticProfile.load_profile(RenderingServer.get_current_rendering_driver_name(),get_window().size,get_viewport_rect().size,app.preferences.palette)
+			if profile == null:
+				return "COMMS static verified imported profile unavailable for current driver/window/palette"
+			view.set_static_bake_profile(profile,CommsStaticProfile.GROUPS)
+			_comms_static_acquire_us = Time.get_ticks_usec()-started
+	if data_bake_compare or sat_compact_compare or comms_static_compare:
 		_entry_prepare_us = Time.get_ticks_usec() - _entry_start_us
 		_entry_first_process_us = -1
 	app.station_session.set_config_paused(spec.frozen)
@@ -632,6 +691,26 @@ func _sat_compact_coverage(spec: Dictionary) -> Dictionary:
 		result["valid"] = bool(result.valid) and binding_valid and int(detail_status.total) == detail_expected and int(detail_status.baked) == (detail_expected if detail_requested else 0)
 	return result
 
+func _comms_static_coverage(spec: Dictionary) -> Dictionary:
+	var shell_status: Dictionary = app._baked_rendering_status()
+	var view: Control = app._communications
+	var requested: bool = bool(spec.comms_static_baked)
+	if not is_instance_valid(view):
+		return {"valid":false,"shell":shell_status,"reason":"overview missing"}
+	var status: Dictionary = view.static_bake_status()
+	var expected: int = CommsStaticProfile.ROLES.size() if requested else 0
+	var binding_valid: bool = view._static_bake_profile != null and view._static_bake_groups == CommsStaticProfile.GROUPS and view._static_bake_layers.size() == CommsStaticProfile.GROUPS.size() if requested else view._static_bake_profile == null and view._static_bake_layers.is_empty() and view._static_bake_groups.is_empty()
+	var context_valid: bool = _comms_case_matches(spec.page) and bool(view.authored_radios) and bool(view._coupled()) == bool(spec.long_range) and view.selected_id == "SAT-01" and view._assignment.is_empty()
+	var valid: bool = context_valid and binding_valid and int(shell_status.baked) == 12 and int(shell_status.total) == 12 and int(status.baked) == expected and int(status.total) == expected
+	return {"valid":valid,"shell":shell_status,"comms_static":status,"requested":requested,"eligible_roles":CommsStaticProfile.ROLES.size(),"binding_valid":binding_valid,"context_valid":context_valid}
+
+func _release_comms_static() -> void:
+	if _comms_static_view != null:
+		var view: Variant = _comms_static_view.get_ref()
+		if is_instance_valid(view):
+			view.set_static_bake_profile(null)
+	_comms_static_view = null
+
 func _release_sat_detail() -> void:
 	if _sat_detail_view != null:
 		var detail_view: Variant = _sat_detail_view.get_ref()
@@ -739,11 +818,17 @@ func _process(_delta: float) -> void:
 		_finish("window focus lost")
 		return
 	var now := Time.get_ticks_usec()
-	if (data_bake_compare or sat_compact_compare) and _entry_first_process_us < 0:
+	if (data_bake_compare or sat_compact_compare or comms_static_compare) and _entry_first_process_us < 0:
 		_entry_first_process_us = now - _entry_start_us
 	if now < _warmup_until:
 		return
 	if _sample_start < 0:
+		if comms_static_compare:
+			_comms_static_start = _comms_static_coverage(_cases[index])
+			if not bool(_comms_static_start.valid):
+				environment["failed_coverage"] = _comms_static_start
+				_finish("COMMS static activation mismatch at sample start")
+				return
 		if sat_compact_compare:
 			_sat_bake_start = _sat_compact_coverage(_cases[index])
 			if not bool(_sat_bake_start.valid):
@@ -831,6 +916,17 @@ func _process(_delta: float) -> void:
 			environment["failed_coverage"] = end_sat_coverage
 			_finish("SAT bake activation mismatch at sample end")
 			return
+	if comms_static_compare:
+		row["coverage_start"] = _comms_static_start
+		var end_comms_coverage := _comms_static_coverage(row)
+		row["coverage_end"] = end_comms_coverage
+		row["entry_prepare_us"] = _entry_prepare_us
+		row["entry_first_process_us"] = _entry_first_process_us
+		row["comms_static_acquire_us"] = _comms_static_acquire_us
+		if not bool(end_comms_coverage.valid):
+			environment["failed_coverage"] = end_comms_coverage
+			_finish("COMMS static activation mismatch at sample end")
+			return
 	if data_bake_compare:
 		row["coverage_start"] = _data_bake_start
 		var end_coverage := _data_bake_coverage(row)
@@ -898,7 +994,8 @@ func _finish(reason: String) -> void:
 		"wall_us": Time.get_ticks_usec() - _start_us, "comparisons": rows.duplicate(true)}, true)
 	_release_sat_detail()
 	_release_sat_static()
-	var directory := Report.directory().path_join("sat_detail_bake_compare") if sat_detail_compare else (Report.directory().path_join("sat_static_bake_compare") if sat_static_compare else (Report.directory().path_join("sat_compact_bake_compare") if sat_compact_compare else (Report.directory().path_join("data_compact_bake_compare" if data_compact_compare else "data_bake_compare") if data_bake_compare else "")))
+	_release_comms_static()
+	var directory := Report.directory().path_join("comms_static_bake_compare") if comms_static_compare else Report.directory().path_join("sat_detail_bake_compare") if sat_detail_compare else (Report.directory().path_join("sat_static_bake_compare") if sat_static_compare else (Report.directory().path_join("sat_compact_bake_compare") if sat_compact_compare else (Report.directory().path_join("data_compact_bake_compare" if data_compact_compare else "data_bake_compare") if data_bake_compare else "")))
 	var written := Report.write(result,directory)
 	var status := "COMPLETE" if reason.is_empty() else "INTERRUPTED: " + reason
 	if written.ok:
@@ -913,7 +1010,7 @@ func _show_result(status: String) -> void:
 	# The DATA comparison disables viewport GUI input for the capture.
 	# Restore input after the final report is written. Keep the fixture's
 	# application input disabled, and wait for a fresh Escape after cancel.
-	if data_bake_compare or sat_compact_compare:
+	if data_bake_compare or sat_compact_compare or comms_static_compare:
 		get_viewport().gui_disable_input = false
 	_result_visible = true
 	_result_escape_armed = not (Input.is_physical_key_pressed(KEY_ESCAPE) or Input.is_key_pressed(KEY_ESCAPE))

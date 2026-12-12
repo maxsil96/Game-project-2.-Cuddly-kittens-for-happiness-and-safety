@@ -5284,6 +5284,16 @@ func _test_shared_graphics_comparison() -> void:
 	check(comms.size() == 12 and comms[0].page == "home" and comms[0].sample_us == 5000000, "COMMS screening starts with five-second HOME reference followed by eleven instruments")
 	for spec in comms:
 		check(not spec.frozen and spec.rate == 1 and spec.sample_us == (5000000 if spec.page == "home" else 4000000), "COMMS screening uses live 1x and requested duration")
+	var comms_static_plan := SharedGraphicsCompare.comms_static_case_plan()
+	check(comms_static_plan.size() == 16, "COMMS static comparison covers sixteen matched cases")
+	for i in range(8):
+		var forward: Dictionary = comms_static_plan[i].duplicate()
+		var reverse: Dictionary = comms_static_plan[15-i].duplicate()
+		check(forward.repeat == 1 and reverse.repeat == 2, "COMMS static repeats reversed")
+		forward.erase("repeat")
+		reverse.erase("repeat")
+		check(forward == reverse and forward.page == "communications" and forward.rate == 1 and forward.sample_us == 4000000, "COMMS static comparison reverses exact four-second treatments")
+		check(forward.long_range == (i >= 4) and forward.frozen == (i % 4 >= 2) and forward.comms_static_baked == (i % 2 == 1), "COMMS static treatment matrix independent")
 	var sat_detail_plan := SharedGraphicsCompare.sat_detail_case_plan()
 	var sat_static_plan := SharedGraphicsCompare.sat_static_case_plan()
 	check(sat_detail_plan.size() == 16, "SAT detail comparison retains sixteen matched workload cases")

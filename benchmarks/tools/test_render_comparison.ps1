@@ -263,3 +263,34 @@ foreach ($expected in @(0,7)) {
     } finally { Stop-OwnedProcess $bakeChild }
 }
 Write-Host 'Offline baking runner owned-process tests passed'
+
+# Direct manifest receipt lookup and exact paired-evidence gate.
+foreach ($name in @('Assert-BakeTreatment','Read-BakeManifest','Assert-BakePair')) {
+    $def = $bakeAst.Find({param($node) $node -is [System.Management.Automation.Language.FunctionDefinitionAst] -and $node.Name -eq $name},$true)
+    if ($null -eq $def) { throw "Missing bake helper: $name" }
+    . ([scriptblock]::Create($def.Extent.Text))
+}
+$bakeFolder = Join-Path ([IO.Path]::GetTempPath()) ('meridian-bake-test-' + [guid]::NewGuid().ToString())
+try {
+    $bankFolder = Join-Path $bakeFolder 'sat_test'
+    New-Item -ItemType Directory -Path $bankFolder -Force | Out-Null
+    $bakeManifest = Join-Path $bankFolder 'manifest.json'
+    $bakeLog = Join-Path $bakeFolder 'test.log'
+    $ref = [pscustomobject]@{comparison_frames=4;pixel_compare_policy='reference';reference_treatment=$true;run_id='reference';protocol='sat-test';revision='rev';driver='angle';physical='size';logical='logical';projection='projection';bake_tier='quick';selected_palettes=@('amber');pacing=@{max_fps=0};sources=@{file='hash'};cases=@([pscustomobject]@{passed=$true;first_max_delta=1;settled_max_delta=1;outside_exact=$true})}
+    $ref | ConvertTo-Json -Depth 10 | Set-Content -LiteralPath $bakeManifest -Encoding UTF8
+    "BAKE_MANIFEST: $bakeManifest" | Set-Content -LiteralPath $bakeLog -Encoding UTF8
+    Assert-Equal (Read-BakeManifest $bakeLog $bakeFolder 'reference').doc.run_id 'reference' 'bake receipt exact lookup'
+    Assert-Rejected { Read-BakeManifest $bakeLog $bakeFolder 'old' } 'bake receipt wrong nonce'
+    Add-Content -LiteralPath $bakeLog "BAKE_MANIFEST: $bakeManifest"
+    Assert-Rejected { Read-BakeManifest $bakeLog $bakeFolder 'reference' } 'bake duplicate receipt'
+    $cand = $ref | ConvertTo-Json -Depth 10 | ConvertFrom-Json
+    $cand.comparison_frames=2; $cand.pixel_compare_policy='chunked'; $cand.reference_treatment=$false; $cand.run_id='candidate'
+    $ref = $ref | ConvertTo-Json -Depth 10 | ConvertFrom-Json
+    Assert-BakePair $ref $cand
+    $cand.cases[0].settled_max_delta = 0
+    Assert-Rejected { Assert-BakePair $ref $cand } 'paired case delta changed'
+    $cand.cases[0].settled_max_delta = 1
+    $cand.revision = 'other'
+    Assert-Rejected { Assert-BakePair $ref $cand } 'paired revision changed'
+} finally { Remove-Item -LiteralPath $bakeFolder -Recurse -Force }
+Write-Host 'Offline baking receipt and paired evidence tests passed'

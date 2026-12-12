@@ -11,6 +11,9 @@ param(
     [ValidateSet('Laptop','Desktop')][string]$Target = 'Laptop',
     [switch]$IncludeAcceptance,
     [switch]$SavedPacing,
+    [ValidateSet(2,4)][int]$SettleFrames = 4,
+    [ValidateSet('Reference','Chunked')][string]$PixelCompare = 'Reference',
+    [switch]$CompareTooling,
     [switch]$Import,
     [string]$GodotExe,
     [ValidateRange(60,3600)][int]$TimeoutSeconds = 1200
@@ -38,6 +41,9 @@ foreach ($item in $selected) {
     foreach ($id in $items) { if (-not $banks.Contains($id)) { $banks.Add($id) } }
 }
 $order = @('sat_compact','sat_static','sat_detail','data','data_compact') | Where-Object { $banks.Contains($_) }
+$nonReference = $SettleFrames -ne 4 -or $PixelCompare -ne 'Reference'
+if (($nonReference -or $CompareTooling) -and (-not $Verify -or $IncludeAcceptance)) { throw 'Experimental tooling treatments are verification-only, without production acceptance.' }
+if ($CompareTooling -and ($nonReference -or $banks.Contains('data'))) { throw 'Paired tooling comparison requires default treatment options and SAT or DataCompact banks (not DataCartridge). ' }
 if ($IncludeAcceptance -and (-not $Verify -or $Tier -ne 'Full' -or $Target -ne 'Laptop' -or -not ($banks.Contains('sat_compact') -and $banks.Contains('sat_static') -and $banks.Contains('sat_detail')))) {
     throw '-IncludeAcceptance requires full laptop verification of all SAT banks.'
 }
@@ -70,7 +76,8 @@ $summary = [ordered]@{
     protocol = 'bake-runner-v1'; complete = $false; target = $Target; tier = $Tier
     palette = $Palette; banks = @($order); generated = [bool]$Generate
     preflight_only = [bool]$Preflight; saved_pacing = [bool]$SavedPacing
-    stages = @(); error = ''
+    compare_tooling = [bool]$CompareTooling; comparison_frames = $SettleFrames; pixel_compare_policy = $PixelCompare.ToLowerInvariant()
+    stages = @(); pairs = @(); error = ''
 }
 $oldRunId = [Environment]::GetEnvironmentVariable('MERIDIAN_BAKE_RUN_ID','Process')
 function Write-Summary {
@@ -91,6 +98,40 @@ function Assert-BakeManifest($doc,[string]$Name,[string]$ManifestPath,[int]$Expe
         if (($passed -and -not $passed.Value) -or ($pass -and -not $pass.Value)) { throw "Failed case in $Name" }
     }
 }
+function Assert-BakeTreatment($doc,[int]$Frames,[string]$Pixels) {
+    if ($doc.comparison_frames -ne $Frames -or $doc.pixel_compare_policy -cne $Pixels -or [bool]$doc.reference_treatment -ne ($Frames -eq 4 -and $Pixels -eq 'reference')) { throw 'Diagnostic treatment mismatch' }
+}
+function Read-BakeManifest([string]$GodotLog,[string]$Results,[string]$Nonce) {
+    # Use the exact completed-run receipt, not a scan of all historical reports.
+    $lines = @(Get-Content -LiteralPath $GodotLog -Encoding UTF8 | Where-Object { $_ -match '^BAKE_MANIFEST: ' })
+    if ($lines.Count -ne 1) { throw "Expected one final manifest receipt; found $($lines.Count): $GodotLog" }
+    $path = [IO.Path]::GetFullPath($lines[0].Substring('BAKE_MANIFEST: '.Length).Trim())
+    $base = [IO.Path]::GetFullPath($Results).TrimEnd([IO.Path]::DirectorySeparatorChar,[IO.Path]::AltDirectorySeparatorChar) + [IO.Path]::DirectorySeparatorChar
+    if (-not $path.StartsWith($base,[StringComparison]::OrdinalIgnoreCase) -or [IO.Path]::GetFileName($path) -ne 'manifest.json' -or [IO.Path]::GetDirectoryName([IO.Path]::GetDirectoryName($path)) -ne $base.TrimEnd([IO.Path]::DirectorySeparatorChar)) { throw "Unexpected manifest path: $path" }
+    if (-not (Test-Path -LiteralPath $path -PathType Leaf)) { throw "Missing manifest: $path" }
+    $doc = Get-Content -LiteralPath $path -Raw -Encoding UTF8 | ConvertFrom-Json
+    if ($doc.run_id -cne $Nonce) { throw "Manifest nonce mismatch: $path" }
+    return [pscustomobject]@{path=$path;doc=$doc}
+}
+function Assert-BakePair($Reference,$Candidate) {
+    Assert-BakeTreatment $Reference 4 'reference'
+    Assert-BakeTreatment $Candidate 2 'chunked'
+    if ($Reference.run_id -ceq $Candidate.run_id) { throw 'Paired reports must be independent invocations' }
+    foreach ($key in @('protocol','revision','driver','physical','logical','projection','bake_tier','selected_palettes','pacing','sources')) {
+        $a = ConvertTo-Json -InputObject $Reference.$key -Depth 100 -Compress
+        $b = ConvertTo-Json -InputObject $Candidate.$key -Depth 100 -Compress
+        if ($a -cne $b) { throw "Paired report environment mismatch: $key" }
+    }
+    $a = ConvertTo-Json -InputObject $Reference.cases -Depth 100 -Compress
+    $b = ConvertTo-Json -InputObject $Candidate.cases -Depth 100 -Compress
+    if ($a -cne $b) {
+        if (@($Reference.cases).Count -ne @($Candidate.cases).Count) { throw 'Paired case count mismatch' }
+        for ($i=0; $i -lt @($Reference.cases).Count; $i++) {
+            if ((ConvertTo-Json -InputObject $Reference.cases[$i] -Depth 100 -Compress) -cne (ConvertTo-Json -InputObject $Candidate.cases[$i] -Depth 100 -Compress)) { throw "Paired case evidence differs at index $i (zero-based); inspect both manifests" }
+        }
+        throw 'Paired case evidence differs'
+    }
+}
 function Start-BakeOwnedProcess([string]$Executable,[string]$Arguments,[string]$Directory) {
     $info = [Diagnostics.ProcessStartInfo]::new()
     $info.FileName = $Executable
@@ -108,14 +149,14 @@ function Start-BakeOwnedProcess([string]$Executable,[string]$Arguments,[string]$
         return $process
     } catch { $process.Dispose(); throw }
 }
-function Invoke-Stage([string]$Name,[string[]]$Arguments,[bool]$ManifestRequired,[int]$ExpectedCases = -1) {
+function Invoke-Stage([string]$Name,[string[]]$Arguments,[bool]$ManifestRequired,[int]$ExpectedCases = -1,[int]$ExpectedFrames = 4,[string]$ExpectedPixels = 'reference') {
     $nonce = [Guid]::NewGuid().ToString('N')
     $env:MERIDIAN_BAKE_RUN_ID = $nonce
     $stdout = Join-Path $session ($Name + '.stdout.txt')
     $stderr = Join-Path $session ($Name + '.stderr.txt')
     $godotLog = Join-Path $session ($Name + '.godot.log')
     $watch = [Diagnostics.Stopwatch]::StartNew()
-    $row = [ordered]@{ name = $Name; run_id = $nonce; exit_code = $null; elapsed_seconds = 0; manifest = $null; cases = $null; timing = $null; pass = $false }
+    $row = [ordered]@{ name = $Name; run_id = $nonce; exit_code = $null; elapsed_seconds = 0; process_seconds = $null; output_seconds = $null; manifest_seconds = $null; validation_seconds = $null; diagnostic_seconds = $null; manifest = $null; cases = $null; timing = $null; fixture_breakdown = $null; pass = $false }
     Write-Host ""
     Write-Host "[$Name] Starting; keep the game window focused during graphical stages."
     $process = $null
@@ -134,28 +175,32 @@ function Invoke-Stage([string]$Name,[string[]]$Arguments,[bool]$ManifestRequired
         }
         $process.WaitForExit()
         $row.exit_code = $process.ExitCode
+        $row.process_seconds = $watch.Elapsed.TotalSeconds
         if ($null -eq $row.exit_code) { throw "Missing Godot exit status: $Name" }
         if ($row.exit_code -ne 0) { throw "Godot exited $($row.exit_code): $Name; inspect $godotLog" }
         if (-not $outTask.Wait(5000) -or -not $errTask.Wait(5000)) { throw "Godot output streams did not close: $Name" }
         [IO.File]::WriteAllText($stdout,$outTask.Result)
         [IO.File]::WriteAllText($stderr,$errTask.Result)
         if (-not (Test-Path -LiteralPath $godotLog -PathType Leaf)) { throw "Missing Godot log: $Name" }
+        $row.output_seconds = $watch.Elapsed.TotalSeconds - $row.process_seconds
         if ($ManifestRequired) {
-            $found = @()
-            foreach ($dir in Get-ChildItem -LiteralPath $results -Directory | Where-Object { $_.Name -match '^(sat|data)_.*(bake|acceptance)' }) {
-                $path = Join-Path $dir.FullName 'manifest.json'
-                if (-not (Test-Path -LiteralPath $path -PathType Leaf)) { continue }
-                try { $doc = Get-Content -LiteralPath $path -Raw | ConvertFrom-Json } catch { continue }
-                $prop = $doc.PSObject.Properties['run_id']
-                if ($prop -and $prop.Value -eq $nonce) { $found += @([pscustomobject]@{ path = $path; doc = $doc }) }
-            }
-            if ($found.Count -ne 1) { throw "Expected one new manifest for $Name; found $($found.Count). Check logs." }
-            $doc = $found[0].doc
-            $row.manifest = $found[0].path.Substring($root.Length + 1)
+            $before = $watch.Elapsed.TotalSeconds
+            $found = Read-BakeManifest $godotLog $results $nonce
+            $doc = $found.doc
+            $row.manifest = $found.path.Substring($root.Length + 1)
             $row.cases = @($doc.cases).Count
             $timing = $doc.PSObject.Properties['timing']
             if ($timing) { $row.timing = $timing.Value }
+            $fixture = $doc.PSObject.Properties['fixture_breakdown']
+            if ($fixture) { $row.fixture_breakdown = $fixture.Value }
+            $elapsed = $doc.PSObject.Properties['elapsed_us']
+            if ($elapsed) { $row.diagnostic_seconds = [double]$elapsed.Value / 1000000.0 }
+            $row.manifest_seconds = $watch.Elapsed.TotalSeconds - $before
+        }
+        $before = $watch.Elapsed.TotalSeconds
+        if ($ManifestRequired) {
             Assert-BakeManifest $doc $Name $row.manifest $ExpectedCases $Tier
+            if ($ExpectedCases -ge 0) { Assert-BakeTreatment $doc $ExpectedFrames $ExpectedPixels }
         }
         if ($Name.EndsWith('_preflight')) {
             # GUI executable may not publish stdout; read explicit engine log.
@@ -165,6 +210,7 @@ function Invoke-Stage([string]$Name,[string[]]$Arguments,[bool]$ManifestRequired
             if ($proof.protocol -ne 'bake-preflight-v1' -or -not $proof.pass -or $proof.target -ne $Target.ToLowerInvariant() -or $proof.tier -ne $Tier.ToLowerInvariant()) { throw "Preflight result mismatch: $Name" }
         }
         if (Select-String -LiteralPath @($godotLog,$stdout,$stderr) -Pattern '(^|\s)(SCRIPT ERROR|ERROR):' -Quiet) { throw "Godot reported errors: $Name; inspect stage logs" }
+        $row.validation_seconds = $watch.Elapsed.TotalSeconds - $before
         $row.pass = $true
     } finally {
         $watch.Stop()
@@ -208,7 +254,29 @@ try {
             Invoke-Stage ($id + '_preflight') (@('--headless','--path','.','--script','res://tests/bake_preflight.gd','--',"--bake-bank=$id") + $opts) $false
         }
         if (-not $Preflight) {
-            Invoke-Stage ($id + '_verify') (@('--path','.',("res://tests/{0}_verify.tscn" -f $stem),'--') + $graphical) $true ($counts[$id][$column])
+            $argsBase = @('--path','.',("res://tests/{0}_verify.tscn" -f $stem),'--') + $graphical
+            if ($CompareTooling) {
+                Invoke-Stage ($id + '_reference') ($argsBase + @('--bake-settle=4','--bake-pixels=reference')) $true ($counts[$id][$column]) 4 'reference'
+                $referenceRow = $summary.stages[-1]
+                Invoke-Stage ($id + '_candidate') ($argsBase + @('--bake-settle=2','--bake-pixels=chunked')) $true ($counts[$id][$column]) 2 'chunked'
+                $candidateRow = $summary.stages[-1]
+                $pair = [ordered]@{bank=$id;reference=$referenceRow.manifest;candidate=$candidateRow.manifest;reference_seconds=$referenceRow.elapsed_seconds;candidate_seconds=$candidateRow.elapsed_seconds;reference_diagnostic_seconds=$referenceRow.diagnostic_seconds;candidate_diagnostic_seconds=$candidateRow.diagnostic_seconds;case_match=$false;error=''}
+                try {
+                    $refDoc = Get-Content -LiteralPath (Join-Path $root $referenceRow.manifest) -Raw -Encoding UTF8 | ConvertFrom-Json
+                    $candDoc = Get-Content -LiteralPath (Join-Path $root $candidateRow.manifest) -Raw -Encoding UTF8 | ConvertFrom-Json
+                    Assert-BakePair $refDoc $candDoc
+                    $pair.case_match = $true
+                    Write-Host "[$id] Paired case evidence identical."
+                } catch {
+                    $pair.error = $_.Exception.Message
+                    throw
+                } finally {
+                    $summary.pairs += @($pair)
+                    Write-Summary
+                }
+            } else {
+                Invoke-Stage ($id + '_verify') ($argsBase + @("--bake-settle=$SettleFrames","--bake-pixels=$($PixelCompare.ToLowerInvariant())")) $true ($counts[$id][$column]) $SettleFrames ($PixelCompare.ToLowerInvariant())
+            }
         }
     }
     if ($IncludeAcceptance) {

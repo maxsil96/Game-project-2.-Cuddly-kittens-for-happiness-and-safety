@@ -13,7 +13,7 @@ metadata/sources = {
 "res://project.godot": "f982c4b6bed107e39c9f8d9c5b68e576e763e50cd091b8f903cac0f307c11a18",
 "res://simulation/communications/communications_conditions.gd": "3b27f6857fa897c32ca0023e4c66819a355853a0dbde4a86934fac2d4c0e5a17",
 "res://tests/comms_annunciator_bake_probe.gd": "6f08cdd99ffb78611c01e73f4f718146a96b481d8a1a8c93444d7936ea598058",
-"res://tests/comms_annunciator_cells_probe.gd": "2cf3e91f20554b99cb47d55503df7e4ba6681211fc86a903ea06f861eec510b6",
+"res://tests/comms_annunciator_cells_probe.gd": "ce3ec381ff93fe1e1819a967aa28421444e49169f1d3eea3577ef21f2d2c7163",
 "res://ui/comms_asset_geometry.gd": "c2fa1cdd5956696aeb5cd716cb5dd73982f8d2d48fa119df007da691f0196726",
 "res://ui/communications_overview.gd": "01dc08443a87f6dabdf3fd316d4bb61f366243c7dde9a854fee7067203aea15a",
 "res://ui/communications_page.gd": "527f763df7475608575975ca27e2f6212a58e7640b0c92fa1a138b631e47fee9",

@@ -320,7 +320,8 @@ func _bind_cells(profile: Resource) -> bool:
 	if _texture == null or Vector2i(_texture.get_size()) != atlas_size:
 		return false
 	_cell_crops.assign(crops)
-	_regions = regions
+	# Replay working state must not alias pending descriptor metadata.
+	_regions = regions.duplicate(true)
 	return true
 
 func _save_cells(palette: String,packed: Dictionary) -> Dictionary:
@@ -387,8 +388,8 @@ func _run() -> void:
 	var pending := {}
 	for palette in _timing.selected_palettes(P.IDS):
 		_canonical.clear()
-		_regions.clear()
-		_geometry.clear()
+		_regions = {}
+		_geometry = {}
 		var packed := {}
 		var profile: Resource
 		if verify_only:
@@ -448,6 +449,12 @@ func _run() -> void:
 		if not verify_only and not probe_only:
 			pending[palette] = packed
 		_write_report()
+	# Validate every pending descriptor before any persistent output.
+	for palette in pending:
+		var candidate: Dictionary = pending[palette]
+		if not CellProfile.inventory_valid(candidate.geometry,candidate.crops,candidate.regions,candidate.extent,_physical):
+			_finish("Pending matrix descriptor invalid: "+palette)
+			return
 	# Persist nothing until all four palettes and seven contexts passed.
 	for palette in pending:
 		var saved := _save_cells(palette,pending[palette])

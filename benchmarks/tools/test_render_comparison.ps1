@@ -242,3 +242,24 @@ $bakeDoc.cases[0].passed = $true
 $bakeDoc.complete = $false
 Assert-Rejected { Assert-BakeManifest $bakeDoc 'example' 'example.json' 1 'Quick' } 'bake incomplete report'
 Write-Host 'Offline baking runner parser and manifest gate passed'
+
+# Exercise the exact bake launch helper with real Windows process exit codes.
+$bakeLaunch = $bakeAst.Find({param($node) $node -is [System.Management.Automation.Language.FunctionDefinitionAst] -and $node.Name -eq 'Start-BakeOwnedProcess'},$true)
+if ($null -eq $bakeLaunch) { throw 'Missing bake process helper' }
+. ([scriptblock]::Create($bakeLaunch.Extent.Text))
+foreach ($expected in @(0,7)) {
+    $bakeChild = $null
+    try {
+        $bakeChild = Start-BakeOwnedProcess $env:ComSpec "/d /c echo BAKE-TEST & echo BAKE-ERR 1>&2 & exit /b $expected" $PSScriptRoot
+        $bakeOut = $bakeChild.StandardOutput.ReadToEndAsync()
+        $bakeErr = $bakeChild.StandardError.ReadToEndAsync()
+        if (-not $bakeChild.WaitForExit(10000)) { throw 'Bake child exit timed out.' }
+        $bakeChild.WaitForExit()
+        if ($null -eq $bakeChild.ExitCode) { throw 'Bake child exit status missing.' }
+        Assert-Equal $bakeChild.ExitCode $expected 'bake child exit code'
+        if (-not $bakeOut.Wait(5000) -or -not $bakeErr.Wait(5000)) { throw 'Bake output did not close.' }
+        Assert-Equal ($bakeOut.Result.Trim()) 'BAKE-TEST' 'bake stdout'
+        Assert-Equal ($bakeErr.Result.Trim()) 'BAKE-ERR' 'bake stderr'
+    } finally { Stop-OwnedProcess $bakeChild }
+}
+Write-Host 'Offline baking runner owned-process tests passed'

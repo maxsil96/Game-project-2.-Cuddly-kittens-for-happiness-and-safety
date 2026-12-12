@@ -54,10 +54,12 @@ if (-not $GodotExe) {
 }
 if (-not $GodotExe) { throw 'Specify -GodotExe or leave a single Godot editor open for discovery.' }
 $GodotExe = (Resolve-Path -LiteralPath $GodotExe).Path
-if ($GodotExe -notmatch '_console\.exe$') {
-    $console = $GodotExe -replace '\.exe$','_console.exe'
-    if (Test-Path -LiteralPath $console -PathType Leaf) { $GodotExe = $console }
+# Launch the engine directly, matching the graphical benchmark runner.
+if ($GodotExe -match '_console\.exe$') {
+    $GodotExe = $GodotExe -replace '_console\.exe$','.exe'
+    if (-not (Test-Path -LiteralPath $GodotExe -PathType Leaf)) { throw 'Specify the non-console Godot executable.' }
 }
+Write-Host "Using Godot: $GodotExe"
 if ($Generate -or $Import -or -not (Test-Path -LiteralPath (Join-Path $project '.godot\imported') -PathType Container)) {
     Write-Warning 'Generation/import writes the current project import cache. Close other editors running this project before continuing; use -GodotExe explicitly.'
 }
@@ -89,24 +91,55 @@ function Assert-BakeManifest($doc,[string]$Name,[string]$ManifestPath,[int]$Expe
         if (($passed -and -not $passed.Value) -or ($pass -and -not $pass.Value)) { throw "Failed case in $Name" }
     }
 }
+function Start-BakeOwnedProcess([string]$Executable,[string]$Arguments,[string]$Directory) {
+    $info = [Diagnostics.ProcessStartInfo]::new()
+    $info.FileName = $Executable
+    $info.Arguments = $Arguments
+    $info.WorkingDirectory = $Directory
+    $info.UseShellExecute = $false
+    $info.CreateNoWindow = $true
+    $info.RedirectStandardOutput = $true
+    $info.RedirectStandardError = $true
+    $process = [Diagnostics.Process]::new()
+    $process.StartInfo = $info
+    try {
+        if (-not $process.Start()) { throw "Unable to start $Executable" }
+        $null = $process.Handle
+        return $process
+    } catch { $process.Dispose(); throw }
+}
 function Invoke-Stage([string]$Name,[string[]]$Arguments,[bool]$ManifestRequired,[int]$ExpectedCases = -1) {
     $nonce = [Guid]::NewGuid().ToString('N')
     $env:MERIDIAN_BAKE_RUN_ID = $nonce
     $stdout = Join-Path $session ($Name + '.stdout.txt')
     $stderr = Join-Path $session ($Name + '.stderr.txt')
+    $godotLog = Join-Path $session ($Name + '.godot.log')
     $watch = [Diagnostics.Stopwatch]::StartNew()
     $row = [ordered]@{ name = $Name; run_id = $nonce; exit_code = $null; elapsed_seconds = 0; manifest = $null; cases = $null; timing = $null; pass = $false }
     Write-Host ""
     Write-Host "[$Name] Starting; keep the game window focused during graphical stages."
     $process = $null
+    $outTask = $null
+    $errTask = $null
     try {
-        $process = Start-Process -FilePath $GodotExe -WorkingDirectory $project -ArgumentList $Arguments -RedirectStandardOutput $stdout -RedirectStandardError $stderr -PassThru
+        $argLine = '--log-file "' + $godotLog + '" ' + ($Arguments -join ' ')
+        $process = Start-BakeOwnedProcess $GodotExe $argLine $project
+        # Drain both pipes concurrently so verbose diagnostics cannot deadlock.
+        $outTask = $process.StandardOutput.ReadToEndAsync()
+        $errTask = $process.StandardError.ReadToEndAsync()
         if (-not $process.WaitForExit($TimeoutSeconds * 1000)) {
-            & taskkill.exe /PID $process.Id /T /F | Out-Null
+            $process.Kill()
+            $null = $process.WaitForExit(5000)
             throw "Timeout: $Name"
         }
         $process.WaitForExit()
         $row.exit_code = $process.ExitCode
+        if ($null -eq $row.exit_code) { throw "Missing Godot exit status: $Name" }
+        if ($row.exit_code -ne 0) { throw "Godot exited $($row.exit_code): $Name; inspect $godotLog" }
+        if (-not $outTask.Wait(5000) -or -not $errTask.Wait(5000)) { throw "Godot output streams did not close: $Name" }
+        [IO.File]::WriteAllText($stdout,$outTask.Result)
+        [IO.File]::WriteAllText($stderr,$errTask.Result)
+        if (-not (Test-Path -LiteralPath $godotLog -PathType Leaf)) { throw "Missing Godot log: $Name" }
         if ($ManifestRequired) {
             $found = @()
             foreach ($dir in Get-ChildItem -LiteralPath $results -Directory | Where-Object { $_.Name -match '^(sat|data)_.*(bake|acceptance)' }) {
@@ -124,21 +157,27 @@ function Invoke-Stage([string]$Name,[string[]]$Arguments,[bool]$ManifestRequired
             if ($timing) { $row.timing = $timing.Value }
             Assert-BakeManifest $doc $Name $row.manifest $ExpectedCases $Tier
         }
-        if ($null -eq $process.ExitCode -or $process.ExitCode -ne 0) { throw "Godot exited $($process.ExitCode): $Name" }
         if ($Name.EndsWith('_preflight')) {
-            $lines = @(Get-Content -LiteralPath $stdout | Where-Object { $_ -match '^\{"' })
+            # GUI executable may not publish stdout; read explicit engine log.
+            $lines = @(Get-Content -LiteralPath $godotLog | Where-Object { $_ -match '^\{"' })
             if ($lines.Count -ne 1) { throw "Missing or ambiguous preflight result: $Name" }
             $proof = $lines[0] | ConvertFrom-Json
             if ($proof.protocol -ne 'bake-preflight-v1' -or -not $proof.pass -or $proof.target -ne $Target.ToLowerInvariant() -or $proof.tier -ne $Tier.ToLowerInvariant()) { throw "Preflight result mismatch: $Name" }
         }
-        if (Select-String -LiteralPath @($stdout,$stderr) -Pattern '(^|\s)(SCRIPT ERROR|ERROR):' -Quiet) { throw "Godot reported errors: $Name; inspect stage logs" }
+        if (Select-String -LiteralPath @($godotLog,$stdout,$stderr) -Pattern '(^|\s)(SCRIPT ERROR|ERROR):' -Quiet) { throw "Godot reported errors: $Name; inspect stage logs" }
         $row.pass = $true
     } finally {
         $watch.Stop()
         $row.elapsed_seconds = [Math]::Round($watch.Elapsed.TotalSeconds,2)
         $summary.stages += @($row)
         Write-Summary
-        if ($process) { $process.Dispose() }
+        if ($process) {
+            try {
+                if (-not $process.HasExited) { $process.Kill(); $null = $process.WaitForExit(5000) }
+                if ($outTask -and $outTask.IsCompleted -and -not $outTask.IsFaulted -and -not $outTask.IsCanceled) { [IO.File]::WriteAllText($stdout,$outTask.Result) }
+                if ($errTask -and $errTask.IsCompleted -and -not $errTask.IsFaulted -and -not $errTask.IsCanceled) { [IO.File]::WriteAllText($stderr,$errTask.Result) }
+            } finally { $process.Dispose() }
+        }
         Write-Host ("[{0}] {1} s | cases {2} | pass {3}" -f $Name,$row.elapsed_seconds,$row.cases,$row.pass)
     }
 }

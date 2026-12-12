@@ -1,0 +1,131 @@
+[gd_resource type="Resource" load_steps=2 format=3]
+
+[ext_resource type="Texture2D" path="res://generated/comms_static_bake/opengl3_angle_1366x768_spacecraft_blue.png" id="1_atlas"]
+
+[resource]
+metadata/atlas = ExtResource("1_atlas")
+metadata/schema = 2
+metadata/driver = "opengl3_angle"
+metadata/physical = Vector2i(1366, 768)
+metadata/logical = Vector2(1067, 600)
+metadata/palette = "spacecraft_blue"
+metadata/sources = {
+"res://project.godot": "f982c4b6bed107e39c9f8d9c5b68e576e763e50cd091b8f903cac0f307c11a18",
+"res://ui/comms_asset_geometry.gd": "c2fa1cdd5956696aeb5cd716cb5dd73982f8d2d48fa119df007da691f0196726",
+"res://ui/communications_overview.gd": "01dc08443a87f6dabdf3fd316d4bb61f366243c7dde9a854fee7067203aea15a",
+"res://ui/communications_page.gd": "527f763df7475608575975ca27e2f6212a58e7640b0c92fa1a138b631e47fee9",
+"res://ui/instrumentation/comms_static_profile.gd": "6f07f66fde47ec7e5dd88cf4da43f00413f833b87c58116993cfa2bb8c4ace52",
+"res://ui/instrumentation/data_bake_identity.gd": "ce74e7abd0724fbb3d2b879894e0366c0904829f4f0571673c0b0529e0e98ecc",
+"res://ui/instrumentation/data_baked_profile.gd": "94e1b0777f4bfc2cdbcd02b26b0352deae613e032caf72fe8b61b2c7e382b3fc",
+"res://ui/instrumentation/instrument_draw.gd": "3c284d99c24ad9c908c3fa2c0b6133ce0e3ffd8e9b55e9be43b630c805d94032",
+"res://ui/instrumentation/recessed_screen.gd": "5d0406404fb659979f6f74b2253d5ca9bca65b33c1d3eda47754014c0f17b3a7",
+"res://ui/instrumentation/shell_baked_profile.gd": "00d96efe0aacde4e43c6b762c16ceb48364b55f3d920d371a38449a64f5fb918",
+"res://ui/main.gd": "a1b5a12db6200ea742c3e7c8821d0512e557e999d378a6579926800a6056c3d1",
+"res://ui/mfd_shell.gd": "8243e44e90c24c65a292434b195f32280244a1abf3d7e08e0c8a4bfa9e67db82",
+"res://ui/palettes.gd": "11b569c15e1247ba40353cbb3896a9eb44a37572c5f81b133866b292dca895bd",
+"res://ui/technical_font.tres": "c3514e65b65d3de188cd411b033e9bcf85e838fd280a72237cce47afc779fbae"
+}
+metadata/atlas_size = Vector2i(1905, 426)
+metadata/entries = {
+"HF-01": {
+"axis_x": Vector2(1.3361571, 0),
+"axis_y": Vector2(0, 1.3359224),
+"crop": Rect2i(678, 153, 204, 209),
+"extent": Vector2(152, 156),
+"origin": Vector2(678.2706, 153.28311),
+"rect": Rect2(487, 101, 152, 156),
+"region": Rect2i(1699, 2, 204, 209),
+"vertical": false
+},
+"NET-01/display": {
+"axis_x": Vector2(1.3361571, 0),
+"axis_y": Vector2(0, 1.3359224),
+"crop": Rect2i(36, 448, 111, 160),
+"extent": Vector2(82, 119),
+"origin": Vector2(36.915222, 448.52194),
+"rect": Rect2(7, 322, 82, 119),
+"region": Rect2i(211, 215, 111, 160),
+"vertical": false
+},
+"NET-01/indicators": {
+"axis_x": Vector2(1.3361571, 0),
+"axis_y": Vector2(0, 1.3359224),
+"crop": Rect2i(151, 530, 116, 49),
+"extent": Vector2(86, 36),
+"origin": Vector2(151.82474, 530.0132),
+"rect": Rect2(93, 383, 86, 36),
+"region": Rect2i(326, 215, 116, 49),
+"vertical": false
+},
+"NET-02/display": {
+"axis_x": Vector2(1.3361571, 0),
+"axis_y": Vector2(0, 1.3359224),
+"crop": Rect2i(282, 448, 111, 160),
+"extent": Vector2(82, 119),
+"origin": Vector2(282.76813, 448.52194),
+"rect": Rect2(191, 322, 82, 119),
+"region": Rect2i(446, 215, 111, 160),
+"vertical": false
+},
+"NET-02/indicators": {
+"axis_x": Vector2(1.3361571, 0),
+"axis_y": Vector2(0, 1.3359224),
+"crop": Rect2i(397, 530, 116, 49),
+"extent": Vector2(86, 36),
+"origin": Vector2(397.67764, 530.0132),
+"rect": Rect2(277, 383, 86, 36),
+"region": Rect2i(561, 215, 116, 49),
+"vertical": false
+},
+"SAT-01": {
+"axis_x": Vector2(1.3361571, 0),
+"axis_y": Vector2(0, 1.3359224),
+"crop": Rect2i(36, 153, 205, 209),
+"extent": Vector2(152, 156),
+"origin": Vector2(36.915222, 153.28311),
+"rect": Rect2(7, 101, 152, 156),
+"region": Rect2i(1282, 2, 205, 209),
+"vertical": false
+},
+"SAT-02": {
+"axis_x": Vector2(1.3361571, 0),
+"axis_y": Vector2(0, 1.3359224),
+"crop": Rect2i(357, 153, 204, 209),
+"extent": Vector2(152, 156),
+"origin": Vector2(357.59293, 153.28311),
+"rect": Rect2(247, 101, 152, 156),
+"region": Rect2i(1491, 2, 204, 209),
+"vertical": false
+},
+"VHF-01": {
+"axis_x": Vector2(1.3361571, 0),
+"axis_y": Vector2(0, 1.3359224),
+"crop": Rect2i(998, 153, 205, 209),
+"extent": Vector2(152, 156),
+"origin": Vector2(998.9483, 153.28311),
+"rect": Rect2(727, 101, 152, 156),
+"region": Rect2i(2, 215, 205, 209),
+"vertical": false
+},
+"register": {
+"axis_x": Vector2(1.3361571, 0),
+"axis_y": Vector2(0, 1.3359224),
+"crop": Rect2i(523, 424, 784, 197),
+"extent": Vector2(586, 147),
+"origin": Vector2(523.27637, 424.47534),
+"rect": Rect2(371, 304, 586, 147),
+"region": Rect2i(681, 215, 784, 197),
+"vertical": false
+},
+"routes": {
+"axis_x": Vector2(1.3361571, 0),
+"axis_y": Vector2(0, 1.3359224),
+"crop": Rect2i(31, 391, 1276, 35),
+"extent": Vector2(954, 26),
+"origin": Vector2(31.570595, 391.0773),
+"rect": Rect2(3, 279, 954, 26),
+"region": Rect2i(2, 2, 1276, 35),
+"vertical": false
+}
+}
+metadata/replay_phase = Vector2(-0.5, 0)

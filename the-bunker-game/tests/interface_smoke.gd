@@ -5351,15 +5351,37 @@ func _test_shared_graphics_comparison() -> void:
 		check(problem.is_empty() and runner._data_case_matches(spec.page), "DATA comparison prepares matched real archive context: " + problem)
 		check(runner.app.station_session.time_rate() == spec.rate and runner.app.station_session.is_config_paused() == spec.frozen, "DATA comparison applies matched rate and freeze")
 		await process_frame
-	runner._shared_tier = "comms"
+	runner.queue_free()
+	await process_frame
+	# Start a separate authored fixture through the same setup as the actual
+	# graphical benchmark, rather than relabeling the legacy session.
+	var comms_runner := SharedGraphicsCompare.new()
+	comms_runner.test_mode = true
+	comms_runner._shared_tier = "comms"
+	root.add_child(comms_runner)
+	await process_frame
+	check(not comms_runner._comms_manifest.is_empty() and comms_runner.app.station_session.state.vhf_link != null, "COMMS screening initializes the commissioned playable scenario")
 	for i in range(0, comms.size(), 2):
 		var spec: Dictionary = comms[i]
-		var problem := runner.prepare_case(spec)
-		check(problem.is_empty() and runner._comms_case_matches(spec.page), "COMMS screening prepares actual instrument: " + str(spec.page) + ": " + problem)
+		var problem := comms_runner.prepare_case(spec)
+		check(problem.is_empty() and comms_runner._comms_case_matches(spec.page), "COMMS screening prepares actual instrument: " + str(spec.page) + ": " + problem)
 		if not problem.is_empty():
 			break
+		check(comms_runner.app.station_session.state.export_state() == comms_runner.baseline, "COMMS screening restores exact authored fixture")
 		await process_frame
-	runner.queue_free()
+		var before := comms_runner.publications
+		comms_runner.app.station_session.advance(1.0)
+		check(comms_runner.app.station_session.state.elapsed_seconds() == 1 and comms_runner.publications - before == 1, "COMMS normal screening advances and publishes")
+		var frozen_spec: Dictionary = comms[i+1]
+		var frozen_problem := comms_runner.prepare_case(frozen_spec)
+		check(frozen_problem.is_empty() and comms_runner._comms_case_matches(frozen_spec.page), "COMMS frozen context prepares: " + frozen_problem)
+		if not frozen_problem.is_empty():
+			break
+		before = comms_runner.publications
+		comms_runner.app.station_session.advance(1.0)
+		check(comms_runner.app.station_session.state.export_state() == comms_runner.baseline and comms_runner.publications == before, "COMMS frozen screening preserves authored state and publications")
+		await process_frame
+	comms_runner.queue_free()
 	await process_frame
 
 func _test_logistics_debug() -> void:

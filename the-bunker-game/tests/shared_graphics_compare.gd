@@ -58,6 +58,7 @@ var _cpu_duplicates := 0
 var _last_drawn_frame := -1
 var _sample_start_unix := 0.0
 var _shared_tier := ""
+var _comms_manifest: Dictionary = {}
 var _shell_geometry: Dictionary = {}
 var _data_bake_start: Dictionary = {}
 var _entry_start_us := 0
@@ -165,9 +166,17 @@ func _ready() -> void:
 			get_tree().quit(2)
 			return
 		_shared_tier = "data"
+	# Only the COMMS tier uses the commissioned playable network. Preserve
+	# all historical legacy fixtures and their empty archives.
+	if _shared_tier == "comms":
+		var parsed: Variant = JSON.parse_string(FileAccess.get_file_as_string("res://simulation/communications/authored_network.json"))
+		if not parsed is Dictionary or parsed.get("schema_version") != 1:
+			push_error("COMMS benchmark authored network resource missing or invalid")
+			get_tree().quit(2)
+			return
+		_comms_manifest = parsed
 	app = AppScene.instantiate()
-	# Keep the original matched diagnostic archive empty before explicit fixtures.
-	app.station_session = Session.new()
+	app.station_session = Session.new(null, false, _comms_manifest)
 	add_child(app)
 	app.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	app.set_process_input(false)
@@ -221,6 +230,7 @@ func _ready() -> void:
 		"sample_us": _sample_duration_us(), "case_count": _cases.size()}
 	if _shared_tier == "comms":
 		environment.fixture["scenario"] = "fresh authored COMMS / idle 1x and frozen / known offline RLY-01"
+		environment.fixture["authored_scenario"] = baseline.authored_scenario.duplicate(true)
 	if _shared_tier == "data":
 		environment.fixture["scenario"] = "DATA samples + narrative preview + seven detached generated reports"
 		environment.fixture["archive_records"] = DATA_RECORD_COUNT
@@ -251,7 +261,7 @@ func _published() -> void:
 # its consequent publications occur. The real instrument remains rendered.
 func prepare_case(spec: Dictionary) -> String:
 	app.station_session.set_config_paused(true)
-	var candidate := State.new()
+	var candidate := State.new(null, true, _comms_manifest)
 	var problem := candidate.restore_candidate(baseline)
 	if not problem.is_empty():
 		return problem

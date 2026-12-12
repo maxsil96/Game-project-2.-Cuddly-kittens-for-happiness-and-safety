@@ -61,6 +61,12 @@ const AUTHORED_DETAIL_FRAME := Rect2(372,305,174,131)
 const AUTHORED_ANNUNCIATOR_FRAME := Rect2(550,305,156,131)
 const AUTHORED_ACTIVITY_FRAME := Rect2(710,305,118,109)
 const DOWNLOAD_FRAME := Rect2(832,305,124,109)
+# The two traffic columns retain their independent content allocations.
+# Their backing is one screen mounted in one physical fascia.
+const AUTHORED_DETAIL_SCREEN := Rect2(376,317,166,101)
+const AUTHORED_TRAFFIC_FASCIA := Rect2(710,305,246,131)
+const AUTHORED_TRAFFIC_SCREEN := Rect2(712,305,242,109)
+const AUTHORED_TRAFFIC_DIVIDER_X := 830.0
 const DETAIL_LEFT := 380.0
 const DETAIL_WIDTH := 200.0
 const ANNUNCIATOR_COLUMNS := 2
@@ -263,7 +269,7 @@ func _ready() -> void:
 			var y := ACTIVITY_ROW_TOP+float(i)*ACTIVITY_ROW_PITCH
 			_download_rows.append(_placed_label(Rect2(838,y,112,13),9,"text_bright"))
 			_download_phases.append(_placed_label(Rect2(838,y+12,112,13),9,"text"))
-	_make_button("activity", "network", Rect2(710,416,246,19) if authored_radios else Rect2(_activity_left(),416,_activity_width(),19))
+	_make_button("activity", "network", Rect2(714,416,238,19) if authored_radios else Rect2(_activity_left(),416,_activity_width(),19))
 	_set_control(_controls["activity/network"], "NETWORK / ACTIVITY", {"domain":"navigation", "action":"network", "target":"", "value":""}, true)
 	# Use the actual line height (including font metrics), not a 12-unit
 	# nominal label inside a 13-unit strip.
@@ -274,11 +280,13 @@ func _ready() -> void:
 	for i in range(CHOICES_PER_PAGE):
 		_make_button("choice","row"+str(i),Rect2(DETAIL_LEFT,360+i*22,_detail_width(),20))
 		_controls["choice/row"+str(i)].hide()
-	_make_button("choice","prev",Rect2(DETAIL_LEFT,403,52,15))
-	_make_button("choice","next",Rect2(DETAIL_LEFT+_detail_width()-52,403,52,15))
+	var pager_y := 402.0 if authored_radios else 403.0
+	var pager_height := 14.0 if authored_radios else 15.0
+	_make_button("choice","prev",Rect2(DETAIL_LEFT,pager_y,52,pager_height))
+	_make_button("choice","next",Rect2(DETAIL_LEFT+_detail_width()-52,pager_y,52,pager_height))
 	_controls["choice/prev"].hide()
 	_controls["choice/next"].hide()
-	_choice_page_label = _placed_label(Rect2(DETAIL_LEFT+56,403,_detail_width()-112,15),10,"muted")
+	_choice_page_label = _placed_label(Rect2(DETAIL_LEFT+56,pager_y,_detail_width()-112,pager_height),10,"muted")
 	_choice_page_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	_choice_page_label.hide()
 	for i in range(3):
@@ -978,6 +986,7 @@ func _sync_rows() -> void:
 		var face: EquipmentFace = _faceplates.get(id)
 		if face == null:
 			face = EquipmentFace.new()
+			face.integrated_fascia = authored_radios
 			face.name = "EquipmentFace"
 			face.mouse_filter = Control.MOUSE_FILTER_IGNORE
 			row.add_child(face)
@@ -2538,12 +2547,17 @@ func _draw_equipment(target: Control, unit: Dictionary) -> void:
 		else:
 			target.draw_line(Vector2(x+158, 103), Vector2(x+158, 252), frame)
 		target.draw_rect(bay,frame,false)
-		var cap := _antenna_cap_rect(id,0)
-		target.draw_line(Vector2(cap.position.x,227),Vector2(cap.end.x,227),frame)
-		if authored_radios:
-			target.draw_line(Vector2(cap.position.x,153),Vector2(cap.end.x,153),_ink("border_bright"))
+		# The spacing between command groups already supplies separation.
+		# Only the legacy fixture retains its extra partition rule.
+		if not authored_radios:
+			var cap := _antenna_cap_rect(id,0)
+			target.draw_line(Vector2(cap.position.x,227),Vector2(cap.end.x,227),frame)
 		if not id.begins_with("SAT"):
-			InstrumentDraw.draw_equipment_designation(target,Rect2(x+10,81,144,16),"HF" if id == "HF-01" else "VHF","LONG RANGE" if id == "HF-01" else ("REGIONAL" if authored_radios else "LOCAL CONTROL"),palette_id)
+			if authored_radios:
+				_text_at(target,Vector2(x+10,92),"HF" if id == "HF-01" else "VHF",10,"text_bright")
+				_text_at(target,Vector2(x+42,92),"LONG RANGE" if id == "HF-01" else "REGIONAL",10,"muted")
+			else:
+				InstrumentDraw.draw_equipment_designation(target,Rect2(x+10,81,144,16),"HF" if id == "HF-01" else "VHF","LONG RANGE" if id == "HF-01" else "LOCAL CONTROL",palette_id)
 		if id == "VHF-01" and not authored_radios:
 			_text_at(target, Vector2(x+ANTENNA_BANK_X, 117), "SUPPLY kW", 10, "muted")
 		if id in _uplink_ids():
@@ -2694,24 +2708,32 @@ func _draw_information_frame(target: Control) -> void:
 	var detail := _detail_frame()
 	var matrix := _annunciator_frame()
 	var activity := _activity_frame()
-	var frames := [detail,matrix,activity,FEEDBACK_FRAME]
 	if authored_radios:
-		frames.append(DOWNLOAD_FRAME)
-	for rect in frames:
+		# One perimeter per physical assembly; the shared recess provides
+		# the only screen edge. The native lower caps sit on the panel.
+		for bay in [detail,matrix,AUTHORED_TRAFFIC_FASCIA]:
+			target.draw_rect(bay,_ink("panel"))
+			target.draw_rect(bay,frame,false)
+		ConsoleFascia.draw_recess(target,AUTHORED_DETAIL_SCREEN,palette_id,2.0,true)
+		ConsoleFascia.draw_recess(target,AUTHORED_TRAFFIC_SCREEN,palette_id,2.0,true)
+		var inset := AUTHORED_TRAFFIC_SCREEN.grow(-2.0)
+		var divider := frame.lerp(_ink("background"),0.35)
+		target.draw_line(Vector2(AUTHORED_TRAFFIC_DIVIDER_X,inset.position.y+2),Vector2(AUTHORED_TRAFFIC_DIVIDER_X,inset.end.y-2),divider)
+		ConsoleFascia.draw_recess(target,FEEDBACK_FRAME,palette_id,1.0)
+		_text_at(target,Vector2(DETAIL_LEFT,316),"SELECTED EQUIPMENT",10,"muted")
+		_text_at(target,matrix.position+Vector2(6,11),"ANNUNCIATORS",10,"muted")
+		return
+	# Preserve the legacy timing-fixture register composition.
+	for rect in [detail,matrix,activity,FEEDBACK_FRAME]:
 		target.draw_rect(rect, frame, false)
 	_text_at(target, Vector2(DETAIL_LEFT,316),"SELECTED EQUIPMENT",10,"muted")
 	_text_at(target, matrix.position+Vector2(6,11),"ANNUNCIATORS",10,"muted")
 	target.draw_line(Vector2(detail.position.x,319), Vector2(detail.end.x,319), frame)
 	target.draw_line(Vector2(matrix.position.x,319), Vector2(matrix.end.x,319), frame)
 	target.draw_line(Vector2(activity.position.x,322), Vector2(activity.end.x,322), frame)
-	if authored_radios:
-		target.draw_line(Vector2(DOWNLOAD_FRAME.position.x,322),Vector2(DOWNLOAD_FRAME.end.x,322),frame)
-	# The two narrow registers use whitespace between rows rather than
-	# horizontal rules through empty slots and adjacent progress bars.
-	if not authored_radios:
-		for i in range(1, ACTIVITY_ROWS):
-			var y := ACTIVITY_ROW_TOP+float(i)*ACTIVITY_ROW_PITCH
-			target.draw_line(Vector2(_activity_left(),y-1),Vector2(_activity_left()+_activity_width(),y-1),frame)
+	for i in range(1, ACTIVITY_ROWS):
+		var y := ACTIVITY_ROW_TOP+float(i)*ACTIVITY_ROW_PITCH
+		target.draw_line(Vector2(_activity_left(),y-1),Vector2(_activity_left()+_activity_width(),y-1),frame)
 
 # Small bounded pool; fixed link arrows never regenerate their geometry.
 # Instance-local current layouts; no per-frame preparation or mutable
@@ -2779,6 +2801,8 @@ class SkinRegion:
 class EquipmentFace:
 	extends Control
 	const Draw = preload("res://ui/instrumentation/instrument_draw.gd")
+	const P = preload("res://ui/palettes.gd")
+	var integrated_fascia := false
 	signal appearance_changed
 	var _key: Array = []
 	var external_paint := false
@@ -2829,6 +2853,18 @@ class EquipmentFace:
 			var context: Rect2 = plate.layout.context
 			context.size.x = plate.layout.identity.size.x
 			plate.layout.context = context
+		if integrated_fascia:
+			# The bay already owns the perimeter. Preserve hover/press
+			# feedback and the selection stripe without an always-on frame.
+			var mode := row.get_draw_mode()
+			if mode in [BaseButton.DRAW_NORMAL,BaseButton.DRAW_DISABLED]:
+				plate.source[1][2] = plate.source[0][2]
+			if not plate.rack:
+				var well: Rect2 = plate.layout.status_face
+				# Same shallow lower-lip language as the shell clock.
+				# Retain compatible ordered paint phases for the bank.
+				plate.source[-2][2] = P.color(_key[4],"background")
+				plate.source[-1] = ["hairline",Vector2(well.position.x+1,well.end.y-1),Vector2(well.end.x-1,well.end.y-1),P.color(_key[4],"border_bright")]
 		return plate
 
 	func _draw() -> void:

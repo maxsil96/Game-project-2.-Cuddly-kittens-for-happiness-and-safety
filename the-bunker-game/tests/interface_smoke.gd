@@ -10052,7 +10052,29 @@ func _test_authored_playable_map() -> void:
 			var points: PackedVector2Array = comms._logical_path(terminal,rack).points
 			check(points[1].y == 284.0 + float(comms.ANTENNAS.find(terminal))*5.0 and points[2].y == points[1].y and comms.AUTHORED_ROUTE_CORRIDOR.grow(-2.0).has_point(points[1]) and comms.AUTHORED_ROUTE_CORRIDOR.grow(-2.0).has_point(points[2]), "Authored independent lane stays within recessed routing face")
 	var network_cap: Button = comms._controls["activity/network"]
-	check(Rect2(network_cap.position,network_cap.size).end.x == comms.DOWNLOAD_FRAME.end.x and network_cap.position.x == comms._activity_frame().position.x,"Network action aligns with outer activity and download borders")
+	var traffic_fascia: Rect2 = comms.AUTHORED_TRAFFIC_FASCIA
+	var traffic_screen: Rect2 = comms.AUTHORED_TRAFFIC_SCREEN
+	var network_bounds := Rect2(network_cap.position,network_cap.size)
+	check(traffic_fascia.encloses(network_bounds) and traffic_fascia.encloses(traffic_screen) and not network_bounds.intersects(traffic_screen) and is_equal_approx(network_bounds.get_center().x,traffic_fascia.get_center().x),"Network action sits centered on shared traffic fascia")
+	var split_x: float = comms.AUTHORED_TRAFFIC_DIVIDER_X
+	for label in [comms._exchange_label]+comms._exchange_rows+comms._exchange_phases:
+		var bounds := Rect2(label.position,label.size)
+		check(traffic_screen.encloses(bounds) and bounds.end.x < split_x,"TX/RX content stays left of the single display divider")
+	for label in [comms._download_label]+comms._download_rows+comms._download_phases:
+		var bounds := Rect2(label.position,label.size)
+		check(traffic_screen.encloses(bounds) and bounds.position.x > split_x,"Download content stays right of the single display divider")
+	var detail_screen: Rect2 = comms.AUTHORED_DETAIL_SCREEN
+	check(comms._detail_frame().encloses(detail_screen),"Selected equipment screen is mounted inside its fascia")
+	for control in [comms._detail_title,comms._status,comms._power,comms._hint,comms._rack_detail,comms._hf_detail,comms._sat_detail]:
+		check(detail_screen.encloses(Rect2(control.position,control.size)),"Selected equipment observations remain inside display")
+	for key in ["inspect","detail","equip"]:
+		var cap: Button = comms._controls["register/"+key]
+		var bounds := Rect2(cap.position,cap.size)
+		check(comms._detail_frame().encloses(bounds) and not detail_screen.intersects(bounds),"Selected equipment native action belongs to lower fascia")
+	for terminal in comms.ANTENNAS:
+		var face = comms._faceplates[terminal]
+		var plate: Dictionary = face.plan(Vector2.ZERO)
+		check(face.integrated_fascia and plate.source[-1][0] == "hairline","Antenna identity uses integrated fascia and single lower status lip")
 	for terminal in ["SAT-01","SAT-02"]:
 		var state_area: Rect2 = comms._sat_status_area(terminal,false)
 		var drive_area: Rect2 = comms._sat_status_area(terminal,true)

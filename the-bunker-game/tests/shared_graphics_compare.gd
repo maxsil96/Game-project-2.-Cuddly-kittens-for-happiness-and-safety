@@ -28,6 +28,7 @@ const SAT_DETAIL_PROTOCOL := "sat-detail-compare-v1"
 const COMMS_STATIC_PROTOCOL := "comms-static-compare-v1"
 const COMMS_COMPACT_PROTOCOL := "comms-compact-compare-v1"
 const COMMS_ANNUNCIATOR_PROTOCOL := "comms-annunciator-compare-v1"
+const COMMS_COMBINED_PROTOCOL := "comms-combined-compare-v1"
 const CommsAnnunciatorProfile = preload("res://ui/instrumentation/comms_annunciator_profile.gd")
 const CommsAnnunciatorReplay = preload("res://tests/comms_annunciator_benchmark_replay.gd")
 const CommsCompactProfile = preload("res://ui/instrumentation/comms_compact_profile.gd")
@@ -52,6 +53,7 @@ const DATA_MESSAGE_ID := "narrative.entertainment.01.v1"
 @export var comms_static_compare := false
 @export var comms_compact_compare := false
 @export var comms_annunciator_compare := false
+@export var comms_combined_compare := false
 var test_mode := false
 var app
 var baseline: Dictionary = {}
@@ -219,6 +221,12 @@ static func comms_annunciator_case_plan() -> Array[Dictionary]:
 		row["comms_static_baked"] = true
 	return result
 
+static func comms_combined_case_plan() -> Array[Dictionary]:
+	var result := comms_static_case_plan()
+	for row in result:
+		row["comms_annunciator_baked"] = row.comms_static_baked
+	return result
+
 func _warmup_duration_us() -> int:
 	return 1000000 if _shared_tier in ["quick", "standard", "data", "comms"] else WARMUP_US
 
@@ -261,6 +269,8 @@ func _sample_duration_us() -> int:
 
 func _ready() -> void:
 	set_process(false)
+	if comms_combined_compare:
+		comms_annunciator_compare = true
 	if comms_compact_compare or comms_annunciator_compare:
 		comms_static_compare = true
 	if data_compact_compare:
@@ -325,7 +335,7 @@ func _ready() -> void:
 	if sat_compact_compare:
 		_cases = sat_detail_case_plan() if sat_detail_compare else (sat_static_case_plan() if sat_static_compare else sat_compact_case_plan())
 	if comms_static_compare:
-		_cases = comms_annunciator_case_plan() if comms_annunciator_compare else (comms_compact_case_plan() if comms_compact_compare else comms_static_case_plan())
+		_cases = comms_combined_case_plan() if comms_combined_compare else (comms_annunciator_case_plan() if comms_annunciator_compare else (comms_compact_case_plan() if comms_compact_compare else comms_static_case_plan()))
 	if test_mode:
 		app.station_session.set_physics_process(false)
 		return
@@ -411,6 +421,12 @@ func _ready() -> void:
 		environment["static_policy"] = "verified ten-role static bank fixed baked in both treatments"
 		environment["annunciator_policy"] = "native matrix vs verified 21-state imported cell atlas; native captions and markers; real readings publications"
 		environment["annunciator_sources"] = CommsAnnunciatorProfile.source_hashes()
+	if comms_combined_compare:
+		environment["protocol"] = COMMS_COMBINED_PROTOCOL
+		environment["static_policy"] = "native ten-role construction versus verified static replay, switched together with central matrix"
+		environment["annunciator_policy"] = "native matrix versus verified 21-state imported cell atlas; native captions and markers; real readings publications"
+		environment["compact_policy"] = "native grouped caps fixed in both treatments"
+		environment["combined_note"] = "Same revision direct native A/C versus combined baked A/C; shell fixed. Existing matrix raster preflight holds static baked; individual full fidelity already established. Not production acceptance."
 	environment["fps_overlay"] = app.preferences.show_fps
 	environment["embedded"] = Engine.is_embedded_in_editor()
 	environment["vsync_actual"] = int(DisplayServer.window_get_vsync_mode())
@@ -1237,7 +1253,7 @@ func _finish(reason: String) -> void:
 	_release_sat_detail()
 	_release_sat_static()
 	_release_comms_static()
-	var directory := Report.directory().path_join("comms_annunciator_bake_compare") if comms_annunciator_compare else Report.directory().path_join("comms_compact_bake_compare") if comms_compact_compare else Report.directory().path_join("comms_static_bake_compare") if comms_static_compare else Report.directory().path_join("sat_detail_bake_compare") if sat_detail_compare else (Report.directory().path_join("sat_static_bake_compare") if sat_static_compare else (Report.directory().path_join("sat_compact_bake_compare") if sat_compact_compare else (Report.directory().path_join("data_compact_bake_compare" if data_compact_compare else "data_bake_compare") if data_bake_compare else "")))
+	var directory := Report.directory().path_join("comms_combined_bake_compare") if comms_combined_compare else Report.directory().path_join("comms_annunciator_bake_compare") if comms_annunciator_compare else Report.directory().path_join("comms_compact_bake_compare") if comms_compact_compare else Report.directory().path_join("comms_static_bake_compare") if comms_static_compare else Report.directory().path_join("sat_detail_bake_compare") if sat_detail_compare else (Report.directory().path_join("sat_static_bake_compare") if sat_static_compare else (Report.directory().path_join("sat_compact_bake_compare") if sat_compact_compare else (Report.directory().path_join("data_compact_bake_compare" if data_compact_compare else "data_bake_compare") if data_bake_compare else "")))
 	var written := Report.write(result,directory)
 	var status := "COMPLETE" if reason.is_empty() else "INTERRUPTED: " + reason
 	if written.ok:

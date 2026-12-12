@@ -332,3 +332,21 @@ Full generation `87f3c50` (reports/assets `d57e04b`): [generation](comms_annunci
 
 
 Imported verification `f4449ee` (reports `ad73793`): [manifest](comms_annunciator_bake_verify_2026-12-12T23-03-51_1140/manifest.json), [runner](bake_runner_2026-12-12T23-03-36_9276/summary.json). Preflight passed all static and matrix profiles; four lossless imported byte checks, 364/364 imported comparisons <=1/255 first/settled, outside exact, 10/10 actual coverage, −48 draws every case. Verification 158.42 s, preflight 1.68 s. No regeneration. Next actual publication-driven benchmark adapter with native-vs-replay raster preflight, fixed shell/static/native caps, 16 matched STD/LR live/frozen cases. No production activation yet.
+
+
+### Central annunciator incremental performance — accepted for integration
+
+Measured `ea968f6`, report `4e86647`: [JSON](comms_annunciator_bake_compare/profile_2026-12-12T23-12-16_9536_125932153.json) / [TXT](comms_annunciator_bake_compare/profile_2026-12-12T23-12-16_9536_125932153.txt). Laptop Amber, fixed shell 12/12, static 10/10, grouped native caps 30/28. Actual reading-publication-driven replay preflight 2/2 (first/settled <=1/255, outside exact), 16/16 matched cases and both-boundary coverage; live advances/publishes 4/4, frozen 0/0. Matrix key unchanged in sampled live fixtures; adapter refreshes 1→5 live, 1→1 frozen. Two reversed repeats, arithmetic mean FPS (not pooled):
+
+| Context | Native matrix → baked | Gain | Draws | Primitives |
+| --- | ---: | ---: | ---: | ---: |
+| Standard live | 41.01 → 46.61 | +13.66% | 393 → 345 | 6306 → 6216 |
+| Standard frozen | 42.86 → 47.89 | +11.74% | 384 → 336 | 5952 → 5862 |
+| LR live | 40.47 → 44.78 | +10.65% | 398 → 350 | 6332 → 6242 |
+| LR frozen | 41.23 → 47.66 | +15.59% | 389 → 341 | 5978 → 5888 |
+
+All eight FPS and P50 pairs improved; P95 7/8 and P99 5/8 improved. Standard frozen repeat 1 and both LR live P99 regress; no universal tail claim. Acquisition 38.454–44.569 ms (not first present); 557,480 raw RGBA bytes per palette, not measured VRAM. Retain central matrix and static for integration, no more generation on verified laptop sources. Combined expected subtraction 83 draws; measure direct matched both-native vs A+C, do not compound percentage gains from separate sessions. No ordinary activation yet.
+
+### Remaining artwork audit and combined comparison
+
+Local condition lenses use `_local_condition_rect` and `draw_compact_annunciator_bank(...,true)` in mixed equipment owners. Authored 42-unit cells spaced at 45 units (and separately centered HF/VHF LINK) satisfy nominal one-unit expanded disjoint guard. Unlike the tightly spaced central matrix, this path is already eligible for phase grouping at supported target projection. Actual incremental local lens savings not measured. Defer expensive full local-lens baking; if revisited, screen marginal submissions before asset generation. Remaining artwork includes imported SVGs (already textures), actual route/traffic geometry, state-specific mechanical/RF indicators, equipment outlines and text. Do not blanket bake dynamic artwork or alter accepted design. Next direct 16-case same-revision combined A/C benchmark (shell fixed, native grouped caps), then scoped production integration and separate target/transition acceptance. Combined comparison uses previous actual matrix preflight with static baked; not a new combined full fidelity or production-transition certificate.

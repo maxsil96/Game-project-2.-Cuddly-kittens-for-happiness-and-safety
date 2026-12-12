@@ -8,6 +8,7 @@ const Static = preload("res://ui/instrumentation/sat_static_profile.gd")
 const Detail = preload("res://ui/instrumentation/sat_detail_profile.gd")
 const Cartridge = preload("res://ui/instrumentation/data_baked_profile.gd")
 const DataCompact = preload("res://ui/instrumentation/data_compact_profile.gd")
+const CommsStatic = preload("res://ui/instrumentation/comms_static_profile.gd")
 
 func _initialize() -> void:
 	var run := Run.new()
@@ -17,7 +18,7 @@ func _initialize() -> void:
 	for arg in OS.get_cmdline_user_args():
 		if arg.begins_with("--bake-bank="):
 			bank = arg.get_slice("=",1)
-	if problem.is_empty() and (target.is_empty() or bank not in ["sat_compact","sat_static","sat_detail","data","data_compact"]):
+	if problem.is_empty() and (target.is_empty() or bank not in ["sat_compact","sat_static","sat_detail","data","data_compact","comms_static"]):
 		problem = "Preflight requires a supported target and one bank"
 	if not problem.is_empty():
 		push_error(problem)
@@ -49,6 +50,9 @@ func _initialize() -> void:
 				"sat_detail":
 					path = Detail.path_for(driver,physical,palette)
 					profile = Detail.load_profile(driver,physical,logical,palette)
+				"comms_static":
+					path = CommsStatic.path_for(driver,physical,palette)
+					profile = CommsStatic.load_profile(driver,physical,logical,palette)
 				"data":
 					path = Cartridge.profile_path(driver,physical,palette)
 					profile = Cartridge.load_profile(driver,physical,palette)

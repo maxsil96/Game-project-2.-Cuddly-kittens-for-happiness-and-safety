@@ -1,0 +1,412 @@
+extends Control
+## Standalone native-framebuffer proof of the first COMMS construction bank.
+## Probe uses transient textures; generation writes only after the full
+## palette matrix passes. Ordinary gameplay never enters capture mode.
+const Shared = preload("res://tests/shared_graphics_compare.gd")
+const Run = preload("res://tests/bake_diagnostic_run.gd")
+const Generator = preload("res://tests/shell_bake_generate.gd")
+const Profile = preload("res://ui/instrumentation/comms_static_profile.gd")
+const Overview = preload("res://ui/communications_overview.gd")
+const P = preload("res://ui/palettes.gd")
+const Report = preload("res://simulation/debug/profile_report.gd")
+const CONTEXTS := ["standard","deselected","assign_sat","assign_vhf","long_range","assign_lr","rack_off"]
+@export var verify_only := false
+@export var probe_only := false
+var _timing := Run.new()
+var _fixture: Shared
+var _view: Overview
+var _physical := Vector2i.ZERO
+var _logical := Vector2.ZERO
+var _driver := ""
+var _output := ""
+var _report := {}
+var _complete := false
+var _error := ""
+
+func _ready() -> void:
+	if DisplayServer.get_name() == "headless" or Engine.is_embedded_in_editor() or RenderingServer.get_current_rendering_method() != "gl_compatibility":
+		push_error("COMMS static bake requires standalone Compatibility")
+		get_tree().quit(2)
+		return
+	_driver = RenderingServer.get_current_rendering_driver_name()
+	var mode := "probe" if probe_only else ("verify" if verify_only else "generate")
+	_output = Report.directory().path_join("comms_static_bake_%s_%s_%d" % [mode,Time.get_datetime_string_from_system(true).replace(":","-"),OS.get_process_id()])
+	_report = Report.metadata()
+	_report.merge({"protocol":"comms-static-bake-v1","mode":mode,"verify_only":verify_only,"complete":false,"profiles":[],"cases":[],"captures":[],"sources":Profile.source_hashes()})
+	var problem := _timing.configure(verify_only or probe_only,P.IDS)
+	if DirAccess.make_dir_recursive_absolute(_output) != OK or _report.sources.is_empty():
+		_finish("Source identity or report directory unavailable")
+		return
+	if not problem.is_empty():
+		_finish(problem)
+		return
+	_fixture = Shared.new()
+	_fixture.test_mode = true
+	_fixture._shared_tier = "comms"
+	add_child(_fixture)
+	_fixture.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	_fixture.set_process_input(false)
+	_fixture.app.preferences.show_fps = false
+	_fixture.app.shell.set_fps_overlay_enabled(false)
+	_fixture.app._baked_rendering_requested = true
+	_fixture.app.shell.set_baked_pilot_enabled(true)
+	_timing.configure_fixture(_fixture.app,_report)
+	get_viewport().gui_disable_input = true
+	await get_tree().create_timer(1.0).timeout
+	_physical = get_window().size
+	_logical = get_viewport_rect().size
+	_report["physical"] = str(_physical)
+	_report["logical"] = str(_logical)
+	_report["driver"] = _driver
+	_report["projection"] = str(get_viewport().get_final_transform())
+	if not _timing.target_matches(_driver,_physical,_logical) or _physical not in Generator.TARGETS or _logical != Vector2(Generator.logical_size(_physical)):
+		_finish("Actual display/driver differs from supported requested native target")
+		return
+	if not verify_only and not probe_only and DirAccess.make_dir_recursive_absolute(ProjectSettings.globalize_path(Profile.DIRECTORY)) != OK:
+		_finish("Cannot create COMMS static bank directory")
+		return
+	await _run()
+
+func _input(event: InputEvent) -> void:
+	if event is InputEventKey and event.pressed and not event.echo and event.keycode == KEY_ESCAPE:
+		if not _complete:
+			_report["interrupted"] = true
+			_write_report(true)
+		get_tree().quit(0 if _complete else 2)
+
+func _write_report(force: bool = false) -> void:
+	_timing.checkpoint(_report,_output.path_join("manifest.json"),force)
+
+func _finish(reason: String = "") -> void:
+	if is_instance_valid(_view):
+		_view.set_static_capture("")
+		_view.set_static_bake_profile(null)
+	_complete = reason.is_empty()
+	_report["complete"] = _complete
+	_report["error"] = reason
+	_write_report(true)
+	var backdrop := ColorRect.new()
+	backdrop.color = Color("#15110b")
+	add_child(backdrop)
+	backdrop.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	var label := Label.new()
+	label.text = ("COMMS STATIC BAKE COMPLETE" if _complete else "COMMS STATIC BAKE FAILED / "+reason)+"\n"+_output+"\nESC TO EXIT"
+	label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	label.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+	label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	backdrop.add_child(label)
+	label.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	get_viewport().gui_disable_input = false
+	if not _complete:
+		push_error(reason)
+	if _timing.auto_exit:
+		get_tree().quit(0 if _complete else 2)
+
+func _capture(frames: int = 4) -> Image:
+	var begin := Time.get_ticks_usec()
+	for i in range(frames):
+		await get_tree().process_frame
+	await RenderingServer.frame_post_draw
+	_timing.record("frame_wait",begin)
+	begin = Time.get_ticks_usec()
+	var image := get_viewport().get_texture().get_image()
+	_timing.record("framebuffer_readback",begin)
+	if image == null or image.is_empty() or image.get_size() != _physical or get_window().size != _physical or get_viewport_rect().size != _logical or not get_window().has_focus():
+		return null
+	begin = Time.get_ticks_usec()
+	image.convert(Image.FORMAT_RGBA8)
+	_timing.record("image_format",begin)
+	return image
+
+func _fixed_shell() -> bool:
+	var shell: Dictionary = _fixture.app._baked_rendering_status()
+	return int(shell.baked) == 12 and int(shell.total) == 12
+
+func _prepare(palette: String,context: String) -> bool:
+	if is_instance_valid(_view):
+		_view.set_static_bake_profile(null)
+	_fixture.app.preferences.palette = palette
+	var begin := Time.get_ticks_usec()
+	_error = _fixture.prepare_case({"page":"communications","frozen":true,"rate":1},_timing.record_fixture)
+	_timing.record("fixture_prepare",begin)
+	if not _error.is_empty():
+		return false
+	_view = _fixture.app._communications as Overview
+	if not is_instance_valid(_view) or not _view.authored_radios or _view._equipment_canvases.size() != 6:
+		_error = "Authored COMMS fixture missing"
+		return false
+	_fixture.app.shell._fps_timer.stop()
+	_view.select_device("SAT-01")
+	if context in ["long_range","assign_lr"]:
+		var paired: Dictionary = _fixture.app.station_session.satellite_command("mode","SAT-01","LONG RANGE")
+		_fixture.app._refresh_overview()
+		if not paired.accepted or not _view._coupled():
+			_error = "LONG RANGE fixture rejected"
+			return false
+	elif context == "deselected":
+		_view._deselect()
+		if not _view.selected_id.is_empty():
+			return false
+	elif context == "rack_off":
+		var unit: Dictionary = {}
+		for item in _view._devices:
+			if item.id == "NET-02":
+				unit = item
+		if unit.is_empty():
+			return false
+		if unit.run_requested:
+			var stopped: Dictionary = _fixture.app.station_session.communications_command("stop","NET-02")
+			if not stopped.accepted:
+				_error = "Rack stop fixture rejected"
+				return false
+			_fixture.app._refresh_overview()
+		_view.select_device("NET-02")
+		for item in _view._devices:
+			if item.id == "NET-02" and item.run_requested:
+				return false
+	if context in ["assign_sat","assign_vhf","assign_lr"]:
+		var id := "VHF-01" if context == "assign_vhf" else "SAT-01"
+		_view.execute_command({"action":"assign","target":id})
+		if _view._assignment != id or not _view._assignment_valid():
+			_error = "Assignment preview fixture rejected: "+id
+			return false
+	if await _capture() == null or not _fixed_shell():
+		_error = "Display/fixed shell coverage failed"
+		return false
+	return true
+
+# Hide only later draw owners and foreground controls in actual tree order.
+# Earlier backing stays visible, including the live routing under bays.
+func _hide_later(owner: CanvasItem) -> Array:
+	var saved: Array = []
+	var current: Node = owner
+	while current != _view._canvas:
+		var parent := current.get_parent()
+		if parent == null:
+			break
+		for i in range(current.get_index()+1,parent.get_child_count()):
+			var child := parent.get_child(i) as CanvasItem
+			if child != null:
+				saved.append([child,child.visible])
+				child.hide()
+		current = parent
+	return saved
+
+func _capture_group(palette: String,context: String,group: String,canonical: Dictionary) -> bool:
+	var owner := Profile.owner(_view,group)
+	if not is_instance_valid(owner):
+		_error = "Missing owner "+group
+		return false
+	var entries := {}
+	var crops: Array[Rect2i] = []
+	for role in Profile.roles_for(group):
+		var entry := Profile.geometry(_view,role)
+		if entry.is_empty():
+			_error = "Unsupported geometry "+role
+			return false
+		for other in crops:
+			if other.intersects(entry.crop):
+				_error = "Same-owner crop overlap "+role
+				return false
+		entries[role] = entry
+		crops.append(entry.crop)
+	var saved := _hide_later(owner)
+	_view.set_static_capture(group,true)
+	var blank := await _capture()
+	_view.set_static_capture(group,false)
+	var native := await _capture()
+	_view.set_static_capture("")
+	for item in saved:
+		if is_instance_valid(item[0]):
+			item[0].visible = item[1]
+	var outside := blank != null and native != null and Generator.outside_bank_matches(native,blank,crops)
+	var row := {"palette":palette,"context":context,"group":group,"outside_exact":outside,"roles":{},"passed":false}
+	_report.captures.append(row)
+	if not outside:
+		_error = "Capture differs outside reserved crops: "+group
+		return false
+	for role in entries:
+		var entry: Dictionary = entries[role]
+		var backing := blank.get_region(entry.crop)
+		var clipped := native.get_region(entry.crop)
+		var nonblank := clipped.get_data() != backing.get_data()
+		var stable := true
+		if canonical.has(role):
+			var prior: Dictionary = canonical[role]
+			stable = Profile.matches(prior.entry,entry) and prior.backing.get_data() == backing.get_data() and prior.image.get_data() == clipped.get_data()
+		else:
+			canonical[role] = {"entry":entry,"backing":backing,"image":clipped}
+		row.roles[role] = {"crop":str(entry.crop),"nonblank":nonblank,"stable":stable}
+		if not nonblank or not stable:
+			_error = "Blank or context-dependent static crop: "+role
+			return false
+	row.passed = true
+	return await _capture() != null
+
+func _pack(canonical: Dictionary) -> Dictionary:
+	if canonical.size() != Profile.ROLES.size():
+		return {}
+	var sizes: Array[Vector2i] = []
+	for role in Profile.ROLES:
+		if not canonical.has(role):
+			return {}
+		var image: Image = canonical[role].image
+		sizes.append(image.get_size())
+	var limit := Profile.atlas_limit(_physical)
+	var packing := Generator.pack_sizes(sizes,limit.x,limit.y)
+	if packing.is_empty():
+		return {}
+	var extent: Vector2i = packing.size
+	var atlas := Image.create_empty(extent.x,extent.y,false,Image.FORMAT_RGBA8)
+	atlas.fill(Color.BLACK)
+	var entries := {}
+	for i in range(Profile.ROLES.size()):
+		var role: String = Profile.ROLES[i]
+		var entry: Dictionary = canonical[role].entry.duplicate(true)
+		var region: Rect2i = packing.regions[i]
+		Generator.blit_padded(atlas,canonical[role].image,region)
+		entry["region"] = region
+		entries[role] = entry
+	if not Profile.regions_valid(entries,extent,_physical):
+		return {}
+	return {"image":atlas,"entries":entries,"extent":extent}
+
+func _metadata(palette: String,packed: Dictionary) -> Dictionary:
+	return {"schema":Profile.SCHEMA,"driver":_driver,"physical":_physical,"logical":_logical,"palette":palette,
+		"sources":_report.sources,"atlas_size":packed.extent,"entries":packed.entries}
+
+func _compare(palette: String,context: String,groups: Array,profile: Resource) -> bool:
+	_view.set_static_bake_profile(null)
+	var native := await _capture(_timing.comparison_frames)
+	if native == null or not _fixed_shell():
+		_error = "Native reference or shell coverage failed"
+		return false
+	var entries: Dictionary = profile.get_meta("entries",{})
+	var crops: Array[Rect2i] = []
+	var roles: Array = []
+	for group in groups:
+		for role in Profile.roles_for(group):
+			var actual := Profile.geometry(_view,role)
+			if not Profile.matches(entries.get(role,{}),actual):
+				_error = "Replay geometry mismatch: "+role
+				return false
+			roles.append(role)
+			crops.append(actual.crop)
+	_view.set_static_bake_profile(profile,groups)
+	var first := await _capture(1)
+	var first_status := _view.static_bake_status()
+	var settled := await _capture(_timing.comparison_frames)
+	var settled_status := _view.static_bake_status()
+	var begin := Time.get_ticks_usec()
+	var deltas := {}
+	var first_max := 0
+	var settled_max := 0
+	for i in range(roles.size()):
+		var a := _timing.compare_crop(native,first,crops[i])
+		var b := _timing.compare_crop(native,settled,crops[i])
+		deltas[roles[i]] = [a,b]
+		first_max = maxi(first_max,a)
+		settled_max = maxi(settled_max,b)
+	var outside := native != null and first != null and settled != null and Generator.outside_bank_matches(first,native,crops) and Generator.outside_bank_matches(settled,native,crops)
+	var fixed := _fixed_shell()
+	_timing.record("pixel_compare",begin)
+	var passed := outside and first_max <= 1 and settled_max <= 1 and int(first_status.baked) == roles.size() and int(first_status.total) == roles.size() and int(settled_status.baked) == roles.size() and int(settled_status.total) == roles.size() and fixed
+	_report.cases.append({"palette":palette,"context":context,"groups":groups,"roles":deltas,"first_max_delta":first_max,"settled_max_delta":settled_max,"outside_exact":outside,"first_coverage":first_status,"settled_coverage":settled_status,"shell":_fixture.app._baked_rendering_status(),"passed":passed})
+	_write_report()
+	_view.set_static_bake_profile(null)
+	if not passed:
+		_error = "Framebuffer/coverage mismatch"
+	return passed
+
+func _save(palette: String,packed: Dictionary) -> Dictionary:
+	var path := Profile.path_for(_driver,_physical,palette)
+	var png_path := path.get_basename()+".png"
+	var image: Image = packed.image
+	if image.save_png(ProjectSettings.globalize_path(png_path)) != OK:
+		return {}
+	var reload := Image.load_from_file(ProjectSettings.globalize_path(png_path))
+	if reload == null or reload.is_empty():
+		return {}
+	reload.convert(Image.FORMAT_RGBA8)
+	if reload.get_size() != image.get_size() or reload.get_data() != image.get_data():
+		return {}
+	var file := FileAccess.open(ProjectSettings.globalize_path(path),FileAccess.WRITE)
+	if file == null:
+		return {}
+	file.store_string("[gd_resource type=\"Resource\" load_steps=2 format=3]\n\n[ext_resource type=\"Texture2D\" path=\"%s\" id=\"1_atlas\"]\n\n[resource]\nmetadata/atlas = ExtResource(\"1_atlas\")\n" % png_path)
+	for key in _metadata(palette,packed):
+		file.store_string("metadata/%s = %s\n" % [key,var_to_str(_metadata(palette,packed)[key])])
+	file.close()
+	return {"resource":path,"png":png_path,"png_exact":true,"sha256":FileAccess.get_sha256(png_path)}
+
+func _run() -> void:
+	var pending := {}
+	for palette in _timing.selected_palettes(P.IDS):
+		var canonical := {}
+		var packed := {}
+		var profile: Resource
+		if verify_only:
+			profile = Profile.load_profile(_driver,_physical,_logical,palette)
+			if profile == null:
+				_finish("Missing or stale imported profile: "+palette)
+				return
+			var atlas: Texture2D = profile.get_meta("atlas")
+			var imported := atlas.get_image()
+			var png := Image.load_from_file(Profile.path_for(_driver,_physical,palette).get_basename()+".png")
+			if imported == null or png == null or imported.is_empty() or png.is_empty():
+				_finish("Cannot inspect imported atlas")
+				return
+			imported.convert(Image.FORMAT_RGBA8)
+			png.convert(Image.FORMAT_RGBA8)
+			if imported.get_size() != png.get_size() or imported.get_data() != png.get_data():
+				_finish("Lossless import mismatch: "+palette)
+				return
+		else:
+			for context in CONTEXTS:
+				print("COMMS STATIC CAPTURE: ",palette," / ",context)
+				if not await _prepare(palette,context):
+					_finish("Fixture rejected: "+str(context)+" / "+_error)
+					return
+				for group in Profile.GROUPS:
+					if not await _capture_group(palette,context,group,canonical):
+						_finish("Capture rejected: "+palette+" / "+context+" / "+group+" / "+_error)
+						return
+			packed = _pack(canonical)
+			if packed.is_empty():
+				_finish("Incomplete or oversized bank: "+palette)
+				return
+			profile = Resource.new()
+			var metadata := _metadata(palette,packed)
+			for key in metadata:
+				profile.set_meta(key,metadata[key])
+			profile.set_meta("atlas",ImageTexture.create_from_image(packed.image))
+		for context in CONTEXTS:
+			print("COMMS STATIC VERIFY: ",palette," / ",context)
+			if not await _prepare(palette,context):
+				_finish("Verification fixture rejected: "+context+" / "+_error)
+				return
+			if _timing.tier != "quick" or context == "standard":
+				for group in Profile.GROUPS:
+					if not await _compare(palette,context,[group],profile):
+						_finish("Single-owner replay rejected: "+palette+" / "+context+" / "+group+" / "+_error)
+						return
+			if not await _compare(palette,context,Profile.GROUPS,profile):
+				_finish("Combined replay rejected: "+palette+" / "+context+" / "+_error)
+				return
+		if verify_only:
+			_report.profiles.append({"palette":palette,"import_exact":true,"roles":Profile.ROLES.size()})
+		else:
+			var extent: Vector2i = packed.extent
+			_report.profiles.append({"palette":palette,"roles":Profile.ROLES.size(),"atlas_size":str(extent),"rgba8_bytes":extent.x*extent.y*4})
+			if not probe_only:
+				pending[palette] = packed
+		_write_report()
+	for palette in pending:
+		var saved := _save(palette,pending[palette])
+		if saved.is_empty():
+			_finish("Profile write failed; do not commit partial outputs: "+palette)
+			return
+		for row in _report.profiles:
+			if row.palette == palette:
+				row.merge(saved)
+	_finish()

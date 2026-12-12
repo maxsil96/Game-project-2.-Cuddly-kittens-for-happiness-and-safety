@@ -23,6 +23,7 @@ const SatCompactBakeDiagnostic = preload("res://tests/sat_compact_bake_diagnosti
 const SatStaticBakeDiagnostic = preload("res://tests/sat_static_bake_diagnostic.gd")
 const SatStaticProfile = preload("res://ui/instrumentation/sat_static_profile.gd")
 const SatDetailBakeDiagnostic = preload("res://tests/sat_detail_bake_diagnostic.gd")
+const CommsStaticBakeDiagnostic = preload("res://tests/comms_static_bake_diagnostic.gd")
 const SatDetailProfile = preload("res://ui/instrumentation/sat_detail_profile.gd")
 const InstrumentDraw = preload("res://ui/instrumentation/instrument_draw.gd")
 const State = preload("res://simulation/station_state.gd")

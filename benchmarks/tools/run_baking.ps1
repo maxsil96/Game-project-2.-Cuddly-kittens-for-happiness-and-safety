@@ -30,6 +30,7 @@ $banks = [System.Collections.Generic.List[string]]::new()
 foreach ($item in $selected) {
     $items = switch ($item) {
         CommsStatic { 'comms_static' }
+        CommsCompact { 'comms_compact' }
         Comms { 'comms_static' }
         Sat { @('sat_compact','sat_static','sat_detail') }
         SatCompact { 'sat_compact' }
@@ -43,10 +44,11 @@ foreach ($item in $selected) {
     }
     foreach ($id in $items) { if (-not $banks.Contains($id)) { $banks.Add($id) } }
 }
-$order = @('sat_compact','sat_static','sat_detail','data','data_compact','comms_static') | Where-Object { $banks.Contains($_) }
-if ($Probe -and ($banks.Count -ne 1 -or -not $banks.Contains('comms_static'))) { throw '-Probe currently supports CommsStatic only.' }
+$order = @('sat_compact','sat_static','sat_detail','data','data_compact','comms_static','comms_compact') | Where-Object { $banks.Contains($_) }
+if ($Probe -and ($banks.Count -ne 1 -or (-not $banks.Contains('comms_static') -and -not $banks.Contains('comms_compact')))) { throw '-Probe supports one COMMS bank only.' }
 $shortSettling = $SettleFrames -ne 4
 if (($shortSettling -or $CompareTooling) -and (-not $Verify -or $IncludeAcceptance)) { throw 'Experimental settling and paired comparisons are verification-only, without production acceptance.' }
+if ($CompareTooling -and $banks.Contains('comms_compact')) { throw 'COMMS compact canvas snapshots are not suitable for exact paired tooling reports.' }
 if ($CompareTooling -and ($shortSettling -or $PSBoundParameters.ContainsKey('PixelCompare') -or $banks.Contains('data'))) { throw 'Paired tooling comparison requires default treatment options and SAT or DataCompact banks (not DataCartridge).' }
 if ($IncludeAcceptance -and (-not $Verify -or $Tier -ne 'Full' -or $Target -ne 'Laptop' -or -not ($banks.Contains('sat_compact') -and $banks.Contains('sat_static') -and $banks.Contains('sat_detail')))) {
     throw '-IncludeAcceptance requires full laptop verification of all SAT banks.'
@@ -235,7 +237,7 @@ $opts = @("--bake-target=$($Target.ToLowerInvariant())","--bake-tier=$($Tier.ToL
 if ($Palette) { $opts += "--bake-palette=$Palette" }
 $graphical = $opts + @('--bake-auto-exit')
 if (-not $SavedPacing) { $graphical += '--bake-uncapped' }
-$counts = @{ sat_compact = @(264,42,66); sat_static = @(92,23,23); sat_detail = @(316,33,79); data = @(88,22,22); data_compact = @(192,48,48); comms_static = @(252,15,63) }
+$counts = @{ sat_compact = @(264,42,66); sat_static = @(92,23,23); sat_detail = @(316,33,79); data = @(88,22,22); data_compact = @(192,48,48); comms_static = @(252,15,63); comms_compact = @(308,77,77) }
 $column = switch ($Tier) { Full { 0 } Quick { 1 } Regression { 2 } }
 try {
     if ($Import -or -not (Test-Path -LiteralPath (Join-Path $project '.godot\imported') -PathType Container)) {
@@ -251,10 +253,14 @@ try {
     foreach ($id in $order) {
         $stem = switch ($id) { data { 'data_bake' } data_compact { 'data_compact_bake' } default { $id + '_bake' } }
         if ($Probe) {
-            Invoke-Stage ($id + '_probe') (@('--path','.',("res://tests/{0}_probe.tscn" -f $stem),'--') + $graphical + @('--bake-settle=4',"--bake-pixels=$($PixelCompare.ToLowerInvariant())")) $true ($counts[$id][$column]) 4 ($PixelCompare.ToLowerInvariant())
+            $probeCases = if ($id -eq 'comms_compact') { if ($Tier -eq 'Full') { 44 } else { 11 } } else { $counts[$id][$column] }
+            Invoke-Stage ($id + '_probe') (@('--path','.',("res://tests/{0}_probe.tscn" -f $stem),'--') + $graphical + @('--bake-settle=4',"--bake-pixels=$($PixelCompare.ToLowerInvariant())")) $true $probeCases 4 ($PixelCompare.ToLowerInvariant())
             continue
         }
         if ($Generate) {
+            if ($id -eq 'comms_compact') {
+                Invoke-Stage 'comms_static_preflight' (@('--headless','--path','.','--script','res://tests/bake_preflight.gd','--','--bake-bank=comms_static') + $opts) $false
+            }
             Invoke-Stage ($id + '_generate') (@('--path','.',("res://tests/{0}_generate.tscn" -f $stem),'--') + $graphical + @('--bake-settle=4',"--bake-pixels=$($PixelCompare.ToLowerInvariant())")) $true
             Invoke-Stage ($id + '_import') @('--headless','--path','.','--editor','--import') $false
         }

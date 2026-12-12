@@ -7,9 +7,7 @@ const Geometry = preload("res://ui/instrumentation/data_compact_profile.gd")
 const Match = preload("res://ui/instrumentation/data_baked_profile.gd")
 const Shell = preload("res://ui/instrumentation/shell_baked_profile.gd")
 const Identity = preload("res://ui/instrumentation/data_bake_identity.gd")
-const SOURCES := ["res://tests/comms_compact_bake_probe.gd","res://ui/communications_overview.gd",
-	"res://ui/instrumentation/instrument_draw.gd","res://ui/instrumentation/compact_instrument_button.gd",
-	"res://ui/instrumentation/data_compact_profile.gd","res://ui/instrumentation/comms_static_profile.gd"]
+const CompactProfile = preload("res://ui/instrumentation/comms_compact_profile.gd")
 const MODES = Geometry.MODES
 var _bank: Control
 var _skin: Control
@@ -21,7 +19,7 @@ var _plans := {}
 var _mode := -1
 var _lit := false
 var _stage_name := "blank"
-var _atlas: ImageTexture
+var _atlas: Texture2D
 var _regions := {}
 var _drawn := 0
 var _replay_phase := Vector2.ZERO
@@ -32,12 +30,13 @@ func _ready() -> void:
 		get_tree().quit(2)
 		return
 	_driver = RenderingServer.get_current_rendering_driver_name()
-	var mode := "probe"
+	var mode := "probe" if probe_only else ("verify" if verify_only else "generate")
 	_output = Report.directory().path_join("comms_compact_bake_%s_%s_%d" % [mode,Time.get_datetime_string_from_system(true).replace(":","-"),OS.get_process_id()])
 	_report = Report.metadata()
-	_report.merge({"protocol":"comms-compact-probe-v1","mode":mode,"verify_only":false,"complete":false,"profiles":[],"cases":[],"captures":[],"replay_filter":"nearest","replay_coordinates":"physical_draw_transform","sources":Identity.current(SOURCES,"comms_compact_probe")})
-	_timing.tier = "quick" # F6 defaults to the bounded Amber screen.
-	var problem := _timing.configure(true,P.IDS)
+	_report.merge({"protocol":"comms-compact-bake-v1","mode":mode,"verify_only":verify_only,"complete":false,"profiles":[],"cases":[],"captures":[],"replay_filter":"nearest","replay_coordinates":"physical_draw_transform","sources":CompactProfile.source_hashes(),"native_clones":[]})
+	if probe_only:
+		_timing.tier = "quick" # F6 defaults to the bounded Amber screen.
+	var problem := _timing.configure(verify_only or probe_only,P.IDS)
 	if DirAccess.make_dir_recursive_absolute(_output) != OK or _report.sources.is_empty():
 		_finish("Source identity or report directory unavailable")
 		return
@@ -62,12 +61,15 @@ func _ready() -> void:
 	_report["physical"] = str(_physical)
 	_report["logical"] = str(_logical)
 	_report["driver"] = _driver
-	_replay_phase = Profile.replay_phase(_driver,_physical,_logical)
+	_replay_phase = CompactProfile.replay_phase(_driver,_physical,_logical)
 	_report["replay_phase"] = str(_replay_phase)
 	_report["foreground_filter_policy"] = "same_as_native_bank"
 	_report["projection"] = str(get_viewport().get_final_transform())
 	if not _timing.target_matches(_driver,_physical,_logical) or _physical not in Generator.TARGETS or _logical != Vector2(Generator.logical_size(_physical)):
 		_finish("Actual display/driver differs from supported requested native target")
+		return
+	if not verify_only and not probe_only and DirAccess.make_dir_recursive_absolute(ProjectSettings.globalize_path(CompactProfile.DIRECTORY)) != OK:
+		_finish("Cannot create COMMS compact bank directory")
 		return
 	await _run()
 
@@ -95,7 +97,7 @@ func _finish(reason: String = "") -> void:
 	var backdrop := get_child(get_child_count()-1)
 	for child in backdrop.get_children():
 		if child is Label:
-			child.text = child.text.replace("COMMS STATIC BAKE","COMMS COMPACT PROBE")
+			child.text = child.text.replace("COMMS STATIC BAKE","COMMS COMPACT BAKE")
 
 func _static_fixed() -> bool:
 	var status: Dictionary = _view.static_bake_status()
@@ -123,13 +125,14 @@ func _prepare_caps(palette: String,context: String) -> bool:
 		var button := _view._controls[role] as Cap
 		if button == null or button not in (_bank.get("caps") as Array):
 			continue
-		if not button.external_paint or not button.visible or button.get_parent() != _bank.get_parent():
+		if role not in CompactProfile.ROLES or button.lamp != CompactProfile.has_lamp(str(role)) or not button.external_paint or not button.visible or button.get_parent() != _bank.get_parent():
 			_error = "Native cap ownership or visibility mismatch: "+str(role)
 			return false
 		var entry := Geometry.geometry(button)
 		if entry.is_empty():
 			_error = "Unsupported cap projection: "+str(role)
 			return false
+		entry["lamp"] = button.lamp
 		var crop: Rect2i = entry.crop
 		for other in _crops:
 			if crop.intersects(other):
@@ -265,44 +268,87 @@ func _capture_stage(stage: String,mode: int = -1,lit: bool = false,frames: int =
 		return null
 	return image
 
-func _pack_states(canonical: Dictionary) -> bool:
+func _pack_states(canonical: Dictionary) -> Dictionary:
 	var sizes: Array[Vector2i] = []
 	var keys := []
-	for role in canonical:
+	if canonical.size() != CompactProfile.ROLES.size():
+		return {}
+	for role in CompactProfile.ROLES:
+		if not canonical.has(role):
+			return {}
 		for state in canonical[role].states:
 			var image: Image = canonical[role].states[state]
 			sizes.append(image.get_size())
 			keys.append([role,state])
 	if keys.size() != 180:
 		_error = "Expected 180 finite cap skins; actual "+str(keys.size())
-		return false
+		return {}
 	var packed := Generator.pack_sizes(sizes)
 	if packed.is_empty():
 		_error = "Cap skins exceed existing 2048-square atlas limit"
-		return false
+		return {}
 	var extent: Vector2i = packed.size
 	var image := Image.create_empty(extent.x,extent.y,false,Image.FORMAT_RGBA8)
 	image.fill(Color.BLACK)
-	_regions.clear()
+	var entries := {}
+	for role in CompactProfile.ROLES:
+		var entry: Dictionary = canonical[role].entry.duplicate(true)
+		entry["regions"] = {}
+		entries[role] = entry
 	for i in range(keys.size()):
 		var role: String = keys[i][0]
 		var state: String = keys[i][1]
 		var region: Rect2i = packed.regions[i]
 		Generator.blit_padded(image,canonical[role].states[state],region)
-		if not _regions.has(role):
-			_regions[role] = {}
-		_regions[role][state] = region
-	_atlas = ImageTexture.create_from_image(image)
-	_report.profiles.append({"palette":_view.palette_id,"atlas_size":str(extent),"raw_rgba_bytes":extent.x*extent.y*4,"states":keys.size()})
-	return _atlas != null
+		entries[role].regions[state] = region
+	if not CompactProfile.regions_valid(entries,extent,_physical):
+		_error = "Packed compact inventory invalid"
+		return {}
+	return {"image":image,"entries":entries,"extent":extent}
 
-func _capture_bank(canonical: Dictionary) -> bool:
+func _compact_metadata(palette: String,packed: Dictionary) -> Dictionary:
+	return {"schema":CompactProfile.SCHEMA,"driver":_driver,"physical":_physical,"logical":_logical,"palette":palette,
+		"sources":_report.sources,"atlas_size":packed.extent,"entries":packed.entries,"replay_phase":_replay_phase}
+
+func _compact_transient(palette: String,packed: Dictionary) -> Resource:
+	var profile := Resource.new()
+	var metadata := _compact_metadata(palette,packed)
+	for key in metadata:
+		profile.set_meta(key,metadata[key])
+	profile.set_meta("atlas",ImageTexture.create_from_image(packed.image))
+	return profile
+
+func _bind_compact(profile: Resource) -> bool:
+	if profile == null:
+		return false
+	var entries: Dictionary = profile.get_meta("entries",{})
+	if not CompactProfile.regions_valid(entries,profile.get_meta("atlas_size",Vector2i.ZERO),_physical):
+		return false
+	_atlas = profile.get_meta("atlas",null) as Texture2D
+	if _atlas == null or Vector2i(_atlas.get_size()) != profile.get_meta("atlas_size",Vector2i.ZERO):
+		return false
+	_regions.clear()
+	for role in _entries:
+		var entry: Dictionary = entries.get(role,{})
+		if not Match.matches(entry,_entries[role]) or entry.get("lamp",null) != _entries[role].lamp:
+			_error = "Compact profile geometry mismatch: "+str(role)
+			return false
+		_regions[role] = entry.regions
+	return _regions.size() == CompactProfile.ROLES.size()
+
+func _capture_bank(canonical: Dictionary,context: String) -> bool:
 	var blank := await _capture_stage("blank")
 	if blank == null:
 		return false
 	for role in _entries:
 		var crop: Rect2i = _entries[role].crop
-		canonical[role] = {"entry":_entries[role],"backing":blank.get_region(crop),"states":{}}
+		var backing := blank.get_region(crop)
+		if canonical.has(role):
+			if not Match.matches(canonical[role].entry,_entries[role]) or canonical[role].entry.lamp != _entries[role].lamp or canonical[role].backing.get_data() != backing.get_data():
+				_error = "Cap backing or geometry changed: "+context+" / "+str(role)
+				return false
+		else:
+			canonical[role] = {"entry":_entries[role],"backing":backing,"states":{}}
 	for mode in MODES:
 		for lit in [false,true]:
 			var image := await _capture_stage("prefix",int(mode),lit)
@@ -318,12 +364,12 @@ func _capture_bank(canonical: Dictionary) -> bool:
 					_error = "Blank cap prefix: "+str(role)
 					return false
 				if canonical[role].states.has(state) and canonical[role].states[state].get_data() != clipped.get_data():
-					_error = "Non-lamp skin changed with lamp state: "+str(role)
+					_error = "Cap prefix differs across captures: "+context+" / "+str(role)+" / "+state
 					return false
 				canonical[role].states[state] = clipped
-			_report.captures.append({"palette":_view.palette_id,"mode":int(mode),"lit":lit,"roles":_entries.size(),"outside_exact":true})
+			_report.captures.append({"palette":_view.palette_id,"context":context,"mode":int(mode),"lit":lit,"roles":_entries.size(),"outside_exact":true})
 			_write_report()
-	return _pack_states(canonical)
+	return true
 
 func _counters() -> Dictionary:
 	var viewport := get_viewport()
@@ -366,7 +412,7 @@ func _compare_caps(context: String,mode: int = -1,lit: bool = false) -> bool:
 			break
 		_error = "Grouped cap replay fidelity/coverage rejected"
 	_report.cases.append(row)
-	_write_report(true)
+	_write_report()
 	if not passed:
 		await _diagnose_prefix(mode,lit)
 	return passed
@@ -396,11 +442,11 @@ func _diagnose_prefix(mode: int,lit: bool) -> void:
 			rows.append({"phase":str(phase),"max_delta":worst,"roles":deltas,"outside_exact":outside,"coverage":_drawn,"diagnostic_only":true})
 	_replay_phase = original_phase
 	_report["prefix_diagnostic"] = rows
-	_write_report(true)
+	_write_report()
 
 # Verify that the relocated native painter is identical before using
 # synthetic modes as reference. No raster atlas involved in this check.
-func _compare_native_clone() -> bool:
+func _compare_native_clone(context: String) -> bool:
 	var original := await _capture_stage("actual")
 	var clone := await _capture_stage("native")
 	var worst := 0
@@ -408,32 +454,105 @@ func _compare_native_clone() -> bool:
 		worst = maxi(worst,_timing.compare_crop(original,clone,_entries[role].crop))
 	var outside := original != null and clone != null and Generator.outside_bank_matches(clone,original,_crops)
 	var passed := outside and worst <= 1
-	_report["native_clone"] = {"max_delta":worst,"outside_exact":outside,"passed":passed,"native_filter":int(_bank.texture_filter),"clone_filter":int(_skin.texture_filter),"foreground_filter":int(_foreground.texture_filter)}
-	_write_report(true)
+	var row := {"palette":_view.palette_id,"context":context,"max_delta":worst,"outside_exact":outside,"passed":passed,"native_filter":int(_bank.texture_filter),"clone_filter":int(_skin.texture_filter),"foreground_filter":int(_foreground.texture_filter)}
+	_report["native_clone"] = row
+	_report.native_clones.append(row)
+	_write_report()
 	if not passed:
 		_error = "Relocated native grouped painter differs before raster replay"
 	return passed
 
+func _save_compact(palette: String,packed: Dictionary) -> Dictionary:
+	var path := CompactProfile.path_for(_driver,_physical,palette)
+	var png_path := path.get_basename()+".png"
+	var image: Image = packed.image
+	if image.save_png(ProjectSettings.globalize_path(png_path)) != OK:
+		return {}
+	var reload := Image.load_from_file(ProjectSettings.globalize_path(png_path))
+	if reload == null or reload.is_empty():
+		return {}
+	reload.convert(Image.FORMAT_RGBA8)
+	if reload.get_size() != image.get_size() or reload.get_data() != image.get_data():
+		return {}
+	var file := FileAccess.open(ProjectSettings.globalize_path(path),FileAccess.WRITE)
+	if file == null:
+		return {}
+	file.store_string("[gd_resource type=\"Resource\" load_steps=2 format=3]\n\n[ext_resource type=\"Texture2D\" path=\"%s\" id=\"1_atlas\"]\n\n[resource]\nmetadata/atlas = ExtResource(\"1_atlas\")\n" % png_path)
+	for key in _compact_metadata(palette,packed):
+		file.store_string("metadata/%s = %s\n" % [key,var_to_str(_compact_metadata(palette,packed)[key])])
+	file.close()
+	return {"resource":path,"png":png_path,"png_exact":true,"sha256":FileAccess.get_sha256(png_path)}
+
+func _verify_caps_context(palette: String,context: String,profile: Resource) -> bool:
+	if not await _prepare_caps(palette,context):
+		return false
+	if not _bind_compact(profile):
+		_error = "Cannot bind complete compact bank"
+		return false
+	if not await _compare_native_clone(context):
+		return false
+	if not await _compare_caps(context):
+		return false
+	for mode in MODES:
+		for lit in [false,true]:
+			if not await _compare_caps(context,int(mode),lit):
+				return false
+	return true
+
 func _run() -> void:
-	_report["scope"] = "Transient standard-context grouped cap feasibility only; no generated assets or production activation."
+	_report["scope"] = "Grouped cap offline candidate; static and shell fixed, no ordinary activation."
+	var contexts: Array = ["standard"] if probe_only else CONTEXTS.duplicate()
+	var pending := {}
 	for palette in _timing.selected_palettes(P.IDS):
-		if not await _prepare_caps(palette,"standard"):
-			_finish(_error if not _error.is_empty() else "Cap inventory failed")
-			return
-		if not await _compare_native_clone():
-			_finish(_error)
-			return
 		var canonical := {}
-		if not await _capture_bank(canonical):
-			_finish(_error if not _error.is_empty() else "Cap capture failed")
-			return
-		if not await _compare_caps("standard"):
-			_finish(_error if not _error.is_empty() else "Actual grouped cap comparison failed")
-			return
-		for mode in MODES:
-			for lit in [false,true]:
-				if not await _compare_caps("standard",int(mode),lit):
-					_finish(_error if not _error.is_empty() else "Finite cap state comparison failed")
+		var packed := {}
+		var profile: Resource
+		if verify_only:
+			profile = CompactProfile.load_profile(_driver,_physical,_logical,palette)
+			if profile == null:
+				_finish("Missing or stale imported compact profile: "+palette)
+				return
+			var atlas: Texture2D = profile.get_meta("atlas")
+			var imported := atlas.get_image()
+			var png := Image.load_from_file(CompactProfile.path_for(_driver,_physical,palette).get_basename()+".png")
+			if imported == null or png == null or imported.is_empty() or png.is_empty():
+				_finish("Cannot inspect imported compact atlas")
+				return
+			imported.convert(Image.FORMAT_RGBA8)
+			png.convert(Image.FORMAT_RGBA8)
+			if imported.get_size() != png.get_size() or imported.get_data() != png.get_data():
+				_finish("Lossless compact import mismatch: "+palette)
+				return
+			_report.profiles.append({"palette":palette,"import_exact":true,"roles":30,"states":180})
+		else:
+			for context in contexts:
+				print("COMMS COMPACT CAPTURE: ",palette," / ",context)
+				if not await _prepare_caps(palette,context) or not await _capture_bank(canonical,context):
+					_finish("Capture rejected: "+palette+" / "+str(context)+" / "+_error)
 					return
+			packed = _pack_states(canonical)
+			if packed.is_empty():
+				_finish("Incomplete or oversized compact bank: "+palette+" / "+_error)
+				return
+			profile = _compact_transient(palette,packed)
+			var extent: Vector2i = packed.extent
+			_report.profiles.append({"palette":palette,"atlas_size":str(extent),"raw_rgba_bytes":extent.x*extent.y*4,"roles":30,"states":180})
+		for context in contexts:
+			print("COMMS COMPACT VERIFY: ",palette," / ",context)
+			if not await _verify_caps_context(palette,context,profile):
+				_finish("Replay rejected: "+palette+" / "+str(context)+" / "+_error)
+				return
 		_cleanup_cap_probe()
+		if not verify_only and not probe_only:
+			pending[palette] = packed
+		_write_report()
+	# All palettes and contexts must pass before any persistent output.
+	for palette in pending:
+		var saved := _save_compact(palette,pending[palette])
+		if saved.is_empty():
+			_finish("Compact profile write failed; do not commit partial outputs: "+palette)
+			return
+		for row in _report.profiles:
+			if row.palette == palette:
+				row.merge(saved)
 	_finish()

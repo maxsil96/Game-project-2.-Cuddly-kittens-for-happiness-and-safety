@@ -117,22 +117,33 @@ static func load_profile(driver: String,physical: Vector2i,logical: Vector2,pale
 		return null
 	return profile
 
-# Same-item replay at the exact native call site, before the live suffix.
-# A missing/stale profile is rejected at acquisition; the current layout
-# and region are checked again on draw. No capture or texture creation.
-static func paint(view: Control,profile: Resource,role: String,target: Control) -> bool:
-	if not view.authored_radios or profile.get_meta("palette","") != view.palette_id or profile.get_meta("physical",Vector2i.ZERO) != view.get_window().size or profile.get_meta("logical",Vector2.ZERO) != view.get_viewport_rect().size or profile.get_meta("driver","") != RenderingServer.get_current_rendering_driver_name() or target != owner(view,group_for(role)):
-		return false
-	var actual := geometry(view,role)
+# A replay owner must be an independent, transform-identical child of
+# the original painter, immediately behind its native foreground.
+# Validate a whole group atomically so native fallback never loses a fill
+# or leaves a partially baked rack.
+static func commands(view: Control,profile: Resource,group: String,target: Control,layer: Control) -> Array:
+	if not view.authored_radios or profile.get_meta("palette","") != view.palette_id or profile.get_meta("physical",Vector2i.ZERO) != view.get_window().size or profile.get_meta("logical",Vector2.ZERO) != view.get_viewport_rect().size or profile.get_meta("driver","") != RenderingServer.get_current_rendering_driver_name() or target != owner(view,group):
+		return []
+	if not is_instance_valid(target) or not is_instance_valid(layer) or layer.get_parent() != target or not layer.show_behind_parent or not Draw.compact_geometry_supported(layer):
+		return []
+	var transform := Shell.project(target)
+	var replay_transform := Shell.project(layer)
+	if not Shell.near(transform.x,replay_transform.x) or not Shell.near(transform.y,replay_transform.y) or not Shell.near(transform.origin,replay_transform.origin):
+		return []
 	var entries: Dictionary = profile.get_meta("entries",{})
-	var entry: Dictionary = entries.get(role,{})
 	var atlas := profile.get_meta("atlas",null) as Texture2D
-	if atlas == null or not matches(entry,actual):
-		return false
-	var region: Rect2i = entry.get("region",Rect2i())
-	var crop: Rect2i = actual.crop
-	if not Shell.region_valid(region,Vector2i(atlas.get_size()),crop):
-		return false
-	var destination: Rect2 = Shell.project(target).affine_inverse()*Rect2(crop)
-	target.draw_texture_rect_region(atlas,destination,Rect2(region),Color.WHITE,false,true)
-	return true
+	if atlas == null:
+		return []
+	var result := []
+	for role in roles_for(group):
+		var actual := geometry(view,role)
+		var entry: Dictionary = entries.get(role,{})
+		if not matches(entry,actual):
+			return []
+		var region: Rect2i = entry.get("region",Rect2i())
+		var crop: Rect2i = actual.crop
+		if not Shell.region_valid(region,Vector2i(atlas.get_size()),crop):
+			return []
+		var destination: Rect2 = replay_transform.affine_inverse()*Rect2(crop)
+		result.append([destination,Rect2(region)])
+	return result

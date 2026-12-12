@@ -311,12 +311,50 @@ func _compare(palette: String,context: String,groups: Array,profile: Resource) -
 	var fixed := _fixed_shell()
 	_timing.record("pixel_compare",begin)
 	var passed := outside and first_max <= 1 and settled_max <= 1 and int(first_status.baked) == roles.size() and int(first_status.total) == roles.size() and int(settled_status.baked) == roles.size() and int(settled_status.total) == roles.size() and fixed
-	_report.cases.append({"palette":palette,"context":context,"groups":groups,"roles":deltas,"first_max_delta":first_max,"settled_max_delta":settled_max,"outside_exact":outside,"first_coverage":first_status,"settled_coverage":settled_status,"shell":_fixture.app._baked_rendering_status(),"passed":passed})
+	var row := {"palette":palette,"context":context,"groups":groups,"roles":deltas,"first_max_delta":first_max,"settled_max_delta":settled_max,"outside_exact":outside,"first_coverage":first_status,"settled_coverage":settled_status,"shell":_fixture.app._baked_rendering_status(),"passed":passed}
+	if not passed:
+		row["failure_artifacts"] = _save_failure_images(native,first,settled,profile,roles,crops,deltas,outside)
+	_report.cases.append(row)
 	_write_report()
 	_view.set_static_bake_profile(null)
 	if not passed:
 		_error = "Framebuffer/coverage mismatch"
 	return passed
+
+# Keep exact diagnostic crops on rejection only, plus the actual atlas
+# region. This makes line-order, sampling and foreground discrepancies
+# distinguishable from a bare maximum delta in the next report.
+func _save_failure_images(native: Image,first: Image,settled: Image,profile: Resource,roles: Array,crops: Array[Rect2i],deltas: Dictionary,outside: bool) -> Array:
+	var files := []
+	var atlas: Texture2D = profile.get_meta("atlas")
+	var atlas_image := atlas.get_image()
+	var entries: Dictionary = profile.get_meta("entries",{})
+	for i in range(roles.size()):
+		var role: String = roles[i]
+		var delta: Array = deltas[role]
+		if delta[0] <= 1 and delta[1] <= 1:
+			continue
+		var stem := "failure_%03d_%s" % [_report.cases.size(),role.replace("/","_")]
+		var images := {"native":native,"first":first,"settled":settled}
+		for key in images:
+			var image: Image = images[key]
+			if image != null:
+				var name := stem+"_"+str(key)+".png"
+				if image.get_region(crops[i]).save_png(_output.path_join(name)) == OK:
+					files.append(name)
+		if atlas_image != null:
+			var name := stem+"_atlas.png"
+			var region: Rect2i = entries[role].region
+			if atlas_image.get_region(region).save_png(_output.path_join(name)) == OK:
+				files.append(name)
+	if not outside:
+		for pair in [["native",native],["first",first],["settled",settled]]:
+			var image: Image = pair[1]
+			if image != null:
+				var name := "failure_%03d_full_%s.png" % [_report.cases.size(),pair[0]]
+				if image.save_png(_output.path_join(name)) == OK:
+					files.append(name)
+	return files
 
 func _save(palette: String,packed: Dictionary) -> Dictionary:
 	var path := Profile.path_for(_driver,_physical,palette)

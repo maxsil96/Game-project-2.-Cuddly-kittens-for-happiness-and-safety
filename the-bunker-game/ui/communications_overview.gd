@@ -158,6 +158,7 @@ var _stale_ice: Dictionary = {}
 var _static_bake_profile: Resource
 var _static_bake_groups: Array = []
 var _static_bake_results: Dictionary = {}
+var _static_bake_layers: Dictionary = {}
 var _static_capture_group := ""
 var _static_capture_blank := false
 
@@ -1810,7 +1811,8 @@ func _animate_path_pulses(path: Dictionary, bytes: int, tx: bool, index: int) ->
 func _draw_route_legend(target: Control) -> void:
 	var frame := _ink("border")
 	if authored_radios:
-		_draw_static_recess("routes",target,AUTHORED_ROUTE_CORRIDOR,2.0,true)
+		if not _static_bake_group_ready("routes",target):
+			_draw_static_recess("routes",target,AUTHORED_ROUTE_CORRIDOR,2.0,true)
 		return
 	target.draw_rect(ROUTE_CORRIDOR, frame, false)
 	target.draw_line(Vector2(ROUTE_FIELD_RIGHT, ROUTE_CORRIDOR.position.y), Vector2(ROUTE_FIELD_RIGHT, ROUTE_CORRIDOR.end.y), frame)
@@ -2624,34 +2626,83 @@ func _draw_pair(target: Control) -> void:
 # Keep native outer fascia fills, edges and socket leads: routed paths
 # pass beneath the bay boundaries. Only the safely backed recesses replay.
 func _draw_bay_prefix(target: Control, id: String) -> void:
+	if _static_bake_group_ready(id,target):
+		return
+	_draw_bay_fill(target,id)
+	if id in ANTENNAS:
+		_draw_static_recess(id,target,_antenna_display_rect(id),2.0,true)
+	elif id in RACKS:
+		_draw_static_recess(id+"/display",target,_rack_display_rect(id),2.0,true)
+		_draw_static_recess(id+"/indicators",target,_rack_indicator_rect(id),1.0)
+
+func _draw_bay_fill(target: Control,id: String) -> void:
 	if id in ANTENNAS:
 		var bay := _antenna_bay_rect(id)
 		target.draw_rect(Rect2(bay.position,bay.size-Vector2(0,1)),RecessPaint.fascia_ink(palette_id))
-		_draw_static_recess(id,target,_antenna_display_rect(id),2.0,true)
 	elif id in RACKS:
-		var bay := _rack_bay_rect(id)
-		target.draw_rect(bay,RecessPaint.fascia_ink(palette_id))
-		_draw_static_recess(id+"/display",target,_rack_display_rect(id),2.0,true)
-		_draw_static_recess(id+"/indicators",target,_rack_indicator_rect(id),1.0)
+		target.draw_rect(_rack_bay_rect(id),RecessPaint.fascia_ink(palette_id))
 
 func _draw_static_recess(role: String,target: Control,rect: Rect2,lip: float,top_shadow: bool = false) -> void:
 	if _static_capture_group == StaticBake.group_for(role) and _static_capture_blank:
 		return
-	if _paint_static_bake(role,target):
-		return
 	RecessPaint.draw_recess(target,rect,palette_id,lip,top_shadow)
 
-func _paint_static_bake(role: String,target: Control) -> bool:
-	if _static_bake_profile == null or StaticBake.group_for(role) not in _static_bake_groups:
-		return false
-	var baked := StaticBake.paint(self,_static_bake_profile,role,target)
-	_static_bake_results[role] = "baked" if baked else "procedural"
-	return baked
+# Keep the original mixed native painter for reference and fallback.
+# Candidate replay uses an independent CanvasItem immediately behind the
+# native owner, at the same projection. Route lines and dynamic equipment
+# overlays never share its textured draw-command list.
+func _static_bake_commands(group: String,target: Control) -> Array:
+	if _static_bake_profile == null or group not in _static_bake_groups or not _static_capture_group.is_empty():
+		return []
+	var layer: Control = _static_bake_layers.get(group)
+	if not is_instance_valid(layer) or not layer.is_visible_in_tree() or layer.get_parent() != target or not layer.show_behind_parent:
+		return []
+	return StaticBake.commands(self,_static_bake_profile,group,target,layer)
+
+func _static_bake_group_ready(group: String,target: Control) -> bool:
+	return not _static_bake_commands(group,target).is_empty()
+
+func _draw_static_bake_layer(group: String,layer: Control) -> void:
+	var target := StaticBake.owner(self,group)
+	var commands := _static_bake_commands(group,target)
+	for role in StaticBake.roles_for(group):
+		_static_bake_results[role] = "baked" if not commands.is_empty() else "procedural"
+	if commands.is_empty():
+		return
+	# Move the native opaque backing with the replay, otherwise the
+	# original parent fill would cover its behind-parent child.
+	_draw_bay_fill(layer,group)
+	var atlas: Texture2D = _static_bake_profile.get_meta("atlas")
+	for command in commands:
+		layer.draw_texture_rect_region(atlas,command[0],command[1],Color.WHITE,false,true)
 
 func set_static_bake_profile(profile: Resource,groups: Array = []) -> void:
+	for layer in _static_bake_layers.values():
+		if is_instance_valid(layer):
+			layer.set_notify_transform(false)
+			var parent: Node = layer.get_parent()
+			if parent != null:
+				parent.remove_child(layer)
+			layer.queue_free()
+	_static_bake_layers.clear()
 	_static_bake_profile = profile
 	_static_bake_groups = groups.duplicate() if profile != null else []
 	_static_bake_results.clear()
+	if profile != null:
+		for group in _static_bake_groups:
+			var owner := StaticBake.owner(self,group)
+			if not is_instance_valid(owner):
+				continue
+			var layer := StaticBakeLayer.new()
+			layer.name = "StaticBakeSkin"
+			layer.mouse_filter = Control.MOUSE_FILTER_IGNORE
+			layer.size = owner.size
+			layer.show_behind_parent = true
+			layer.texture_filter = CanvasItem.TEXTURE_FILTER_LINEAR
+			owner.add_child(layer)
+			_static_bake_layers[group] = layer
+			layer.draw.connect(_draw_static_bake_layer.bind(group,layer))
+			layer.projection_changed.connect(_invalidate_static_bake)
 	_invalidate_static_bake()
 
 func _invalidate_static_bake() -> void:
@@ -2659,6 +2710,9 @@ func _invalidate_static_bake() -> void:
 		var owner := StaticBake.owner(self,group)
 		if is_instance_valid(owner):
 			owner.queue_redraw()
+		var layer: Control = _static_bake_layers.get(group)
+		if is_instance_valid(layer):
+			layer.queue_redraw()
 
 func static_bake_status() -> Dictionary:
 	var roles := {}
@@ -2859,7 +2913,7 @@ func _draw_information_frame(target: Control) -> void:
 	if authored_radios:
 		if _static_capture_group == "register" and _static_capture_blank:
 			return
-		if _paint_static_bake("register",target):
+		if _static_bake_group_ready("register",target):
 			return
 	var frame := _ink("border")
 	var detail := _detail_frame()
@@ -2998,6 +3052,17 @@ class AntennaCapBank:
 			D.draw_panel_cap_bank(self,plans(),P.technical_font())
 
 # Transform-dependent native/prepared choice without frame polling.
+class StaticBakeLayer:
+	extends Control
+	signal projection_changed
+
+	func _ready() -> void:
+		set_notify_transform(true)
+
+	func _notification(what: int) -> void:
+		if what == NOTIFICATION_TRANSFORM_CHANGED and is_inside_tree():
+			projection_changed.emit()
+
 class SkinRegion:
 	extends Control
 

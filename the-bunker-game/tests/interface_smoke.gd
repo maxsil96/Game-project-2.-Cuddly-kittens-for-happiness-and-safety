@@ -8075,6 +8075,10 @@ func _test_production_orbital_instruments() -> void:
 	check(page._passes.text.split("\n").size() <= 3, "Live contact summary remains bounded")
 	var candidates: Dictionary = page.bake_button_candidates()
 	check(candidates.size() == 19, "SAT CTRL bake inventory covers nineteen tactile cap roles")
+	var eligible: Dictionary = page.compact_bake_roles()
+	check(eligible.size() == 11 and eligible.has("mode_current_std") and eligible.has("mode_switch_std") and not eligible.has("heat_off"), "SAT CTRL initial compact bank uses visible standard roles, excludes heater backing")
+	page.set_compact_bake_profile(null)
+	check(page.compact_bake_status().baked == 0, "SAT CTRL native remains the default before graphical verification")
 	for role in candidates:
 		var cap: Button = candidates[role]
 		check(cap.get_script() == SatelliteAlignmentPage.Cap and cap.size.x >= 16 and cap.size.y >= 16, "SAT CTRL bake role retains actual native compact owner: " + role)

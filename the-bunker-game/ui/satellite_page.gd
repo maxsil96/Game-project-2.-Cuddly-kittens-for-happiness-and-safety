@@ -3,7 +3,8 @@ extends VBoxContainer
 const Palettes = preload("res://ui/palettes.gd")
 const Draw = preload("res://ui/instrumentation/instrument_draw.gd")
 const Typography = preload("res://ui/instrumentation/instrument_typography.gd")
-const Cap = preload("res://ui/instrumentation/compact_instrument_button.gd")
+const Cap = preload("res://ui/instrumentation/sat_compact_cap.gd")
+const BakeProfile = preload("res://ui/instrumentation/sat_compact_profile.gd")
 const RecessPaint = preload("res://ui/instrumentation/recessed_screen.gd")
 signal navigation_requested(instrument: String, terminal: String)
 signal command_requested(command: Dictionary)
@@ -556,6 +557,42 @@ func bake_button_candidates() -> Dictionary:
 		"heat_off": _heat_buttons[0], "heat_anti_ice": _heat_buttons[1], "heat_de_ice": _heat_buttons[2],
 		"rack_apply": _apply, "rack_cancel": _cancel})
 	return roles
+
+# A physical mode slot changes position in LONG RANGE. Use distinct
+# verified role-position identities; do not scale or move captured pixels.
+func compact_bake_roles() -> Dictionary:
+	var result := {}
+	var candidates := bake_button_candidates()
+	for role in candidates:
+		var button: Cap = candidates[role]
+		if role.begins_with("heat_") or not button.is_visible_in_tree():
+			continue
+		if _rack_preview and button.get_parent() == _normal_readings:
+			continue
+		var identity: String = role
+		if role in ["mode_current","mode_switch"]:
+			identity += "_lr" if _long_range else "_std"
+		result[identity] = button
+	return result
+
+# Explicit verification-stage binding. The production app continues
+# native until target generation/import/acceptance is demonstrated.
+func set_compact_bake_profile(profile: Resource) -> void:
+	var visible := compact_bake_roles()
+	for button in bake_button_candidates().values():
+		button.set_bake_profile(null, "")
+	if profile == null:
+		return
+	for role in visible:
+		visible[role].set_bake_profile(profile,role)
+
+func compact_bake_status() -> Dictionary:
+	var counts := {}
+	var visible := compact_bake_roles()
+	for button in visible.values():
+		var status: String = button.bake_status()
+		counts[status] = int(counts.get(status,0))+1
+	return {"total":visible.size(),"baked":int(counts.get("baked",0)),"counts":counts}
 
 func _fit() -> void:
 	var factor := maxf(0.001,minf(_holder.size.x/CANVAS.x,_holder.size.y/CANVAS.y))

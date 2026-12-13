@@ -1,4 +1,4 @@
-extends VBoxContainer
+extends Control
 ## A schematic, not geographic coordinates. All operational marks use model readings.
 signal selection_changed
 signal pan_changed(value: float)
@@ -9,6 +9,7 @@ const Palettes = preload("res://ui/palettes.gd")
 const InstrumentDraw = preload("res://ui/instrumentation/instrument_draw.gd")
 const Recess = preload("res://ui/instrumentation/recessed_screen.gd")
 const CompactCap = preload("res://ui/instrumentation/compact_instrument_button.gd")
+const Shell = preload("res://ui/mfd_shell.gd")
 
 class NetworkMap extends Control:
 	signal selected(kind: String, id: String)
@@ -1833,6 +1834,10 @@ var _fixed_buttons: Dictionary = {}
 var _pointer_slots: Dictionary = {}
 var _context_controls: HBoxContainer
 var _topology: VBoxContainer
+var _workspace_margin: MarginContainer
+var _face_rect := Rect2()
+var _workspace_fit_pending := false
+var _host_shell: Shell
 var _inspector_scroll: ScrollContainer
 var _receipt_scroll: ScrollContainer
 var _route_receipt: Label
@@ -1900,9 +1905,11 @@ func _label(parent: Control, value: String, font_size: int, role: String) -> Lab
 	return label
 
 func _ready() -> void:
-	add_theme_constant_override("separation", 4)
+	# The NETWORK faceplate may use the ordinary workspace's outer reserve.
+	# Its descendants remain native controls; the shell itself is unchanged.
+	mouse_filter = Control.MOUSE_FILTER_IGNORE
 	var margin := MarginContainer.new()
-	margin.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	_workspace_margin = margin
 	for side in ["left","right","top","bottom"]:
 		margin.add_theme_constant_override("margin_"+side,8)
 	add_child(margin)
@@ -2162,7 +2169,16 @@ func _ready() -> void:
 	# pan, traffic or pointer hover. Child controls own their own draw lists.
 	for surface in [_topology,_pan_overview,_inspector_scroll,_receipt_scroll]:
 		surface.item_rect_changed.connect(queue_redraw)
-	resized.connect(queue_redraw)
+	item_rect_changed.connect(_schedule_workspace_fit)
+	var parent := get_parent()
+	if parent != null and parent.get_parent() is Shell:
+		var candidate: Shell = parent.get_parent()
+		if candidate.content == parent:
+			_host_shell = candidate
+			_host_shell.resized.connect(_schedule_workspace_fit)
+			_host_shell.fascia.item_rect_changed.connect(_schedule_workspace_fit)
+			_host_shell.buttons[7].item_rect_changed.connect(_schedule_workspace_fit)
+	_fit_workspace()
 	_show_history(false)
 	_show_activity(false)
 	for label in [_title, _detail, _record, _preview_label, _activity]:
@@ -2937,18 +2953,45 @@ func _refresh_route_receipt() -> void:
 	else:
 		_route_receipt.text = "NO SELECTED CHAIN"
 
+# A screen-edge plate meets the actual shared footer, not a second outer
+# frame. The right rail shares the plate, but the live workspace stops clear
+# of the physical keys. The ordinary shell content bounds remain unchanged.
+func _schedule_workspace_fit() -> void:
+	if _workspace_fit_pending:
+		return
+	_workspace_fit_pending = true
+	_fit_workspace.call_deferred()
+
+func _fit_workspace() -> void:
+	_workspace_fit_pending = false
+	if not is_inside_tree() or not is_instance_valid(_workspace_margin):
+		return
+	var bounds := Rect2(Vector2.ZERO,size)
+	var right_inset := 8
+	if is_instance_valid(_host_shell):
+		var origin := _host_shell.global_position-global_position
+		var height := _host_shell.fascia.global_position.y-_host_shell.global_position.y
+		var rail_x := _host_shell.buttons[7].global_position.x-_host_shell.global_position.x
+		if _host_shell.size.x > 0.0 and height > 0.0:
+			bounds = Rect2(origin,Vector2(_host_shell.size.x,height))
+			right_inset = maxi(8,ceili(_host_shell.size.x-rail_x+5.0)) if rail_x > 0.0 and rail_x < _host_shell.size.x else 30
+	if bounds == _face_rect and _workspace_margin.get_theme_constant("margin_right") == right_inset:
+		return
+	_face_rect = bounds
+	_workspace_margin.add_theme_constant_override("margin_right",right_inset)
+	_workspace_margin.position = bounds.position
+	_workspace_margin.size = bounds.size
+	queue_redraw()
+
 func _fascia_rect(control: Control) -> Rect2:
 	return Rect2(control.global_position-global_position,control.size)
 
 func _draw() -> void:
-	if not is_instance_valid(_topology) or size.x <= 0.0 or size.y <= 0.0:
+	if not is_instance_valid(_topology) or not _face_rect.has_area():
 		return
-	var face := Recess.fascia_ink(palette_id)
-	draw_rect(Rect2(Vector2.ZERO,size),face)
-	draw_rect(Rect2(Vector2(0.5,0.5),size-Vector2.ONE),Palettes.color(palette_id,"border"),false,1)
-	var highlight := face.lerp(Palettes.color(palette_id,"border_bright"),0.45)
-	draw_line(Vector2(1,1.5),Vector2(size.x-1,1.5),highlight)
-	draw_line(Vector2(1.5,2),Vector2(1.5,size.y-2),highlight)
+	# Match the installed B2.1 shell plate across the shared boundary.
+	var face := Palettes.color(palette_id,"panel").lerp(Palettes.color(palette_id,"panel_alt"),0.45)
+	draw_rect(_face_rect,face)
 	for surface in [_topology,_pan_overview,_inspector_scroll,_receipt_scroll]:
 		var lip := 3.0 if surface == _topology else 2.0
 		Recess.draw_recess(self,_fascia_rect(surface).grow(lip+1.0),palette_id,lip,true)

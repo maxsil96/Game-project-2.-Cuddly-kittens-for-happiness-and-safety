@@ -699,6 +699,12 @@ func _run() -> void:
 	var overview = app._network._pan_overview
 	check(overview.get_parent() != map.get_parent() and app._network._control_strip.get_parent() == map.get_parent(), "Pan controls in right panel; dedicated strip remains beneath topology")
 	var network_page = app._network
+	await process_frame
+	await process_frame
+	var face_rect: Rect2 = Rect2(network_page.global_position+network_page._face_rect.position,network_page._face_rect.size)
+	check(face_rect.position.is_equal_approx(app.shell.global_position) and is_equal_approx(face_rect.size.x,app.shell.size.x) and is_equal_approx(face_rect.end.y,app.shell.fascia.global_position.y), "NETWORK plate meets screen edges and actual shared shell fascia")
+	check(network_page._topology.get_global_rect().position.x < app.shell.content.get_global_rect().position.x and network_page._receipt_scroll.get_global_rect().end.x <= app.shell.buttons[7].global_position.x-4.0, "Expanded map uses spare workspace while controls clear physical side rail")
+	check(network_page._controls.get_global_rect().end.y <= app.shell.fascia.global_position.y-4.0 and not app.shell.content.clip_contents, "Expanded controls clear the shared footer without changing its bounds")
 	check(network_page._annunciators.get_parent() == network_page._controls.get_parent() and network_page._annunciators.get_index() < network_page._controls.get_index() and network_page._annunciators.mouse_filter == Control.MOUSE_FILTER_IGNORE,"Network lamps above permanent command row")
 	check(network_page._receipt_scroll.is_ancestor_of(network_page._result) and not network_page._result.visible,"No idle command text; feedback in independent lower right register")
 	check(network_page._fixed_buttons["BUILD"].get_index() == network_page._controls.get_child_count()-1 and network_page._fixed_buttons["CONNECT"].get_index() == network_page._controls.get_child_count()-2, "BUILD and CONNECT occupy permanent adjacent positions")
@@ -7755,7 +7761,11 @@ func _test_authored_build_defaults() -> void:
 		if page._active_chain("VHF-01").is_empty():
 			break
 		session.advance(1.0)
-	check(page._snapshot.nodes[destination].status == "REACHABLE" and not build_button.disabled and page._route_receipt.text.contains("COMPLETE"),"Actual ACK restores BUILD on the new forwarding endpoint")
+	# Configuration ACK and subsequent end-to-end status evidence are
+	# separate model observations. BUILD uses the confirmed control prefix,
+	# not the asynchronous node status report.
+	check(page._snapshot.edges[vhf_edge].configured and page._route_receipt.text.contains("COMPLETE"),"Actual chain ACK confirms the chosen edge and lower receipt")
+	check(not page._access_to(destination).is_empty() and not build_button.disabled,"Confirmed control access restores BUILD on the new forwarding endpoint")
 	if not build_button.disabled:
 		_comms_button(build_button)
 		check(page._selection.path.nodes == [target,destination] and page._selection.get("prefix_count",-1) == 1 and page._map.eligible_nodes.has("RLY-05"),"Next BUILD reuses the newly verified prefix without reselecting a relay")

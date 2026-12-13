@@ -1,0 +1,71 @@
+﻿Windows render comparison / complete=True / shared tier=Network / backend status=not_requested / thread status=not_requested
+Baseline 00ce92912bb4a782eb29e9987fd3d6496bd3749d
+Candidate ba37e43177536e3d0261d06b47d1fd73c109be7c
+GPU counter source: none
+baseline idle omit= 1x frozen=False repeat=1: 48,12 FPS / p50 19,73 ms / p95 21,20 ms / p99 72,28 ms / draws 282,0 / traffic frames 0
+baseline idle omit= 1x frozen=True repeat=1: 50,20 FPS / p50 19,93 ms / p95 21,68 ms / p99 23,34 ms / draws 282,0 / traffic frames 0
+baseline reconstructed omit= 1x frozen=False repeat=1: 42,93 FPS / p50 21,52 ms / p95 27,01 ms / p99 82,27 ms / draws 320,1 / traffic frames 0
+baseline reconstructed omit= 5x frozen=False repeat=1: 31,30 FPS / p50 22,07 ms / p95 81,77 ms / p99 84,46 ms / draws 316,9 / traffic frames 0
+baseline reconstructed omit= 1x frozen=True repeat=1: 45,45 FPS / p50 21,91 ms / p95 24,13 ms / p99 26,24 ms / draws 313,0 / traffic frames 0
+baseline orbital omit= 1x frozen=False repeat=1: 41,30 FPS / p50 22,86 ms / p95 25,60 ms / p99 75,87 ms / draws 294,0 / traffic frames 0
+baseline build omit= 1x frozen=False repeat=1: 40,79 FPS / p50 22,91 ms / p95 25,24 ms / p99 85,24 ms / draws 312,9 / traffic frames 0
+baseline traffic omit= 1x frozen=False repeat=1: 40,76 FPS / p50 21,72 ms / p95 37,52 ms / p99 81,69 ms / draws 302,9 / traffic frames 163
+baseline traffic omit= 5x frozen=False repeat=1: 29,80 FPS / p50 22,11 ms / p95 87,02 ms / p99 90,90 ms / draws 312,0 / traffic frames 101
+baseline pan omit= 1x frozen=False repeat=1: 39,53 FPS / p50 23,34 ms / p95 29,53 ms / p99 88,62 ms / draws 316,2 / traffic frames 0
+baseline pan omit= 1x frozen=True repeat=1: 42,14 FPS / p50 23,53 ms / p95 26,41 ms / p99 27,66 ms / draws 317,9 / traffic frames 0
+baseline activity omit= 1x frozen=False repeat=1: 42,89 FPS / p50 21,33 ms / p95 26,66 ms / p99 89,79 ms / draws 296,2 / traffic frames 172
+baseline reconstructed omit=fascia 1x frozen=True repeat=1: 48,74 FPS / p50 20,41 ms / p95 22,58 ms / p99 24,51 ms / draws 297,0 / traffic frames 0
+baseline reconstructed omit=annunciators 1x frozen=True repeat=1: 45,76 FPS / p50 21,85 ms / p95 23,79 ms / p99 25,58 ms / draws 301,0 / traffic frames 0
+baseline reconstructed omit=ground_marks 1x frozen=True repeat=1: 56,95 FPS / p50 17,41 ms / p95 19,32 ms / p99 20,10 ms / draws 188,0 / traffic frames 0
+baseline reconstructed omit=routes 1x frozen=True repeat=1: 51,07 FPS / p50 19,60 ms / p95 21,68 ms / p99 22,38 ms / draws 313,0 / traffic frames 0
+baseline reconstructed omit=registers 1x frozen=True repeat=1: 47,77 FPS / p50 20,94 ms / p95 22,76 ms / p99 23,46 ms / draws 284,0 / traffic frames 0
+baseline reconstructed omit=minimap 1x frozen=True repeat=1: 45,83 FPS / p50 21,72 ms / p95 23,77 ms / p99 24,65 ms / draws 305,0 / traffic frames 0
+baseline reconstructed omit=terrain 1x frozen=True repeat=1: 45,57 FPS / p50 21,85 ms / p95 24,44 ms / p99 25,28 ms / draws 311,0 / traffic frames 0
+baseline orbital omit=orbitals 1x frozen=False repeat=1: 41,11 FPS / p50 22,27 ms / p95 29,70 ms / p99 75,39 ms / draws 273,0 / traffic frames 0
+baseline traffic omit=traffic 1x frozen=False repeat=1: 42,67 FPS / p50 21,85 ms / p95 26,62 ms / p99 81,63 ms / draws 290,0 / traffic frames 170
+baseline reconstructed omit= 1x frozen=True repeat=2: 44,88 FPS / p50 22,22 ms / p95 24,33 ms / p99 24,79 ms / draws 313,0 / traffic frames 0
+candidate idle omit= 1x frozen=False repeat=1: 53,78 FPS / p50 17,75 ms / p95 20,13 ms / p99 58,83 ms / draws 227,0 / traffic frames 0
+candidate idle omit= 1x frozen=True repeat=1: 55,10 FPS / p50 17,95 ms / p95 20,12 ms / p99 22,05 ms / draws 227,0 / traffic frames 0
+candidate reconstructed omit= 1x frozen=False repeat=1: 46,46 FPS / p50 19,98 ms / p95 23,78 ms / p99 71,41 ms / draws 266,0 / traffic frames 0
+candidate reconstructed omit= 5x frozen=False repeat=1: 37,09 FPS / p50 19,78 ms / p95 70,15 ms / p99 72,87 ms / draws 264,0 / traffic frames 0
+candidate reconstructed omit= 1x frozen=True repeat=1: 47,64 FPS / p50 20,76 ms / p95 24,37 ms / p99 25,90 ms / draws 259,0 / traffic frames 0
+candidate orbital omit= 1x frozen=False repeat=1: 45,81 FPS / p50 20,89 ms / p95 22,37 ms / p99 67,00 ms / draws 239,0 / traffic frames 0
+candidate build omit= 1x frozen=False repeat=1: 46,23 FPS / p50 20,47 ms / p95 22,47 ms / p99 72,84 ms / draws 259,8 / traffic frames 0
+candidate traffic omit= 1x frozen=False repeat=1: 47,48 FPS / p50 19,79 ms / p95 22,21 ms / p99 76,92 ms / draws 249,2 / traffic frames 189
+candidate traffic omit= 5x frozen=False repeat=1: 35,73 FPS / p50 19,74 ms / p95 74,08 ms / p99 76,68 ms / draws 258,0 / traffic frames 120
+candidate pan omit= 1x frozen=False repeat=1: 43,04 FPS / p50 21,79 ms / p95 27,51 ms / p99 73,61 ms / draws 260,9 / traffic frames 0
+candidate pan omit= 1x frozen=True repeat=1: 46,21 FPS / p50 21,58 ms / p95 23,67 ms / p99 24,91 ms / draws 257,7 / traffic frames 0
+candidate activity omit= 1x frozen=False repeat=1: 47,11 FPS / p50 19,88 ms / p95 22,43 ms / p99 78,48 ms / draws 244,8 / traffic frames 188
+candidate reconstructed omit=fascia 1x frozen=True repeat=1: 53,32 FPS / p50 18,66 ms / p95 20,49 ms / p99 22,02 ms / draws 243,0 / traffic frames 0
+candidate reconstructed omit=annunciators 1x frozen=True repeat=1: 49,51 FPS / p50 20,33 ms / p95 22,02 ms / p99 22,96 ms / draws 247,0 / traffic frames 0
+candidate reconstructed omit=ground_marks 1x frozen=True repeat=1: 56,30 FPS / p50 17,87 ms / p95 19,21 ms / p99 20,14 ms / draws 188,0 / traffic frames 0
+candidate reconstructed omit=routes 1x frozen=True repeat=1: 55,72 FPS / p50 18,12 ms / p95 19,75 ms / p99 20,72 ms / draws 259,0 / traffic frames 0
+candidate reconstructed omit=registers 1x frozen=True repeat=1: 52,84 FPS / p50 19,01 ms / p95 20,41 ms / p99 21,12 ms / draws 230,0 / traffic frames 0
+candidate reconstructed omit=minimap 1x frozen=True repeat=1: 49,22 FPS / p50 20,37 ms / p95 22,19 ms / p99 23,56 ms / draws 251,0 / traffic frames 0
+candidate reconstructed omit=terrain 1x frozen=True repeat=1: 49,75 FPS / p50 20,09 ms / p95 21,96 ms / p99 22,78 ms / draws 257,0 / traffic frames 0
+candidate orbital omit=orbitals 1x frozen=False repeat=1: 49,12 FPS / p50 19,39 ms / p95 21,12 ms / p99 67,02 ms / draws 218,0 / traffic frames 0
+candidate traffic omit=traffic 1x frozen=False repeat=1: 47,71 FPS / p50 19,88 ms / p95 21,94 ms / p99 72,89 ms / draws 235,0 / traffic frames 191
+candidate reconstructed omit= 1x frozen=True repeat=2: 48,30 FPS / p50 20,76 ms / p95 22,69 ms / p99 23,54 ms / draws 259,0 / traffic frames 0
+Matched case changes (candidate minus baseline, descriptive only):
+network 1x frozen=False repeat=1: FPS +5,66, p50 -1,98 ms, draws -55,0
+network 1x frozen=True repeat=1: FPS +4,90, p50 -1,99 ms, draws -55,0
+network 1x frozen=False repeat=1: FPS +3,53, p50 -1,54 ms, draws -54,1
+network 5x frozen=False repeat=1: FPS +5,79, p50 -2,29 ms, draws -52,9
+network 1x frozen=True repeat=1: FPS +2,19, p50 -1,15 ms, draws -54,0
+network 1x frozen=False repeat=1: FPS +4,52, p50 -1,98 ms, draws -55,0
+network 1x frozen=False repeat=1: FPS +5,45, p50 -2,44 ms, draws -53,1
+network 1x frozen=False repeat=1: FPS +6,72, p50 -1,94 ms, draws -53,7
+network 5x frozen=False repeat=1: FPS +5,93, p50 -2,37 ms, draws -54,0
+network 1x frozen=False repeat=1: FPS +3,52, p50 -1,55 ms, draws -55,4
+network 1x frozen=True repeat=1: FPS +4,06, p50 -1,96 ms, draws -60,2
+network 1x frozen=False repeat=1: FPS +4,22, p50 -1,45 ms, draws -51,4
+network 1x frozen=True repeat=1: FPS +4,58, p50 -1,75 ms, draws -54,0
+network 1x frozen=True repeat=1: FPS +3,75, p50 -1,51 ms, draws -54,0
+network 1x frozen=True repeat=1: FPS -0,65, p50 +0,45 ms, draws 0,0
+network 1x frozen=True repeat=1: FPS +4,65, p50 -1,48 ms, draws -54,0
+network 1x frozen=True repeat=1: FPS +5,07, p50 -1,94 ms, draws -54,0
+network 1x frozen=True repeat=1: FPS +3,40, p50 -1,35 ms, draws -54,0
+network 1x frozen=True repeat=1: FPS +4,18, p50 -1,76 ms, draws -54,0
+network 1x frozen=False repeat=1: FPS +8,02, p50 -2,89 ms, draws -55,0
+network 1x frozen=False repeat=1: FPS +5,04, p50 -1,96 ms, draws -55,0
+network 1x frozen=True repeat=2: FPS +3,42, p50 -1,46 ms, draws -54,0

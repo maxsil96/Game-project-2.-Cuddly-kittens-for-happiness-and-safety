@@ -3,6 +3,12 @@
 const $=id=>document.getElementById(id), NS="http://www.w3.org/2000/svg";
 const types={RLY:"Radio relay",GTE:"Gateway",WX:"Weather centre",OBS:"Scientific monitoring centre",RES:"Research station",LOG:"Logistics facility",CTL:"Control centre",MIL:"Military installation"};
 const defaults={RLY:[true,true,0,true],GTE:[true,true,1,true],WX:[false,true,0,false],OBS:[false,true,0,false],RES:[true,true,1,false],LOG:[true,true,0,false],CTL:[true,true,1,true],MIL:[true,true,1,false]};
+// Same standalone SVG masks, dimensions, anchors and SAT paint order as
+// the authored NetworkMap. The game atlas is an import optimization only.
+const iconStems={MERIDIAN:"meridian",RLY:"relay",GTE:"gateway",WX:"weather",OBS:"observatory",RES:"research",LOG:"logistics",CTL:"control",MIL:"military"};
+const iconURL=(stem,backing=false)=>"/icons/"+stem+(backing?"_backing":"")+".svg";
+const iconColors={station:"#f4f4ef",known:"#e3d6af",hidden:"#bc9dda",backing:"#182127"};
+const GROUND_ICON_SIZE=32, MERIDIAN_ICON_SIZE=44, SAT_SCALE=GROUND_ICON_SIZE/40, SAT_ROTATION=-6.99981130;
 const clone=x=>JSON.parse(JSON.stringify(x));
 let d, revision, token, saved, selected=null, tool="select", first=null, history=[], future=[], drag=null, busy=false;
 let center=864;
@@ -25,6 +31,38 @@ function updateCoverageMembership(){
 }
 function el(tag, attrs={}, parent=svg){const n=document.createElementNS(NS,tag);for(const [k,v] of Object.entries(attrs))n.setAttribute(k,String(v));parent.append(n);return n;}
 function txt(parent,x,y,value,attrs={}){const n=el("text",{x,y,...attrs},parent);n.textContent=value;return n;}
+function defineIconTints(){
+  const defs=el("defs");
+  // Use each source mask's alpha, not its white paint, exactly as runtime
+  // palette modulation does. Shared filters keep the source artwork intact.
+  for(const [role,color] of Object.entries(iconColors)){
+    const filter=el("filter",{id:"icon-"+role,x:"0%",y:"0%",width:"100%",height:"100%","color-interpolation-filters":"sRGB"},defs);
+    el("feFlood",{"flood-color":color,result:"ink"},filter);
+    el("feComposite",{in:"ink",in2:"SourceAlpha",operator:"in"},filter);
+  }
+}
+function iconMask(parent,stem,backing,role,x,y,size,transform=""){
+  const attrs={href:iconURL(stem,backing),x,y,width:size,height:size,filter:"url(#icon-"+role+")","pointer-events":"none"};
+  if(transform)attrs.transform=transform;
+  return el("image",attrs,parent);
+}
+function drawInstallation(g,n){
+  const station=n.kind==="MERIDIAN", stem=iconStems[n.kind];
+  const size=station?MERIDIAN_ICON_SIZE:GROUND_ICON_SIZE;
+  const sat=!station&&n.kind!=="RLY"&&n.sat_dishes>0;
+  const role=station?"station":n.initially_known?"known":"hidden";
+  // A separate generous hit target is independent of transparent glyph
+  // pixels, labels or capability adornments. Meridian remains immovable.
+  el("circle",{r:station?26:sat?26:24,fill:"transparent","pointer-events":"all"},g);
+  const satTransform="rotate("+(["RES","LOG"].includes(n.kind)?SAT_ROTATION:0)+") scale("+SAT_SCALE+")";
+  iconMask(g,stem,true,"backing",-size/2,-size/2,size);
+  if(sat)iconMask(g,"sat_modifier",true,"backing",-32,-36,64,satTransform);
+  iconMask(g,stem,false,role,-size/2,-size/2,size);
+  if(sat)iconMask(g,"sat_modifier",false,role,-32,-36,64,satTransform);
+  rings.set(n.id,el("circle",{r:station||sat?28:23,fill:"none",stroke:"none","stroke-width":2,"pointer-events":"none"},g));
+  if(!n.online)txt(g,0,-34,"OFFLINE",{"font-size":9,"text-anchor":"middle",class:"offline"});
+  txt(g,0,31,n.id,{"font-size":13,"font-weight":600,"text-anchor":"middle"});
+}
 function node(id){return d.nodes.find(n=>n.id===id);}
 function item(s=selected){return s&&d[s.group].find(n=>n.id===s.id);}
 function allIDs(){return new Set([...d.nodes,...d.edges,...d.posts].map(n=>n.id));}
@@ -41,6 +79,7 @@ function same(a,b){return !!a&&!!b&&a.group===b.group&&a.id===b.id;}
 function drawMap(){
   // Retain the large terrain image across all edits and pointer updates.
   if(!dynamicLayer){
+    defineIconTints();
     el("image",{href:"/terrain.svg",x:0,y:0,width:2880,height:450,"pointer-events":"none"});
     coverageLayer=el("g",{"pointer-events":"none"});
     dynamicLayer=el("g");
@@ -57,22 +96,14 @@ function drawMap(){
     const chosen=same(selected,{group:"edges",id:e.id});
     const hit=el("line",{stroke:chosen?"#f9f0c2":"transparent","stroke-opacity":chosen?.5:0,"stroke-width":15},g);
     const bands=[];
-    for(const band of ["vhf","hf"]){if(!e[band])continue;const line=el("line",{stroke:band==="hf"?"#e2b16d":"#80d5ac","stroke-width":2.5,"stroke-dasharray":band==="hf"?"8 6":"none","pointer-events":"none"},g);bands.push({line,off:e.hf&&e.vhf?(band==="hf"?4:-4):0});}
+    for(const band of ["vhf","hf"]){if(!e[band])continue;const line=el("line",{stroke:band==="hf"?"#e2b16d":"#80d5ac","stroke-width":2.5,"stroke-dasharray":band==="hf"?"7 7":"none","pointer-events":"none"},g);bands.push({line,off:e.hf&&e.vhf?(band==="hf"?4:-4):0});}
     const update=()=>{coords(hit,a,b);const dx=b.x-a.x,dy=b.y-a.y,len=Math.hypot(dx,dy)||1;for(const {line,off} of bands)coords(line,a,b,-dy/len*off,dx/len*off);};
     update();remember(a.id,update);remember(b.id,update);
   }
-  for(const p of d.posts){const g=el("g",{"data-group":"posts","data-id":p.id,class:"glyph",transform:"translate("+p.x+" "+p.y+")"},dynamicLayer);glyphs.set(p.id,g);el("circle",{r:14,fill:"transparent",stroke:same(selected,{group:"posts",id:p.id})?"#fff":"none"},g);el("path",{d:"M0 -7 L7 0 0 7 -7 0 Z",fill:p.online?"#b9a2d8":"#574956",stroke:"#e2c7ee","stroke-width":1.4},g);txt(g,0,20,p.id,{"font-size":10,"text-anchor":"middle"});}
+  for(const p of d.posts){const g=el("g",{"data-group":"posts","data-id":p.id,class:"glyph",transform:"translate("+p.x+" "+p.y+")"},dynamicLayer);glyphs.set(p.id,g);el("circle",{r:14,fill:"transparent",stroke:same(selected,{group:"posts",id:p.id})?"#fff":"none"},g);el("path",{d:"M0 -4 L4 0 0 4 -4 0 Z",fill:p.online?"#b9a2d8":"#574956",stroke:"#e2c7ee","stroke-width":1.4,"pointer-events":"none"},g);txt(g,0,20,p.id,{"font-size":10,"text-anchor":"middle"});}
   for(const n of d.nodes){
     const isSelected=same(selected,{group:"nodes",id:n.id}),g=el("g",{"data-group":"nodes","data-id":n.id,class:"glyph"+(isSelected?" selected":""),transform:"translate("+n.x+" "+n.y+")"},dynamicLayer);glyphs.set(n.id,g);
-    const color=n.initially_known?"#e3d6af":"#bc9dda";
-    if(n.id==="MERIDIAN"){el("image",{href:"/station.svg",x:-33.333,y:-34.896,width:66.667,height:50},g);}
-    else if(n.kind==="RLY"||n.kind==="GTE"){el("path",{d:"M0 -16 L15 12 -15 12 Z",fill:"#263943",stroke:color,"stroke-width":2},g);el("path",{d:"M0 -8 V8 M-6 2 H6",stroke:color,"stroke-width":1.5},g);}
-    else if(n.kind==="WX"||n.kind==="OBS"){el("circle",{r:15,fill:"#263943",stroke:color,"stroke-width":2},g);txt(g,0,4,n.kind,{"font-size":10,"text-anchor":"middle"});}
-    else{el("rect",{x:-15,y:-13,width:30,height:26,rx:3,fill:"#263943",stroke:color,"stroke-width":2},g);txt(g,0,4,n.kind,{"font-size":10,"text-anchor":"middle"});}
-    rings.set(n.id,el("circle",{r:22,fill:"transparent",stroke:"none","stroke-width":2},g));
-    if(n.sat_dishes>0&&n.id!=="MERIDIAN")el("path",{d:"M-7 -20 Q-7 -8 6 -12 L-7 -20 M0 -15 L7 -22",stroke:"#80bce0",fill:"none","stroke-width":1.5,"pointer-events":"none"},g);
-    if(!n.online)txt(g,0,-29,"OFFLINE",{"font-size":9,"text-anchor":"middle"});
-    txt(g,0,30,n.id,{"font-size":12,"font-weight":600,"text-anchor":"middle"});
+    drawInstallation(g,n);
   }
   updateCoverage();
 }
@@ -221,7 +252,8 @@ async function init(){
     const response=await fetch("/api/state",{signal:AbortSignal.timeout(10000)});
     const data=await response.json();if(!response.ok)throw Error(data.error||"HTTP "+response.status);
     if(!data.draft||!Array.isArray(data.draft.nodes)||!Array.isArray(data.draft.edges)||!Array.isArray(data.draft.posts)||!data.revision||!data.token)throw Error("Invalid network draft response");
-    await Promise.all([loadArtwork("/terrain.svg"),loadArtwork("/station.svg")]);
+    const artwork=["/terrain.svg",...Object.values(iconStems).concat("sat_modifier").flatMap(stem=>[iconURL(stem),iconURL(stem,true)])];
+    await Promise.all(artwork.map(loadArtwork));
     d=data.draft;revision=data.revision;token=data.token;saved=JSON.stringify(d);
     for(const [id,name] of Object.entries(types)){const o=document.createElement("option");o.value=id;o.textContent=id+" — "+name;$("kind").append(o);}
     render();setZoom(Math.min(2.5,Math.max(1,($("scroll").clientHeight-18)/GROUND_HEIGHT)));focusItem(node("MERIDIAN"));

@@ -1,0 +1,23 @@
+﻿Windows render comparison / complete=True / shared tier=NetworkQuick / backend status=not_requested / thread status=not_requested
+Baseline 85dc95b46f7d54232358c66ed18c8f1c58c4c197
+Candidate 62b87d92acf9886a050991f2088fd843b25e80d0
+GPU counter source: none
+baseline idle omit= 1x frozen=False repeat=1: 51,08 FPS / p50 18,52 ms / p95 20,53 ms / p99 68,04 ms / draws 227,0 / traffic frames 0
+baseline reconstructed omit= 1x frozen=False repeat=1: 43,76 FPS / p50 20,88 ms / p95 30,08 ms / p99 81,19 ms / draws 265,4 / traffic frames 0
+baseline reconstructed omit= 5x frozen=False repeat=1: 32,91 FPS / p50 20,82 ms / p95 81,17 ms / p99 86,47 ms / draws 263,9 / traffic frames 0
+baseline reconstructed omit= 1x frozen=True repeat=1: 46,16 FPS / p50 21,77 ms / p95 23,23 ms / p99 24,39 ms / draws 259,0 / traffic frames 0
+baseline pan omit= 1x frozen=True repeat=1: 43,24 FPS / p50 22,95 ms / p95 25,55 ms / p99 27,36 ms / draws 259,9 / traffic frames 0
+baseline reconstructed omit= 1x frozen=True repeat=2: 45,75 FPS / p50 21,93 ms / p95 23,75 ms / p99 26,10 ms / draws 259,0 / traffic frames 0
+candidate idle omit= 1x frozen=False repeat=1: 51,27 FPS / p50 18,25 ms / p95 21,60 ms / p99 67,25 ms / draws 227,0 / traffic frames 0
+candidate reconstructed omit= 1x frozen=False repeat=1: 45,51 FPS / p50 20,06 ms / p95 22,88 ms / p99 86,07 ms / draws 264,4 / traffic frames 0
+candidate reconstructed omit= 5x frozen=False repeat=1: 33,91 FPS / p50 20,15 ms / p95 80,77 ms / p99 96,11 ms / draws 262,5 / traffic frames 0
+candidate reconstructed omit= 1x frozen=True repeat=1: 45,20 FPS / p50 21,65 ms / p95 26,41 ms / p99 27,83 ms / draws 259,0 / traffic frames 0
+candidate pan omit= 1x frozen=True repeat=1: 45,58 FPS / p50 21,88 ms / p95 24,11 ms / p99 24,74 ms / draws 259,1 / traffic frames 0
+candidate reconstructed omit= 1x frozen=True repeat=2: 44,31 FPS / p50 21,22 ms / p95 35,03 ms / p99 36,94 ms / draws 259,0 / traffic frames 0
+Matched case changes (candidate minus baseline, descriptive only):
+network 1x frozen=False repeat=1: FPS +0,19, p50 -0,27 ms, draws 0,0
+network 1x frozen=False repeat=1: FPS +1,75, p50 -0,82 ms, draws -1,0
+network 5x frozen=False repeat=1: FPS +1,00, p50 -0,67 ms, draws -1,4
+network 1x frozen=True repeat=1: FPS -0,97, p50 -0,12 ms, draws 0,0
+network 1x frozen=True repeat=1: FPS +2,34, p50 -1,07 ms, draws -0,8
+network 1x frozen=True repeat=2: FPS -1,45, p50 -0,71 ms, draws 0,0

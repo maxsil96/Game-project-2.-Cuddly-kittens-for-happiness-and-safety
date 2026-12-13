@@ -33,6 +33,7 @@ func _initialize() -> void:
 	_test_mixed_and_orbital()
 	_test_ground_tree_scopes()
 	_test_draft(parsed)
+	_test_edge_projection(parsed)
 	# The committed scenario is the stable gameplay baseline, not the mutable draft.
 	if args[0].ends_with("authored_network.json"):
 		_test_commissioned_integration(parsed)
@@ -44,6 +45,75 @@ func _initialize() -> void:
 			_test_loaded(size)
 	print("Authored scenario smoke: %d failure(s)" % failures)
 	quit(0 if failures == 0 else 1)
+
+# Original pure prediction/row construction is the independent oracle.
+# Sample each projected schedule at exact boundaries, consecutive seconds,
+# cycle wrap and backwards seeks; do not time the test or alter the clock.
+func _test_edge_projection(manifest: Dictionary) -> void:
+	var station := State.new(null,true,manifest)
+	var router: Router = station.network
+	var catalogue: Catalogue = router._known_catalogue
+	var before := station.export_state()
+	var now := station.scenario_seconds()
+	var predicted_count := 0
+	var cycle: int = Catalogue.Geometry.CYCLE_SECONDS
+	var offset: int = Catalogue.Baseline.SCENARIO_PHASE_OFFSET
+	for id in router._directory.edges:
+		var definition: Dictionary = router._directory.edges[id]
+		var times: Array[int] = [now,now+1,now+2,now-1,now+cycle]
+		if definition.has("projected_windows"):
+			predicted_count += 1
+			for window in definition.projected_windows:
+				var aos: int = int(window[0])-offset+cycle
+				var los: int = int(window[1])-offset+cycle
+				times.append_array([aos-1,aos,aos+1,los-1,los,los+1,aos])
+		for second in times:
+			check(router._predicted_remaining(id,second)==Infrastructure.remaining_for(definition,catalogue,second),"Exact predicted remaining "+str(id)+"/"+str(second))
+	check(predicted_count>0,"Edge projection fixture exercises authored orbital windows")
+	var original := router.readings()
+	var map := router.map_readings()
+	_test_node_projection(router)
+	check(original.edges.keys()==router._directory.edges.keys(),"Full edge projection preserves directory ordering")
+	for id in original.edges:
+		var definition: Dictionary = router._directory.edges[id]
+		var expected := {}
+		for field in definition:
+			if field!="projected_windows":
+				expected[field] = definition[field]
+		expected = expected.duplicate(true)
+		expected["configured"] = router.configuration.configured_for_use(id)
+		expected["connection"] = router.configuration.edge_reading(id)
+		expected["remaining"] = Infrastructure.remaining_for(definition,catalogue,now)
+		expected["predicted"] = int(expected.remaining)!=0
+		check(original.edges[id]==expected,"Full detached edge projection parity "+str(id))
+		check(map.edges[id].predicted==expected.predicted and map.edges[id].connection==expected.connection,"Map edge dynamic parity "+str(id))
+	# Both nested definitions and mutable record containers must detach.
+	var changed := router.readings()
+	for id in changed.edges:
+		changed.edges[id].windows.append([1,2])
+		changed.edges[id].connection.clear()
+		changed.edges[id].a = "ALTERED"
+	check(router.readings()==original and station.export_state()==before,"Edge projection templates and records remain detached")
+	var clone := State.new(null,true,manifest)
+	check(clone.restore_candidate(before).is_empty() and clone.network.readings()==original,"Restored projection reconstructs exact derived templates")
+
+# Reference uses the unchanged complete ranked command queries, including
+# the original independent verified-only ranking. Exercise actual live
+# candidates and waiting/expired observations, not synthetic UI rows.
+func _test_node_projection(router: Router) -> void:
+	var full := router.readings()
+	var map := router.map_readings()
+	var before := router.export_state()
+	for id in full.nodes:
+		var row: Dictionary = full.nodes[id]
+		var best := router._best(id)
+		var verified := router._best(id, "VERIFY", true)
+		check(row.candidate==best and row.path==verified,"Node ranked candidate and verified path parity "+str(id))
+		check(row.can_verify==router._can_verify(id) and row.can_query==router._can_query(id),"Node command eligibility parity "+str(id))
+		check(map.nodes[id].status==row.status and map.nodes[id].path==verified,"Map node status/path parity "+str(id))
+		var terminal: Dictionary = router.remote_node_reading(id).node
+		check(terminal.status==row.status and terminal.can_query==row.can_query,"Terminal eligibility/status parity "+str(id))
+	check(router.export_state()==before,"Node projection leaves persisted state unchanged")
 
 func _node(kind: String, x: float, dishes: int, forward: bool = true) -> Dictionary:
 	return {"kind": kind, "designation": kind, "anchor": [x, 300.0],
@@ -449,6 +519,7 @@ func _test_commissioned_integration(manifest: Dictionary) -> void:
 	var remote := station.network.remote_node_reading(choice.site)
 	check(remote.node.status == "REACHABLE" and remote.node.path.get("uplink","") == "SAT-02","Commissioned orbital route verified via real native session")
 	check(station.external_world.configured_edge_state(choice.edge) == "ENABLED","Actual orbital ACK received")
+	_test_node_projection(station.network)
 	var first := session.remote_command("discover","RLY-05")
 	var second := session.remote_command("discover",choice.site)
 	check(first.accepted and second.accepted,"Concurrent real ground/orbital discovery admitted")
@@ -513,6 +584,7 @@ func _test_commissioned_integration(manifest: Dictionary) -> void:
 			break
 		session.advance(1.0)
 	check(in_flight,"STATUS request active on actual orbital path before interruption")
+	_test_node_projection(station.network)
 	check(station.external_world.set_beacon(choice.sat,false),"Inject beacon outage at live orbital target")
 	session.advance(1.0)
 	check(satellite.state == "LOST" and station.vhf_link.is_linked(),"Orbital loss isolated from ground native owner")
@@ -520,6 +592,7 @@ func _test_commissioned_integration(manifest: Dictionary) -> void:
 	var interrupted := station.network.remote_node_reading(choice.site)
 	check(interrupted.status_progress.is_empty() and interrupted.node.report == prior_report,"Interrupted STATUS cannot publish a false reply")
 	check(str(station.network.readings().query_notices.get(choice.site,"")).contains("INTERRUPTED"),"Interrupted request has explicit operator outcome")
+	_test_node_projection(station.network)
 	check(station.external_world.set_beacon(choice.sat,true),"Restore orbital beacon")
 	for i in range(30):
 		if satellite.state == "LINKED" and station.network.remote_node_reading(choice.site).node.status == "REACHABLE":

@@ -5,6 +5,8 @@ const AppScene = preload("res://main.tscn")
 const State = preload("res://simulation/station_state.gd")
 const Session = preload("res://simulation/station_session.gd")
 const Report = preload("res://simulation/debug/profile_report.gd")
+const NetworkProfiler = preload("res://simulation/debug/simulation_profiler.gd")
+var _network_capture: NetworkProfiler
 const PAGES := ["home", "data", "electrical", "communications", "logistics", "logistics_service"]
 const WARMUP_US := 2000000
 const SAMPLE_US := 10000000
@@ -40,6 +42,9 @@ const CompactGeometry = preload("res://ui/instrumentation/data_compact_profile.g
 const CommsStaticProfile = preload("res://ui/instrumentation/comms_static_profile.gd")
 const SatDetailProfile = preload("res://ui/instrumentation/sat_detail_profile.gd")
 const SatDetailReplay = preload("res://ui/instrumentation/sat_detail_replay.gd")
+# Real commissioned mixed-band route used for reconstruction and traffic.
+const NETWORK_NODES := ["RLY-01","RLY-04","RLY-05","CTL-01","GTE-01"]
+const NETWORK_EDGES := ["GROUND:VHF:RLY-01:RLY-04","GROUND:HF:RLY-04:RLY-05","GROUND:VHF:CTL-01:RLY-05","GROUND:VHF:CTL-01:GTE-01"]
 const DATA_RECORD_COUNT := 35
 const DATA_DOCUMENT_ID := "narrative.sentryguns.entry.v1"
 const DATA_MESSAGE_ID := "narrative.entertainment.01.v1"
@@ -103,6 +108,13 @@ var _comms_annunciator_acquire_us := 0
 var _entry_start_us := 0
 var _entry_prepare_us := 0
 var _entry_first_process_us := -1
+var _network_fixture: Dictionary = {}
+var _network_start: Dictionary = {}
+var _network_pan_steps := 0
+var _network_pan_min := INF
+var _network_pan_max := -INF
+var _network_traffic_frames := 0
+var _network_max_glyphs := 0
 
 # Reverse both page and mode order on the second pass to reduce systematic
 # warmup/order bias. Every case starts with the same branch-local snapshot.
@@ -118,6 +130,11 @@ static func case_plan() -> Array[Dictionary]:
 # The ordinary historical workload remains unchanged when no tier is requested.
 static func shared_case_plan(tier: String) -> Array[Dictionary]:
 	var result: Array[Dictionary] = []
+	if tier in ["network","networkquick","networkprofile"]:
+		if tier == "networkprofile":
+			var full := network_case_plan()
+			return [full[0],full[2],full[3]]
+		return network_case_plan(tier == "networkquick")
 	if tier not in ["quick", "standard", "full", "data", "comms"]:
 		return result
 	var pages: Array = COMMS_PAGES if tier == "comms" else (DATA_PAGES if tier == "data" else (QUICK_PAGES if tier == "quick" else PAGES))
@@ -135,6 +152,29 @@ static func shared_case_plan(tier: String) -> Array[Dictionary]:
 				if tier == "comms":
 					spec["sample_us"] = 5000000 if page == "home" else 4000000
 				result.append(spec)
+	return result
+
+# Full-presentation baselines, then individual omissions against their
+# matching full-presentation case. No combinatorial omission matrix.
+static func network_case_plan(quick: bool = false) -> Array[Dictionary]:
+	var result: Array[Dictionary] = []
+	for row in [
+		["idle",false,1,""],["idle",true,1,""],
+		["reconstructed",false,1,""],["reconstructed",false,5,""],["reconstructed",true,1,""],
+		["orbital",false,1,""],["build",false,1,""],
+		["traffic",false,1,""],["traffic",false,5,""],
+		["pan",false,1,""],["pan",true,1,""],["activity",false,1,""],
+		["reconstructed",true,1,"fascia"],["reconstructed",true,1,"annunciators"],
+		["reconstructed",true,1,"ground_marks"],["reconstructed",true,1,"routes"],
+		["reconstructed",true,1,"registers"],["reconstructed",true,1,"minimap"],
+		["reconstructed",true,1,"terrain"],["orbital",false,1,"orbitals"],
+		["traffic",false,1,"traffic"],["reconstructed",true,1,""]]:
+		result.append({"page":"network","workload":row[0],"frozen":row[1],"rate":row[2],"omit":row[3],"repeat":2 if result.size()==21 else 1})
+	if quick:
+		var subset: Array[Dictionary] = []
+		for i in [0,2,3,4,10,21]:
+			subset.append(result[i])
+		return subset
 	return result
 
 # Same-revision paired workload: reverse the entire sequence on pass two.
@@ -219,7 +259,7 @@ static func comms_combined_case_plan() -> Array[Dictionary]:
 	return result
 
 func _warmup_duration_us() -> int:
-	return 1000000 if _shared_tier in ["quick", "standard", "data", "comms"] else WARMUP_US
+	return 1000000 if _shared_tier in ["quick", "standard", "data", "comms", "network", "networkquick", "networkprofile"] else WARMUP_US
 
 # Raw transform observations, not a claim of raster equivalence. Retain
 # physical projection inputs for the generator feasibility experiment.
@@ -250,11 +290,13 @@ static func trace_case_plan() -> Array[Dictionary]:
 	return [{"page":"communications","frozen":true,"viewport_timing":false,"repeat":1}]
 
 func _sample_duration_us() -> int:
+	if _shared_tier == "networkprofile":
+		return 10000000
 	if _shared_tier == "comms":
 		return 4000000
 	if data_bake_compare or _shared_tier == "quick":
 		return 3000000
-	if _shared_tier in ["standard", "data"]:
+	if _shared_tier in ["standard", "data", "network", "networkquick", "networkprofile"]:
 		return 5000000
 	return TRACE_SAMPLE_US if diagnostic_mode == 2 else SAMPLE_US
 
@@ -273,7 +315,7 @@ func _ready() -> void:
 	for arg in OS.get_cmdline_user_args():
 		if arg.begins_with("--shared-tier="):
 			_shared_tier = arg.get_slice("=", 1)
-			if _shared_tier not in ["quick", "standard", "full", "data", "comms"] or diagnostic_mode != 0:
+			if _shared_tier not in ["quick", "standard", "full", "data", "comms", "network", "networkquick", "networkprofile"] or diagnostic_mode != 0:
 				push_error("Invalid shared-shell benchmark tier or incompatible diagnostic scene")
 				get_tree().quit(2)
 				return
@@ -295,9 +337,9 @@ func _ready() -> void:
 			get_tree().quit(2)
 			return
 		_shared_tier = "comms"
-	# Only the COMMS tier uses the commissioned playable network. Preserve
-	# all historical legacy fixtures and their empty archives.
-	if _shared_tier == "comms":
+	# COMMS and NETWORK use the commissioned playable network.
+	# Preserve all historical legacy fixtures and their empty archives.
+	if _shared_tier in ["comms","network","networkquick","networkprofile"]:
 		var parsed: Variant = JSON.parse_string(FileAccess.get_file_as_string("res://simulation/communications/authored_network.json"))
 		if not parsed is Dictionary or parsed.get("schema_version") != 1:
 			push_error("COMMS benchmark authored network resource missing or invalid")
@@ -337,6 +379,8 @@ func _ready() -> void:
 	# Do not save preference overrides; retain user's resolution, palette
 	# and normal FPS overlay. Uncap both builds by the same mechanism.
 	app.preferences.vsync_enabled = false
+	if _shared_tier in ["network","networkquick","networkprofile"]:
+		get_viewport().gui_disable_input = true
 	if data_bake_compare or sat_compact_compare or comms_static_compare:
 		app.preferences.show_fps = false
 		app._baked_rendering_requested = true
@@ -369,6 +413,13 @@ func _ready() -> void:
 		environment.fixture["scenario"] = "fresh authored COMMS / home reference and idle 1x / known offline RLY-01"
 		environment.fixture["home_sample_us"] = 5000000
 		environment.fixture["authored_scenario"] = baseline.authored_scenario.duplicate(true)
+	if _shared_tier in ["network","networkquick","networkprofile"]:
+		environment.fixture["scenario"] = "commissioned NETWORK; actual mixed-band reconstruction and retained pan" if _shared_tier == "networkquick" else "commissioned NETWORK; actual mixed-band reconstruction, held draft, active control chain and graphical omissions"
+		environment.fixture["authored_scenario"] = baseline.authored_scenario.duplicate(true)
+		environment.fixture["network_nodes"] = NETWORK_NODES.duplicate()
+		environment.fixture["network_edges"] = NETWORK_EDGES.duplicate()
+		environment["entry_note"] = "Synchronous page render/setup, next process callback; neither measures first present. Fixture preparation excluded."
+		environment["omission_note"] = "One visual category omitted; no simulation change. Differences are not additive. Traffic is finite; observed active frames recorded."
 	if _shared_tier == "data":
 		environment.fixture["scenario"] = "DATA samples + narrative preview + seven detached generated reports"
 		environment.fixture["archive_records"] = DATA_RECORD_COUNT
@@ -514,6 +565,10 @@ func prepare_case(spec: Dictionary, timing: Callable = Callable()) -> String:
 		timing.call("validate_station",phase)
 		phase = Time.get_ticks_usec()
 	app.station_session.state = candidate
+	if _shared_tier in ["network","networkquick","networkprofile"]:
+		var network_problem := _prepare_network_state(candidate,spec)
+		if not network_problem.is_empty():
+			return network_problem
 	if not _shared_tier.is_empty():
 		if not app.station_session.set_time_rate(int(spec.rate)):
 			return "unsupported shared workload rate"
@@ -549,12 +604,16 @@ func prepare_case(spec: Dictionary, timing: Callable = Callable()) -> String:
 			app._data_compact_pilot = data_compact_compare and bool(spec.get("compact_baked", false))
 	app.page = destination
 	app._notice = "GRAPHICS COMPARE %02d/%02d // ESC CANCEL" % [index + 1, _cases.size()]
-	if data_bake_compare or sat_compact_compare or comms_static_compare:
+	if data_bake_compare or sat_compact_compare or comms_static_compare or _shared_tier in ["network","networkquick","networkprofile"]:
 		_entry_start_us = Time.get_ticks_usec()
 	if timing.is_valid():
 		timing.call("configure_context",phase)
 		phase = Time.get_ticks_usec()
 	app._render()
+	if _shared_tier in ["network","networkquick","networkprofile"]:
+		var network_problem := _prepare_network_view(spec)
+		if not network_problem.is_empty():
+			return network_problem
 	if timing.is_valid():
 		timing.call("render_workspace",phase)
 		phase = Time.get_ticks_usec()
@@ -643,7 +702,7 @@ func prepare_case(spec: Dictionary, timing: Callable = Callable()) -> String:
 				if not _comms_annunciator_replay.install(view,matrix_profile,app.station_session):
 					return "COMMS matrix benchmark replay install rejected"
 				_comms_annunciator_acquire_us = Time.get_ticks_usec()-annunciator_started
-	if data_bake_compare or sat_compact_compare or comms_static_compare:
+	if data_bake_compare or sat_compact_compare or comms_static_compare or _shared_tier in ["network","networkquick","networkprofile"]:
 		_entry_prepare_us = Time.get_ticks_usec() - _entry_start_us
 		_entry_first_process_us = -1
 	app.station_session.set_config_paused(spec.frozen)
@@ -657,6 +716,139 @@ func prepare_case(spec: Dictionary, timing: Callable = Callable()) -> String:
 	if timing.is_valid():
 		timing.call("finalize_context",phase)
 	return ""
+
+# Build the detached real station once per required fixture and restore its
+# exact authoritative snapshot thereafter. No synthetic reachable states.
+func _prepare_network_state(candidate: State, spec: Dictionary) -> String:
+	var workload: String = spec.workload
+	if workload in ["idle","orbital"]:
+		return ""
+	var fixture: String = "linked" if workload == "build" else ("traffic" if workload in ["traffic","activity"] else "reconstructed")
+	if not _network_fixture.has("linked"):
+		var session = app.station_session
+		if not session.terrestrial_command("VHF-01","rack","NET-01").accepted or not session.terrestrial_command("VHF-01","connect").accepted:
+			return "NETWORK fixture radio setup rejected"
+		candidate.advance(3.0)
+		if not candidate.vhf_link.is_linked():
+			return "NETWORK fixture VHF not linked"
+		_network_fixture["linked"] = candidate.export_state()
+		var preview := candidate.preview_network_chain("VHF-01",NETWORK_NODES,NETWORK_EDGES)
+		var submission: Dictionary = session.network_chain_submit(preview)
+		if not submission.accepted:
+			return "NETWORK fixture chain rejected: " + str(submission.message)
+		_network_fixture["traffic"] = candidate.export_state()
+		candidate.advance(120.0)
+		for edge in NETWORK_EDGES:
+			if candidate.external_world.configured_edge_state(edge) != "ENABLED":
+				return "NETWORK reconstruction did not establish " + edge
+		if candidate.network.remote_node_reading(NETWORK_NODES[-1]).node.status != "REACHABLE":
+			return "NETWORK reconstruction endpoint not verified"
+		_network_fixture["reconstructed"] = candidate.export_state()
+	var expected: Dictionary = _network_fixture[fixture]
+	# Station restore is deliberately fresh-object only. Never restore over
+	# the advanced fixture builder or a previous restored station.
+	var restored := State.new(null,true,_comms_manifest)
+	var problem := restored.restore_candidate(expected)
+	if not problem.is_empty():
+		return problem
+	if restored.export_state() != expected:
+		return "NETWORK fixture restore mismatch"
+	app.station_session.state = restored
+	return ""
+
+func _prepare_network_view(spec: Dictionary) -> String:
+	var view = app._network
+	if not is_instance_valid(view):
+		return "NETWORK page missing"
+	view.select_item("node","MERIDIAN",false)
+	view._show_activity(false)
+	var workload: String = spec.workload
+	if workload == "orbital":
+		view.select_item("node","LEO-017",false)
+		if view.selected_id != "LEO-017" or view._map._coverage_key.is_empty():
+			return "NETWORK orbital coverage missing"
+	elif workload == "build":
+		view.select_item("node","RLY-01",false)
+		view.selection_action("build_node")
+		view._select_map_item("node","RLY-04")
+		view._select_map_item("node","RLY-05")
+		if not view.has_preview() or view._selection.path.nodes != ["RLY-01","RLY-04","RLY-05"]:
+			return "NETWORK multi-hop draft missing"
+	elif workload == "activity":
+		view._show_activity(true)
+		if not view._operation_cards.has("VHF-01"):
+			return "NETWORK activity chain missing"
+	var map = view._map
+	match str(spec.omit):
+		"fascia":
+			view.diagnostic_omit_fascia = true
+			view.queue_redraw()
+		"annunciators":
+			view._annunciators.hide()
+		"ground_marks":
+			map._ground_layer.hide()
+		"routes":
+			map._ground_lines_layer.hide()
+			map.diagnostic_omit_routes = true
+			map.queue_redraw()
+		"registers":
+			view._inspection_screen.hide()
+			view._right_bottom.hide()
+		"minimap":
+			var mini = view._pan_overview
+			mini.diagnostic_omit_paint = true
+			mini._view_fill.hide()
+			mini._marks.hide()
+			mini._view_outline.hide()
+			mini.queue_redraw()
+		"terrain":
+			map.diagnostic_omit_terrain = true
+			map._terrain_layer.hide()
+		"orbitals":
+			map._orbital_layer.hide()
+			map._coverage_layer.hide()
+		"traffic":
+			map._traffic_layer.hide()
+		"":
+			pass
+		_:
+			return "Unknown NETWORK isolation category"
+	return ""
+
+func _network_context() -> Dictionary:
+	var view = app._network
+	var map = view._map
+	var configured := 0
+	for edge in view._snapshot.edges.values():
+		if edge.configured:
+			configured += 1
+	var glyphs := 0
+	for glyph in map._traffic_glyphs:
+		if glyph.visible:
+			glyphs += 1
+	return {"target":view.selected_id,"configured_edges":configured,"known_edges":view._snapshot.edges.size(),
+		"visible_edges":map._visible_edges.size(),"draft_hops":map.preview_edges.size(),"activity":view._activity_view.visible,
+		"active_chain":not view._active_chain("VHF-01").is_empty(),"traffic_glyphs":glyphs,
+		"coverage":not map._coverage_key.is_empty(),"pan":map.pan,"map_size":str(map.size),
+		"omissions":{"fascia":view.diagnostic_omit_fascia,"annunciators":not view._annunciators.visible,
+			"ground_marks":not map._ground_layer.visible,"routes":map.diagnostic_omit_routes and not map._ground_lines_layer.visible,
+			"registers":not view._inspection_screen.visible and not view._right_bottom.visible,
+			"minimap":view._pan_overview.diagnostic_omit_paint and not view._pan_overview._view_fill.visible and not view._pan_overview._marks.visible and not view._pan_overview._view_outline.visible,"terrain":map.diagnostic_omit_terrain and not map._terrain_layer.visible,
+			"orbitals":not map._orbital_layer.visible and not map._coverage_layer.visible,"traffic":not map._traffic_layer.visible}}
+
+func _network_context_matches(spec: Dictionary, context: Dictionary) -> bool:
+	for role in context.omissions:
+		if bool(context.omissions[role]) != (role == spec.omit):
+			return false
+	if spec.workload == "build":
+		return context.target == "RLY-05" and context.draft_hops == 2
+	if spec.workload == "orbital":
+		return context.target == "LEO-017" and context.coverage
+	if spec.workload == "activity":
+		return context.activity
+	if spec.workload in ["reconstructed","pan"]:
+		return context.configured_edges >= NETWORK_EDGES.size()
+	return context.target == "MERIDIAN"
 
 # Verify the actual rendered page and terminal/record identity, not only the requested case.
 func _comms_context() -> Dictionary:
@@ -972,11 +1164,40 @@ func _process(_delta: float) -> void:
 		_finish("window focus lost")
 		return
 	var now := Time.get_ticks_usec()
-	if (data_bake_compare or sat_compact_compare or comms_static_compare) and _entry_first_process_us < 0:
+	if (data_bake_compare or sat_compact_compare or comms_static_compare or _shared_tier in ["network","networkquick","networkprofile"]) and _entry_first_process_us < 0:
 		_entry_first_process_us = now - _entry_start_us
+	if _shared_tier in ["network","networkquick","networkprofile"]:
+		var spec: Dictionary = _cases[index]
+		if spec.workload == "pan":
+			var map = app._network._map
+			var fraction := pingpong(float(now-(_warmup_until-_warmup_duration_us()))/2000000.0,1.0)
+			map.set_pan(map.pan_limit()*fraction)
+			if _sample_start >= 0:
+				_network_pan_steps += 1
+				_network_pan_min = minf(_network_pan_min,map.pan)
+				_network_pan_max = maxf(_network_pan_max,map.pan)
+		if _sample_start >= 0 and spec.workload in ["traffic","activity"]:
+			var glyphs := 0
+			for glyph in app._network._map._traffic_glyphs:
+				if glyph.visible:
+					glyphs += 1
+			if glyphs > 0:
+				_network_traffic_frames += 1
+				_network_max_glyphs = maxi(_network_max_glyphs,glyphs)
 	if now < _warmup_until:
 		return
 	if _sample_start < 0:
+		if _shared_tier in ["network","networkquick","networkprofile"]:
+			_network_start = _network_context()
+			if not _network_context_matches(_cases[index],_network_start):
+				environment["failed_network_context"] = _network_start
+				_finish("NETWORK case context mismatch at start")
+				return
+			_network_pan_steps = 0
+			_network_pan_min = INF
+			_network_pan_max = -INF
+			_network_traffic_frames = 0
+			_network_max_glyphs = 0
 		if comms_static_compare:
 			_comms_static_start = _comms_static_coverage(_cases[index])
 			if not bool(_comms_static_start.valid):
@@ -1004,6 +1225,8 @@ func _process(_delta: float) -> void:
 		if diagnostic_mode != 0 or not _shared_tier.is_empty():
 			_sample_start_unix = Time.get_unix_time_from_system()
 			_last_drawn_frame = Engine.get_frames_drawn()
+		if _shared_tier == "networkprofile":
+			_begin_network_capture()
 		_sample_start = Time.get_ticks_usec()
 		_last_us = _sample_start
 		return
@@ -1029,6 +1252,8 @@ func _process(_delta: float) -> void:
 	if duration < int(_cases[index].get("sample_us", _sample_duration_us())):
 		return
 	var row := _cases[index].duplicate()
+	if _network_capture != null:
+		row["profile"] = _end_network_capture()
 	row["wall_us"] = duration
 	row["frames"] = _gaps.size()
 	row["mean_fps"] = float(_gaps.size()) * 1000000.0 / float(duration)
@@ -1045,6 +1270,20 @@ func _process(_delta: float) -> void:
 		row["canvas_draw_calls_max"] = _draw_max
 		row["canvas_objects_mean"] = float(_object_sum) / _canvas_samples
 		row["canvas_primitives_mean"] = float(_primitive_sum) / _canvas_samples
+	if _shared_tier in ["network","networkquick","networkprofile"]:
+		var context := _network_context()
+		row["network_start"] = _network_start
+		row["network_end"] = context
+		row["entry_prepare_us"] = _entry_prepare_us
+		row["entry_first_process_us"] = _entry_first_process_us
+		row["pan_steps"] = _network_pan_steps
+		row["pan_span"] = _network_pan_max-_network_pan_min if _network_pan_steps>0 else 0.0
+		row["traffic_frames"] = _network_traffic_frames
+		row["max_traffic_glyphs"] = _network_max_glyphs
+		if not _network_context_matches(row,context) or (row.workload=="pan" and row.pan_span<=0):
+			environment["failed_network_context"] = context
+			_finish("NETWORK case context mismatch at end")
+			return
 	if _shared_tier == "comms":
 		if not _comms_case_matches(row.page):
 			_finish("COMMS case context changed")
@@ -1139,14 +1378,28 @@ static func _percentile(sorted: Array[int], fraction: float) -> int:
 		return 0
 	return sorted[clampi(ceili(float(sorted.size()) * fraction) - 1, 0, sorted.size() - 1)]
 
+func _begin_network_capture() -> void:
+	_network_capture = NetworkProfiler.new()
+	app.station_session.state.set_profiler(_network_capture)
+
+func _end_network_capture() -> Dictionary:
+	if _network_capture == null:
+		return {}
+	app.station_session.state.set_profiler(null)
+	var result := _network_capture.report()
+	_network_capture = null
+	return result
+
 func _finish(reason: String) -> void:
+	if _network_capture != null:
+		_end_network_capture()
 	_running = false
 	set_process(false)
 	_set_viewport_timing(false)
 	app.station_session.set_config_paused(true)
 	var result := environment.duplicate(true)
 	result.merge({"mode": "shared_graphics_compare", "case": "comms_viewport_timing" if diagnostic_mode == 1 else ("comms_etw_trace" if diagnostic_mode == 2 else "shared_instruments"),
-		"instrumented": diagnostic_mode == 1, "interrupted": not reason.is_empty(), "error": reason,
+		"instrumented": diagnostic_mode == 1 or _shared_tier == "networkprofile", "interrupted": not reason.is_empty(), "error": reason,
 		"wall_us": Time.get_ticks_usec() - _start_us, "comparisons": rows.duplicate(true)}, true)
 	_release_sat_detail()
 	_release_sat_static()

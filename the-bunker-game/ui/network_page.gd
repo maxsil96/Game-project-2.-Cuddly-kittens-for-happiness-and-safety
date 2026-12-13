@@ -1,4 +1,4 @@
-extends VBoxContainer
+extends Control
 ## A schematic, not geographic coordinates. All operational marks use model readings.
 signal selection_changed
 signal pan_changed(value: float)
@@ -7,6 +7,8 @@ signal open_requested(id: String)
 const CommandButton = preload("res://ui/command_button.gd")
 const Palettes = preload("res://ui/palettes.gd")
 const InstrumentDraw = preload("res://ui/instrumentation/instrument_draw.gd")
+const Recess = preload("res://ui/instrumentation/recessed_screen.gd")
+const Shell = preload("res://ui/mfd_shell.gd")
 
 class NetworkMap extends Control:
 	signal selected(kind: String, id: String)
@@ -40,6 +42,12 @@ class NetworkMap extends Control:
 	}
 	const SAT_ICON = preload("res://assets/illustrations/network_sat_modifier.svg")
 	const SAT_BACKING = preload("res://assets/illustrations/network_sat_modifier_backing.svg")
+	# Shared imported monochrome masks. The standalone sources remain the
+	# asset authority and fallback; source rectangles use the same 3x pixels.
+	const GROUND_MASK_ATLAS = preload("res://assets/illustrations/network_ground_masks.svg")
+	const GROUND_MASK_SIZE := Vector2(792,600)
+	const GROUND_MASK_ORDER := ["MERIDIAN","RELAY","GATEWAY","WEATHER","OBSERVATORY","RESEARCH","LOGISTICS","CONTROL","MILITARY","SAT"]
+
 	const CANVAS := Vector2(960, 450)
 	const PANORAMA := Vector2(2880, 450)
 	const DEFAULT_PAN := 634.0
@@ -62,7 +70,6 @@ class NetworkMap extends Control:
 	var eligible_edges: Array = []
 	var eligible_nodes: Array = []
 	var preview_uplink := ""
-	var preview_prefix_count := 0
 	var show_all_satellites := false
 	# Narrow read-only remote workspace: retain selected/route-relevant
 	# orbitals, rather than squeezing the entire constellation into a strip.
@@ -97,6 +104,9 @@ class NetworkMap extends Control:
 	var _traffic_segments: Array = []
 	var _traffic_geometry_key: Array = []
 	var _traffic_layer: Node2D
+	# Developer capture only; never used by gameplay or stored preferences.
+	var diagnostic_omit_routes := false
+	var diagnostic_omit_terrain := false
 	var _traffic_glyphs: Array[Node2D] = []
 	var _visual_key: Array = []
 	var _orbital_key: Array = []
@@ -114,6 +124,12 @@ class NetworkMap extends Control:
 	# changing visibility or rebuilding geometry at viewport crossings.
 	const GROUND_REGION_WIDTH := 240.0
 	const GROUND_REGION_COUNT := 12
+	# Ordered native stroke runs are more tightly bounded than midpoint
+	# regions. Solid strokes remain whole; HF splits only between dashes.
+	const GROUND_LINE_CHUNK_SPAN := 120.0
+	var _line_chunk_plans: Array = []
+	var _line_chunk_layers: Array = []
+	var _line_chunk_palette: Array[String] = []
 	var _line_regions: Array[Node2D] = []
 	var _post_regions: Array[Node2D] = []
 	var _mark_regions: Array[Node2D] = []
@@ -138,13 +154,20 @@ class NetworkMap extends Control:
 		predictions.clear()
 		_recent.clear()
 		for contact in contacts:
-			predictions[contact.id] = contact
+			# Known catalogue members may have no finite local prediction.
+			if not contact.is_empty():
+				predictions[contact.id] = contact
 		for contact in earlier:
+			if contact.is_empty():
+				continue
 			var end: Variant = contact.get("end")
 			if end is int and end <= int(snapshot.now) and end > int(snapshot.now) - 60:
 				_recent[contact.id] = true
 		selection_kind = kind
 		selection_id = id
+		var capture: Profiler = draw_profiler_source.call() if draw_profiler_source.is_valid() else null
+		if capture != null:
+			capture.begin_scope("ui.network_map_refresh")
 		_update_visibility()
 		_sync_ground_lines()
 		_sync_coverage()
@@ -157,6 +180,8 @@ class NetworkMap extends Control:
 		_sync_backdrop_and_frame()
 		_sync_ground_layer()
 		_sync_orbital_layer()
+		if capture != null:
+			capture.end_scope()
 
 	func _sync_orbital_layer() -> void:
 		var orbital_key := _orbital_signature()
@@ -175,7 +200,7 @@ class NetworkMap extends Control:
 				continue
 			key.append([id, _position_definition(node.definition), node.status, _local_contact(id),
 				selection_kind == "node" and selection_id == id,
-				not preview_nodes.is_empty() and preview_nodes[-1] == id, id in eligible_nodes, _hovering("node", id)])
+				not preview_nodes.is_empty() and preview_nodes[-1] == id, id in eligible_nodes, _hovering("node", id), _construction_dim(id)])
 		return key
 
 	# Extract the exact schematic position/class inputs rather than copying the
@@ -188,7 +213,7 @@ class NetworkMap extends Control:
 	func _visual_signature() -> Array:
 		var key: Array = [palette_id, selection_kind, selection_id, preview_edges.duplicate(),
 			preview_nodes.duplicate(), eligible_edges.duplicate(), eligible_nodes.duplicate(),
-			preview_uplink, preview_prefix_count, _shown.duplicate(), _operation_marks, _ground_lines_key]
+			preview_uplink, _shown.duplicate(), _operation_marks, _ground_lines_key]
 		for id in snapshot.nodes:
 			var node: Dictionary = snapshot.nodes[id]
 			if _shown.has(id):
@@ -198,7 +223,7 @@ class NetworkMap extends Control:
 		for id in _visible_edges:
 			var edge: Dictionary = snapshot.edges[id]
 			key.append([id, edge.a, edge.b, edge.configured, edge.predicted, _active_edges.has(id),
-				not edge.connection.operation.is_empty(), edge.has("orbital_id"), edge.has("crosslink"), edge.get("band", "")])
+				str(edge.connection.operation.get("phase","")), edge.has("orbital_id"), edge.has("crosslink"), edge.get("band", "")])
 		for link in snapshot.uplinks:
 			if link.configured:
 				key.append([link.id, link.target, link.linked])
@@ -416,8 +441,8 @@ class NetworkMap extends Control:
 	func _record_label(kind: String, id: String, rect: Rect2) -> void:
 		_hit_labels[kind + "/" + id] = rect
 
-	# Only equipment glyphs and node labels are interactive. Connection
-	# linework and its labels are telemetry, so dragging across them pans.
+	# Only equipment glyphs and node labels are interactive in INSPECT.
+	# Connection linework is telemetry, so dragging across it pans.
 	func hit_candidates(p: Vector2) -> Array:
 		if not Rect2(Vector2.ZERO, visible_extent()).has_point(p):
 			return []
@@ -671,10 +696,10 @@ class NetworkMap extends Control:
 	func _duration(seconds: int) -> String:
 		return "%02d:%02d" % [floori(float(seconds) / 60.0), seconds % 60]
 
-	func _dash(a: Vector2, b: Vector2, ink: Color, width: float = 1.0, dash: float = 6.0, layer: CanvasItem = null) -> void:
+	static func dash_segments(a: Vector2,b: Vector2,dash: float) -> PackedVector2Array:
 		var length := a.distance_to(b)
 		if length < 0.1:
-			return
+			return PackedVector2Array()
 		var direction := (b - a) / length
 		var offset := 0.0
 		var segments := PackedVector2Array()
@@ -682,6 +707,10 @@ class NetworkMap extends Control:
 			segments.append(a + direction * offset)
 			segments.append(a + direction * minf(length, offset + dash))
 			offset += dash * 2.0
+		return segments
+
+	func _dash(a: Vector2, b: Vector2, ink: Color, width: float = 1.0, dash: float = 6.0, layer: CanvasItem = null) -> void:
+		var segments := dash_segments(a,b,dash)
 		if not segments.is_empty():
 			var target: CanvasItem = self if layer == null else layer
 			target.draw_multiline(segments, ink, width, true)
@@ -747,6 +776,22 @@ class NetworkMap extends Control:
 	static func _sat_icon_rotation(kind: String) -> float:
 		return FACILITY_SAT_ROTATION if kind in ["RESEARCH", "LOGISTICS"] else 0.0
 
+	static func ground_mask_source(kind: String, backing: bool) -> Rect2:
+		var pair := GROUND_MASK_ORDER.find(kind)
+		if pair < 0:
+			return Rect2()
+		if kind == "SAT":
+			return Rect2(Vector2(70 if backing else 2,134)*3.0,Vector2(192,192))
+		var tile := pair*2+int(backing)
+		return Rect2(Vector2(2+(tile%6)*44,2+floori(float(tile)/6.0)*44)*3.0,Vector2(120,120))
+
+	func _draw_ground_mask(target: CanvasItem, kind: String, backing: bool, rect: Rect2, ink: Color, fallback: Texture2D) -> void:
+		var source := ground_mask_source(kind,backing)
+		if GROUND_MASK_ATLAS.get_size() == GROUND_MASK_SIZE and source.has_area():
+			target.draw_texture_rect_region(GROUND_MASK_ATLAS,rect,source,ink)
+		else:
+			target.draw_texture_rect(fallback,rect,false,ink)
+
 	# The base canvas is 40 x 40 with anchor (20,20). The independent
 	# 64 x 64 SAT canvas has anchor (32,36). Both use the same unit scale.
 	# Paint BOTH masks first so the SAT clearance does not erase the frame.
@@ -756,18 +801,18 @@ class NetworkMap extends Control:
 			_draw_ground_glyph(kind, p, ink, fill, target)
 			return
 		var rect := Rect2(p - Vector2.ONE * GROUND_ICON_SIZE * 0.5, Vector2.ONE * GROUND_ICON_SIZE)
-		target.draw_texture_rect(pair[1], rect, false, fill)
+		_draw_ground_mask(target,kind,true,rect,fill,pair[1])
 		var sat_rect := Rect2(Vector2(-32, -36), Vector2(64, 64))
 		var sat_scale := Vector2.ONE * (GROUND_ICON_SIZE / 40.0)
 		var angle := _sat_icon_rotation(kind)
 		if sat:
 			target.draw_set_transform(p, angle, sat_scale)
-			target.draw_texture_rect(SAT_BACKING, sat_rect, false, fill)
+			_draw_ground_mask(target,"SAT",true,sat_rect,fill,SAT_BACKING)
 			target.draw_set_transform(Vector2.ZERO)
-		target.draw_texture_rect(pair[0], rect, false, ink)
+		_draw_ground_mask(target,kind,false,rect,ink,pair[0])
 		if sat:
 			target.draw_set_transform(p, angle, sat_scale)
-			target.draw_texture_rect(SAT_ICON, sat_rect, false, ink)
+			_draw_ground_mask(target,"SAT",false,sat_rect,ink,SAT_ICON)
 			target.draw_set_transform(Vector2.ZERO)
 
 	# Labels use the same panel tint as masks, keeping links out of the text.
@@ -817,7 +862,7 @@ class NetworkMap extends Control:
 		var populated := not snapshot.is_empty()
 		var authored: bool = snapshot.get("authored_layout", false)
 		if is_instance_valid(_terrain_layer):
-			_terrain_layer.visible = authored and populated
+			_terrain_layer.visible = authored and populated and not diagnostic_omit_terrain
 			var factor := view_scale()
 			var origin := Vector2(maxf(0.0, size.x - visible_extent().x * factor) * 0.5, 0.0)
 			_terrain_layer.position = origin - Vector2(pan * factor, 0)
@@ -931,8 +976,8 @@ class NetworkMap extends Control:
 
 	# Each region owns its native draw list and its exact visible-content
 	# dependency key. Region coordinates remain in the common panorama.
-	# Long segments are assigned once; the engine's actual item bounds
-	# include the entire segment, not merely its midpoint's region.
+	# Long records are assigned once to their original midpoint region;
+	# ordered child runs narrow the actual canvas bounds for HF dashes.
 	func _ground_region(x: float) -> int:
 		return clampi(floori(x / GROUND_REGION_WIDTH), 0, GROUND_REGION_COUNT-1)
 
@@ -943,7 +988,9 @@ class NetworkMap extends Control:
 			_ground_lines_layer.add_child(layer)
 			_line_regions.append(layer)
 			_line_region_keys.append([])
-			layer.draw.connect(_draw_line_region.bind(i))
+			_line_chunk_plans.append([])
+			_line_chunk_layers.append([])
+			_line_chunk_palette.append("")
 		# Keep every post/association below the installation glyphs.
 		for i in range(GROUND_REGION_COUNT):
 			var layer := Node2D.new()
@@ -982,7 +1029,68 @@ class NetworkMap extends Control:
 		for record in _retained_native_lines:
 			var center: Vector2 = (record[0]+record[1])*0.5
 			keys[_ground_region(center.x)].append([record,1.0])
-		_update_region_keys(keys,_line_region_keys,_line_regions)
+		for i in range(keys.size()):
+			if keys[i] != _line_region_keys[i]:
+				_line_region_keys[i] = keys[i]
+				_sync_line_chunks(i)
+
+	# Preserve the previous region/record/segment painter order exactly.
+	# Every HF segment is generated from the full route's original origin
+	# and dash phase, never from a crop or chunk boundary. No new AA caps.
+	# Tight consecutive bounds let the canvas cull invisible stroke runs
+	# without regenerating commands on pan. Oversize solid lines stay whole.
+	static func line_chunk_plan(key: Array, span: float = GROUND_LINE_CHUNK_SPAN) -> Array:
+		var result: Array = []
+		var chunk: Dictionary = {}
+		for i in range(1,key.size()):
+			var record: Array = key[i][0]
+			var width: float = key[i][1]
+			var hf: bool = record[2] == "HF"
+			var segments := dash_segments(record[0],record[1],7.0) if hf else PackedVector2Array([record[0],record[1]])
+			var command: Array = []
+			for at in range(0,segments.size(),2):
+				var a: Vector2 = segments[at]
+				var b: Vector2 = segments[at+1]
+				var lo := minf(a.x,b.x)
+				var hi := maxf(a.x,b.x)
+				if not chunk.is_empty() and maxf(float(chunk.hi),hi)-minf(float(chunk.lo),lo)>span:
+					result.append(chunk)
+					chunk = {}
+					command = []
+				if chunk.is_empty():
+					chunk = {"lo":lo,"hi":hi,"commands":[]}
+				else:
+					chunk.lo = minf(float(chunk.lo),lo)
+					chunk.hi = maxf(float(chunk.hi),hi)
+				if command.is_empty():
+					command = [record[2],record[3],width,[]]
+					chunk.commands.append(command)
+				command[3].append(a)
+				command[3].append(b)
+		if not chunk.is_empty():
+			result.append(chunk)
+		return result
+
+	func _sync_line_chunks(index: int) -> void:
+		var next := line_chunk_plan(_line_region_keys[index])
+		var previous: Array = _line_chunk_plans[index]
+		var layers: Array = _line_chunk_layers[index]
+		_line_chunk_plans[index] = next
+		while layers.size()>next.size():
+			var retired: Node2D = layers.pop_back()
+			_line_regions[index].remove_child(retired)
+			retired.queue_free()
+		for slot in range(next.size()):
+			if slot>=layers.size():
+				var layer := Node2D.new()
+				layer.name = "StrokeRun%03d" % slot
+				_line_regions[index].add_child(layer)
+				layers.append(layer)
+				layer.draw.connect(_draw_line_chunk.bind(index,slot))
+			elif slot>=previous.size() or previous[slot]!=next[slot] or _line_chunk_palette[index]!=palette_id:
+				layers[slot].queue_redraw()
+		_line_chunk_palette[index] = palette_id
+
 
 	func _sync_mark_regions(key: Array) -> void:
 		if _mark_regions.is_empty():
@@ -1004,13 +1112,20 @@ class NetworkMap extends Control:
 		_update_region_keys(posts,_post_region_keys,_post_regions)
 		_update_region_keys(marks,_mark_region_keys,_mark_regions)
 
-	func _draw_line_region(index: int) -> void:
+	func _draw_line_chunk(index: int,slot: int) -> void:
 		var capture: Profiler = draw_profiler_source.call() if draw_profiler_source.is_valid() else null
 		if capture != null:
 			capture.begin_scope("ui.network_draw_retained_ground_lines")
-		var key: Array = _line_region_keys[index]
-		for i in range(1,key.size()):
-			_draw_retained_ground_line(key[i][0],key[i][1],_line_regions[index])
+		var target: Node2D = _line_chunk_layers[index][slot]
+		var chunk: Dictionary = _line_chunk_plans[index][slot]
+		for command in chunk.commands:
+			var ink := Colors.color(palette_id,command[1])
+			var width: float = command[2]
+			var points: Array = command[3]
+			if command[0]=="HF":
+				target.draw_multiline(PackedVector2Array(points),ink,width,true)
+			else:
+				target.draw_line(points[0],points[1],ink,width,true)
 		if capture != null:
 			capture.end_scope()
 
@@ -1018,10 +1133,114 @@ class NetworkMap extends Control:
 		var key: Array = _post_region_keys[index] if posts else _mark_region_keys[index]
 		if key.size() <= 1 or not snapshot.get("authored_layout",false):
 			return
+		if not posts:
+			_draw_authored_mark_region(_mark_regions[index],key)
+			return
 		var ids := {}
 		for i in range(1,key.size()):
 			ids[key[i][0]] = true
-		_draw_ground_items(_post_regions[index] if posts else _mark_regions[index],ids)
+		_draw_ground_items(_post_regions[index],ids)
+
+	# Reorder only contiguous, mutually disjoint marks inside the existing
+	# ordered region. A conservative paint envelope includes modifier rotation,
+	# selection/AA and every text backing/overhang. An overlap is a hard
+	# barrier; later marks cannot jump across it.
+	static func disjoint_mark_runs(plans: Array) -> Array:
+		var runs: Array = []
+		var run: Array = []
+		for plan in plans:
+			var bounds: Rect2 = plan.bounds
+			var overlap := false
+			for prior in run:
+				if bounds.intersects(prior.bounds,true):
+					overlap = true
+					break
+			if overlap:
+				runs.append(run)
+				run = []
+			run.append(plan)
+		if not run.is_empty():
+			runs.append(run)
+		return runs
+
+	func _authored_mark_plan(record: Array) -> Dictionary:
+		var id: String = record[0]
+		var station := id == "MERIDIAN"
+		var p := ground_anchor(id)
+		var kind: String = "MERIDIAN" if station else record[1]
+		var status: String = "" if station else record[3]
+		var sat: bool = not station and kind != "RELAY" and GROUND_ICONS.has(kind) and int(record[4]) > 0
+		var bright := Colors.color(palette_id,"text_bright")
+		var fill := Colors.color(palette_id,"panel")
+		var ink := bright if station else (Colors.color(palette_id,"accent") if status == "REACHABLE" else (Colors.color(palette_id,"warning") if status == "NO REPLY" else Colors.color(palette_id,"muted")))
+		if not station and bool(record[10]):
+			ink = ink.lerp(fill,0.42)
+		var labels: Array = []
+		var id_rect := _backed_ground_label_rect(p,GROUND_LABEL_TOP,id,13)
+		labels.append([id_rect,id,13])
+		if not station and (status != "KNOWN" or bool(record[9])):
+			labels.append([_backed_ground_label_rect(p,GROUND_LABEL_TOP+id_rect.size.y,status,11),status,11])
+		var radius := 45.0 if sat else 33.0
+		var bounds := Rect2(p-Vector2.ONE*radius,Vector2.ONE*radius*2.0)
+		for label in labels:
+			var rect: Rect2 = label[0]
+			bounds = bounds.merge(rect.grow(4.0))
+		return {"id":id,"kind":kind,"station":station,"p":p,"status":status,"sat":sat,
+			"ink":ink,"selected":false if station else record[5],"hovered":record[1] if station else record[6],
+			"tail":false if station else record[7],"candidate":false if station else record[8],
+			"labels":labels,"bounds":bounds}
+
+	func _draw_authored_mark_region(target: CanvasItem,key: Array) -> void:
+		if snapshot.is_empty() or size.x <= 0.0 or size.y <= 0.0:
+			return
+		# Unknown future glyph families retain the original procedural painter.
+		for i in range(1,key.size()):
+			if key[i][0] != "MERIDIAN" and not GROUND_ICONS.has(key[i][1]):
+				var ids := {}
+				for entry in key.slice(1):
+					ids[entry[0]] = true
+				_draw_ground_items(target,ids)
+				return
+		var capture: Profiler = draw_profiler_source.call() if draw_profiler_source.is_valid() else null
+		if capture != null:
+			capture.begin_scope("ui.network_draw_ground")
+		var plans: Array = []
+		for i in range(1,key.size()):
+			plans.append(_authored_mark_plan(key[i]))
+		var bright := Colors.color(palette_id,"text_bright")
+		var fill := Colors.color(palette_id,"panel")
+		var font := get_theme_default_font()
+		for run in disjoint_mark_runs(plans):
+			# Shared atlas masks/foreground stay consecutive, then native
+			# status geometry. Preserve each mark's internal painter order.
+			for plan in run:
+				var p: Vector2 = plan.p
+				if plan.station:
+					var rect := Rect2(p-Vector2.ONE*MERIDIAN_ICON_SIZE*0.5,Vector2.ONE*MERIDIAN_ICON_SIZE)
+					_draw_ground_mask(target,"MERIDIAN",true,rect,fill,MERIDIAN_BACKING)
+					_draw_ground_mask(target,"MERIDIAN",false,rect,bright,MERIDIAN_ICON)
+				else:
+					_draw_authored_ground_icon(plan.kind,p,plan.ink,fill,target,plan.sat)
+			for plan in run:
+				if plan.station:
+					if plan.hovered:
+						_brackets(plan.p,MERIDIAN_BRACKET_RADIUS,bright,target)
+				else:
+					_draw_ground_status(target,plan.p,plan.status,plan.ink,bright,plan.sat,true,plan.selected,plan.hovered,plan.tail,plan.candidate)
+			# ID and status are separate ordered stages even within a mark.
+			# Group only the compatible label backings and native strings.
+			for label_index in range(2):
+				for plan in run:
+					if label_index < plan.labels.size():
+						target.draw_rect(plan.labels[label_index][0],fill)
+				for plan in run:
+					if label_index < plan.labels.size():
+						var label: Array = plan.labels[label_index]
+						var rect: Rect2 = label[0]
+						var font_size: int = label[2]
+						target.draw_string(font,rect.position+Vector2(2,1.0+font.get_ascent(font_size)),label[1],HORIZONTAL_ALIGNMENT_LEFT,-1,font_size,plan.ink)
+		if capture != null:
+			capture.end_scope()
 
 	func _sync_ground_lines_transform() -> void:
 		if not is_instance_valid(_ground_lines_layer):
@@ -1037,7 +1256,7 @@ class NetworkMap extends Control:
 	# Publication and selection changes may alter the retained membership or
 	# palette/status. Pan and resize only translate/scale this draw list.
 	# Explicit previews, verified routes, operations and inspected lines
-	# stay in the original dynamic pass so their ordering/labels stay live.
+	# stay in the original dynamic pass so their emphasis stays live.
 	func _sync_ground_lines() -> void:
 		if not is_instance_valid(_ground_lines_layer):
 			return
@@ -1095,15 +1314,8 @@ class NetworkMap extends Control:
 		# Transform container only. Regional children own the authored list.
 		pass
 
-	func _draw_retained_ground_line(record: Array, width: float, target: CanvasItem) -> void:
-		var ink := Colors.color(palette_id,record[3])
-		if record[2] == "HF":
-			_dash(record[0],record[1],ink,width,7.0,target)
-		else:
-			target.draw_line(record[0],record[1],ink,width,true)
-
 	func _draw() -> void:
-		if snapshot.is_empty() or size.x <= 0.0 or size.y <= 0.0:
+		if diagnostic_omit_routes or snapshot.is_empty() or size.x <= 0.0 or size.y <= 0.0:
 			return
 		var capture: Profiler = draw_profiler_source.call() if draw_profiler_source.is_valid() else null
 		if capture != null:
@@ -1114,7 +1326,6 @@ class NetworkMap extends Control:
 		var bright := Colors.color(palette_id, "text_bright")
 		var accent := Colors.color(palette_id, "accent")
 		var warning := Colors.color(palette_id, "warning")
-		var fill := Colors.color(palette_id, "panel")
 		# Preserve noninteractive route geometry records without touching node hits.
 		_hit_edges.clear()
 		_hit_uplinks.clear()
@@ -1150,22 +1361,17 @@ class NetworkMap extends Control:
 			var is_selected: bool = (selection_kind == "edge" and selection_id == id) or id in selected_path.get("edges", []) or id in preview_edges or id in bridge_edges
 			var eligible: bool = id in eligible_edges
 			var inspection_candidate: bool = _inspection_candidate(id)
-			var in_preview: bool = preview_edges.find(id) >= preview_prefix_count and id in preview_edges
 			var hovered := _hovering("edge", id)
-			var operating: bool = not edge.connection.operation.is_empty()
-			var ink := bright if is_selected else (warning if operating else (accent if active_edges.has(id) else (muted if edge.configured and edge.predicted else border)))
+			var operating: bool = not edge.connection.operation.is_empty() or marks.has(id)
+			var ink := warning if operating else (bright if is_selected else (accent if active_edges.has(id) else (muted if edge.configured and edge.predicted else border)))
 			if inspection_candidate and not is_selected and not operating and not active_edges.has(id) and not edge.configured:
 				ink = muted
-			if eligible and not is_selected:
+			if eligible and not is_selected and not operating:
 				ink = bright if edge.predicted else muted
-			if hovered:
+			if hovered and not operating:
 				ink = bright
-			if in_preview:
-				# Double-track overlay identifies an unsubmitted instruction,
-				# independently of the underlying observed connection style.
-				var normal := (b - a).normalized().orthogonal() * 2.5
-				_dash(a + normal, b + normal, bright, 1.2, 5.0)
-				_dash(a - normal, b - normal, bright, 1.2, 5.0)
+			# HF remains dashed and VHF solid for every route state. Do not
+			# add parallel dashed overlays that resemble another band.
 			if band == "HF":
 				_dash(a,b,ink,2.4 if active_edges.has(id) or is_selected else 1.2,7.0)
 			elif band == "VHF":
@@ -1174,30 +1380,14 @@ class NetworkMap extends Control:
 				draw_line(a, b, ink, 3.0 if is_selected or eligible or hovered else 1.8, true)
 			else:
 				_dash(a, b, ink, 2.2 if is_selected or eligible or hovered else (1.8 if inspection_candidate else 1.2), 5.0 if operating else (8.0 if edge.configured else 3.0))
-			var mid := (a + b) * 0.5
-			if (band.is_empty() and not edge.has("orbital_id") and not edge.has("crosslink")) or is_selected or eligible or operating:
-				var short_id: String = band if not band.is_empty() else (edge.a + "/" + edge.b if id.begins_with("SAT:") else id)
-				var caption: String = "%s [%d]" % [short_id, preview_edges.find(id) + 1 - preview_prefix_count] if in_preview else short_id
-				var label_width := maxf(34.0, float(caption.length()) * 7.0 + 8.0)
-				var label_rect := Rect2(mid - Vector2(label_width * 0.5, 9), Vector2(label_width, 18))
-				draw_rect(label_rect, fill)
-				if hovered:
-					draw_rect(label_rect, bright, false, 1.0)
-				_label(label_rect.position + Vector2(4, 13), caption, ink, 11)
-				_record_label("edge", id, label_rect)
-			if marks.has(id):
-				var mark: String = marks[id][0] if marks[id].size() == 1 else "%d OPS" % marks[id].size()
-				var mark_width := float(mark.length()) * 7.0 + 8.0
-				var mark_at := mid + Vector2(-mark_width * 0.5, 11)
-				draw_rect(Rect2(mark_at, Vector2(mark_width, 15)), fill)
-				draw_rect(Rect2(mark_at, Vector2(mark_width, 15)), warning, false, 1.0)
-				_label(mark_at + Vector2(4, 11), mark, warning, 11)
 		for link in snapshot.uplinks:
 			if not link.configured or not snapshot.nodes.has(link.target):
 				continue
 			var a := _point("MERIDIAN")
 			var b := _point(link.target)
 			var offset := Vector2(0, 0) if link.id == "HF-01" or link.id == "SAT-LR" else Vector2(0, -7 if link.id == "SAT-01" else 7)
+			if snapshot.get("authored_layout",false) and link.id in ["HF-01","VHF-01"]:
+				offset = (b-a).normalized().orthogonal() * (3.0 if link.id == "HF-01" else -3.0)
 			a += offset
 			b += offset
 			var segment := _clip_segment(a, b)
@@ -1209,21 +1399,14 @@ class NetworkMap extends Control:
 			var is_selected: bool = (selection_kind == "uplink" and selection_id == link.id) or selected_path.get("uplink", "") == link.id or preview_uplink == link.id or bridge_uses_current_uplink(inspected_bridge, link.id)
 			var hovered := _hovering("uplink", link.id)
 			var ink := bright if is_selected or hovered else (accent if link.linked else muted)
-			if preview_uplink == link.id:
-				var normal := (b - a).normalized().orthogonal() * 2.5
-				_dash(a + normal, b + normal, bright, 1.2, 5.0)
-				_dash(a - normal, b - normal, bright, 1.2, 5.0)
-			if link.linked:
-				draw_line(a,b,ink,3.0 if is_selected else 1.8,true)
+			# Terrestrial band is invariant; linked state is conveyed by ink and weight.
+			var width := 3.0 if is_selected or hovered else (1.8 if link.linked else 1.4)
+			if link.id == "HF-01":
+				_dash(a,b,ink,width,7.0)
+			elif link.id == "VHF-01" or link.linked:
+				draw_line(a,b,ink,width,true)
 			else:
-				_dash(a,b,ink,1.4)
-			var mid := a.lerp(b, 0.30)
-			var label_rect := Rect2(mid - Vector2(24,9), Vector2(48,18))
-			draw_rect(label_rect,fill)
-			if hovered:
-				draw_rect(label_rect, bright, false, 1.0)
-			_label(mid + Vector2(-21,4),link.id,ink,11)
-			_record_label("uplink", link.id, label_rect)
+				_dash(a,b,ink,width)
 		draw_set_transform(Vector2.ZERO)
 		if capture != null:
 			capture.end_scope()
@@ -1232,6 +1415,13 @@ class NetworkMap extends Control:
 	# rule is preserved, including at the edges; only crossings or changed
 	# displayed states invalidate the drawing. A pan within the same set
 	# of visible installations changes just the layer transform.
+	# Route-state emphasis is independent of band and does not change hit
+	# geometry or hide known nodes. Keep warning observations readable.
+	func _construction_dim(id: String) -> bool:
+		if preview_nodes.is_empty() or id in preview_nodes or id in eligible_nodes or _hovering("node",id):
+			return false
+		return snapshot.nodes.get(id,{}).get("status","") not in ["NO REPLY","STALE","NO ROUTE"]
+
 	func _ground_signature() -> Array:
 		var key: Array = [palette_id]
 		if snapshot.is_empty():
@@ -1250,7 +1440,7 @@ class NetworkMap extends Control:
 				continue
 			key.append([id, node.definition.kind, ground_anchor(id), node.status, node.definition.get("dishes",0),
 				selection_kind == "node" and selection_id == id, _hovering("node", id),
-				not preview_nodes.is_empty() and preview_nodes[-1] == id, id in eligible_nodes, selection_id == id])
+				not preview_nodes.is_empty() and preview_nodes[-1] == id, id in eligible_nodes, selection_id == id, _construction_dim(id)])
 		return key
 
 	func _sync_ground_layer(transform_only: bool = false) -> void:
@@ -1290,8 +1480,8 @@ class NetworkMap extends Control:
 			var station_rect := _station_rect()
 			station_rect.position += Vector2(pan,0)
 			if authored:
-				target.draw_texture_rect(MERIDIAN_BACKING, station_rect, false, fill)
-				target.draw_texture_rect(MERIDIAN_ICON, station_rect, false, bright)
+				_draw_ground_mask(target,"MERIDIAN",true,station_rect,fill,MERIDIAN_BACKING)
+				_draw_ground_mask(target,"MERIDIAN",false,station_rect,bright,MERIDIAN_ICON)
 				if _hovering("node", "MERIDIAN"):
 					_brackets(anchor, MERIDIAN_BRACKET_RADIUS, bright, target)
 				_backed_ground_label(anchor, GROUND_LABEL_TOP, "MERIDIAN", bright, fill, 13, target)
@@ -1323,27 +1513,14 @@ class NetworkMap extends Control:
 			var candidate: bool = id in eligible_nodes
 			var hovered := _hovering("node", id)
 			var ink := accent if node.status == "REACHABLE" else (warning if node.status == "NO REPLY" else muted)
+			if _construction_dim(id):
+				ink = ink.lerp(fill,0.42)
 			var sat := authored and _has_sat_icon(node.definition)
 			if authored:
 				_draw_authored_ground_icon(node.definition.kind, p, ink, fill, target, sat)
 			else:
 				_draw_ground_glyph(node.definition.kind, p, ink, fill, target)
-			var status_radius := SAT_STATUS_RADIUS if sat else GROUND_STATUS_RADIUS
-			if node.status == "REACHABLE":
-				target.draw_arc(p, status_radius, 0, TAU, 40, ink, 1.2, true)
-			elif node.status == "STALE":
-				target.draw_arc(p, status_radius, 0.2, PI-0.2, 16, ink, 1.3, true)
-				target.draw_arc(p, status_radius, PI+0.2, TAU-0.2, 16, ink, 1.3, true)
-			elif node.status == "NO REPLY":
-				var offset := Vector2(-2, -2) if authored else Vector2.ZERO
-				target.draw_line(p+Vector2(-22,-18)+offset,p+Vector2(-13,-9)+offset,ink,2)
-				target.draw_line(p+Vector2(-22,-9)+offset,p+Vector2(-13,-18)+offset,ink,2)
-			if (selection_kind == "node" and selection_id == id) or hovered:
-				_brackets(p, 25, bright, target)
-			if tail:
-				target.draw_arc(p, 29.0, 0, TAU, 40, bright, 1.5, true)
-			elif candidate:
-				_brackets(p, 29.0, muted, target)
+			_draw_ground_status(target,p,node.status,ink,bright,sat,authored,selection_kind == "node" and selection_id == id,hovered,tail,candidate)
 			if authored:
 				var label_height := _backed_ground_label(p, GROUND_LABEL_TOP, id, ink, fill, 13, target)
 				if node.status != "KNOWN" or selection_id == id:
@@ -1353,6 +1530,24 @@ class NetworkMap extends Control:
 				_label(p + Vector2(-29,42),node.status,ink,11, target)
 		if capture != null:
 			capture.end_scope()
+
+	func _draw_ground_status(target: CanvasItem,p: Vector2,status: String,ink: Color,bright: Color,sat: bool,authored: bool,selected: bool,hovered: bool,tail: bool,candidate: bool) -> void:
+		var status_radius := SAT_STATUS_RADIUS if sat else GROUND_STATUS_RADIUS
+		if status == "REACHABLE":
+			target.draw_arc(p, status_radius, 0, TAU, 40, ink, 1.2, true)
+		elif status == "STALE":
+			target.draw_arc(p, status_radius, 0.2, PI-0.2, 16, ink, 1.3, true)
+			target.draw_arc(p, status_radius, PI+0.2, TAU-0.2, 16, ink, 1.3, true)
+		elif status == "NO REPLY":
+			var offset := Vector2(-2, -2) if authored else Vector2.ZERO
+			target.draw_line(p+Vector2(-22,-18)+offset,p+Vector2(-13,-9)+offset,ink,2)
+			target.draw_line(p+Vector2(-22,-9)+offset,p+Vector2(-13,-18)+offset,ink,2)
+		if selected or hovered:
+			_brackets(p, 25, bright, target)
+		if tail:
+			target.draw_arc(p, 29.0, 0, TAU, 40, bright, 1.5, true)
+		elif candidate:
+			_brackets(p, 29.0, bright, target)
 
 	# Fixed orbital drawing is independent of horizontal pan. Node hit
 	# rectangles are maintained independently in original directory order.
@@ -1383,6 +1578,9 @@ class NetworkMap extends Control:
 			var hovered := _hovering("node", id)
 			var ink := accent if node.status == "REACHABLE" else (warning if node.status == "NO REPLY" else muted)
 			var selected_here: bool = selection_kind == "node" and selection_id == id
+			var subdued := _construction_dim(id)
+			if subdued:
+				ink = ink.lerp(fill,0.42)
 			var contact := _local_contact(id)
 			var heo: bool = node.definition.get("orbit_class", "") == "HEO"
 			var mark := Rect2(p - Vector2(8, 8), Vector2(16, 16))
@@ -1392,17 +1590,19 @@ class NetworkMap extends Control:
 				# reception or a verified end-to-end route.
 				var diamond := PackedVector2Array([p + Vector2(0, -8), p + Vector2(8, 0), p + Vector2(0, 8), p + Vector2(-8, 0)])
 				var contact_ink := bright if contact == "VISIBLE" else muted
+				if subdued:
+					contact_ink = contact_ink.lerp(fill,0.42)
 				_orbital_layer.draw_colored_polygon(diamond, contact_ink if contact == "VISIBLE" else fill)
 				diamond.append(diamond[0])
 				_orbital_layer.draw_polyline(diamond, contact_ink, 1.5, true)
 				if node.status == "REACHABLE":
-					_orbital_layer.draw_arc(p, 12.0, 0, TAU, 24, accent, 1.2, true)
+					_orbital_layer.draw_arc(p, 12.0, 0, TAU, 24, accent.lerp(fill,0.42) if subdued else accent, 1.2, true)
 			else:
 				if node.status == "REACHABLE":
-					_orbital_layer.draw_rect(mark.grow(3), accent, false, 1.5)
+					_orbital_layer.draw_rect(mark.grow(3), accent.lerp(fill,0.42) if subdued else accent, false, 1.5)
 				_orbital_layer.draw_rect(mark, ink if contact == "VISIBLE" else fill)
 				_orbital_layer.draw_rect(mark, ink, false, 1.2)
-			var state_ink := muted if heo else ink
+			var state_ink := muted.lerp(fill,0.42) if heo and subdued else (muted if heo else ink)
 			if contact == "APPROACH":
 				_orbital_layer.draw_polyline(PackedVector2Array([p + Vector2(-5, 1), p + Vector2(0, -4), p + Vector2(5, 1)]), state_ink, 1.4)
 			elif contact == "DEPARTED":
@@ -1414,9 +1614,9 @@ class NetworkMap extends Control:
 			if tail:
 				_orbital_layer.draw_arc(p, 18.0, 0, TAU, 28, bright, 1.5, true)
 			elif candidate:
-				_brackets(p, 18.0, muted, _orbital_layer)
+				_brackets(p, 18.0, bright, _orbital_layer)
 			if heo:
-				_label(p + Vector2(-22, 21), "H%s / %s" % [id.right(2), "VISIBLE" if contact == "VISIBLE" else ("AOS" if contact == "APPROACH" else "LOS" if contact == "DEPARTED" else "N/A")], bright if contact == "VISIBLE" else muted, 12, _orbital_layer)
+				_label(p + Vector2(-22, 21), "H%s / %s" % [id.right(2), "VISIBLE" if contact == "VISIBLE" else ("AOS" if contact == "APPROACH" else "LOS" if contact == "DEPARTED" else "N/A")], (bright if contact == "VISIBLE" else muted).lerp(fill,0.42 if subdued else 0.0), 12, _orbital_layer)
 			else:
 				_label(p + Vector2(-15, 21), id.right(3), ink, 12, _orbital_layer)
 		_orbital_layer.draw_set_transform(Vector2.ZERO)
@@ -1669,6 +1869,7 @@ class PanoramaOverview extends Control:
 	var _marks: Node2D
 	var _view_outline: Node2D
 	var _view_size := Vector2.ZERO
+	var diagnostic_omit_paint := false
 
 	func _bounds() -> Rect2:
 		var usable := Vector2(maxf(size.x - 8.0, 1.0), maxf(size.y - 8.0, 1.0))
@@ -1730,7 +1931,7 @@ class PanoramaOverview extends Control:
 		_view_outline.draw_rect(Rect2(Vector2.ZERO, _view_size), Colors.color(palette_id, "accent"), false, 1.5)
 
 	func _draw() -> void:
-		if not is_instance_valid(map):
+		if diagnostic_omit_paint or not is_instance_valid(map):
 			return
 		var capture: Profiler = map.draw_profiler_source.call() if map.draw_profiler_source.is_valid() else null
 		if capture != null:
@@ -1818,11 +2019,63 @@ var _title: Label
 var _detail: Label
 var _record: Label
 var _result: Label
-var _activity: Label
+var _activity_header: VBoxContainer
+var _activity_summary: Label
+var _exchange_register: VBoxContainer
+var _exchange_empty: Label
+var _exchange_rows: Dictionary = {}
+var _history_navigation: VBoxContainer
+var _history_records: Array = []
+var _history_empty: Label
+var _operation_empty: Label
+var _receipt_scope: Label
 # Held, unsubmitted selection is presentation state only.
 var _selection: Dictionary = {}
 var _preview_label: Label
+# Slot aliases serve the existing dispatcher/tests. Actual pointer controls
+# have permanent command identities and never migrate with the softkeys.
 var _command_buttons: Dictionary = {}
+const FIXED_COMMANDS := ["OPEN","QUERY","TEST","UNDO","CONNECT","BUILD"]
+const CONTEXT_COMMANDS := ["MANAGE","DISCON","REMOVE","CANCEL OP","CANCEL"]
+var _fixed_buttons: Dictionary = {}
+var _pointer_slots: Dictionary = {}
+var _context_controls: HBoxContainer
+# Fixed-size hosts do not inherit their descendants' minimum sizes.
+# The shared shell owns the outer bounds; layout only subdivides that area.
+const WORKSPACE_INSET := 8.0
+const SIDE_KEY_CLEARANCE := 5.0
+const COLUMN_GAP := 14.0
+const INSPECTOR_WIDTH := 184.0
+const ANNUNCIATOR_HEIGHT := 20.0
+# The screen recess extends four units beyond its content. Leave a
+# further four units of solid fascia before the independent lamp lenses.
+const SCREEN_LAMP_GAP := 8.0
+var _topology: Control
+var _workspace_frame: Control
+var _map_header: PanelContainer
+var _right_panel: Control
+var _right_top: VBoxContainer
+var _right_bottom: VBoxContainer
+var _face_rect := Rect2()
+var _workspace_fit_pending := false
+# Developer capture only. Preserve the actual layout and controls.
+var diagnostic_omit_fascia := false
+var _host_shell: Shell
+var _inspection_screen: Control
+var _identity: PanelContainer
+var _identity_kind: Label
+var _identity_status: Label
+var _fields_heading: Label
+var _field_register: VBoxContainer
+var _field_rows: Array = []
+var _inspection_context: Array = []
+var _record_heading: Label
+var _draft_diagram: Control
+var _draft_rows: Array = []
+var _inspector_scroll: ScrollContainer
+var _receipt_scroll: ScrollContainer
+var _route_receipt: Label
+var _mode_label: Label
 var _annunciators: Control
 var _annunciator_key: Array = []
 var _lamp_traffic_interval := -2
@@ -1849,7 +2102,6 @@ var _history_view: VBoxContainer
 var _live_button: Button
 var _history_button: Button
 var _history_range: Label
-var _history_lines: Label
 var _history_newer: Button
 var _history_older: Button
 var _history_anchor: int = 0
@@ -1859,8 +2111,12 @@ var _activity_toggle: Button
 var _inspect_toggle: Button
 var _operation_register: VBoxContainer
 var _operation_rows: Dictionary = {}
+var _operation_cards: Dictionary = {}
 var _connection_heading: Label
 var _register_heading: Label
+var _active_nodes_toggle: Button
+var _active_nodes_expanded := true
+var _active_nodes_count := 0
 var _all_links_button: Button
 var _nodes_button: Button
 var _show_all_links := false
@@ -1876,89 +2132,187 @@ func _label(parent: Control, value: String, font_size: int, role: String) -> Lab
 	label.text = value
 	label.add_theme_font_size_override("font_size", font_size)
 	label.add_theme_color_override("font_color", Palettes.color(palette_id,role))
+	label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	label.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	label.custom_minimum_size.x = 0
 	parent.add_child(label)
 	return label
 
+# The right-hand display uses a single family of shallow register headers.
+func _section_heading(parent: Control, value: String) -> Label:
+	var label := _label(parent,value,11,"text_bright")
+	var style := _software_style("panel_alt","border")
+	style.set_border_width_all(0)
+	style.border_width_bottom = 1
+	style.content_margin_left = 5
+	style.content_margin_right = 5
+	style.content_margin_top = 2
+	style.content_margin_bottom = 2
+	label.add_theme_stylebox_override("normal",style)
+	return label
+
+func _scroll_content(scroll: ScrollContainer) -> VBoxContainer:
+	# A stable scrollbar lane and explicit text clearance in both recesses.
+	scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
+	scroll.vertical_scroll_mode = ScrollContainer.SCROLL_MODE_RESERVE
+	scroll.add_theme_constant_override("scrollbar_h_separation",3)
+	var bar := scroll.get_v_scroll_bar()
+	bar.custom_minimum_size.x = 8
+	for state in ["scroll","scroll_focus","grabber","grabber_highlight","grabber_pressed"]:
+		var track: bool = state in ["scroll","scroll_focus"]
+		var fill := "background" if track else ("border_bright" if state == "grabber" else "accent")
+		var style := _software_style(fill,"border" if track else "border_bright")
+		style.content_margin_left = 2
+		style.content_margin_right = 2
+		style.content_margin_top = 3
+		style.content_margin_bottom = 3
+		bar.add_theme_stylebox_override(state,style)
+	var inset := MarginContainer.new()
+	inset.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	inset.add_theme_constant_override("margin_left",5)
+	inset.add_theme_constant_override("margin_right",5)
+	inset.add_theme_constant_override("margin_top",2)
+	inset.add_theme_constant_override("margin_bottom",3)
+	scroll.add_child(inset)
+	var content := VBoxContainer.new()
+	content.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	inset.add_child(content)
+	return content
+
+func _configure_register_tab(button: Button, primary: bool = false) -> void:
+	_configure_software_button(button)
+	button.custom_minimum_size.y = 24 if primary else 20
+	for state in ["normal","hover","pressed","hover_pressed","disabled"]:
+		var active: bool = state in ["pressed","hover_pressed"]
+		var fill := "active_bg" if active else ("panel_alt" if state == "hover" else "panel")
+		var style := _software_style(fill,"accent" if active else "border")
+		style.border_width_bottom = 2 if active else 1
+		style.content_margin_left = 4
+		style.content_margin_right = 4
+		button.add_theme_stylebox_override(state,style)
+	button.mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
+
+func _sync_active_nodes_toggle() -> void:
+	_active_nodes_toggle.text = "%s ACTIVE NODES / %d" % ["[-]" if _active_nodes_expanded else "[+]",_active_nodes_count]
+	_active_nodes_toggle.set_pressed_no_signal(_active_nodes_expanded)
+
+func _toggle_active_nodes() -> void:
+	if not _active_nodes_toggle.visible:
+		return
+	_active_nodes_expanded = not _active_nodes_expanded
+	if not _active_nodes_expanded:
+		for row in _link_rows.values():
+			row.cancel_command_press()
+	_refresh_link_register()
+
 func _ready() -> void:
-	add_theme_constant_override("separation", 4)
-	var workspace := HBoxContainer.new()
-	workspace.size_flags_vertical = Control.SIZE_EXPAND_FILL
-	workspace.add_theme_constant_override("separation", 8)
-	add_child(workspace)
-	var topology := VBoxContainer.new()
-	topology.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	topology.size_flags_stretch_ratio = 2.35
-	topology.add_theme_constant_override("separation", 3)
-	workspace.add_child(topology)
+	# The NETWORK faceplate may use the ordinary workspace's outer reserve.
+	# Its descendants remain native controls; the shell itself is unchanged.
+	mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_workspace_frame = Control.new()
+	_workspace_frame.name = "BoundedNetworkWorkspace"
+	_workspace_frame.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	# Safety containment, not a way to hide a mis-sized command bank.
+	_workspace_frame.clip_contents = true
+	add_child(_workspace_frame)
+	_topology = Control.new()
+	_topology.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_workspace_frame.add_child(_topology)
+	var topology := _topology
+	# All electronic controls live inside the recessed map display.
+	_map_header = PanelContainer.new()
+	var header := _map_header
+	header.add_theme_stylebox_override("panel",_software_style("panel_alt","border"))
+	topology.add_child(header)
+	var navigation := HBoxContainer.new()
+	navigation.add_theme_constant_override("separation",3)
+	header.add_child(navigation)
+	var nameplate := PanelContainer.new()
+	nameplate.custom_minimum_size.x = 90
+	nameplate.add_theme_stylebox_override("panel",_software_style("accent","accent"))
+	navigation.add_child(nameplate)
+	var name_label := _label(nameplate,"NETWORK",14,"background")
+	name_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	name_label.autowrap_mode = TextServer.AUTOWRAP_OFF
+	var heading := _label(navigation,"REGIONAL TOPOLOGY",12,"text_bright")
+	heading.autowrap_mode = TextServer.AUTOWRAP_OFF
+	heading.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
+	_mode_label = _label(navigation,"INSPECT",11,"muted")
+	_mode_label.autowrap_mode = TextServer.AUTOWRAP_OFF
+	_mode_label.size_flags_horizontal = Control.SIZE_SHRINK_END
+	var home := Button.new()
+	home.text = "MERIDIAN"
+	home.custom_minimum_size.x = 82
+	home.pressed.connect(func(): _map.set_pan(NetworkMap.DEFAULT_PAN))
+	_configure_software_button(home)
+	navigation.add_child(home)
+	var filter := Button.new()
+	filter.text = "ALL SAT"
+	filter.custom_minimum_size.x = 76
+	filter.toggle_mode = true
+	filter.toggled.connect(func(enabled: bool):
+		_map.show_all_satellites = enabled
+		_refresh_selection()
+	)
+	_configure_software_button(filter)
+	navigation.add_child(filter)
+	_nodes_button = Button.new()
+	_nodes_button.text = "NODES"
+	_nodes_button.custom_minimum_size.x = 62
+	_nodes_button.pressed.connect(func():
+		select_item("node", "MERIDIAN", false)
+		_show_activity(false)
+	)
+	_configure_software_button(_nodes_button)
+	navigation.add_child(_nodes_button)
 	_map = NetworkMap.new()
 	_map.palette_id = palette_id
 	_map.restore_initial_pan(_initial_pan)
 	_map.clip_contents = true
-	_map.custom_minimum_size = Vector2(300, 220)
-	_map.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	# Header and command strip are pinned first; the map takes the exact
+	# remaining rectangle, independent of container minimum-size propagation.
+	_map.custom_minimum_size = Vector2.ZERO
 	_map.selected.connect(_select_map_item)
 	_map.open_requested.connect(_double_open)
 	_map.ambiguous.connect(_open_choices)
 	_map.background_clicked.connect(_deselect_map)
 	topology.add_child(_map)
-	# Exactly one live lamp row and one reserved command row. No status
-	# prose in the topology column; contextual feedback lives on the right.
+	# The software command row closes the recessed screen. The physical
+	# annunciators are a separate retained fascia-mounted instrument.
 	_control_strip = PanelContainer.new()
-	_control_strip.add_theme_stylebox_override("panel",StyleBoxEmpty.new())
+	var strip_style := _software_style("panel_alt","border")
+	strip_style.content_margin_left = 1
+	strip_style.content_margin_right = 1
+	_control_strip.add_theme_stylebox_override("panel",strip_style)
 	topology.add_child(_control_strip)
-	var strip := VBoxContainer.new()
-	strip.add_theme_constant_override("separation", 2)
-	_control_strip.add_child(strip)
+	_controls = HBoxContainer.new()
+	_controls.custom_minimum_size.y = 28
+	_controls.add_theme_constant_override("separation",0)
+	_control_strip.add_child(_controls)
 	_annunciators = Control.new()
 	_annunciators.name = "NetworkAnnunciators"
-	_annunciators.custom_minimum_size = Vector2(0,20)
+	_annunciators.custom_minimum_size = Vector2(0,ANNUNCIATOR_HEIGHT)
 	_annunciators.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	_annunciators.draw.connect(_draw_network_annunciators)
 	_annunciators.resized.connect(_annunciators.queue_redraw)
-	strip.add_child(_annunciators)
-	_controls = HBoxContainer.new()
-	_controls.custom_minimum_size.y = 25
-	strip.add_child(_controls)
-	for slot in [2, 3, 4, 5, 6, 7]:
-		var button := CommandButton.new()
-		button.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-		button.add_theme_font_size_override("font_size", 11)
-		button.command_pressed.connect(func(): command_requested.emit(slot))
-		button.hide()
-		_controls.add_child(button)
-		_command_buttons[slot] = button
-	var panel := PanelContainer.new()
-	panel.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	panel.size_flags_stretch_ratio = 1.0
-	panel.custom_minimum_size.x = 225
-	workspace.add_child(panel)
-	var right := VBoxContainer.new()
+	_workspace_frame.add_child(_annunciators)
+	for caption in FIXED_COMMANDS:
+		_create_pointer_button(caption,_controls)
+	_right_panel = Control.new()
+	_right_panel.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_workspace_frame.add_child(_right_panel)
+	_right_top = VBoxContainer.new()
+	var right := _right_top
 	right.add_theme_constant_override("separation", 4)
-	panel.add_child(right)
-	_label(right, "// REGION / PAN", 12, "muted")
+	_right_panel.add_child(right)
+	_section_heading(right, "REGION / PAN")
 	_pan_overview = PanoramaOverview.new()
 	_pan_overview.map = _map
 	_pan_overview.palette_id = palette_id
-	_pan_overview.custom_minimum_size.y = 52
+	_pan_overview.custom_minimum_size.y = 40
 	_pan_overview.mouse_filter = Control.MOUSE_FILTER_STOP
 	_pan_overview.mouse_default_cursor_shape = Control.CURSOR_HSIZE
 	right.add_child(_pan_overview)
-	var navigation := HBoxContainer.new()
-	right.add_child(navigation)
-	var home := Button.new()
-	home.text = "MERIDIAN"
-	home.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	home.pressed.connect(func(): _map.set_pan(NetworkMap.DEFAULT_PAN))
-	navigation.add_child(home)
-	var filter := Button.new()
-	filter.text = "ALL SAT"
-	filter.toggle_mode = true
-	filter.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	filter.toggled.connect(func(enabled: bool):
-		_map.show_all_satellites = enabled
-		_refresh_selection()
-	)
-	navigation.add_child(filter)
 	_map.pan_changed.connect(func(value: float):
 		# Pan is presentation context, not a selection change. Only a
 		# canceled geometric ambiguity changes the available commands.
@@ -1970,58 +2324,97 @@ func _ready() -> void:
 		pan_changed.emit(value)
 	)
 	_map.resized.connect(_pan_overview.sync_viewport)
-	right.add_child(HSeparator.new())
 	var tabs := HBoxContainer.new()
+	tabs.add_theme_constant_override("separation",4)
 	right.add_child(tabs)
-	_nodes_button = Button.new()
-	_nodes_button.text = "NODES"
-	_nodes_button.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	_nodes_button.pressed.connect(func():
-		select_item("node", "MERIDIAN", false)
-		_show_activity(false)
-	)
-	tabs.add_child(_nodes_button)
 	_inspect_toggle = Button.new()
 	_inspect_toggle.text = "INSPECT"
 	_inspect_toggle.toggle_mode = true
 	_inspect_toggle.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_configure_register_tab(_inspect_toggle,true)
 	_inspect_toggle.pressed.connect(func(): _show_activity(false))
 	tabs.add_child(_inspect_toggle)
 	_activity_toggle = Button.new()
 	_activity_toggle.text = "ACTIVITY"
 	_activity_toggle.toggle_mode = true
 	_activity_toggle.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_configure_register_tab(_activity_toggle,true)
 	_activity_toggle.pressed.connect(func(): _show_activity(true))
 	tabs.add_child(_activity_toggle)
-	# Visible in either INSPECT or ACTIVITY (accepted submission switches
-	# to ACTIVITY). Hidden until an actual command produces a result.
-	_result = _label(right,"",11,"muted")
-	_result.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	_result.custom_minimum_size.x = 0
-	_result.hide()
-	var scroll := ScrollContainer.new()
-	scroll.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	# One recessed software display, with a pinned identity band and a
+	# separately scrolling technical register. No new physical bezels.
+	_inspection_screen = Control.new()
+	_inspection_screen.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_inspection_screen.clip_contents = true
+	_right_panel.add_child(_inspection_screen)
+	_identity = PanelContainer.new()
+	_identity.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	var identity_style := _software_style("active_bg","border")
+	identity_style.content_margin_left = 5
+	identity_style.content_margin_right = 5
+	identity_style.content_margin_top = 3
+	identity_style.content_margin_bottom = 3
+	_identity.add_theme_stylebox_override("panel",identity_style)
+	_inspection_screen.add_child(_identity)
+	var identity_stack := VBoxContainer.new()
+	identity_stack.add_theme_constant_override("separation",1)
+	_identity.add_child(identity_stack)
+	_identity_kind = _label(identity_stack,"",10,"muted")
+	_title = _label(identity_stack,"",15,"text_bright")
+	_identity_status = _label(identity_stack,"",11,"accent")
+	_inspector_scroll = ScrollContainer.new()
+	var scroll := _inspector_scroll
 	scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
-	right.add_child(scroll)
+	_inspection_screen.add_child(scroll)
 	var inspection := VBoxContainer.new()
 	inspection.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	inspection.add_theme_constant_override("separation", 7)
-	var content := VBoxContainer.new()
-	content.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	scroll.add_child(content)
+	inspection.add_theme_constant_override("separation", 4)
+	var content := _scroll_content(scroll)
 	content.add_child(inspection)
 	_inspection_view = inspection
-	_title = _label(inspection, "", 15, "text_bright")
-	_detail = _label(inspection, "", 12, "text")
-	_record = _label(inspection, "", 12, "muted")
-	_preview_label = _label(inspection, "", 12, "text_bright")
+	# Overlapping target choices precede even a long draft or report.
 	_choice = VBoxContainer.new()
 	_choice.hide()
 	inspection.add_child(_choice)
+	_fields_heading = _section_heading(inspection,"")
+	_field_register = VBoxContainer.new()
+	_field_register.add_theme_constant_override("separation",2)
+	inspection.add_child(_field_register)
+	# Bounded reusable native rows; only displayed strings and visibility
+	# change with publications. No per-reading control/style allocation.
+	for i in range(12):
+		var row := HBoxContainer.new()
+		row.add_theme_constant_override("separation",4)
+		_field_register.add_child(row)
+		var key := _label(row,"",10,"muted")
+		key.custom_minimum_size.x = 65
+		key.size_flags_horizontal = Control.SIZE_SHRINK_BEGIN
+		var value := _label(row,"",11,"text_bright")
+		value.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
+		_field_rows.append([row,key,value])
+		row.hide()
+	_detail = _label(inspection, "", 11, "text")
+	_draft_diagram = Control.new()
+	_draft_diagram.name = "DraftRouteDiagram"
+	_draft_diagram.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_draft_diagram.clip_contents = true
+	_draft_diagram.draw.connect(_draw_draft_diagram)
+	_draft_diagram.resized.connect(_draft_diagram.queue_redraw)
+	inspection.add_child(_draft_diagram)
+	_draft_diagram.hide()
+	_preview_label = _label(inspection, "", 11, "text_bright")
 	_access_register = VBoxContainer.new()
 	_access_register.add_theme_constant_override("separation", 2)
 	inspection.add_child(_access_register)
-	_register_heading = _label(inspection, "// ACTIVE NETWORK NODES", 12, "muted")
+	_register_heading = _section_heading(inspection,"// LOCAL ACCESS / RETAINED BRIDGES")
+	_active_nodes_toggle = Button.new()
+	_active_nodes_toggle.toggle_mode = true
+	_active_nodes_toggle.alignment = HORIZONTAL_ALIGNMENT_LEFT
+	_configure_register_tab(_active_nodes_toggle)
+	_active_nodes_toggle.pressed.connect(_toggle_active_nodes)
+	inspection.add_child(_active_nodes_toggle)
+	_active_nodes_toggle.hide()
+	_sync_active_nodes_toggle()
 	_link_register = VBoxContainer.new()
 	_link_register.add_theme_constant_override("separation", 2)
 	inspection.add_child(_link_register)
@@ -2032,76 +2425,170 @@ func _ready() -> void:
 		_show_all_links = enabled
 		_refresh_connections()
 	)
+	_configure_software_button(_all_links_button)
 	inspection.add_child(_all_links_button)
-	_connection_heading = _label(inspection, "// CONNECTIONS", 12, "muted")
+	_connection_heading = _section_heading(inspection,"// CONNECTIONS")
 	_connection_register = VBoxContainer.new()
 	_connection_register.add_theme_constant_override("separation", 2)
 	inspection.add_child(_connection_register)
+	_record_heading = _section_heading(inspection,"// OBSERVATION")
+	_record = _label(inspection,"",11,"muted")
 	_activity_view = VBoxContainer.new()
 	_activity_view.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	content.add_child(_activity_view)
+	_activity_header = VBoxContainer.new()
+	_activity_header.add_theme_constant_override("separation",3)
+	_inspection_screen.add_child(_activity_header)
 	var activity_tabs := HBoxContainer.new()
-	_activity_view.add_child(activity_tabs)
+	activity_tabs.add_theme_constant_override("separation",2)
+	_activity_header.add_child(activity_tabs)
 	_live_button = Button.new()
 	_live_button.text = "LIVE"
 	_live_button.toggle_mode = true
 	_live_button.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_configure_register_tab(_live_button)
 	_live_button.pressed.connect(func(): _show_history(false))
 	activity_tabs.add_child(_live_button)
 	_history_button = Button.new()
 	_history_button.text = "HISTORY"
 	_history_button.toggle_mode = true
 	_history_button.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_configure_register_tab(_history_button)
 	_history_button.pressed.connect(func(): _show_history(true))
 	activity_tabs.add_child(_history_button)
+	_activity_summary = _label(_activity_header,"NO CURRENT OPERATIONS",10,"muted")
 	_live_view = VBoxContainer.new()
 	_live_view.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	_activity_view.add_child(_live_view)
-	_label(_live_view, "// LATEST CONTROL OPERATIONS", 12, "muted")
+	_section_heading(_live_view,"// CONTROL CHAINS")
 	_operation_register = VBoxContainer.new()
 	_operation_register.add_theme_constant_override("separation", 3)
 	_live_view.add_child(_operation_register)
-	_label(_live_view, "// CURRENT EXCHANGES / NOTICES", 12, "muted")
-	_activity = _label(_live_view, "", 12, "accent")
+	_operation_empty = _label(_live_view,"NO RETAINED CHAINS",10,"muted")
+	_section_heading(_live_view,"// EXCHANGES / NOTICES")
+	_exchange_register = VBoxContainer.new()
+	_exchange_register.add_theme_constant_override("separation",3)
+	_live_view.add_child(_exchange_register)
+	_exchange_empty = _label(_live_view,"NO CURRENT EXCHANGES",10,"muted")
 	_history_view = VBoxContainer.new()
 	_history_view.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	_activity_view.add_child(_history_view)
-	_history_range = _label(_history_view, "NO RETAINED EVENTS", 11, "muted")
+	_history_navigation = VBoxContainer.new()
+	_history_navigation.add_theme_constant_override("separation",2)
+	_activity_header.add_child(_history_navigation)
+	_history_range = _label(_history_navigation, "NO RETAINED EVENTS", 10, "muted")
 	var paging := HBoxContainer.new()
-	_history_view.add_child(paging)
+	paging.add_theme_constant_override("separation",2)
+	_history_navigation.add_child(paging)
 	_history_newer = Button.new()
 	_history_newer.text = "NEWER"
 	_history_newer.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_configure_software_button(_history_newer)
 	_history_newer.pressed.connect(func(): _page_history(-1))
 	paging.add_child(_history_newer)
 	_history_older = Button.new()
 	_history_older.text = "OLDER"
 	_history_older.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_configure_software_button(_history_older)
 	_history_older.pressed.connect(func(): _page_history(1))
 	paging.add_child(_history_older)
-	_history_lines = _label(_history_view, "", 12, "text")
-	_history_lines.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	_history_lines.custom_minimum_size.x = 0
+	# Journal is a bounded six-entry projection, not a second event log.
+	_history_view.add_theme_constant_override("separation",3)
+	for i in range(HISTORY_PAGE_SIZE):
+		var card := _new_activity_card(_history_view)
+		card.panel.hide()
+		_history_records.append(card)
+	_history_empty = _label(_history_view,"NO RETAINED EVENTS",11,"muted")
+	# Management and cancel retain their exact commands without displacing
+	# the six permanent software actions.
+	_right_bottom = VBoxContainer.new()
+	_right_bottom.add_theme_constant_override("separation",4)
+	_right_panel.add_child(_right_bottom)
+	_context_controls = HBoxContainer.new()
+	_context_controls.add_theme_constant_override("separation",2)
+	_right_bottom.add_child(_context_controls)
+	for caption in CONTEXT_COMMANDS:
+		_create_pointer_button(caption,_context_controls)
+	_context_controls.hide()
+	_section_heading(_right_bottom,"ROUTE / RECEIPT")
+	_receipt_scroll = ScrollContainer.new()
+	_receipt_scroll.custom_minimum_size.y = 62
+	_receipt_scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
+	_right_bottom.add_child(_receipt_scroll)
+	var receipt_content := _scroll_content(_receipt_scroll)
+	_route_receipt = _label(receipt_content,"NO SELECTED CHAIN",11,"text")
+	_receipt_scope = _label(receipt_content,"",10,"muted")
+	_receipt_scope.hide()
+	_result = _label(receipt_content,"",11,"muted")
+	_result.hide()
+	# Static faceplate redraws on actual geometry changes, not observations,
+	# pan, traffic or pointer hover. Child controls own their own draw lists.
+	for surface in [_topology,_pan_overview,_inspection_screen,_receipt_scroll]:
+		surface.item_rect_changed.connect(queue_redraw)
+	# Text metrics, visibility of management commands, and initial
+	# container settlement can change the true minimum after first entry.
+	# Refit on those changes, without any per-frame layout polling.
+	for section in [_map_header,_control_strip,_right_top,_right_bottom,_identity,_activity_header]:
+		section.minimum_size_changed.connect(_schedule_workspace_fit)
+	item_rect_changed.connect(_schedule_workspace_fit)
+	var parent := get_parent()
+	if parent != null and parent.get_parent() is Shell:
+		var candidate: Shell = parent.get_parent()
+		if candidate.content == parent:
+			_host_shell = candidate
+			_host_shell.resized.connect(_schedule_workspace_fit)
+			_host_shell.fascia.item_rect_changed.connect(_schedule_workspace_fit)
+			_host_shell.alert_strip.item_rect_changed.connect(_schedule_workspace_fit)
+			_host_shell.content.item_rect_changed.connect(_schedule_workspace_fit)
+			_host_shell.buttons[7].item_rect_changed.connect(_schedule_workspace_fit)
+	_fit_workspace()
 	_show_history(false)
 	_show_activity(false)
-	for label in [_title, _detail, _record, _preview_label, _activity]:
+	for label in [_title, _detail, _record, _preview_label]:
 		label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 		label.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 		label.custom_minimum_size.x = 0
 
 func _show_activity(enabled: bool) -> void:
+	var changed: bool = _activity_view.visible != enabled
+	if changed:
+		# A held row must not survive hiding its presentation, even if its
+		# binding happens to be identical when the tab is reopened.
+		var registers: Array = [_link_rows,_access_rows,_connection_rows,_operation_rows]
+		for register in registers:
+			for row in register.values():
+				row.cancel_command_press()
+		for child in _choice.get_children():
+			if child is CommandButton:
+				child.cancel_command_press()
+	if _identity.visible == enabled or _activity_header.visible != enabled:
+		_identity.visible = not enabled
+		_activity_header.visible = enabled
+		_schedule_workspace_fit()
+		_inspector_scroll.scroll_vertical = 0
 	_inspection_view.visible = not enabled
 	_activity_view.visible = enabled
 	_inspect_toggle.set_pressed_no_signal(not enabled)
 	_activity_toggle.set_pressed_no_signal(enabled)
+	if not _snapshot.is_empty():
+		if enabled:
+			_refresh_activity()
+		elif changed:
+			_refresh_inspection_presentation(command_slots())
 
 func _show_history(enabled: bool) -> void:
 	_live_view.visible = not enabled
 	_history_view.visible = enabled
+	_history_navigation.visible = enabled
+	_activity_summary.visible = not enabled
 	_live_button.set_pressed_no_signal(not enabled)
 	_history_button.set_pressed_no_signal(enabled)
+	_inspector_scroll.scroll_vertical = 0
+	_schedule_workspace_fit()
 	if enabled:
 		_refresh_history()
+	elif not _snapshot.is_empty():
+		_refresh_activity()
 
 func _history_index(events: Array) -> int:
 	if events.is_empty():
@@ -2121,28 +2608,29 @@ func _page_history(direction: int) -> void:
 	var next: int = clampi(current - direction * HISTORY_PAGE_SIZE, mini(HISTORY_PAGE_SIZE - 1, events.size() - 1), events.size() - 1)
 	_history_anchor = 0 if next == events.size() - 1 else int(events[next].id)
 	_refresh_history()
+	_inspector_scroll.scroll_vertical = 0
 
 func _refresh_history() -> void:
 	var events: Array = _snapshot.get("events", [])
 	var index: int = _history_index(events)
 	_history_newer.disabled = index < 0 or index == events.size() - 1
 	_history_older.disabled = index < HISTORY_PAGE_SIZE
-	if index < 0:
-		_history_range.text = "NO RETAINED EVENTS"
-		_history_lines.text = "Operator exchanges and acknowledged or uncertain outcomes appear here."
-		return
-	var last: int = maxi(0, index - HISTORY_PAGE_SIZE + 1)
-	_history_range.text = "EVENTS %d-%d / %d" % [events.size() - index, events.size() - last, events.size()]
-	var lines := PackedStringArray()
-	for i in range(index, last - 1, -1):
-		var event: Dictionary = events[i]
-		var action: String = "CONNECT" if event.action == "ENABLED" else ("DISCONNECT" if event.action == "DISABLED" else event.action)
-		var identity: String = event.target if event.uplink.is_empty() else "%s > %s" % [event.uplink, event.target]
+	_history_empty.visible = index < 0
+	var last: int = maxi(0,index-HISTORY_PAGE_SIZE+1)
+	_history_range.text = "NO RETAINED EVENTS" if index < 0 else "EVENTS %d-%d / %d" % [events.size()-index,events.size()-last,events.size()]
+	for slot in range(_history_records.size()):
+		var card: Dictionary = _history_records[slot]
+		var at: int = index-slot
+		card.panel.visible = at >= last and index >= 0
+		if not card.panel.visible:
+			continue
+		var event: Dictionary = events[at]
+		var identity: String = event.target if event.uplink.is_empty() else "%s > %s" % [event.uplink,event.target]
 		if not event.edge.is_empty():
-			identity += " / " + event.edge
+			identity += "\n" + event.edge
 		var reference: String = " #%d" % event.reference if event.reference > 0 else ""
-		lines.append("%s / %s%s\n%s\n%s / %s" % [_stamp(event.time), event.kind, reference, identity, action, event.outcome])
-	_history_lines.text = "\n\n".join(lines)
+		_update_activity_card(card,"%s / %s%s" % [_stamp(event.time),event.kind,reference],identity,_action_caption(event.action)+" / "+event.outcome,_outcome_role(event.outcome))
+		card["event_id"] = event.id
 
 func cancel_drag() -> bool:
 	var main_drag := _map.cancel_drag()
@@ -2176,10 +2664,10 @@ func refresh(snapshot: Dictionary, predictions: Array[Dictionary], earlier: Arra
 						_clear_choices()
 						break
 					continue
-				if candidate.id not in _ids("edge" if candidate.kind == "hop" else candidate.kind) or (candidate.kind == "hop" and _extension_for(candidate.id).is_empty() and not _replacement_for(candidate.id)):
+				if not _contains_id("edge" if candidate.kind == "hop" else candidate.kind,candidate.id) or (candidate.kind == "hop" and _extension_for(candidate.id).is_empty() and not _replacement_for(candidate.id)):
 					_clear_choices()
 					break
-	if selected_id not in _ids(selection_kind):
+	if not _contains_id(selection_kind,selected_id):
 		selection_kind = "node"
 		selected_id = "MERIDIAN"
 	_refresh_selection()
@@ -2246,6 +2734,19 @@ func _draw_network_annunciators() -> void:
 		return
 	InstrumentDraw.draw_compact_annunciator_bank(_annunciators,_annunciator_plans(),true)
 
+func _contains_id(kind: String,id: String) -> bool:
+	match kind:
+		"node":
+			return id == "MERIDIAN" or _snapshot.get("nodes",{}).has(id)
+		"edge":
+			return _snapshot.get("edges",{}).has(id)
+		"bridge":
+			return _snapshot.get("bridges",{}).has(id)
+	for link in _snapshot.get("uplinks",[]):
+		if link.configured and link.id == id:
+			return true
+	return false
+
 func _ids(kind: String) -> Array[String]:
 	var ids: Array[String] = []
 	if kind == "node":
@@ -2265,8 +2766,15 @@ func _ids(kind: String) -> Array[String]:
 	return ids
 
 func select_item(kind: String, id: String, focus: bool = true) -> void:
-	if id not in _ids(kind):
+	if not _contains_id(kind,id):
 		return
+	# A held draft owns its inspection target. Map/row extensions update
+	# the path first; unrelated navigation must not silently move the tail.
+	if not _selection.is_empty():
+		var expected_kind := "edge" if _selection.has("managed_edge") else "node"
+		var expected_id: String = _selection.get("managed_edge",_selection.path.nodes[-1])
+		if kind != expected_kind or id != expected_id:
+			return
 	_clear_choices()
 	if kind == "node" and id != _connection_owner:
 		_show_all_links = false
@@ -2296,12 +2804,13 @@ func _select_map_item(kind: String, id: String) -> void:
 	if kind == "hop":
 		_activate_connection_row(id)
 		return
-	if kind != "node" or id not in _ids(kind):
+	if kind != "node" or not _contains_id(kind,id):
 		return
-	select_item(kind, id, false)
-	_show_activity(false)
 	if _selection.is_empty():
+		select_item(kind, id, false)
+		_show_activity(false)
 		return
+	# An ineligible map click cannot displace the actual construction tail.
 	var extensions := _extensions_to(id)
 	if not extensions.is_empty():
 		# Prefer nominal edge capacity (VHF over HF), even if the prefix
@@ -2313,8 +2822,8 @@ func _select_map_item(kind: String, id: String) -> void:
 				return ar > br
 			return a < b)
 		_append_hop(extensions[0])
-		_refresh_selection()
-		selection_changed.emit()
+		select_item("node", _selection.path.nodes[-1], false)
+		_show_activity(false)
 
 func _double_open(id: String) -> void:
 	if not _selection.is_empty() or id == "MERIDIAN" or not _snapshot.get("nodes", {}).has(id):
@@ -2410,7 +2919,8 @@ func _refresh_access_register() -> void:
 			var button := CommandButton.new()
 			button.alignment = HORIZONTAL_ALIGNMENT_LEFT
 			button.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
-			button.add_theme_font_size_override("font_size",11)
+			button.clip_text = true
+			_configure_software_button(button)
 			var captured: String = key
 			button.command_pressed.connect(func(): _switch_access(captured))
 			_access_register.add_child(button)
@@ -2420,7 +2930,7 @@ func _refresh_access_register() -> void:
 		row.text = "%s%s / %d B/s / %s" % ["ACCESS " if current else "USE ",access.binding.uplink,_access_rate(access)," > ".join(PackedStringArray(access.path.nodes))]
 		row.disabled = current
 		row.set_meta("access",access.duplicate(true))
-		row.set_command_binding([] if current else [access,_selection.duplicate(true)])
+		row.set_command_binding([] if current else [access,_selection])
 	_access_register.visible = not entries.is_empty()
 
 func _switch_access(key: String) -> void:
@@ -2463,7 +2973,7 @@ func _open_choices(candidates: Array) -> void:
 	_choices = candidates.duplicate(true)
 	_choice_binding = _selection.duplicate(true)
 	_show_activity(false)
-	_label(_choice,"// SELECT OVERLAPPING TARGET",11,"muted")
+	_section_heading(_choice,"// SELECT TARGET")
 	for i in range(_choices.size()):
 		var item: Dictionary = _choices[i]
 		var caption: String = "%s / %s" % [item.kind.to_upper(), item.id]
@@ -2471,17 +2981,20 @@ func _open_choices(candidates: Array) -> void:
 			caption = "%s / %s" % [item.access.binding.uplink, " > ".join(PackedStringArray(item.access.path.nodes))]
 		elif item.kind == "edge" or item.kind == "hop":
 			var edge: Dictionary = _snapshot.edges.get(item.id, {})
-			caption += " / %s - %s" % [edge.get("a", "?"), edge.get("b", "?")]
+			caption = "%s\n%s > %s" % [edge.get("band",item.id),edge.get("a","?"),edge.get("b","?")]
 		var button := CommandButton.new()
 		button.text = caption
 		button.alignment = HORIZONTAL_ALIGNMENT_LEFT
 		button.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
-		button.add_theme_font_size_override("font_size",11)
+		button.clip_text = true
+		_configure_software_button(button)
 		var index := i+1
 		button.command_pressed.connect(func(): _choose_target(index))
 		button.set_command_binding([item,_choice_binding])
 		_choice.add_child(button)
 	_choice.show()
+	# Explicit operator action only; do not steal scroll on publications.
+	_inspector_scroll.scroll_vertical = 0
 	_sync_command_buttons()
 	selection_changed.emit()
 
@@ -2504,14 +3017,19 @@ func _choose_target(index: int) -> void:
 		_refresh_selection()
 		selection_changed.emit()
 		return
-	if candidate.id not in _ids("edge" if candidate.kind == "hop" else candidate.kind):
+	if not _contains_id("edge" if candidate.kind == "hop" else candidate.kind,candidate.id):
 		_refresh_selection()
 		selection_changed.emit()
 		return
-	if candidate.kind == "hop":
+	# Even a stale or non-actionable choice must restore the ordinary
+	# command bank after the chooser was dismissed.
+	if candidate.kind == "hop" and (not _extension_for(candidate.id).is_empty() or _replacement_for(candidate.id)):
 		_activate_connection_row(candidate.id)
-	else:
+	elif candidate.kind == "node" and (_selection.is_empty() or not _extensions_to(candidate.id).is_empty()):
 		_select_map_item(candidate.kind, candidate.id)
+	else:
+		_refresh_selection()
+		selection_changed.emit()
 
 func has_preview() -> bool:
 	return not _selection.is_empty()
@@ -2565,6 +3083,13 @@ func _refresh_link_register() -> void:
 	if overview:
 		var active := _active_nodes()
 		var ids := active.keys()
+		_active_nodes_count = ids.size()
+		_register_heading.hide()
+		_active_nodes_toggle.show()
+		_sync_active_nodes_toggle()
+		if not _active_nodes_expanded:
+			_link_register.hide()
+			return
 		ids.sort()
 		for id in ids:
 			entries["N/" + id] = {"kind": "node", "id": id, "text": "%s / %s" % [id, active[id]]}
@@ -2581,9 +3106,11 @@ func _refresh_link_register() -> void:
 				related = related or selected_id in [hop[1], hop[2]]
 			if related:
 				entries["B/" + key] = {"kind": "bridge", "id": key, "text": "BR %s / %s" % [bridge.binding.uplink, "INTENT" if bridge.activation == "ACTIVE_INTENT" else bridge.activation]}
-	_register_heading.text = "// ACTIVE NETWORK NODES" if overview else "// LOCAL ACCESS / RETAINED BRIDGES"
-	_register_heading.visible = not entries.is_empty()
-	_link_register.visible = not entries.is_empty()
+	_register_heading.visible = not overview and not entries.is_empty()
+	_active_nodes_toggle.visible = overview
+	if overview:
+		_sync_active_nodes_toggle()
+	_link_register.visible = not entries.is_empty() and (not overview or _active_nodes_expanded)
 
 	for key in _link_rows.keys():
 		if not entries.has(key):
@@ -2599,23 +3126,25 @@ func _refresh_link_register() -> void:
 			button.alignment = HORIZONTAL_ALIGNMENT_LEFT
 			button.toggle_mode = true
 			button.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
-			button.add_theme_font_size_override("font_size", 11)
+			button.clip_text = true
+			_configure_software_button(button)
 			var kind: String = entry.kind
 			var id: String = entry.id
 			button.command_pressed.connect(func(): _inspect_register_item(kind, id))
 			_link_register.add_child(button)
 			_link_rows[key] = button
 		var row = _link_rows[key]
-		_link_register.move_child(row, index)
+		if row.get_index() != index:
+			_link_register.move_child(row, index)
 		index += 1
-		row.text = entry.text
+		if row.text != entry.text:
+			row.text = entry.text
 		row.disabled = entry.kind.is_empty()
 		row.set_pressed_no_signal(selection_kind == entry.kind and selected_id == entry.id)
 		row.set_command_binding([] if row.disabled else [entry.kind, entry.id])
 
 # Node-local register: inspection selects the precise edge record; BUILD
-# lists destinations (including offscreen sites) and appends only the chosen
-# compatible hop. The row target is stable across telemetry refreshes.
+# exposes only latest-hop alternatives. The row target is stable across telemetry refreshes.
 func _connection_status(edge: Dictionary) -> String:
 	var operation: Dictionary = edge.connection.operation
 	if not operation.is_empty():
@@ -2645,14 +3174,14 @@ func _refresh_connections() -> void:
 				continue
 			var other: String = edge.b if edge.a == owner else edge.a
 			if not _selection.is_empty():
-				if _extension_for(id).is_empty() and not _replacement_for(id):
+				if not _replacement_for(id):
 					continue
 			elif not _show_all_links and not edge.configured and edge.connection.operation.is_empty() and edge.connection.configuration.is_empty():
 				continue
 			var band: String = edge.get("band",id)
-			var caption := "%s / %s / %s" % [other, band, _connection_status(edge)]
+			var caption := "%s / %s\n%s" % [other,band,_connection_status(edge)]
 			if not _selection.is_empty():
-				caption = ("LAST HOP / USE %s / %d B/s" % [band,edge.rate]) if _replacement_for(id) else ("%s / %s / %d B/s" % [other,band,edge.rate])
+				caption = "USE %s / %d B/s" % [band,edge.rate]
 			entries[id] = {"target": other, "text": caption, "build": not _selection.is_empty(), "owner": owner}
 	for key in _connection_rows.keys():
 		if not entries.has(key):
@@ -2666,17 +3195,19 @@ func _refresh_connections() -> void:
 			var button := CommandButton.new()
 			button.alignment = HORIZONTAL_ALIGNMENT_LEFT
 			button.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
-			button.add_theme_font_size_override("font_size", 11)
+			button.clip_text = true
+			_configure_software_button(button)
 			var key: String = id
 			button.command_pressed.connect(func(): _activate_connection_row(key))
 			_connection_register.add_child(button)
 			_connection_rows[id] = button
 		var row = _connection_rows[id]
-		row.text = entry.text
-		row.set_command_binding([id, entry.owner, entry.build, _selection.duplicate(true)])
+		if row.text != entry.text:
+			row.text = entry.text
+		row.set_command_binding([id, entry.owner, entry.build, _selection])
 	_connection_register.visible = not entries.is_empty()
 	_connection_heading.visible = not entries.is_empty()
-	_connection_heading.text = "// NEXT HOPS / BAND OVERRIDES" if not _selection.is_empty() else "// CONNECTIONS / %s" % owner
+	_connection_heading.text = "// LAST HOP / OVERRIDE" if not _selection.is_empty() else "// CONNECTIONS / %s" % owner
 
 func _activate_connection_row(id: String) -> void:
 	var edge: Dictionary = _snapshot.edges.get(id, {})
@@ -2700,57 +3231,384 @@ func _activate_connection_row(id: String) -> void:
 
 # These are latest retained model outcomes, not an invented event history.
 # Selecting a row inspects its actual source and exposes CANCEL OP if active.
+# Flat software records; allocated only when a live identity enters or
+# leaves the bounded projection. Journal slots are created once.
+func _new_activity_card(parent: Control, clickable: bool = false) -> Dictionary:
+	var panel := PanelContainer.new()
+	panel.add_theme_stylebox_override("panel",_software_style("background","border"))
+	parent.add_child(panel)
+	var content := VBoxContainer.new()
+	content.add_theme_constant_override("separation",1)
+	panel.add_child(content)
+	var title: Label = _label(content,"",10,"muted")
+	var identity := _label(content,"",11,"text_bright")
+	var status := _label(content,"",10,"text")
+	var meter := ProgressBar.new()
+	meter.custom_minimum_size.y = 4
+	meter.show_percentage = false
+	meter.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	meter.add_theme_stylebox_override("background",_software_style("panel_alt","border"))
+	meter.add_theme_stylebox_override("fill",_software_style("accent","accent"))
+	content.add_child(meter)
+	meter.hide()
+	var card := {"panel":panel,"title":title,"identity":identity,"status":status,"meter":meter}
+	if clickable:
+		var button := CommandButton.new()
+		button.alignment = HORIZONTAL_ALIGNMENT_LEFT
+		_configure_software_button(button)
+		content.add_child(button)
+		card["button"] = button
+	return card
+
+func _outcome_role(outcome: String) -> String:
+	if outcome in ["UNCERTAIN","INTERRUPTED","NO ACK","NO REPLY","REJECTED","FAILED"]:
+		return "warning"
+	if outcome in ["ACTIVE","COMPLETE","ACKNOWLEDGED","ACCEPTED","REACHABLE"]:
+		return "accent"
+	return "text"
+
+func _action_caption(action: String) -> String:
+	return "CONNECT" if action=="ENABLED" else ("DISCONNECT" if action=="DISABLED" else action)
+
+func _update_activity_card(card: Dictionary, title: String, identity: String, status: String, role: String = "text", progress: float = -1.0) -> void:
+	card.title.text = title
+	card.identity.text = identity
+	card.identity.visible = not identity.is_empty()
+	card.status.text = status
+	var ink := Palettes.color(palette_id,role)
+	if card.status.get_theme_color("font_color") != ink:
+		card.status.add_theme_color_override("font_color",ink)
+	card.meter.visible = progress >= 0.0
+	if progress >= 0.0:
+		card.meter.value = clampf(progress,0.0,1.0)*100.0
+
+func _remove_activity_card(register: Control, card: Dictionary) -> void:
+	register.remove_child(card.panel)
+	card.panel.queue_free()
+
 func _refresh_operations() -> void:
 	var entries := {}
+	var order: Array = []
 	for chain in _snapshot.chains:
 		entries[chain.binding.uplink] = chain
-	for key in _operation_rows.keys():
-		if not entries.has(key):
-			var old: Button = _operation_rows[key]
-			_operation_register.remove_child(old)
-			old.queue_free()
-			_operation_rows.erase(key)
+		if chain.status=="ACTIVE":
+			order.append(chain.binding.uplink)
 	for uplink in entries:
+		if uplink not in order:
+			order.append(uplink)
+	for key in _operation_cards.keys():
+		if not entries.has(key):
+			_remove_activity_card(_operation_register,_operation_cards[key])
+			_operation_cards.erase(key)
+			_operation_rows.erase(key)
+	var index := 0
+	for uplink in order:
 		var chain: Dictionary = entries[uplink]
-		if not _operation_rows.has(uplink):
-			var button := CommandButton.new()
-			button.alignment = HORIZONTAL_ALIGNMENT_LEFT
-			button.add_theme_font_size_override("font_size", 11)
-			button.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
+		if not _operation_cards.has(uplink):
+			var card := _new_activity_card(_operation_register,true)
+			var button: CommandButton = card.button
 			var key: String = uplink
-			button.command_pressed.connect(func(): select_item("uplink", key))
-			_operation_register.add_child(button)
+			button.command_pressed.connect(func(): _inspect_register_item("uplink",key))
+			_operation_cards[uplink] = card
 			_operation_rows[uplink] = button
+		var card: Dictionary = _operation_cards[uplink]
+		if card.panel.get_index()!=index:
+			_operation_register.move_child(card.panel,index)
+		index += 1
 		var outcome: String = chain.status
-		if outcome == "UNCERTAIN":
-			outcome = "UNCERTAIN / ACK NOT CONFIRMED"
 		var target: String = chain.path.nodes[-1]
-		var row = _operation_rows[uplink]
-		row.text = "%s > %s\n%s / %d/%d / %s" % [uplink, target, chain.desired, chain.next_index, chain.path.edges.size(), outcome]
-		row.disabled = uplink not in _ids("uplink")
-		row.set_command_binding([] if row.disabled else [uplink, chain.id])
-		row.add_theme_color_override("font_color", Palettes.color(palette_id, "warning" if chain.status in ["UNCERTAIN", "INTERRUPTED"] else "text_bright"))
+		var steps: int = chain.path.edges.size()
+		var status := "%s / %d/%d HOPS" % [outcome,chain.next_index,steps]
+		if outcome=="UNCERTAIN":
+			status += "\nACK NOT CONFIRMED"
+		var fraction := float(chain.next_index)/steps if outcome=="ACTIVE" and steps>0 else -1.0
+		_update_activity_card(card,"%s #%d" % [_action_caption(chain.desired),chain.id],"%s > %s" % [uplink,target],status,_outcome_role(outcome),fraction)
+		var row: CommandButton = card.button
+		row.text = "INSPECT "+str(uplink)
+		row.disabled = not _selection.is_empty() or not _contains_id("uplink",uplink)
+		row.set_command_binding([] if row.disabled else [uplink,chain.id])
+	_operation_empty.visible = entries.is_empty()
 
-func _sync_command_buttons() -> void:
-	var commands := command_slots()
-	# OPEN is the primary node action. Keep legacy contextual slot identities
-	# (including BUILD and REMOVE), but put OPEN first in the pointer strip.
-	var open_button: Control = _command_buttons[6]
-	var primary: bool = commands.get(6, {}).get("action") == "open_node"
-	var desired_index := 0 if primary else 4
-	if open_button.get_index() != desired_index:
-		_controls.move_child(open_button, desired_index)
+# Transfer meters are the current frame's byte progress, not estimated
+# completion of a route or an end-to-end remote request. Waiting/transit
+# are textual states; a queued request has no fabricated byte progress.
+func _exchange_entries() -> Dictionary:
+	var entries := {}
+	for tr in _snapshot.get("control_pending",[]):
+		var key := "C/%s/%d" % [tr.uplink,tr.sequence]
+		var edge: Dictionary = _snapshot.edges.get(tr.edge,{})
+		var endpoints: String = "%s <> %s" % [edge.a,edge.b] if not edge.is_empty() else str(tr.edge)
+		var moving: bool = tr.phase in ["TX","RX"] and tr.total>0
+		var detail: String = "%s / %d/%d B" % [tr.phase,tr.bytes,tr.total] if moving else str(tr.phase)
+		entries[key] = ["CONTROL #%d / TRY %d" % [tr.sequence,tr.attempt],str(tr.uplink)+"\n"+endpoints,detail,"accent",float(tr.bytes)/tr.total if moving else -1.0]
+	for tr in _snapshot.get("pending",[]):
+		var key := "X/%s/%d" % [tr.uplink,tr.sequence]
+		var moving: bool = tr.phase in ["TX","RX"] and tr.total>0
+		var detail: String = "%s / %d/%d B" % [tr.phase,tr.bytes,tr.total] if moving else str(tr.phase)
+		if tr.phase=="WAIT REPLY":
+			detail += " / %.1f s" % tr.reply_wait_seconds
+		entries[key] = ["%s #%d" % [tr.kind,tr.sequence],"%s > %s" % [tr.uplink,tr.target],detail,"accent",float(tr.bytes)/tr.total if moving else -1.0]
+	for target in _snapshot.get("queued_queries",[]):
+		entries["Q/"+str(target)] = ["STATUS",str(target),"QUEUED","muted",-1.0]
+	for target in _snapshot.get("queued_verifies",[]):
+		entries["V/"+str(target)] = ["VERIFY",str(target),"QUEUED","muted",-1.0]
+	for target in _snapshot.get("query_notices",{}):
+		entries["N/"+str(target)] = ["NOTICE",str(target),str(_snapshot.query_notices[target]),"text",-1.0]
+	return entries
+
+func _refresh_exchanges() -> void:
+	var entries := _exchange_entries()
+	for key in _exchange_rows.keys():
+		if not entries.has(key):
+			_remove_activity_card(_exchange_register,_exchange_rows[key])
+			_exchange_rows.erase(key)
+	var index := 0
+	for key in entries:
+		if not _exchange_rows.has(key):
+			_exchange_rows[key] = _new_activity_card(_exchange_register)
+		var card: Dictionary = _exchange_rows[key]
+		if card.panel.get_index()!=index:
+			_exchange_register.move_child(card.panel,index)
+		index += 1
+		var entry: Array = entries[key]
+		_update_activity_card(card,entry[0],entry[1],entry[2],entry[3],entry[4])
+	_exchange_empty.visible = entries.is_empty()
+
+func _refresh_activity() -> void:
+	if _snapshot.is_empty():
+		return
+	var chains := {}
+	for chain in _snapshot.chains:
+		if chain.status=="ACTIVE":
+			chains[chain.binding.uplink] = true
+	var control: Array = _snapshot.control_pending
+	var pending: Array = _snapshot.pending
+	var queued: int = _snapshot.queued_queries.size()+_snapshot.get("queued_verifies",[]).size()
+	var count: int = chains.size()+pending.size()+queued
+	for tr in control:
+		if not chains.has(tr.uplink):
+			count += 1
+	var caption := "ACTIVITY %d" % count if count>0 else ("ACTIVITY *" if not _snapshot.get("events",[]).is_empty() or not _snapshot.chains.is_empty() or not _snapshot.query_notices.is_empty() else "ACTIVITY")
+	if _activity_toggle.text!=caption:
+		_activity_toggle.text = caption
+	if not _activity_view.visible:
+		return
+	if _history_view.visible:
+		_refresh_history()
+	else:
+		_activity_summary.text = "%d CHAINS / %d EXCHANGES\n%d QUEUED" % [chains.size(),control.size()+pending.size(),queued]
+		_refresh_operations()
+		_refresh_exchanges()
+
+# Cheap immutable styles, constructed once per native button/page.
+# No render targets or per-publication theme construction.
+func _software_style(fill: String, border: String) -> StyleBoxFlat:
+	var style := Palettes.style(palette_id,fill,border)
+	style.content_margin_left = 3
+	style.content_margin_right = 3
+	style.content_margin_top = 1
+	style.content_margin_bottom = 1
+	return style
+
+func _configure_software_button(button: Button, primary: bool = false) -> void:
+	button.add_theme_font_size_override("font_size",14 if primary else 11)
+	button.clip_text = true
+	button.add_theme_stylebox_override("normal",_software_style("accent" if primary else "panel_alt","border_bright" if primary else "border"))
+	button.add_theme_stylebox_override("hover",_software_style("accent" if primary else "active_bg","text_bright" if primary else "border_bright"))
+	button.add_theme_stylebox_override("pressed",_software_style("active_bg","accent"))
+	button.add_theme_stylebox_override("hover_pressed",_software_style("active_bg","text_bright"))
+	button.add_theme_stylebox_override("disabled",_software_style("background","border"))
+	button.add_theme_color_override("font_color",Palettes.color(palette_id,"background" if primary else "text_bright"))
+	button.add_theme_color_override("font_hover_color",Palettes.color(palette_id,"background" if primary else "text_bright"))
+	for role in ["font_pressed_color","font_hover_pressed_color","font_focus_color"]:
+		button.add_theme_color_override(role,Palettes.color(palette_id,"text_bright"))
+	button.add_theme_color_override("font_disabled_color",Palettes.color(palette_id,"muted"))
+
+func _create_pointer_button(caption: String, parent: HBoxContainer) -> void:
+	var button := CommandButton.new()
+	button.text = caption
+	button.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	if caption == "BUILD":
+		button.size_flags_stretch_ratio = 1.5
+		button.toggle_mode = true
+	_configure_software_button(button,caption == "BUILD")
+	if parent == _controls:
+		# One continuous software strip; only a shared vertical separator per slot.
+		for state in ["normal","hover","pressed","hover_pressed","disabled"]:
+			var style: StyleBoxFlat = button.get_theme_stylebox(state).duplicate()
+			style.set_border_width_all(0)
+			style.border_width_left = 0 if caption == FIXED_COMMANDS[0] else 1
+			style.border_color = Palettes.color(palette_id,"border")
+			style.content_margin_top = 2
+			style.content_margin_bottom = 2
+			button.add_theme_stylebox_override(state,style)
+	button.disabled = true
+	button.command_pressed.connect(_emit_pointer_command.bind(caption))
+	if caption == "BUILD":
+		# Even a rejected held release must not leave the cap latched.
+		button.pressed.connect(func(): button.set_pressed_no_signal(not _selection.is_empty() and not _selection.has("managed_edge")))
+	parent.add_child(button)
+	_fixed_buttons[caption] = button
+	button.visible = caption in FIXED_COMMANDS
+
+func _emit_pointer_command(caption: String) -> void:
+	var slot: int = _pointer_slots.get(caption,-1)
+	if slot >= 0:
+		command_requested.emit(slot)
+
+func _sync_command_buttons(commands: Dictionary = {}) -> void:
+	if commands.is_empty():
+		commands = command_slots()
+	_command_buttons.clear()
+	_pointer_slots.clear()
+	for slot in commands:
+		var command: Dictionary = commands[slot]
+		var caption: String = command.caption
+		if command.action in ["prev","next","kind","add_hop"] or not _fixed_buttons.has(caption):
+			continue
+		_pointer_slots[caption] = slot
+		_command_buttons[slot] = _fixed_buttons[caption]
+	var latched: bool = not _selection.is_empty() and not _selection.has("managed_edge")
+	# Toggling BUILD off uses the same validated CANCEL command as BACK.
+	if latched and commands.get(7,{}).get("action") == "clear":
+		_pointer_slots["BUILD"] = 7
+	var has_context := false
+	for caption in _fixed_buttons:
+		var button: CommandButton = _fixed_buttons[caption]
+		var slot: int = _pointer_slots.get(caption,-1)
+		var enabled := slot >= 0
+		button.visible = caption in FIXED_COMMANDS or enabled
+		button.disabled = not enabled
+		button.set_command_binding([slot,commands[slot],selection_kind,selected_id] if enabled else [])
+		if caption in CONTEXT_COMMANDS and enabled:
+			has_context = true
+	_fixed_buttons["BUILD"].set_pressed_no_signal(latched)
+	if _context_controls.visible != has_context:
+		_context_controls.visible = has_context
+		_schedule_workspace_fit()
 	_choice.visible = not _choices.is_empty()
-	for slot in _command_buttons:
-		var button = _command_buttons[slot]
-		var command: Dictionary = commands.get(slot, {})
-		# Navigation/selection remains available through the map and softkeys.
-		if command.get("action", "") in ["prev", "next", "kind", "add_hop"]:
-			command = {}
-		button.visible = not command.is_empty()
-		button.disabled = command.is_empty()
-		button.text = command.get("caption", "")
-		button.set_command_binding([] if command.is_empty() else [command, selection_kind, selected_id])
+
+func _refresh_route_receipt() -> void:
+	var matching: Dictionary = {}
+	var target := selected_id
+	for chain in _snapshot.get("chains",[]):
+		var same: bool = (selection_kind=="uplink" and chain.binding.uplink==target) or (selection_kind=="node" and chain.path.nodes[-1]==target) or (selection_kind=="edge" and target in chain.path.edges)
+		if not same:
+			continue
+		# Chain IDs are monotonic even for commands admitted in the same
+		# simulated second. Prefer active, then the actual latest admission.
+		if matching.is_empty() or (chain.status=="ACTIVE" and matching.status!="ACTIVE") or ((chain.status=="ACTIVE")==(matching.status=="ACTIVE") and int(chain.id)>int(matching.id)):
+			matching = chain
+	var role := "text"
+	if not _selection.is_empty():
+		_route_receipt.text = "%s > %s\nDRAFT / %d NEW HOPS" % [_selection.binding.uplink,_selection.path.nodes[-1],_selection.path.edges.size()-int(_selection.get("prefix_count",0))]
+		role = "accent"
+	elif not matching.is_empty():
+		_route_receipt.text = "%s > %s\n%s / %s %d/%d" % [matching.binding.uplink,matching.path.nodes[-1],_action_caption(matching.desired),matching.status,matching.next_index,matching.path.edges.size()]
+		role = _outcome_role(matching.status)
+	elif selection_kind=="node" and _snapshot.nodes.has(target):
+		_route_receipt.text = "%s / %s" % [target,_snapshot.nodes[target].status]
+	else:
+		_route_receipt.text = "NO SELECTED CHAIN"
+	var ink := Palettes.color(palette_id,role)
+	if _route_receipt.get_theme_color("font_color")!=ink:
+		_route_receipt.add_theme_color_override("font_color",ink)
+
+# The B2.1 shell reserves 116 logical pixels for the ordinary workspace
+# and a 108-pixel footer plate. The page plate fills the eight-unit gap,
+# but live content must still end at the ordinary workspace bottom.
+func _schedule_workspace_fit() -> void:
+	if _workspace_fit_pending:
+		return
+	_workspace_fit_pending = true
+	_fit_workspace.call_deferred()
+
+func _fit_rect(control: Control, rect: Rect2) -> void:
+	# Apply real extents, not a cached requested rectangle. Minimum sizes
+	# may have changed since the previous container settlement.
+	if control.size != rect.size:
+		control.size = rect.size
+	if control.position != rect.position:
+		control.position = rect.position
+
+func _fit_workspace() -> void:
+	_workspace_fit_pending = false
+	if not is_inside_tree() or not is_instance_valid(_workspace_frame):
+		return
+	var face := Rect2(Vector2.ZERO,size)
+	var live := face.grow(-WORKSPACE_INSET)
+	if is_instance_valid(_host_shell):
+		# Use the actual host, not the physical window or guessed scaling.
+		var to_page := get_global_transform().affine_inverse()
+		var shell_rect: Rect2 = to_page * _host_shell.get_global_rect()
+		var footer: Rect2 = to_page * _host_shell.fascia.get_global_rect()
+		var alerts: Rect2 = to_page * _host_shell.alert_strip.get_global_rect()
+		var workspace: Rect2 = to_page * _host_shell.content.get_global_rect()
+		var rail: Rect2 = to_page * _host_shell.buttons[7].get_global_rect()
+		if shell_rect.has_area() and footer.position.y > shell_rect.position.y:
+			var bottom := minf(footer.position.y,alerts.position.y)
+			face = Rect2(shell_rect.position,Vector2(shell_rect.size.x,bottom-shell_rect.position.y))
+			var first := face.position+Vector2(WORKSPACE_INSET,WORKSPACE_INSET)
+			var last := Vector2(minf(face.end.x-WORKSPACE_INSET,rail.position.x-SIDE_KEY_CLEARANCE),minf(bottom-WORKSPACE_INSET,workspace.end.y))
+			live = Rect2(first,(last-first).max(Vector2.ZERO))
+	if face != _face_rect:
+		_face_rect = face
+		queue_redraw()
+	if not live.has_area():
+		return
+	_fit_rect(_workspace_frame,live)
+	var extent := _workspace_frame.size
+	var right_width := minf(INSPECTOR_WIDTH,maxf(0.0,extent.x-COLUMN_GAP))
+	var map_width := maxf(0.0,extent.x-COLUMN_GAP-right_width)
+	# Reserve the fascia-mounted lamp bank first, within the existing
+	# MFD clearance. Only the screen ends above it; the inspector keeps
+	# its full height. The recess painter follows the shorter topology.
+	var screen_height := maxf(0.0,extent.y-ANNUNCIATOR_HEIGHT-SCREEN_LAMP_GAP)
+	_fit_rect(_topology,Rect2(Vector2.ZERO,Vector2(map_width,screen_height)))
+	_fit_rect(_annunciators,Rect2(0,extent.y-ANNUNCIATOR_HEIGHT,map_width,ANNUNCIATOR_HEIGHT))
+	_fit_rect(_right_panel,Rect2(Vector2(map_width+COLUMN_GAP,0),Vector2(right_width,extent.y)))
+
+	# Pin the two software banks independently; neither the map nor a
+	# long inspector register can push CONNECT/BUILD out of the screen.
+	_fit_rect(_map_header,Rect2(0,0,map_width,_map_header.get_combined_minimum_size().y))
+	var strip_height := _control_strip.get_combined_minimum_size().y
+	_fit_rect(_control_strip,Rect2(0,screen_height-strip_height,map_width,strip_height))
+	var map_top := _map_header.size.y
+	var map_bottom := _control_strip.position.y
+	_fit_rect(_map,Rect2(0,map_top,map_width,maxf(0.0,map_bottom-map_top)))
+
+	# Both right-hand fixed sections keep their natural font-derived
+	# heights. The middle inspection/activity display alone scrolls.
+	_fit_rect(_right_top,Rect2(0,0,right_width,_right_top.get_combined_minimum_size().y))
+	var receipt_height := _right_bottom.get_combined_minimum_size().y
+	_fit_rect(_right_bottom,Rect2(0,extent.y-receipt_height,right_width,receipt_height))
+	var inspect_top := _right_top.size.y+4.0
+	var inspect_bottom := _right_bottom.position.y-4.0
+	var display_height := maxf(0.0,inspect_bottom-inspect_top)
+	_fit_rect(_inspection_screen,Rect2(0,inspect_top,right_width,display_height))
+	var identity_height := 0.0
+	if _identity.visible:
+		identity_height = _identity.get_combined_minimum_size().y
+		_fit_rect(_identity,Rect2(0,0,right_width,identity_height))
+		identity_height += 4.0
+	elif _activity_header.visible:
+		identity_height = _activity_header.get_combined_minimum_size().y
+		_fit_rect(_activity_header,Rect2(0,0,right_width,identity_height))
+		identity_height += 4.0
+	_fit_rect(_inspector_scroll,Rect2(0,identity_height,right_width,maxf(0.0,display_height-identity_height)))
+
+func _fascia_rect(control: Control) -> Rect2:
+	return get_global_transform().affine_inverse() * control.get_global_rect()
+
+func _draw() -> void:
+	if diagnostic_omit_fascia or not is_instance_valid(_topology) or not _face_rect.has_area():
+		return
+	# Match the installed B2.1 shell plate across the shared boundary.
+	var face := Palettes.color(palette_id,"panel").lerp(Palettes.color(palette_id,"panel_alt"),0.45)
+	draw_rect(_face_rect,face)
+	for surface in [_topology,_pan_overview,_inspection_screen,_receipt_scroll]:
+		var lip := 3.0 if surface == _topology else 2.0
+		Recess.draw_recess(self,_fascia_rect(surface).grow(lip+1.0),palette_id,lip,true)
 
 func cycle_selection(direction: int) -> void:
 	var ids := _ids(selection_kind)
@@ -2772,15 +3630,19 @@ func _stamp(seconds: int) -> String:
 func _refresh_selection() -> void:
 	if _snapshot.is_empty():
 		return
+	var capture: NetworkMap.Profiler = _map.draw_profiler_source.call() if _map.draw_profiler_source.is_valid() else null
+	if capture != null:
+		capture.begin_scope("ui.network_selection_refresh")
 	_access_options = _access_to(selected_id) if selection_kind == "node" and _selection.is_empty() else (_management_access() if selection_kind == "edge" and _selection.is_empty() else [])
 	var building: bool = not _selection.is_empty()
-	var overview: bool = not building and selection_kind == "node" and selected_id == "MERIDIAN"
 	_nodes_button.disabled = building
-	_title.visible = not building and not overview
-	_detail.visible = not building and not overview
-	_record.visible = not building and not overview
-	_preview_label.visible = not overview
-	_map.preview_prefix_count = int(_selection.get("prefix_count", 0))
+	_mode_label.text = "BUILD" if building else "INSPECT"
+	_title.visible = true
+	_preview_label.visible = building
+	var context: Array = [selection_kind,selected_id,building]
+	if _inspection_context != context:
+		_inspection_context = context
+		_inspector_scroll.scroll_vertical = 0
 	_map.preview_edges = [] if _selection.is_empty() else _selection.path.edges.duplicate()
 	_map.preview_nodes = [] if _selection.is_empty() else _selection.path.nodes.duplicate()
 	_map.eligible_edges.clear()
@@ -2796,14 +3658,17 @@ func _refresh_selection() -> void:
 			elif _replacement_for(edge_id):
 				_map.eligible_edges.append(edge_id)
 	_map.refresh(_snapshot,_predictions,selection_kind,selected_id,_earlier_predictions)
-	_sync_command_buttons()
-	_refresh_link_register()
-	_refresh_access_register()
-	_refresh_connections()
-	_refresh_operations()
+	var commands := command_slots()
+	if capture != null:
+		capture.begin_scope("ui.network_register_refresh")
+	_sync_command_buttons(commands)
+	_refresh_route_receipt()
+	if _inspection_view.visible:
+		_refresh_inspection_presentation(commands)
+	_refresh_activity()
 	_refresh_network_annunciators()
-	if _history_view.visible:
-		_refresh_history()
+	if capture != null:
+		capture.end_scope()
 	# Stationary overview marks depend on directory and size, not pan.
 	var ground_key: Array = []
 	for id in _snapshot.nodes:
@@ -2812,118 +3677,203 @@ func _refresh_selection() -> void:
 	if ground_key != _pan_ground_key:
 		_pan_ground_key = ground_key
 		_pan_overview.invalidate_ground()
+	if capture != null:
+		capture.end_scope()
+
+# Only materialize the currently displayed technical register. Command
+# authority, selection, map, receipt and activity count stay current above.
+func _refresh_inspection_presentation(commands: Dictionary) -> void:
+	_refresh_link_register()
+	_refresh_access_register()
+	_refresh_connections()
 	var now: int = _snapshot.now
 	var latency_unit: float = _snapshot.get("latency_unit_seconds", 1.0)
-	var pending: Array = _snapshot.pending
-	var activity := PackedStringArray()
-	for tr in _snapshot.control_pending:
-		activity.append("%s %s / %s %d/%d B" % [tr.uplink,tr.edge,tr.phase,tr.bytes,tr.total])
-	_preview_label.text = "SELECT NODE / OPEN SERVICES / BUILD ROUTES" if _selection.is_empty() else "CONTROL ACCESS: %s\n%s\nSELECT DESTINATION FROM %s" % [_selection.binding.uplink, " > ".join(PackedStringArray(_selection.path.nodes)), _selection.path.nodes[-1]]
-	if _selection.is_empty() and selection_kind == "node" and selected_id != "MERIDIAN" and _access_options.is_empty():
-		_preview_label.text = "OPEN / NO CONFIRMED BUILD ACCESS" if _snapshot.nodes[selected_id].definition.forward else "OPEN / ENDPOINT — NO FORWARDING"
-	if building and not _selection.has("managed_edge"):
+	var draft_preview: Dictionary = {}
+	var building: bool = not _selection.is_empty()
+	var preview_text := ""
+	if building:
 		var tail: String = _selection.path.nodes[-1]
-		if not _snapshot.nodes[tail].definition.forward:
-			_preview_label.text = "CONTROL ACCESS: %s\n%s\nENDPOINT REACHED / NO FORWARDING" % [_selection.binding.uplink, " > ".join(PackedStringArray(_selection.path.nodes))]
+		if _selection.has("managed_edge"):
+			preview_text = "MANAGE SELECTED CONNECTION"
+		elif not _snapshot.nodes[tail].definition.forward:
+			preview_text = "ENDPOINT REACHED / NO FORWARDING"
 		elif _map.eligible_nodes.is_empty():
-			_preview_label.text += "\nNO AVAILABLE ONWARD CONTACTS"
-	if _selection.has("managed_edge"):
-		_preview_label.text = "CONTROL ACCESS: %s\n%s\nTARGET: %s" % [_selection.binding.uplink, " > ".join(PackedStringArray(_selection.path.nodes)), _selection.managed_edge]
-	if not _selection.is_empty() and preview_provider.is_valid():
-		var preview: Dictionary = preview_provider.call(_selection.binding.uplink, _selection.path.nodes, _selection.path.edges)
-		if not preview.is_empty():
-			var path: Dictionary = preview.path
-			_preview_label.text += "\n%d B/s / %.1f s / WINDOW %s" % [path.rate, float(path.latency) * latency_unit, "PERSISTENT" if preview.remaining < 0 else "%d s" % preview.remaining]
-			for step in preview.steps:
-				_preview_label.text += "\n%s / %s%s" % [step.edge, step.state, "" if step.contact_available else " / NO CONTACT"]
-			if preview.native_busy:
-				_preview_label.text += "\nNATIVE TRANSFER BUSY"
-		elif not _selection.path.edges.is_empty():
-			_preview_label.text += "\nINVALID SELECTION"
+			preview_text = "NO AVAILABLE ONWARD CONTACTS"
+		else:
+			preview_text = "SELECT NEXT HOP FROM "+tail
+		if preview_provider.is_valid():
+			draft_preview = preview_provider.call(_selection.binding.uplink,_selection.path.nodes,_selection.path.edges)
+			if not draft_preview.is_empty():
+				var path: Dictionary = draft_preview.path
+				preview_text += "\n%d B/s / %.1f s\nWINDOW %s" % [path.rate,float(path.latency)*latency_unit,_window_text(draft_preview.remaining)]
+				if draft_preview.native_busy:
+					preview_text += "\nNATIVE TRANSFER BUSY"
+			elif not _selection.path.edges.is_empty():
+				preview_text += "\nINVALID SELECTION"
+	_refresh_draft_diagram(draft_preview)
 	if not _selection.is_empty() and readiness_provider.is_valid():
 		for slot in [4, 5, 6]:
-			var command: Dictionary = command_slots().get(slot, {})
+			var command: Dictionary = commands.get(slot, {})
 			if command.get("action") != "submit":
 				continue
 			var reason: String = readiness_provider.call(command.preview)
-			_preview_label.text += "\n%s / %s" % [command.caption, "READY TO SUBMIT" if reason.is_empty() else reason]
-	for transaction in pending:
-		var progress := "%d/%d B" % [transaction.bytes,transaction.total]
-		if transaction.phase == "WAIT REPLY":
-			progress = "%.1f s" % transaction.reply_wait_seconds
-		activity.append("%s > %s / %s\n%s %s" % [transaction.uplink, transaction.target,transaction.kind,transaction.phase,progress])
-	if activity.is_empty() and not pending.is_empty():
-		activity.append("NETWORK / %d ACTIVE EXCHANGES" % pending.size())
-	for target in _snapshot.queued_queries:
-		activity.append("%s / STATUS QUEUED" % target)
-	for target in _snapshot.get("queued_verifies", []):
-		activity.append("%s / VERIFY QUEUED" % target)
-	for target in _snapshot.query_notices:
-		activity.append("%s / %s" % [target, _snapshot.query_notices[target]])
-	_activity.text = "NO CURRENT EXCHANGES" if activity.is_empty() else "\n\n".join(activity)
-	var control_pending: Array = _snapshot.control_pending
-	var queued_queries: Array = _snapshot.queued_queries
-	var queued_verifies: Array = _snapshot.get("queued_verifies", [])
-	var active_count: int = control_pending.size() + pending.size() + queued_queries.size() + queued_verifies.size()
-	_activity_toggle.text = "ACTIVITY %d" % active_count if active_count > 0 else ("ACTIVITY *" if not _snapshot.get("events", []).is_empty() or not _snapshot.chains.is_empty() or not _snapshot.query_notices.is_empty() else "ACTIVITY")
+			preview_text += "\n%s / %s" % [command.caption, "READY TO SUBMIT" if reason.is_empty() else reason]
+	if _preview_label.text != preview_text:
+		_preview_label.text = preview_text
+	_refresh_inspector(now,latency_unit)
+
+# The identity band and compact field register share the same software
+# recess. Status text identifies the observed condition, never a hidden
+# remote failure; candidate and verified routes remain separate.
+func _set_inspector(kind: String, title: String, status: String, role: String, heading: String, fields: Array, detail: String = "", record: String = "") -> void:
+	_identity_kind.text = kind
+	_title.text = title
+	_identity_status.text = status
+	var status_ink := Palettes.color(palette_id,role)
+	if _identity_status.get_theme_color("font_color") != status_ink:
+		_identity_status.add_theme_color_override("font_color",status_ink)
+	_fields_heading.text = heading
+	_fields_heading.visible = not fields.is_empty()
+	_field_register.visible = not fields.is_empty()
+	for i in range(_field_rows.size()):
+		var row: Array = _field_rows[i]
+		var shown := i < fields.size()
+		row[0].visible = shown
+		if shown:
+			row[1].text = fields[i][0]
+			row[2].text = fields[i][1]
+	_detail.text = detail
+	_detail.visible = not detail.is_empty()
+	_record.text = record
+	_record.visible = not record.is_empty()
+	_record_heading.visible = _record.visible
+
+# One retained native CanvasItem for the ordered draft. A square denotes
+# the pinned prefix; a hollow diamond and +N denote proposed instruction.
+# Band is explicit text, not a second meaning for the map's line pattern.
+func _refresh_draft_diagram(preview: Dictionary) -> void:
+	var rows: Array = []
+	if not _selection.is_empty():
+		var nodes: Array = _selection.path.nodes
+		var edges: Array = _selection.path.edges
+		var prefix: int = _selection.get("prefix_count",0)
+		var steps: Array = preview.get("steps",[])
+		rows.append(["MERIDIAN","","LOCAL",false])
+		rows.append([nodes[0],_selection.binding.uplink,"PINNED ACCESS",false])
+		for i in range(edges.size()):
+			var edge: Dictionary = _snapshot.edges.get(edges[i],{})
+			var proposed := i >= prefix
+			var state: String = "PROPOSED" if proposed else "PINNED"
+			if i < steps.size():
+				state = str(steps[i].state)
+				if not steps[i].contact_available:
+					state += " / NO CONTACT"
+			var tag := "+%d" % (i+1-prefix) if proposed else "PIN"
+			rows.append([nodes[i+1],str(edge.get("band","SAT")),tag+" / "+state,proposed])
+	_draft_diagram.visible = not rows.is_empty()
+	if rows != _draft_rows:
+		_draft_rows = rows
+		_draft_diagram.custom_minimum_size.y = rows.size()*29.0
+		_draft_diagram.queue_redraw()
+
+func _draw_draft_diagram() -> void:
+	var font: Font = _draft_diagram.get_theme_default_font()
+	var bright := Palettes.color(palette_id,"text_bright")
+	var muted := Palettes.color(palette_id,"muted")
+	var accent := Palettes.color(palette_id,"accent")
+	var border := Palettes.color(palette_id,"border")
+	for i in range(_draft_rows.size()):
+		var row: Array = _draft_rows[i]
+		var y := 10.0+29.0*i
+		var ink := accent if row[3] else bright
+		var p := Vector2(9,y)
+		if i>0:
+			_draft_diagram.draw_line(p-Vector2(0,25),p-Vector2(0,4),border,1.0)
+		if row[3]:
+			_draft_diagram.draw_polyline(PackedVector2Array([p+Vector2(0,-4),p+Vector2(4,0),p+Vector2(0,4),p+Vector2(-4,0),p+Vector2(0,-4)]),ink,1.3,true)
+		else:
+			_draft_diagram.draw_rect(Rect2(p-Vector2(3,3),Vector2(6,6)),ink)
+		_draft_diagram.draw_string(font,Vector2(20,y+4),str(row[0]),HORIZONTAL_ALIGNMENT_LEFT,-1,12,ink)
+		if not str(row[1]).is_empty():
+			var band_width := font.get_string_size(str(row[1]),HORIZONTAL_ALIGNMENT_LEFT,-1,10).x
+			_draft_diagram.draw_string(font,Vector2(_draft_diagram.size.x-4-band_width,y+4),str(row[1]),HORIZONTAL_ALIGNMENT_LEFT,-1,10,muted)
+		_draft_diagram.draw_string(font,Vector2(20,y+16),str(row[2]),HORIZONTAL_ALIGNMENT_LEFT,-1,10,muted)
+
+func _window_text(seconds: int) -> String:
+	return "PERSISTENT" if seconds < 0 else "%d s" % seconds
+
+func _refresh_inspector(now: int, latency_unit: float) -> void:
+	if not _selection.is_empty():
+		var tail: String = _selection.path.nodes[-1]
+		var count: int = _selection.path.edges.size()-int(_selection.get("prefix_count",0))
+		var kind := "CONNECTION MANAGEMENT" if _selection.has("managed_edge") else "ROUTE CONSTRUCTION"
+		_set_inspector(kind,tail,"%d NEW HOPS" % count,"accent","// CONTROL PATH",[])
+		_fields_heading.visible = true
+		return
 	if selection_kind == "edge":
 		var edge: Dictionary = _snapshot.edges[selected_id]
-		_title.text = "%s / %s <-> %s" % [selected_id,edge.a,edge.b]
-		_detail.text = "%s / %s\nNOMINAL CAPACITY %d B/s / HOP %.1f s" % ["CONFIRMED" if edge.configured else "NOT CONFIRMED","PREDICTED AVAILABLE" if edge.predicted else "OUTSIDE WINDOW",edge.rate,float(edge.latency) * latency_unit]
-		if edge.remaining > 0:
-			_detail.text += " / LOS %d s" % edge.remaining
 		var record: Dictionary = edge.connection.configuration
 		var operation: Dictionary = edge.connection.operation
-		_record.text = "OBSERVED %s / INTENT %s" % [record.get("observed", "UNKNOWN"),record.get("desired", "--")]
+		var fields: Array = [["BAND",str(edge.get("band",selected_id))],["CAPACITY","%d B/s" % edge.rate],["HOP LATENCY","%.1f s" % (float(edge.latency)*latency_unit)],["CONTACT","PREDICTED" if edge.predicted else "OUTSIDE WINDOW"],["WINDOW",_window_text(edge.remaining) if edge.predicted else "--"],["OBSERVED",str(record.get("observed","UNKNOWN"))],["INTENT",str(record.get("desired","--"))]]
 		if not operation.is_empty():
-			_record.text += " / " + operation.phase
+			fields.append(["OPERATION",str(operation.phase)])
+		_set_inspector("CONNECTION", "%s ↔ %s" % [edge.a,edge.b], "CONFIGURATION CONFIRMED" if edge.configured else "NOT CONFIRMED","accent" if edge.configured else "muted","// CONNECTION RECORD",fields)
 	elif selection_kind == "bridge":
 		var bridge: Dictionary = _snapshot.bridges[selected_id]
-		_title.text = "%s / LOCAL BRIDGE / %s" % [bridge.binding.uplink,bridge.activation]
 		var hops := PackedStringArray([bridge.binding.target])
 		for hop in bridge.orbital_hops:
 			hops.append("%s > %s" % [hop[1],hop[2]])
-		_detail.text = " / ".join(hops)
-		_record.text = "LOCAL DISCONNECT/REMOVE RETAINS SHARED REMOTE CONNECTIONS"
+		_set_inspector("LOCAL BRIDGE",bridge.binding.uplink,str(bridge.activation),"accent","// RETAINED PATH",[["TARGET",bridge.binding.target]]," / ".join(hops),"LOCAL DISCONNECT/REMOVE RETAINS SHARED REMOTE CONNECTIONS")
 	elif selection_kind == "uplink":
 		for link in _snapshot.uplinks:
 			if link.id == selected_id:
-				_title.text = "%s / %s" % [link.id,link.target]
-				_detail.text = "%s / CAPACITY %d B/s" % [link.state,link.rate]
+				var fields: Array = [["TARGET",str(link.target)],["CAPACITY","%d B/s" % link.rate],["TRANSFER","ACTIVE" if link.busy else "IDLE"]]
+				var detail := ""
 				if link.id == "SAT-LR":
-					_detail.text += "\nPAIRED SAT-01/02 / HOP %.1f s" % (float(link.get("latency", 2)) * latency_unit)
-				_record.text = "APPLICATION TRANSFER ACTIVE" if link.busy else "NO ACTIVE APPLICATION TRANSFER"
+					detail = "PAIRED SAT-01/02 / HOP %.1f s" % (float(link.get("latency",2))*latency_unit)
+				_set_inspector("LOCAL UPLINK","%s / %s" % [link.id,link.target],str(link.state),"accent" if link.linked else "muted","// LOCAL SESSION",fields,detail)
+				break
 	elif selected_id == "MERIDIAN":
-		_title.text = "MERIDIAN / LOCAL UPLINK REGISTER"
-		var lines := PackedStringArray()
+		var fields: Array = []
+		var linked := 0
 		for link in _snapshot.uplinks:
-			if not link.configured:
-				lines.append("%s / %s" % [link.id, link.state])
-		_detail.text = "\n".join(lines)
-		_record.text = "Normal external service is separate.\nSelect a known node or connection."
+			fields.append([str(link.id),str(link.state)])
+			if link.linked:
+				linked += 1
+		_set_inspector("LOCAL STATION","MERIDIAN","%d LINKED UPLINKS" % linked,"accent" if linked>0 else "muted","// LOCAL UPLINKS",fields,"" if not fields.is_empty() else "NO LOCAL UPLINK READINGS")
 	else:
 		var node: Dictionary = _snapshot.nodes[selected_id]
-		_title.text = "%s / %s / %s" % [selected_id,node.definition.get("orbit_class", node.definition.kind),node.status]
 		var path: Dictionary = node.path if node.status == "REACHABLE" else node.candidate
-		var route := "NO CONFIGURED ROUTE"
-		if not path.is_empty():
-			route = "%s > %s\n%s %d B/s / %.1f s" % [path.uplink," > ".join(PackedStringArray(path.nodes)),"VERIFIED" if node.status == "REACHABLE" else "CANDIDATE",path.rate,float(path.latency) * latency_unit]
-		var window := "PERSISTENT" if node.remaining < 0 else "%d s" % node.remaining
-		_detail.text = route + "\nWINDOW %s" % [window if not path.is_empty() else "--"]
-		if node.definition.has("orbital_id"):
+		var kind: String = str(node.definition.get("orbit_class",node.definition.kind))
+		var orbital: bool = node.definition.has("orbital_id")
+		var fields: Array = []
+		if orbital:
+			var prediction_found := false
 			for contact in _predictions:
-				if contact.id == selected_id:
-					_detail.text += "\nPRED %s %d s" % ["LOS" if contact.visible else "AOS", contact.seconds_remaining if contact.visible else contact.seconds_to_start]
+				if not contact.is_empty() and contact.id == selected_id:
+					fields.append(["PRED LOS" if contact.visible else "PRED AOS","%d s" % (contact.seconds_remaining if contact.visible else contact.seconds_to_start)])
+					prediction_found = true
 					break
-		if _snapshot.get("authored_layout",false) and node.definition.get("orbit_class","") == "LEO":
-			var in_map: bool = _snapshot.get("leo_coverage",{}).has(selected_id)
-			_detail.text += "\nPREDICTED COVERAGE: " + ("IN REGION" if in_map else "OUTSIDE REGION")
+			if not prediction_found:
+				fields.append(["PREDICTION","NO PRED"])
+			if _snapshot.get("authored_layout",false) and node.definition.get("orbit_class","") == "LEO":
+				fields.append(["COVERAGE","IN REGION" if _snapshot.get("leo_coverage",{}).has(selected_id) else "OUTSIDE REGION"])
+		fields.append(["ROUTE","VERIFIED" if node.status == "REACHABLE" else ("CANDIDATE" if not path.is_empty() else "NONE")])
+		fields.append(["UPLINK",str(path.get("uplink","--"))])
+		fields.append(["CAPACITY","%d B/s" % path.rate if not path.is_empty() else "--"])
+		fields.append(["LATENCY","%.1f s" % (float(path.latency)*latency_unit) if not path.is_empty() else "--"])
+		fields.append(["WINDOW",_window_text(node.remaining) if not path.is_empty() else "--"])
+		fields.append(["FORWARD","YES" if node.definition.forward else "NO"])
+		fields.append(["BUILD ACCESS","AVAILABLE" if not _access_options.is_empty() else "UNAVAILABLE"])
+		var detail := " > ".join(PackedStringArray(path.nodes)) if not path.is_empty() else ""
 		var age := "--" if node.verified_at < 0 else "%d s ago" % maxi(0,now-int(node.verified_at))
-		_record.text = "LAST VERIFIED %s" % age
+		var record := "LAST VERIFIED %s" % age
 		if not node.report.is_empty():
-			_record.text += " / REPORT %s %d s AGO\n%s\nISS %s / RX %s" % [node.equipment_observation.quality,maxi(0,now-int(node.report.received_at)),node.report.text.replace("\n"," / "),_stamp(node.report.issued_at),_stamp(node.report.received_at)]
+			record += "\nREPORT %s / %d s AGO\n%s\nISS %s / RX %s" % [node.equipment_observation.quality,maxi(0,now-int(node.report.received_at)),node.report.text,_stamp(node.report.issued_at),_stamp(node.report.received_at)]
 		else:
-			_record.text += "\nNO STATUS REPORT RECEIVED"
+			record += "\nNO STATUS REPORT RECEIVED"
+		var role := "accent" if node.status == "REACHABLE" else ("warning" if node.status in ["STALE","NO REPLY","NO ROUTE"] else "muted")
+		_set_inspector(kind,selected_id,str(node.status),role,"// ROUTE / ACCESS",fields,detail,record)
 
 # The provisional schematic supports an explicit ordered selection from
 # a chosen local uplink. It never picks another satellite automatically.
@@ -2983,14 +3933,27 @@ func selection_action(action: String) -> void:
 				_selection.path.nodes.pop_back()
 				selection_kind = "node"
 				selected_id = _selection.path.nodes[-1]
+				_connection_owner = selected_id
 		"submitted":
-			_show_history(false)
-			_show_activity(true)
 			if not _selection.is_empty():
-				selection_kind = "uplink"
-				selected_id = _selection.binding.uplink
+				if _selection.has("managed_edge"):
+					# Explicit edge management retains its existing operation view.
+					_show_history(false)
+					_show_activity(true)
+					selection_kind = "uplink"
+					selected_id = _selection.binding.uplink
+				else:
+					# Keep the accepted destination and pan; the real chain
+					# remains visible in the lower receipt and ACTIVITY.
+					selection_kind = "node"
+					selected_id = _selection.path.nodes[-1]
+					_connection_owner = selected_id
 			_selection.clear()
 		"clear":
+			if not _selection.is_empty() and not _selection.has("managed_edge") and selection_kind == "node":
+				selection_kind = "node"
+				selected_id = _selection.path.nodes[int(_selection.get("prefix_count",0))]
+				_connection_owner = selected_id
 			_selection.clear()
 	_refresh_selection()
 	selection_changed.emit()
@@ -3042,6 +4005,10 @@ func command_slots() -> Dictionary:
 		slots[3] = {"caption":"CANCEL OP","action":"cancel_chain","target":active.binding.uplink,"id":active.id}
 		return slots
 	if not _selection.is_empty():
+		# Construction navigates through explicit eligible map targets and
+		# exact-band rows, not unrelated PREV/NEXT inspection targets.
+		slots.erase(0)
+		slots.erase(1)
 		slots.erase(2)
 		if not _selection.has("managed_edge") and _selection.path.edges.size() > int(_selection.get("prefix_count", 0)):
 			slots[2] = {"caption":"UNDO","action":"undo","preview":_selection.duplicate(true)}
@@ -3075,4 +4042,25 @@ func command_slots() -> Dictionary:
 func show_result(result: Dictionary) -> void:
 	_result.text = result.message
 	_result.visible = not _result.text.is_empty()
+	_receipt_scope.visible = _result.visible
+	# Capture the context at receipt time, not the next selected object.
+	# Acceptance is only a local command response, never a remote ACK.
+	var scope := selected_id
+	# Managed submission may move inspection to its uplink; use the
+	# actual accepted chain identity to recover the original destination.
+	if result.get("chain_id",0)>0:
+		for chain in _snapshot.get("chains",[]):
+			if chain.id==result.chain_id:
+				scope = chain.path.nodes[-1]
+				break
+	_receipt_scope.text = ("ACCEPTED" if result.accepted else "REJECTED")+" / "+scope if _result.visible else ""
 	_result.add_theme_color_override("font_color",Palettes.color(palette_id,"accent" if result.accepted else "warning"))
+	_receipt_scroll.scroll_vertical = 0
+	if _result.visible:
+		_reveal_command_response.call_deferred()
+
+func _reveal_command_response() -> void:
+	# Reveal the response heading after the native layout settles. This
+	# is command-driven only; telemetry must never steal manual scroll.
+	if is_inside_tree() and _receipt_scope.visible:
+		_receipt_scroll.ensure_control_visible(_receipt_scope)

@@ -1,0 +1,7 @@
+﻿Windows render comparison / complete=True / shared tier=NetworkProfile / backend status=not_requested / thread status=not_requested
+Baseline c33c1a5bec6965ef0a779da78547fc6fd333c401
+Candidate c33c1a5bec6965ef0a779da78547fc6fd333c401
+GPU counter source: none
+candidate idle omit= 1x frozen=False repeat=1: 54,12 FPS / p50 17,67 ms / p95 19,76 ms / p99 59,03 ms / draws 227,0 / traffic frames 0
+candidate reconstructed omit= 1x frozen=False repeat=1: 46,69 FPS / p50 20,17 ms / p95 22,80 ms / p99 71,49 ms / draws 262,8 / traffic frames 0
+candidate reconstructed omit= 5x frozen=False repeat=1: 35,76 FPS / p50 20,28 ms / p95 73,63 ms / p99 77,27 ms / draws 264,5 / traffic frames 0

@@ -65,6 +65,10 @@ var _event_sequence := 0
 var _adjacency: Dictionary = {}
 var _prediction_time := -1
 var _prediction_cache: Dictionary = {}
+# Derived immutable reading templates and exact half-open forecast intervals.
+# Neither is authoritative, persisted, nor returned by reference.
+var _edge_reading_definitions: Dictionary = {}
+var _projected_prediction_intervals: Dictionary = {}
 # Presentation only: one compact known-geometry projection per timestamp.
 var _coverage_time := -1
 var _coverage_cache: Dictionary = {}
@@ -127,12 +131,19 @@ func _rebuild_route_index() -> void:
 	_adjacency.clear()
 	_zero_edge_bytes.clear()
 	_permanent_ground_edges.clear()
+	_edge_reading_definitions.clear()
+	_projected_prediction_intervals.clear()
 	_ground_scope_cache.clear()
 	for node in _directory.nodes:
 		_adjacency[node] = []
 	for id in _directory.edges:
 		var edge: Dictionary = _directory.edges[id]
 		_zero_edge_bytes[id] = 0
+		var reading_definition := {}
+		for field in edge:
+			if field != "projected_windows":
+				reading_definition[field] = edge[field]
+		_edge_reading_definitions[id] = reading_definition.duplicate(true)
 		if ConnectionRecords.edge_kind(_directory, id) == "GROUND" and edge.windows.is_empty() and not edge.has("orbital_id") and not edge.has("crosslink"):
 			_permanent_ground_edges[id] = true
 		_adjacency[edge.a].append(id)
@@ -142,12 +153,37 @@ func _rebuild_route_index() -> void:
 	_prediction_cache.clear()
 	_clear_path_cache()
 
+# The authored projected schedule is immutable until directory replacement.
+# Retain a forward interval only while its exact contact state is unchanged.
+# A backwards query, end/AOS boundary or replaced catalogue recomputes.
+# Continuous/no-contact schedules have no future transition.
+func _projected_remaining(id: String, definition: Dictionary, now: int) -> int:
+	var retained: Array = _projected_prediction_intervals.get(id, [])
+	if not retained.is_empty() and now >= int(retained[0]) and (int(retained[2]) == -1 or now < int(retained[1])):
+		return int(retained[1])-now if int(retained[2]) == 1 else int(retained[3])
+	var contact := Catalogue.contact_at(definition.projected_windows,now,Catalogue.Baseline.SCENARIO_PHASE_OFFSET)
+	if not contact.has_contact or contact.continuous:
+		var remaining := -1 if contact.continuous else 0
+		_projected_prediction_intervals[id] = [now,0,-1,remaining]
+		return remaining
+	if contact.visible:
+		_projected_prediction_intervals[id] = [now,int(contact.end),1,0]
+		return int(contact.seconds_remaining)
+	_projected_prediction_intervals[id] = [now,int(contact.start),0,0]
+	return 0
+
 func _predicted_remaining(id: String, now: int) -> int:
+	if _permanent_ground_edges.has(id):
+		return -1
 	if _prediction_time != now:
 		_prediction_time = now
 		_prediction_cache.clear()
 	if not _prediction_cache.has(id):
-		_prediction_cache[id] = Infrastructure.remaining_for(_directory.edges.get(id, {}), _known_catalogue, now)
+		var definition: Dictionary = _directory.edges.get(id, {})
+		if definition.has("projected_windows") and definition.has("orbital_id") and not definition.has("crosslink") and _known_catalogue != null and not _known_catalogue.protocol_id(definition.orbital_id).is_empty():
+			_prediction_cache[id] = _projected_remaining(id,definition,now)
+		else:
+			_prediction_cache[id] = Infrastructure.remaining_for(definition, _known_catalogue, now)
 	return int(_prediction_cache[id])
 
 func _predicted_edge(id: String, now: int) -> bool:
@@ -1449,8 +1485,14 @@ func _better(target: String, a: Dictionary, b: Dictionary, kind: String) -> bool
 	return _key(a) < _key(b)
 
 func _best(target: String, kind: String = "VERIFY", verified_only: bool = false, free_only: bool = false, require_fit: bool = false, exclude_inflight: bool = false) -> Dictionary:
+	return _best_from_paths(target, _paths(target), kind, verified_only, free_only, require_fit, exclude_inflight)
+
+# The complete planner ordering remains the command authority. Observation
+# callers can reuse the same local candidate list and short-circuit a pure
+# existence check without ranking routes that cannot change the boolean.
+func _best_from_paths(target: String, paths: Array[Dictionary], kind: String = "VERIFY", verified_only: bool = false, free_only: bool = false, require_fit: bool = false, exclude_inflight: bool = false, first_eligible: bool = false) -> Dictionary:
 	var best: Dictionary = {}
-	for path in _paths(target):
+	for path in paths:
 		if verified_only and not _verified(target, path):
 			continue
 		if exclude_inflight and _path_in_flight(path):
@@ -1459,6 +1501,8 @@ func _best(target: String, kind: String = "VERIFY", verified_only: bool = false,
 			continue
 		if require_fit and _cooldown(target, path):
 			continue
+		if first_eligible:
+			return path
 		if _better(target, path, best, kind):
 			best = path
 	return best
@@ -1478,13 +1522,16 @@ func _path_in_flight(path: Dictionary) -> bool:
 func _can_verify(id: String) -> bool:
 	return not id in _manual and not _best(id, "VERIFY", false, false, true, true).is_empty()
 
-func _can_query(id: String) -> bool:
+func _query_waiting(id: String) -> bool:
 	if id in _queries:
-		return false
+		return true
 	for transaction in _pending.values():
 		if transaction.target == id and transaction.kind == "STATUS":
-			return false
-	return not _best(id, "STATUS", true, false, true).is_empty()
+			return true
+	return false
+
+func _can_query(id: String) -> bool:
+	return not _query_waiting(id) and not _best(id, "STATUS", true, false, true).is_empty()
 
 func service_rejection(action: String, id: String) -> String:
 	if not _directory.nodes.has(id):
@@ -2146,6 +2193,24 @@ func _status_observation(record: Dictionary) -> Dictionary:
 	return {"quality": "CURRENT" if _now < int(report.valid_until) else "STALE",
 		"report": report}
 
+# COMMS needs only the latest successful operator exchange per column.
+# Ignore automatic probes, canceled jobs and partial transfers. The bounded
+# event log survives navigation and restore without another history store.
+func comms_exchange_readings() -> Dictionary:
+	var result := {"pending": pending_exchange_readings()}
+	for i in range(_events.size() - 1, -1, -1):
+		var event: Dictionary = _events[i]
+		var received: bool = event.kind == "REMOTE" and event.outcome == "RECEIVED"
+		var acknowledged: bool = event.kind in ["STATUS", "VERIFY"] and event.outcome == "ACKNOWLEDGED"
+		if not received and not acknowledged:
+			continue
+		var key := "last_download" if event.action == "DOWNLOAD" else "last_exchange"
+		if not result.has(key):
+			result[key] = event.duplicate()
+			if result.has("last_exchange") and result.has("last_download"):
+				break
+	return result
+
 ## Detached progress only; COMMS does not need route searches or topology.
 func pending_exchange_readings() -> Array[Dictionary]:
 	var progress: Array[Dictionary] = []
@@ -2167,14 +2232,17 @@ func known_remote_node(id: String) -> bool:
 
 # One status classifier for full registers, terminal and map. The map can
 # omit candidate ranking when no evidence exists or a verified route wins.
-func _node_route_summary(id: String, full: bool = true) -> Dictionary:
+func _node_route_summary(id: String, paths: Array[Dictionary], full: bool = true) -> Dictionary:
 	var record: Dictionary = _records[id]
 	if not full and record.evidence.is_empty():
 		return {"status": "KNOWN", "verified_at": -1, "path": {}, "candidate": {}}
-	var candidate := _best(id) if full else {}
-	var verified_path := _best(id, "VERIFY", true)
-	if not full and verified_path.is_empty():
-		candidate = _best(id)
+	# _better ranks verified paths ahead of every unverified path for
+	# VERIFY. The overall winner is therefore also the verified-only
+	# winner when verified; there is no need to rank the same list twice.
+	var candidate := _best_from_paths(id, paths)
+	var verified_path: Dictionary = candidate if not candidate.is_empty() and _verified(id, candidate) else {}
+	if not full and not verified_path.is_empty():
+		candidate = {}
 	var latest := -1
 	var last_outcome := "KNOWN"
 	var outcome_at := -1
@@ -2202,7 +2270,14 @@ func _node_route_summary(id: String, full: bool = true) -> Dictionary:
 
 func _node_reading(id: String, full: bool = true) -> Dictionary:
 	var record: Dictionary = _records[id]
-	var route := _node_route_summary(id, full)
+	# One ephemeral list for this coherent reading, never cached across
+	# commands/publications or handed out in the detached result.
+	var query_waiting := _query_waiting(id)
+	var paths: Array[Dictionary] = []
+	if full or not record.evidence.is_empty() or not query_waiting:
+		paths = _paths(id)
+	var route := _node_route_summary(id, paths, full)
+	var can_query := not query_waiting and not _best_from_paths(id, paths, "STATUS", true, false, true, false, true).is_empty()
 	var status: String = route.status
 	var latest: int = route.verified_at
 	var candidate: Dictionary = route.candidate
@@ -2211,13 +2286,13 @@ func _node_reading(id: String, full: bool = true) -> Dictionary:
 	if not full:
 		return {"definition": _directory.nodes[id].duplicate(true), "status": status,
 			"path": verified_path.duplicate(true), "report": record.report.duplicate(true),
-			"equipment_observation": observation, "can_query": _can_query(id)}
+			"equipment_observation": observation, "can_query": can_query}
 	return {"definition": _directory.nodes[id].duplicate(true), "status": status,
 		"verified_at": latest, "path": verified_path.duplicate(true), "candidate": candidate.duplicate(true),
 		"report": record.report.duplicate(true),
 		"route_observations": _route_observations(id), "equipment_observation": observation,
 		"services": {"STATUS": {"configuration": "ON DEMAND", "data_quality": observation.quality}},
-		"can_verify": _can_verify(id), "can_query": _can_query(id),
+		"can_verify": not id in _manual and not _best_from_paths(id, paths, "VERIFY", false, false, true, true, true).is_empty(), "can_query": can_query,
 		"remaining": _remaining(verified_path if status == "REACHABLE" else candidate)}
 
 # Detached drawing-only projection. Retain all known node identities and
@@ -2246,7 +2321,10 @@ func map_readings() -> Dictionary:
 		profiler.begin_scope("network.map_readings")
 	var nodes := {}
 	for id in _directory.nodes:
-		var route := _node_route_summary(id, false)
+		var paths: Array[Dictionary] = []
+		if not _records[id].evidence.is_empty():
+			paths = _paths(id)
+		var route := _node_route_summary(id, paths, false)
 		nodes[id] = {"definition": _directory.nodes[id].duplicate(true),
 			"status": route.status, "path": route.path.duplicate(true)}
 	var edges := {}
@@ -2317,23 +2395,26 @@ func remote_node_reading(id: String, expanded_log: bool = false) -> Dictionary:
 func readings() -> Dictionary:
 	if profiler != null:
 		profiler.begin_scope("network.full_readings")
+		profiler.begin_scope("network.readings_nodes")
 	var nodes := {}
 	for id in _directory.nodes:
 		nodes[id] = _node_reading(id)
-	var edges := {}
-	for id in _directory.edges:
-		var definition: Dictionary = _directory.edges[id]
-		var edge := {}
-		# The large immutable schedule is consumed by prediction, not UI.
-		for field in definition:
-			if field != "projected_windows":
-				edge[field] = definition[field]
-		edge = edge.duplicate(true)
+	if profiler != null:
+		profiler.end_scope()
+		profiler.begin_scope("network.readings_edges")
+	# One native deep copy preserves the full existing detached row contract
+	# (including nested explicit fixture windows) without per-field rebuilding.
+	var edges := _edge_reading_definitions.duplicate(true)
+	for id in edges:
+		var edge: Dictionary = edges[id]
+		var remaining := _predicted_remaining(id,_now)
 		edge["configured"] = configuration.configured_for_use(id)
 		edge["connection"] = configuration.edge_reading(id)
-		edge["predicted"] = _predicted_edge(id, _now)
-		edge["remaining"] = _predicted_remaining(id, _now)
-		edges[id] = edge
+		edge["predicted"] = remaining != 0
+		edge["remaining"] = remaining
+	if profiler != null:
+		profiler.end_scope()
+		profiler.begin_scope("network.readings_registers")
 	# No pending remote payload or latent fault flag reaches presentation.
 	var result := {"nodes": nodes, "edges": edges, "uplinks": _uplinks.duplicate(true),
 		"pending": pending_exchange_readings(), "control_pending": connection_exchange_readings(), "chains": connection_chain_readings(), "bindings": _bindings.duplicate(true), "bridges": bridge_readings(), "now": _now, "queued_queries": _queries.duplicate(),
@@ -2346,6 +2427,7 @@ func readings() -> Dictionary:
 		result["native_candidates"] = _world.known_local_links()
 		result["leo_coverage"] = _coverage_readings()
 	if profiler != null:
+		profiler.end_scope()
 		profiler.end_scope()
 	return result
 
@@ -2415,6 +2497,7 @@ func restore_state(snapshot: Dictionary, now: int, links: Array[Dictionary], bin
 	_coverage_cache.clear()
 	_prediction_time = -1
 	_prediction_cache.clear()
+	_projected_prediction_intervals.clear()
 	_path_structure_cache.clear()
 	_ground_evidence_dependencies.clear()
 	_ground_evidence_proofs.clear()

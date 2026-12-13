@@ -699,8 +699,16 @@ func _run() -> void:
 	var overview = app._network._pan_overview
 	check(overview.get_parent() != map.get_parent() and app._network._control_strip.get_parent() == map.get_parent(), "Pan controls in right panel; dedicated strip remains beneath topology")
 	var network_page = app._network
-	check(network_page._annunciators.get_parent() == network_page._controls.get_parent() and network_page._annunciators.get_index() < network_page._controls.get_index() and network_page._annunciators.mouse_filter == Control.MOUSE_FILTER_IGNORE,"Network lamps above permanent command row")
-	check(network_page._result.get_parent() == overview.get_parent() and not network_page._result.visible,"No idle command text; feedback outside map footer")
+	await process_frame
+	await process_frame
+	var face_rect: Rect2 = Rect2(network_page.global_position+network_page._face_rect.position,network_page._face_rect.size)
+	check(face_rect.position.is_equal_approx(app.shell.global_position) and is_equal_approx(face_rect.size.x,app.shell.size.x) and is_equal_approx(face_rect.end.y,app.shell.fascia.global_position.y), "NETWORK plate meets screen edges and actual shared shell fascia")
+	check(network_page._topology.get_global_rect().position.x < app.shell.content.get_global_rect().position.x and network_page._receipt_scroll.get_global_rect().end.x <= app.shell.buttons[7].global_position.x-4.0, "Expanded map uses spare workspace while controls clear physical side rail")
+	check(network_page._controls.get_global_rect().end.y <= app.shell.fascia.global_position.y-4.0 and not app.shell.content.clip_contents, "Expanded controls clear the shared footer without changing its bounds")
+	check(network_page._annunciators.get_parent() == network_page._workspace_frame and not network_page._topology.is_ancestor_of(network_page._annunciators) and network_page._topology.is_ancestor_of(network_page._controls) and network_page._annunciators.mouse_filter == Control.MOUSE_FILTER_IGNORE,"Physical lamps outside the recessed screen; software commands inside")
+	check(network_page._receipt_scroll.is_ancestor_of(network_page._result) and not network_page._result.visible,"No idle command text; feedback in independent lower right register")
+	check(network_page._fixed_buttons["BUILD"].get_index() == network_page._controls.get_child_count()-1 and network_page._fixed_buttons["CONNECT"].get_index() == network_page._controls.get_child_count()-2, "BUILD and CONNECT occupy permanent adjacent positions")
+	check(network_page._fixed_buttons["BUILD"].visible and network_page._fixed_buttons["BUILD"].disabled and network_page._fixed_buttons["CONNECT"].visible and network_page._fixed_buttons["CONNECT"].disabled, "Offline command positions remain visible and disabled")
 	network_page.show_result({"accepted":false,"message":"TEST / REJECTED"})
 	check(network_page._result.visible and network_page._result.text == "TEST / REJECTED","Meaningful rejection visible in right panel")
 	network_page.show_result({"accepted":true,"message":""})
@@ -5430,6 +5438,66 @@ func _test_shared_graphics_comparison() -> void:
 		await process_frame
 	comms_runner.queue_free()
 	await process_frame
+	var network_runner := SharedGraphicsCompare.new()
+	network_runner.test_mode = true
+	network_runner._shared_tier = "network"
+	root.add_child(network_runner)
+	await process_frame
+	var network_plan := SharedGraphicsCompare.network_case_plan()
+	check(network_plan.size()==22,"NETWORK baseline and isolation case count")
+	for at in [0,2,6,7,9,11,12,15,16,19,20]:
+		var spec: Dictionary = network_plan[at]
+		var problem := network_runner.prepare_case(spec)
+		check(problem.is_empty(),"NETWORK benchmark prepares "+str(spec.workload)+"/"+str(spec.omit)+": "+problem)
+		if not problem.is_empty():
+			break
+		await process_frame
+		await process_frame
+		check(network_runner._network_context_matches(spec,network_runner._network_context()),"NETWORK benchmark actual workload/omission "+str(spec.workload)+"/"+str(spec.omit))
+		check(network_runner.app.station_session.is_config_paused()==spec.frozen,"NETWORK benchmark freeze matches")
+	network_runner.queue_free()
+	await process_frame
+	var quick_runner := SharedGraphicsCompare.new()
+	quick_runner.test_mode = true
+	quick_runner._shared_tier = "networkquick"
+	root.add_child(quick_runner)
+	await process_frame
+	var quick_plan := SharedGraphicsCompare.shared_case_plan("networkquick")
+	var expected_quick: Array[Dictionary] = []
+	for at in [0,2,3,4,10,21]:
+		expected_quick.append(network_plan[at])
+	check(quick_plan==expected_quick and quick_runner._cases==expected_quick,"NETWORK Quick exact six-case subset including drift repeat")
+	check(quick_runner._warmup_duration_us()==1000000 and quick_runner._sample_duration_us()==5000000,"NETWORK Quick preserves full sample timing")
+	for spec in quick_plan:
+		var problem := quick_runner.prepare_case(spec)
+		check(problem.is_empty(),"NETWORK Quick prepares "+str(spec.workload)+": "+problem)
+		if not problem.is_empty():
+			break
+		await process_frame
+		await process_frame
+		check(quick_runner._network_context_matches(spec,quick_runner._network_context()),"NETWORK Quick actual workload "+str(spec.workload))
+		check(quick_runner.app.station_session.is_config_paused()==spec.frozen and quick_runner.app.station_session.time_rate()==spec.rate,"NETWORK Quick preserves freeze and rate")
+	var profile_plan := SharedGraphicsCompare.shared_case_plan("networkprofile")
+	check(profile_plan.size()==3 and profile_plan==quick_plan.slice(0,3),"NETWORK profile selects only three live workloads")
+	quick_runner._shared_tier = "networkprofile"
+	check(quick_runner._warmup_duration_us()==1000000 and quick_runner._sample_duration_us()==10000000,"NETWORK profile samples ten seconds")
+	var profile_problem := quick_runner.prepare_case(profile_plan[1])
+	check(profile_problem.is_empty(),"NETWORK profiler reconstructed fixture: "+profile_problem)
+	if profile_problem.is_empty():
+		quick_runner._begin_network_capture()
+		var before: int = quick_runner.app.station_session.state.elapsed_seconds()
+		var pubs := quick_runner.publications
+		quick_runner.app.station_session.advance(1.0)
+		var captured := quick_runner._end_network_capture()
+		var names: Array = []
+		for scope in captured.scopes:
+			names.append(scope.scope)
+		check(captured.steps.count==quick_runner.app.station_session.state.elapsed_seconds()-before and quick_runner.publications==pubs+1,"NETWORK profile measures actual station step and publication")
+		for scope_name in ["station.step","session.readings_publication","network.full_readings","network.readings_nodes","network.readings_edges","ui.network_selection_refresh","ui.network_map_refresh","ui.network_register_refresh"]:
+			check(scope_name in names,"NETWORK profiler records "+scope_name)
+		check(quick_runner.app.station_session.state.profiler==null and quick_runner._network_capture==null,"NETWORK profile detaches after sample")
+	quick_runner.queue_free()
+	await process_frame
 
 func _test_logistics_debug() -> void:
 	var app = Scene.instantiate()
@@ -6677,10 +6745,58 @@ func _test_compact_shell_layout() -> void:
 				var rail: Rect2 = shell.buttons[index + 7].get_global_rect()
 				check(rail.size.is_equal_approx(Vector2(23, 69)) and is_equal_approx(rail.end.x, viewport_size.x - 2.0), "Right rail geometry unchanged")
 				check(is_equal_approx(rail.position.y, viewport_size.y * 0.5 - 133.5 + index * 99.0), "Right rail pitch unchanged")
+			# Actual child geometry, not only the requested plate envelope.
+			var network := NetworkPage.new(palette,"node","MERIDIAN")
+			network.size_flags_vertical = Control.SIZE_EXPAND_FILL
+			shell.content.add_child(network)
+			var state := State.new()
+			network.refresh(state.network.readings(),state.satellites.contacts.timing_predictions(state.scenario_seconds()))
+			await process_frame
+			await process_frame
+			await process_frame
+			_check_network_shell_fit(shell,network,viewport_size,"INSPECT")
+			network._show_activity(true)
+			network.show_result({"accepted":false,"message":"LONG CONTROL RESULT / "+ "RECEIPT ".repeat(80)})
+			network._fixed_buttons["MANAGE"].show()
+			network._fixed_buttons["CANCEL"].show()
+			network._context_controls.show()
+			await process_frame
+			await process_frame
+			await process_frame
+			_check_network_shell_fit(shell,network,viewport_size,"ACTIVITY + CONTEXT")
+			shell.content.remove_child(network)
+			network.free()
 	shell.queue_free()
 	await process_frame
 
 # Standalone overview in the real shared shell at each expanded aspect ratio.
+func _check_network_shell_fit(shell: Shell, network: NetworkPage, viewport_size: Vector2, mode: String) -> void:
+	var prefix := "NETWORK %s %s / " % [str(viewport_size),mode]
+	var plate: Rect2 = network.get_global_transform() * network._face_rect
+	var footer: Rect2 = shell.fascia.get_global_rect()
+	var live: Rect2 = network._workspace_frame.get_global_rect()
+	var normal: Rect2 = shell.content.get_global_rect()
+	var rail: Rect2 = shell.buttons[7].get_global_rect()
+	check(plate.position.is_equal_approx(shell.global_position) and absf(plate.size.x-viewport_size.x)<0.1 and absf(plate.end.y-footer.position.y)<0.1,prefix+"plate meets actual shell")
+	check(absf(live.end.y-normal.end.y)<0.1 and live.end.x<=rail.position.x-4.9,prefix+"live workspace retains actual shell reserve")
+	for surface in [network._map_header,network._map,network._annunciators,network._controls,network._fixed_buttons["CONNECT"],network._fixed_buttons["BUILD"],network._right_top,network._inspection_screen,network._inspector_scroll,network._right_bottom,network._receipt_scroll]:
+		check(live.grow(0.1).encloses(surface.get_global_rect()),prefix+"actual "+str(surface.name)+" fits unclipped workspace")
+	var screen: Rect2 = network._topology.get_global_rect()
+	var lamps: Rect2 = network._annunciators.get_global_rect()
+	var commands: Rect2 = network._control_strip.get_global_rect()
+	check(absf(lamps.end.y-live.end.y)<0.1 and absf(network._right_bottom.get_global_rect().end.y-live.end.y)<0.1,prefix+"physical lamps and receipt bank pinned at bottom")
+	check(absf(commands.end.y-screen.end.y)<0.1 and screen.grow(0.1).encloses(commands),prefix+"software command bank inside screen")
+	check(absf(lamps.position.y-screen.end.y-NetworkPage.SCREEN_LAMP_GAP)<0.1 and not screen.grow(4.0).intersects(lamps) and absf(lamps.position.x-screen.position.x)<0.1 and absf(lamps.size.x-screen.size.x)<0.1,prefix+"fascia separates aligned physical lamps from screen recess")
+	check(absf(lamps.size.y-NetworkPage.ANNUNCIATOR_HEIGHT)<0.1 and network._annunciators.get_parent()==network._workspace_frame,prefix+"physical bank retains independent native surface")
+	check(network._map.get_global_rect().end.y<=network._control_strip.get_global_rect().position.y+0.1 and network._inspector_scroll.get_global_rect().end.y<=network._right_bottom.get_global_rect().position.y,prefix+"map and scrolling register cannot displace fixed banks")
+	check(network._map.size.y>300 and network._fixed_buttons["BUILD"].size.y>=20,prefix+"dominant map and usable command height retained")
+	if network._identity.visible:
+		check(network._inspection_screen.get_global_rect().grow(0.1).encloses(network._identity.get_global_rect()) and network._identity.get_global_rect().end.y<=network._inspector_scroll.get_global_rect().position.y,prefix+"pinned identity clear of scrolling content")
+		check(network._title.text=="MERIDIAN" and network._fields_heading.text=="// LOCAL UPLINKS",prefix+"Meridian displays local uplink register")
+	else:
+		check(network._activity_header.visible and network._inspection_screen.get_global_rect().grow(0.1).encloses(network._activity_header.get_global_rect()) and network._activity_header.get_global_rect().end.y<=network._inspector_scroll.get_global_rect().position.y,prefix+"activity navigation pinned above scrolling records")
+	check(shell.content.get_global_rect().position.is_equal_approx(Vector2(16,16)) and shell.content.get_global_rect().end.is_equal_approx(viewport_size-Vector2(38,116)),prefix+"shared shell unchanged")
+
 func _test_main_layout() -> void:
 	var shell := Shell.new()
 	root.add_child(shell)
@@ -7552,16 +7668,54 @@ func _test_network_graphical_chain() -> void:
 	page._map.refresh(map_snapshot, page._predictions, page.selection_kind, page.selected_id, page._earlier_predictions)
 	check(page._link_rows.has("N/RLY-01") and not page._link_rows.has("U/HF-01"), "Overview lists active nodes instead of uplinks")
 	check(not page._link_rows.has("N/ORB-01") and not page._link_rows.has("N/ORB-02"), "Unlinked orbital catalogue entries are not active nodes")
+	check(page._active_nodes_toggle.visible and page._link_register.visible and page._active_nodes_toggle.text.begins_with("[-]"),"Active nodes register starts expanded")
+	var held_node: Button = page._link_rows["N/RLY-01"]
+	held_node.button_down.emit()
+	page._active_nodes_toggle.pressed.emit()
+	check(not page._link_register.visible and page._active_nodes_toggle.text.begins_with("[+]"),"Active nodes header collapses only the list")
+	page._refresh_link_register()
+	check(not page._link_register.visible and page._link_rows.has("N/RLY-01"),"Telemetry retains collapsed register state and node identities")
+	# Detached presentation-only observation: collapsed counts remain live,
+	# but newly active node rows are materialized only on expansion.
+	var original_snapshot: Dictionary = page._snapshot
+	page._snapshot = original_snapshot.duplicate(true)
+	page._snapshot.nodes["ORB-01"].status = "REACHABLE"
+	page._refresh_link_register()
+	check(not page._link_rows.has("N/ORB-01") and page._active_nodes_count==page._active_nodes().size(),"Collapsed register defers row construction while retaining current count")
+	page._active_nodes_toggle.pressed.emit()
+	check(page._link_register.visible and page._active_nodes_toggle.text.begins_with("[-]") and page._link_rows.has("N/ORB-01"),"Expansion materializes current observations")
+	held_node.pressed.emit()
+	check(page.selected_id=="MERIDIAN","Collapse cancels held row release even after expansion")
+	page._snapshot = original_snapshot
+	page._refresh_link_register()
+	check(not page._link_rows.has("N/ORB-01"),"Expanded register removes expired identities")
+	page._show_activity(true)
+	page.select_item("node","RLY-01",false)
+	check(page._title.text=="MERIDIAN" and page._map.selection_id=="RLY-01" and page.command_slots().get(3,{}).get("caption")=="BUILD","Hidden inspector defers presentation but retains current map and command authority")
+	page._show_activity(false)
+	check(page._title.text=="RLY-01" and page._link_rows.has("U/HF-01"),"INSPECT catches up on explicit tab return without another publication")
+	page.select_item("node","MERIDIAN",false)
+	check(page._inspector_scroll.vertical_scroll_mode==ScrollContainer.SCROLL_MODE_RESERVE and page._receipt_scroll.vertical_scroll_mode==ScrollContainer.SCROLL_MODE_RESERVE,"Both right registers reserve a stable scrollbar lane")
 	_comms_button(page._link_rows["N/RLY-01"])
 	check(page.selected_id == "RLY-01" and page._link_rows.has("U/HF-01") and not page._link_rows.has("N/RLY-01"), "Node inspection exposes only contextual access")
 	check(not page.has_preview() and page.command_slots().get(3, {}).get("caption") == "BUILD", "Accessible node offers BUILD without starting preview")
+	check(page._title.text=="RLY-01" and page._identity_status.text==page._snapshot.nodes["RLY-01"].status and page._fields_heading.text=="// ROUTE / ACCESS","Node identity and route fields use detached readings")
 	check(page._map._edge_visible("T01", {}) and not page._map._edge_visible("T03", {}), "Selected relay previews only its own predicted connections before BUILD")
 	check(state.network.export_state() == before, "Inspection contact overlay makes no network changes")
 	_comms_button(page._command_buttons[3])
 	check(page.has_preview() and page._map.eligible_nodes.has("RLY-02"), "Explicit node BUILD exposes compatible next destination")
-	check(not page._link_register.visible and not page._title.visible and page._preview_label.visible, "BUILD uses contextual preview rather than cumulative inspection registers")
+	check(not page._link_register.visible and page._title.visible and page._identity_kind.text == "ROUTE CONSTRUCTION" and page._preview_label.visible, "BUILD uses contextual preview rather than cumulative inspection registers")
+	var held_access: Dictionary = page._selection.duplicate(true)
+	check(not page.command_slots().has(0) and not page.command_slots().has(1),"Draft suppresses unrelated physical inspection cycling")
+	page.cycle_selection(1)
+	page.select_item("uplink","HF-01")
+	check(page._selection==held_access and page.selected_id=="RLY-01" and page.selection_kind=="node","Unrelated inspection cannot displace held draft")
+	page._open_choices([{"kind":"node","id":"WX-01"},{"kind":"node","id":"RLY-03"}])
+	page._choose_target(1)
+	check(page._choices.is_empty() and page._selection==held_access and page.command_slots().get(7,{}).get("action")=="clear" and page._fixed_buttons["BUILD"].button_pressed,"Ineligible choice restores the ordinary draft commands")
 	page._open_choices([{"kind": "edge", "id": "T01"}, {"kind": "edge", "id": "T03"}])
 	check(page._choice.visible and page._choice.get_child_count() == 3 and page.command_slots().get(7, {}).get("action") == "clear_choice", "Geometric ambiguity exposes direct rows and cancel")
+	check(page._choice.get_index()==0 and page._inspector_scroll.scroll_vertical==0,"Explicit ambiguity presents its choices above the scrolling technical register")
 	_right_click()
 	check(page.has_preview() and page._choices.is_empty(), "Cancel choice preserves construction preview")
 	# Presentation-only parallel-edge fixture: higher rate selected directly;
@@ -7578,17 +7732,20 @@ func _test_network_graphical_chain() -> void:
 
 	_comms_button(page._command_buttons[2])
 	page._map.selected.emit("node", "RLY-02")
-	_comms_button(page._connection_rows["T03"])
+	check(not page._connection_rows.has("T03"), "Onward destinations are map-only; override register contains only the latest hop alternatives")
+	page._map.selected.emit("node","WX-01")
 	check(page.has_preview() and page._selection.get("path", {}).get("edges", []) == ["T01", "T03"], "Graphical multi-hop selection")
 	if not page.has_preview():
 		app.free()
 		return
 	check(not page.command_slots().has(5) and not page.command_slots().has(6), "Unknown final edge has no disable/remove command")
 	check(page._preview_label.text.contains("B/s"), "Preview uses model capacity")
+	check(page._draft_rows.size()==4 and page._draft_rows[1][0]=="RLY-01" and not page._draft_rows[1][3] and page._draft_rows[-1][0]=="WX-01" and page._draft_rows[-1][3],"Draft diagram distinguishes pinned access and proposed destination")
+	check(page._map.preview_edges == ["T01","T03"],"Map retains ordered preview without connection captions")
 	check(page._preview_label.text.contains("ENDPOINT REACHED") and page._connection_rows.is_empty() and page._map.eligible_edges.is_empty(), "Nonforwarding weather endpoint shows summary without speculative links")
 	check(not page._map._edge_visible("S01", {}), "Weather endpoint does not expose unrelated satellite link")
 	page._map.selected.emit("node", "RLY-03")
-	check(page._selection.path.edges == ["T01", "T03"], "Nonforwarding endpoint rejects onward extension")
+	check(page._selection.path.edges == ["T01", "T03"] and page.selected_id=="WX-01", "Nonforwarding endpoint rejects onward extension and retains actual tail")
 	_comms_button(page._command_buttons[2])
 	check(page._selection.path.edges == ["T01"] and page._map.eligible_edges.has("T03"), "UNDO removes last hop and restores extension choices")
 	page._map.selected.emit("node", "WX-01")
@@ -7599,9 +7756,11 @@ func _test_network_graphical_chain() -> void:
 	held.pressed.emit()
 	check(state.network.export_state() == before, "Changed held CONNECT cannot submit shorter path")
 	page._map.selected.emit("node", "WX-01")
+	var submit_pan: float = page._map.pan
 	_comms_button(page._command_buttons[4])
 	check(not page.has_preview() and not page._active_chain("HF-01").is_empty(), "Direct SYS CONNECT starts timed chain")
-	check(page.selection_kind == "uplink" and page.selected_id == "HF-01", "Accepted command focuses operation source without panning")
+	check(page.selection_kind == "node" and page.selected_id == "WX-01" and page._map.pan == submit_pan and page._inspection_view.visible, "Accepted command retains endpoint, pan and inspection")
+	check(page._route_receipt.text.contains("WX-01") and page._fixed_buttons["BUILD"].disabled, "Actual active chain remains in the lower receipt; no new BUILD access")
 	if page._active_chain("HF-01").is_empty():
 		app.free()
 		return
@@ -7678,8 +7837,11 @@ func _test_authored_build_defaults() -> void:
 			_comms_button(row)
 			break
 	check(page._selection.binding.uplink == "VHF-01","Explicit access returns to VHF")
+	check(page._connection_rows.is_empty() and page._fixed_buttons["BUILD"].button_pressed, "Pinned access has no latest-hop overrides; BUILD remains latched")
 	page._map.selected.emit("node",destination)
 	check(page._selection.path.edges == [vhf_edge] and page._choices.is_empty(),"Authored destination defaults to VHF")
+	check(page._draft_rows[-1][1]=="VHF" and page._map.preview_edges == [vhf_edge],"Draft diagram preserves explicit VHF identity and independent proposal index")
+	check(not page._map._construction_dim(destination) and page._map._construction_dim("LOG-02"),"Construction dims unrelated known installations without removing them")
 	var pinned: Dictionary = page._selection.duplicate(true)
 	page.refresh(state.network.readings(),page._predictions,page._earlier_predictions)
 	check(page._selection == pinned,"Refresh never reranks the held path")
@@ -7696,7 +7858,9 @@ func _test_authored_build_defaults() -> void:
 	event.pressed = false
 	map._gui_input(event)
 	check(page._selection.path.edges == [hf_edge],"Short click replaces unsubmitted VHF hop with HF")
-	check(page._connection_rows.has(vhf_edge),"VHF override remains accessible")
+	check(page._draft_rows[-1][1]=="HF" and page._map.preview_edges == [hf_edge],"Explicit track override retains proposal index and changes band only")
+	check(page._connection_rows.has(vhf_edge) and page._connection_rows.size()==1,"Only latest-hop VHF override remains accessible")
+	check(page._connection_rows[vhf_edge].text.contains("USE VHF /") and page._connection_rows[vhf_edge].text.contains("B/s"),"Latest-hop override is a compact band and capacity row")
 	if page._connection_rows.has(vhf_edge):
 		_comms_button(page._connection_rows[vhf_edge])
 	check(page._selection.path.edges == [vhf_edge],"Direct row replaces HF with VHF")
@@ -7729,8 +7893,41 @@ func _test_authored_build_defaults() -> void:
 	page._snapshot = live
 	page._refresh_network_annunciators()
 	check(state.export_state() == before,"Annunciator fixtures do not modify simulation")
+	# Actual successful relay construction must leave the fixed controls and
+	# selected forwarding endpoint ready for immediate onward construction.
+	page.select_item("node",target,false)
+	var build_button: Button = page._fixed_buttons["BUILD"]
+	var connect_button: Button = page._fixed_buttons["CONNECT"]
+	var retained_pan: float = map.pan
+	_comms_button(build_button)
+	page._map.selected.emit("node",destination)
+	check(page._selection.path.edges == [vhf_edge] and not connect_button.disabled,"Permanent CONNECT is bound to the exact selected VHF hop")
+	_comms_button(connect_button)
+	check(page.selected_id == destination and map.pan == retained_pan and page._inspection_view.visible,"Successful submission keeps the destination and current view")
+	check(build_button.disabled and connect_button.disabled and page._route_receipt.text.contains("ACTIVE"),"Pending chain inhibits repeated construction and reports actual progress")
+	for step in range(100):
+		if page._active_chain("VHF-01").is_empty():
+			break
+		session.advance(1.0)
+	# Configuration ACK and subsequent end-to-end status evidence are
+	# separate model observations. BUILD uses the confirmed control prefix,
+	# not the asynchronous node status report.
+	check(page._snapshot.edges[vhf_edge].configured and page._route_receipt.text.contains("COMPLETE"),"Actual chain ACK confirms the chosen edge and lower receipt")
+	check(not page._access_to(destination).is_empty() and not build_button.disabled,"Confirmed control access restores BUILD on the new forwarding endpoint")
+	if not build_button.disabled:
+		_comms_button(build_button)
+		check(page._selection.path.nodes == [target,destination] and page._selection.get("prefix_count",-1) == 1 and page._map.eligible_nodes.has("RLY-05"),"Next BUILD reuses the newly verified prefix without reselecting a relay")
+		_right_click()
+	check(page._fixed_buttons["BUILD"] == build_button and page._fixed_buttons["CONNECT"] == connect_button and map.pan == retained_pan,"Repeated construction retains native button identities and map pan")
 	app.free()
 	await process_frame
+
+func _network_history_text(page: NetworkPage) -> String:
+	var lines := PackedStringArray()
+	for card in page._history_records:
+		if card.panel.visible:
+			lines.append("%s / %s / %s" % [card.title.text,card.identity.text,card.status.text])
+	return "\n".join(lines)
 
 func _test_network_fault_activity() -> void:
 	var app = Scene.instantiate()
@@ -7754,27 +7951,72 @@ func _test_network_fault_activity() -> void:
 	var page = app._network
 	page.select_item("node", "RLY-01")
 	_comms_button(page._command_buttons[3])
-	check(page.has_preview() and page._connection_rows.has("T01"), "Known compatible T01 remains selectable despite hidden fault")
-	if not page.has_preview() or not page._connection_rows.has("T01"):
+	check(page.has_preview() and page._map.eligible_edges.has("T01"), "Known compatible T01 remains selectable despite hidden fault")
+	if not page.has_preview() or not page._map.eligible_edges.has("T01"):
 		app.free()
 		return
-	_comms_button(page._connection_rows["T01"])
+	page._map.selected.emit("node","RLY-02")
 	check(page.command_slots().has(4) and page._preview_label.text.contains("CONNECT / READY TO SUBMIT"), "Hidden failure does not preflight-reject valid connection selection")
 	if not page.command_slots().has(4):
 		app.free()
 		return
 	_comms_button(page._command_buttons[4])
-	check(page._activity_view.visible and not page._active_chain("HF-01").is_empty(), "Accepted CONNECT opens activity view")
+	check(page._inspection_view.visible and page.selected_id == "RLY-02" and not page._active_chain("HF-01").is_empty(), "Accepted CONNECT retains destination and inspection")
+	page._activity_toggle.pressed.emit()
+	check(page._activity_view.visible and page._activity_header.visible and not page._identity.visible, "ACTIVITY tab opens live register with pinned software tabs")
+	check(page._operation_cards.has("HF-01") and page._operation_cards["HF-01"].status.text.contains("ACTIVE"),"Active chain is presented independently of its transport")
+	_comms_button(page._operation_rows["HF-01"])
+	check(page._inspection_view.visible and page.selection_kind=="uplink" and page.selected_id=="HF-01" and page.command_slots().get(3,{}).get("action")=="cancel_chain","INSPECT UPLINK opens the actual uplink inspector and retains cancellation")
+	page._activity_toggle.pressed.emit()
+	var receipt: String = page._receipt_scope.text
+	check(receipt.contains("ACCEPTED") and receipt.contains("RLY-02"),"Local command receipt captures original destination and acceptance")
+	# Same-second admission across uplinks is ordered by the actual
+	# monotonic chain ID, not the alphabetically sorted uplink inventory.
+	var saved_snapshot: Dictionary = page._snapshot
+	page._snapshot = saved_snapshot.duplicate(true)
+	var older: Dictionary = page._snapshot.chains[0].duplicate(true)
+	var newer: Dictionary = older.duplicate(true)
+	older.status = "CANCELED"
+	newer.status = "COMPLETE"
+	newer.id = int(older.id)+1
+	newer.binding.uplink = "VHF-01"
+	page._snapshot.chains = [older,newer]
+	page.selection_kind = "node"
+	page.selected_id = "RLY-02"
+	page._refresh_route_receipt()
+	check(page._route_receipt.text.contains("VHF-01") and page._route_receipt.text.contains("COMPLETE"),"Same-second receipt selects latest actual chain identity")
+	older.status = "ACTIVE"
+	page._refresh_route_receipt()
+	check(page._route_receipt.text.contains("HF-01") and page._route_receipt.text.contains("ACTIVE"),"Active receipt takes precedence over newer terminal chain")
+	page._snapshot = saved_snapshot
+	page.selection_kind = "uplink"
+	page.selected_id = "HF-01"
+	page._refresh_route_receipt()
+	# Presentation-only projection proves progress belongs to TX/RX, not
+	# waiting or queued work. Do not mutate the actual model.
+	var live_snapshot: Dictionary = page._snapshot
+	page._snapshot = live_snapshot.duplicate(true)
+	page._snapshot.pending = [{"uplink":"HF-01","sequence":501,"target":"RLY-02","kind":"STATUS","phase":"TX","bytes":12,"total":24}]
+	page._snapshot.queued_queries = ["WX-01"]
+	page._refresh_exchanges()
+	var exchange: Dictionary = page._exchange_rows["X/HF-01/501"]
+	check(exchange.meter.visible and is_equal_approx(exchange.meter.value,50.0) and page._exchange_rows["Q/WX-01"].status.text=="QUEUED" and not page._exchange_rows["Q/WX-01"].meter.visible,"Actual phase bytes and queued state use separate records")
+	page._snapshot.pending[0].phase = "WAIT REPLY"
+	page._snapshot.pending[0].reply_wait_seconds = 2.0
+	page._refresh_exchanges()
+	check(page._exchange_rows["X/HF-01/501"].panel==exchange.panel and not exchange.meter.visible and exchange.status.text.contains("WAIT REPLY"),"Same exchange card retained; waiting is not byte progress")
+	page._snapshot = live_snapshot
+	page._refresh_activity()
 	for i in range(60):
 		if page._active_chain("HF-01").is_empty():
 			break
 		session.advance(1.0)
 	check(page._operation_rows.has("HF-01"), "Latest operation retained in activity register")
 	if page._operation_rows.has("HF-01"):
-		check(page._operation_rows["HF-01"].text.contains("UNCERTAIN"), "No ACK appears as uncertain operation, not confirmed configuration")
+		check(page._operation_cards["HF-01"].status.text.contains("UNCERTAIN") and page._operation_cards["HF-01"].status.text.contains("ACK NOT CONFIRMED"), "No ACK appears as uncertain operation, not confirmed configuration")
 	check(not state.network.readings().edges["T01"].configured, "Failed physical path has no confirmed logical connection")
 	page._history_button.pressed.emit()
-	check(page._history_view.visible and not page._live_view.visible and page._history_lines.text.contains("NO ACK") and page._history_lines.text.contains("UNCERTAIN"), "History distinguishes submitted chain, no ACK and terminal uncertainty")
+	check(page._history_view.visible and not page._live_view.visible and _network_history_text(page).contains("NO ACK") and _network_history_text(page).contains("UNCERTAIN"), "History distinguishes submitted chain, no ACK and terminal uncertainty")
 	var journal: Array = state.network.readings().events
 	check(journal.size() == 3 and journal[0].outcome == "ACCEPTED", "Automatic verification does not flood operator journal")
 	# Presentation-only fixture verifies stable paging during a new event.
@@ -7786,22 +8028,23 @@ func _test_network_fault_activity() -> void:
 		rows.append(entry)
 	page._snapshot.events = rows
 	page._refresh_history()
-	check(page._history_range.text == "EVENTS 1-6 / 13", "Newest six journal events displayed")
+	check(page._history_range.text == "EVENTS 1-6 / 13" and page._history_records[0].event_id==13 and page._history_records[5].event_id==8, "Newest six journal records displayed in order")
 	page._history_older.pressed.emit()
 	var anchor: int = page._history_anchor
-	var prior_text: String = page._history_lines.text
+	var prior_text := _network_history_text(page)
 	var incoming: Dictionary = rows[-1].duplicate(true)
 	incoming.id = 14
 	incoming.reference = 14
 	rows.append(incoming)
 	page._refresh_history()
-	check(page._history_anchor == anchor and page._history_lines.text == prior_text, "Older journal page remains stable as events arrive")
+	check(page._history_anchor == anchor and _network_history_text(page) == prior_text, "Older journal page remains stable as events arrive")
 	page._snapshot.events = journal
 	page._history_anchor = 0
 	page._live_button.pressed.emit()
 	check(page._live_view.visible and not page._history_view.visible and state.network.readings().events == journal, "Return to live activity without changing journal")
 	page._map.selected.emit("node", "RLY-01")
 	check(page._inspection_view.visible and page._connection_rows["T01"].text.contains("UNCERTAIN"), "Node-local connection register retains observed unresolved operation")
+	check(page._receipt_scope.text==receipt and page._route_receipt.text.contains("RLY-01"),"Latest command receipt retains original scope after selection changes")
 	page._nodes_button.pressed.emit()
 	check(page._link_rows.has("N/RLY-02") and page._link_rows["N/RLY-02"].text.contains("OP UNCERTAIN"), "Active overview identifies unresolved edge operation without asserting node failure")
 	app.free()
@@ -10014,7 +10257,83 @@ func _test_remote_node_interface() -> void:
 	await process_frame
 
 
+# Source raster parity is independent of headless GPU texture readback.
+# Exact geometry and alpha are preserved within rasterizer rounding.
+func _check_network_mask_atlas() -> void:
+	var cls = NetworkPage.NetworkMap
+	check(cls.GROUND_MASK_ATLAS.get_size()==cls.GROUND_MASK_SIZE,"NETWORK atlas keeps approved 3x import scale")
+	var atlas := Image.new()
+	var path := "res://assets/illustrations/network_"
+	var ok := atlas.load_svg_from_string(FileAccess.get_file_as_string(path+"ground_masks.svg"),3.0)==OK
+	check(ok and atlas.get_size()==Vector2i(cls.GROUND_MASK_SIZE),"NETWORK atlas source loads at actual mask resolution")
+	if not ok:
+		return
+	atlas.convert(Image.FORMAT_RGBA8)
+	var sources := []
+	for kind in cls.GROUND_MASK_ORDER:
+		var name: String = "sat_modifier" if kind=="SAT" else kind.to_lower()
+		for backing in [false,true]:
+			var source: Rect2 = cls.ground_mask_source(kind,backing)
+			var region := Rect2i(source)
+			var original := Image.new()
+			var suffix: String = "_backing" if backing else ""
+			var loaded := original.load_svg_from_string(FileAccess.get_file_as_string(path+name+suffix+".svg"),3.0)==OK
+			check(loaded and original.get_size()==region.size and Rect2i(Vector2i.ZERO,atlas.get_size()).encloses(region),"NETWORK mask source bounds "+name+suffix)
+			if not loaded or original.get_size()!=region.size:
+				continue
+			for earlier in sources:
+				check(not region.grow(2).intersects(earlier.grow(2)),"NETWORK mask atlas maintains isolated padded tiles")
+			sources.append(region)
+			original.convert(Image.FORMAT_RGBA8)
+			var before := original.get_data()
+			var packed := atlas.get_region(region).get_data()
+			var alpha_error := 0
+			for at in range(3,before.size(),4):
+				alpha_error = maxi(alpha_error,absi(int(before[at])-int(packed[at])))
+			check(alpha_error<=2,"NETWORK source mask raster parity "+name+suffix+" / max alpha error "+str(alpha_error))
+	var plans := [{"id":"A","bounds":Rect2(0,0,20,20)},{"id":"B","bounds":Rect2(40,0,20,20)},{"id":"C","bounds":Rect2(15,0,20,20)},{"id":"D","bounds":Rect2(70,0,20,20)}]
+	var runs: Array = cls.disjoint_mark_runs(plans)
+	check(runs.size()==2 and runs[0]==plans.slice(0,2) and runs[1]==plans.slice(2),"NETWORK grouping preserves contiguous painter order across overlap")
+	var touching: Array = cls.disjoint_mark_runs([{"bounds":Rect2(0,0,20,20)},{"bounds":Rect2(20,0,20,20)}])
+	check(touching.size()==2,"Touching paint envelopes are conservative grouping barriers")
+
+# Reconstruct the original painter's ordered endpoints independently of
+# the new chunk plan, including reverse and truncated final HF dashes.
+func _check_network_line_chunks(key: Array,chunks: Array) -> void:
+	var expected: Array = []
+	for i in range(1,key.size()):
+		var record: Array = key[i][0]
+		var width: float = key[i][1]
+		var a: Vector2 = record[0]
+		var b: Vector2 = record[1]
+		if record[2]=="HF":
+			var length := a.distance_to(b)
+			if length<0.1:
+				continue
+			var direction := (b-a)/length
+			var offset := 0.0
+			while offset<length:
+				expected.append([record[2],record[3],width,a+direction*offset,a+direction*minf(length,offset+7.0)])
+				offset+=14.0
+		else:
+			expected.append([record[2],record[3],width,a,b])
+	var actual: Array = []
+	for chunk in chunks:
+		var whole_solid: bool = chunk.commands.size()==1 and chunk.commands[0][0]!="HF" and chunk.commands[0][3].size()==2
+		check(float(chunk.hi)-float(chunk.lo)<=NetworkPage.NetworkMap.GROUND_LINE_CHUNK_SPAN+0.001 or whole_solid,"Retained stroke run has tight bounds or one unsplit solid")
+		for command in chunk.commands:
+			var points: Array = command[3]
+			check(points.size()%2==0 and (command[0]=="HF" or points.size()==2),"Stroke run contains whole native segments")
+			for at in range(0,points.size(),2):
+				actual.append([command[0],command[1],command[2],points[at],points[at+1]])
+	check(actual==expected,"Retained chunks preserve exact previous stroke order, tint, weight and dash endpoints")
+
 func _test_authored_playable_map() -> void:
+	_check_network_mask_atlas()
+	var stroke_fixture: Array = ["amber",[[Vector2(7,22),Vector2(376,48),"HF","border"],1.2],[[Vector2(370,50),Vector2(4,70),"HF","muted"],1.0],[[Vector2(1,90),Vector2(360,80),"VHF","border"],1.2],[[Vector2(10,25),Vector2(12,26),"HF","muted"],1.0]]
+	var chunk_fixture := NetworkPage.NetworkMap.line_chunk_plan(stroke_fixture)
+	check(chunk_fixture.size()>3,"Long and reverse dashed records split at whole dash boundaries")
+	_check_network_line_chunks(stroke_fixture,chunk_fixture)
 	var app = Scene.instantiate()
 	root.add_child(app)
 	await process_frame
@@ -10034,14 +10353,14 @@ func _test_authored_playable_map() -> void:
 		var pair: Array = NetworkPage.NetworkMap.GROUND_ICONS.get(kind, [])
 		check(pair.size() == 2, "Foreground and backing for " + kind)
 		for texture in pair:
-			check(texture is Texture2D and texture.get_size() == Vector2(40,40), "Imported ground icon dimensions " + kind)
+			check(texture is Texture2D and texture.get_size() == Vector2(120,120), "Imported ground icon dimensions " + kind)
 		check(not NetworkPage.NetworkMap._has_sat_icon({"kind": kind, "dishes": 0}), "No satellite mark without installed dishes " + kind)
 		check(NetworkPage.NetworkMap._has_sat_icon({"kind": kind, "dishes": 1}) == (kind != "RELAY"), "Installed SAT capability eligibility " + kind)
 		var expected_rotation := NetworkPage.NetworkMap.FACILITY_SAT_ROTATION if kind in ["RESEARCH", "LOGISTICS"] else 0.0
 		check(is_equal_approx(NetworkPage.NetworkMap._sat_icon_rotation(kind), expected_rotation), "SAT modifier rotation " + kind)
-	check(NetworkPage.NetworkMap.SAT_ICON.get_size() == Vector2(64,64) and NetworkPage.NetworkMap.SAT_BACKING.get_size() == Vector2(64,64), "Imported satellite modifier dimensions")
+	check(NetworkPage.NetworkMap.SAT_ICON.get_size() == Vector2(192,192) and NetworkPage.NetworkMap.SAT_BACKING.get_size() == Vector2(192,192), "Imported satellite modifier dimensions")
 	check(not NetworkPage.NetworkMap._has_sat_icon({"kind": "ORBITAL", "dishes": 1}), "No ground SAT capability mark on orbital contact")
-	check(NetworkPage.NetworkMap.MERIDIAN_ICON.get_size() == Vector2(40,40) and NetworkPage.NetworkMap.MERIDIAN_BACKING.get_size() == Vector2(40,40), "Imported C4 Meridian artwork dimensions")
+	check(NetworkPage.NetworkMap.MERIDIAN_ICON.get_size() == Vector2(120,120) and NetworkPage.NetworkMap.MERIDIAN_BACKING.get_size() == Vector2(120,120), "Imported C4 Meridian artwork dimensions")
 	check(map._station_rect().size == Vector2(44,44) and map._station_rect().get_center() == map.ground_point("MERIDIAN") and map._point("MERIDIAN") == map.ground_point("MERIDIAN"), "C4 Meridian centered on original anchor")
 	check(map._hit_glyphs.get("MERIDIAN", Rect2()) == map._station_rect(), "C4 Meridian uses matching glyph hit rectangle")
 	var meridian_label: Rect2 = map._backed_ground_label_rect(map.ground_point("MERIDIAN"), NetworkPage.NetworkMap.GROUND_LABEL_TOP, "MERIDIAN", 13)
@@ -10089,9 +10408,27 @@ func _test_authored_playable_map() -> void:
 		post_count += maxi(0,key.size()-1)
 	check(line_count == retained_count + map._retained_native_lines.size(), "Each background link assigned exactly once")
 	check(mark_count == 1 + known.nodes.size() - 22 and populated_marks > 1, "Known ground marks split into spatial CanvasItems")
+	var grouped_count := 0
+	for key in map._mark_region_keys:
+		var plans: Array = []
+		for record in key.slice(1):
+			plans.append(map._authored_mark_plan(record))
+		for run in NetworkPage.NetworkMap.disjoint_mark_runs(plans):
+			grouped_count += run.size()
+	check(grouped_count==mark_count,"Grouped painter preserves every commissioned ground mark exactly once")
 	check(post_count == snapshot.monitoring_posts.size(), "Each known post assigned exactly once")
+	var chunk_plans: Array = map._line_chunk_plans.duplicate()
+	var chunk_layers: Array = []
+	for i in range(map._line_region_keys.size()):
+		_check_network_line_chunks(map._line_region_keys[i],map._line_chunk_plans[i])
+		check(map._line_chunk_layers[i].size()==map._line_chunk_plans[i].size(),"One retained CanvasItem per ordered stroke run")
+		for layer in map._line_chunk_layers[i]:
+			chunk_layers.append(layer)
+			check(layer.get_parent()==map._line_regions[i],"Stroke run inherits original region transform and order")
+			layer.draw.connect(func(): region_draws.count += 1)
 	for layer in map._line_regions + map._post_regions + map._mark_regions:
 		layer.draw.connect(func(): region_draws.count += 1)
+	check(chunk_layers.size()>map._line_regions.size(),"Commissioned routes subdivide broad midpoint bounds")
 
 	for x in [0.0, 400.0, 800.0, 1200.0, 1600.0, 1900.0, 634.0]:
 		map.set_pan(x)
@@ -10100,6 +10437,7 @@ func _test_authored_playable_map() -> void:
 		check(is_equal_approx(map._ground_lines_layer.position.x, map._ground_layer.position.x), "Retained lines follow installation transform")
 	check(draws.lines == 0, "Pure pan submits no retained ground line draw commands")
 	check(region_draws.count == 0 and [map._line_region_keys,map._post_region_keys,map._mark_region_keys] == region_keys, "Pan preserves regional draw lists and content keys")
+	check(map._line_chunk_plans==chunk_plans,"Pure pan preserves exact retained stroke runs without re-tessellation")
 	check(draws.ground == 0 and draws.terrain == 0 and draws.backdrop == 0, "Pure pan retains terrain, captions and ground marks")
 	check(is_same(ground_key,map._ground_key) and is_same(terrain_key,map._terrain_key) and is_same(backdrop_key,map._backdrop_key), "Authored pan keeps exact retained keys across crop boundaries")
 	if no_dynamic:
@@ -10162,7 +10500,19 @@ func _test_authored_playable_map() -> void:
 	check(map._coverage_key.is_empty(), "Unknown/withdrawn LEO cannot draw stale footprint")
 	map.show_all_satellites = false
 	map.refresh(snapshot,current,"node","MERIDIAN",earlier)
-
+	var expected_predictions: Dictionary = map.predictions.duplicate(true)
+	var expected_recent: Dictionary = map._recent.duplicate(true)
+	var with_missing: Array[Dictionary] = current.duplicate(true)
+	with_missing.push_front({})
+	var earlier_with_missing: Array[Dictionary] = earlier.duplicate(true)
+	earlier_with_missing.push_front({})
+	map.refresh(snapshot,with_missing,"node","MERIDIAN",earlier_with_missing)
+	check(map.predictions==expected_predictions and map._recent==expected_recent,"Missing local pass rows do not create or remove map predictions")
+	app._network.refresh(snapshot,with_missing,earlier_with_missing)
+	app._network.select_item("node",leo,false)
+	check(app._network.selected_id==leo,"Orbital inspector accepts missing prediction rows")
+	app._network.refresh(snapshot,current,earlier)
+	app._network.select_item("node","MERIDIAN",false)
 
 	for id in state.external_world.directory().nodes:
 		if not known.nodes.has(id):
@@ -10229,6 +10579,19 @@ func _test_authored_playable_map() -> void:
 	check(app.page == "communications" and app._communications_selection == "VHF-01", "VHF overview return preserves identity")
 	await process_frame
 	var comms = app._communications
+	var received: Dictionary = state.vhf_link.readings().last_report
+	var receipt_clock := Time.get_time_string_from_unix_time(Time.get_unix_time_from_datetime_string(state.SCENARIO_EPOCH) + int(received.received_at))
+	check(comms._exchange_rows[0].text.contains(receipt_clock) and comms._exchange_rows[1].text == "VHF-01 / "+received.source and comms._exchange_phases[1].text == "QUERY ACK" and comms._exchange_rows[2].text == "RX %d B" % received.bytes, "Overview recovers actual query receipt and station time after off-page completion and DROP")
+	check(comms._active_exchanges == 0 and comms._activity_progress == [-1.0,-1.0,-1.0], "Receipt is not live traffic")
+	var satellite_view: Dictionary = state.satellites.readings(state.scenario_seconds(),false)
+	var original_predictions: Array = comms._predictions.duplicate(true)
+	satellite_view.predictions.push_front({})
+	comms.refresh(comms._devices,{"consumers":comms._consumers.values()},state.hf_link.readings(),state.scenario_seconds(),satellite_view,state.vhf_link.readings())
+	check(comms._predictions==original_predictions,"COMMS omits unavailable finite pass rows without inventing countdowns")
+	comms.select_device("SAT-01")
+	check(comms._sat_pass.text.contains("NO TARGET") and not comms._sat_pass.text.contains("LOCK"), "Missing target takes precedence over lock and processor")
+	comms.select_device("VHF-01")
+	check(comms._hf_record.text.contains(received.source) and comms._hf_activity.text == "NET-02 / AVAILABLE", "Idle receiver separates prior report and current processor")
 	check(comms.authored_radios and comms._uplink_ids() == ["SAT-01","SAT-02","HF-01","VHF-01"], "Authored COMMS four native antenna sockets")
 	check(comms._path_glyphs.size() == 24 and comms._controls["catalogue/open"].visible, "Four bounded traffic pools and catalogue retained")
 	for terminal in comms._uplink_ids():
@@ -10383,14 +10746,28 @@ func _test_authored_playable_map() -> void:
 			var lamp: Rect2 = comms._local_condition_rect(terminal,i,bank_count)
 			check(footer.encloses(lamp) and is_equal_approx(lamp.get_center().y,footer.get_center().y) and not lamp.intersects(socket) and not lamp.intersects(comms._fitted_art(terminal)),"Local bank vertically centered in shared footer and clears artwork and socket")
 	comms.refresh_network({"pending":[{"uplink":"VHF-01","target":"RLY-01","kind":"DOWNLOAD","phase":"RX","bytes":20,"total":40}]})
-	check(comms._download_rows[0].text.contains("RLY-01") and comms._download_progress[0] == 0.5 and comms._active_exchanges == 1 and comms._exchange_rows[0].text == "NO EXCHANGES","DOWNLOAD register consumes actual pending transaction without double counting")
+	check(comms._download_rows[0].text.contains("RLY-01") and comms._download_progress[0] == 0.5 and comms._active_exchanges == 1 and comms._exchange_rows[0].text.contains(receipt_clock),"Active download leaves the completed TX/RX receipt intact")
 	comms.refresh_network({"pending":[]})
 	check(comms._download_progress[0] < 0 and comms._download_rows[0].text == "NO ACTIVE JOB","Download clears when no pending transaction")
+	var last_job := {"uplink":"HF-01","target":"WX-01","action":"DOWNLOAD","outcome":"RECEIVED","time":state.scenario_seconds()}
+	comms.refresh_network({"pending":[],"last_download":last_job})
+	check(comms._download_rows[1].text == "HF-01 / WX-01" and comms._download_phases[1].text == "DOWNLOAD RECEIVED" and comms._download_progress[0] < 0 and comms._active_exchanges == 0, "Completed download is separate from the query and has no progress")
+	comms.refresh_network({"pending":[{"uplink":"VHF-01","target":"RLY-01","kind":"DOWNLOAD","phase":"RX","bytes":20,"total":40}],"last_download":last_job})
+	check(comms._download_progress[0] == 0.5 and comms._download_rows[1].text.is_empty() and not comms._reading_faces[comms._download_rows[0]].visible, "Live download replaces all receipt ink")
+	# A retained upload belongs to its original target even in a different mode.
+	var prior_sat: Dictionary = comms._sat_snapshot["SAT-02"].data.last_upload
+	comms._sat_snapshot["SAT-02"].data.last_upload = {"destination":"OLD-ORB","acknowledged_at":state.scenario_seconds(),"bytes":256}
+	comms.refresh_network({"pending":[]})
+	check(comms._exchange_rows[1].text == "SAT-02 / OLD-ORB" and comms._exchange_phases[1].text == "DIAG ACK" and comms._exchange_rows[2].text == "TX 256 B", "Newest acknowledged upload retains destination and payload")
+	comms._sat_snapshot["SAT-02"].data.last_upload = prior_sat
+	comms.refresh_network({"pending":[]})
 	var hf_original: String = state.hf_link.readings().channel
 	var vhf_original: String = state.vhf_link.readings().channel
 	_comms_button(comms._controls["HF-01/channel"])
 	check(state.hf_link.readings().channel != hf_original and state.vhf_link.readings().channel == vhf_original and comms._choice_source.is_empty(), "COMMS HF cycles without lower selection panel")
 	_comms_button(comms._controls["VHF-01/channel"])
+	comms.select_device("VHF-01")
+	check(comms._selected_contact_summary().ends_with("NO OBS") and comms._hf_signal.text.contains("NO TELEMETRY") and comms._exchange_rows[1].text.ends_with(received.source), "Retune preserves receipt provenance and has no current measurement")
 	check(state.vhf_link.readings().channel != vhf_original and comms._choice_source.is_empty(), "COMMS VHF cycles independently")
 	# Assign via ordinary socket preview and rack port. Configure both radios
 	# to the same rack first; actual exclusive reservation must block HF.
@@ -10398,6 +10775,8 @@ func _test_authored_playable_map() -> void:
 	_comms_button(comms._controls["NET-02/port"])
 	check(state.hf_link.assigned_rack() == "NET-02", "HF rack route assignment")
 	_comms_button(comms._controls["VHF-01/connect"])
+	comms.select_device("HF-01")
+	check(comms._hf_activity.text == "NET-02 / USED BY VHF-01", "Inhibited receiver names the actual owner")
 	check(state.vhf_link.active() and comms._rack_owner("NET-02") == "VHF-01" and comms._controls["HF-01/connect"].disabled, "VHF reserves rack and inhibits competing HF")
 	_comms_button(comms._controls["HF-01/assign"])
 	_comms_button(comms._controls["NET-01/port"])
@@ -10409,6 +10788,7 @@ func _test_authored_playable_map() -> void:
 	check(entries.any(func(entry: Dictionary) -> bool: return entry.source == "VHF-01" and entry.rack == "NET-02" and entry.reserved), "VHF committed route drawn")
 	_comms_button(comms._controls["HF-01/query"])
 	_comms_button(comms._controls["VHF-01/query"])
+	check(comms._exchange_rows[0].text.begins_with("HF-01") and comms._exchange_rows[1].text.begins_with("VHF-01") and not comms._exchange_rows[2].text.begins_with("RX "), "Live queries displace historical rows")
 	check(comms._exchange_rows.any(func(row: Label) -> bool: return row.text.begins_with("VHF-01")), "VHF active query appears in activity register")
 	app.station_session.advance(1.0)
 	check(comms._traffic_pulses.has("VHF-01") and comms._traffic_pulses.has("HF-01"), "Both observed native traffic pulses")
@@ -10422,6 +10802,8 @@ func _test_authored_playable_map() -> void:
 	check(not comms._lr_mode_active() and comms._annunciator_key[comms.SAT_LR_ANNUNCIATOR] == CommsConditions.State.INACTIVE, "Standard mode leaves SAT-LR lamp unlit")
 	var independent_signature: Array = comms._body_keys["SAT-01"].duplicate(true)
 	var paired: Dictionary = app.station_session.satellite_command("mode", "SAT-01", "LONG RANGE")
+	comms.select_device("SAT-01")
+	check(comms._detail_title.text.contains("SAT-LR / TX") and comms._sat_observation.text.begins_with("TX ONLY") and comms._sat_pass.text.contains("NO TARGET"), "Shared session preserves TX identity without inventing receiver telemetry")
 	check(paired.accepted and comms._coupled(), "Authored COMMS enters paired mode while VHF is linked")
 	check(comms._lr_mode_active() and comms._annunciator_key[comms.SAT_LR_ANNUNCIATOR] == CommsConditions.State.CONFIRMED and not comms._uplink_data("SAT-01").active, "SAT-LR lamp reflects selected mode before a link exists")
 	check(comms._body_keys["SAT-01"] != independent_signature, "Mode change invalidates retained dish artwork")

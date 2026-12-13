@@ -4315,6 +4315,8 @@ func _test_remote_archive_acquisition() -> void:
 	var canceled := session.remote_command("download", "WX-01", document_id)
 	check(canceled.accepted and session.remote_command("cancel", "WX-01", document_id, canceled.job_id).accepted, "Exact cancellation retires unfinished request")
 	check(not state.network.remote_services.jobs.has(canceled.job_id) and not state.archive.contains(document_id), "Cancellation never grants local content")
+	var after_cancel: Dictionary = state.network.comms_exchange_readings()
+	check(not after_cancel.has("last_download") and after_cancel.get("last_exchange",{}).get("action") == "INDEX", "Canceled download preserves the last completed routed exchange")
 	var download := session.remote_command("download", "WX-01", document_id)
 	check(download.accepted, "Session admits exact acquired content descriptor")
 	if not download.accepted:
@@ -4371,6 +4373,10 @@ func _test_remote_archive_acquisition() -> void:
 		session.free()
 		return
 	var record := state.archive.record(document_id)
+	var finished: Dictionary = state.network.comms_exchange_readings().get("last_download", {})
+	check(finished.get("time") == record.received_at and finished.get("target") == record.source and finished.get("outcome") == "RECEIVED", "COMMS reports the actual completed download after job retirement")
+	finished["target"] = "CHANGED"
+	check(state.network.comms_exchange_readings().last_download.target == record.source, "Completion readings are detached")
 	check(record.id == document_id and record.source == "WX-01" and record.size == RemoteServices.DOCUMENT.size and record.issued_at == RemoteServices.DOCUMENT.issued_at and record.received_at == state.scenario_seconds() and not record.sample and not record.read and not record.body.is_empty(), "Canonical authored receipt has exact provenance and body")
 	check(state.archive.unread_count() == 1, "New durable document is unread")
 	var canonical_index: Array[Dictionary] = state.archive.index_readings()

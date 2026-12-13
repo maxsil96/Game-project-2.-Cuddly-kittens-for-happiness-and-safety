@@ -143,6 +143,24 @@ Assert-Equal @(Get-SharedPlan 'Standard').Count 24 'standard case count'
 Assert-Equal @(Get-SharedPlan 'Full').Count 36 'full steady case count'
 Assert-Equal @(Get-SharedPlan 'Data').Count 18 'DATA populated comparison case count'
 Assert-Equal @(Get-SharedPlan 'Comms').Count 12 'COMMS screening case count'
+$networkFull = @(Get-SharedPlan 'Network')
+$networkQuick = @(Get-SharedPlan 'NetworkQuick')
+Assert-Equal $networkFull.Count 22 'NETWORK full unchanged'
+Assert-Equal $networkQuick.Count 6 'NETWORK Quick count'
+$quickIndices = @(0,2,3,4,10,21)
+for ($i=0; $i -lt $quickIndices.Count; $i++) {
+    foreach ($key in @('page','workload','rate','frozen','omit','repeat')) {
+        Assert-Equal $networkQuick[$i][$key] $networkFull[$quickIndices[$i]][$key] "NETWORK Quick exact subset $i / $key"
+    }
+}
+Assert-Equal $networkQuick[5].repeat 2 'NETWORK Quick retains drift control identity'
+$networkProfile = @(Get-SharedPlan 'NetworkProfile')
+Assert-Equal $networkProfile.Count 3 'NETWORK profile live case count'
+for ($i=0; $i -lt 3; $i++) {
+    foreach ($key in @('page','workload','rate','frozen','omit','repeat')) {
+        Assert-Equal $networkProfile[$i][$key] $networkQuick[$i][$key] "NETWORK profile live subset $i / $key"
+    }
+}
 Assert-Equal (Get-ShellPolicyArgument 'baseline' $false $true) '--shell-baked' 'DATA baseline baked'
 Assert-Equal (Get-ShellPolicyArgument 'candidate' $false $true) '--shell-baked' 'DATA candidate baked'
 $sharedPlan = @(Get-SharedPlan 'Quick')

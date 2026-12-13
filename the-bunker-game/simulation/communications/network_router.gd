@@ -65,6 +65,10 @@ var _event_sequence := 0
 var _adjacency: Dictionary = {}
 var _prediction_time := -1
 var _prediction_cache: Dictionary = {}
+# Derived immutable reading templates and exact half-open forecast intervals.
+# Neither is authoritative, persisted, nor returned by reference.
+var _edge_reading_definitions: Dictionary = {}
+var _projected_prediction_intervals: Dictionary = {}
 # Presentation only: one compact known-geometry projection per timestamp.
 var _coverage_time := -1
 var _coverage_cache: Dictionary = {}
@@ -127,12 +131,19 @@ func _rebuild_route_index() -> void:
 	_adjacency.clear()
 	_zero_edge_bytes.clear()
 	_permanent_ground_edges.clear()
+	_edge_reading_definitions.clear()
+	_projected_prediction_intervals.clear()
 	_ground_scope_cache.clear()
 	for node in _directory.nodes:
 		_adjacency[node] = []
 	for id in _directory.edges:
 		var edge: Dictionary = _directory.edges[id]
 		_zero_edge_bytes[id] = 0
+		var reading_definition := {}
+		for field in edge:
+			if field != "projected_windows":
+				reading_definition[field] = edge[field]
+		_edge_reading_definitions[id] = reading_definition.duplicate(true)
 		if ConnectionRecords.edge_kind(_directory, id) == "GROUND" and edge.windows.is_empty() and not edge.has("orbital_id") and not edge.has("crosslink"):
 			_permanent_ground_edges[id] = true
 		_adjacency[edge.a].append(id)
@@ -142,12 +153,37 @@ func _rebuild_route_index() -> void:
 	_prediction_cache.clear()
 	_clear_path_cache()
 
+# The authored projected schedule is immutable until directory replacement.
+# Retain a forward interval only while its exact contact state is unchanged.
+# A backwards query, end/AOS boundary or replaced catalogue recomputes.
+# Continuous/no-contact schedules have no future transition.
+func _projected_remaining(id: String, definition: Dictionary, now: int) -> int:
+	var retained: Array = _projected_prediction_intervals.get(id, [])
+	if not retained.is_empty() and now >= int(retained[0]) and (int(retained[2]) == -1 or now < int(retained[1])):
+		return int(retained[1])-now if int(retained[2]) == 1 else int(retained[3])
+	var contact := Catalogue.contact_at(definition.projected_windows,now,Catalogue.Baseline.SCENARIO_PHASE_OFFSET)
+	if not contact.has_contact or contact.continuous:
+		var remaining := -1 if contact.continuous else 0
+		_projected_prediction_intervals[id] = [now,0,-1,remaining]
+		return remaining
+	if contact.visible:
+		_projected_prediction_intervals[id] = [now,int(contact.end),1,0]
+		return int(contact.seconds_remaining)
+	_projected_prediction_intervals[id] = [now,int(contact.start),0,0]
+	return 0
+
 func _predicted_remaining(id: String, now: int) -> int:
+	if _permanent_ground_edges.has(id):
+		return -1
 	if _prediction_time != now:
 		_prediction_time = now
 		_prediction_cache.clear()
 	if not _prediction_cache.has(id):
-		_prediction_cache[id] = Infrastructure.remaining_for(_directory.edges.get(id, {}), _known_catalogue, now)
+		var definition: Dictionary = _directory.edges.get(id, {})
+		if definition.has("projected_windows") and definition.has("orbital_id") and not definition.has("crosslink") and _known_catalogue != null and not _known_catalogue.protocol_id(definition.orbital_id).is_empty():
+			_prediction_cache[id] = _projected_remaining(id,definition,now)
+		else:
+			_prediction_cache[id] = Infrastructure.remaining_for(definition, _known_catalogue, now)
 	return int(_prediction_cache[id])
 
 func _predicted_edge(id: String, now: int) -> bool:
@@ -2342,20 +2378,16 @@ func readings() -> Dictionary:
 	if profiler != null:
 		profiler.end_scope()
 		profiler.begin_scope("network.readings_edges")
-	var edges := {}
-	for id in _directory.edges:
-		var definition: Dictionary = _directory.edges[id]
-		var edge := {}
-		# The large immutable schedule is consumed by prediction, not UI.
-		for field in definition:
-			if field != "projected_windows":
-				edge[field] = definition[field]
-		edge = edge.duplicate(true)
+	# One native deep copy preserves the full existing detached row contract
+	# (including nested explicit fixture windows) without per-field rebuilding.
+	var edges := _edge_reading_definitions.duplicate(true)
+	for id in edges:
+		var edge: Dictionary = edges[id]
+		var remaining := _predicted_remaining(id,_now)
 		edge["configured"] = configuration.configured_for_use(id)
 		edge["connection"] = configuration.edge_reading(id)
-		edge["predicted"] = _predicted_edge(id, _now)
-		edge["remaining"] = _predicted_remaining(id, _now)
-		edges[id] = edge
+		edge["predicted"] = remaining != 0
+		edge["remaining"] = remaining
 	if profiler != null:
 		profiler.end_scope()
 		profiler.begin_scope("network.readings_registers")
@@ -2441,6 +2473,7 @@ func restore_state(snapshot: Dictionary, now: int, links: Array[Dictionary], bin
 	_coverage_cache.clear()
 	_prediction_time = -1
 	_prediction_cache.clear()
+	_projected_prediction_intervals.clear()
 	_path_structure_cache.clear()
 	_ground_evidence_dependencies.clear()
 	_ground_evidence_proofs.clear()

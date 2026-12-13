@@ -14,6 +14,13 @@ HERE = Path(__file__).resolve().parent
 ROOT = HERE.parents[1]
 DATA = HERE / "network.json"
 ART = ROOT / "the-bunker-game/assets/illustrations"
+# Only the installed monochrome masks are served, never arbitrary repo files.
+ICON_STEMS = ("meridian", "relay", "gateway", "weather", "observatory",
+              "research", "logistics", "control", "military", "sat_modifier")
+ICON_ROUTES = {
+    f"/icons/{stem}{suffix}.svg": (ART / f"network_{stem}{suffix}.svg", "image/svg+xml")
+    for stem in ICON_STEMS for suffix in ("", "_backing")
+}
 KINDS = {"MERIDIAN", "RLY", "GTE", "WX", "OBS", "RES", "LOG", "CTL", "MIL"}
 ID = re.compile(r"[A-Z][A-Z0-9_-]{0,63}\Z")
 MAX_BYTES = 2_000_000
@@ -175,7 +182,7 @@ class Handler(BaseHTTPRequestHandler):
     def do_GET(self):
         if not self.allowed():
             return self.json(403, {"error":"Invalid host"})
-        routes = {"/":(HERE/"editor.html","text/html; charset=utf-8"),"/editor.js":(HERE/"editor.js","text/javascript; charset=utf-8"),"/terrain.svg":(ART/"network_terrain.svg","image/svg+xml"),"/station.svg":(ART/"network_station.svg","image/svg+xml")}
+        routes = {"/":(HERE/"editor.html","text/html; charset=utf-8"),"/editor.js":(HERE/"editor.js","text/javascript; charset=utf-8"),"/terrain.svg":(ART/"network_terrain.svg","image/svg+xml"),**ICON_ROUTES}
         try:
             if self.path == "/api/state":
                 with self.server.draft_lock:

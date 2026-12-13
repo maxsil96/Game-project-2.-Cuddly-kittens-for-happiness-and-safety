@@ -33,12 +33,21 @@ def main():
                     expect(page.locator("#status")).to_contain_text("Draft loaded")
                     expect(page.locator("#map image[href='/terrain.svg']")).to_have_count(1)
                     expect(page.locator("#map [data-id='MERIDIAN']")).to_have_count(1)
+                    station = page.locator("#map [data-id='MERIDIAN']")
+                    expect(station.locator("image")).to_have_count(2)
+                    expect(station.locator("image").nth(0)).to_have_attribute("href", "/icons/meridian_backing.svg")
+                    expect(station.locator("image").nth(1)).to_have_attribute("href", "/icons/meridian.svg")
+                    expect(station.locator("image").nth(1)).to_have_attribute("width", "44")
                     expect(page.locator("#map")).to_have_attribute("viewBox", "0 150 2880 300")
                     page.locator("#fit").click()
                     page.locator("#kind").select_option("RLY")
                     page.locator("#add").click()
                     page.locator("#map").click(position={"x":260,"y":65})
                     expect(page.locator("#map [data-id='RLY-01']")).to_have_count(1)
+                    relay = page.locator("#map [data-id='RLY-01']")
+                    expect(relay.locator("image")).to_have_count(2)
+                    expect(relay.locator("image").nth(1)).to_have_attribute("href", "/icons/relay.svg")
+                    expect(relay.locator("image").nth(1)).to_have_attribute("width", "32")
                     page.locator("#connect").click()
                     page.locator("#map [data-id='MERIDIAN']").click()
                     page.locator("#map [data-id='RLY-01']").click()
@@ -82,6 +91,36 @@ def main():
                     expect(page.locator("#startup")).to_be_hidden()
                     expect(page.locator("#map [data-id='RLY-01']")).to_have_count(1)
                     expect(page.locator("#map [data-id='T-01']")).to_have_count(1)
+                    # All editor categories consume the same source assets as
+                    # the game. Exercise installed-dish masking and author-only
+                    # colors independently of the placement/drag/save test.
+                    draft = json.loads(server.DATA.read_text())
+                    families = {"GTE":"gateway", "WX":"weather", "OBS":"observatory",
+                                "RES":"research", "LOG":"logistics", "CTL":"control", "MIL":"military"}
+                    for i, (kind, stem) in enumerate(families.items()):
+                        draft["nodes"].append(dict(id=kind+"-01", kind=kind, name="", x=1100+i*200,
+                            y=300, hf=True, vhf=True, sat_dishes=1, forwarding=kind=="GTE",
+                            initially_known=kind!="MIL", online=kind!="MIL", notes=""))
+                    server.DATA.write_text(json.dumps(draft), encoding="utf-8")
+                    page.reload()
+                    expect(page.locator("#startup")).to_be_hidden()
+                    for kind, stem in families.items():
+                        images = page.locator(f"#map [data-id='{kind}-01'] image")
+                        expect(images).to_have_count(4)
+                        expected = [stem+"_backing", "sat_modifier_backing", stem, "sat_modifier"]
+                        assert images.evaluate_all("(els) => els.map(el => el.getAttribute('href'))") == [
+                            f"/icons/{name}.svg" for name in expected]
+                        rotation = "-6.9998113" if kind in ("RES", "LOG") else "0"
+                        expect(images.nth(1)).to_have_attribute("transform", f"rotate({rotation}) scale(0.8)")
+                        expect(images.nth(3)).to_have_attribute("x", "-32")
+                        expect(images.nth(3)).to_have_attribute("y", "-36")
+                        expect(images.nth(2)).to_have_attribute("filter", "url(#icon-hidden)" if kind=="MIL" else "url(#icon-known)")
+                    expect(page.locator("#map [data-id='MIL-01'] .offline")).to_have_text("OFFLINE")
+                    for route, (path, mime) in server.ICON_ROUTES.items():
+                        response = page.request.get(url.rstrip("/") + route)
+                        assert response.ok and response.headers["content-type"] == mime
+                        assert response.body() == path.read_bytes()
+                    assert page.request.get(url+"icons/not-approved.svg").status == 404
                     assert not failures, failures
                     browser.close()
             finally:

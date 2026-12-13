@@ -124,6 +124,12 @@ class NetworkMap extends Control:
 	# changing visibility or rebuilding geometry at viewport crossings.
 	const GROUND_REGION_WIDTH := 240.0
 	const GROUND_REGION_COUNT := 12
+	# Ordered native stroke runs are more tightly bounded than midpoint
+	# regions. Solid strokes remain whole; HF splits only between dashes.
+	const GROUND_LINE_CHUNK_SPAN := 120.0
+	var _line_chunk_plans: Array = []
+	var _line_chunk_layers: Array = []
+	var _line_chunk_palette: Array[String] = []
 	var _line_regions: Array[Node2D] = []
 	var _post_regions: Array[Node2D] = []
 	var _mark_regions: Array[Node2D] = []
@@ -681,10 +687,10 @@ class NetworkMap extends Control:
 	func _duration(seconds: int) -> String:
 		return "%02d:%02d" % [floori(float(seconds) / 60.0), seconds % 60]
 
-	func _dash(a: Vector2, b: Vector2, ink: Color, width: float = 1.0, dash: float = 6.0, layer: CanvasItem = null) -> void:
+	static func dash_segments(a: Vector2,b: Vector2,dash: float) -> PackedVector2Array:
 		var length := a.distance_to(b)
 		if length < 0.1:
-			return
+			return PackedVector2Array()
 		var direction := (b - a) / length
 		var offset := 0.0
 		var segments := PackedVector2Array()
@@ -692,6 +698,10 @@ class NetworkMap extends Control:
 			segments.append(a + direction * offset)
 			segments.append(a + direction * minf(length, offset + dash))
 			offset += dash * 2.0
+		return segments
+
+	func _dash(a: Vector2, b: Vector2, ink: Color, width: float = 1.0, dash: float = 6.0, layer: CanvasItem = null) -> void:
+		var segments := dash_segments(a,b,dash)
 		if not segments.is_empty():
 			var target: CanvasItem = self if layer == null else layer
 			target.draw_multiline(segments, ink, width, true)
@@ -957,8 +967,8 @@ class NetworkMap extends Control:
 
 	# Each region owns its native draw list and its exact visible-content
 	# dependency key. Region coordinates remain in the common panorama.
-	# Long segments are assigned once; the engine's actual item bounds
-	# include the entire segment, not merely its midpoint's region.
+	# Long records are assigned once to their original midpoint region;
+	# ordered child runs narrow the actual canvas bounds for HF dashes.
 	func _ground_region(x: float) -> int:
 		return clampi(floori(x / GROUND_REGION_WIDTH), 0, GROUND_REGION_COUNT-1)
 
@@ -969,7 +979,9 @@ class NetworkMap extends Control:
 			_ground_lines_layer.add_child(layer)
 			_line_regions.append(layer)
 			_line_region_keys.append([])
-			layer.draw.connect(_draw_line_region.bind(i))
+			_line_chunk_plans.append([])
+			_line_chunk_layers.append([])
+			_line_chunk_palette.append("")
 		# Keep every post/association below the installation glyphs.
 		for i in range(GROUND_REGION_COUNT):
 			var layer := Node2D.new()
@@ -1008,7 +1020,68 @@ class NetworkMap extends Control:
 		for record in _retained_native_lines:
 			var center: Vector2 = (record[0]+record[1])*0.5
 			keys[_ground_region(center.x)].append([record,1.0])
-		_update_region_keys(keys,_line_region_keys,_line_regions)
+		for i in range(keys.size()):
+			if keys[i] != _line_region_keys[i]:
+				_line_region_keys[i] = keys[i]
+				_sync_line_chunks(i)
+
+	# Preserve the previous region/record/segment painter order exactly.
+	# Every HF segment is generated from the full route's original origin
+	# and dash phase, never from a crop or chunk boundary. No new AA caps.
+	# Tight consecutive bounds let the canvas cull invisible stroke runs
+	# without regenerating commands on pan. Oversize solid lines stay whole.
+	static func line_chunk_plan(key: Array, span: float = GROUND_LINE_CHUNK_SPAN) -> Array:
+		var result: Array = []
+		var chunk: Dictionary = {}
+		for i in range(1,key.size()):
+			var record: Array = key[i][0]
+			var width: float = key[i][1]
+			var hf: bool = record[2] == "HF"
+			var segments := dash_segments(record[0],record[1],7.0) if hf else PackedVector2Array([record[0],record[1]])
+			var command: Array = []
+			for at in range(0,segments.size(),2):
+				var a: Vector2 = segments[at]
+				var b: Vector2 = segments[at+1]
+				var lo := minf(a.x,b.x)
+				var hi := maxf(a.x,b.x)
+				if not chunk.is_empty() and maxf(float(chunk.hi),hi)-minf(float(chunk.lo),lo)>span:
+					result.append(chunk)
+					chunk = {}
+					command = []
+				if chunk.is_empty():
+					chunk = {"lo":lo,"hi":hi,"commands":[]}
+				else:
+					chunk.lo = minf(float(chunk.lo),lo)
+					chunk.hi = maxf(float(chunk.hi),hi)
+				if command.is_empty():
+					command = [record[2],record[3],width,[]]
+					chunk.commands.append(command)
+				command[3].append(a)
+				command[3].append(b)
+		if not chunk.is_empty():
+			result.append(chunk)
+		return result
+
+	func _sync_line_chunks(index: int) -> void:
+		var next := line_chunk_plan(_line_region_keys[index])
+		var previous: Array = _line_chunk_plans[index]
+		var layers: Array = _line_chunk_layers[index]
+		_line_chunk_plans[index] = next
+		while layers.size()>next.size():
+			var retired: Node2D = layers.pop_back()
+			_line_regions[index].remove_child(retired)
+			retired.queue_free()
+		for slot in range(next.size()):
+			if slot>=layers.size():
+				var layer := Node2D.new()
+				layer.name = "StrokeRun%03d" % slot
+				_line_regions[index].add_child(layer)
+				layers.append(layer)
+				layer.draw.connect(_draw_line_chunk.bind(index,slot))
+			elif slot>=previous.size() or previous[slot]!=next[slot] or _line_chunk_palette[index]!=palette_id:
+				layers[slot].queue_redraw()
+		_line_chunk_palette[index] = palette_id
+
 
 	func _sync_mark_regions(key: Array) -> void:
 		if _mark_regions.is_empty():
@@ -1030,13 +1103,20 @@ class NetworkMap extends Control:
 		_update_region_keys(posts,_post_region_keys,_post_regions)
 		_update_region_keys(marks,_mark_region_keys,_mark_regions)
 
-	func _draw_line_region(index: int) -> void:
+	func _draw_line_chunk(index: int,slot: int) -> void:
 		var capture: Profiler = draw_profiler_source.call() if draw_profiler_source.is_valid() else null
 		if capture != null:
 			capture.begin_scope("ui.network_draw_retained_ground_lines")
-		var key: Array = _line_region_keys[index]
-		for i in range(1,key.size()):
-			_draw_retained_ground_line(key[i][0],key[i][1],_line_regions[index])
+		var target: Node2D = _line_chunk_layers[index][slot]
+		var chunk: Dictionary = _line_chunk_plans[index][slot]
+		for command in chunk.commands:
+			var ink := Colors.color(palette_id,command[1])
+			var width: float = command[2]
+			var points: Array = command[3]
+			if command[0]=="HF":
+				target.draw_multiline(PackedVector2Array(points),ink,width,true)
+			else:
+				target.draw_line(points[0],points[1],ink,width,true)
 		if capture != null:
 			capture.end_scope()
 
@@ -1224,13 +1304,6 @@ class NetworkMap extends Control:
 	func _draw_ground_lines() -> void:
 		# Transform container only. Regional children own the authored list.
 		pass
-
-	func _draw_retained_ground_line(record: Array, width: float, target: CanvasItem) -> void:
-		var ink := Colors.color(palette_id,record[3])
-		if record[2] == "HF":
-			_dash(record[0],record[1],ink,width,7.0,target)
-		else:
-			target.draw_line(record[0],record[1],ink,width,true)
 
 	func _draw() -> void:
 		if diagnostic_omit_routes or snapshot.is_empty() or size.x <= 0.0 or size.y <= 0.0:

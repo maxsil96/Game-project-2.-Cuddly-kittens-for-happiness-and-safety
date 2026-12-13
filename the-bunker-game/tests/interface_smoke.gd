@@ -10234,8 +10234,43 @@ func _check_network_mask_atlas() -> void:
 	var touching: Array = cls.disjoint_mark_runs([{"bounds":Rect2(0,0,20,20)},{"bounds":Rect2(20,0,20,20)}])
 	check(touching.size()==2,"Touching paint envelopes are conservative grouping barriers")
 
+# Reconstruct the original painter's ordered endpoints independently of
+# the new chunk plan, including reverse and truncated final HF dashes.
+func _check_network_line_chunks(key: Array,chunks: Array) -> void:
+	var expected: Array = []
+	for i in range(1,key.size()):
+		var record: Array = key[i][0]
+		var width: float = key[i][1]
+		var a: Vector2 = record[0]
+		var b: Vector2 = record[1]
+		if record[2]=="HF":
+			var length := a.distance_to(b)
+			if length<0.1:
+				continue
+			var direction := (b-a)/length
+			var offset := 0.0
+			while offset<length:
+				expected.append([record[2],record[3],width,a+direction*offset,a+direction*minf(length,offset+7.0)])
+				offset+=14.0
+		else:
+			expected.append([record[2],record[3],width,a,b])
+	var actual: Array = []
+	for chunk in chunks:
+		var whole_solid: bool = chunk.commands.size()==1 and chunk.commands[0][0]!="HF" and chunk.commands[0][3].size()==2
+		check(float(chunk.hi)-float(chunk.lo)<=NetworkPage.NetworkMap.GROUND_LINE_CHUNK_SPAN+0.001 or whole_solid,"Retained stroke run has tight bounds or one unsplit solid")
+		for command in chunk.commands:
+			var points: Array = command[3]
+			check(points.size()%2==0 and (command[0]=="HF" or points.size()==2),"Stroke run contains whole native segments")
+			for at in range(0,points.size(),2):
+				actual.append([command[0],command[1],command[2],points[at],points[at+1]])
+	check(actual==expected,"Retained chunks preserve exact previous stroke order, tint, weight and dash endpoints")
+
 func _test_authored_playable_map() -> void:
 	_check_network_mask_atlas()
+	var stroke_fixture: Array = ["amber",[[Vector2(7,22),Vector2(376,48),"HF","border"],1.2],[[Vector2(370,50),Vector2(4,70),"HF","muted"],1.0],[[Vector2(1,90),Vector2(360,80),"VHF","border"],1.2],[[Vector2(10,25),Vector2(12,26),"HF","muted"],1.0]]
+	var chunk_fixture := NetworkPage.NetworkMap.line_chunk_plan(stroke_fixture)
+	check(chunk_fixture.size()>3,"Long and reverse dashed records split at whole dash boundaries")
+	_check_network_line_chunks(stroke_fixture,chunk_fixture)
 	var app = Scene.instantiate()
 	root.add_child(app)
 	await process_frame
@@ -10319,8 +10354,18 @@ func _test_authored_playable_map() -> void:
 			grouped_count += run.size()
 	check(grouped_count==mark_count,"Grouped painter preserves every commissioned ground mark exactly once")
 	check(post_count == snapshot.monitoring_posts.size(), "Each known post assigned exactly once")
+	var chunk_plans: Array = map._line_chunk_plans.duplicate()
+	var chunk_layers: Array = []
+	for i in range(map._line_region_keys.size()):
+		_check_network_line_chunks(map._line_region_keys[i],map._line_chunk_plans[i])
+		check(map._line_chunk_layers[i].size()==map._line_chunk_plans[i].size(),"One retained CanvasItem per ordered stroke run")
+		for layer in map._line_chunk_layers[i]:
+			chunk_layers.append(layer)
+			check(layer.get_parent()==map._line_regions[i],"Stroke run inherits original region transform and order")
+			layer.draw.connect(func(): region_draws.count += 1)
 	for layer in map._line_regions + map._post_regions + map._mark_regions:
 		layer.draw.connect(func(): region_draws.count += 1)
+	check(chunk_layers.size()>map._line_regions.size(),"Commissioned routes subdivide broad midpoint bounds")
 
 	for x in [0.0, 400.0, 800.0, 1200.0, 1600.0, 1900.0, 634.0]:
 		map.set_pan(x)
@@ -10329,6 +10374,7 @@ func _test_authored_playable_map() -> void:
 		check(is_equal_approx(map._ground_lines_layer.position.x, map._ground_layer.position.x), "Retained lines follow installation transform")
 	check(draws.lines == 0, "Pure pan submits no retained ground line draw commands")
 	check(region_draws.count == 0 and [map._line_region_keys,map._post_region_keys,map._mark_region_keys] == region_keys, "Pan preserves regional draw lists and content keys")
+	check(map._line_chunk_plans==chunk_plans,"Pure pan preserves exact retained stroke runs without re-tessellation")
 	check(draws.ground == 0 and draws.terrain == 0 and draws.backdrop == 0, "Pure pan retains terrain, captions and ground marks")
 	check(is_same(ground_key,map._ground_key) and is_same(terrain_key,map._terrain_key) and is_same(backdrop_key,map._backdrop_key), "Authored pan keeps exact retained keys across crop boundaries")
 	if no_dynamic:

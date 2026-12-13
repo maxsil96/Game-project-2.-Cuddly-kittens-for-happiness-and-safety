@@ -2508,6 +2508,13 @@ func _ids(kind: String) -> Array[String]:
 func select_item(kind: String, id: String, focus: bool = true) -> void:
 	if id not in _ids(kind):
 		return
+	# A held draft owns its inspection target. Map/row extensions update
+	# the path first; unrelated navigation must not silently move the tail.
+	if not _selection.is_empty():
+		var expected_kind := "edge" if _selection.has("managed_edge") else "node"
+		var expected_id: String = _selection.get("managed_edge",_selection.path.nodes[-1])
+		if kind != expected_kind or id != expected_id:
+			return
 	_clear_choices()
 	if kind == "node" and id != _connection_owner:
 		_show_all_links = false
@@ -2759,10 +2766,15 @@ func _choose_target(index: int) -> void:
 		_refresh_selection()
 		selection_changed.emit()
 		return
-	if candidate.kind == "hop":
+	# Even a stale or non-actionable choice must restore the ordinary
+	# command bank after the chooser was dismissed.
+	if candidate.kind == "hop" and (not _extension_for(candidate.id).is_empty() or _replacement_for(candidate.id)):
 		_activate_connection_row(candidate.id)
-	else:
+	elif candidate.kind == "node" and (_selection.is_empty() or not _extensions_to(candidate.id).is_empty()):
 		_select_map_item(candidate.kind, candidate.id)
+	else:
+		_refresh_selection()
+		selection_changed.emit()
 
 func has_preview() -> bool:
 	return not _selection.is_empty()
@@ -2902,9 +2914,9 @@ func _refresh_connections() -> void:
 			elif not _show_all_links and not edge.configured and edge.connection.operation.is_empty() and edge.connection.configuration.is_empty():
 				continue
 			var band: String = edge.get("band",id)
-			var caption := "%s / %s / %s" % [other, band, _connection_status(edge)]
+			var caption := "%s / %s\n%s" % [other,band,_connection_status(edge)]
 			if not _selection.is_empty():
-				caption = ("LAST HOP / USE %s / %d B/s" % [band,edge.rate]) if _replacement_for(id) else ("%s / %s / %d B/s" % [other,band,edge.rate])
+				caption = ("LAST HOP / %s\n%d B/s" % [band,edge.rate]) if _replacement_for(id) else ("%s / %s\n%d B/s" % [other,band,edge.rate])
 			entries[id] = {"target": other, "text": caption, "build": not _selection.is_empty(), "owner": owner}
 	for key in _connection_rows.keys():
 		if not entries.has(key):
@@ -2926,6 +2938,7 @@ func _refresh_connections() -> void:
 			_connection_rows[id] = button
 		var row = _connection_rows[id]
 		row.text = entry.text
+		row.tooltip_text = "" # Complete band/status remains in the row; no hover dependency.
 		row.set_command_binding([id, entry.owner, entry.build, _selection.duplicate(true)])
 	_connection_register.visible = not entries.is_empty()
 	_connection_heading.visible = not entries.is_empty()
@@ -3047,7 +3060,7 @@ func _refresh_operations() -> void:
 		_update_activity_card(card,"%s #%d" % [_action_caption(chain.desired),chain.id],"%s > %s" % [uplink,target],status,_outcome_role(outcome),fraction)
 		var row: CommandButton = card.button
 		row.text = "INSPECT "+str(uplink)
-		row.disabled = uplink not in _ids("uplink")
+		row.disabled = not _selection.is_empty() or uplink not in _ids("uplink")
 		row.set_command_binding([] if row.disabled else [uplink,chain.id])
 	_operation_empty.visible = entries.is_empty()
 
@@ -3233,7 +3246,7 @@ func _refresh_route_receipt() -> void:
 		_route_receipt.text = "%s > %s\nDRAFT / %d NEW HOPS" % [_selection.binding.uplink,_selection.path.nodes[-1],_selection.path.edges.size()-int(_selection.get("prefix_count",0))]
 		role = "accent"
 	elif not matching.is_empty():
-		_route_receipt.text = "%s > %s\n%s / %s\n%d/%d HOPS" % [matching.binding.uplink,matching.path.nodes[-1],_action_caption(matching.desired),matching.status,matching.next_index,matching.path.edges.size()]
+		_route_receipt.text = "%s > %s\n%s / %s %d/%d" % [matching.binding.uplink,matching.path.nodes[-1],_action_caption(matching.desired),matching.status,matching.next_index,matching.path.edges.size()]
 		role = _outcome_role(matching.status)
 	elif selection_kind=="node" and _snapshot.nodes.has(target):
 		_route_receipt.text = "%s / %s" % [target,_snapshot.nodes[target].status]
@@ -3715,6 +3728,10 @@ func command_slots() -> Dictionary:
 		slots[3] = {"caption":"CANCEL OP","action":"cancel_chain","target":active.binding.uplink,"id":active.id}
 		return slots
 	if not _selection.is_empty():
+		# Construction navigates through explicit eligible map targets and
+		# exact-band rows, not unrelated PREV/NEXT inspection targets.
+		slots.erase(0)
+		slots.erase(1)
 		slots.erase(2)
 		if not _selection.has("managed_edge") and _selection.path.edges.size() > int(_selection.get("prefix_count", 0)):
 			slots[2] = {"caption":"UNDO","action":"undo","preview":_selection.duplicate(true)}
@@ -3751,6 +3768,22 @@ func show_result(result: Dictionary) -> void:
 	_receipt_scope.visible = _result.visible
 	# Capture the context at receipt time, not the next selected object.
 	# Acceptance is only a local command response, never a remote ACK.
-	_receipt_scope.text = ("ACCEPTED" if result.accepted else "REJECTED")+" / "+selected_id if _result.visible else ""
+	var scope := selected_id
+	# Managed submission may move inspection to its uplink; use the
+	# actual accepted chain identity to recover the original destination.
+	if result.get("chain_id",0)>0:
+		for chain in _snapshot.get("chains",[]):
+			if chain.id==result.chain_id:
+				scope = chain.path.nodes[-1]
+				break
+	_receipt_scope.text = ("ACCEPTED" if result.accepted else "REJECTED")+" / "+scope if _result.visible else ""
 	_result.add_theme_color_override("font_color",Palettes.color(palette_id,"accent" if result.accepted else "warning"))
 	_receipt_scroll.scroll_vertical = 0
+	if _result.visible:
+		_reveal_command_response.call_deferred()
+
+func _reveal_command_response() -> void:
+	# Reveal the response heading after the native layout settles. This
+	# is command-driven only; telemetry must never steal manual scroll.
+	if is_inside_tree() and _receipt_scope.visible:
+		_receipt_scroll.ensure_control_visible(_receipt_scope)

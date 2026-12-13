@@ -8,7 +8,6 @@ const CommandButton = preload("res://ui/command_button.gd")
 const Palettes = preload("res://ui/palettes.gd")
 const InstrumentDraw = preload("res://ui/instrumentation/instrument_draw.gd")
 const Recess = preload("res://ui/instrumentation/recessed_screen.gd")
-const CompactCap = preload("res://ui/instrumentation/compact_instrument_button.gd")
 const Shell = preload("res://ui/mfd_shell.gd")
 
 class NetworkMap extends Control:
@@ -1891,13 +1890,16 @@ var _history_older: Button
 var _history_anchor: int = 0
 const HISTORY_PAGE_SIZE := 6
 var _inspection_view: VBoxContainer
-var _activity_toggle: CompactCap
-var _inspect_toggle: CompactCap
+var _activity_toggle: Button
+var _inspect_toggle: Button
 var _operation_register: VBoxContainer
 var _operation_rows: Dictionary = {}
 var _operation_cards: Dictionary = {}
 var _connection_heading: Label
 var _register_heading: Label
+var _active_nodes_toggle: Button
+var _active_nodes_expanded := true
+var _active_nodes_count := 0
 var _all_links_button: Button
 var _nodes_button: Button
 var _show_all_links := false
@@ -1918,6 +1920,71 @@ func _label(parent: Control, value: String, font_size: int, role: String) -> Lab
 	label.custom_minimum_size.x = 0
 	parent.add_child(label)
 	return label
+
+# The right-hand display uses a single family of shallow register headers.
+func _section_heading(parent: Control, value: String) -> Label:
+	var label := _label(parent,value,11,"text_bright")
+	var style := _software_style("panel_alt","border")
+	style.set_border_width_all(0)
+	style.border_width_bottom = 1
+	style.content_margin_left = 5
+	style.content_margin_right = 5
+	style.content_margin_top = 2
+	style.content_margin_bottom = 2
+	label.add_theme_stylebox_override("normal",style)
+	return label
+
+func _scroll_content(scroll: ScrollContainer) -> VBoxContainer:
+	# A stable scrollbar lane and explicit text clearance in both recesses.
+	scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
+	scroll.vertical_scroll_mode = ScrollContainer.SCROLL_MODE_RESERVE
+	scroll.add_theme_constant_override("scrollbar_h_separation",3)
+	var bar := scroll.get_v_scroll_bar()
+	bar.custom_minimum_size.x = 8
+	for state in ["scroll","scroll_focus","grabber","grabber_highlight","grabber_pressed"]:
+		var track: bool = state in ["scroll","scroll_focus"]
+		var fill := "background" if track else ("border_bright" if state == "grabber" else "accent")
+		var style := _software_style(fill,"border" if track else "border_bright")
+		style.content_margin_left = 2
+		style.content_margin_right = 2
+		style.content_margin_top = 3
+		style.content_margin_bottom = 3
+		bar.add_theme_stylebox_override(state,style)
+	var inset := MarginContainer.new()
+	inset.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	inset.add_theme_constant_override("margin_left",5)
+	inset.add_theme_constant_override("margin_right",5)
+	inset.add_theme_constant_override("margin_top",2)
+	inset.add_theme_constant_override("margin_bottom",3)
+	scroll.add_child(inset)
+	var content := VBoxContainer.new()
+	content.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	inset.add_child(content)
+	return content
+
+func _configure_register_tab(button: Button, primary: bool = false) -> void:
+	_configure_software_button(button)
+	button.custom_minimum_size.y = 24 if primary else 20
+	for state in ["normal","hover","pressed","hover_pressed","disabled"]:
+		var active: bool = state in ["pressed","hover_pressed"]
+		var fill := "active_bg" if active else ("panel_alt" if state == "hover" else "panel")
+		var style := _software_style(fill,"accent" if active else "border")
+		style.border_width_bottom = 2 if active else 1
+		style.content_margin_left = 4
+		style.content_margin_right = 4
+		button.add_theme_stylebox_override(state,style)
+	button.mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
+
+func _sync_active_nodes_toggle() -> void:
+	_active_nodes_toggle.text = "%s ACTIVE NODES / %d" % ["[-]" if _active_nodes_expanded else "[+]",_active_nodes_count]
+	_active_nodes_toggle.set_pressed_no_signal(_active_nodes_expanded)
+
+func _toggle_active_nodes() -> void:
+	if not _active_nodes_toggle.visible:
+		return
+	_active_nodes_expanded = not _active_nodes_expanded
+	_link_register.visible = _active_nodes_expanded
+	_sync_active_nodes_toggle()
 
 func _ready() -> void:
 	# The NETWORK faceplate may use the ordinary workspace's outer reserve.
@@ -2019,7 +2086,7 @@ func _ready() -> void:
 	var right := _right_top
 	right.add_theme_constant_override("separation", 4)
 	_right_panel.add_child(right)
-	_label(right, "REGION / PAN", 12, "muted")
+	_section_heading(right, "REGION / PAN")
 	_pan_overview = PanoramaOverview.new()
 	_pan_overview.map = _map
 	_pan_overview.palette_id = palette_id
@@ -2041,24 +2108,18 @@ func _ready() -> void:
 	var tabs := HBoxContainer.new()
 	tabs.add_theme_constant_override("separation",4)
 	right.add_child(tabs)
-	_inspect_toggle = CompactCap.new()
+	_inspect_toggle = Button.new()
 	_inspect_toggle.text = "INSPECT"
 	_inspect_toggle.toggle_mode = true
 	_inspect_toggle.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	_inspect_toggle.custom_minimum_size.y = 24
-	_inspect_toggle.add_theme_font_size_override("font_size",11)
-	_inspect_toggle.palette_id = palette_id
-	_inspect_toggle.lamp = true
+	_configure_register_tab(_inspect_toggle,true)
 	_inspect_toggle.pressed.connect(func(): _show_activity(false))
 	tabs.add_child(_inspect_toggle)
-	_activity_toggle = CompactCap.new()
+	_activity_toggle = Button.new()
 	_activity_toggle.text = "ACTIVITY"
 	_activity_toggle.toggle_mode = true
 	_activity_toggle.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	_activity_toggle.custom_minimum_size.y = 24
-	_activity_toggle.add_theme_font_size_override("font_size",11)
-	_activity_toggle.palette_id = palette_id
-	_activity_toggle.lamp = true
+	_configure_register_tab(_activity_toggle,true)
 	_activity_toggle.pressed.connect(func(): _show_activity(true))
 	tabs.add_child(_activity_toggle)
 	# One recessed software display, with a pinned identity band and a
@@ -2069,7 +2130,12 @@ func _ready() -> void:
 	_right_panel.add_child(_inspection_screen)
 	_identity = PanelContainer.new()
 	_identity.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	_identity.add_theme_stylebox_override("panel",_software_style("active_bg","border"))
+	var identity_style := _software_style("active_bg","border")
+	identity_style.content_margin_left = 5
+	identity_style.content_margin_right = 5
+	identity_style.content_margin_top = 3
+	identity_style.content_margin_bottom = 3
+	_identity.add_theme_stylebox_override("panel",identity_style)
 	_inspection_screen.add_child(_identity)
 	var identity_stack := VBoxContainer.new()
 	identity_stack.add_theme_constant_override("separation",1)
@@ -2084,12 +2150,10 @@ func _ready() -> void:
 	var inspection := VBoxContainer.new()
 	inspection.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	inspection.add_theme_constant_override("separation", 4)
-	var content := VBoxContainer.new()
-	content.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	scroll.add_child(content)
+	var content := _scroll_content(scroll)
 	content.add_child(inspection)
 	_inspection_view = inspection
-	_fields_heading = _label(inspection,"",11,"muted")
+	_fields_heading = _section_heading(inspection,"")
 	_field_register = VBoxContainer.new()
 	_field_register.add_theme_constant_override("separation",2)
 	inspection.add_child(_field_register)
@@ -2122,7 +2186,15 @@ func _ready() -> void:
 	_access_register = VBoxContainer.new()
 	_access_register.add_theme_constant_override("separation", 2)
 	inspection.add_child(_access_register)
-	_register_heading = _label(inspection, "// ACTIVE NETWORK NODES", 12, "muted")
+	_register_heading = _section_heading(inspection,"// LOCAL ACCESS / RETAINED BRIDGES")
+	_active_nodes_toggle = Button.new()
+	_active_nodes_toggle.toggle_mode = true
+	_active_nodes_toggle.alignment = HORIZONTAL_ALIGNMENT_LEFT
+	_configure_register_tab(_active_nodes_toggle)
+	_active_nodes_toggle.pressed.connect(_toggle_active_nodes)
+	inspection.add_child(_active_nodes_toggle)
+	_active_nodes_toggle.hide()
+	_sync_active_nodes_toggle()
 	_link_register = VBoxContainer.new()
 	_link_register.add_theme_constant_override("separation", 2)
 	inspection.add_child(_link_register)
@@ -2135,11 +2207,11 @@ func _ready() -> void:
 	)
 	_configure_software_button(_all_links_button)
 	inspection.add_child(_all_links_button)
-	_connection_heading = _label(inspection, "// CONNECTIONS", 12, "muted")
+	_connection_heading = _section_heading(inspection,"// CONNECTIONS")
 	_connection_register = VBoxContainer.new()
 	_connection_register.add_theme_constant_override("separation", 2)
 	inspection.add_child(_connection_register)
-	_record_heading = _label(inspection,"// OBSERVATION",11,"muted")
+	_record_heading = _section_heading(inspection,"// OBSERVATION")
 	_record = _label(inspection,"",11,"muted")
 	_activity_view = VBoxContainer.new()
 	_activity_view.size_flags_horizontal = Control.SIZE_EXPAND_FILL
@@ -2154,26 +2226,26 @@ func _ready() -> void:
 	_live_button.text = "LIVE"
 	_live_button.toggle_mode = true
 	_live_button.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	_configure_software_button(_live_button)
+	_configure_register_tab(_live_button)
 	_live_button.pressed.connect(func(): _show_history(false))
 	activity_tabs.add_child(_live_button)
 	_history_button = Button.new()
 	_history_button.text = "HISTORY"
 	_history_button.toggle_mode = true
 	_history_button.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	_configure_software_button(_history_button)
+	_configure_register_tab(_history_button)
 	_history_button.pressed.connect(func(): _show_history(true))
 	activity_tabs.add_child(_history_button)
 	_activity_summary = _label(_activity_header,"NO CURRENT OPERATIONS",10,"muted")
 	_live_view = VBoxContainer.new()
 	_live_view.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	_activity_view.add_child(_live_view)
-	_label(_live_view, "// CONTROL CHAINS", 11, "muted")
+	_section_heading(_live_view,"// CONTROL CHAINS")
 	_operation_register = VBoxContainer.new()
 	_operation_register.add_theme_constant_override("separation", 3)
 	_live_view.add_child(_operation_register)
 	_operation_empty = _label(_live_view,"NO RETAINED CHAINS",10,"muted")
-	_label(_live_view,"// EXCHANGES / NOTICES",11,"muted")
+	_section_heading(_live_view,"// EXCHANGES / NOTICES")
 	_exchange_register = VBoxContainer.new()
 	_exchange_register.add_theme_constant_override("separation",3)
 	_live_view.add_child(_exchange_register)
@@ -2218,14 +2290,12 @@ func _ready() -> void:
 	for caption in CONTEXT_COMMANDS:
 		_create_pointer_button(caption,_context_controls)
 	_context_controls.hide()
-	_label(_right_bottom,"ROUTE / RECEIPT",11,"muted")
+	_section_heading(_right_bottom,"ROUTE / RECEIPT")
 	_receipt_scroll = ScrollContainer.new()
 	_receipt_scroll.custom_minimum_size.y = 62
 	_receipt_scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
 	_right_bottom.add_child(_receipt_scroll)
-	var receipt_content := VBoxContainer.new()
-	receipt_content.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	_receipt_scroll.add_child(receipt_content)
+	var receipt_content := _scroll_content(_receipt_scroll)
 	_route_receipt = _label(receipt_content,"NO SELECTED CHAIN",11,"text")
 	_receipt_scope = _label(receipt_content,"",10,"muted")
 	_receipt_scope.hide()
@@ -2269,8 +2339,6 @@ func _show_activity(enabled: bool) -> void:
 	_activity_view.visible = enabled
 	_inspect_toggle.set_pressed_no_signal(not enabled)
 	_activity_toggle.set_pressed_no_signal(enabled)
-	_inspect_toggle.indicator_on = not enabled
-	_activity_toggle.indicator_on = enabled
 	if enabled and not _snapshot.is_empty():
 		_refresh_activity()
 
@@ -2766,6 +2834,7 @@ func _refresh_link_register() -> void:
 	if overview:
 		var active := _active_nodes()
 		var ids := active.keys()
+		_active_nodes_count = ids.size()
 		ids.sort()
 		for id in ids:
 			entries["N/" + id] = {"kind": "node", "id": id, "text": "%s / %s" % [id, active[id]]}
@@ -2782,9 +2851,11 @@ func _refresh_link_register() -> void:
 				related = related or selected_id in [hop[1], hop[2]]
 			if related:
 				entries["B/" + key] = {"kind": "bridge", "id": key, "text": "BR %s / %s" % [bridge.binding.uplink, "INTENT" if bridge.activation == "ACTIVE_INTENT" else bridge.activation]}
-	_register_heading.text = "// ACTIVE NETWORK NODES" if overview else "// LOCAL ACCESS / RETAINED BRIDGES"
-	_register_heading.visible = not entries.is_empty()
-	_link_register.visible = not entries.is_empty()
+	_register_heading.visible = not overview and not entries.is_empty()
+	_active_nodes_toggle.visible = overview
+	if overview:
+		_sync_active_nodes_toggle()
+	_link_register.visible = not entries.is_empty() and (not overview or _active_nodes_expanded)
 
 	for key in _link_rows.keys():
 		if not entries.has(key):
@@ -2816,8 +2887,7 @@ func _refresh_link_register() -> void:
 		row.set_command_binding([] if row.disabled else [entry.kind, entry.id])
 
 # Node-local register: inspection selects the precise edge record; BUILD
-# lists destinations (including offscreen sites) and appends only the chosen
-# compatible hop. The row target is stable across telemetry refreshes.
+# exposes only latest-hop alternatives. The row target is stable across telemetry refreshes.
 func _connection_status(edge: Dictionary) -> String:
 	var operation: Dictionary = edge.connection.operation
 	if not operation.is_empty():
@@ -3063,7 +3133,6 @@ func _refresh_activity() -> void:
 	var caption := "ACTIVITY %d" % count if count>0 else ("ACTIVITY *" if not _snapshot.get("events",[]).is_empty() or not _snapshot.chains.is_empty() or not _snapshot.query_notices.is_empty() else "ACTIVITY")
 	if _activity_toggle.text!=caption:
 		_activity_toggle.text = caption
-		_activity_toggle.refresh_appearance()
 	if not _activity_view.visible:
 		return
 	if _history_view.visible:

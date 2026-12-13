@@ -313,12 +313,12 @@ static func run(tree: SceneTree, check: Callable) -> void:
 	var tabs := {}
 	for node in workshop.find_children("*", "Button", true, false):
 		var control := node as Button
-		if control.text in ["COMPONENTS", "MFD + PANELS", "REGISTERS", "WAREHOUSE", "LOGISTICS", "ELECTRICAL", "MOTION", "SHELL"]:
+		if control.text in ["COMPONENTS", "MFD + PANELS", "REGISTERS", "WAREHOUSE", "LOGISTICS", "ELECTRICAL", "MOTION", "SHELL", "SOFTWARE"]:
 			# The toolbar and register group selectors are native text buttons.
 			if control.get_script() == null:
 				tabs[control.text] = control
-	check.call(tabs.size() == 8, "Workshop tab and register group controls exist")
-	if tabs.size() == 8:
+	check.call(tabs.size() == 9, "Workshop tab and register group controls exist")
+	if tabs.size() == 9:
 		for id in P.IDS:
 			workshop._apply_palette(id)
 			for tab in ["COMPONENTS", "MFD + PANELS", "REGISTERS"]:
@@ -330,9 +330,60 @@ static func run(tree: SceneTree, check: Callable) -> void:
 			check.call(workshop.latch.palette_id == id and workshop.mfd_keys[0].palette_id == id and workshop.register_samples[0].palette_id == id and workshop.compact_specimens[0].palette_id == id and workshop.compact_matrix.palette_id == id, "Shared specimens follow palette " + id)
 		await _check_motion_workshop(tree, check, workshop, tabs)
 		await _check_shell_workshop(tree, check, workshop, tabs)
+		await _check_software_workshop(tree, check, workshop, tabs)
 	workshop.free()
 	await tree.process_frame
 	await _check_live_shell(tree, check)
+
+static func _check_software_workshop(tree: SceneTree, check: Callable, workshop, tabs: Dictionary) -> void:
+	tabs["SOFTWARE"].pressed.emit()
+	await tree.process_frame
+	await tree.process_frame
+	var study = workshop.software_study
+	var buttons: Dictionary = study.controls
+	check.call(study.is_visible_in_tree() and study.sample.size == Vector2(970,468), "Software comparison opens at DATA workspace size")
+	buttons.target_2.pressed.emit()
+	check.call(buttons.review.disabled, "Cached firmware report is not a flash target")
+	buttons.target_0.pressed.emit()
+	buttons.review.pressed.emit()
+	buttons.commit.pressed.emit()
+	check.call(study.restarting and study.revisions[0][0] == "3.0", "Restart cannot confirm a remote firmware change")
+	buttons.reconnect.pressed.emit()
+	check.call(buttons.review.disabled and study.revisions[0][0] == "3.2", "Reconnection verifies the target revision")
+	buttons.select_2.pressed.emit()
+	buttons.install.pressed.emit()
+	study.variants[1].pressed.emit()
+	await tree.process_frame
+	check.call(study.bank.is_processing() and study.bank.receiving == 2 and study._status(2) == "INSTALLED", "Bank replays selected package and preserves station installation")
+	buttons.select_4.pressed.emit()
+	check.call(study.bank.receiving == 2 and study._status(4) == "READY", "Inspection does not redirect the automatic writer")
+	buttons.open.pressed.emit()
+	buttons.keys.pressed.emit()
+	buttons.choose_1.pressed.emit()
+	buttons.decode.pressed.emit()
+	check.call(not study.decoded[0], "Incorrect sample key leaves the original sealed")
+	buttons.keys.pressed.emit()
+	buttons.choose_0.pressed.emit()
+	buttons.decode.pressed.emit()
+	study.variants[0].pressed.emit()
+	await tree.process_frame
+	check.call(study.decoded[0] and not study.bank.is_processing(), "Returning to the register preserves tool results and stops the lift")
+	buttons.back.pressed.emit()
+	buttons.review.pressed.emit()
+	buttons.commit.pressed.emit()
+	check.call(study._status(4) == "STORED" and buttons.install.visible, "Uninstall retains the package")
+	study._reset()
+	for id in P.IDS:
+		workshop._apply_palette(id)
+		for variant in study.variants:
+			variant.pressed.emit()
+			await tree.process_frame
+			check.call(study.bank.palette == id or not study.mechanical, "Bank follows palette " + id)
+			for button in buttons.values():
+				if button.visible:
+					check.call(Rect2(Vector2.ZERO,study.sample.size).encloses(button.get_rect()), "Software control fits workspace " + button.text)
+	tabs["COMPONENTS"].pressed.emit()
+	check.call(not study.bank.is_processing(), "Hidden software workshop stops its replay")
 
 # The live shell and workshop must use the same accepted painter.
 # Existing interface smoke tests separately check layout and real input.

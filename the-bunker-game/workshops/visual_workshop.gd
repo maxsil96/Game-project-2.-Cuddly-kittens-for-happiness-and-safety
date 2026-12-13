@@ -15,6 +15,8 @@ const SatCtrlStudy = preload("res://workshops/sat_ctrl_study.gd")
 var sat_ctrl_study: SatCtrlStudy
 const NetworkStudy = preload("res://workshops/network_study.gd")
 var network_study: NetworkStudy
+const SoftwareStudy = preload("res://workshops/software_study.gd")
+var software_study: SoftwareStudy
 const SoftkeyStudy = preload("res://ui/instrumentation/instrument_softkey.gd")
 var register_samples: Array[RegisterStudy] = []
 var palette_id := "phosphor"
@@ -285,6 +287,7 @@ func _ready() -> void:
 	var chooser := OptionButton.new()
 	for name_text in P.NAMES:
 		chooser.add_item(name_text)
+	chooser.add_theme_font_size_override("font_size", 12)
 	toolbar.add_child(chooser)
 	chooser.item_selected.connect(func(index: int) -> void: _apply_palette(P.IDS[index]))
 	var component_page := VBoxContainer.new()
@@ -314,11 +317,15 @@ func _ready() -> void:
 	network_study = NetworkStudy.new()
 	network_study.hide()
 	body.add_child(network_study)
-	var pages: Array[Control] = [component_page, studies_page, registers_page, motion_study, shell_study, data_study, comms_study, sat_ctrl_study, network_study]
+	software_study = SoftwareStudy.new()
+	software_study.hide()
+	body.add_child(software_study)
+	var pages: Array[Control] = [component_page, studies_page, registers_page, motion_study, shell_study, data_study, comms_study, sat_ctrl_study, network_study, software_study]
 	var tabs: Array[Button] = []
-	for tab_name in ["COMPONENTS", "MFD + PANELS", "REGISTERS", "MOTION", "SHELL", "DATA", "COMMS", "SAT CTRL", "NETWORK"]:
+	for tab_name in ["COMPONENTS", "MFD + PANELS", "REGISTERS", "MOTION", "SHELL", "DATA", "COMMS", "SAT CTRL", "NETWORK", "SOFTWARE"]:
 		var tab := Button.new()
 		tab.text = tab_name
+		tab.add_theme_font_size_override("font_size", 12)
 		tab.toggle_mode = true
 		toolbar.add_child(tab)
 		tabs.append(tab)
@@ -674,6 +681,7 @@ func _apply_palette(id: String) -> void:
 	comms_study.set_palette(id)
 	sat_ctrl_study.set_palette(id)
 	network_study.set_palette(id)
+	software_study.set_palette(id)
 	for panel in faceplate_samples:
 		panel.palette_id = id
 		panel.queue_redraw()

@@ -5477,6 +5477,25 @@ func _test_shared_graphics_comparison() -> void:
 		await process_frame
 		check(quick_runner._network_context_matches(spec,quick_runner._network_context()),"NETWORK Quick actual workload "+str(spec.workload))
 		check(quick_runner.app.station_session.is_config_paused()==spec.frozen and quick_runner.app.station_session.time_rate()==spec.rate,"NETWORK Quick preserves freeze and rate")
+	var profile_plan := SharedGraphicsCompare.shared_case_plan("networkprofile")
+	check(profile_plan.size()==3 and profile_plan==quick_plan.slice(0,3),"NETWORK profile selects only three live workloads")
+	quick_runner._shared_tier = "networkprofile"
+	check(quick_runner._warmup_duration_us()==1000000 and quick_runner._sample_duration_us()==10000000,"NETWORK profile samples ten seconds")
+	var profile_problem := quick_runner.prepare_case(profile_plan[1])
+	check(profile_problem.is_empty(),"NETWORK profiler reconstructed fixture: "+profile_problem)
+	if profile_problem.is_empty():
+		quick_runner._begin_network_capture()
+		var before := quick_runner.app.station_session.state.elapsed_seconds()
+		var pubs := quick_runner.publications
+		quick_runner.app.station_session.advance(1.0)
+		var captured := quick_runner._end_network_capture()
+		var names: Array = []
+		for scope in captured.scopes:
+			names.append(scope.scope)
+		check(captured.steps.count==quick_runner.app.station_session.state.elapsed_seconds()-before and quick_runner.publications==pubs+1,"NETWORK profile measures actual station step and publication")
+		for scope_name in ["station.step","session.readings_publication","network.full_readings","network.readings_nodes","network.readings_edges","ui.network_selection_refresh","ui.network_map_refresh","ui.network_register_refresh"]:
+			check(scope_name in names,"NETWORK profiler records "+scope_name)
+		check(quick_runner.app.station_session.state.profiler==null and quick_runner._network_capture==null,"NETWORK profile detaches after sample")
 	quick_runner.queue_free()
 	await process_frame
 

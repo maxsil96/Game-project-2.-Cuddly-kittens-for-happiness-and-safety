@@ -161,6 +161,9 @@ class NetworkMap extends Control:
 				_recent[contact.id] = true
 		selection_kind = kind
 		selection_id = id
+		var capture: Profiler = draw_profiler_source.call() if draw_profiler_source.is_valid() else null
+		if capture != null:
+			capture.begin_scope("ui.network_map_refresh")
 		_update_visibility()
 		_sync_ground_lines()
 		_sync_coverage()
@@ -173,6 +176,8 @@ class NetworkMap extends Control:
 		_sync_backdrop_and_frame()
 		_sync_ground_layer()
 		_sync_orbital_layer()
+		if capture != null:
+			capture.end_scope()
 
 	func _sync_orbital_layer() -> void:
 		var orbital_key := _orbital_signature()
@@ -3619,6 +3624,9 @@ func _stamp(seconds: int) -> String:
 func _refresh_selection() -> void:
 	if _snapshot.is_empty():
 		return
+	var capture: NetworkMap.Profiler = _map.draw_profiler_source.call() if _map.draw_profiler_source.is_valid() else null
+	if capture != null:
+		capture.begin_scope("ui.network_selection_refresh")
 	_access_options = _access_to(selected_id) if selection_kind == "node" and _selection.is_empty() else (_management_access() if selection_kind == "edge" and _selection.is_empty() else [])
 	var building: bool = not _selection.is_empty()
 	_nodes_button.disabled = building
@@ -3645,12 +3653,16 @@ func _refresh_selection() -> void:
 				_map.eligible_edges.append(edge_id)
 	_map.refresh(_snapshot,_predictions,selection_kind,selected_id,_earlier_predictions)
 	var commands := command_slots()
+	if capture != null:
+		capture.begin_scope("ui.network_register_refresh")
 	_sync_command_buttons(commands)
 	_refresh_route_receipt()
 	if _inspection_view.visible:
 		_refresh_inspection_presentation(commands)
 	_refresh_activity()
 	_refresh_network_annunciators()
+	if capture != null:
+		capture.end_scope()
 	# Stationary overview marks depend on directory and size, not pan.
 	var ground_key: Array = []
 	for id in _snapshot.nodes:
@@ -3659,6 +3671,8 @@ func _refresh_selection() -> void:
 	if ground_key != _pan_ground_key:
 		_pan_ground_key = ground_key
 		_pan_overview.invalidate_ground()
+	if capture != null:
+		capture.end_scope()
 
 # Only materialize the currently displayed technical register. Command
 # authority, selection, map, receipt and activity count stay current above.

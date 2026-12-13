@@ -2335,9 +2335,13 @@ func remote_node_reading(id: String, expanded_log: bool = false) -> Dictionary:
 func readings() -> Dictionary:
 	if profiler != null:
 		profiler.begin_scope("network.full_readings")
+		profiler.begin_scope("network.readings_nodes")
 	var nodes := {}
 	for id in _directory.nodes:
 		nodes[id] = _node_reading(id)
+	if profiler != null:
+		profiler.end_scope()
+		profiler.begin_scope("network.readings_edges")
 	var edges := {}
 	for id in _directory.edges:
 		var definition: Dictionary = _directory.edges[id]
@@ -2352,6 +2356,9 @@ func readings() -> Dictionary:
 		edge["predicted"] = _predicted_edge(id, _now)
 		edge["remaining"] = _predicted_remaining(id, _now)
 		edges[id] = edge
+	if profiler != null:
+		profiler.end_scope()
+		profiler.begin_scope("network.readings_registers")
 	# No pending remote payload or latent fault flag reaches presentation.
 	var result := {"nodes": nodes, "edges": edges, "uplinks": _uplinks.duplicate(true),
 		"pending": pending_exchange_readings(), "control_pending": connection_exchange_readings(), "chains": connection_chain_readings(), "bindings": _bindings.duplicate(true), "bridges": bridge_readings(), "now": _now, "queued_queries": _queries.duplicate(),
@@ -2364,6 +2371,7 @@ func readings() -> Dictionary:
 		result["native_candidates"] = _world.known_local_links()
 		result["leo_coverage"] = _coverage_readings()
 	if profiler != null:
+		profiler.end_scope()
 		profiler.end_scope()
 	return result
 

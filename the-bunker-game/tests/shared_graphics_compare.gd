@@ -5,6 +5,8 @@ const AppScene = preload("res://main.tscn")
 const State = preload("res://simulation/station_state.gd")
 const Session = preload("res://simulation/station_session.gd")
 const Report = preload("res://simulation/debug/profile_report.gd")
+const NetworkProfiler = preload("res://simulation/debug/simulation_profiler.gd")
+var _network_capture: NetworkProfiler
 const PAGES := ["home", "data", "electrical", "communications", "logistics", "logistics_service"]
 const WARMUP_US := 2000000
 const SAMPLE_US := 10000000
@@ -128,7 +130,10 @@ static func case_plan() -> Array[Dictionary]:
 # The ordinary historical workload remains unchanged when no tier is requested.
 static func shared_case_plan(tier: String) -> Array[Dictionary]:
 	var result: Array[Dictionary] = []
-	if tier in ["network","networkquick"]:
+	if tier in ["network","networkquick","networkprofile"]:
+		if tier == "networkprofile":
+			var full := network_case_plan()
+			return [full[0],full[2],full[3]]
 		return network_case_plan(tier == "networkquick")
 	if tier not in ["quick", "standard", "full", "data", "comms"]:
 		return result
@@ -254,7 +259,7 @@ static func comms_combined_case_plan() -> Array[Dictionary]:
 	return result
 
 func _warmup_duration_us() -> int:
-	return 1000000 if _shared_tier in ["quick", "standard", "data", "comms", "network", "networkquick"] else WARMUP_US
+	return 1000000 if _shared_tier in ["quick", "standard", "data", "comms", "network", "networkquick", "networkprofile"] else WARMUP_US
 
 # Raw transform observations, not a claim of raster equivalence. Retain
 # physical projection inputs for the generator feasibility experiment.
@@ -285,11 +290,13 @@ static func trace_case_plan() -> Array[Dictionary]:
 	return [{"page":"communications","frozen":true,"viewport_timing":false,"repeat":1}]
 
 func _sample_duration_us() -> int:
+	if _shared_tier == "networkprofile":
+		return 10000000
 	if _shared_tier == "comms":
 		return 4000000
 	if data_bake_compare or _shared_tier == "quick":
 		return 3000000
-	if _shared_tier in ["standard", "data", "network", "networkquick"]:
+	if _shared_tier in ["standard", "data", "network", "networkquick", "networkprofile"]:
 		return 5000000
 	return TRACE_SAMPLE_US if diagnostic_mode == 2 else SAMPLE_US
 
@@ -308,7 +315,7 @@ func _ready() -> void:
 	for arg in OS.get_cmdline_user_args():
 		if arg.begins_with("--shared-tier="):
 			_shared_tier = arg.get_slice("=", 1)
-			if _shared_tier not in ["quick", "standard", "full", "data", "comms", "network", "networkquick"] or diagnostic_mode != 0:
+			if _shared_tier not in ["quick", "standard", "full", "data", "comms", "network", "networkquick", "networkprofile"] or diagnostic_mode != 0:
 				push_error("Invalid shared-shell benchmark tier or incompatible diagnostic scene")
 				get_tree().quit(2)
 				return
@@ -332,7 +339,7 @@ func _ready() -> void:
 		_shared_tier = "comms"
 	# COMMS and NETWORK use the commissioned playable network.
 	# Preserve all historical legacy fixtures and their empty archives.
-	if _shared_tier in ["comms","network","networkquick"]:
+	if _shared_tier in ["comms","network","networkquick","networkprofile"]:
 		var parsed: Variant = JSON.parse_string(FileAccess.get_file_as_string("res://simulation/communications/authored_network.json"))
 		if not parsed is Dictionary or parsed.get("schema_version") != 1:
 			push_error("COMMS benchmark authored network resource missing or invalid")
@@ -372,7 +379,7 @@ func _ready() -> void:
 	# Do not save preference overrides; retain user's resolution, palette
 	# and normal FPS overlay. Uncap both builds by the same mechanism.
 	app.preferences.vsync_enabled = false
-	if _shared_tier in ["network","networkquick"]:
+	if _shared_tier in ["network","networkquick","networkprofile"]:
 		get_viewport().gui_disable_input = true
 	if data_bake_compare or sat_compact_compare or comms_static_compare:
 		app.preferences.show_fps = false
@@ -406,7 +413,7 @@ func _ready() -> void:
 		environment.fixture["scenario"] = "fresh authored COMMS / home reference and idle 1x / known offline RLY-01"
 		environment.fixture["home_sample_us"] = 5000000
 		environment.fixture["authored_scenario"] = baseline.authored_scenario.duplicate(true)
-	if _shared_tier in ["network","networkquick"]:
+	if _shared_tier in ["network","networkquick","networkprofile"]:
 		environment.fixture["scenario"] = "commissioned NETWORK; actual mixed-band reconstruction and retained pan" if _shared_tier == "networkquick" else "commissioned NETWORK; actual mixed-band reconstruction, held draft, active control chain and graphical omissions"
 		environment.fixture["authored_scenario"] = baseline.authored_scenario.duplicate(true)
 		environment.fixture["network_nodes"] = NETWORK_NODES.duplicate()
@@ -558,7 +565,7 @@ func prepare_case(spec: Dictionary, timing: Callable = Callable()) -> String:
 		timing.call("validate_station",phase)
 		phase = Time.get_ticks_usec()
 	app.station_session.state = candidate
-	if _shared_tier in ["network","networkquick"]:
+	if _shared_tier in ["network","networkquick","networkprofile"]:
 		var network_problem := _prepare_network_state(candidate,spec)
 		if not network_problem.is_empty():
 			return network_problem
@@ -597,13 +604,13 @@ func prepare_case(spec: Dictionary, timing: Callable = Callable()) -> String:
 			app._data_compact_pilot = data_compact_compare and bool(spec.get("compact_baked", false))
 	app.page = destination
 	app._notice = "GRAPHICS COMPARE %02d/%02d // ESC CANCEL" % [index + 1, _cases.size()]
-	if data_bake_compare or sat_compact_compare or comms_static_compare or _shared_tier in ["network","networkquick"]:
+	if data_bake_compare or sat_compact_compare or comms_static_compare or _shared_tier in ["network","networkquick","networkprofile"]:
 		_entry_start_us = Time.get_ticks_usec()
 	if timing.is_valid():
 		timing.call("configure_context",phase)
 		phase = Time.get_ticks_usec()
 	app._render()
-	if _shared_tier in ["network","networkquick"]:
+	if _shared_tier in ["network","networkquick","networkprofile"]:
 		var network_problem := _prepare_network_view(spec)
 		if not network_problem.is_empty():
 			return network_problem
@@ -695,7 +702,7 @@ func prepare_case(spec: Dictionary, timing: Callable = Callable()) -> String:
 				if not _comms_annunciator_replay.install(view,matrix_profile,app.station_session):
 					return "COMMS matrix benchmark replay install rejected"
 				_comms_annunciator_acquire_us = Time.get_ticks_usec()-annunciator_started
-	if data_bake_compare or sat_compact_compare or comms_static_compare or _shared_tier in ["network","networkquick"]:
+	if data_bake_compare or sat_compact_compare or comms_static_compare or _shared_tier in ["network","networkquick","networkprofile"]:
 		_entry_prepare_us = Time.get_ticks_usec() - _entry_start_us
 		_entry_first_process_us = -1
 	app.station_session.set_config_paused(spec.frozen)
@@ -1157,9 +1164,9 @@ func _process(_delta: float) -> void:
 		_finish("window focus lost")
 		return
 	var now := Time.get_ticks_usec()
-	if (data_bake_compare or sat_compact_compare or comms_static_compare or _shared_tier in ["network","networkquick"]) and _entry_first_process_us < 0:
+	if (data_bake_compare or sat_compact_compare or comms_static_compare or _shared_tier in ["network","networkquick","networkprofile"]) and _entry_first_process_us < 0:
 		_entry_first_process_us = now - _entry_start_us
-	if _shared_tier in ["network","networkquick"]:
+	if _shared_tier in ["network","networkquick","networkprofile"]:
 		var spec: Dictionary = _cases[index]
 		if spec.workload == "pan":
 			var map = app._network._map
@@ -1180,7 +1187,7 @@ func _process(_delta: float) -> void:
 	if now < _warmup_until:
 		return
 	if _sample_start < 0:
-		if _shared_tier in ["network","networkquick"]:
+		if _shared_tier in ["network","networkquick","networkprofile"]:
 			_network_start = _network_context()
 			if not _network_context_matches(_cases[index],_network_start):
 				environment["failed_network_context"] = _network_start
@@ -1218,6 +1225,8 @@ func _process(_delta: float) -> void:
 		if diagnostic_mode != 0 or not _shared_tier.is_empty():
 			_sample_start_unix = Time.get_unix_time_from_system()
 			_last_drawn_frame = Engine.get_frames_drawn()
+		if _shared_tier == "networkprofile":
+			_begin_network_capture()
 		_sample_start = Time.get_ticks_usec()
 		_last_us = _sample_start
 		return
@@ -1243,6 +1252,8 @@ func _process(_delta: float) -> void:
 	if duration < int(_cases[index].get("sample_us", _sample_duration_us())):
 		return
 	var row := _cases[index].duplicate()
+	if _network_capture != null:
+		row["profile"] = _end_network_capture()
 	row["wall_us"] = duration
 	row["frames"] = _gaps.size()
 	row["mean_fps"] = float(_gaps.size()) * 1000000.0 / float(duration)
@@ -1259,7 +1270,7 @@ func _process(_delta: float) -> void:
 		row["canvas_draw_calls_max"] = _draw_max
 		row["canvas_objects_mean"] = float(_object_sum) / _canvas_samples
 		row["canvas_primitives_mean"] = float(_primitive_sum) / _canvas_samples
-	if _shared_tier in ["network","networkquick"]:
+	if _shared_tier in ["network","networkquick","networkprofile"]:
 		var context := _network_context()
 		row["network_start"] = _network_start
 		row["network_end"] = context
@@ -1367,14 +1378,28 @@ static func _percentile(sorted: Array[int], fraction: float) -> int:
 		return 0
 	return sorted[clampi(ceili(float(sorted.size()) * fraction) - 1, 0, sorted.size() - 1)]
 
+func _begin_network_capture() -> void:
+	_network_capture = NetworkProfiler.new()
+	app.station_session.state.set_profiler(_network_capture)
+
+func _end_network_capture() -> Dictionary:
+	if _network_capture == null:
+		return {}
+	app.station_session.state.set_profiler(null)
+	var result := _network_capture.report()
+	_network_capture = null
+	return result
+
 func _finish(reason: String) -> void:
+	if _network_capture != null:
+		_end_network_capture()
 	_running = false
 	set_process(false)
 	_set_viewport_timing(false)
 	app.station_session.set_config_paused(true)
 	var result := environment.duplicate(true)
 	result.merge({"mode": "shared_graphics_compare", "case": "comms_viewport_timing" if diagnostic_mode == 1 else ("comms_etw_trace" if diagnostic_mode == 2 else "shared_instruments"),
-		"instrumented": diagnostic_mode == 1, "interrupted": not reason.is_empty(), "error": reason,
+		"instrumented": diagnostic_mode == 1 or _shared_tier == "networkprofile", "interrupted": not reason.is_empty(), "error": reason,
 		"wall_us": Time.get_ticks_usec() - _start_us, "comparisons": rows.duplicate(true)}, true)
 	_release_sat_detail()
 	_release_sat_static()

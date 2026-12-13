@@ -1381,7 +1381,7 @@ func _refresh_overview() -> void:
 		var vhf: Dictionary = station_session.state.vhf_link.readings() if station_session.state.vhf_link != null else {}
 		_communications.refresh(devices, supply, hf, now, satellite, vhf)
 		if _communications is CommunicationsOverview:
-			(_communications as CommunicationsOverview).refresh_network({"pending": station_session.state.network.pending_exchange_readings()})
+			(_communications as CommunicationsOverview).refresh_network(station_session.state.network.comms_exchange_readings())
 			(_communications as CommunicationsOverview).refresh_live(station_session.state.communications_traffic(), active_alerts)
 			if is_instance_valid(_comms_bake):
 				_comms_bake.sync_context()

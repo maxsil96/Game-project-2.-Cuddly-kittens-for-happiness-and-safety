@@ -2146,6 +2146,24 @@ func _status_observation(record: Dictionary) -> Dictionary:
 	return {"quality": "CURRENT" if _now < int(report.valid_until) else "STALE",
 		"report": report}
 
+# COMMS needs only the latest successful operator exchange per column.
+# Ignore automatic probes, canceled jobs and partial transfers. The bounded
+# event log survives navigation and restore without another history store.
+func comms_exchange_readings() -> Dictionary:
+	var result := {"pending": pending_exchange_readings()}
+	for i in range(_events.size() - 1, -1, -1):
+		var event: Dictionary = _events[i]
+		var received: bool = event.kind == "REMOTE" and event.outcome == "RECEIVED"
+		var acknowledged: bool = event.kind in ["STATUS", "VERIFY"] and event.outcome == "ACKNOWLEDGED"
+		if not received and not acknowledged:
+			continue
+		var key := "last_download" if event.action == "DOWNLOAD" else "last_exchange"
+		if not result.has(key):
+			result[key] = event.duplicate()
+			if result.has("last_exchange") and result.has("last_download"):
+				break
+	return result
+
 ## Detached progress only; COMMS does not need route searches or topology.
 func pending_exchange_readings() -> Array[Dictionary]:
 	var progress: Array[Dictionary] = []

@@ -19,6 +19,7 @@ const PresentationResources = preload("res://ui/presentation_resources.gd")
 var shared_resources: PresentationResources
 # Query the current owner attachment at draw time; never keep an ended capture.
 var draw_profiler_source: Callable
+const Station = preload("res://simulation/station_state.gd")
 const UPLINKS := ["SAT-01", "SAT-02", "HF-01"]
 const PULSE_SECONDS := 0.82
 const ICE_ONSET := 0.05
@@ -78,6 +79,7 @@ const ACTIVITY_LEFT := 758.0
 const ACTIVITY_WIDTH := 192.0
 const ACTIVITY_ROW_TOP := 324.0
 const ACTIVITY_ROW_PITCH := 30.0
+var _epoch_unix := Time.get_unix_time_from_datetime_string(Station.SCENARIO_EPOCH)
 var _holder: Control
 var _canvas: Control
 var _header_canvas: Control
@@ -834,6 +836,37 @@ func _activity_entry(heading: String, phase: String, bytes: int = 0, total: int 
 		"byte_unit":" KiB" if total >= 1024 else "B",
 		"fraction":clampf(float(bytes) / float(total), 0.0, 1.0) if show_bar and total > 0 else -1.0}
 
+# Compare completed records, never infer success from a disappearing row.
+# Include dormant SAT sessions so switching modes cannot relabel a receipt.
+func _last_exchange(routed: Dictionary) -> Dictionary:
+	var latest := routed
+	for id in ["HF-01", "VHF-01"]:
+		var report: Dictionary = _radio_snapshot(id).get("last_report", {})
+		if int(report.get("received_at", -1)) > int(latest.get("time", -1)):
+			latest = {"time":report.received_at, "uplink":id, "target":report.source,
+				"action":"QUERY", "outcome":"ACKNOWLEDGED", "payload":"RX %d B" % report.bytes}
+	for id in ["SAT-01", "SAT-02", "SAT-LR"]:
+		var data: Dictionary = _shared_sat.get("data", {}) if id == "SAT-LR" else _sat_snapshot.get(id, {}).get("data", {})
+		var upload: Dictionary = data.get("last_upload", {})
+		if int(upload.get("acknowledged_at", -1)) > int(latest.get("time", -1)):
+			latest = {"time":upload.acknowledged_at, "uplink":id, "target":upload.destination,
+				"action":"DIAG", "outcome":"ACKNOWLEDGED", "payload":"TX %d B" % upload.bytes}
+	return latest
+
+func _receipt_lines(record: Dictionary) -> Array:
+	if record.is_empty():
+		return []
+	var stamp := Time.get_datetime_dict_from_unix_time(_epoch_unix + int(record.time))
+	var outcome := "ACK" if record.outcome == "ACKNOWLEDGED" else "RECEIVED"
+	return ["LAST   %02d:%02d:%02d" % [stamp.hour,stamp.minute,stamp.second],
+		"%04d-%02d-%02d" % [stamp.year,stamp.month,stamp.day],
+		str(record.uplink)+" / "+str(record.target), str(record.action)+" "+outcome,
+		record.get("payload",""), ""]
+
+func _show_receipt_line(label: Label, value: String) -> void:
+	label.text = value
+	_reading(label, [[[value,"text","muted"]]] if not value.is_empty() else [])
+
 func refresh_network(snapshot: Dictionary) -> void:
 	var active: Array[Dictionary] = []
 	var downloads: Array[Dictionary] = []
@@ -886,8 +919,14 @@ func refresh_network(snapshot: Dictionary) -> void:
 		count_fields.append(["+%d" % (active.size()-ACTIVITY_ROWS),"text","text"])
 		count_fields.append([")","text","muted"])
 	_reading(_exchange_label,[count_fields])
+	var receipt := _receipt_lines(_last_exchange(snapshot.get("last_exchange", {}))) if authored_radios and active.is_empty() else []
 	var progress: Array[float] = []
 	for i in range(ACTIVITY_ROWS):
+		if not receipt.is_empty():
+			_show_receipt_line(_exchange_rows[i], receipt[2*i])
+			_show_receipt_line(_exchange_phases[i], receipt[2*i+1])
+			progress.append(-1.0)
+			continue
 		var entry: Dictionary = active[i] if i < active.size() else {}
 		var heading: String = entry.get("heading", ("NO EXCHANGES" if authored_radios else "NO ACTIVE EXCHANGES") if i == 0 else "")
 		var phase: String = entry.get("phase", "")
@@ -906,16 +945,24 @@ func refresh_network(snapshot: Dictionary) -> void:
 		_activity_progress = progress
 		_activity_canvas.queue_redraw()
 	if authored_radios:
-		_refresh_download_register(downloads)
+		_refresh_download_register(downloads, snapshot.get("last_download", {}))
 
-func _refresh_download_register(downloads: Array[Dictionary]) -> void:
+func _refresh_download_register(downloads: Array[Dictionary], last: Dictionary) -> void:
 	var caption := "DOWNLOADS / %02d" % downloads.size()
 	if downloads.size() > ACTIVITY_ROWS:
 		caption += " (+%d)" % (downloads.size()-ACTIVITY_ROWS)
 	if _download_label.text != caption:
 		_download_label.text = caption
+	var receipt := _receipt_lines(last) if downloads.is_empty() else []
 	var progress: Array[float] = []
 	for i in range(ACTIVITY_ROWS):
+		if not receipt.is_empty():
+			_show_receipt_line(_download_rows[i], receipt[2*i])
+			_show_receipt_line(_download_phases[i], receipt[2*i+1])
+			progress.append(-1.0)
+			continue
+		_reading(_download_rows[i], [])
+		_reading(_download_phases[i], [])
 		var entry: Dictionary = downloads[i] if i < downloads.size() else {}
 		var heading: String = entry.get("heading","NO ACTIVE JOB" if i == 0 else "")
 		var phase: String = entry.get("phase","")
@@ -1117,6 +1164,73 @@ func _update_unselected_register() -> void:
 	_hint.text = "SELECT EQUIPMENT FOR DETAIL" if authored_radios else "SELECT ARTWORK FOR DETAIL"
 	_hint.show()
 
+# Describe the current CONNECT gate, not a diagnosis of the remote end.
+# A held standard dish can still have valid lock. Eligibility wins.
+func _satellite_gate(sat: Dictionary) -> String:
+	if sat.target.is_empty():
+		return "NO TARGET"
+	if sat.motion in ["NO CONTROL", "DRIVE FAULT", "ICE LOCK"]:
+		return sat.motion
+	if not sat.track_requested and sat.contact != "LOCKED":
+		return "TRACK HELD"
+	if sat.contact == "WAIT PASS":
+		return "WAIT PASS"
+	if sat.contact in ["LOCKED", "TX READY"]:
+		return ""
+	if sat.motion == "SLEW":
+		return "SLEWING"
+	if sat.contact == "ACQUIRING":
+		return "ACQUIRING LOCK"
+	return "TX INHIBITED" if sat.role == "TX" else "NO RF LOCK"
+
+func _connection_line(data: Dictionary) -> String:
+	var rack: String = data.rack if not data.rack.is_empty() else "NO NET"
+	var reason := ""
+	if data.state == "ACQUIRING":
+		return "%s / ACQ %d/%d s" % [rack,data.acquire_elapsed,data.acquire_timeout]
+	if data.state == "REGISTERING":
+		return "%s / REG %d/%d s" % [rack,data.registration,data.registration_required]
+	if data.active or data.can_connect:
+		reason = data.state if data.active else "AVAILABLE"
+	elif _is_radio(selected_id):
+		if not data.hf_ready:
+			reason = "RADIO NOT READY"
+		elif data.channel.is_empty():
+			reason = "SELECT CHANNEL"
+	else:
+		reason = _satellite_gate(_sat_snapshot[selected_id])
+		if reason.is_empty() and _coupled():
+			var other: String = _shared_sat.rx if selected_id == _shared_sat.tx else _shared_sat.tx
+			var partner := _satellite_gate(_sat_snapshot[other])
+			if not partner.is_empty():
+				reason = other+" "+partner
+	if reason.is_empty():
+		if data.rack.is_empty():
+			return "ASSIGN NET"
+		if not data.rack_ready:
+			reason = "NOT READY"
+		elif not data.rack_free:
+			reason = _rack_condition(data.rack)
+		else:
+			reason = "UNAVAILABLE"
+	return rack+" / "+reason
+
+func _satellite_prediction(sat: Dictionary) -> String:
+	if sat.target.is_empty():
+		return "ORB -- / NO PRED"
+	var pred: Dictionary = sat.prediction
+	if pred.is_empty():
+		return sat.target+" / NO PRED"
+	var seconds: int = pred.seconds_remaining if pred.visible else pred.seconds_to_start
+	return "%s / PRED %s %02d:%02d" % [sat.target,"LOS" if pred.visible else "AOS",seconds/60,seconds%60]
+
+func _receiver_line(obs: Dictionary) -> String:
+	if obs.is_empty():
+		return "RX: NO TELEMETRY"
+	if not obs.carrier:
+		return "NO CARR / NOISE %.1f dBm" % obs.noise_dbm
+	return "RX %.1f dBm / SNR %.1f dB" % [obs.signal_dbm,obs.snr_db]
+
 func _update_detail() -> void:
 	_update_detail_content()
 	_update_detail_typography()
@@ -1140,11 +1254,18 @@ func _update_detail_content() -> void:
 			_register_button(key,"","",false)
 		_update_unselected_register()
 		return
-	super._update_detail()
+	if not authored_radios:
+		super._update_detail()
+	else:
+		_hf_detail.visible = _is_radio(selected_id)
+		_sat_detail.visible = _sat_snapshot.has(selected_id)
 	var unit := _device()
 	if unit.is_empty():
 		return
 	var supply: Dictionary = _consumers.get(selected_id,{})
+	_status.text = unit.operation_state
+	if unit.power_state != unit.operation_state:
+		_status.text += " / "+unit.power_state
 	_detail_title.text = selected_id + " / " + ("PROCESSOR" if selected_id in RACKS else ("SAT TERMINAL" if selected_id.begins_with("SAT") else "RADIO"))
 	_power.text = "%s  %.2f/%.2f kW / %s" % [supply.get("feeder_id","--"),unit.delivered_kw,supply.get("requested_kw",0.0),"AUTO" if unit.auto_restart else "MANUAL"]
 	if not _assignment.is_empty():
@@ -1173,65 +1294,51 @@ func _update_detail_content() -> void:
 				configured.append(id)
 		if _coupled() and _shared_sat.data.rack == selected_id:
 			configured.append("SAT-LR")
-		_rack_detail.text = "OWNER: "+(_rack_owner(selected_id) if not _rack_owner(selected_id).is_empty() else "NONE")+"\nCONFIG: "+(", ".join(configured) if not configured.is_empty() else "NONE")
+		var owner := _rack_owner(selected_id)
+		_rack_detail.text = "OWNER: "+(owner if not owner.is_empty() else "NONE")
+		_rack_detail.text += "\nCONFIG: "+(", ".join(configured.slice(0,2)) if not configured.is_empty() else "NONE")
+		if configured.size() > 2:
+			_rack_detail.text += "\n        "+", ".join(configured.slice(2))
+		if authored_radios:
+			_hint.text = "POST: NO CURRENT RESULT"
+			if unit.operation_state == "INITIALIZING":
+				_hint.text = "POST: %d/%d s" % [unit.sequence_elapsed,unit.sequence_total]
+			elif unit.tests_current:
+				_hint.text = "POST: PASS" if unit.operation_state == "READY" else "POST: FAULT"
+			_hint.show()
 	elif _is_radio(selected_id):
 		var h := _radio_snapshot(selected_id)
-		# Consolidate the relay state into the existing status line; the four
-		# remaining detail lines fit above the dedicated inspection controls.
 		_hf_status.hide()
-		_status.text = "%s / %s / %s" % [unit.operation_state, unit.power_state, _radio_status(selected_id)]
-		_hf_config.text = "CH "+(h.channel if not h.channel.is_empty() else "--")+" / "+(h.rack if not h.rack.is_empty() else "NO NET")+" / "+_rack_condition(h.rack)
-		var obs: Dictionary = h.measurement
-		if obs.get("carrier",false):
-			_hf_signal.text = "RX %.1f dBm / %.1f dB" % [obs.signal_dbm,obs.snr_db]
+		if authored_radios:
+			_hf_config.text = "CH "+(h.channel if not h.channel.is_empty() else "--")
+			if not h.active:
+				_hf_config.text += " / "+h.state
+			elif h.state == "LINKED" and h.transfer in ["TX REQUEST","WAIT REPLY","RX RESPONSE"]:
+				_hf_config.text += " / "+h.transfer
+			_hf_signal.text = _receiver_line(h.measurement)
+			_hf_activity.text = _connection_line(h)
+			var report: Dictionary = h.last_report
+			_hf_record.text = "REPORT: NONE" if report.is_empty() else "REPORT %s / %d s AGO" % [report.source, maxi(0,_scenario_now-int(report.received_at))]
+		else:
+			_status.text += " / "+_radio_status(selected_id)
+			_hf_config.text = "CH "+h.channel+" / "+_connection_line(h)
 		_register_button("inspect","HF LINK" if selected_id == "HF-01" else "VHF CTRL","hf_link" if selected_id == "HF-01" else "vhf_link",true)
 		_register_button("detail","","",false)
 	elif _sat_snapshot.has(selected_id):
 		var sat: Dictionary = _sat_snapshot[selected_id]
-		var data: Dictionary = _shared_sat.data if _coupled() else sat.data
-		_sat_status.text = (sat.target if not sat.target.is_empty() else "ORB --")+" / "+sat.motion+" / "+sat.contact
+		if _coupled():
+			_detail_title.text = selected_id+" / SAT-LR / "+str(sat.role)
+		if authored_radios:
+			_status.text += " / "+str(sat.motion)
+			_sat_status.text = _satellite_prediction(sat)
+			_sat_observation.text = "TX ONLY / "+str(sat.contact) if sat.role == "TX" else _receiver_line(sat.measurement)
+		else:
+			_sat_status.text = (sat.target if not sat.target.is_empty() else "ORB --")+" / "+sat.motion+" / "+sat.contact
+			_sat_observation.text = _sat_pass.text
 		_sat_heat.text = "HEAT %.2f/%.2f kW / ICE %s" % [sat.heater_kw,sat.heater_requested_kw,"--" if sat.ice == null else "%.1f%%" % (float(sat.ice)*100.0)]
-		_sat_observation.text = _sat_pass.text
-		if sat.measurement.get("carrier",false):
-			_sat_observation.text = "RX %.1f dBm / SNR %.1f dB" % [sat.measurement.signal_dbm,sat.measurement.snr_db]
-		_sat_pass.text = (data.rack if not data.rack.is_empty() else "NO NET")+" / "+_rack_condition(data.rack)+" / "+data.state
-		if data.active:
-			_status.text += " / DROP FIRST"
-		elif sat.track_requested:
-			_status.text += " / HOLD FIRST"
+		_sat_pass.text = _connection_line(_uplink_data(selected_id))
 		_register_button("inspect","SAT CTRL","satellite",true)
 		_register_button("detail","SAT DATA","satellite_data",true)
-	if selected_id in _uplink_ids():
-		var data := _uplink_data(selected_id)
-		var blocked := ""
-		if not data.get("active",false) and not data.get("can_connect",false):
-			if data.get("rack","").is_empty():
-				blocked = "ASSIGN NET"
-			elif not data.get("rack_ready",false):
-				blocked = "NET NOT READY"
-			elif not data.get("rack_free",false):
-				blocked = "NET RESERVED"
-			elif _is_radio(selected_id):
-				blocked = "CHECK RADIO / CH" if authored_radios else "CHECK HF / CH"
-			else:
-				blocked = "NO CARRIER LOCK"
-		if not blocked.is_empty():
-			if _is_radio(selected_id):
-				_status.text = "%s / %s / %s" % [unit.operation_state,unit.power_state,blocked]
-			else:
-				# The rack/session line already identifies the current rack; use its
-				# remaining space for the connection inhibitor instead of adding a row.
-				_sat_pass.text = (data.rack if not data.rack.is_empty() else "NO NET")+" / "+blocked
-		elif _is_radio(selected_id) and data.get("active",false):
-			_status.text += " / DROP FIRST"
-	if _coupled() and _sat_snapshot.has(selected_id):
-		var shared: Dictionary = _shared_sat.data
-		var sat: Dictionary = _sat_snapshot[selected_id]
-		# Keep both physical roles in the detail group, rather than overlaying
-		# a separate pair hint on the final observation line.
-		_detail_title.text = selected_id + " / SAT-LR / " + String(sat.role)
-		_sat_status.text = "TX " + String(_shared_sat.tx) + " / RX " + String(_shared_sat.rx) + " / " + String(sat.contact)
-		_sat_pass.text = "SAT-LR / " + (shared.rack if not shared.rack.is_empty() else "NO NET") + " / " + String(shared.state)
 	_register_button("equip","EQUIP","equipment",true)
 
 # Keep native Label text/layout and accessibility, but draw explicit
@@ -1299,33 +1406,22 @@ func _update_detail_typography() -> void:
 	else:
 		_reading(_rack_detail,[])
 	if _is_radio(selected_id):
-		var h := _radio_snapshot(selected_id)
-		var obs: Dictionary = h.measurement
-		if obs.get("carrier",false):
-			_reading(_hf_signal,[[["RX ","text","muted"],["%.1f" % obs.signal_dbm,"text","text"],[" dBm / ","text","muted"],["%.1f" % obs.snr_db,"text","text"],[" dB","text","muted"]]])
-		elif not obs.is_empty() and obs.has("noise_dbm"):
-			_reading(_hf_signal,[[["RX: NO CARRIER / NOISE ","text","muted"],["%.1f" % obs.noise_dbm,"text","text"],[" dBm","text","muted"]]])
-		else:
-			_reading(_hf_signal,[])
-		if h.state == "ACQUIRING":
-			_reading(_hf_activity,[[["ACQ ","text","muted"],["%d/%d" % [h.acquire_elapsed,h.acquire_timeout],"text","text"],[" s / VERIFY ","text","muted"],["%d/%d" % [h.handshake_seconds,h.handshake_required],"text","text"],[" s","text","muted"]]])
-		elif h.state == "LINKED" and h.transfer in ["TX REQUEST","RX RESPONSE"]:
-			var pair := "%d/%d" % [h.sent_bytes,h.request_bytes] if h.transfer == "TX REQUEST" else "%d/%d" % [h.received_bytes,h.response_bytes]
-			_reading(_hf_activity,[[[str(h.transfer)+" ","text","text"],[pair,"text","text"],[" B","text","muted"]]])
-		else:
-			_reading(_hf_activity,[])
+		_reading(_hf_config, [[[_hf_config.text,"text","text"]]])
+		_receiver_reading(_hf_signal, _radio_snapshot(selected_id).measurement)
+		_reading(_hf_activity, [[[_hf_activity.text,"text","text_bright"]]])
+		_reading(_hf_record, [[[_hf_record.text,"text","muted"]]])
 	elif _sat_snapshot.has(selected_id):
 		var sat: Dictionary = _sat_snapshot[selected_id]
+		_reading(_sat_status, [[[_sat_status.text,"text","text_bright"]]])
 		_reading(_sat_heat,[[["HEAT ","text","muted"],["%.2f/%.2f" % [sat.heater_kw,sat.heater_requested_kw],"text","text"],[" kW / ICE ","text","muted"],["--" if sat.ice == null else "%.1f%%" % (float(sat.ice)*100.0),"text","muted" if sat.ice == null else "text"]]])
-		var obs: Dictionary = sat.measurement
-		var prediction: Dictionary = sat.prediction
-		if obs.get("carrier",false):
-			_reading(_sat_observation,[[["RX ","text","muted"],["%.1f" % obs.signal_dbm,"text","text"],[" dBm / SNR ","text","muted"],["%.1f" % obs.snr_db,"text","text"],[" dB","text","muted"]]])
-		elif not prediction.is_empty():
-			var visible_pass: bool = prediction.visible
-			_reading(_sat_observation,[[["PREDICTED LOS IN " if visible_pass else "PREDICTED AOS IN ","text","muted"],[str(prediction.seconds_remaining if visible_pass else prediction.seconds_to_start),"text","text"],[" s / NO LOCK" if visible_pass else " s","text","muted"]]])
-		else:
-			_reading(_sat_observation,[])
+		_reading(_sat_pass, [[[_sat_pass.text,"text","text_bright"]]])
+		_receiver_reading(_sat_observation, sat.measurement)
+
+func _receiver_reading(label: Label, obs: Dictionary) -> void:
+	if authored_radios and obs.get("carrier",false):
+		_reading(label, [[["RX ","text","muted"],["%.1f" % obs.signal_dbm,"text","text"],[" dBm / SNR ","text","muted"],["%.1f" % obs.snr_db,"text","text"],[" dB","text","muted"]]])
+	else:
+		_reading(label, [[[label.text,"text","text"]]])
 
 func _update_buttons() -> void:
 	_set_control(_controls["catalogue/open"], "CATALOGUE", {"domain":"navigation", "action":"catalogue", "target":selected_id, "value":""}, not _preview_active())
@@ -2266,7 +2362,8 @@ func _selected_contact_summary() -> String:
 	if _is_radio(selected_id):
 		var h := _radio_snapshot(selected_id)
 		var relay: String = h.get("relay_id","")
-		return (relay if not relay.is_empty() else "CH "+str(h.get("channel","--")))+" / "+("CARRIER" if h.get("measurement",{}).get("carrier",false) else "NO CARR")
+		var observation := "NO OBS" if h.measurement.is_empty() else ("CARRIER" if h.measurement.carrier else "NO CARR")
+		return (relay if not relay.is_empty() else "CH "+str(h.get("channel","--")))+" / "+observation
 	if _sat_snapshot.has(selected_id):
 		var sat: Dictionary = _sat_snapshot[selected_id]
 		var identity: String = sat.get("target","")

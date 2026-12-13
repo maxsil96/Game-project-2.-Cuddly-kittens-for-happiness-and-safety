@@ -10211,6 +10211,14 @@ func _test_authored_playable_map() -> void:
 	check(app.page == "communications" and app._communications_selection == "VHF-01", "VHF overview return preserves identity")
 	await process_frame
 	var comms = app._communications
+	var received: Dictionary = state.vhf_link.readings().last_report
+	var receipt_clock := Time.get_time_string_from_unix_time(Time.get_unix_time_from_datetime_string(state.SCENARIO_EPOCH) + int(received.received_at))
+	check(comms._exchange_rows[0].text.contains(receipt_clock) and comms._exchange_rows[1].text == "VHF-01 / "+received.source and comms._exchange_phases[1].text == "QUERY ACK" and comms._exchange_rows[2].text == "RX %d B" % received.bytes, "Overview recovers actual query receipt and station time after off-page completion and DROP")
+	check(comms._active_exchanges == 0 and comms._activity_progress == [-1.0,-1.0,-1.0], "Receipt is not live traffic")
+	comms.select_device("SAT-01")
+	check(comms._sat_pass.text.contains("NO TARGET") and not comms._sat_pass.text.contains("LOCK"), "Missing target takes precedence over lock and processor")
+	comms.select_device("VHF-01")
+	check(comms._hf_record.text.contains(received.source) and comms._hf_activity.text == "NET-02 / AVAILABLE", "Idle receiver separates prior report and current processor")
 	check(comms.authored_radios and comms._uplink_ids() == ["SAT-01","SAT-02","HF-01","VHF-01"], "Authored COMMS four native antenna sockets")
 	check(comms._path_glyphs.size() == 24 and comms._controls["catalogue/open"].visible, "Four bounded traffic pools and catalogue retained")
 	for terminal in comms._uplink_ids():
@@ -10365,14 +10373,28 @@ func _test_authored_playable_map() -> void:
 			var lamp: Rect2 = comms._local_condition_rect(terminal,i,bank_count)
 			check(footer.encloses(lamp) and is_equal_approx(lamp.get_center().y,footer.get_center().y) and not lamp.intersects(socket) and not lamp.intersects(comms._fitted_art(terminal)),"Local bank vertically centered in shared footer and clears artwork and socket")
 	comms.refresh_network({"pending":[{"uplink":"VHF-01","target":"RLY-01","kind":"DOWNLOAD","phase":"RX","bytes":20,"total":40}]})
-	check(comms._download_rows[0].text.contains("RLY-01") and comms._download_progress[0] == 0.5 and comms._active_exchanges == 1 and comms._exchange_rows[0].text == "NO EXCHANGES","DOWNLOAD register consumes actual pending transaction without double counting")
+	check(comms._download_rows[0].text.contains("RLY-01") and comms._download_progress[0] == 0.5 and comms._active_exchanges == 1 and comms._exchange_rows[0].text.contains(receipt_clock),"Active download leaves the completed TX/RX receipt intact")
 	comms.refresh_network({"pending":[]})
 	check(comms._download_progress[0] < 0 and comms._download_rows[0].text == "NO ACTIVE JOB","Download clears when no pending transaction")
+	var last_job := {"uplink":"HF-01","target":"WX-01","action":"DOWNLOAD","outcome":"RECEIVED","time":state.scenario_seconds()}
+	comms.refresh_network({"pending":[],"last_download":last_job})
+	check(comms._download_rows[1].text == "HF-01 / WX-01" and comms._download_phases[1].text == "DOWNLOAD RECEIVED" and comms._download_progress[0] < 0 and comms._active_exchanges == 0, "Completed download is separate from the query and has no progress")
+	comms.refresh_network({"pending":[{"uplink":"VHF-01","target":"RLY-01","kind":"DOWNLOAD","phase":"RX","bytes":20,"total":40}],"last_download":last_job})
+	check(comms._download_progress[0] == 0.5 and comms._download_rows[1].text.is_empty() and not comms._reading_faces[comms._download_rows[0]].visible, "Live download replaces all receipt ink")
+	# A retained upload belongs to its original target even in a different mode.
+	var prior_sat: Dictionary = comms._sat_snapshot["SAT-02"].data.last_upload
+	comms._sat_snapshot["SAT-02"].data.last_upload = {"destination":"OLD-ORB","acknowledged_at":state.scenario_seconds(),"bytes":256}
+	comms.refresh_network({"pending":[]})
+	check(comms._exchange_rows[1].text == "SAT-02 / OLD-ORB" and comms._exchange_phases[1].text == "DIAG ACK" and comms._exchange_rows[2].text == "TX 256 B", "Newest acknowledged upload retains destination and payload")
+	comms._sat_snapshot["SAT-02"].data.last_upload = prior_sat
+	comms.refresh_network({"pending":[]})
 	var hf_original: String = state.hf_link.readings().channel
 	var vhf_original: String = state.vhf_link.readings().channel
 	_comms_button(comms._controls["HF-01/channel"])
 	check(state.hf_link.readings().channel != hf_original and state.vhf_link.readings().channel == vhf_original and comms._choice_source.is_empty(), "COMMS HF cycles without lower selection panel")
 	_comms_button(comms._controls["VHF-01/channel"])
+	comms.select_device("VHF-01")
+	check(comms._selected_contact_summary().ends_with("NO OBS") and comms._hf_signal.text.contains("NO TELEMETRY") and comms._exchange_rows[1].text.ends_with(received.source), "Retune preserves receipt provenance and has no current measurement")
 	check(state.vhf_link.readings().channel != vhf_original and comms._choice_source.is_empty(), "COMMS VHF cycles independently")
 	# Assign via ordinary socket preview and rack port. Configure both radios
 	# to the same rack first; actual exclusive reservation must block HF.
@@ -10380,6 +10402,8 @@ func _test_authored_playable_map() -> void:
 	_comms_button(comms._controls["NET-02/port"])
 	check(state.hf_link.assigned_rack() == "NET-02", "HF rack route assignment")
 	_comms_button(comms._controls["VHF-01/connect"])
+	comms.select_device("HF-01")
+	check(comms._hf_activity.text == "NET-02 / USED BY VHF-01", "Inhibited receiver names the actual owner")
 	check(state.vhf_link.active() and comms._rack_owner("NET-02") == "VHF-01" and comms._controls["HF-01/connect"].disabled, "VHF reserves rack and inhibits competing HF")
 	_comms_button(comms._controls["HF-01/assign"])
 	_comms_button(comms._controls["NET-01/port"])
@@ -10391,6 +10415,7 @@ func _test_authored_playable_map() -> void:
 	check(entries.any(func(entry: Dictionary) -> bool: return entry.source == "VHF-01" and entry.rack == "NET-02" and entry.reserved), "VHF committed route drawn")
 	_comms_button(comms._controls["HF-01/query"])
 	_comms_button(comms._controls["VHF-01/query"])
+	check(comms._exchange_rows[0].text.begins_with("HF-01") and comms._exchange_rows[1].text.begins_with("VHF-01") and not comms._exchange_rows[2].text.begins_with("RX "), "Live queries displace historical rows")
 	check(comms._exchange_rows.any(func(row: Label) -> bool: return row.text.begins_with("VHF-01")), "VHF active query appears in activity register")
 	app.station_session.advance(1.0)
 	check(comms._traffic_pulses.has("VHF-01") and comms._traffic_pulses.has("HF-01"), "Both observed native traffic pulses")
@@ -10404,6 +10429,8 @@ func _test_authored_playable_map() -> void:
 	check(not comms._lr_mode_active() and comms._annunciator_key[comms.SAT_LR_ANNUNCIATOR] == CommsConditions.State.INACTIVE, "Standard mode leaves SAT-LR lamp unlit")
 	var independent_signature: Array = comms._body_keys["SAT-01"].duplicate(true)
 	var paired: Dictionary = app.station_session.satellite_command("mode", "SAT-01", "LONG RANGE")
+	comms.select_device("SAT-01")
+	check(comms._detail_title.text.contains("SAT-LR / TX") and comms._sat_observation.text.begins_with("TX ONLY") and comms._sat_pass.text.contains("NO TARGET"), "Shared session preserves TX identity without inventing receiver telemetry")
 	check(paired.accepted and comms._coupled(), "Authored COMMS enters paired mode while VHF is linked")
 	check(comms._lr_mode_active() and comms._annunciator_key[comms.SAT_LR_ANNUNCIATOR] == CommsConditions.State.CONFIRMED and not comms._uplink_data("SAT-01").active, "SAT-LR lamp reflects selected mode before a link exists")
 	check(comms._body_keys["SAT-01"] != independent_signature, "Mode change invalidates retained dish artwork")

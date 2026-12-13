@@ -1989,8 +1989,10 @@ func _toggle_active_nodes() -> void:
 	if not _active_nodes_toggle.visible:
 		return
 	_active_nodes_expanded = not _active_nodes_expanded
-	_link_register.visible = _active_nodes_expanded
-	_sync_active_nodes_toggle()
+	if not _active_nodes_expanded:
+		for row in _link_rows.values():
+			row.cancel_command_press()
+	_refresh_link_register()
 
 func _ready() -> void:
 	# The NETWORK faceplate may use the ordinary workspace's outer reserve.
@@ -2337,6 +2339,17 @@ func _ready() -> void:
 		label.custom_minimum_size.x = 0
 
 func _show_activity(enabled: bool) -> void:
+	var changed: bool = _activity_view.visible != enabled
+	if changed:
+		# A held row must not survive hiding its presentation, even if its
+		# binding happens to be identical when the tab is reopened.
+		var registers: Array = [_link_rows,_access_rows,_connection_rows,_operation_rows]
+		for register in registers:
+			for row in register.values():
+				row.cancel_command_press()
+		for child in _choice.get_children():
+			if child is CommandButton:
+				child.cancel_command_press()
 	if _identity.visible == enabled or _activity_header.visible != enabled:
 		_identity.visible = not enabled
 		_activity_header.visible = enabled
@@ -2346,8 +2359,11 @@ func _show_activity(enabled: bool) -> void:
 	_activity_view.visible = enabled
 	_inspect_toggle.set_pressed_no_signal(not enabled)
 	_activity_toggle.set_pressed_no_signal(enabled)
-	if enabled and not _snapshot.is_empty():
-		_refresh_activity()
+	if not _snapshot.is_empty():
+		if enabled:
+			_refresh_activity()
+		elif changed:
+			_refresh_inspection_presentation(command_slots())
 
 func _show_history(enabled: bool) -> void:
 	_live_view.visible = not enabled
@@ -2437,10 +2453,10 @@ func refresh(snapshot: Dictionary, predictions: Array[Dictionary], earlier: Arra
 						_clear_choices()
 						break
 					continue
-				if candidate.id not in _ids("edge" if candidate.kind == "hop" else candidate.kind) or (candidate.kind == "hop" and _extension_for(candidate.id).is_empty() and not _replacement_for(candidate.id)):
+				if not _contains_id("edge" if candidate.kind == "hop" else candidate.kind,candidate.id) or (candidate.kind == "hop" and _extension_for(candidate.id).is_empty() and not _replacement_for(candidate.id)):
 					_clear_choices()
 					break
-	if selected_id not in _ids(selection_kind):
+	if not _contains_id(selection_kind,selected_id):
 		selection_kind = "node"
 		selected_id = "MERIDIAN"
 	_refresh_selection()
@@ -2507,6 +2523,19 @@ func _draw_network_annunciators() -> void:
 		return
 	InstrumentDraw.draw_compact_annunciator_bank(_annunciators,_annunciator_plans(),true)
 
+func _contains_id(kind: String,id: String) -> bool:
+	match kind:
+		"node":
+			return id == "MERIDIAN" or _snapshot.get("nodes",{}).has(id)
+		"edge":
+			return _snapshot.get("edges",{}).has(id)
+		"bridge":
+			return _snapshot.get("bridges",{}).has(id)
+	for link in _snapshot.get("uplinks",[]):
+		if link.configured and link.id == id:
+			return true
+	return false
+
 func _ids(kind: String) -> Array[String]:
 	var ids: Array[String] = []
 	if kind == "node":
@@ -2526,7 +2555,7 @@ func _ids(kind: String) -> Array[String]:
 	return ids
 
 func select_item(kind: String, id: String, focus: bool = true) -> void:
-	if id not in _ids(kind):
+	if not _contains_id(kind,id):
 		return
 	# A held draft owns its inspection target. Map/row extensions update
 	# the path first; unrelated navigation must not silently move the tail.
@@ -2564,7 +2593,7 @@ func _select_map_item(kind: String, id: String) -> void:
 	if kind == "hop":
 		_activate_connection_row(id)
 		return
-	if kind != "node" or id not in _ids(kind):
+	if kind != "node" or not _contains_id(kind,id):
 		return
 	if _selection.is_empty():
 		select_item(kind, id, false)
@@ -2690,7 +2719,7 @@ func _refresh_access_register() -> void:
 		row.text = "%s%s / %d B/s / %s" % ["ACCESS " if current else "USE ",access.binding.uplink,_access_rate(access)," > ".join(PackedStringArray(access.path.nodes))]
 		row.disabled = current
 		row.set_meta("access",access.duplicate(true))
-		row.set_command_binding([] if current else [access,_selection.duplicate(true)])
+		row.set_command_binding([] if current else [access,_selection])
 	_access_register.visible = not entries.is_empty()
 
 func _switch_access(key: String) -> void:
@@ -2777,7 +2806,7 @@ func _choose_target(index: int) -> void:
 		_refresh_selection()
 		selection_changed.emit()
 		return
-	if candidate.id not in _ids("edge" if candidate.kind == "hop" else candidate.kind):
+	if not _contains_id("edge" if candidate.kind == "hop" else candidate.kind,candidate.id):
 		_refresh_selection()
 		selection_changed.emit()
 		return
@@ -2844,6 +2873,12 @@ func _refresh_link_register() -> void:
 		var active := _active_nodes()
 		var ids := active.keys()
 		_active_nodes_count = ids.size()
+		_register_heading.hide()
+		_active_nodes_toggle.show()
+		_sync_active_nodes_toggle()
+		if not _active_nodes_expanded:
+			_link_register.hide()
+			return
 		ids.sort()
 		for id in ids:
 			entries["N/" + id] = {"kind": "node", "id": id, "text": "%s / %s" % [id, active[id]]}
@@ -2888,9 +2923,11 @@ func _refresh_link_register() -> void:
 			_link_register.add_child(button)
 			_link_rows[key] = button
 		var row = _link_rows[key]
-		_link_register.move_child(row, index)
+		if row.get_index() != index:
+			_link_register.move_child(row, index)
 		index += 1
-		row.text = entry.text
+		if row.text != entry.text:
+			row.text = entry.text
 		row.disabled = entry.kind.is_empty()
 		row.set_pressed_no_signal(selection_kind == entry.kind and selected_id == entry.id)
 		row.set_command_binding([] if row.disabled else [entry.kind, entry.id])
@@ -2954,8 +2991,9 @@ func _refresh_connections() -> void:
 			_connection_register.add_child(button)
 			_connection_rows[id] = button
 		var row = _connection_rows[id]
-		row.text = entry.text
-		row.set_command_binding([id, entry.owner, entry.build, _selection.duplicate(true)])
+		if row.text != entry.text:
+			row.text = entry.text
+		row.set_command_binding([id, entry.owner, entry.build, _selection])
 	_connection_register.visible = not entries.is_empty()
 	_connection_heading.visible = not entries.is_empty()
 	_connection_heading.text = "// LAST HOP / OVERRIDE" if not _selection.is_empty() else "// CONNECTIONS / %s" % owner
@@ -3076,7 +3114,7 @@ func _refresh_operations() -> void:
 		_update_activity_card(card,"%s #%d" % [_action_caption(chain.desired),chain.id],"%s > %s" % [uplink,target],status,_outcome_role(outcome),fraction)
 		var row: CommandButton = card.button
 		row.text = "INSPECT "+str(uplink)
-		row.disabled = not _selection.is_empty() or uplink not in _ids("uplink")
+		row.disabled = not _selection.is_empty() or not _contains_id("uplink",uplink)
 		row.set_command_binding([] if row.disabled else [uplink,chain.id])
 	_operation_empty.visible = entries.is_empty()
 
@@ -3207,8 +3245,9 @@ func _emit_pointer_command(caption: String) -> void:
 	if slot >= 0:
 		command_requested.emit(slot)
 
-func _sync_command_buttons() -> void:
-	var commands := command_slots()
+func _sync_command_buttons(commands: Dictionary = {}) -> void:
+	if commands.is_empty():
+		commands = command_slots()
 	_command_buttons.clear()
 	_pointer_slots.clear()
 	for slot in commands:
@@ -3403,11 +3442,11 @@ func _refresh_selection() -> void:
 			elif _replacement_for(edge_id):
 				_map.eligible_edges.append(edge_id)
 	_map.refresh(_snapshot,_predictions,selection_kind,selected_id,_earlier_predictions)
-	_sync_command_buttons()
+	var commands := command_slots()
+	_sync_command_buttons(commands)
 	_refresh_route_receipt()
-	_refresh_link_register()
-	_refresh_access_register()
-	_refresh_connections()
+	if _inspection_view.visible:
+		_refresh_inspection_presentation(commands)
 	_refresh_activity()
 	_refresh_network_annunciators()
 	# Stationary overview marks depend on directory and size, not pan.
@@ -3418,38 +3457,47 @@ func _refresh_selection() -> void:
 	if ground_key != _pan_ground_key:
 		_pan_ground_key = ground_key
 		_pan_overview.invalidate_ground()
+
+# Only materialize the currently displayed technical register. Command
+# authority, selection, map, receipt and activity count stay current above.
+func _refresh_inspection_presentation(commands: Dictionary) -> void:
+	_refresh_link_register()
+	_refresh_access_register()
+	_refresh_connections()
 	var now: int = _snapshot.now
 	var latency_unit: float = _snapshot.get("latency_unit_seconds", 1.0)
 	var draft_preview: Dictionary = {}
-	_preview_label.text = ""
+	var building: bool = not _selection.is_empty()
+	var preview_text := ""
 	if building:
 		var tail: String = _selection.path.nodes[-1]
 		if _selection.has("managed_edge"):
-			_preview_label.text = "MANAGE SELECTED CONNECTION"
+			preview_text = "MANAGE SELECTED CONNECTION"
 		elif not _snapshot.nodes[tail].definition.forward:
-			_preview_label.text = "ENDPOINT REACHED / NO FORWARDING"
+			preview_text = "ENDPOINT REACHED / NO FORWARDING"
 		elif _map.eligible_nodes.is_empty():
-			_preview_label.text = "NO AVAILABLE ONWARD CONTACTS"
+			preview_text = "NO AVAILABLE ONWARD CONTACTS"
 		else:
-			_preview_label.text = "SELECT NEXT HOP FROM "+tail
+			preview_text = "SELECT NEXT HOP FROM "+tail
 		if preview_provider.is_valid():
 			draft_preview = preview_provider.call(_selection.binding.uplink,_selection.path.nodes,_selection.path.edges)
 			if not draft_preview.is_empty():
 				var path: Dictionary = draft_preview.path
-				_preview_label.text += "\n%d B/s / %.1f s\nWINDOW %s" % [path.rate,float(path.latency)*latency_unit,_window_text(draft_preview.remaining)]
+				preview_text += "\n%d B/s / %.1f s\nWINDOW %s" % [path.rate,float(path.latency)*latency_unit,_window_text(draft_preview.remaining)]
 				if draft_preview.native_busy:
-					_preview_label.text += "\nNATIVE TRANSFER BUSY"
+					preview_text += "\nNATIVE TRANSFER BUSY"
 			elif not _selection.path.edges.is_empty():
-				_preview_label.text += "\nINVALID SELECTION"
+				preview_text += "\nINVALID SELECTION"
 	_refresh_draft_diagram(draft_preview)
 	if not _selection.is_empty() and readiness_provider.is_valid():
-		var commands := command_slots()
 		for slot in [4, 5, 6]:
 			var command: Dictionary = commands.get(slot, {})
 			if command.get("action") != "submit":
 				continue
 			var reason: String = readiness_provider.call(command.preview)
-			_preview_label.text += "\n%s / %s" % [command.caption, "READY TO SUBMIT" if reason.is_empty() else reason]
+			preview_text += "\n%s / %s" % [command.caption, "READY TO SUBMIT" if reason.is_empty() else reason]
+	if _preview_label.text != preview_text:
+		_preview_label.text = preview_text
 	_refresh_inspector(now,latency_unit)
 
 # The identity band and compact field register share the same software

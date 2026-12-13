@@ -385,3 +385,21 @@ Main avoidable costs: full certification of already-grouped caps before submissi
 ### PR #91 closure — rejected compact experiment retired
 
 Owner accepted current COMMS performance and deferred further optimization, desktop/cyberdeck and fresh export tests. Removed the four rejected COMMS compact atlas PNGs, import sidecars and descriptors, the experimental profile/replay/probe scripts and scenes, and compact-only benchmark/runner/preflight paths. Native grouped cap coverage remains in the accepted matrix/combined comparison (same explicit 30-role inventory and 28 coupled visibility). Historical measured revision `cca1c47`, assets `9d47afa`, reports `9e478e8` preserve reproducibility and negative evidence. Accepted profile sources, generated assets, native controls, production renderers and export identity wiring remain unchanged; no rebake or repeat of existing graphical evidence required. Fresh export validation deferred by owner; no claim of package acceptance.
+
+
+## NETWORK baseline and graphical isolation (PR #93)
+
+Measured revision `00ce929`, reports `6304898`: [JSON](profile_2026-12-13T10-09-42_3044_196261352.json) / [runner TXT](render_sampler_20261213T100530765Z-9276.txt). Laptop N4200/HD505 ANGLE, 1366×768 physical / 1067×600 logical, Amber, VSync off, uncapped, FPS overlay on, shared shell 12/12. All 22 cases complete; four established mixed-band edges, 274 known edges, two-hop draft, selected LEO coverage, actual pan span ~1934–1938 units, finite traffic up to ten glyphs. Live 1× advances/publishes 5/5, 5× 25/25 or 26/26, frozen 0/0. Wall 176.39 s. Text profile header retains historical timing boilerplate; authoritative JSON and runner show 1 s settle / 5 s sample.
+
+| Full workload | FPS | p50 / p95 / p99 ms |
+| --- | ---: | --- |
+| Fresh 1× | 42.99 | 21.82 / 25.58 / 71.95 |
+| Reconstructed 1× | 37.39 | 24.81 / 35.73 / 88.46 |
+| Reconstructed 5× | 28.27 | 23.95 / 85.67 / 88.90 |
+| Reconstructed frozen (two means) | 41.28 | 23.97 / 26.54 / 27.94 |
+| BUILD | 38.93 | 23.88 / 26.61 / 88.65 |
+| Traffic 1× / 5× | 37.41 / 28.14 | 24.06 / 34.41 / 99.56; 23.44 / 86.09 / 90.22 |
+| Pan live / frozen | 33.78 / 37.85 | 25.83 / 44.91 / 88.68; 26.12 / 31.60 / 38.40 |
+| ACTIVITY | 39.06 | 23.28 / 30.30 / 90.28 |
+
+Frozen controls 40.72 / 41.84 FPS, both 313 draws / 11537 primitives. Single omissions: ground marks 51.97 FPS / 188 draws / 9697 primitives; routes 47.14 / 313 / 4103; registers 44.85 / 284 / 10913; fascia 44.74 / 297 / 11503; annunciators 40.97 / 301 / 11381; terrain 42.04 / 311 / 11533; minimap 42.00 / 305 / 11431. Orbital live 38.76→42.38, traffic live 37.41→40.33. Omission changes are diagnostic, not additive or realizable gains; single observations, no direct GPU timing. Prioritize publication/refresh efficiency, native ground mark submission and route geometry, then assess static fascia bake. Annunciators, terrain and minimap deferred. Recurring 5× tails suggest simulation/publication overhead, not separately attributed. Preserve regional retention and actual map fidelity. No performance claim for subsequent source changes until measured.

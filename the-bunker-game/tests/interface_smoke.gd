@@ -7628,12 +7628,32 @@ func _test_network_graphical_chain() -> void:
 	check(page._link_rows.has("N/RLY-01") and not page._link_rows.has("U/HF-01"), "Overview lists active nodes instead of uplinks")
 	check(not page._link_rows.has("N/ORB-01") and not page._link_rows.has("N/ORB-02"), "Unlinked orbital catalogue entries are not active nodes")
 	check(page._active_nodes_toggle.visible and page._link_register.visible and page._active_nodes_toggle.text.begins_with("[-]"),"Active nodes register starts expanded")
+	var held_node: Button = page._link_rows["N/RLY-01"]
+	held_node.button_down.emit()
 	page._active_nodes_toggle.pressed.emit()
 	check(not page._link_register.visible and page._active_nodes_toggle.text.begins_with("[+]"),"Active nodes header collapses only the list")
 	page._refresh_link_register()
 	check(not page._link_register.visible and page._link_rows.has("N/RLY-01"),"Telemetry retains collapsed register state and node identities")
+	# Detached presentation-only observation: collapsed counts remain live,
+	# but newly active node rows are materialized only on expansion.
+	var original_snapshot: Dictionary = page._snapshot
+	page._snapshot = original_snapshot.duplicate(true)
+	page._snapshot.nodes["ORB-01"].status = "REACHABLE"
+	page._refresh_link_register()
+	check(not page._link_rows.has("N/ORB-01") and page._active_nodes_count==page._active_nodes().size(),"Collapsed register defers row construction while retaining current count")
 	page._active_nodes_toggle.pressed.emit()
-	check(page._link_register.visible and page._active_nodes_toggle.text.begins_with("[-]"),"Active nodes header expands retained list")
+	check(page._link_register.visible and page._active_nodes_toggle.text.begins_with("[-]") and page._link_rows.has("N/ORB-01"),"Expansion materializes current observations")
+	held_node.pressed.emit()
+	check(page.selected_id=="MERIDIAN","Collapse cancels held row release even after expansion")
+	page._snapshot = original_snapshot
+	page._refresh_link_register()
+	check(not page._link_rows.has("N/ORB-01"),"Expanded register removes expired identities")
+	page._show_activity(true)
+	page.select_item("node","RLY-01",false)
+	check(page._title.text=="MERIDIAN" and page._map.selection_id=="RLY-01" and page.command_slots().get(3,{}).get("caption")=="BUILD","Hidden inspector defers presentation but retains current map and command authority")
+	page._show_activity(false)
+	check(page._title.text=="RLY-01" and page._link_rows.has("U/HF-01"),"INSPECT catches up on explicit tab return without another publication")
+	page.select_item("node","MERIDIAN",false)
 	check(page._inspector_scroll.vertical_scroll_mode==ScrollContainer.SCROLL_MODE_RESERVE and page._receipt_scroll.vertical_scroll_mode==ScrollContainer.SCROLL_MODE_RESERVE,"Both right registers reserve a stable scrollbar lane")
 	_comms_button(page._link_rows["N/RLY-01"])
 	check(page.selected_id == "RLY-01" and page._link_rows.has("U/HF-01") and not page._link_rows.has("N/RLY-01"), "Node inspection exposes only contextual access")

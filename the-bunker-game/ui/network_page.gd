@@ -417,8 +417,8 @@ class NetworkMap extends Control:
 	func _record_label(kind: String, id: String, rect: Rect2) -> void:
 		_hit_labels[kind + "/" + id] = rect
 
-	# Only equipment glyphs and node labels are interactive. Connection
-	# linework and its labels are telemetry, so dragging across them pans.
+	# Only equipment glyphs and node labels are interactive in INSPECT.
+	# Connection linework is telemetry, so dragging across it pans.
 	func hit_candidates(p: Vector2) -> Array:
 		if not Rect2(Vector2.ZERO, visible_extent()).has_point(p):
 			return []
@@ -2153,6 +2153,10 @@ func _ready() -> void:
 	var content := _scroll_content(scroll)
 	content.add_child(inspection)
 	_inspection_view = inspection
+	# Overlapping target choices precede even a long draft or report.
+	_choice = VBoxContainer.new()
+	_choice.hide()
+	inspection.add_child(_choice)
 	_fields_heading = _section_heading(inspection,"")
 	_field_register = VBoxContainer.new()
 	_field_register.add_theme_constant_override("separation",2)
@@ -2180,9 +2184,6 @@ func _ready() -> void:
 	inspection.add_child(_draft_diagram)
 	_draft_diagram.hide()
 	_preview_label = _label(inspection, "", 11, "text_bright")
-	_choice = VBoxContainer.new()
-	_choice.hide()
-	inspection.add_child(_choice)
 	_access_register = VBoxContainer.new()
 	_access_register.add_theme_constant_override("separation", 2)
 	inspection.add_child(_access_register)
@@ -2726,7 +2727,7 @@ func _open_choices(candidates: Array) -> void:
 	_choices = candidates.duplicate(true)
 	_choice_binding = _selection.duplicate(true)
 	_show_activity(false)
-	_label(_choice,"// SELECT OVERLAPPING TARGET",11,"muted")
+	_section_heading(_choice,"// SELECT TARGET")
 	for i in range(_choices.size()):
 		var item: Dictionary = _choices[i]
 		var caption: String = "%s / %s" % [item.kind.to_upper(), item.id]
@@ -2734,18 +2735,20 @@ func _open_choices(candidates: Array) -> void:
 			caption = "%s / %s" % [item.access.binding.uplink, " > ".join(PackedStringArray(item.access.path.nodes))]
 		elif item.kind == "edge" or item.kind == "hop":
 			var edge: Dictionary = _snapshot.edges.get(item.id, {})
-			caption += " / %s - %s" % [edge.get("a", "?"), edge.get("b", "?")]
+			caption = "%s\n%s > %s" % [edge.get("band",item.id),edge.get("a","?"),edge.get("b","?")]
 		var button := CommandButton.new()
 		button.text = caption
 		button.alignment = HORIZONTAL_ALIGNMENT_LEFT
 		button.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
 		button.clip_text = true
-		button.add_theme_font_size_override("font_size",11)
+		_configure_software_button(button)
 		var index := i+1
 		button.command_pressed.connect(func(): _choose_target(index))
 		button.set_command_binding([item,_choice_binding])
 		_choice.add_child(button)
 	_choice.show()
+	# Explicit operator action only; do not steal scroll on publications.
+	_inspector_scroll.scroll_vertical = 0
 	_sync_command_buttons()
 	selection_changed.emit()
 
@@ -3050,7 +3053,7 @@ func _refresh_operations() -> void:
 			var card := _new_activity_card(_operation_register,true)
 			var button: CommandButton = card.button
 			var key: String = uplink
-			button.command_pressed.connect(func(): select_item("uplink",key))
+			button.command_pressed.connect(func(): _inspect_register_item("uplink",key))
 			_operation_cards[uplink] = card
 			_operation_rows[uplink] = button
 		var card: Dictionary = _operation_cards[uplink]

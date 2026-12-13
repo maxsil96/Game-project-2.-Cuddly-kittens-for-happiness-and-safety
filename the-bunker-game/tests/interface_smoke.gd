@@ -7635,6 +7635,7 @@ func _test_network_graphical_chain() -> void:
 	check(page._choices.is_empty() and page._selection==held_access and page.command_slots().get(7,{}).get("action")=="clear" and page._fixed_buttons["BUILD"].button_pressed,"Ineligible choice restores the ordinary draft commands")
 	page._open_choices([{"kind": "edge", "id": "T01"}, {"kind": "edge", "id": "T03"}])
 	check(page._choice.visible and page._choice.get_child_count() == 3 and page.command_slots().get(7, {}).get("action") == "clear_choice", "Geometric ambiguity exposes direct rows and cancel")
+	check(page._choice.get_index()==0 and page._inspector_scroll.scroll_vertical==0,"Explicit ambiguity presents its choices above the scrolling technical register")
 	_right_click()
 	check(page.has_preview() and page._choices.is_empty(), "Cancel choice preserves construction preview")
 	# Presentation-only parallel-edge fixture: higher rate selected directly;
@@ -7884,6 +7885,9 @@ func _test_network_fault_activity() -> void:
 	page._activity_toggle.pressed.emit()
 	check(page._activity_view.visible and page._activity_header.visible and not page._identity.visible, "ACTIVITY tab opens live register with pinned software tabs")
 	check(page._operation_cards.has("HF-01") and page._operation_cards["HF-01"].status.text.contains("ACTIVE"),"Active chain is presented independently of its transport")
+	_comms_button(page._operation_rows["HF-01"])
+	check(page._inspection_view.visible and page.selection_kind=="uplink" and page.selected_id=="HF-01" and page.command_slots().get(3,{}).get("action")=="cancel_chain","INSPECT UPLINK opens the actual uplink inspector and retains cancellation")
+	page._activity_toggle.pressed.emit()
 	var receipt: String = page._receipt_scope.text
 	check(receipt.contains("ACCEPTED") and receipt.contains("RLY-02"),"Local command receipt captures original destination and acceptance")
 	# Presentation-only projection proves progress belongs to TX/RX, not

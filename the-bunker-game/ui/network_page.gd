@@ -2938,7 +2938,6 @@ func _refresh_connections() -> void:
 			_connection_rows[id] = button
 		var row = _connection_rows[id]
 		row.text = entry.text
-		row.tooltip_text = "" # Complete band/status remains in the row; no hover dependency.
 		row.set_command_binding([id, entry.owner, entry.build, _selection.duplicate(true)])
 	_connection_register.visible = not entries.is_empty()
 	_connection_heading.visible = not entries.is_empty()

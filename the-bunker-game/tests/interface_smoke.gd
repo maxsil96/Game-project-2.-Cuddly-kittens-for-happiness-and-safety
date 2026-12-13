@@ -5485,7 +5485,7 @@ func _test_shared_graphics_comparison() -> void:
 	check(profile_problem.is_empty(),"NETWORK profiler reconstructed fixture: "+profile_problem)
 	if profile_problem.is_empty():
 		quick_runner._begin_network_capture()
-		var before := quick_runner.app.station_session.state.elapsed_seconds()
+		var before: int = quick_runner.app.station_session.state.elapsed_seconds()
 		var pubs := quick_runner.publications
 		quick_runner.app.station_session.advance(1.0)
 		var captured := quick_runner._end_network_capture()

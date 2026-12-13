@@ -1839,6 +1839,10 @@ const WORKSPACE_INSET := 8.0
 const SIDE_KEY_CLEARANCE := 5.0
 const COLUMN_GAP := 14.0
 const INSPECTOR_WIDTH := 184.0
+const ANNUNCIATOR_HEIGHT := 20.0
+# The screen recess extends four units beyond its content. Leave a
+# further four units of solid fascia before the independent lamp lenses.
+const SCREEN_LAMP_GAP := 8.0
 var _topology: Control
 var _workspace_frame: Control
 var _map_header: PanelContainer
@@ -1986,25 +1990,22 @@ func _ready() -> void:
 	_map.ambiguous.connect(_open_choices)
 	_map.background_clicked.connect(_deselect_map)
 	topology.add_child(_map)
-	# Exactly one live lamp row and one reserved command row. No status
-	# prose in the topology column; contextual feedback lives on the right.
+	# The software command row closes the recessed screen. The physical
+	# annunciators are a separate retained fascia-mounted instrument.
 	_control_strip = PanelContainer.new()
 	_control_strip.add_theme_stylebox_override("panel",_software_style("panel_alt","border"))
 	topology.add_child(_control_strip)
-	var strip := VBoxContainer.new()
-	strip.add_theme_constant_override("separation", 2)
-	_control_strip.add_child(strip)
-	_annunciators = Control.new()
-	_annunciators.name = "NetworkAnnunciators"
-	_annunciators.custom_minimum_size = Vector2(0,20)
-	_annunciators.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	_annunciators.draw.connect(_draw_network_annunciators)
-	_annunciators.resized.connect(_annunciators.queue_redraw)
-	strip.add_child(_annunciators)
 	_controls = HBoxContainer.new()
 	_controls.custom_minimum_size.y = 28
 	_controls.add_theme_constant_override("separation",3)
-	strip.add_child(_controls)
+	_control_strip.add_child(_controls)
+	_annunciators = Control.new()
+	_annunciators.name = "NetworkAnnunciators"
+	_annunciators.custom_minimum_size = Vector2(0,ANNUNCIATOR_HEIGHT)
+	_annunciators.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_annunciators.draw.connect(_draw_network_annunciators)
+	_annunciators.resized.connect(_annunciators.queue_redraw)
+	_workspace_frame.add_child(_annunciators)
 	for caption in FIXED_COMMANDS:
 		_create_pointer_button(caption,_controls)
 	_right_panel = Control.new()
@@ -3017,14 +3018,19 @@ func _fit_workspace() -> void:
 	var extent := _workspace_frame.size
 	var right_width := minf(INSPECTOR_WIDTH,maxf(0.0,extent.x-COLUMN_GAP))
 	var map_width := maxf(0.0,extent.x-COLUMN_GAP-right_width)
-	_fit_rect(_topology,Rect2(Vector2.ZERO,Vector2(map_width,extent.y)))
+	# Reserve the fascia-mounted lamp bank first, within the existing
+	# MFD clearance. Only the screen ends above it; the inspector keeps
+	# its full height. The recess painter follows the shorter topology.
+	var screen_height := maxf(0.0,extent.y-ANNUNCIATOR_HEIGHT-SCREEN_LAMP_GAP)
+	_fit_rect(_topology,Rect2(Vector2.ZERO,Vector2(map_width,screen_height)))
+	_fit_rect(_annunciators,Rect2(0,extent.y-ANNUNCIATOR_HEIGHT,map_width,ANNUNCIATOR_HEIGHT))
 	_fit_rect(_right_panel,Rect2(Vector2(map_width+COLUMN_GAP,0),Vector2(right_width,extent.y)))
 
 	# Pin the two software banks independently; neither the map nor a
-	# long inspector register can push CONNECT/BUILD under the footer.
+	# long inspector register can push CONNECT/BUILD out of the screen.
 	_fit_rect(_map_header,Rect2(0,0,map_width,_map_header.get_combined_minimum_size().y))
 	var strip_height := _control_strip.get_combined_minimum_size().y
-	_fit_rect(_control_strip,Rect2(0,extent.y-strip_height,map_width,strip_height))
+	_fit_rect(_control_strip,Rect2(0,screen_height-strip_height,map_width,strip_height))
 	var map_top := _map_header.size.y
 	var map_bottom := _control_strip.position.y
 	_fit_rect(_map,Rect2(0,map_top,map_width,maxf(0.0,map_bottom-map_top)))

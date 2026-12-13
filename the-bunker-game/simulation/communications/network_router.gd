@@ -1485,8 +1485,14 @@ func _better(target: String, a: Dictionary, b: Dictionary, kind: String) -> bool
 	return _key(a) < _key(b)
 
 func _best(target: String, kind: String = "VERIFY", verified_only: bool = false, free_only: bool = false, require_fit: bool = false, exclude_inflight: bool = false) -> Dictionary:
+	return _best_from_paths(target, _paths(target), kind, verified_only, free_only, require_fit, exclude_inflight)
+
+# The complete planner ordering remains the command authority. Observation
+# callers can reuse the same local candidate list and short-circuit a pure
+# existence check without ranking routes that cannot change the boolean.
+func _best_from_paths(target: String, paths: Array[Dictionary], kind: String = "VERIFY", verified_only: bool = false, free_only: bool = false, require_fit: bool = false, exclude_inflight: bool = false, first_eligible: bool = false) -> Dictionary:
 	var best: Dictionary = {}
-	for path in _paths(target):
+	for path in paths:
 		if verified_only and not _verified(target, path):
 			continue
 		if exclude_inflight and _path_in_flight(path):
@@ -1495,6 +1501,8 @@ func _best(target: String, kind: String = "VERIFY", verified_only: bool = false,
 			continue
 		if require_fit and _cooldown(target, path):
 			continue
+		if first_eligible:
+			return path
 		if _better(target, path, best, kind):
 			best = path
 	return best
@@ -1514,13 +1522,16 @@ func _path_in_flight(path: Dictionary) -> bool:
 func _can_verify(id: String) -> bool:
 	return not id in _manual and not _best(id, "VERIFY", false, false, true, true).is_empty()
 
-func _can_query(id: String) -> bool:
+func _query_waiting(id: String) -> bool:
 	if id in _queries:
-		return false
+		return true
 	for transaction in _pending.values():
 		if transaction.target == id and transaction.kind == "STATUS":
-			return false
-	return not _best(id, "STATUS", true, false, true).is_empty()
+			return true
+	return false
+
+func _can_query(id: String) -> bool:
+	return not _query_waiting(id) and not _best(id, "STATUS", true, false, true).is_empty()
 
 func service_rejection(action: String, id: String) -> String:
 	if not _directory.nodes.has(id):
@@ -2221,14 +2232,17 @@ func known_remote_node(id: String) -> bool:
 
 # One status classifier for full registers, terminal and map. The map can
 # omit candidate ranking when no evidence exists or a verified route wins.
-func _node_route_summary(id: String, full: bool = true) -> Dictionary:
+func _node_route_summary(id: String, paths: Array[Dictionary], full: bool = true) -> Dictionary:
 	var record: Dictionary = _records[id]
 	if not full and record.evidence.is_empty():
 		return {"status": "KNOWN", "verified_at": -1, "path": {}, "candidate": {}}
-	var candidate := _best(id) if full else {}
-	var verified_path := _best(id, "VERIFY", true)
-	if not full and verified_path.is_empty():
-		candidate = _best(id)
+	# _better ranks verified paths ahead of every unverified path for
+	# VERIFY. The overall winner is therefore also the verified-only
+	# winner when verified; there is no need to rank the same list twice.
+	var candidate := _best_from_paths(id, paths)
+	var verified_path: Dictionary = candidate if not candidate.is_empty() and _verified(id, candidate) else {}
+	if not full and not verified_path.is_empty():
+		candidate = {}
 	var latest := -1
 	var last_outcome := "KNOWN"
 	var outcome_at := -1
@@ -2256,7 +2270,14 @@ func _node_route_summary(id: String, full: bool = true) -> Dictionary:
 
 func _node_reading(id: String, full: bool = true) -> Dictionary:
 	var record: Dictionary = _records[id]
-	var route := _node_route_summary(id, full)
+	# One ephemeral list for this coherent reading, never cached across
+	# commands/publications or handed out in the detached result.
+	var query_waiting := _query_waiting(id)
+	var paths: Array[Dictionary] = []
+	if full or not record.evidence.is_empty() or not query_waiting:
+		paths = _paths(id)
+	var route := _node_route_summary(id, paths, full)
+	var can_query := not query_waiting and not _best_from_paths(id, paths, "STATUS", true, false, true, false, true).is_empty()
 	var status: String = route.status
 	var latest: int = route.verified_at
 	var candidate: Dictionary = route.candidate
@@ -2265,13 +2286,13 @@ func _node_reading(id: String, full: bool = true) -> Dictionary:
 	if not full:
 		return {"definition": _directory.nodes[id].duplicate(true), "status": status,
 			"path": verified_path.duplicate(true), "report": record.report.duplicate(true),
-			"equipment_observation": observation, "can_query": _can_query(id)}
+			"equipment_observation": observation, "can_query": can_query}
 	return {"definition": _directory.nodes[id].duplicate(true), "status": status,
 		"verified_at": latest, "path": verified_path.duplicate(true), "candidate": candidate.duplicate(true),
 		"report": record.report.duplicate(true),
 		"route_observations": _route_observations(id), "equipment_observation": observation,
 		"services": {"STATUS": {"configuration": "ON DEMAND", "data_quality": observation.quality}},
-		"can_verify": _can_verify(id), "can_query": _can_query(id),
+		"can_verify": not id in _manual and not _best_from_paths(id, paths, "VERIFY", false, false, true, true, true).is_empty(), "can_query": can_query,
 		"remaining": _remaining(verified_path if status == "REACHABLE" else candidate)}
 
 # Detached drawing-only projection. Retain all known node identities and
@@ -2300,7 +2321,10 @@ func map_readings() -> Dictionary:
 		profiler.begin_scope("network.map_readings")
 	var nodes := {}
 	for id in _directory.nodes:
-		var route := _node_route_summary(id, false)
+		var paths: Array[Dictionary] = []
+		if not _records[id].evidence.is_empty():
+			paths = _paths(id)
+		var route := _node_route_summary(id, paths, false)
 		nodes[id] = {"definition": _directory.nodes[id].duplicate(true),
 			"status": route.status, "path": route.path.duplicate(true)}
 	var edges := {}

@@ -14,10 +14,11 @@ const HF = preload("res://assets/illustrations/comms_hf.svg")
 const SERVICE = preload("res://assets/illustrations/logistics_service.svg")
 const RACK = preload("res://assets/illustrations/comms_processor.svg")
 
-enum Item { CHANNEL, SERVO, RADIO, DISPATCH, DECODER, SIGNAL, WEATHER, ROUTE, LOGGER, TRACK }
+enum Item { CHANNEL, SERVO, RADIO, DISPATCH, DECODER, SIGNAL, WEATHER, ROUTE, LOGGER, TRACK,
+	BEACON, ROSTER, LOGGER_WX, SYNC, SCHEDULE, HOUSE, RECORDS, WIND }
 enum View { INSPECT, RECORD, CONFIRM, TOOL, FILES, KEYS, INSTALLED }
 enum Group { UPLOAD, STATION, TOOL }
-# Stable IDs double as cassette numbers. Drawers and filtered rows map back
+# Stable IDs double as cassette numbers. Pages and filtered rows map back
 # to them, so selection, the lift and upload memory never follow a row number.
 const DATA := [
 	{ "title":"Relay channel bank", "short_name":"Relay channels", "code":"RCB", "rev":"3.2", "source":"RLY-04",
@@ -39,10 +40,27 @@ const DATA := [
 	{ "title":"Observation recorder", "short_name":"Recorder", "code":"OBS", "rev":"1.5", "source":"OBS-01",
 	  "effect":"Enables remote observation logging.", "note":"Requires a compatible observatory.", "unit":"OBSERVATORY" },
 	{ "title":"Satellite acquisition", "short_name":"Acquisition", "code":"ACQ", "rev":"2.0", "source":"RLY-04",
-	  "effect":"Restores satellite acquisition controls.", "note":"Requires a working dish drive.", "unit":"SAT-01" }
+	  "effect":"Restores satellite acquisition controls.", "note":"Requires a working dish drive.", "unit":"SAT-01" },
+	{ "title":"Timing beacon", "short_name":"Timing beacon", "code":"TIM", "rev":"1.2", "source":"RLY-03",
+	  "effect":"Provides time marks for remote instruments.", "note":"Requires a relay clock.", "unit":"RELAY" },
+	{ "title":"Contact directory", "short_name":"Directory", "code":"DIR", "rev":"4.1", "source":"GTE-01",
+	  "effect":"Updates the remote station directory.", "note":"Retains locally entered call signs.", "unit":"GATEWAY" },
+	{ "title":"Weather recorder", "short_name":"Weather log", "code":"WXL", "rev":"2.1", "source":"WX-01",
+	  "effect":"Records daily pressure and wind measurements.", "note":"Requires a remote logger.", "unit":"WEATHER STATION" },
+	{ "title":"Clock synchronization", "short_name":"Clock sync", "code":"SYN", "rev":"1.7", "source":"RLY-04",
+	  "effect":"Aligns remote logs to station time.", "note":"Requires a timing beacon.", "unit":"OBSERVATORY" },
+	{ "title":"Observation schedule", "short_name":"Survey schedule", "code":"SCH", "rev":"1.1", "source":"OBS-01",
+	  "effect":"Updates the winter observation schedule.", "note":"Existing observations are retained.", "unit":"OBSERVATORY" },
+	{ "title":"Housekeeping reports", "short_name":"Status reports", "code":"HSK", "rev":"2.4", "source":"RES-01",
+	  "effect":"Adds routine equipment status reports.", "note":"Requires a compatible service terminal.", "unit":"RESEARCH STATION" },
+	{ "title":"Archive index", "short_name":"Archive index", "code":"IDX", "rev":"2.0", "source":"RES-01",
+	  "effect":"Indexes local survey records at remote sites.", "note":"Existing records are retained.", "unit":"RESEARCH STATION" },
+	{ "title":"Anemometer control", "short_name":"Wind control", "code":"WND", "rev":"1.6", "source":"WX-01",
+	  "effect":"Enables remote wind instrument calibration.", "note":"Requires a compatible weather mast.", "unit":"WEATHER STATION" }
 ]
 const SHELVES := [
-	[Item.CHANNEL, Item.WEATHER, Item.ROUTE, Item.LOGGER],
+	[Item.CHANNEL, Item.WEATHER, Item.ROUTE, Item.LOGGER, Item.BEACON, Item.ROSTER,
+	 Item.LOGGER_WX, Item.SYNC, Item.SCHEDULE, Item.HOUSE, Item.RECORDS, Item.WIND],
 	[Item.SERVO, Item.RADIO, Item.DISPATCH, Item.TRACK],
 	[Item.DECODER, Item.SIGNAL]
 ]
@@ -57,7 +75,7 @@ const INITIAL_INSTALLS := [Item.DISPATCH, Item.DECODER, Item.TRACK]
 var palette_id := "phosphor"
 var mechanical := true
 var staged := -1
-var drawer: Array[int] = [0,0,0]
+var remembered: Array[int] = [Item.CHANNEL, Item.SERVO, Item.DECODER]
 var register_page := 0
 var selected: int = Item.CHANNEL
 var view := View.INSPECT
@@ -149,7 +167,8 @@ func _reset() -> void:
 	selected = Item.CHANNEL
 	filter_index = 0
 	register_page = 0
-	drawer.fill(0)
+	for i in SHELVES.size():
+		remembered[i] = SHELVES[i][0]
 	target = 0
 	revisions = INITIAL.duplicate()
 	installed = INITIAL_INSTALLS.duplicate()
@@ -179,7 +198,7 @@ func _status(item: int) -> String:
 
 func _reveal(item: int) -> void:
 	var row := _group(item)
-	drawer[row] = floori(SHELVES[row].find(item)/2.0)
+	remembered[row] = item
 	if filter_index != 0 and filter_index != row+1:
 		filter_index = 0
 	register_page = floori(_filtered().find(item)/6.0)
@@ -209,10 +228,13 @@ func _command(action: String, index: int = -1) -> void:
 			_pick(selected if selected in _filtered() else _filtered()[0])
 		"page":
 			_pick(_filtered()[(register_page+(1 if index else -1))*6])
-		"drawer":
-			var row := floori(index/2.0)
-			var next: int = drawer[row] + (1 if index % 2 else -1)
-			_pick(SHELVES[row][next*2])
+		"category":
+			_pick(remembered[index])
+		"bank_page":
+			var items: Array = SHELVES[_group(selected)]
+			var offset := (bank.page + (1 if index else -1))*Bank.PAGE_SIZE
+			if offset >= 0 and offset < items.size():
+				_pick(items[offset])
 		"select", "select_system":
 			_pick(index)
 		"overview":
@@ -282,15 +304,38 @@ func _command(action: String, index: int = -1) -> void:
 			receipt = "Repeating carrier detected in both recordings."
 	_refresh()
 
-# Stable native controls, including transparent row targets. Tactile caps
-# use the same painter as the other workshop instruments.
+# Keep the mechanical caps on the fascia. The inspector uses flat commands
+# on the display, with a solid primary action and a quiet secondary strip.
+func _style_command(button: Button, primary: bool) -> void:
+	for mode in ["normal","hover","pressed","disabled"]:
+		var hot: bool = mode == "hover" or mode == "pressed"
+		var solid: bool = primary and mode != "disabled"
+		var style := StyleBoxFlat.new()
+		style.bg_color = _ink("panel_alt")
+		var text_role := "text"
+		if solid:
+			style.bg_color = _ink("text_bright" if hot else "accent")
+			text_role = "background"
+		elif hot:
+			style.bg_color = _ink("active_bg")
+			text_role = "text_bright"
+		elif mode == "disabled":
+			style.bg_color = _ink("panel")
+			text_role = "muted"
+		if mode == "pressed":
+			style.bg_color = _ink("border_bright")
+			text_role = "background"
+		button.add_theme_stylebox_override(mode,style)
+		button.add_theme_color_override("font_color" if mode == "normal" else "font_"+mode+"_color",_ink(text_role))
+
 func _button(action: String, rect: Rect2, label: String = "", index: int = -1, enabled: bool = true, lit: bool = false) -> void:
 	var id := action if index < 0 else "%s_%d" % [action,index]
 	var button: Button = controls.get(id)
 	if button == null:
-		button = Button.new() if label.is_empty() else Cap.new()
+		button = Cap.new() if action in ["archive","software","overview"] else Button.new()
 		button.focus_mode = Control.FOCUS_NONE
 		button.add_theme_font_size_override("font_size", 12)
+		button.add_theme_font_override("font",P.technical_font())
 		button.pressed.connect(_command.bind(action, index))
 		if label.is_empty():
 			button.flat = true
@@ -311,6 +356,8 @@ func _button(action: String, rect: Rect2, label: String = "", index: int = -1, e
 		button.palette_id = palette_id
 		button.lamp = lit
 		button.indicator_on = lit and enabled
+	elif not label.is_empty():
+		_style_command(button,lit)
 	else:
 		for mode in ["hover","pressed"]:
 			button.get_theme_stylebox(mode).border_color = _ink("accent")
@@ -339,25 +386,23 @@ func _refresh() -> void:
 		_button("memory",Rect2(682,1,287,34))
 	if mechanical:
 		var states: Array[String] = []
+		var counts: Array[int] = []
 		var slots: Array[int] = []
-		var pages: Array[int] = []
+		var category := _group(selected)
+		var items: Array = SHELVES[category]
+		var page := floori(items.find(selected)/float(Bank.PAGE_SIZE))
+		var start := page*Bank.PAGE_SIZE
 		for i in DATA.size():
 			states.append(_status(i))
-		for row in SHELVES.size():
-			var items: Array = SHELVES[row]
-			pages.append(ceili(items.size()/2.0))
-			for col in 2:
-				var pos := drawer[row]*2 + col
-				var item: int = items[pos] if pos < items.size() else -1
-				slots.append(item)
-				if item >= 0:
-					var rect := Bank.slot(row*2+col)
-					rect.position += bank.position
-					_button("select",rect,"",item)
-				var arrow := Bank.arrow(row,col == 1)
-				arrow.position += bank.position
-				_button("drawer",arrow,"",row*2+col,drawer[row] > 0 if col == 0 else drawer[row]+1 < pages[row])
-		bank.configure(palette_id, selected, slots, drawer, pages, DATA, states)
+		for i in SHELVES.size():
+			counts.append(SHELVES[i].size())
+			_bank_hit("category",Bank.tab(i),i)
+		for index in range(start,mini(start+Bank.PAGE_SIZE,items.size())):
+			slots.append(items[index])
+			_bank_hit("select",Bank.slot(index-start),items[index])
+		_bank_hit("bank_page",Bank.arrow(false),0,page > 0)
+		_bank_hit("bank_page",Bank.arrow(true),1,start+Bank.PAGE_SIZE < items.size())
+		bank.configure(palette_id,selected,slots,category,page,counts,DATA,states)
 	else:
 		for i in FILTERS.size():
 			_button("filter", Rect2(9+86*i,74,85,31), "", i)
@@ -369,10 +414,14 @@ func _refresh() -> void:
 	_sync_inspector()
 	sample.queue_redraw()
 
+func _bank_hit(action: String, rect: Rect2, index: int, enabled := true) -> void:
+	rect.position += bank.position
+	_button(action,rect,"",index,enabled)
+
 func _sync_inspector() -> void:
-	var left := Rect2(378,422,146,36)
-	var middle := Rect2(670,422,135,36)
-	var right := Rect2(815,422,145,36)
+	var left := Rect2(380,420,146,36)
+	var middle := Rect2(675,420,135,36)
+	var right := Rect2(813,420,145,36)
 	if view != View.INSPECT:
 		_button("back", right if view == View.CONFIRM else left, "CANCEL" if view in [View.CONFIRM,View.FILES,View.KEYS] else "BACK")
 	match view:
@@ -450,7 +499,9 @@ func _paint() -> void:
 	if not mechanical:
 		_register()
 	sample.draw_rect(Rect2(368,44,602,424),Recess.fascia_ink(palette_id))
-	Recess.draw_recess(sample,Rect2(373,49,592,366),palette_id,3,true)
+	Recess.draw_recess(sample,Rect2(373,49,592,414),palette_id,3,true)
+	_box(Rect2(380,414,578,1),"border")
+	_box(Rect2(380,420,578,36),"panel")
 	if view == View.INSTALLED:
 		_overview()
 		return
@@ -464,7 +515,7 @@ func _paint() -> void:
 	_text(551,103,DATA[selected].title,"text_bright",18)
 	_text(551,127,DATA[selected].effect)
 	_text(551,146,DATA[selected].note)
-	_text(551,170,"ARCHIVE   /   "+DATA[selected].code+"-"+DATA[selected].rev.replace(".","")+".PKG","muted",11)
+	_text(551,170,"CASSETTE  %02d   /   %s" % [selected+1,DATA[selected].unit],"muted",11)
 	match view:
 		View.INSPECT:
 			if _group(selected) == Group.UPLOAD:
@@ -553,7 +604,7 @@ func _overview_controls() -> void:
 	var tools := _tools()
 	for i in tools.size():
 		_button("select_system",Rect2(383,328+38*i,460,37),"",tools[i])
-		_button("launch",Rect2(846,329+38*i,107,35),"OPEN",tools[i],true,true)
+		_button("launch",Rect2(846,329+38*i,107,35),"OPEN  >",tools[i])
 
 func _section(y: int, title: String, value: String) -> void:
 	_box(Rect2(380,y,578,24),"panel_alt")
@@ -591,11 +642,10 @@ func _overview() -> void:
 		_text(392,351+i*38,"[READY]","accent",11)
 		_text(497,351+i*38,data.title,"text_bright",12)
 		_text(754,351+i*38,data.rev)
-	_text(556,444,"Select a component to inspect its package.","muted",11)
+	_text(552,443,"Select a component to inspect its package.","muted",11)
 
 func _upload() -> void:
-	var data: Dictionary = DATA[selected]
-	_band("OUTBOUND PACKAGE",data.unit)
+	_band("UPLOAD STAGING","MERIDIAN")
 	var loaded := staged == selected
 	var busy := bank.reading and bank.moving == selected and not loaded
 	_text(399,237,"LOCAL COPY","muted",11)
@@ -606,13 +656,13 @@ func _upload() -> void:
 	_icon(RACK,Rect2(604,238,93,93),"accent" if loaded else "text")
 	_arrow(712,"READY" if loaded else "PENDING",loaded)
 	_icon(RELAY,Rect2(850,251,59,59),"text" if loaded else "muted")
-	_text(402,339,"BAY %02d" % (selected+1))
+	_text(402,339,DATA[selected].code+".PKG")
 	var memory := "[OCCUPIED]" if staged >= 0 or bank.reading else "[EMPTY]"
 	_text(612,339,"[STAGED]" if loaded else ("[LOADING]" if busy else memory),"accent" if loaded else "text")
 	_text(860,339,"COMMS")
 	var message := "Load a local copy into working memory for COMMS."
 	if loaded:
-		message = "Staged for COMMS. No destination selected or data sent."
+		message = "Staged. Select a destination in COMMS to transmit."
 	elif staged >= 0:
 		message = "Clear the staged package before loading another."
 	elif bank.moving >= 0:

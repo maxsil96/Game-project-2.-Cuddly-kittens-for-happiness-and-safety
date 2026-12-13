@@ -18,6 +18,28 @@ class NetworkMap extends Control:
 	signal pan_changed(value: float)
 	const TERRAIN = preload("res://assets/illustrations/network_terrain.svg")
 	const STATION = preload("res://assets/illustrations/network_station.svg")
+	# Approved monochrome source art; shared imported textures, retained draw lists.
+	const MERIDIAN_ICON = preload("res://assets/illustrations/network_meridian.svg")
+	const MERIDIAN_BACKING = preload("res://assets/illustrations/network_meridian_backing.svg")
+	const MERIDIAN_ICON_SIZE := 44.0
+	const MERIDIAN_BRACKET_RADIUS := 26.0
+	const GROUND_ICON_SIZE := 32.0
+	const GROUND_STATUS_RADIUS := 21.0
+	const SAT_STATUS_RADIUS := 24.0
+	const FACILITY_SAT_ROTATION := -6.99981130 * PI / 180.0
+	const GROUND_LABEL_TOP := 31.0
+	const GROUND_ICONS := {
+		"RELAY": [preload("res://assets/illustrations/network_relay.svg"), preload("res://assets/illustrations/network_relay_backing.svg")],
+		"GATEWAY": [preload("res://assets/illustrations/network_gateway.svg"), preload("res://assets/illustrations/network_gateway_backing.svg")],
+		"WEATHER": [preload("res://assets/illustrations/network_weather.svg"), preload("res://assets/illustrations/network_weather_backing.svg")],
+		"OBSERVATORY": [preload("res://assets/illustrations/network_observatory.svg"), preload("res://assets/illustrations/network_observatory_backing.svg")],
+		"RESEARCH": [preload("res://assets/illustrations/network_research.svg"), preload("res://assets/illustrations/network_research_backing.svg")],
+		"LOGISTICS": [preload("res://assets/illustrations/network_logistics.svg"), preload("res://assets/illustrations/network_logistics_backing.svg")],
+		"CONTROL": [preload("res://assets/illustrations/network_control.svg"), preload("res://assets/illustrations/network_control_backing.svg")],
+		"MILITARY": [preload("res://assets/illustrations/network_military.svg"), preload("res://assets/illustrations/network_military_backing.svg")],
+	}
+	const SAT_ICON = preload("res://assets/illustrations/network_sat_modifier.svg")
+	const SAT_BACKING = preload("res://assets/illustrations/network_sat_modifier_backing.svg")
 	const CANVAS := Vector2(960, 450)
 	const PANORAMA := Vector2(2880, 450)
 	const DEFAULT_PAN := 634.0
@@ -363,7 +385,10 @@ class NetworkMap extends Control:
 					var rect := _station_rect()
 					_hit_nodes[id] = rect
 					_hit_glyphs[id] = rect
-					_record_label("node", id, Rect2(p + Vector2(-33, 18 if snapshot.get("authored_layout", false) else 6), Vector2(80, 18)))
+					if snapshot.get("authored_layout", false):
+						_record_label("node", id, _backed_ground_label_rect(p, GROUND_LABEL_TOP, "MERIDIAN", 13))
+					else:
+						_record_label("node", id, Rect2(p + Vector2(-33, 6), Vector2(80, 18)))
 				"heo", "leo":
 					var heo: bool = entry[2] == "heo"
 					_hit_nodes[id] = Rect2(p - Vector2(17, 14), Vector2(34, 36))
@@ -372,7 +397,11 @@ class NetworkMap extends Control:
 				_:
 					_hit_nodes[id] = Rect2(p - Vector2(40,22), Vector2(80,58))
 					_hit_glyphs[id] = Rect2(p - Vector2(22,22), Vector2(44,44))
-					_record_label("node", id, Rect2(p + Vector2(-29, 22), Vector2(80, 24)))
+					# The authored label is centered below the largest selection bracket.
+					if snapshot.get("authored_layout", false):
+						_record_label("node", id, Rect2(p + Vector2(-40, GROUND_LABEL_TOP), Vector2(80, 36)))
+					else:
+						_record_label("node", id, Rect2(p + Vector2(-29, 22), Vector2(80, 24)))
 		# A disappearing contact must not retain an invalid hover. Retain
 		# order/ambiguity for remaining visible nodes.
 		var retained: Array = []
@@ -487,7 +516,7 @@ class NetworkMap extends Control:
 
 	func _station_rect() -> Rect2:
 		if snapshot.get("authored_layout", false):
-			return Rect2(ground_point("MERIDIAN") - Vector2(18,18), Vector2(36,36))
+			return Rect2(ground_point("MERIDIAN") - Vector2.ONE * MERIDIAN_ICON_SIZE * 0.5, Vector2.ONE * MERIDIAN_ICON_SIZE)
 		return Rect2(ground_point("MERIDIAN") - STATION_SIZE * STATION_FOOT, STATION_SIZE)
 
 	func _point(id: String) -> Vector2:
@@ -672,9 +701,6 @@ class NetworkMap extends Control:
 
 	func _draw_ground_glyph(kind: String, p: Vector2, ink: Color, fill: Color, target: CanvasItem) -> void:
 		match kind:
-			"MERIDIAN":
-				_ground_shape(PackedVector2Array([p+Vector2(0,-17),p+Vector2(17,0),p+Vector2(0,17),p+Vector2(-17,0)]),ink,fill,target)
-				target.draw_polyline(PackedVector2Array([p+Vector2(-8,6),p+Vector2(-8,-6),p,p+Vector2(8,-6),p+Vector2(8,6)]),ink,2.0,true)
 			"OBSERVATORY":
 				target.draw_circle(p,15,fill)
 				target.draw_arc(p,15,0,TAU,32,ink,1.5,true)
@@ -712,6 +738,51 @@ class NetworkMap extends Control:
 				target.draw_line(p + Vector2(-6,2), p + Vector2(6,2), ink, 1.3)
 				if kind == "GATEWAY":
 					target.draw_arc(p+Vector2(0,-7),8,0.2,PI-0.2,16,ink,1.4,true)
+
+	# Capability comes from the known installed equipment, never contact state.
+	static func _has_sat_icon(definition: Dictionary) -> bool:
+		var kind: String = definition.get("kind", "")
+		return GROUND_ICONS.has(kind) and kind != "RELAY" and int(definition.get("dishes", 0)) > 0
+
+	static func _sat_icon_rotation(kind: String) -> float:
+		return FACILITY_SAT_ROTATION if kind in ["RESEARCH", "LOGISTICS"] else 0.0
+
+	# The base canvas is 40 x 40 with anchor (20,20). The independent
+	# 64 x 64 SAT canvas has anchor (32,36). Both use the same unit scale.
+	# Paint BOTH masks first so the SAT clearance does not erase the frame.
+	func _draw_authored_ground_icon(kind: String, p: Vector2, ink: Color, fill: Color, target: CanvasItem, sat: bool) -> void:
+		var pair: Array = GROUND_ICONS.get(kind, [])
+		if pair.is_empty():
+			_draw_ground_glyph(kind, p, ink, fill, target)
+			return
+		var rect := Rect2(p - Vector2.ONE * GROUND_ICON_SIZE * 0.5, Vector2.ONE * GROUND_ICON_SIZE)
+		target.draw_texture_rect(pair[1], rect, false, fill)
+		var sat_rect := Rect2(Vector2(-32, -36), Vector2(64, 64))
+		var sat_scale := Vector2.ONE * (GROUND_ICON_SIZE / 40.0)
+		var angle := _sat_icon_rotation(kind)
+		if sat:
+			target.draw_set_transform(p, angle, sat_scale)
+			target.draw_texture_rect(SAT_BACKING, sat_rect, false, fill)
+			target.draw_set_transform(Vector2.ZERO)
+		target.draw_texture_rect(pair[0], rect, false, ink)
+		if sat:
+			target.draw_set_transform(p, angle, sat_scale)
+			target.draw_texture_rect(SAT_ICON, sat_rect, false, ink)
+			target.draw_set_transform(Vector2.ZERO)
+
+	# Labels use the same panel tint as masks, keeping links out of the text.
+	# Keep the identification at a fixed top edge independent of state.
+	func _backed_ground_label_rect(p: Vector2, top: float, value: String, font_size: int) -> Rect2:
+		var font := get_theme_default_font()
+		var width := font.get_string_size(value, HORIZONTAL_ALIGNMENT_LEFT, -1, font_size).x
+		return Rect2(p + Vector2(-width * 0.5 - 2.0, top), Vector2(width + 4.0, font.get_height(font_size) + 2.0))
+
+	func _backed_ground_label(p: Vector2, top: float, value: String, ink: Color, fill: Color, font_size: int, target: CanvasItem) -> float:
+		var font := get_theme_default_font()
+		var rect := _backed_ground_label_rect(p, top, value, font_size)
+		target.draw_rect(rect, fill)
+		target.draw_string(font, rect.position + Vector2(2, 1.0 + font.get_ascent(font_size)), value, HORIZONTAL_ALIGNMENT_LEFT, -1, font_size, ink)
+		return rect.size.y
 
 	# A retained bridge may belong to a previously tracked target or rack.
 	func bridge_uses_current_uplink(bridge: Dictionary, uplink: String) -> bool:
@@ -1218,13 +1289,17 @@ class NetworkMap extends Control:
 			var anchor := ground_anchor("MERIDIAN")
 			var station_rect := _station_rect()
 			station_rect.position += Vector2(pan,0)
-			if snapshot.get("authored_layout", false):
-				_draw_ground_glyph("MERIDIAN",anchor,bright,fill,target)
+			if authored:
+				target.draw_texture_rect(MERIDIAN_BACKING, station_rect, false, fill)
+				target.draw_texture_rect(MERIDIAN_ICON, station_rect, false, bright)
+				if _hovering("node", "MERIDIAN"):
+					_brackets(anchor, MERIDIAN_BRACKET_RADIUS, bright, target)
+				_backed_ground_label(anchor, GROUND_LABEL_TOP, "MERIDIAN", bright, fill, 13, target)
 			else:
 				target.draw_texture_rect(STATION, station_rect, false, bright)
-			_label(anchor + Vector2(-33, 28 if snapshot.get("authored_layout", false) else 22), "MERIDIAN", bright, 13 if snapshot.get("authored_layout", false) else 15, target)
-			if _hovering("node", "MERIDIAN"):
-				_brackets(station_rect.get_center(), 22 if snapshot.get("authored_layout", false) else 34, bright, target)
+				_label(anchor + Vector2(-33, 22), "MERIDIAN", bright, 15, target)
+				if _hovering("node", "MERIDIAN"):
+					_brackets(station_rect.get_center(), 34, bright, target)
 		# Post glyphs are purely static known geography, never hit targets or
 		# actual operating-status indicators.
 		for id in snapshot.get("monitoring_posts", {}):
@@ -1248,26 +1323,33 @@ class NetworkMap extends Control:
 			var candidate: bool = id in eligible_nodes
 			var hovered := _hovering("node", id)
 			var ink := accent if node.status == "REACHABLE" else (warning if node.status == "NO REPLY" else muted)
-			_draw_ground_glyph(node.definition.kind, p, ink, fill,target)
-			if snapshot.get("authored_layout", false) and int(node.definition.get("dishes",0)) > 0:
-				target.draw_arc(p+Vector2(17,-13),5,0,PI,12,ink,1.2,true)
-				target.draw_line(p+Vector2(17,-13),p+Vector2(17,-6),ink,1.2)
+			var sat := authored and _has_sat_icon(node.definition)
+			if authored:
+				_draw_authored_ground_icon(node.definition.kind, p, ink, fill, target, sat)
+			else:
+				_draw_ground_glyph(node.definition.kind, p, ink, fill, target)
+			var status_radius := SAT_STATUS_RADIUS if sat else GROUND_STATUS_RADIUS
 			if node.status == "REACHABLE":
-				target.draw_arc(p, 21, 0, TAU, 40, ink, 1.2, true)
+				target.draw_arc(p, status_radius, 0, TAU, 40, ink, 1.2, true)
 			elif node.status == "STALE":
-				target.draw_arc(p, 21, 0.2, PI-0.2, 16, ink, 1.3, true)
-				target.draw_arc(p, 21, PI+0.2, TAU-0.2, 16, ink, 1.3, true)
+				target.draw_arc(p, status_radius, 0.2, PI-0.2, 16, ink, 1.3, true)
+				target.draw_arc(p, status_radius, PI+0.2, TAU-0.2, 16, ink, 1.3, true)
 			elif node.status == "NO REPLY":
-				target.draw_line(p+Vector2(-22,-18),p+Vector2(-13,-9),ink,2)
-				target.draw_line(p+Vector2(-22,-9),p+Vector2(-13,-18),ink,2)
+				var offset := Vector2(-2, -2) if authored else Vector2.ZERO
+				target.draw_line(p+Vector2(-22,-18)+offset,p+Vector2(-13,-9)+offset,ink,2)
+				target.draw_line(p+Vector2(-22,-9)+offset,p+Vector2(-13,-18)+offset,ink,2)
 			if (selection_kind == "node" and selection_id == id) or hovered:
 				_brackets(p, 25, bright, target)
 			if tail:
 				target.draw_arc(p, 29.0, 0, TAU, 40, bright, 1.5, true)
 			elif candidate:
 				_brackets(p, 29.0, muted, target)
-			_label(p + Vector2(-25, 28), id, ink, 13, target)
-			if not snapshot.get("authored_layout", false) or node.status != "KNOWN" or selection_id == id:
+			if authored:
+				var label_height := _backed_ground_label(p, GROUND_LABEL_TOP, id, ink, fill, 13, target)
+				if node.status != "KNOWN" or selection_id == id:
+					_backed_ground_label(p, GROUND_LABEL_TOP + label_height, node.status, ink, fill, 11, target)
+			else:
+				_label(p + Vector2(-25, 28), id, ink, 13, target)
 				_label(p + Vector2(-29,42),node.status,ink,11, target)
 		if capture != null:
 			capture.end_scope()

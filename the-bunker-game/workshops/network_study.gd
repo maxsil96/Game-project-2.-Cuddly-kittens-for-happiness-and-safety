@@ -4,6 +4,7 @@ extends VBoxContainer
 const P = preload("res://ui/palettes.gd")
 const Page = preload("res://ui/network_page.gd")
 const Recess = preload("res://ui/instrumentation/recessed_screen.gd")
+const Cap = preload("res://ui/instrumentation/compact_instrument_button.gd")
 const CANVAS := Vector2(970,468)
 enum Layout { DOCK, INDEX, FASCIA, OVERLAY }
 const LAYOUTS := ["A  /  DOCK 232", "B  /  INDEX 200", "B2  /  FASCIA 200  /  BASELINE", "C  /  OVERLAY"]
@@ -28,6 +29,19 @@ var overlay := Control.new()
 var samples: Array[Button] = []
 var variants: Array[Button] = []
 var directory: Dictionary
+# Local synthetic interaction state, never connected to the station.
+var controls := {}
+var chosen := "RLY-04"
+var confirmed := {}
+var draft_nodes: Array = []
+var draft_edges: Array = []
+var prefix := 0
+var pending := false
+var activity := false
+var band := "AUTO"
+var receipt := "PATH VERIFIED"
+var completion := Timer.new()
+var sample_ready := false
 
 func _ready() -> void:
 	var bar := HBoxContainer.new()
@@ -65,8 +79,15 @@ func _ready() -> void:
 	navigator.map = chart
 	sample.add_child(navigator)
 	chart.pan_changed.connect(func(_value: float): navigator.sync_viewport())
+	chart.selected.connect(_select_sample)
+	chart.ambiguous.connect(_ambiguous_sample)
+	completion.one_shot = true
+	completion.wait_time = 2.0
+	completion.timeout.connect(_complete_sample)
+	add_child(completion)
+	_make_controls()
 	var note := Label.new()
-	note.text = "DEV ONLY   /   Synthetic observations. Drag the map or navigator. Commands are drawn for comparison only."
+	note.text = "DEV ONLY / B2: select relay, BUILD, choose hops, CONNECT. Right-click cancels draft. Synthetic receipts only. A/B/C remain static comparisons."
 	note.add_theme_font_size_override("font_size",11)
 	note.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	add_child(note)
@@ -84,6 +105,7 @@ func _choose(compare: bool, index: int) -> void:
 		layout = index
 	else:
 		fixture = index
+		sample_ready = false
 	_refresh()
 
 func set_palette(id: String) -> void:
@@ -109,6 +131,8 @@ func _fixture_snapshot() -> Dictionary:
 		nodes[id] = {"status":"KNOWN","path":{},"definition":{"position":Vector2.ZERO,
 			"kind":"ORBITAL","orbital_id":"orbital-%03d" % serial,"orbit_class":orbit}}
 	var links := []
+	if not sample_ready:
+		_reset_sample()
 	var connected := fixture != 1
 	if connected:
 		links.append({"id":"VHF-01","target":"RLY-01","configured":true,"linked":true})
@@ -116,13 +140,23 @@ func _fixture_snapshot() -> Dictionary:
 		nodes["RLY-01"].path = {"uplink":"VHF-01","edges":[]}
 		nodes["RLY-04"].status = "REACHABLE"
 		nodes["RLY-04"].path = {"uplink":"VHF-01","edges":[FIRST]}
+	if layout == Layout.FASCIA:
+		for id in confirmed:
+			nodes[id].status = "REACHABLE"
+			nodes[id].path = {"uplink":"VHF-01","edges":confirmed[id].edges.duplicate()}
 	if fixture == 2:
 		links.append({"id":"SAT-01","target":"LEO-006","configured":true,"linked":true})
 		nodes["LEO-006"].status = "REACHABLE"
 		nodes["LEO-006"].path = {"uplink":"SAT-01","edges":[]}
 	var edges: Dictionary = directory.edges.duplicate(true)
+	var verified: Array = [FIRST] if connected else []
+	if layout == Layout.FASCIA:
+		for entry in confirmed.values():
+			for edge_id in entry.edges:
+				if edge_id not in verified:
+					verified.append(edge_id)
 	for id in edges:
-		edges[id].merge({"configured":connected and id == FIRST,"predicted":true,"connection":{"operation":{}}})
+		edges[id].merge({"configured":id in verified,"predicted":true,"connection":{"operation":{}}})
 	var posts: Dictionary = directory.posts.duplicate(true)
 	for post in posts.values():
 		post.anchor = Vector2(post.anchor[0],post.anchor[1])
@@ -141,15 +175,26 @@ func _refresh() -> void:
 	chart.position = screen.position + Vector2(0,HEADER)
 	chart.size = screen.size - Vector2(0,HEADER+STRIP)
 	chart.palette_id = palette_id
-	chart.preview_nodes = ["RLY-01","RLY-04","RLY-05"] if fixture == 3 else []
-	chart.preview_edges = [FIRST,NEXT] if fixture == 3 else []
-	chart.preview_prefix_count = 1 if fixture == 3 else 0
-	chart.preview_uplink = "VHF-01" if fixture == 3 else ""
+	var snapshot := _fixture_snapshot()
+	var interactive := layout == Layout.FASCIA
+	chart.preview_nodes = draft_nodes.duplicate() if interactive else (["RLY-01","RLY-04","RLY-05"] if fixture == 3 else [])
+	chart.preview_edges = draft_edges.duplicate() if interactive else ([FIRST,NEXT] if fixture == 3 else [])
+	chart.preview_prefix_count = prefix if interactive else (1 if fixture == 3 else 0)
+	chart.preview_uplink = "VHF-01" if not chart.preview_nodes.is_empty() else ""
+	chart.eligible_nodes.clear()
+	chart.eligible_edges.clear()
+	if interactive:
+		for edge_id in _extensions():
+			chart.eligible_edges.append(edge_id)
+			var dest := _other(edge_id)
+			if dest not in chart.eligible_nodes:
+				chart.eligible_nodes.append(dest)
+	_sync_controls()
 	var contacts: Array[Dictionary] = []
 	for n in [3,6,9,12,16,19]:
 		contacts.append({"id":"LEO-%03d" % n,"visible":n in [6,12,16],"seconds_to_start":90})
 	contacts.append({"id":"HEO-01","visible":true})
-	chart.refresh(_fixture_snapshot(),contacts,"node",["RLY-04","MERIDIAN","LEO-006","RLY-05"][fixture])
+	chart.refresh(snapshot,contacts,"node",chosen if interactive else ["RLY-04","MERIDIAN","LEO-006","RLY-05"][fixture])
 	if first_view:
 		chart.set_pan(PAN)
 	navigator.palette_id = palette_id
@@ -201,7 +246,7 @@ func _paint_fascia() -> void:
 	sample.draw_line(Vector2(968.5,2),Vector2(968.5,466),shade)
 	Recess.draw_recess(sample,SCREENS[layout].grow(4),palette_id,3.0,true)
 	Recess.draw_recess(sample,NAVIGATORS[layout].grow(3),palette_id,2.0,true)
-	Recess.draw_recess(sample,Rect2(777,91,186,280),palette_id,2.0,true)
+	Recess.draw_recess(sample,Rect2(777,101,186,270),palette_id,2.0,true)
 	Recess.draw_recess(sample,Rect2(777,395,186,68),palette_id,2.0,true)
 
 func _paint() -> void:
@@ -232,8 +277,10 @@ func _paint_bars(area: Rect2) -> void:
 	_box(left,top,90,HEADER,"accent")
 	_text(left+9,top+14,"NETWORK","background",14)
 	_text(left+102,top+14,"REGIONAL TOPOLOGY","text_bright")
-	_text(left+293,top+14,"/   " + ["INSPECT","LOCAL","INSPECT","BUILD"][fixture],"muted",11)
-	_text(right-13,top+14,"[ MERIDIAN ]     [ ALL SAT ]     [ ACTIVITY ]","text",11,true)
+	var mode: String = ("BUILD" if not draft_nodes.is_empty() else "INSPECT") if layout == Layout.FASCIA else ["INSPECT","LOCAL","INSPECT","BUILD"][fixture]
+	_text(left+293,top+14,"/   " + mode,"muted",11)
+	if layout != Layout.FASCIA:
+		_text(right-13,top+14,"[ MERIDIAN ]     [ ALL SAT ]     [ ACTIVITY ]","text",11,true)
 	_box(left,bottom,area.size.x,STRIP,"panel_alt")
 	_box(left,bottom,area.size.x,1,"border_bright")
 	var narrow := layout == Layout.FASCIA
@@ -242,7 +289,9 @@ func _paint_bars(area: Rect2) -> void:
 		var x := left+10+(54 if narrow else 64)*i
 		_box(x,bottom+12,5,7,"accent" if linked else "border")
 		_text(x+9,bottom+19,["SAT-1","SAT-2","HF","VHF"][i],"text_bright" if linked else "muted",11)
-	_text(left+(224 if narrow else 270),bottom+19,["PATH VERIFIED","NO ACTIVE UPLINK","CONTACT  04:32","PREVIEW  /  1 NEW HOP"][fixture],"text",11)
+	if narrow:
+		return # Fixed B2 strip uses native controls.
+	_text(left+270,bottom+19,["PATH VERIFIED","NO ACTIVE UPLINK","CONTACT  04:32","PREVIEW  /  1 NEW HOP"][fixture],"text",11)
 	var actions: Array = [["OPEN","BUILD","QUERY","TEST"],["NODES"],["OPEN","BUILD","QUERY","TEST"],["UNDO","CONNECT","CANCEL"]][fixture]
 	var pitch := 82 if narrow else 94
 	for i in range(actions.size()):
@@ -325,12 +374,46 @@ func _index() -> void:
 func _mounted_index() -> void:
 	_text(781,17,"REGION","text",12)
 	_text(958,17,"PAN  <>","muted",11,true)
-	_plate_label(85,"NODE INDEX")
-	_box(782,98,176,26,"active_bg")
-	_identity(787,954,117)
-	_index_fields(787,954)
-	_plate_label(389,"ACCESS PATH")
-	_route_summary(786,419)
+	_plate_label(97,"ACTIVITY" if activity else "NODE INDEX")
+	var x := 787
+	var r := 954
+	if activity:
+		_section(x,r,126,"WORKSHOP EXCHANGE")
+		_text(x,150,"CONNECT" if pending else "LAST RECEIPT","text_bright")
+		_text(x,171,receipt,"accent",11)
+		_pair(x,r,195,"ENDPOINT",chosen)
+		_pair(x,r,219,"STATE","IN PROGRESS" if pending else "IDLE")
+	else:
+		_box(782,108,176,26,"active_bg")
+		_text(x,127,chosen,"text_bright",18)
+		var status := "LOCAL" if chosen == "MERIDIAN" else ("REACHABLE" if confirmed.has(chosen) or (fixture == 2 and chosen == "LEO-006") else "KNOWN")
+		if not draft_nodes.is_empty():
+			status = "PREVIEW" if draft_edges.size() > prefix else "SOURCE"
+		_pair(x,r,150,"STATE",status)
+		_pair(x,r,172,"VIA","VHF-01" if confirmed.has(chosen) or not draft_nodes.is_empty() else ("SAT-01" if status == "REACHABLE" else "--"))
+		if not draft_nodes.is_empty():
+			_pair(x,r,194,"NEW HOPS",str(draft_edges.size()-prefix))
+			_section(x,r,218,"NEXT HOP / BAND")
+			var destinations: Array = []
+			for edge_id in _extensions():
+				var dest := _other(edge_id)
+				if dest not in destinations:
+					destinations.append(dest)
+			for i in range(mini(4,destinations.size())):
+				_text(x,265+i*20,destinations[i],"text_bright",12)
+			if destinations.is_empty():
+				_text(x,265,"CONNECTING" if pending else "NO NEXT HOP","muted",11)
+		else:
+			_section(x,r,218,"CONTROL ACCESS")
+			_text(x,243,"BUILD AVAILABLE" if _can_build() else "NO BUILD ACCESS","text",11)
+	_plate_label(389,"ROUTE / RECEIPT")
+	_text(x,412,receipt,"accent",11)
+	var path: Array = draft_nodes if not draft_nodes.is_empty() else confirmed.get(chosen,{}).get("nodes",[])
+	if not path.is_empty():
+		var tail: Array = path.slice(maxi(0,path.size()-2))
+		_text(x,434," > ".join(tail),"muted",11)
+	else:
+		_text(x,434,chosen,"muted",11)
 
 func _plate_label(y: int,caption: String) -> void:
 	_text(781,y,caption,"text",12)
@@ -374,3 +457,228 @@ func _floating() -> void:
 		_pair(x,r,y+71,"CAP","1,024 B/s" if fixture == 2 else "2,048 B/s")
 	_section(x,r,y+99,["CONNECTIONS","NATIVE UPLINKS","PREDICTION","NEXT HOPS"][fixture])
 	_rows(x,r,y+125)
+
+# Native controls for B2. Other layouts keep the static comparison.
+func _make_controls() -> void:
+	for name in ["MERIDIAN","ALL SAT","NODES","OPEN","QUERY","TEST","UNDO","CONNECT","BUILD","INSPECT","ACTIVITY","AUTO","HF","VHF"]:
+		var button: Button = Cap.new() if name in ["INSPECT","ACTIVITY"] else Button.new()
+		button.text = name
+		button.focus_mode = Control.FOCUS_NONE
+		button.add_theme_font_override("font",P.technical_font())
+		button.add_theme_font_size_override("font_size",11 if name != "BUILD" else 14)
+		button.pressed.connect(_command.bind(name))
+		sample.add_child(button)
+		controls[name] = button
+	for name in ["BUILD","ALL SAT","INSPECT","ACTIVITY","AUTO","HF","VHF"]:
+		controls[name].toggle_mode = true
+
+func _place(name: String, rect: Rect2, disabled: bool, pressed: bool = false) -> void:
+	var button: Button = controls[name]
+	button.position = rect.position
+	button.size = rect.size
+	button.disabled = disabled
+	if button.toggle_mode:
+		button.set_pressed_no_signal(pressed)
+	if name in ["INSPECT","ACTIVITY"]:
+		var cap = controls[name]
+		cap.palette_id = palette_id
+		cap.lamp = true
+		cap.indicator_on = pressed
+		button.queue_redraw()
+		return
+	var primary := name == "BUILD"
+	for state in ["normal","hover","pressed","hover_pressed","disabled","focus"]:
+		var fill := "panel_alt"
+		var border := "border"
+		if state == "disabled":
+			fill = "background"
+		elif state in ["pressed","hover_pressed"] or pressed:
+			fill = "active_bg"
+			border = "accent"
+		elif primary:
+			fill = "accent"
+			border = "text_bright"
+		elif state == "hover":
+			fill = "active_bg"
+			border = "border_bright"
+		var style := P.style(palette_id,fill,border)
+		style.content_margin_left = 2
+		style.content_margin_right = 2
+		style.content_margin_top = 0
+		style.content_margin_bottom = 0
+		button.add_theme_stylebox_override(state,style)
+	for role in ["font_color","font_hover_color","font_pressed_color","font_hover_pressed_color","font_disabled_color","font_focus_color"]:
+		var ink := "muted" if role == "font_disabled_color" else ("background" if primary and not pressed and not disabled and role in ["font_color","font_hover_color","font_focus_color"] else "text_bright")
+		button.add_theme_color_override(role,P.color(palette_id,ink))
+
+func _sync_controls() -> void:
+	var active := layout == Layout.FASCIA
+	for button in controls.values():
+		button.visible = active
+	if not active:
+		return
+	var building := not draft_nodes.is_empty()
+	_place("MERIDIAN",Rect2(523,9,83,18),false)
+	_place("ALL SAT",Rect2(609,9,76,18),false,chart.show_all_satellites)
+	_place("NODES",Rect2(688,9,75,18),true)
+	_place("OPEN",Rect2(278,434,68,22),true)
+	_place("QUERY",Rect2(349,434,68,22),true)
+	_place("TEST",Rect2(420,434,64,22),true)
+	_place("UNDO",Rect2(487,434,65,22),pending or not building or draft_edges.size() <= prefix)
+	_place("CONNECT",Rect2(555,434,97,22),pending or not building or draft_edges.size() <= prefix)
+	_place("BUILD",Rect2(655,432,105,26),pending or (not building and not _can_build()),building and not pending)
+	_place("INSPECT",Rect2(779,68,88,23),false,not activity)
+	_place("ACTIVITY",Rect2(872,68,89,23),false,activity)
+	for i in range(3):
+		var name: String = ["AUTO","HF","VHF"][i]
+		controls[name].visible = building and not activity and not pending
+		_place(name,Rect2(787+i*56,228,52,21),false,band == name)
+
+func _reset_sample() -> void:
+	completion.stop()
+	pending = false
+	activity = false
+	band = "AUTO"
+	draft_nodes.clear()
+	draft_edges.clear()
+	prefix = 0
+	confirmed.clear()
+	chosen = ["RLY-04","MERIDIAN","LEO-006","RLY-05"][fixture]
+	receipt = ["PATH VERIFIED","NO ACTIVE UPLINK","CONTACT  04:32","READY TO SUBMIT"][fixture]
+	if fixture != 1:
+		confirmed["RLY-01"] = {"nodes":["RLY-01"],"edges":[]}
+		confirmed["RLY-04"] = {"nodes":["RLY-01","RLY-04"],"edges":[FIRST]}
+	if fixture == 3:
+		draft_nodes = ["RLY-01","RLY-04","RLY-05"]
+		draft_edges = [FIRST,NEXT]
+		prefix = 1
+	chart.show_all_satellites = false
+	sample_ready = true
+
+func _can_build() -> bool:
+	return confirmed.has(chosen) and bool(directory.nodes.get(chosen,{}).get("forward",false))
+
+func _other(edge_id: String) -> String:
+	var edge: Dictionary = directory.edges[edge_id]
+	return edge.b if edge.a == draft_nodes[-1] else edge.a
+
+func _extensions() -> Array:
+	var result: Array = []
+	if draft_nodes.is_empty() or pending or not bool(directory.nodes.get(draft_nodes[-1],{}).get("forward",false)):
+		return result
+	for id in directory.edges:
+		var edge: Dictionary = directory.edges[id]
+		if edge.band not in ["HF","VHF"] or (band != "AUTO" and edge.band != band):
+			continue
+		if draft_nodes[-1] not in [edge.a,edge.b]:
+			continue
+		var dest := _other(id)
+		if dest not in draft_nodes and not confirmed.has(dest):
+			result.append(id)
+	result.sort_custom(func(a: String,b: String) -> bool:
+		var ar: int = directory.edges[a].rate
+		var br: int = directory.edges[b].rate
+		return ar > br if ar != br else a < b)
+	return result
+
+func _select_sample(kind: String, id: String) -> void:
+	if layout != Layout.FASCIA or pending:
+		return
+	if draft_nodes.is_empty():
+		if kind == "node":
+			chosen = id
+			activity = false
+			receipt = "PATH VERIFIED" if confirmed.has(id) else "NODE SELECTED"
+			_refresh()
+		return
+	for edge_id in _extensions():
+		if (kind == "node" and _other(edge_id) == id) or (kind == "hop" and edge_id == id):
+			chosen = _other(edge_id)
+			draft_nodes.append(chosen)
+			draft_edges.append(edge_id)
+			receipt = "READY TO SUBMIT"
+			activity = false
+			_refresh()
+			return
+
+func _ambiguous_sample(candidates: Array) -> void:
+	if layout != Layout.FASCIA or pending or draft_nodes.is_empty():
+		return
+	var matches: Array = []
+	for candidate in candidates:
+		if candidate.kind == "node" and candidate.id in chart.eligible_nodes and candidate.id not in matches:
+			matches.append(candidate.id)
+	if matches.size() == 1:
+		_select_sample("node",matches[0])
+
+func _cancel_sample() -> void:
+	if draft_nodes.is_empty() or pending:
+		return
+	chosen = draft_nodes[prefix]
+	draft_nodes.clear()
+	draft_edges.clear()
+	receipt = "DRAFT CANCELLED"
+	activity = false
+	_refresh()
+
+func _input(event: InputEvent) -> void:
+	if not is_visible_in_tree() or layout != Layout.FASCIA or draft_nodes.is_empty() or pending:
+		return
+	if event is InputEventMouseButton and event.pressed and event.button_index == MOUSE_BUTTON_RIGHT:
+		if sample.get_global_rect().has_point(event.position):
+			_cancel_sample()
+			get_viewport().set_input_as_handled()
+
+func _command(name: String) -> void:
+	match name:
+		"MERIDIAN":
+			chart.focus_node("MERIDIAN")
+		"ALL SAT":
+			chart.show_all_satellites = not chart.show_all_satellites
+		"INSPECT":
+			activity = false
+		"ACTIVITY":
+			activity = true
+		"AUTO","HF","VHF":
+			band = name
+		"BUILD":
+			if pending:
+				return
+			if not draft_nodes.is_empty():
+				_cancel_sample()
+				return
+			if not _can_build():
+				return
+			draft_nodes = confirmed[chosen].nodes.duplicate()
+			draft_edges = confirmed[chosen].edges.duplicate()
+			prefix = draft_edges.size()
+			band = "AUTO"
+			activity = false
+			receipt = "SELECT NEXT HOP"
+		"UNDO":
+			if pending or draft_edges.size() <= prefix:
+				return
+			draft_edges.pop_back()
+			draft_nodes.pop_back()
+			chosen = draft_nodes[-1]
+			receipt = "READY TO SUBMIT" if draft_edges.size() > prefix else "SELECT NEXT HOP"
+		"CONNECT":
+			if pending or draft_edges.size() <= prefix:
+				return
+			pending = true
+			receipt = "CONNECTING..."
+			completion.start()
+	_refresh()
+
+func _complete_sample() -> void:
+	if not pending:
+		return
+	for i in range(prefix+1,draft_nodes.size()):
+		confirmed[draft_nodes[i]] = {"nodes":draft_nodes.slice(0,i+1),"edges":draft_edges.slice(0,i)}
+	chosen = draft_nodes[-1]
+	draft_nodes.clear()
+	draft_edges.clear()
+	pending = false
+	receipt = "PATH VERIFIED"
+	# Retain destination, pan and current inspection/activity tab.
+	_refresh()

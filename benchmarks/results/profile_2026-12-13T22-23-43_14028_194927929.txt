@@ -1,0 +1,29 @@
+MERIDIAN // SHARED GRAPHICS COMPARISON
+Protocol: shared-shell-compare-v1 / revision: ba37e43177536e3d0261d06b47d1fd73c109be7c / host: Intel(R) Pentium(R) CPU N4200 @ 1.10GHz / GPU: ANGLE (Intel, Intel(R) HD Graphics 505 (0x00005A84) Direct3D11 vs_5_0 ps_5_0, D3D11-30.0.101.1003)
+Window: (1366, 768) / cap: 0 / VSync: 0 / palette: amber
+Interrupted: false / 
+Two reversed-order passes; 2 s warmup / 10 s measurement. Frozen suspends simulation and publications, not rendering.
+PAGE | PASS | FROZEN | FPS | p50/p95/p99/max ms | simulated s / publications | draws / primitives
+network | 1 | false | 53.78 | 17.75 / 20.13 / 58.83 / 60.44 | 5 / 5 | 227.0 / 9605.0
+network | 1 | true | 55.10 | 17.95 / 20.12 / 22.05 / 22.58 | 0 / 0 | 227.0 / 9611.0
+network | 1 | false | 46.46 | 19.98 / 23.77 / 71.41 / 77.56 | 5 / 5 | 266.0 / 11141.7
+network | 1 | false | 37.09 | 19.78 / 70.15 / 72.87 / 73.38 | 25 / 25 | 264.0 / 11124.2
+network | 1 | true | 47.64 | 20.76 / 24.37 / 25.90 / 27.53 | 0 / 0 | 259.0 / 11087.0
+network | 1 | false | 45.81 | 20.89 / 22.37 / 67.00 / 68.35 | 5 / 5 | 239.0 / 11538.2
+network | 1 | false | 46.23 | 20.47 / 22.47 / 72.84 / 78.52 | 5 / 5 | 259.8 / 10427.9
+network | 1 | false | 47.48 | 19.79 / 22.21 / 76.92 / 77.74 | 5 / 5 | 249.2 / 9932.1
+network | 1 | false | 35.73 | 19.74 / 74.08 / 76.68 / 82.11 | 26 / 26 | 258.0 / 10580.5
+network | 1 | false | 43.04 | 21.79 / 27.51 / 73.61 / 79.03 | 5 / 5 | 260.9 / 9536.9
+network | 1 | true | 46.21 | 21.57 / 23.67 / 24.91 / 34.39 | 0 / 0 | 257.7 / 9550.6
+network | 1 | false | 47.11 | 19.88 / 22.43 / 78.48 / 79.36 | 5 / 5 | 244.8 / 9929.7
+network | 1 | true | 53.32 | 18.66 / 20.49 / 22.02 / 22.87 | 0 / 0 | 243.0 / 11052.5
+network | 1 | true | 49.51 | 20.33 / 22.02 / 22.96 / 27.71 | 0 / 0 | 247.0 / 10931.0
+network | 1 | true | 56.30 | 17.87 / 19.21 / 20.14 / 21.10 | 0 / 0 | 188.0 / 9247.0
+network | 1 | true | 55.72 | 18.12 / 19.75 / 20.72 / 20.89 | 0 / 0 | 259.0 / 4103.0
+network | 1 | true | 52.84 | 19.01 / 20.41 / 21.12 / 22.28 | 0 / 0 | 230.0 / 10462.8
+network | 1 | true | 49.22 | 20.37 / 22.19 / 23.56 / 24.88 | 0 / 0 | 251.0 / 10981.0
+network | 1 | true | 49.75 | 20.09 / 21.96 / 22.78 / 27.52 | 0 / 0 | 257.0 / 11083.0
+network | 1 | false | 49.12 | 19.39 / 21.12 / 67.02 / 68.65 | 5 / 5 | 218.0 / 10465.0
+network | 1 | false | 47.71 | 19.88 / 21.93 / 72.89 / 77.70 | 5 / 5 | 235.0 / 9808.6
+network | 2 | true | 48.30 | 20.76 / 22.69 / 23.54 / 24.77 | 0 / 0 | 259.0 / 11087.0
+Viewport counters are not GPU timings. Compare same page/mode and both repetitions across branches; branch-local installed equipment differs.

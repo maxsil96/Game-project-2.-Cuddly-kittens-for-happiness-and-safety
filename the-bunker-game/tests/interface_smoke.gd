@@ -7643,7 +7643,8 @@ func _test_network_graphical_chain() -> void:
 
 	_comms_button(page._command_buttons[2])
 	page._map.selected.emit("node", "RLY-02")
-	_comms_button(page._connection_rows["T03"])
+	check(not page._connection_rows.has("T03"), "Onward destinations are map-only; override register contains only the latest hop alternatives")
+	page._map.selected.emit("node","WX-01")
 	check(page.has_preview() and page._selection.get("path", {}).get("edges", []) == ["T01", "T03"], "Graphical multi-hop selection")
 	if not page.has_preview():
 		app.free()
@@ -7651,7 +7652,7 @@ func _test_network_graphical_chain() -> void:
 	check(not page.command_slots().has(5) and not page.command_slots().has(6), "Unknown final edge has no disable/remove command")
 	check(page._preview_label.text.contains("B/s"), "Preview uses model capacity")
 	check(page._draft_rows.size()==4 and page._draft_rows[1][0]=="RLY-01" and not page._draft_rows[1][3] and page._draft_rows[-1][0]=="WX-01" and page._draft_rows[-1][3],"Draft diagram distinguishes pinned access and proposed destination")
-	check(page._map._edge_route_tag("T01")=="+1" and page._map._edge_route_tag("T03")=="+2","Map route tags identify proposed order independent of band")
+	check(page._map.preview_edges == ["T01","T03"],"Map retains ordered preview without connection captions")
 	check(page._preview_label.text.contains("ENDPOINT REACHED") and page._connection_rows.is_empty() and page._map.eligible_edges.is_empty(), "Nonforwarding weather endpoint shows summary without speculative links")
 	check(not page._map._edge_visible("S01", {}), "Weather endpoint does not expose unrelated satellite link")
 	page._map.selected.emit("node", "RLY-03")
@@ -7747,15 +7748,10 @@ func _test_authored_build_defaults() -> void:
 			_comms_button(row)
 			break
 	check(page._selection.binding.uplink == "VHF-01","Explicit access returns to VHF")
-	check(page._band_controls.visible and page._fixed_buttons["BUILD"].button_pressed, "Parallel ground bands and latched fixed BUILD are available")
-	page._band_buttons["HF"].pressed.emit()
-	page._map.selected.emit("node",destination)
-	check(page._selection.path.edges == [hf_edge], "HF preference selects the exact alternative ground hop")
-	_comms_button(page._command_buttons[2])
-	page._band_buttons["AUTO"].pressed.emit()
+	check(page._connection_rows.is_empty() and page._fixed_buttons["BUILD"].button_pressed, "Pinned access has no latest-hop overrides; BUILD remains latched")
 	page._map.selected.emit("node",destination)
 	check(page._selection.path.edges == [vhf_edge] and page._choices.is_empty(),"Authored destination defaults to VHF")
-	check(page._draft_rows[-1][1]=="VHF" and page._map._edge_route_tag(vhf_edge)=="+1","Draft diagram preserves explicit VHF identity and independent proposal index")
+	check(page._draft_rows[-1][1]=="VHF" and page._map.preview_edges == [vhf_edge],"Draft diagram preserves explicit VHF identity and independent proposal index")
 	check(not page._map._construction_dim(destination) and page._map._construction_dim("LOG-02"),"Construction dims unrelated known installations without removing them")
 	var pinned: Dictionary = page._selection.duplicate(true)
 	page.refresh(state.network.readings(),page._predictions,page._earlier_predictions)
@@ -7773,9 +7769,9 @@ func _test_authored_build_defaults() -> void:
 	event.pressed = false
 	map._gui_input(event)
 	check(page._selection.path.edges == [hf_edge],"Short click replaces unsubmitted VHF hop with HF")
-	check(page._draft_rows[-1][1]=="HF" and page._map._edge_route_tag(hf_edge)=="+1","Explicit track override retains proposal index and changes band only")
-	check(page._connection_rows.has(vhf_edge),"VHF override remains accessible")
-	check(page._connection_rows[vhf_edge].text.contains("VHF\n") and page._connection_rows[vhf_edge].text.contains("B/s"),"Exact band and capacity occupy separate visible register lines")
+	check(page._draft_rows[-1][1]=="HF" and page._map.preview_edges == [hf_edge],"Explicit track override retains proposal index and changes band only")
+	check(page._connection_rows.has(vhf_edge) and page._connection_rows.size()==1,"Only latest-hop VHF override remains accessible")
+	check(page._connection_rows[vhf_edge].text.contains("USE VHF /") and page._connection_rows[vhf_edge].text.contains("B/s"),"Latest-hop override is a compact band and capacity row")
 	if page._connection_rows.has(vhf_edge):
 		_comms_button(page._connection_rows[vhf_edge])
 	check(page._selection.path.edges == [vhf_edge],"Direct row replaces HF with VHF")
@@ -7866,11 +7862,11 @@ func _test_network_fault_activity() -> void:
 	var page = app._network
 	page.select_item("node", "RLY-01")
 	_comms_button(page._command_buttons[3])
-	check(page.has_preview() and page._connection_rows.has("T01"), "Known compatible T01 remains selectable despite hidden fault")
-	if not page.has_preview() or not page._connection_rows.has("T01"):
+	check(page.has_preview() and page._map.eligible_edges.has("T01"), "Known compatible T01 remains selectable despite hidden fault")
+	if not page.has_preview() or not page._map.eligible_edges.has("T01"):
 		app.free()
 		return
-	_comms_button(page._connection_rows["T01"])
+	page._map.selected.emit("node","RLY-02")
 	check(page.command_slots().has(4) and page._preview_label.text.contains("CONNECT / READY TO SUBMIT"), "Hidden failure does not preflight-reject valid connection selection")
 	if not page.command_slots().has(4):
 		app.free()

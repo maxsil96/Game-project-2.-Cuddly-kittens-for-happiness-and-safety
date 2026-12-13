@@ -65,7 +65,6 @@ class NetworkMap extends Control:
 	var eligible_edges: Array = []
 	var eligible_nodes: Array = []
 	var preview_uplink := ""
-	var preview_prefix_count := 0
 	var show_all_satellites := false
 	# Narrow read-only remote workspace: retain selected/route-relevant
 	# orbitals, rather than squeezing the entire constellation into a strip.
@@ -191,7 +190,7 @@ class NetworkMap extends Control:
 	func _visual_signature() -> Array:
 		var key: Array = [palette_id, selection_kind, selection_id, preview_edges.duplicate(),
 			preview_nodes.duplicate(), eligible_edges.duplicate(), eligible_nodes.duplicate(),
-			preview_uplink, preview_prefix_count, _shown.duplicate(), _operation_marks, _ground_lines_key]
+			preview_uplink, _shown.duplicate(), _operation_marks, _ground_lines_key]
 		for id in snapshot.nodes:
 			var node: Dictionary = snapshot.nodes[id]
 			if _shown.has(id):
@@ -1040,7 +1039,7 @@ class NetworkMap extends Control:
 	# Publication and selection changes may alter the retained membership or
 	# palette/status. Pan and resize only translate/scale this draw list.
 	# Explicit previews, verified routes, operations and inspected lines
-	# stay in the original dynamic pass so their ordering/labels stay live.
+	# stay in the original dynamic pass so their emphasis stays live.
 	func _sync_ground_lines() -> void:
 		if not is_instance_valid(_ground_lines_layer):
 			return
@@ -1117,7 +1116,6 @@ class NetworkMap extends Control:
 		var bright := Colors.color(palette_id, "text_bright")
 		var accent := Colors.color(palette_id, "accent")
 		var warning := Colors.color(palette_id, "warning")
-		var fill := Colors.color(palette_id, "panel")
 		# Preserve noninteractive route geometry records without touching node hits.
 		_hit_edges.clear()
 		_hit_uplinks.clear()
@@ -1153,15 +1151,14 @@ class NetworkMap extends Control:
 			var is_selected: bool = (selection_kind == "edge" and selection_id == id) or id in selected_path.get("edges", []) or id in preview_edges or id in bridge_edges
 			var eligible: bool = id in eligible_edges
 			var inspection_candidate: bool = _inspection_candidate(id)
-			var route_tag := _edge_route_tag(id)
 			var hovered := _hovering("edge", id)
-			var operating: bool = not edge.connection.operation.is_empty()
-			var ink := bright if is_selected else (warning if operating else (accent if active_edges.has(id) else (muted if edge.configured and edge.predicted else border)))
+			var operating: bool = not edge.connection.operation.is_empty() or marks.has(id)
+			var ink := warning if operating else (bright if is_selected else (accent if active_edges.has(id) else (muted if edge.configured and edge.predicted else border)))
 			if inspection_candidate and not is_selected and not operating and not active_edges.has(id) and not edge.configured:
 				ink = muted
-			if eligible and not is_selected:
+			if eligible and not is_selected and not operating:
 				ink = bright if edge.predicted else muted
-			if hovered:
+			if hovered and not operating:
 				ink = bright
 			# HF remains dashed and VHF solid for every route state. Do not
 			# add parallel dashed overlays that resemble another band.
@@ -1173,38 +1170,14 @@ class NetworkMap extends Control:
 				draw_line(a, b, ink, 3.0 if is_selected or eligible or hovered else 1.8, true)
 			else:
 				_dash(a, b, ink, 2.2 if is_selected or eligible or hovered else (1.8 if inspection_candidate else 1.2), 5.0 if operating else (8.0 if edge.configured else 3.0))
-			var mid := (a + b) * 0.5
-			if (band.is_empty() and not edge.has("orbital_id") and not edge.has("crosslink")) or is_selected or eligible or operating:
-				var short_id: String = band if not band.is_empty() else (edge.a + "/" + edge.b if id.begins_with("SAT:") else id)
-				var phase: String = edge.connection.operation.get("phase","")
-				var caption: String = short_id if route_tag.is_empty() else "%s [%s]" % [short_id,route_tag]
-				if phase == "UNCERTAIN" and not marks.has(id):
-					caption += " [?]"
-				# Separate parallel band's labels along their own track. This
-				# never changes the actual offset geometry or pointer hit.
-				var parallel := "GROUND:%s:%s:%s" % ["VHF" if band=="HF" else "HF",edge.a,edge.b]
-				if band in ["HF","VHF"] and snapshot.edges.has(parallel):
-					mid = a.lerp(b,0.32 if band=="HF" else 0.68)
-				var label_width := maxf(34.0, float(caption.length()) * 7.0 + 8.0)
-				var label_rect := Rect2(mid - Vector2(label_width * 0.5, 9), Vector2(label_width, 18))
-				draw_rect(label_rect, fill)
-				if hovered or not route_tag.is_empty() or phase == "UNCERTAIN":
-					draw_rect(label_rect, warning if phase=="UNCERTAIN" else (bright if hovered or route_tag.begins_with("+") else muted), false, 1.0)
-				_label(label_rect.position + Vector2(4, 13), caption, warning if phase=="UNCERTAIN" else ink, 11)
-				_record_label("edge", id, label_rect)
-			if marks.has(id):
-				var mark: String = marks[id][0] if marks[id].size() == 1 else "%d OPS" % marks[id].size()
-				var mark_width := float(mark.length()) * 7.0 + 8.0
-				var mark_at := mid + Vector2(-mark_width * 0.5, 11)
-				draw_rect(Rect2(mark_at, Vector2(mark_width, 15)), fill)
-				draw_rect(Rect2(mark_at, Vector2(mark_width, 15)), warning, false, 1.0)
-				_label(mark_at + Vector2(4, 11), mark, warning, 11)
 		for link in snapshot.uplinks:
 			if not link.configured or not snapshot.nodes.has(link.target):
 				continue
 			var a := _point("MERIDIAN")
 			var b := _point(link.target)
 			var offset := Vector2(0, 0) if link.id == "HF-01" or link.id == "SAT-LR" else Vector2(0, -7 if link.id == "SAT-01" else 7)
+			if snapshot.get("authored_layout",false) and link.id in ["HF-01","VHF-01"]:
+				offset = (b-a).normalized().orthogonal() * (3.0 if link.id == "HF-01" else -3.0)
 			a += offset
 			b += offset
 			var segment := _clip_segment(a, b)
@@ -1216,21 +1189,14 @@ class NetworkMap extends Control:
 			var is_selected: bool = (selection_kind == "uplink" and selection_id == link.id) or selected_path.get("uplink", "") == link.id or preview_uplink == link.id or bridge_uses_current_uplink(inspected_bridge, link.id)
 			var hovered := _hovering("uplink", link.id)
 			var ink := bright if is_selected or hovered else (accent if link.linked else muted)
-			# Preserve native uplink link-state marks; the pinned access
-			# instruction is identified in its label, not a second track.
-			if link.linked:
-				draw_line(a,b,ink,3.0 if is_selected else 1.8,true)
+			# Terrestrial band is invariant; linked state is conveyed by ink and weight.
+			var width := 3.0 if is_selected or hovered else (1.8 if link.linked else 1.4)
+			if link.id == "HF-01":
+				_dash(a,b,ink,width,7.0)
+			elif link.id == "VHF-01" or link.linked:
+				draw_line(a,b,ink,width,true)
 			else:
-				_dash(a,b,ink,1.4)
-			var mid := a.lerp(b, 0.30)
-			var caption: String = link.id+" [PIN]" if preview_uplink==link.id else link.id
-			var label_width := maxf(48.0,float(caption.length())*7.0+8.0)
-			var label_rect := Rect2(mid - Vector2(label_width*0.5,9), Vector2(label_width,18))
-			draw_rect(label_rect,fill)
-			if hovered or preview_uplink==link.id:
-				draw_rect(label_rect, bright, false, 1.0)
-			_label(label_rect.position+Vector2(4,13),caption,ink,11)
-			_record_label("uplink", link.id, label_rect)
+				_dash(a,b,ink,width)
 		draw_set_transform(Vector2.ZERO)
 		if capture != null:
 			capture.end_scope()
@@ -1245,14 +1211,6 @@ class NetworkMap extends Control:
 		if preview_nodes.is_empty() or id in preview_nodes or id in eligible_nodes or _hovering("node",id):
 			return false
 		return snapshot.nodes.get(id,{}).get("status","") not in ["NO REPLY","STALE","NO ROUTE"]
-
-	func _edge_route_tag(id: String) -> String:
-		var index := preview_edges.find(id)
-		if index >= 0:
-			return "PIN" if index < preview_prefix_count else "+%d" % (index+1-preview_prefix_count)
-		if id in eligible_edges:
-			return "ADD"
-		return ""
 
 	func _ground_signature() -> Array:
 		var key: Array = [palette_id]
@@ -1901,9 +1859,6 @@ var _draft_rows: Array = []
 var _inspector_scroll: ScrollContainer
 var _receipt_scroll: ScrollContainer
 var _route_receipt: Label
-var _build_band := "AUTO"
-var _band_controls: HBoxContainer
-var _band_buttons: Dictionary = {}
 var _mode_label: Label
 var _annunciators: Control
 var _annunciator_key: Array = []
@@ -2039,11 +1994,14 @@ func _ready() -> void:
 	# The software command row closes the recessed screen. The physical
 	# annunciators are a separate retained fascia-mounted instrument.
 	_control_strip = PanelContainer.new()
-	_control_strip.add_theme_stylebox_override("panel",_software_style("panel_alt","border"))
+	var strip_style := _software_style("panel_alt","border")
+	strip_style.content_margin_left = 1
+	strip_style.content_margin_right = 1
+	_control_strip.add_theme_stylebox_override("panel",strip_style)
 	topology.add_child(_control_strip)
 	_controls = HBoxContainer.new()
 	_controls.custom_minimum_size.y = 28
-	_controls.add_theme_constant_override("separation",3)
+	_controls.add_theme_constant_override("separation",0)
 	_control_strip.add_child(_controls)
 	_annunciators = Control.new()
 	_annunciators.name = "NetworkAnnunciators"
@@ -2158,19 +2116,6 @@ func _ready() -> void:
 	inspection.add_child(_draft_diagram)
 	_draft_diagram.hide()
 	_preview_label = _label(inspection, "", 11, "text_bright")
-	_band_controls = HBoxContainer.new()
-	_band_controls.add_theme_constant_override("separation",2)
-	inspection.add_child(_band_controls)
-	for band in ["AUTO","HF","VHF"]:
-		var button := Button.new()
-		button.text = band
-		button.toggle_mode = true
-		button.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-		_configure_software_button(button)
-		button.pressed.connect(_set_build_band.bind(band))
-		_band_controls.add_child(button)
-		_band_buttons[band] = button
-	_band_controls.hide()
 	_choice = VBoxContainer.new()
 	_choice.hide()
 	inspection.add_child(_choice)
@@ -2556,12 +2501,6 @@ func _select_map_item(kind: String, id: String) -> void:
 		# Prefer nominal edge capacity (VHF over HF), even if the prefix
 		# already limits throughput. Stable tie-break, no automatic rerouting.
 		extensions.sort_custom(func(a: String,b: String) -> bool:
-			# Explicit HF/VHF preference applies to direct destination clicks.
-			# Other bands remain valid and exact rows can override any hop.
-			var preferred_a: bool = _snapshot.edges[a].get("band","") == _build_band
-			var preferred_b: bool = _snapshot.edges[b].get("band","") == _build_band
-			if preferred_a != preferred_b:
-				return preferred_a
 			var ar: int = _snapshot.edges[a].rate
 			var br: int = _snapshot.edges[b].rate
 			if ar != br:
@@ -2602,7 +2541,6 @@ func _start_access(access: Dictionary, edge_id: String = "") -> void:
 		show_result({"accepted": false, "message": "BUILD / ACCESS PATH CHANGED"})
 		return
 	_selection = access.duplicate(true)
-	_build_band = "AUTO"
 	selection_kind = "node"
 	selected_id = _selection.path.nodes[-1]
 	_connection_owner = selected_id
@@ -2909,14 +2847,14 @@ func _refresh_connections() -> void:
 				continue
 			var other: String = edge.b if edge.a == owner else edge.a
 			if not _selection.is_empty():
-				if _extension_for(id).is_empty() and not _replacement_for(id):
+				if not _replacement_for(id):
 					continue
 			elif not _show_all_links and not edge.configured and edge.connection.operation.is_empty() and edge.connection.configuration.is_empty():
 				continue
 			var band: String = edge.get("band",id)
 			var caption := "%s / %s\n%s" % [other,band,_connection_status(edge)]
 			if not _selection.is_empty():
-				caption = ("LAST HOP / %s\n%d B/s" % [band,edge.rate]) if _replacement_for(id) else ("%s / %s\n%d B/s" % [other,band,edge.rate])
+				caption = "USE %s / %d B/s" % [band,edge.rate]
 			entries[id] = {"target": other, "text": caption, "build": not _selection.is_empty(), "owner": owner}
 	for key in _connection_rows.keys():
 		if not entries.has(key):
@@ -2941,7 +2879,7 @@ func _refresh_connections() -> void:
 		row.set_command_binding([id, entry.owner, entry.build, _selection.duplicate(true)])
 	_connection_register.visible = not entries.is_empty()
 	_connection_heading.visible = not entries.is_empty()
-	_connection_heading.text = "// NEXT HOPS / BAND OVERRIDES" if not _selection.is_empty() else "// CONNECTIONS / %s" % owner
+	_connection_heading.text = "// LAST HOP / OVERRIDE" if not _selection.is_empty() else "// CONNECTIONS / %s" % owner
 
 func _activate_connection_row(id: String) -> void:
 	var edge: Dictionary = _snapshot.edges.get(id, {})
@@ -3167,6 +3105,16 @@ func _create_pointer_button(caption: String, parent: HBoxContainer) -> void:
 		button.size_flags_stretch_ratio = 1.5
 		button.toggle_mode = true
 	_configure_software_button(button,caption == "BUILD")
+	if parent == _controls:
+		# One continuous software strip; only a shared vertical separator per slot.
+		for state in ["normal","hover","pressed","hover_pressed","disabled"]:
+			var style: StyleBoxFlat = button.get_theme_stylebox(state).duplicate()
+			style.set_border_width_all(0)
+			style.border_width_left = 0 if caption == FIXED_COMMANDS[0] else 1
+			style.border_color = Palettes.color(palette_id,"border")
+			style.content_margin_top = 2
+			style.content_margin_bottom = 2
+			button.add_theme_stylebox_override(state,style)
 	button.disabled = true
 	button.command_pressed.connect(_emit_pointer_command.bind(caption))
 	if caption == "BUILD":
@@ -3211,25 +3159,6 @@ func _sync_command_buttons() -> void:
 		_context_controls.visible = has_context
 		_schedule_workspace_fit()
 	_choice.visible = not _choices.is_empty()
-
-func _set_build_band(band: String) -> void:
-	if _selection.is_empty() or _selection.has("managed_edge"):
-		return
-	_build_band = band
-	for id in _band_buttons:
-		_band_buttons[id].set_pressed_no_signal(id == band)
-
-func _refresh_build_band() -> void:
-	var ground_bands := {}
-	if not _selection.is_empty() and not _selection.has("managed_edge"):
-		for edge_id in _map.eligible_edges:
-			if not _replacement_for(edge_id):
-				var band: String = _snapshot.edges[edge_id].get("band","")
-				if band in ["HF","VHF"]:
-					ground_bands[band] = true
-	_band_controls.visible = ground_bands.has("HF") and ground_bands.has("VHF")
-	for id in _band_buttons:
-		_band_buttons[id].set_pressed_no_signal(id == _build_band)
 
 func _refresh_route_receipt() -> void:
 	var matching: Dictionary = {}
@@ -3381,7 +3310,6 @@ func _refresh_selection() -> void:
 	if _inspection_context != context:
 		_inspection_context = context
 		_inspector_scroll.scroll_vertical = 0
-	_map.preview_prefix_count = int(_selection.get("prefix_count", 0))
 	_map.preview_edges = [] if _selection.is_empty() else _selection.path.edges.duplicate()
 	_map.preview_nodes = [] if _selection.is_empty() else _selection.path.nodes.duplicate()
 	_map.eligible_edges.clear()
@@ -3398,7 +3326,6 @@ func _refresh_selection() -> void:
 				_map.eligible_edges.append(edge_id)
 	_map.refresh(_snapshot,_predictions,selection_kind,selected_id,_earlier_predictions)
 	_sync_command_buttons()
-	_refresh_build_band()
 	_refresh_route_receipt()
 	_refresh_link_register()
 	_refresh_access_register()
@@ -3639,7 +3566,6 @@ func selection_action(action: String) -> void:
 			var binding: Dictionary = _snapshot.bindings.get(selected_id, {})
 			if not binding.is_empty() and _can_start(selected_id) and _selection.is_empty():
 				_selection = {"binding": binding.duplicate(true), "path": {"nodes": [binding.target], "edges": []}}
-				_build_band = "AUTO"
 		"build_node":
 			if _selection.is_empty() and selection_kind == "node":
 				_choose_access(_access_to(selected_id))

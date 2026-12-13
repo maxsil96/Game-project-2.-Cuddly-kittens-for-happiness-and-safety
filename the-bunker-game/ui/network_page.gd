@@ -1833,8 +1833,18 @@ const CONTEXT_COMMANDS := ["MANAGE","DISCON","REMOVE","CANCEL OP","CANCEL"]
 var _fixed_buttons: Dictionary = {}
 var _pointer_slots: Dictionary = {}
 var _context_controls: HBoxContainer
-var _topology: VBoxContainer
-var _workspace_margin: MarginContainer
+# Fixed-size hosts do not inherit their descendants' minimum sizes.
+# The shared shell owns the outer bounds; layout only subdivides that area.
+const WORKSPACE_INSET := 8.0
+const SIDE_KEY_CLEARANCE := 5.0
+const COLUMN_GAP := 14.0
+const INSPECTOR_WIDTH := 184.0
+var _topology: Control
+var _workspace_frame: Control
+var _map_header: PanelContainer
+var _right_panel: Control
+var _right_top: VBoxContainer
+var _right_bottom: VBoxContainer
 var _face_rect := Rect2()
 var _workspace_fit_pending := false
 var _host_shell: Shell
@@ -1908,22 +1918,19 @@ func _ready() -> void:
 	# The NETWORK faceplate may use the ordinary workspace's outer reserve.
 	# Its descendants remain native controls; the shell itself is unchanged.
 	mouse_filter = Control.MOUSE_FILTER_IGNORE
-	var margin := MarginContainer.new()
-	_workspace_margin = margin
-	for side in ["left","right","top","bottom"]:
-		margin.add_theme_constant_override("margin_"+side,8)
-	add_child(margin)
-	var workspace := HBoxContainer.new()
-	workspace.size_flags_vertical = Control.SIZE_EXPAND_FILL
-	workspace.add_theme_constant_override("separation", 14)
-	margin.add_child(workspace)
-	_topology = VBoxContainer.new()
-	_topology.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	_topology.add_theme_constant_override("separation", 0)
-	workspace.add_child(_topology)
+	_workspace_frame = Control.new()
+	_workspace_frame.name = "BoundedNetworkWorkspace"
+	_workspace_frame.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	# Safety containment, not a way to hide a mis-sized command bank.
+	_workspace_frame.clip_contents = true
+	add_child(_workspace_frame)
+	_topology = Control.new()
+	_topology.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_workspace_frame.add_child(_topology)
 	var topology := _topology
 	# All electronic controls live inside the recessed map display.
-	var header := PanelContainer.new()
+	_map_header = PanelContainer.new()
+	var header := _map_header
 	header.add_theme_stylebox_override("panel",_software_style("panel_alt","border"))
 	topology.add_child(header)
 	var navigation := HBoxContainer.new()
@@ -1971,8 +1978,9 @@ func _ready() -> void:
 	_map.palette_id = palette_id
 	_map.restore_initial_pan(_initial_pan)
 	_map.clip_contents = true
-	_map.custom_minimum_size = Vector2(300, 220)
-	_map.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	# Header and command strip are pinned first; the map takes the exact
+	# remaining rectangle, independent of container minimum-size propagation.
+	_map.custom_minimum_size = Vector2.ZERO
 	_map.selected.connect(_select_map_item)
 	_map.open_requested.connect(_double_open)
 	_map.ambiguous.connect(_open_choices)
@@ -1999,14 +2007,13 @@ func _ready() -> void:
 	strip.add_child(_controls)
 	for caption in FIXED_COMMANDS:
 		_create_pointer_button(caption,_controls)
-	var panel := PanelContainer.new()
-	# 200-unit mounted area including the shared fascia clearances.
-	panel.custom_minimum_size.x = 184
-	panel.add_theme_stylebox_override("panel",StyleBoxEmpty.new())
-	workspace.add_child(panel)
-	var right := VBoxContainer.new()
+	_right_panel = Control.new()
+	_right_panel.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_workspace_frame.add_child(_right_panel)
+	_right_top = VBoxContainer.new()
+	var right := _right_top
 	right.add_theme_constant_override("separation", 4)
-	panel.add_child(right)
+	_right_panel.add_child(right)
 	_label(right, "REGION / PAN", 12, "muted")
 	_pan_overview = PanoramaOverview.new()
 	_pan_overview.map = _map
@@ -2051,9 +2058,8 @@ func _ready() -> void:
 	tabs.add_child(_activity_toggle)
 	_inspector_scroll = ScrollContainer.new()
 	var scroll := _inspector_scroll
-	scroll.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
-	right.add_child(scroll)
+	_right_panel.add_child(scroll)
 	var inspection := VBoxContainer.new()
 	inspection.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	inspection.add_theme_constant_override("separation", 7)
@@ -2148,17 +2154,20 @@ func _ready() -> void:
 	_history_lines.custom_minimum_size.x = 0
 	# Management and cancel retain their exact commands without displacing
 	# the six permanent software actions.
+	_right_bottom = VBoxContainer.new()
+	_right_bottom.add_theme_constant_override("separation",4)
+	_right_panel.add_child(_right_bottom)
 	_context_controls = HBoxContainer.new()
 	_context_controls.add_theme_constant_override("separation",2)
-	right.add_child(_context_controls)
+	_right_bottom.add_child(_context_controls)
 	for caption in CONTEXT_COMMANDS:
 		_create_pointer_button(caption,_context_controls)
 	_context_controls.hide()
-	_label(right,"ROUTE / RECEIPT",11,"muted")
+	_label(_right_bottom,"ROUTE / RECEIPT",11,"muted")
 	_receipt_scroll = ScrollContainer.new()
 	_receipt_scroll.custom_minimum_size.y = 62
 	_receipt_scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
-	right.add_child(_receipt_scroll)
+	_right_bottom.add_child(_receipt_scroll)
 	var receipt_content := VBoxContainer.new()
 	receipt_content.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	_receipt_scroll.add_child(receipt_content)
@@ -2169,6 +2178,11 @@ func _ready() -> void:
 	# pan, traffic or pointer hover. Child controls own their own draw lists.
 	for surface in [_topology,_pan_overview,_inspector_scroll,_receipt_scroll]:
 		surface.item_rect_changed.connect(queue_redraw)
+	# Text metrics, visibility of management commands, and initial
+	# container settlement can change the true minimum after first entry.
+	# Refit on those changes, without any per-frame layout polling.
+	for section in [_map_header,_control_strip,_right_top,_right_bottom]:
+		section.minimum_size_changed.connect(_schedule_workspace_fit)
 	item_rect_changed.connect(_schedule_workspace_fit)
 	var parent := get_parent()
 	if parent != null and parent.get_parent() is Shell:
@@ -2177,6 +2191,8 @@ func _ready() -> void:
 			_host_shell = candidate
 			_host_shell.resized.connect(_schedule_workspace_fit)
 			_host_shell.fascia.item_rect_changed.connect(_schedule_workspace_fit)
+			_host_shell.alert_strip.item_rect_changed.connect(_schedule_workspace_fit)
+			_host_shell.content.item_rect_changed.connect(_schedule_workspace_fit)
 			_host_shell.buttons[7].item_rect_changed.connect(_schedule_workspace_fit)
 	_fit_workspace()
 	_show_history(false)
@@ -2915,7 +2931,9 @@ func _sync_command_buttons() -> void:
 		if caption in CONTEXT_COMMANDS and enabled:
 			has_context = true
 	_fixed_buttons["BUILD"].set_pressed_no_signal(latched)
-	_context_controls.visible = has_context
+	if _context_controls.visible != has_context:
+		_context_controls.visible = has_context
+		_schedule_workspace_fit()
 	_choice.visible = not _choices.is_empty()
 
 func _set_build_band(band: String) -> void:
@@ -2953,38 +2971,75 @@ func _refresh_route_receipt() -> void:
 	else:
 		_route_receipt.text = "NO SELECTED CHAIN"
 
-# A screen-edge plate meets the actual shared footer, not a second outer
-# frame. The right rail shares the plate, but the live workspace stops clear
-# of the physical keys. The ordinary shell content bounds remain unchanged.
+# The B2.1 shell reserves 116 logical pixels for the ordinary workspace
+# and a 108-pixel footer plate. The page plate fills the eight-unit gap,
+# but live content must still end at the ordinary workspace bottom.
 func _schedule_workspace_fit() -> void:
 	if _workspace_fit_pending:
 		return
 	_workspace_fit_pending = true
 	_fit_workspace.call_deferred()
 
+func _fit_rect(control: Control, rect: Rect2) -> void:
+	# Apply real extents, not a cached requested rectangle. Minimum sizes
+	# may have changed since the previous container settlement.
+	if control.size != rect.size:
+		control.size = rect.size
+	if control.position != rect.position:
+		control.position = rect.position
+
 func _fit_workspace() -> void:
 	_workspace_fit_pending = false
-	if not is_inside_tree() or not is_instance_valid(_workspace_margin):
+	if not is_inside_tree() or not is_instance_valid(_workspace_frame):
 		return
-	var bounds := Rect2(Vector2.ZERO,size)
-	var right_inset := 8
+	var face := Rect2(Vector2.ZERO,size)
+	var live := face.grow(-WORKSPACE_INSET)
 	if is_instance_valid(_host_shell):
-		var origin := _host_shell.global_position-global_position
-		var height := _host_shell.fascia.global_position.y-_host_shell.global_position.y
-		var rail_x := _host_shell.buttons[7].global_position.x-_host_shell.global_position.x
-		if _host_shell.size.x > 0.0 and height > 0.0:
-			bounds = Rect2(origin,Vector2(_host_shell.size.x,height))
-			right_inset = maxi(8,ceili(_host_shell.size.x-rail_x+5.0)) if rail_x > 0.0 and rail_x < _host_shell.size.x else 30
-	if bounds == _face_rect and _workspace_margin.get_theme_constant("margin_right") == right_inset:
+		# Use the actual host, not the physical window or guessed scaling.
+		var to_page := get_global_transform().affine_inverse()
+		var shell_rect: Rect2 = to_page * _host_shell.get_global_rect()
+		var footer: Rect2 = to_page * _host_shell.fascia.get_global_rect()
+		var alerts: Rect2 = to_page * _host_shell.alert_strip.get_global_rect()
+		var workspace: Rect2 = to_page * _host_shell.content.get_global_rect()
+		var rail: Rect2 = to_page * _host_shell.buttons[7].get_global_rect()
+		if shell_rect.has_area() and footer.position.y > shell_rect.position.y:
+			var bottom := minf(footer.position.y,alerts.position.y)
+			face = Rect2(shell_rect.position,Vector2(shell_rect.size.x,bottom-shell_rect.position.y))
+			var first := face.position+Vector2(WORKSPACE_INSET,WORKSPACE_INSET)
+			var last := Vector2(minf(face.end.x-WORKSPACE_INSET,rail.position.x-SIDE_KEY_CLEARANCE),minf(bottom-WORKSPACE_INSET,workspace.end.y))
+			live = Rect2(first,(last-first).max(Vector2.ZERO))
+	if face != _face_rect:
+		_face_rect = face
+		queue_redraw()
+	if not live.has_area():
 		return
-	_face_rect = bounds
-	_workspace_margin.add_theme_constant_override("margin_right",right_inset)
-	_workspace_margin.position = bounds.position
-	_workspace_margin.size = bounds.size
-	queue_redraw()
+	_fit_rect(_workspace_frame,live)
+	var extent := _workspace_frame.size
+	var right_width := minf(INSPECTOR_WIDTH,maxf(0.0,extent.x-COLUMN_GAP))
+	var map_width := maxf(0.0,extent.x-COLUMN_GAP-right_width)
+	_fit_rect(_topology,Rect2(Vector2.ZERO,Vector2(map_width,extent.y)))
+	_fit_rect(_right_panel,Rect2(Vector2(map_width+COLUMN_GAP,0),Vector2(right_width,extent.y)))
+
+	# Pin the two software banks independently; neither the map nor a
+	# long inspector register can push CONNECT/BUILD under the footer.
+	_fit_rect(_map_header,Rect2(0,0,map_width,_map_header.get_combined_minimum_size().y))
+	var strip_height := _control_strip.get_combined_minimum_size().y
+	_fit_rect(_control_strip,Rect2(0,extent.y-strip_height,map_width,strip_height))
+	var map_top := _map_header.size.y
+	var map_bottom := _control_strip.position.y
+	_fit_rect(_map,Rect2(0,map_top,map_width,maxf(0.0,map_bottom-map_top)))
+
+	# Both right-hand fixed sections keep their natural font-derived
+	# heights. The middle inspection/activity display alone scrolls.
+	_fit_rect(_right_top,Rect2(0,0,right_width,_right_top.get_combined_minimum_size().y))
+	var receipt_height := _right_bottom.get_combined_minimum_size().y
+	_fit_rect(_right_bottom,Rect2(0,extent.y-receipt_height,right_width,receipt_height))
+	var inspect_top := _right_top.size.y+4.0
+	var inspect_bottom := _right_bottom.position.y-4.0
+	_fit_rect(_inspector_scroll,Rect2(0,inspect_top,right_width,maxf(0.0,inspect_bottom-inspect_top)))
 
 func _fascia_rect(control: Control) -> Rect2:
-	return Rect2(control.global_position-global_position,control.size)
+	return get_global_transform().affine_inverse() * control.get_global_rect()
 
 func _draw() -> void:
 	if not is_instance_valid(_topology) or not _face_rect.has_area():

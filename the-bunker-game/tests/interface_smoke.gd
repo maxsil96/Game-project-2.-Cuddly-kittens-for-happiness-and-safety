@@ -6685,10 +6685,47 @@ func _test_compact_shell_layout() -> void:
 				var rail: Rect2 = shell.buttons[index + 7].get_global_rect()
 				check(rail.size.is_equal_approx(Vector2(23, 69)) and is_equal_approx(rail.end.x, viewport_size.x - 2.0), "Right rail geometry unchanged")
 				check(is_equal_approx(rail.position.y, viewport_size.y * 0.5 - 133.5 + index * 99.0), "Right rail pitch unchanged")
+			# Actual child geometry, not only the requested plate envelope.
+			var network := NetworkPage.new(palette,"node","MERIDIAN")
+			network.size_flags_vertical = Control.SIZE_EXPAND_FILL
+			shell.content.add_child(network)
+			var state := State.new()
+			network.refresh(state.network.readings(),state.satellites.contacts.timing_predictions(state.scenario_seconds()))
+			await process_frame
+			await process_frame
+			await process_frame
+			_check_network_shell_fit(shell,network,viewport_size,"INSPECT")
+			network._show_activity(true)
+			network.show_result({"accepted":false,"message":"LONG CONTROL RESULT / "+ "RECEIPT ".repeat(80)})
+			network._fixed_buttons["MANAGE"].show()
+			network._fixed_buttons["CANCEL"].show()
+			network._context_controls.show()
+			await process_frame
+			await process_frame
+			await process_frame
+			_check_network_shell_fit(shell,network,viewport_size,"ACTIVITY + CONTEXT")
+			shell.content.remove_child(network)
+			network.free()
 	shell.queue_free()
 	await process_frame
 
 # Standalone overview in the real shared shell at each expanded aspect ratio.
+func _check_network_shell_fit(shell: Shell, network: NetworkPage, viewport_size: Vector2, mode: String) -> void:
+	var prefix := "NETWORK %s %s / " % [str(viewport_size),mode]
+	var plate: Rect2 = network.get_global_transform() * network._face_rect
+	var footer: Rect2 = shell.fascia.get_global_rect()
+	var live: Rect2 = network._workspace_frame.get_global_rect()
+	var normal: Rect2 = shell.content.get_global_rect()
+	var rail: Rect2 = shell.buttons[7].get_global_rect()
+	check(plate.position.is_equal_approx(shell.global_position) and absf(plate.size.x-viewport_size.x)<0.1 and absf(plate.end.y-footer.position.y)<0.1,prefix+"plate meets actual shell")
+	check(absf(live.end.y-normal.end.y)<0.1 and live.end.x<=rail.position.x-4.9,prefix+"live workspace retains actual shell reserve")
+	for surface in [network._map_header,network._map,network._annunciators,network._controls,network._fixed_buttons["CONNECT"],network._fixed_buttons["BUILD"],network._right_top,network._inspector_scroll,network._right_bottom,network._receipt_scroll]:
+		check(live.grow(0.1).encloses(surface.get_global_rect()),prefix+"actual "+str(surface.name)+" fits unclipped workspace")
+	check(absf(network._control_strip.get_global_rect().end.y-live.end.y)<0.1 and absf(network._right_bottom.get_global_rect().end.y-live.end.y)<0.1,prefix+"command and receipt banks pinned at bottom")
+	check(network._map.get_global_rect().end.y<=network._control_strip.get_global_rect().position.y+0.1 and network._inspector_scroll.get_global_rect().end.y<=network._right_bottom.get_global_rect().position.y,prefix+"map and scrolling register cannot displace fixed banks")
+	check(network._map.size.y>300 and network._fixed_buttons["BUILD"].size.y>=20,prefix+"dominant map and usable command height retained")
+	check(shell.content.get_global_rect().position.is_equal_approx(Vector2(16,16)) and shell.content.get_global_rect().end.is_equal_approx(viewport_size-Vector2(38,116)),prefix+"shared shell unchanged")
+
 func _test_main_layout() -> void:
 	var shell := Shell.new()
 	root.add_child(shell)

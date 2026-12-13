@@ -9,7 +9,7 @@ param(
     [switch]$CpuOnly,
     [switch]$CompareBackends,
     [switch]$CompareRenderThreads,
-    [ValidateSet('Quick','Standard','Full','Data','Comms')][string]$SharedTier,
+    [ValidateSet('Quick','Standard','Full','Data','Comms','Network')][string]$SharedTier,
     [switch]$ReverseSharedOrder,
     [switch]$BakedCandidate,
     [ValidateRange(60,600)][int]$RunTimeoutSeconds = 120,
@@ -20,12 +20,12 @@ $ErrorActionPreference = 'Stop'
 if ($SharedTier -and ($CompareBackends -or $CompareRenderThreads)) { throw 'SharedTier is separate from the COMMS diagnostics.' }
 if ($ReverseSharedOrder -and -not $SharedTier) { throw 'ReverseSharedOrder requires SharedTier.' }
 if ($BakedCandidate -and -not $SharedTier) { throw 'BakedCandidate requires SharedTier.' }
-$commsSingle = $SharedTier -eq 'Comms' -and -not $PSBoundParameters.ContainsKey('BaselineRef')
+$commsSingle = $SharedTier -in @('Comms','Network') -and -not $PSBoundParameters.ContainsKey('BaselineRef')
 if ($commsSingle -and $ReverseSharedOrder) { throw 'ReverseSharedOrder requires a COMMS baseline.' }
 if ($SharedTier) {
-    if ($SharedTier -in @('Data','Comms') -and $BakedCandidate) { throw 'Data and Comms request production baked shell on both revisions; do not use BakedCandidate.' }
+    if ($SharedTier -in @('Data','Comms','Network') -and $BakedCandidate) { throw 'Data and Comms request production baked shell on both revisions; do not use BakedCandidate.' }
     if (-not $PSBoundParameters.ContainsKey('BaselineRef')) { $BaselineRef = if ($SharedTier -eq 'Data') { '5e46531607ad67c095cbc6894811e629085dbae0' } elseif ($BakedCandidate) { 'b8677c1d03825911612b38624a0f21fd0bf5a8b7' } else { 'c0be50da60813e002459edc131d55aa5c518aafe' } }
-    if (-not $PSBoundParameters.ContainsKey('RunTimeoutSeconds')) { $RunTimeoutSeconds = switch ($SharedTier) { Quick { 90 } Standard { 240 } Full { 600 } Data { 240 } Comms { 180 } } }
+    if (-not $PSBoundParameters.ContainsKey('RunTimeoutSeconds')) { $RunTimeoutSeconds = switch ($SharedTier) { Quick { 90 } Standard { 240 } Full { 600 } Data { 240 } Comms { 180 } Network { 300 } } }
 }
 if ($CompareRenderThreads -and ($CompareBackends -or $PSBoundParameters.ContainsKey('BaselineRef'))) {
     throw '-CompareRenderThreads uses CandidateRef for both modes; do not combine with CompareBackends or BaselineRef.'
@@ -268,6 +268,25 @@ function Assert-Report($Report,[string]$Revision) {
 }
 # Mirror the scene's exact plan; validate independently, including order.
 function Get-SharedPlan([string]$Tier) {
+    if ($Tier -eq 'Network') {
+        $rows = @(
+            @('idle',$false,1,''), @('idle',$true,1,''),
+            @('reconstructed',$false,1,''), @('reconstructed',$false,5,''), @('reconstructed',$true,1,''),
+            @('orbital',$false,1,''), @('build',$false,1,''),
+            @('traffic',$false,1,''), @('traffic',$false,5,''),
+            @('pan',$false,1,''), @('pan',$true,1,''), @('activity',$false,1,''),
+            @('reconstructed',$true,1,'fascia'), @('reconstructed',$true,1,'annunciators'),
+            @('reconstructed',$true,1,'ground_marks'), @('reconstructed',$true,1,'routes'),
+            @('reconstructed',$true,1,'registers'), @('reconstructed',$true,1,'minimap'),
+            @('reconstructed',$true,1,'terrain'), @('orbital',$false,1,'orbitals'),
+            @('traffic',$false,1,'traffic'), @('reconstructed',$true,1,'')
+        )
+        for ($i=0; $i -lt $rows.Count; $i++) {
+            $r=$rows[$i]
+            @{page='network';workload=$r[0];frozen=$r[1];rate=$r[2];omit=$r[3];repeat=$(if ($i -eq 21) {2} else {1})}
+        }
+        return
+    }
     $pages = if ($Tier -eq 'Comms') { @('home','communications','equipment','sat_ctrl_01','sat_ctrl_02','hf_link','vhf_link','sat_data_01','sat_data_02','catalogue','network','remote_node') } elseif ($Tier -eq 'Data') { @('data_dashboard','data_browser','data_reader') } elseif ($Tier -eq 'Quick') { @('home','communications','logistics_service') } else { @('home','data','electrical','communications','logistics','logistics_service') }
     $modes = @(@{frozen=$false;rate=1},@{frozen=$true;rate=1})
     if ($Tier -eq 'Comms') { $modes = @(@{frozen=$false;rate=1}) }
@@ -288,7 +307,7 @@ function Get-SharedPlan([string]$Tier) {
 function Assert-SharedReport($Report,[string]$Revision,[string]$Tier,[string]$Skin = '') {
     $d = $Report.data
     $plan = @(Get-SharedPlan $Tier)
-    $sample = switch ($Tier) { Quick { 3000000 } Standard { 5000000 } Full { 10000000 } Data { 5000000 } Comms { 4000000 } }
+    $sample = switch ($Tier) { Quick { 3000000 } Standard { 5000000 } Full { 10000000 } Data { 5000000 } Comms { 4000000 } Network { 5000000 } }
     $warmup = if ($Tier -eq 'Full') { 2000000 } else { 1000000 }
     if ($d.protocol -ne 'shared-shell-compare-v1' -or $d.shared_tier -ne $Tier.ToLowerInvariant() -or
         $d.revision -ne $Revision -or $d.interrupted -or $d.error -or $d.max_fps -ne 0 -or $d.vsync_actual -ne 0 -or $d.embedded -or
@@ -318,6 +337,20 @@ function Assert-SharedReport($Report,[string]$Revision,[string]$Tier,[string]$Sk
                 'remote_node' { $expectedTarget = 'RLY-01' }
             }
             if ($r.comms_context.page -ne $expectedPage -or $r.comms_context.target -ne $expectedTarget) { throw "Incorrect COMMS context at case $i" }
+        }
+        if ($Tier -eq 'Network') {
+            if ($r.workload -ne $p.workload -or $r.omit -ne $p.omit -or $r.entry_prepare_us -lt 0 -or $r.entry_first_process_us -lt 0) { throw "NETWORK workload mismatch at case $i" }
+            foreach ($context in @($r.network_start,$r.network_end)) {
+                if ($null -eq $context -or $context.known_edges -le 0 -or $context.map_size -ne $r.network_start.map_size) { throw "NETWORK context missing/changed at case $i" }
+                foreach ($role in @('fascia','annunciators','ground_marks','routes','registers','minimap','terrain','orbitals','traffic')) {
+                    if ([bool]$context.omissions.$role -ne ($role -eq $p.omit)) { throw "NETWORK omission mismatch at case $i / $role" }
+                }
+                if ($p.workload -in @('reconstructed','pan') -and $context.configured_edges -lt 4) { throw "NETWORK reconstruction missing at case $i" }
+                if ($p.workload -eq 'build' -and $context.draft_hops -ne 2) { throw "NETWORK draft missing at case $i" }
+                if ($p.workload -eq 'orbital' -and -not $context.coverage) { throw "NETWORK coverage missing at case $i" }
+                if ($p.workload -eq 'activity' -and -not $context.activity) { throw "NETWORK ACTIVITY missing at case $i" }
+            }
+            if ($p.workload -eq 'pan' -and ($r.pan_steps -le 0 -or $r.pan_span -le 0)) { throw "NETWORK pan not exercised at case $i" }
         }
         if ($Tier -eq 'Data') {
             $context = $r.data_context
@@ -448,7 +481,7 @@ function Run-Case([string]$Label,[string]$Worktree,[string]$Revision,[bool]$Samp
     $backendName = if ($Driver) { $Driver } else { 'default' }
     Write-Host "Running $Label / $mode / $backendName. Do not change focus until the game closes."
     $launchArgs = if ($Driver) { "--rendering-method gl_compatibility --rendering-driver $Driver $scene" } else { $scene }
-    $launchArgs += " -- $(Get-ShellPolicyArgument $Label ([bool]$BakedCandidate) ($SharedTier -in @('Data','Comms')))"
+    $launchArgs += " -- $(Get-ShellPolicyArgument $Label ([bool]$BakedCandidate) ($SharedTier -in @('Data','Comms','Network')))"
     if ($SharedTier) { $launchArgs += " --shared-tier=$($SharedTier.ToLowerInvariant())" }
     if ($ThreadMode) {
         if ($Sample -or $Driver -or $ThreadMode -notin @('safe','separate')) { throw 'Invalid G8 case arguments.' }
@@ -594,7 +627,7 @@ try {
     if ($commsSingle) {
         Import-Project (Join-Path $candidateTree 'the-bunker-game') 'candidate'
         Run-Case 'candidate' $candidateTree $candidate $false
-        if ($results.Count -ne 1) { throw 'Incomplete COMMS screening.' }
+        if ($results.Count -ne 1) { throw 'Incomplete single-revision screening.' }
     } elseif ($SharedTier) {
         Import-Project (Join-Path $baseTree 'the-bunker-game') 'baseline'
         Import-Project (Join-Path $candidateTree 'the-bunker-game') 'candidate'
@@ -685,7 +718,7 @@ try {
     # Export first: cancellation during cleanup must not lose the summary.
     $bundle = @{
         schema=1; protocol=$(if ($SharedTier) { 'windows-shared-shell-v1' } elseif ($CompareRenderThreads) { 'windows-comms-render-threads-v1' } elseif ($CompareBackends) { 'windows-comms-backends-v1' } else { 'windows-comms-sampler-v1' })
-        shared_tier=$SharedTier; shared_fixture_hashes=$sharedFixtureHashes; reverse_shared_order=[bool]$ReverseSharedOrder; baked_candidate=[bool]$BakedCandidate; baked_both=($SharedTier -in @('Data','Comms')); comms_single=$commsSingle
+        shared_tier=$SharedTier; shared_fixture_hashes=$sharedFixtureHashes; reverse_shared_order=[bool]$ReverseSharedOrder; baked_candidate=[bool]$BakedCandidate; baked_both=($SharedTier -in @('Data','Comms','Network')); comms_single=$commsSingle
         complete=$success; backend_comparison_status=$backendStatus; render_thread_comparison_status=$threadStatus; baseline_revision=$baseline; candidate_revision=$candidate
         requested_sample_seconds=$SampleSeconds; logical_processors=$logical; gpu_counter_class=$gpuClass
         gpu_class_available=($gpuSource -eq 'cim'); gpu_counter_available=$gpuSupported; gpu_counter_source=$gpuSource
@@ -708,6 +741,10 @@ try {
     foreach ($case in $results) {
         if ($SharedTier) {
             foreach ($r in $case.comparisons) {
+                if ($SharedTier -eq 'Network') {
+                    $lines += ('{0} {1} omit={2} {3}x frozen={4} repeat={5}: {6:F2} FPS / p50 {7:F2} ms / p95 {8:F2} ms / p99 {9:F2} ms / draws {10:F1} / traffic frames {11}' -f $case.label,$r.workload,$r.omit,$r.rate,$r.frozen,$r.repeat,$r.mean_fps,($r.p50_us/1000),($r.p95_us/1000),($r.p99_us/1000),$r.canvas_draw_calls_mean,$r.traffic_frames)
+                    continue
+                }
                 $lines += ('{0} {1} {2}x frozen={3} repeat={4}: {5:F2} FPS / p50 {6:F2} ms / p99 {7:F2} ms / draws {8:F1}' -f $case.label,$r.page,$r.rate,$r.frozen,$r.repeat,$r.mean_fps,($r.p50_us/1000),($r.p99_us/1000),$r.canvas_draw_calls_mean)
             }
             continue

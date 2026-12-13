@@ -98,6 +98,9 @@ class NetworkMap extends Control:
 	var _traffic_segments: Array = []
 	var _traffic_geometry_key: Array = []
 	var _traffic_layer: Node2D
+	# Developer capture only; never used by gameplay or stored preferences.
+	var diagnostic_omit_routes := false
+	var diagnostic_omit_terrain := false
 	var _traffic_glyphs: Array[Node2D] = []
 	var _visual_key: Array = []
 	var _orbital_key: Array = []
@@ -818,7 +821,7 @@ class NetworkMap extends Control:
 		var populated := not snapshot.is_empty()
 		var authored: bool = snapshot.get("authored_layout", false)
 		if is_instance_valid(_terrain_layer):
-			_terrain_layer.visible = authored and populated
+			_terrain_layer.visible = authored and populated and not diagnostic_omit_terrain
 			var factor := view_scale()
 			var origin := Vector2(maxf(0.0, size.x - visible_extent().x * factor) * 0.5, 0.0)
 			_terrain_layer.position = origin - Vector2(pan * factor, 0)
@@ -1104,7 +1107,7 @@ class NetworkMap extends Control:
 			target.draw_line(record[0],record[1],ink,width,true)
 
 	func _draw() -> void:
-		if snapshot.is_empty() or size.x <= 0.0 or size.y <= 0.0:
+		if diagnostic_omit_routes or snapshot.is_empty() or size.x <= 0.0 or size.y <= 0.0:
 			return
 		var capture: Profiler = draw_profiler_source.call() if draw_profiler_source.is_valid() else null
 		if capture != null:
@@ -1655,6 +1658,7 @@ class PanoramaOverview extends Control:
 	var _marks: Node2D
 	var _view_outline: Node2D
 	var _view_size := Vector2.ZERO
+	var diagnostic_omit_paint := false
 
 	func _bounds() -> Rect2:
 		var usable := Vector2(maxf(size.x - 8.0, 1.0), maxf(size.y - 8.0, 1.0))
@@ -1716,7 +1720,7 @@ class PanoramaOverview extends Control:
 		_view_outline.draw_rect(Rect2(Vector2.ZERO, _view_size), Colors.color(palette_id, "accent"), false, 1.5)
 
 	func _draw() -> void:
-		if not is_instance_valid(map):
+		if diagnostic_omit_paint or not is_instance_valid(map):
 			return
 		var capture: Profiler = map.draw_profiler_source.call() if map.draw_profiler_source.is_valid() else null
 		if capture != null:
@@ -1843,6 +1847,8 @@ var _right_top: VBoxContainer
 var _right_bottom: VBoxContainer
 var _face_rect := Rect2()
 var _workspace_fit_pending := false
+# Developer capture only. Preserve the actual layout and controls.
+var diagnostic_omit_fascia := false
 var _host_shell: Shell
 var _inspection_screen: Control
 var _identity: PanelContainer
@@ -3343,7 +3349,7 @@ func _fascia_rect(control: Control) -> Rect2:
 	return get_global_transform().affine_inverse() * control.get_global_rect()
 
 func _draw() -> void:
-	if not is_instance_valid(_topology) or not _face_rect.has_area():
+	if diagnostic_omit_fascia or not is_instance_valid(_topology) or not _face_rect.has_area():
 		return
 	# Match the installed B2.1 shell plate across the shared boundary.
 	var face := Palettes.color(palette_id,"panel").lerp(Palettes.color(palette_id,"panel_alt"),0.45)

@@ -5438,6 +5438,25 @@ func _test_shared_graphics_comparison() -> void:
 		await process_frame
 	comms_runner.queue_free()
 	await process_frame
+	var network_runner := SharedGraphicsCompare.new()
+	network_runner.test_mode = true
+	network_runner._shared_tier = "network"
+	root.add_child(network_runner)
+	await process_frame
+	var network_plan := SharedGraphicsCompare.network_case_plan()
+	check(network_plan.size()==22,"NETWORK baseline and isolation case count")
+	for at in [0,2,6,7,9,11,12,15,16,19,20]:
+		var spec: Dictionary = network_plan[at]
+		var problem := network_runner.prepare_case(spec)
+		check(problem.is_empty(),"NETWORK benchmark prepares "+str(spec.workload)+"/"+str(spec.omit)+": "+problem)
+		if not problem.is_empty():
+			break
+		await process_frame
+		await process_frame
+		check(network_runner._network_context_matches(spec,network_runner._network_context()),"NETWORK benchmark actual workload/omission "+str(spec.workload)+"/"+str(spec.omit))
+		check(network_runner.app.station_session.is_config_paused()==spec.frozen,"NETWORK benchmark freeze matches")
+	network_runner.queue_free()
+	await process_frame
 
 func _test_logistics_debug() -> void:
 	var app = Scene.instantiate()

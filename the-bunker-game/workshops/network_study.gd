@@ -3,15 +3,22 @@ extends VBoxContainer
 ## but all operational text, paths and contacts below are specimens.
 const P = preload("res://ui/palettes.gd")
 const Page = preload("res://ui/network_page.gd")
+const Recess = preload("res://ui/instrumentation/recessed_screen.gd")
 const CANVAS := Vector2(970,468)
-const LAYOUTS := ["A  /  DOCK 232", "B  /  INDEX 200", "C  /  OVERLAY"]
+enum Layout { DOCK, INDEX, FASCIA, OVERLAY }
+const LAYOUTS := ["A  /  DOCK 232", "B  /  INDEX 200", "B2  /  FASCIA 200", "C  /  OVERLAY"]
+# The header, map and command strip share one electronic face.
+const SCREENS := [Rect2(0,0,738,468),Rect2(0,0,770,468),Rect2(8,8,756,452),Rect2(0,0,970,468)]
+const NAVIGATORS := [Rect2(744,368,220,44),Rect2(775,23,190,40),Rect2(780,24,180,40),Rect2(740,28,220,44)]
+const HEADER := 20
+const STRIP := 30
 const CASES := ["RELAY", "OFFLINE", "ORBITAL", "BUILD"]
 const FIRST := "GROUND:VHF:RLY-01:RLY-04"
 const NEXT := "GROUND:VHF:RLY-04:RLY-05"
-const PAN := 112.0
+const PAN := 101.0
 
 var palette_id := "phosphor"
-var layout := 0
+var layout := Layout.FASCIA
 var fixture := 0
 var holder := Control.new()
 var sample := Control.new()
@@ -46,6 +53,7 @@ func _ready() -> void:
 	holder.clip_contents = true
 	add_child(holder)
 	sample.size = CANVAS
+	sample.draw.connect(_paint_fascia)
 	holder.add_child(sample)
 	holder.resized.connect(_fit)
 	chart.clip_contents = true
@@ -129,9 +137,9 @@ func _refresh() -> void:
 	for i in range(samples.size()):
 		samples[i].set_pressed_no_signal(fixture == i)
 	var first_view := chart.snapshot.is_empty()
-	var w: int = [232,200,0][layout]
-	chart.position = Vector2(0,20)
-	chart.size = Vector2(CANVAS.x-w,418)
+	var screen: Rect2 = SCREENS[layout]
+	chart.position = screen.position + Vector2(0,HEADER)
+	chart.size = screen.size - Vector2(0,HEADER+STRIP)
 	chart.palette_id = palette_id
 	chart.preview_nodes = ["RLY-01","RLY-04","RLY-05"] if fixture == 3 else []
 	chart.preview_edges = [FIRST,NEXT] if fixture == 3 else []
@@ -145,13 +153,14 @@ func _refresh() -> void:
 	if first_view:
 		chart.set_pan(PAN)
 	navigator.palette_id = palette_id
-	navigator.position = [Vector2(744,368),Vector2(775,23),Vector2(740,28)][layout]
-	navigator.size = [Vector2(220,44),Vector2(190,40),Vector2(220,44)][layout]
+	navigator.position = NAVIGATORS[layout].position
+	navigator.size = NAVIGATORS[layout].size
 	navigator.sync_viewport()
 	# The viewport outline and fill are cached independently of the marks.
 	for layer in navigator.get_children():
 		layer.queue_redraw()
 	navigator.queue_redraw()
+	sample.queue_redraw()
 	overlay.queue_redraw()
 
 func _ink(role: String) -> Color:
@@ -175,38 +184,74 @@ func _section(x: int,r: int,y: int,title: String) -> void:
 	_text(x+9,y-1,title,"accent",11)
 	_box(x,y+5,r-x,1,"border")
 
+# Draw the plate behind the actual map and navigator. Leave the input
+# surfaces unobstructed and keep the shaded wall outside their bounds.
+func _paint_fascia() -> void:
+	if layout != Layout.FASCIA:
+		return
+	var face := Recess.fascia_ink(palette_id)
+	var edge := _ink("border")
+	var shade := _ink("background").darkened(0.35)
+	sample.draw_rect(Rect2(Vector2.ZERO,CANVAS),face)
+	sample.draw_rect(Rect2(0.5,0.5,969,467),edge,false,1)
+	var glint := face.lerp(_ink("border_bright"),0.45)
+	sample.draw_line(Vector2(1,1.5),Vector2(969,1.5),glint)
+	sample.draw_line(Vector2(1.5,2),Vector2(1.5,466),glint)
+	sample.draw_line(Vector2(1,466.5),Vector2(969,466.5),shade)
+	sample.draw_line(Vector2(968.5,2),Vector2(968.5,466),shade)
+	Recess.draw_recess(sample,SCREENS[layout].grow(4),palette_id,3.0,true)
+	Recess.draw_recess(sample,NAVIGATORS[layout].grow(3),palette_id,2.0,true)
+	Recess.draw_recess(sample,Rect2(777,91,186,280),palette_id,2.0,true)
+	Recess.draw_recess(sample,Rect2(777,395,186,68),palette_id,2.0,true)
+
 func _paint() -> void:
 	if chart.snapshot.is_empty():
 		return
-	# Single software workspace. No bevels, lamp wells or seven-segment faces.
-	_box(0,0,970,20,"panel_alt")
-	_box(0,0,90,20,"accent")
-	_text(9,14,"NETWORK","background",14)
-	_text(102,14,"REGIONAL TOPOLOGY","text_bright")
-	_text(293,14,"/   " + ["INSPECT","LOCAL","INSPECT","BUILD"][fixture],"muted",11)
-	_text(957,14,"[ MERIDIAN ]     [ ALL SAT ]     [ ACTIVITY ]","text",11,true)
-	_box(0,438,970,30,"panel_alt")
-	_box(0,438,970,1,"border_bright")
+	var area := Rect2(Vector2.ZERO,CANVAS)
+	if layout == Layout.FASCIA:
+		area = SCREENS[layout]
+	_paint_bars(area)
+	match layout:
+		Layout.DOCK: _dock()
+		Layout.INDEX: _index()
+		Layout.FASCIA:
+			_mounted_index()
+			# Shade the face after its opaque terrain and software bars.
+			for i in range(4):
+				var shadow := Color(0,0,0,0.07*(4-i))
+				overlay.draw_rect(Rect2(area.position+Vector2(0,i),Vector2(area.size.x,1)),shadow)
+				overlay.draw_rect(Rect2(area.position+Vector2(i,0),Vector2(1,area.size.y)),shadow)
+		Layout.OVERLAY: _floating()
+
+func _paint_bars(area: Rect2) -> void:
+	var left := int(area.position.x)
+	var right := int(area.end.x)
+	var top := int(area.position.y)
+	var bottom := int(area.end.y)-STRIP
+	_box(left,top,area.size.x,HEADER,"panel_alt")
+	_box(left,top,90,HEADER,"accent")
+	_text(left+9,top+14,"NETWORK","background",14)
+	_text(left+102,top+14,"REGIONAL TOPOLOGY","text_bright")
+	_text(left+293,top+14,"/   " + ["INSPECT","LOCAL","INSPECT","BUILD"][fixture],"muted",11)
+	_text(right-13,top+14,"[ MERIDIAN ]     [ ALL SAT ]     [ ACTIVITY ]","text",11,true)
+	_box(left,bottom,area.size.x,STRIP,"panel_alt")
+	_box(left,bottom,area.size.x,1,"border_bright")
+	var narrow := layout == Layout.FASCIA
 	for i in range(4):
 		var linked: bool = (i == 3 and fixture != 1) or (i == 0 and fixture == 2)
-		var x := 10 + 64*i
-		_box(x,450,5,7,"accent" if linked else "border")
-		_text(x+9,457,["SAT-1","SAT-2","HF","VHF"][i],"text_bright" if linked else "muted",11)
-	_text(270,457,["PATH VERIFIED","NO ACTIVE UPLINK","CONTACT  04:32","PREVIEW  /  1 NEW HOP"][fixture],"text",11)
+		var x := left+10+(54 if narrow else 64)*i
+		_box(x,bottom+12,5,7,"accent" if linked else "border")
+		_text(x+9,bottom+19,["SAT-1","SAT-2","HF","VHF"][i],"text_bright" if linked else "muted",11)
+	_text(left+(224 if narrow else 270),bottom+19,["PATH VERIFIED","NO ACTIVE UPLINK","CONTACT  04:32","PREVIEW  /  1 NEW HOP"][fixture],"text",11)
 	var actions: Array = [["OPEN","BUILD","QUERY","TEST"],["NODES"],["OPEN","BUILD","QUERY","TEST"],["UNDO","CONNECT","CANCEL"]][fixture]
+	var pitch := 82 if narrow else 94
 	for i in range(actions.size()):
-		var x: int = 970-94*(actions.size()-i)
+		var x: int = right-pitch*(actions.size()-i)
 		var primary: bool = actions[i] in ["OPEN","CONNECT"]
-		_box(x,442,1,22,"border_bright")
+		_box(x,bottom+4,1,22,"border_bright")
 		if primary:
-			_box(x,442,90,22,"active_bg")
-		_text(x+9,457,actions[i],"text_bright" if primary else "text")
-	if layout == 0:
-		_dock()
-	elif layout == 1:
-		_index()
-	else:
-		_floating()
+			_box(x,bottom+4,pitch-4,22,"active_bg")
+		_text(x+9,bottom+19,actions[i],"text_bright" if primary else "text")
 
 func _path(x: int,r: int,top: int) -> void:
 	var stops := ["MERIDIAN","RLY-01","RLY-04"]
@@ -273,6 +318,26 @@ func _index() -> void:
 	_pair(x,r,80,"REGION","PAN  <>","muted")
 	_box(771,94,199,26,"active_bg")
 	_identity(x,r,113)
+	_index_fields(x,r)
+	_box(x,377,r-x,1,"border")
+	_route_summary(x,398)
+
+func _mounted_index() -> void:
+	_text(781,17,"REGION","text",12)
+	_text(958,17,"PAN  <>","muted",11,true)
+	_plate_label(85,"NODE INDEX")
+	_box(782,98,176,26,"active_bg")
+	_identity(787,954,117)
+	_index_fields(787,954)
+	_plate_label(389,"ACCESS PATH")
+	_route_summary(786,419)
+
+func _plate_label(y: int,caption: String) -> void:
+	_text(781,y,caption,"text",12)
+	_box(876,y-6,82,1,"background")
+	_box(876,y-5,82,1,"border")
+
+func _index_fields(x: int,r: int) -> void:
 	_pair(x,r,143,"TYPE",["RELAY","STATION","LEO","RELAY"][fixture])
 	if fixture == 1:
 		_pair(x,r,165,"UPLINKS","0 / 4")
@@ -285,9 +350,10 @@ func _index() -> void:
 		_pair(x,r,231,"WINDOW","04:32" if fixture == 2 else "PERSISTENT")
 	_section(x,r,258,["CONNECTIONS","NATIVE UPLINKS","PREDICTION","NEXT HOPS"][fixture])
 	_rows(x,r,283)
-	_box(x,377,r-x,1,"border")
-	_text(x,398,["VERIFIED  5 s AGO","NO ACTIVE NODES","VERIFIED  2 s AGO","READY TO SUBMIT"][fixture],"accent",11)
-	_text(x,420,["VHF-01 > RLY-01 > RLY-04","MERIDIAN / LOCAL","SAT-01 > LEO-006","RLY-01 > RLY-04 > RLY-05"][fixture],"muted",11)
+
+func _route_summary(x: int,y: int) -> void:
+	_text(x,y,["VERIFIED  5 s AGO","NO ACTIVE NODES","VERIFIED  2 s AGO","READY TO SUBMIT"][fixture],"accent",11)
+	_text(x,y+22,["VHF-01 > RLY-01 > RLY-04","MERIDIAN / LOCAL","SAT-01 > LEO-006","RLY-01 > RLY-04 > RLY-05"][fixture],"muted",11)
 
 func _floating() -> void:
 	# Leave most of the orbit strip and lower terrain visible. The tradeoff

@@ -52,7 +52,7 @@ Use the accepted COMMS production treatments as the working visual baseline when
 
 Run [visual_workshop.tscn](the-bunker-game/workshops/visual_workshop.tscn) standalone (F6 in the editor). COMPONENTS contains the shared compact production specimens; MFD + PANELS and REGISTERS retain reference and comparison specimens; MOTION holds the approved COMP ACT footer specimen and unselected motion studies; SHELL holds the single approved B2.1 reference assembly; DATA contains the approved ARCHIVE visual reference shared with the production instrument (see [DATA_SYSTEM.md](DATA_SYSTEM.md#composition-and-visual-treatment)). Inspect the live [COMMS overview](the-bunker-game/ui/communications_overview.gd) as well as the workshop: isolated attractive components can become noisy when repeated at production density. The workshop uses synthetic data and does not issue station commands. Unselected alternatives are not approved designs.
 
-The NETWORK tab compares a 232 px dock, a 200 px index and a floating inspector over the production map. Switch between relay, offline, orbital and route build examples while keeping the same pan position. The flat software treatment and sample readouts are visual studies only.
+The NETWORK workshop opens on B2, a full-height 200 px index sharing one fascia with the recessed map. The software header and command strip stay inside the map display. Compare it with the flat B index, A dock and C overlay using the same sample and pan position. These remain visual studies.
 
 ### Visual hierarchy and physical roles
 

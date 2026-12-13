@@ -1,0 +1,2266 @@
+{
+	"after_app_free": [
+		0,
+		0
+	],
+	"cases": [
+		{
+			"acquisition": {
+				"attempts": 1,
+				"last": {
+					"compact": {
+						"exists_us": 477,
+						"hash_cache_hit": false,
+						"hash_us": 26479,
+						"load_us": 22454,
+						"valid": true,
+						"validate_us": 855
+					},
+					"detail": {
+						"exists_us": 410,
+						"hash_cache_hit": false,
+						"hash_us": 2415,
+						"load_us": 12134,
+						"valid": true,
+						"validate_us": 524
+					},
+					"static": {
+						"exists_us": 454,
+						"hash_cache_hit": false,
+						"hash_us": 2478,
+						"load_us": 36411,
+						"valid": true,
+						"validate_us": 110
+					},
+					"total_us": 107556
+				}
+			},
+			"coverage": {
+				"baked": 31,
+				"compact": {
+					"baked": 11,
+					"counts": {
+						"baked": 11
+					},
+					"total": 11
+				},
+				"detail": {
+					"baked": 13,
+					"counts": {
+						"baked": 13
+					},
+					"roles": {
+						"azimuth": "baked",
+						"condition_0": "baked",
+						"condition_1": "baked",
+						"condition_2": "baked",
+						"condition_3": "baked",
+						"condition_4": "baked",
+						"elevation": "baked",
+						"heat_anti_ice": "baked",
+						"heat_de_ice": "baked",
+						"heat_off": "baked",
+						"noise": "baked",
+						"signal": "baked",
+						"snr": "baked"
+					},
+					"total": 13
+				},
+				"static": {
+					"baked": 7,
+					"counts": {
+						"baked": 7
+					},
+					"total": 7
+				},
+				"total": 31
+			},
+			"dish": "SAT-01",
+			"expected_resources": [
+				3,
+				3
+			],
+			"live_resources": [
+				3,
+				3
+			],
+			"name": "default_STD",
+			"page": "satellite",
+			"pass": true,
+			"shell": {
+				"baked": 12,
+				"counts": {
+					"baked": 12
+				},
+				"requested": true,
+				"total": 12
+			},
+			"window": "(1366, 768)"
+		},
+		{
+			"acquisition": {
+				"attempts": 1,
+				"last": {
+					"compact": {
+						"exists_us": 477,
+						"hash_cache_hit": false,
+						"hash_us": 26479,
+						"load_us": 22454,
+						"valid": true,
+						"validate_us": 855
+					},
+					"detail": {
+						"exists_us": 410,
+						"hash_cache_hit": false,
+						"hash_us": 2415,
+						"load_us": 12134,
+						"valid": true,
+						"validate_us": 524
+					},
+					"static": {
+						"exists_us": 454,
+						"hash_cache_hit": false,
+						"hash_us": 2478,
+						"load_us": 36411,
+						"valid": true,
+						"validate_us": 110
+					},
+					"total_us": 107556
+				}
+			},
+			"coverage": {
+				"baked": 0,
+				"compact": {
+					"baked": 0,
+					"counts": {
+						"procedural": 11
+					},
+					"total": 11
+				},
+				"detail": {
+					"baked": 0,
+					"counts": {
+						"procedural": 13
+					},
+					"total": 13
+				},
+				"static": {
+					"baked": 0,
+					"counts": {
+						"procedural": 7
+					},
+					"total": 7
+				},
+				"total": 31
+			},
+			"dish": "SAT-01",
+			"expected_resources": [
+				0,
+				0
+			],
+			"live_resources": [
+				0,
+				0
+			],
+			"name": "P_native",
+			"page": "satellite",
+			"pass": true,
+			"shell": {
+				"baked": 0,
+				"counts": {
+					"procedural": 12
+				},
+				"requested": false,
+				"total": 12
+			},
+			"window": "(1366, 768)"
+		},
+		{
+			"acquisition": {
+				"attempts": 2,
+				"last": {
+					"compact": {
+						"exists_us": 473,
+						"hash_cache_hit": true,
+						"hash_us": 24,
+						"load_us": 21584,
+						"valid": true,
+						"validate_us": 805
+					},
+					"detail": {
+						"exists_us": 359,
+						"hash_cache_hit": true,
+						"hash_us": 23,
+						"load_us": 11125,
+						"valid": true,
+						"validate_us": 499
+					},
+					"static": {
+						"exists_us": 365,
+						"hash_cache_hit": true,
+						"hash_us": 24,
+						"load_us": 34843,
+						"valid": true,
+						"validate_us": 96
+					},
+					"total_us": 72451
+				}
+			},
+			"coverage": {
+				"baked": 31,
+				"compact": {
+					"baked": 11,
+					"counts": {
+						"baked": 11
+					},
+					"total": 11
+				},
+				"detail": {
+					"baked": 13,
+					"counts": {
+						"baked": 13
+					},
+					"roles": {
+						"azimuth": "baked",
+						"condition_0": "baked",
+						"condition_1": "baked",
+						"condition_2": "baked",
+						"condition_3": "baked",
+						"condition_4": "baked",
+						"elevation": "baked",
+						"heat_anti_ice": "baked",
+						"heat_de_ice": "baked",
+						"heat_off": "baked",
+						"noise": "baked",
+						"signal": "baked",
+						"snr": "baked"
+					},
+					"total": 13
+				},
+				"static": {
+					"baked": 7,
+					"counts": {
+						"baked": 7
+					},
+					"total": 7
+				},
+				"total": 31
+			},
+			"dish": "SAT-01",
+			"expected_resources": [
+				3,
+				3
+			],
+			"live_resources": [
+				3,
+				3
+			],
+			"name": "P_baked",
+			"page": "satellite",
+			"pass": true,
+			"shell": {
+				"baked": 12,
+				"counts": {
+					"baked": 12
+				},
+				"requested": true,
+				"total": 12
+			},
+			"window": "(1366, 768)"
+		},
+		{
+			"acquisition": {
+				"attempts": 2,
+				"last": {
+					"compact": {
+						"exists_us": 473,
+						"hash_cache_hit": true,
+						"hash_us": 24,
+						"load_us": 21584,
+						"valid": true,
+						"validate_us": 805
+					},
+					"detail": {
+						"exists_us": 359,
+						"hash_cache_hit": true,
+						"hash_us": 23,
+						"load_us": 11125,
+						"valid": true,
+						"validate_us": 499
+					},
+					"static": {
+						"exists_us": 365,
+						"hash_cache_hit": true,
+						"hash_us": 24,
+						"load_us": 34843,
+						"valid": true,
+						"validate_us": 96
+					},
+					"total_us": 72451
+				}
+			},
+			"coverage": {
+				"baked": 31,
+				"compact": {
+					"baked": 11,
+					"counts": {
+						"baked": 11
+					},
+					"total": 11
+				},
+				"detail": {
+					"baked": 13,
+					"counts": {
+						"baked": 13
+					},
+					"roles": {
+						"azimuth": "baked",
+						"condition_0": "baked",
+						"condition_1": "baked",
+						"condition_2": "baked",
+						"condition_3": "baked",
+						"condition_4": "baked",
+						"elevation": "baked",
+						"heat_anti_ice": "baked",
+						"heat_de_ice": "baked",
+						"heat_off": "baked",
+						"noise": "baked",
+						"signal": "baked",
+						"snr": "baked"
+					},
+					"total": 13
+				},
+				"static": {
+					"baked": 7,
+					"counts": {
+						"baked": 7
+					},
+					"total": 7
+				},
+				"total": 31
+			},
+			"dish": "SAT-01",
+			"expected_resources": [
+				3,
+				3
+			],
+			"live_resources": [
+				3,
+				3
+			],
+			"name": "target_preview",
+			"page": "satellite",
+			"pass": true,
+			"shell": {
+				"baked": 12,
+				"counts": {
+					"baked": 12
+				},
+				"requested": true,
+				"total": 12
+			},
+			"window": "(1366, 768)"
+		},
+		{
+			"acquisition": {
+				"attempts": 2,
+				"last": {
+					"compact": {
+						"exists_us": 473,
+						"hash_cache_hit": true,
+						"hash_us": 24,
+						"load_us": 21584,
+						"valid": true,
+						"validate_us": 805
+					},
+					"detail": {
+						"exists_us": 359,
+						"hash_cache_hit": true,
+						"hash_us": 23,
+						"load_us": 11125,
+						"valid": true,
+						"validate_us": 499
+					},
+					"static": {
+						"exists_us": 365,
+						"hash_cache_hit": true,
+						"hash_us": 24,
+						"load_us": 34843,
+						"valid": true,
+						"validate_us": 96
+					},
+					"total_us": 72451
+				}
+			},
+			"coverage": {
+				"baked": 31,
+				"compact": {
+					"baked": 11,
+					"counts": {
+						"baked": 11
+					},
+					"total": 11
+				},
+				"detail": {
+					"baked": 13,
+					"counts": {
+						"baked": 13
+					},
+					"roles": {
+						"azimuth": "baked",
+						"condition_0": "baked",
+						"condition_1": "baked",
+						"condition_2": "baked",
+						"condition_3": "baked",
+						"condition_4": "baked",
+						"elevation": "baked",
+						"heat_anti_ice": "baked",
+						"heat_de_ice": "baked",
+						"heat_off": "baked",
+						"noise": "baked",
+						"signal": "baked",
+						"snr": "baked"
+					},
+					"total": 13
+				},
+				"static": {
+					"baked": 7,
+					"counts": {
+						"baked": 7
+					},
+					"total": 7
+				},
+				"total": 31
+			},
+			"dish": "SAT-01",
+			"expected_resources": [
+				3,
+				3
+			],
+			"live_resources": [
+				3,
+				3
+			],
+			"name": "target_cancel",
+			"page": "satellite",
+			"pass": true,
+			"shell": {
+				"baked": 12,
+				"counts": {
+					"baked": 12
+				},
+				"requested": true,
+				"total": 12
+			},
+			"window": "(1366, 768)"
+		},
+		{
+			"acquisition": {
+				"attempts": 2,
+				"last": {
+					"compact": {
+						"exists_us": 473,
+						"hash_cache_hit": true,
+						"hash_us": 24,
+						"load_us": 21584,
+						"valid": true,
+						"validate_us": 805
+					},
+					"detail": {
+						"exists_us": 359,
+						"hash_cache_hit": true,
+						"hash_us": 23,
+						"load_us": 11125,
+						"valid": true,
+						"validate_us": 499
+					},
+					"static": {
+						"exists_us": 365,
+						"hash_cache_hit": true,
+						"hash_us": 24,
+						"load_us": 34843,
+						"valid": true,
+						"validate_us": 96
+					},
+					"total_us": 72451
+				}
+			},
+			"coverage": {
+				"baked": 0,
+				"compact": {
+					"baked": 0,
+					"counts": {
+						"procedural": 12
+					},
+					"total": 12
+				},
+				"detail": {
+					"baked": 0,
+					"counts": {
+						"procedural": 16
+					},
+					"total": 16
+				},
+				"static": {
+					"baked": 0,
+					"counts": {
+						"procedural": 7
+					},
+					"total": 7
+				},
+				"total": 35
+			},
+			"dish": "SAT-01",
+			"expected_resources": [
+				0,
+				0
+			],
+			"live_resources": [
+				0,
+				0
+			],
+			"name": "held_mode_across_P",
+			"page": "satellite",
+			"pass": true,
+			"shell": {
+				"baked": 0,
+				"counts": {
+					"procedural": 12
+				},
+				"requested": false,
+				"total": 12
+			},
+			"window": "(1366, 768)"
+		},
+		{
+			"acquisition": {
+				"attempts": 3,
+				"last": {
+					"compact": {
+						"exists_us": 390,
+						"hash_cache_hit": true,
+						"hash_us": 25,
+						"load_us": 21469,
+						"valid": true,
+						"validate_us": 816
+					},
+					"detail": {
+						"exists_us": 352,
+						"hash_cache_hit": true,
+						"hash_us": 24,
+						"load_us": 11120,
+						"valid": true,
+						"validate_us": 497
+					},
+					"static": {
+						"exists_us": 429,
+						"hash_cache_hit": true,
+						"hash_us": 24,
+						"load_us": 35135,
+						"valid": true,
+						"validate_us": 98
+					},
+					"total_us": 72750
+				}
+			},
+			"coverage": {
+				"baked": 35,
+				"compact": {
+					"baked": 12,
+					"counts": {
+						"baked": 12
+					},
+					"total": 12
+				},
+				"detail": {
+					"baked": 16,
+					"counts": {
+						"baked": 16
+					},
+					"roles": {
+						"azimuth": "baked",
+						"condition_0": "baked",
+						"condition_1": "baked",
+						"condition_2": "baked",
+						"condition_3": "baked",
+						"condition_4": "baked",
+						"elevation": "baked",
+						"heat_anti_ice": "baked",
+						"heat_de_ice": "baked",
+						"heat_off": "baked",
+						"noise": "baked",
+						"pair_0": "baked",
+						"pair_1": "baked",
+						"pair_2": "baked",
+						"signal": "baked",
+						"snr": "baked"
+					},
+					"total": 16
+				},
+				"static": {
+					"baked": 7,
+					"counts": {
+						"baked": 7
+					},
+					"total": 7
+				},
+				"total": 35
+			},
+			"dish": "SAT-01",
+			"expected_resources": [
+				3,
+				3
+			],
+			"live_resources": [
+				3,
+				3
+			],
+			"name": "LR_reenable",
+			"page": "satellite",
+			"pass": true,
+			"shell": {
+				"baked": 12,
+				"counts": {
+					"baked": 12
+				},
+				"requested": true,
+				"total": 12
+			},
+			"window": "(1366, 768)"
+		},
+		{
+			"acquisition": {
+				"attempts": 3,
+				"last": {
+					"compact": {
+						"exists_us": 390,
+						"hash_cache_hit": true,
+						"hash_us": 25,
+						"load_us": 21469,
+						"valid": true,
+						"validate_us": 816
+					},
+					"detail": {
+						"exists_us": 352,
+						"hash_cache_hit": true,
+						"hash_us": 24,
+						"load_us": 11120,
+						"valid": true,
+						"validate_us": 497
+					},
+					"static": {
+						"exists_us": 429,
+						"hash_cache_hit": true,
+						"hash_us": 24,
+						"load_us": 35135,
+						"valid": true,
+						"validate_us": 98
+					},
+					"total_us": 72750
+				}
+			},
+			"coverage": {
+				"baked": 31,
+				"compact": {
+					"baked": 11,
+					"counts": {
+						"baked": 11
+					},
+					"total": 11
+				},
+				"detail": {
+					"baked": 13,
+					"counts": {
+						"baked": 13
+					},
+					"roles": {
+						"azimuth": "baked",
+						"condition_0": "baked",
+						"condition_1": "baked",
+						"condition_2": "baked",
+						"condition_3": "baked",
+						"condition_4": "baked",
+						"elevation": "baked",
+						"heat_anti_ice": "baked",
+						"heat_de_ice": "baked",
+						"heat_off": "baked",
+						"noise": "baked",
+						"signal": "baked",
+						"snr": "baked"
+					},
+					"total": 13
+				},
+				"static": {
+					"baked": 7,
+					"counts": {
+						"baked": 7
+					},
+					"total": 7
+				},
+				"total": 31
+			},
+			"dish": "SAT-01",
+			"expected_resources": [
+				3,
+				3
+			],
+			"live_resources": [
+				3,
+				3
+			],
+			"name": "LR_to_STD",
+			"page": "satellite",
+			"pass": true,
+			"shell": {
+				"baked": 12,
+				"counts": {
+					"baked": 12
+				},
+				"requested": true,
+				"total": 12
+			},
+			"window": "(1366, 768)"
+		},
+		{
+			"acquisition": {
+				"attempts": 1,
+				"last": {
+					"compact": {
+						"exists_us": 468,
+						"hash_cache_hit": true,
+						"hash_us": 25,
+						"load_us": 21275,
+						"valid": true,
+						"validate_us": 801
+					},
+					"detail": {
+						"exists_us": 376,
+						"hash_cache_hit": true,
+						"hash_us": 25,
+						"load_us": 10725,
+						"valid": true,
+						"validate_us": 504
+					},
+					"static": {
+						"exists_us": 389,
+						"hash_cache_hit": true,
+						"hash_us": 25,
+						"load_us": 34645,
+						"valid": true,
+						"validate_us": 97
+					},
+					"total_us": 71999
+				}
+			},
+			"coverage": {
+				"baked": 31,
+				"compact": {
+					"baked": 11,
+					"counts": {
+						"baked": 11
+					},
+					"total": 11
+				},
+				"detail": {
+					"baked": 13,
+					"counts": {
+						"baked": 13
+					},
+					"roles": {
+						"azimuth": "baked",
+						"condition_0": "baked",
+						"condition_1": "baked",
+						"condition_2": "baked",
+						"condition_3": "baked",
+						"condition_4": "baked",
+						"elevation": "baked",
+						"heat_anti_ice": "baked",
+						"heat_de_ice": "baked",
+						"heat_off": "baked",
+						"noise": "baked",
+						"signal": "baked",
+						"snr": "baked"
+					},
+					"total": 13
+				},
+				"static": {
+					"baked": 7,
+					"counts": {
+						"baked": 7
+					},
+					"total": 7
+				},
+				"total": 31
+			},
+			"dish": "SAT-02",
+			"expected_resources": [
+				3,
+				3
+			],
+			"live_resources": [
+				3,
+				3
+			],
+			"name": "dish_navigation",
+			"page": "satellite",
+			"pass": true,
+			"shell": {
+				"baked": 12,
+				"counts": {
+					"baked": 12
+				},
+				"requested": true,
+				"total": 12
+			},
+			"window": "(1366, 768)"
+		},
+		{
+			"acquisition": {
+				"attempts": 1,
+				"last": {
+					"compact": {
+						"exists_us": 468,
+						"hash_cache_hit": true,
+						"hash_us": 25,
+						"load_us": 21275,
+						"valid": true,
+						"validate_us": 801
+					},
+					"detail": {
+						"exists_us": 376,
+						"hash_cache_hit": true,
+						"hash_us": 25,
+						"load_us": 10725,
+						"valid": true,
+						"validate_us": 504
+					},
+					"static": {
+						"exists_us": 389,
+						"hash_cache_hit": true,
+						"hash_us": 25,
+						"load_us": 34645,
+						"valid": true,
+						"validate_us": 97
+					},
+					"total_us": 71999
+				}
+			},
+			"coverage": {
+				"baked": 20,
+				"compact": {
+					"baked": 9,
+					"counts": {
+						"baked": 9
+					},
+					"total": 9
+				},
+				"detail": {
+					"baked": 5,
+					"counts": {
+						"baked": 5
+					},
+					"roles": {
+						"azimuth": "procedural",
+						"condition_0": "baked",
+						"condition_1": "baked",
+						"condition_2": "baked",
+						"condition_3": "baked",
+						"condition_4": "baked",
+						"elevation": "procedural",
+						"noise": "procedural",
+						"signal": "procedural",
+						"snr": "procedural"
+					},
+					"total": 5
+				},
+				"static": {
+					"baked": 6,
+					"counts": {
+						"baked": 6
+					},
+					"total": 6
+				},
+				"total": 20
+			},
+			"dish": "SAT-02",
+			"expected_resources": [
+				3,
+				3
+			],
+			"live_resources": [
+				3,
+				3
+			],
+			"name": "rack_preview",
+			"page": "satellite",
+			"pass": true,
+			"shell": {
+				"baked": 12,
+				"counts": {
+					"baked": 12
+				},
+				"requested": true,
+				"total": 12
+			},
+			"window": "(1366, 768)"
+		},
+		{
+			"acquisition": {
+				"attempts": 1,
+				"last": {
+					"compact": {
+						"exists_us": 468,
+						"hash_cache_hit": true,
+						"hash_us": 25,
+						"load_us": 21275,
+						"valid": true,
+						"validate_us": 801
+					},
+					"detail": {
+						"exists_us": 376,
+						"hash_cache_hit": true,
+						"hash_us": 25,
+						"load_us": 10725,
+						"valid": true,
+						"validate_us": 504
+					},
+					"static": {
+						"exists_us": 389,
+						"hash_cache_hit": true,
+						"hash_us": 25,
+						"load_us": 34645,
+						"valid": true,
+						"validate_us": 97
+					},
+					"total_us": 71999
+				}
+			},
+			"coverage": {
+				"baked": 31,
+				"compact": {
+					"baked": 11,
+					"counts": {
+						"baked": 11
+					},
+					"total": 11
+				},
+				"detail": {
+					"baked": 13,
+					"counts": {
+						"baked": 13
+					},
+					"roles": {
+						"azimuth": "baked",
+						"condition_0": "baked",
+						"condition_1": "baked",
+						"condition_2": "baked",
+						"condition_3": "baked",
+						"condition_4": "baked",
+						"elevation": "baked",
+						"heat_anti_ice": "baked",
+						"heat_de_ice": "baked",
+						"heat_off": "baked",
+						"noise": "baked",
+						"signal": "baked",
+						"snr": "baked"
+					},
+					"total": 13
+				},
+				"static": {
+					"baked": 7,
+					"counts": {
+						"baked": 7
+					},
+					"total": 7
+				},
+				"total": 31
+			},
+			"dish": "SAT-02",
+			"expected_resources": [
+				3,
+				3
+			],
+			"live_resources": [
+				3,
+				3
+			],
+			"name": "rack_cancel",
+			"page": "satellite",
+			"pass": true,
+			"shell": {
+				"baked": 12,
+				"counts": {
+					"baked": 12
+				},
+				"requested": true,
+				"total": 12
+			},
+			"window": "(1366, 768)"
+		},
+		{
+			"acquisition": {
+				"attempts": 1,
+				"last": {
+					"compact": {
+						"exists_us": 468,
+						"hash_cache_hit": true,
+						"hash_us": 25,
+						"load_us": 21275,
+						"valid": true,
+						"validate_us": 801
+					},
+					"detail": {
+						"exists_us": 376,
+						"hash_cache_hit": true,
+						"hash_us": 25,
+						"load_us": 10725,
+						"valid": true,
+						"validate_us": 504
+					},
+					"static": {
+						"exists_us": 389,
+						"hash_cache_hit": true,
+						"hash_us": 25,
+						"load_us": 34645,
+						"valid": true,
+						"validate_us": 97
+					},
+					"total_us": 71999
+				}
+			},
+			"coverage": {
+				"baked": 35,
+				"compact": {
+					"baked": 12,
+					"counts": {
+						"baked": 12
+					},
+					"total": 12
+				},
+				"detail": {
+					"baked": 16,
+					"counts": {
+						"baked": 16
+					},
+					"roles": {
+						"azimuth": "baked",
+						"condition_0": "baked",
+						"condition_1": "baked",
+						"condition_2": "baked",
+						"condition_3": "baked",
+						"condition_4": "baked",
+						"elevation": "baked",
+						"heat_anti_ice": "baked",
+						"heat_de_ice": "baked",
+						"heat_off": "baked",
+						"noise": "baked",
+						"pair_0": "baked",
+						"pair_1": "baked",
+						"pair_2": "baked",
+						"signal": "baked",
+						"snr": "baked"
+					},
+					"total": 16
+				},
+				"static": {
+					"baked": 7,
+					"counts": {
+						"baked": 7
+					},
+					"total": 7
+				},
+				"total": 35
+			},
+			"dish": "SAT-02",
+			"expected_resources": [
+				3,
+				3
+			],
+			"live_resources": [
+				3,
+				3
+			],
+			"name": "STD_to_LR",
+			"page": "satellite",
+			"pass": true,
+			"shell": {
+				"baked": 12,
+				"counts": {
+					"baked": 12
+				},
+				"requested": true,
+				"total": 12
+			},
+			"window": "(1366, 768)"
+		},
+		{
+			"acquisition": {
+				"attempts": 1,
+				"last": {
+					"compact": {
+						"exists_us": 468,
+						"hash_cache_hit": true,
+						"hash_us": 25,
+						"load_us": 21275,
+						"valid": true,
+						"validate_us": 801
+					},
+					"detail": {
+						"exists_us": 376,
+						"hash_cache_hit": true,
+						"hash_us": 25,
+						"load_us": 10725,
+						"valid": true,
+						"validate_us": 504
+					},
+					"static": {
+						"exists_us": 389,
+						"hash_cache_hit": true,
+						"hash_us": 25,
+						"load_us": 34645,
+						"valid": true,
+						"validate_us": 97
+					},
+					"total_us": 71999
+				}
+			},
+			"coverage": {
+				"baked": 35,
+				"compact": {
+					"baked": 12,
+					"counts": {
+						"baked": 12
+					},
+					"total": 12
+				},
+				"detail": {
+					"baked": 16,
+					"counts": {
+						"baked": 16
+					},
+					"roles": {
+						"azimuth": "baked",
+						"condition_0": "baked",
+						"condition_1": "baked",
+						"condition_2": "baked",
+						"condition_3": "baked",
+						"condition_4": "baked",
+						"elevation": "baked",
+						"heat_anti_ice": "baked",
+						"heat_de_ice": "baked",
+						"heat_off": "baked",
+						"noise": "baked",
+						"pair_0": "baked",
+						"pair_1": "baked",
+						"pair_2": "baked",
+						"signal": "baked",
+						"snr": "baked"
+					},
+					"total": 16
+				},
+				"static": {
+					"baked": 7,
+					"counts": {
+						"baked": 7
+					},
+					"total": 7
+				},
+				"total": 35
+			},
+			"dish": "SAT-02",
+			"expected_resources": [
+				3,
+				3
+			],
+			"live_resources": [
+				3,
+				3
+			],
+			"name": "role_swap",
+			"page": "satellite",
+			"pass": true,
+			"shell": {
+				"baked": 12,
+				"counts": {
+					"baked": 12
+				},
+				"requested": true,
+				"total": 12
+			},
+			"window": "(1366, 768)"
+		},
+		{
+			"acquisition": {
+				"attempts": 1,
+				"last": {
+					"compact": {
+						"exists_us": 468,
+						"hash_cache_hit": true,
+						"hash_us": 25,
+						"load_us": 21275,
+						"valid": true,
+						"validate_us": 801
+					},
+					"detail": {
+						"exists_us": 376,
+						"hash_cache_hit": true,
+						"hash_us": 25,
+						"load_us": 10725,
+						"valid": true,
+						"validate_us": 504
+					},
+					"static": {
+						"exists_us": 389,
+						"hash_cache_hit": true,
+						"hash_us": 25,
+						"load_us": 34645,
+						"valid": true,
+						"validate_us": 97
+					},
+					"total_us": 71999
+				}
+			},
+			"coverage": {
+				"baked": 31,
+				"compact": {
+					"baked": 11,
+					"counts": {
+						"baked": 11
+					},
+					"total": 11
+				},
+				"detail": {
+					"baked": 13,
+					"counts": {
+						"baked": 13
+					},
+					"roles": {
+						"azimuth": "baked",
+						"condition_0": "baked",
+						"condition_1": "baked",
+						"condition_2": "baked",
+						"condition_3": "baked",
+						"condition_4": "baked",
+						"elevation": "baked",
+						"heat_anti_ice": "baked",
+						"heat_de_ice": "baked",
+						"heat_off": "baked",
+						"noise": "baked",
+						"signal": "baked",
+						"snr": "baked"
+					},
+					"total": 13
+				},
+				"static": {
+					"baked": 7,
+					"counts": {
+						"baked": 7
+					},
+					"total": 7
+				},
+				"total": 31
+			},
+			"dish": "SAT-02",
+			"expected_resources": [
+				3,
+				3
+			],
+			"live_resources": [
+				3,
+				3
+			],
+			"name": "return_STD",
+			"page": "satellite",
+			"pass": true,
+			"shell": {
+				"baked": 12,
+				"counts": {
+					"baked": 12
+				},
+				"requested": true,
+				"total": 12
+			},
+			"window": "(1366, 768)"
+		},
+		{
+			"acquisition": {
+				"attempts": 1,
+				"last": {
+					"compact": {
+						"exists_us": 464,
+						"hash_cache_hit": true,
+						"hash_us": 24,
+						"load_us": 21613,
+						"valid": true,
+						"validate_us": 809
+					},
+					"detail": {
+						"exists_us": 360,
+						"hash_cache_hit": true,
+						"hash_us": 24,
+						"load_us": 10767,
+						"valid": true,
+						"validate_us": 512
+					},
+					"static": {
+						"exists_us": 375,
+						"hash_cache_hit": true,
+						"hash_us": 25,
+						"load_us": 34947,
+						"valid": true,
+						"validate_us": 97
+					},
+					"total_us": 72319
+				}
+			},
+			"coverage": {
+				"baked": 31,
+				"compact": {
+					"baked": 11,
+					"counts": {
+						"baked": 11
+					},
+					"total": 11
+				},
+				"detail": {
+					"baked": 13,
+					"counts": {
+						"baked": 13
+					},
+					"roles": {
+						"azimuth": "baked",
+						"condition_0": "baked",
+						"condition_1": "baked",
+						"condition_2": "baked",
+						"condition_3": "baked",
+						"condition_4": "baked",
+						"elevation": "baked",
+						"heat_anti_ice": "baked",
+						"heat_de_ice": "baked",
+						"heat_off": "baked",
+						"noise": "baked",
+						"signal": "baked",
+						"snr": "baked"
+					},
+					"total": 13
+				},
+				"static": {
+					"baked": 7,
+					"counts": {
+						"baked": 7
+					},
+					"total": 7
+				},
+				"total": 31
+			},
+			"dish": "SAT-02",
+			"expected_resources": [
+				3,
+				3
+			],
+			"live_resources": [
+				3,
+				3
+			],
+			"name": "palette_phosphor",
+			"page": "satellite",
+			"pass": true,
+			"shell": {
+				"baked": 12,
+				"counts": {
+					"baked": 12
+				},
+				"requested": true,
+				"total": 12
+			},
+			"window": "(1366, 768)"
+		},
+		{
+			"acquisition": {
+				"attempts": 1,
+				"last": {
+					"compact": {
+						"exists_us": 471,
+						"hash_cache_hit": true,
+						"hash_us": 24,
+						"load_us": 21875,
+						"valid": true,
+						"validate_us": 799
+					},
+					"detail": {
+						"exists_us": 390,
+						"hash_cache_hit": true,
+						"hash_us": 23,
+						"load_us": 10823,
+						"valid": true,
+						"validate_us": 526
+					},
+					"static": {
+						"exists_us": 392,
+						"hash_cache_hit": true,
+						"hash_us": 24,
+						"load_us": 35234,
+						"valid": true,
+						"validate_us": 101
+					},
+					"total_us": 73022
+				}
+			},
+			"coverage": {
+				"baked": 31,
+				"compact": {
+					"baked": 11,
+					"counts": {
+						"baked": 11
+					},
+					"total": 11
+				},
+				"detail": {
+					"baked": 13,
+					"counts": {
+						"baked": 13
+					},
+					"roles": {
+						"azimuth": "baked",
+						"condition_0": "baked",
+						"condition_1": "baked",
+						"condition_2": "baked",
+						"condition_3": "baked",
+						"condition_4": "baked",
+						"elevation": "baked",
+						"heat_anti_ice": "baked",
+						"heat_de_ice": "baked",
+						"heat_off": "baked",
+						"noise": "baked",
+						"signal": "baked",
+						"snr": "baked"
+					},
+					"total": 13
+				},
+				"static": {
+					"baked": 7,
+					"counts": {
+						"baked": 7
+					},
+					"total": 7
+				},
+				"total": 31
+			},
+			"dish": "SAT-02",
+			"expected_resources": [
+				3,
+				3
+			],
+			"live_resources": [
+				3,
+				3
+			],
+			"name": "palette_amber",
+			"page": "satellite",
+			"pass": true,
+			"shell": {
+				"baked": 12,
+				"counts": {
+					"baked": 12
+				},
+				"requested": true,
+				"total": 12
+			},
+			"window": "(1366, 768)"
+		},
+		{
+			"acquisition": {
+				"attempts": 1,
+				"last": {
+					"compact": {
+						"exists_us": 470,
+						"hash_cache_hit": true,
+						"hash_us": 24,
+						"load_us": 21985,
+						"valid": true,
+						"validate_us": 803
+					},
+					"detail": {
+						"exists_us": 368,
+						"hash_cache_hit": true,
+						"hash_us": 23,
+						"load_us": 10822,
+						"valid": true,
+						"validate_us": 507
+					},
+					"static": {
+						"exists_us": 410,
+						"hash_cache_hit": true,
+						"hash_us": 24,
+						"load_us": 34553,
+						"valid": true,
+						"validate_us": 101
+					},
+					"total_us": 72401
+				}
+			},
+			"coverage": {
+				"baked": 31,
+				"compact": {
+					"baked": 11,
+					"counts": {
+						"baked": 11
+					},
+					"total": 11
+				},
+				"detail": {
+					"baked": 13,
+					"counts": {
+						"baked": 13
+					},
+					"roles": {
+						"azimuth": "baked",
+						"condition_0": "baked",
+						"condition_1": "baked",
+						"condition_2": "baked",
+						"condition_3": "baked",
+						"condition_4": "baked",
+						"elevation": "baked",
+						"heat_anti_ice": "baked",
+						"heat_de_ice": "baked",
+						"heat_off": "baked",
+						"noise": "baked",
+						"signal": "baked",
+						"snr": "baked"
+					},
+					"total": 13
+				},
+				"static": {
+					"baked": 7,
+					"counts": {
+						"baked": 7
+					},
+					"total": 7
+				},
+				"total": 31
+			},
+			"dish": "SAT-02",
+			"expected_resources": [
+				3,
+				3
+			],
+			"live_resources": [
+				3,
+				3
+			],
+			"name": "palette_spacecraft_blue",
+			"page": "satellite",
+			"pass": true,
+			"shell": {
+				"baked": 12,
+				"counts": {
+					"baked": 12
+				},
+				"requested": true,
+				"total": 12
+			},
+			"window": "(1366, 768)"
+		},
+		{
+			"acquisition": {
+				"attempts": 1,
+				"last": {
+					"compact": {
+						"exists_us": 497,
+						"hash_cache_hit": true,
+						"hash_us": 24,
+						"load_us": 22439,
+						"valid": true,
+						"validate_us": 801
+					},
+					"detail": {
+						"exists_us": 406,
+						"hash_cache_hit": true,
+						"hash_us": 25,
+						"load_us": 11675,
+						"valid": true,
+						"validate_us": 524
+					},
+					"static": {
+						"exists_us": 386,
+						"hash_cache_hit": true,
+						"hash_us": 24,
+						"load_us": 34511,
+						"valid": true,
+						"validate_us": 99
+					},
+					"total_us": 73785
+				}
+			},
+			"coverage": {
+				"baked": 31,
+				"compact": {
+					"baked": 11,
+					"counts": {
+						"baked": 11
+					},
+					"total": 11
+				},
+				"detail": {
+					"baked": 13,
+					"counts": {
+						"baked": 13
+					},
+					"roles": {
+						"azimuth": "baked",
+						"condition_0": "baked",
+						"condition_1": "baked",
+						"condition_2": "baked",
+						"condition_3": "baked",
+						"condition_4": "baked",
+						"elevation": "baked",
+						"heat_anti_ice": "baked",
+						"heat_de_ice": "baked",
+						"heat_off": "baked",
+						"noise": "baked",
+						"signal": "baked",
+						"snr": "baked"
+					},
+					"total": 13
+				},
+				"static": {
+					"baked": 7,
+					"counts": {
+						"baked": 7
+					},
+					"total": 7
+				},
+				"total": 31
+			},
+			"dish": "SAT-02",
+			"expected_resources": [
+				3,
+				3
+			],
+			"live_resources": [
+				3,
+				3
+			],
+			"name": "palette_avionics_white",
+			"page": "satellite",
+			"pass": true,
+			"shell": {
+				"baked": 12,
+				"counts": {
+					"baked": 12
+				},
+				"requested": true,
+				"total": 12
+			},
+			"window": "(1366, 768)"
+		},
+		{
+			"acquisition": {
+				"attempts": 1,
+				"last": {
+					"compact": {
+						"exists_us": 453,
+						"hash_cache_hit": true,
+						"hash_us": 24,
+						"load_us": 21597,
+						"valid": true,
+						"validate_us": 806
+					},
+					"detail": {
+						"exists_us": 391,
+						"hash_cache_hit": true,
+						"hash_us": 24,
+						"load_us": 10811,
+						"valid": true,
+						"validate_us": 503
+					},
+					"static": {
+						"exists_us": 411,
+						"hash_cache_hit": true,
+						"hash_us": 25,
+						"load_us": 35178,
+						"valid": true,
+						"validate_us": 104
+					},
+					"total_us": 72669
+				}
+			},
+			"coverage": {
+				"baked": 31,
+				"compact": {
+					"baked": 11,
+					"counts": {
+						"baked": 11
+					},
+					"total": 11
+				},
+				"detail": {
+					"baked": 13,
+					"counts": {
+						"baked": 13
+					},
+					"roles": {
+						"azimuth": "baked",
+						"condition_0": "baked",
+						"condition_1": "baked",
+						"condition_2": "baked",
+						"condition_3": "baked",
+						"condition_4": "baked",
+						"elevation": "baked",
+						"heat_anti_ice": "baked",
+						"heat_de_ice": "baked",
+						"heat_off": "baked",
+						"noise": "baked",
+						"signal": "baked",
+						"snr": "baked"
+					},
+					"total": 13
+				},
+				"static": {
+					"baked": 7,
+					"counts": {
+						"baked": 7
+					},
+					"total": 7
+				},
+				"total": 31
+			},
+			"dish": "SAT-02",
+			"expected_resources": [
+				3,
+				3
+			],
+			"live_resources": [
+				3,
+				3
+			],
+			"name": "palette_restore",
+			"page": "satellite",
+			"pass": true,
+			"shell": {
+				"baked": 12,
+				"counts": {
+					"baked": 12
+				},
+				"requested": true,
+				"total": 12
+			},
+			"window": "(1366, 768)"
+		},
+		{
+			"acquisition": {
+				"attempts": 3,
+				"last": {
+					"compact": {
+						"exists_us": 521,
+						"valid": false
+					},
+					"detail": {
+						"exists_us": 389,
+						"valid": false
+					},
+					"static": {
+						"exists_us": 396,
+						"valid": false
+					},
+					"total_us": 1517
+				}
+			},
+			"coverage": {
+				"baked": 0,
+				"compact": {
+					"baked": 0,
+					"counts": {
+						"procedural": 11
+					},
+					"total": 11
+				},
+				"detail": {
+					"baked": 0,
+					"counts": {
+						"procedural": 13
+					},
+					"total": 13
+				},
+				"static": {
+					"baked": 0,
+					"counts": {
+						"procedural": 7
+					},
+					"total": 7
+				},
+				"total": 31
+			},
+			"dish": "SAT-02",
+			"expected_resources": [
+				0,
+				0
+			],
+			"live_resources": [
+				0,
+				0
+			],
+			"name": "unsupported_resize",
+			"page": "satellite",
+			"pass": true,
+			"shell": {
+				"baked": 0,
+				"counts": {
+					"missing_profile": 12
+				},
+				"requested": true,
+				"total": 12
+			},
+			"window": "(900, 540)"
+		},
+		{
+			"acquisition": {
+				"attempts": 4,
+				"last": {
+					"compact": {
+						"exists_us": 417,
+						"hash_cache_hit": true,
+						"hash_us": 25,
+						"load_us": 22020,
+						"valid": true,
+						"validate_us": 797
+					},
+					"detail": {
+						"exists_us": 360,
+						"hash_cache_hit": true,
+						"hash_us": 24,
+						"load_us": 10615,
+						"valid": true,
+						"validate_us": 493
+					},
+					"static": {
+						"exists_us": 464,
+						"hash_cache_hit": true,
+						"hash_us": 24,
+						"load_us": 34455,
+						"valid": true,
+						"validate_us": 96
+					},
+					"total_us": 72077
+				}
+			},
+			"coverage": {
+				"baked": 31,
+				"compact": {
+					"baked": 11,
+					"counts": {
+						"baked": 11
+					},
+					"total": 11
+				},
+				"detail": {
+					"baked": 13,
+					"counts": {
+						"baked": 13
+					},
+					"roles": {
+						"azimuth": "baked",
+						"condition_0": "baked",
+						"condition_1": "baked",
+						"condition_2": "baked",
+						"condition_3": "baked",
+						"condition_4": "baked",
+						"elevation": "baked",
+						"heat_anti_ice": "baked",
+						"heat_de_ice": "baked",
+						"heat_off": "baked",
+						"noise": "baked",
+						"signal": "baked",
+						"snr": "baked"
+					},
+					"total": 13
+				},
+				"static": {
+					"baked": 7,
+					"counts": {
+						"baked": 7
+					},
+					"total": 7
+				},
+				"total": 31
+			},
+			"dish": "SAT-02",
+			"expected_resources": [
+				3,
+				3
+			],
+			"live_resources": [
+				3,
+				3
+			],
+			"name": "native_recovery",
+			"page": "satellite",
+			"pass": true,
+			"shell": {
+				"baked": 12,
+				"counts": {
+					"baked": 12
+				},
+				"requested": true,
+				"total": 12
+			},
+			"window": "(1366, 768)"
+		},
+		{
+			"acquisition": {},
+			"coverage": {
+				"baked": 0,
+				"compact": {
+					"baked": 0,
+					"counts": {
+						"procedural": 11
+					},
+					"total": 11
+				},
+				"detail": {
+					"baked": 0,
+					"counts": {
+						"procedural": 13
+					},
+					"total": 13
+				},
+				"static": {
+					"baked": 0,
+					"counts": {
+						"procedural": 7
+					},
+					"total": 7
+				},
+				"total": 31
+			},
+			"dish": "SAT-01",
+			"expected_resources": [
+				0,
+				0
+			],
+			"live_resources": [
+				0,
+				0
+			],
+			"name": "menu_policy_native",
+			"page": "satellite",
+			"pass": true,
+			"shell": {
+				"baked": 0,
+				"counts": {
+					"procedural": 12
+				},
+				"requested": false,
+				"total": 12
+			},
+			"window": "(1366, 768)"
+		},
+		{
+			"acquisition": {
+				"attempts": 1,
+				"last": {
+					"compact": {
+						"exists_us": 436,
+						"hash_cache_hit": true,
+						"hash_us": 25,
+						"load_us": 21597,
+						"valid": true,
+						"validate_us": 807
+					},
+					"detail": {
+						"exists_us": 382,
+						"hash_cache_hit": true,
+						"hash_us": 26,
+						"load_us": 10863,
+						"valid": true,
+						"validate_us": 509
+					},
+					"static": {
+						"exists_us": 366,
+						"hash_cache_hit": true,
+						"hash_us": 23,
+						"load_us": 34930,
+						"valid": true,
+						"validate_us": 122
+					},
+					"total_us": 72420
+				}
+			},
+			"coverage": {
+				"baked": 31,
+				"compact": {
+					"baked": 11,
+					"counts": {
+						"baked": 11
+					},
+					"total": 11
+				},
+				"detail": {
+					"baked": 13,
+					"counts": {
+						"baked": 13
+					},
+					"roles": {
+						"azimuth": "baked",
+						"condition_0": "baked",
+						"condition_1": "baked",
+						"condition_2": "baked",
+						"condition_3": "baked",
+						"condition_4": "baked",
+						"elevation": "baked",
+						"heat_anti_ice": "baked",
+						"heat_de_ice": "baked",
+						"heat_off": "baked",
+						"noise": "baked",
+						"signal": "baked",
+						"snr": "baked"
+					},
+					"total": 13
+				},
+				"static": {
+					"baked": 7,
+					"counts": {
+						"baked": 7
+					},
+					"total": 7
+				},
+				"total": 31
+			},
+			"dish": "SAT-01",
+			"expected_resources": [
+				3,
+				3
+			],
+			"live_resources": [
+				3,
+				3
+			],
+			"name": "menu_policy_reenable",
+			"page": "satellite",
+			"pass": true,
+			"shell": {
+				"baked": 12,
+				"counts": {
+					"baked": 12
+				},
+				"requested": true,
+				"total": 12
+			},
+			"window": "(1366, 768)"
+		},
+		{
+			"acquisition": {},
+			"coverage": {
+				"baked": 0,
+				"total": 0
+			},
+			"dish": "",
+			"expected_resources": [
+				0,
+				0
+			],
+			"live_resources": [
+				0,
+				0
+			],
+			"name": "leave_SAT",
+			"page": "home",
+			"pass": true,
+			"shell": {
+				"baked": 12,
+				"counts": {
+					"baked": 12
+				},
+				"requested": true,
+				"total": 12
+			},
+			"window": "(1366, 768)"
+		},
+		{
+			"acquisition": {
+				"attempts": 1,
+				"last": {
+					"compact": {
+						"exists_us": 493,
+						"hash_cache_hit": true,
+						"hash_us": 24,
+						"load_us": 21428,
+						"valid": true,
+						"validate_us": 795
+					},
+					"detail": {
+						"exists_us": 388,
+						"hash_cache_hit": true,
+						"hash_us": 25,
+						"load_us": 11179,
+						"valid": true,
+						"validate_us": 540
+					},
+					"static": {
+						"exists_us": 369,
+						"hash_cache_hit": true,
+						"hash_us": 24,
+						"load_us": 33912,
+						"valid": true,
+						"validate_us": 96
+					},
+					"total_us": 71572
+				}
+			},
+			"coverage": {
+				"baked": 31,
+				"compact": {
+					"baked": 11,
+					"counts": {
+						"baked": 11
+					},
+					"total": 11
+				},
+				"detail": {
+					"baked": 13,
+					"counts": {
+						"baked": 13
+					},
+					"roles": {
+						"azimuth": "baked",
+						"condition_0": "baked",
+						"condition_1": "baked",
+						"condition_2": "baked",
+						"condition_3": "baked",
+						"condition_4": "baked",
+						"elevation": "baked",
+						"heat_anti_ice": "baked",
+						"heat_de_ice": "baked",
+						"heat_off": "baked",
+						"noise": "baked",
+						"signal": "baked",
+						"snr": "baked"
+					},
+					"total": 13
+				},
+				"static": {
+					"baked": 7,
+					"counts": {
+						"baked": 7
+					},
+					"total": 7
+				},
+				"total": 31
+			},
+			"dish": "SAT-01",
+			"expected_resources": [
+				3,
+				3
+			],
+			"live_resources": [
+				3,
+				3
+			],
+			"name": "return_SAT",
+			"page": "satellite",
+			"pass": true,
+			"shell": {
+				"baked": 12,
+				"counts": {
+					"baked": 12
+				},
+				"requested": true,
+				"total": 12
+			},
+			"window": "(1366, 768)"
+		}
+	],
+	"complete": true,
+	"cpu": "Intel(R) Pentium(R) CPU N4200 @ 1.10GHz",
+	"display_driver": "Windows",
+	"driver": "opengl3_angle",
+	"engine": "4.7.2-stable (official)",
+	"errors": [],
+	"exported": false,
+	"identity_origin": "source files",
+	"input_route": "viewport pointer / key events",
+	"logical": "(1067.0, 600.0)",
+	"logical_cpus": 4,
+	"max_fps": 0,
+	"os": "Windows",
+	"packed_identity_present": false,
+	"pass": true,
+	"physical": "(1366, 768)",
+	"protocol": "sat-bake-acceptance-v1",
+	"resource_note": "Weak references are Resource objects, not measured VRAM.",
+	"revision": "2da4c1f7585014d102e6e6a9f79f091befd874cb",
+	"run_id": "da9fca31cbb849b494e6d9fc43edb1f0",
+	"schema": 1,
+	"source_identities": {
+		"compact": {
+			"res://project.godot": "f982c4b6bed107e39c9f8d9c5b68e576e763e50cd091b8f903cac0f307c11a18",
+			"res://ui/instrumentation/compact_instrument_button.gd": "3f224f3c8ea63696f9e27d4f8b7e0c38fefa9c1eb6a755bb443950e2653cc746",
+			"res://ui/instrumentation/data_bake_identity.gd": "ce74e7abd0724fbb3d2b879894e0366c0904829f4f0571673c0b0529e0e98ecc",
+			"res://ui/instrumentation/data_baked_profile.gd": "94e1b0777f4bfc2cdbcd02b26b0352deae613e032caf72fe8b61b2c7e382b3fc",
+			"res://ui/instrumentation/data_compact_profile.gd": "b9d151488a7a5f05ecd01fda7ebd17fb200cafa627a5c3207670cbbe8daa5eac",
+			"res://ui/instrumentation/data_compact_replay.gd": "ea8cc31a2537a9deec054aa8667a643d6e5b587f5dcf76a0a164633bed772622",
+			"res://ui/instrumentation/instrument_draw.gd": "3c284d99c24ad9c908c3fa2c0b6133ce0e3ffd8e9b55e9be43b630c805d94032",
+			"res://ui/instrumentation/instrument_typography.gd": "385ca601aa6c779f2597c2e8173623d7edea68dafe1a8730f020b222110d4d40",
+			"res://ui/instrumentation/recessed_screen.gd": "5d0406404fb659979f6f74b2253d5ca9bca65b33c1d3eda47754014c0f17b3a7",
+			"res://ui/instrumentation/sat_bake_controller.gd": "48761138ef2d1a589c6fb695c19b2cb203334bc566a49da869fa82b5de7e1817",
+			"res://ui/instrumentation/sat_compact_cap.gd": "ac02229d87090fa571a3ecf6cdbcc945ef54dee618e192385a563dfa2c8cd9f4",
+			"res://ui/instrumentation/sat_compact_profile.gd": "e87c3264080eb34af1a8de69c97ce6fc14df471ef7752137754f246bd9fbdd7b",
+			"res://ui/instrumentation/shell_baked_profile.gd": "00d96efe0aacde4e43c6b762c16ceb48364b55f3d920d371a38449a64f5fb918",
+			"res://ui/main.gd": "a1b5a12db6200ea742c3e7c8821d0512e557e999d378a6579926800a6056c3d1",
+			"res://ui/mfd_shell.gd": "8243e44e90c24c65a292434b195f32280244a1abf3d7e08e0c8a4bfa9e67db82",
+			"res://ui/palettes.gd": "11b569c15e1247ba40353cbb3896a9eb44a37572c5f81b133866b292dca895bd",
+			"res://ui/presentation_resources.gd": "a9383f7e292fc98df3a7879ebf88f9a5914cd25c080df93ccc7d428c823d4a8a",
+			"res://ui/satellite_page.gd": "49348c435f4abc163a80455c6b82b981547f0892a6a8f6049db2214cf8344442",
+			"res://ui/technical_font.tres": "c3514e65b65d3de188cd411b033e9bcf85e838fd280a72237cce47afc779fbae"
+		},
+		"detail": {
+			"res://project.godot": "f982c4b6bed107e39c9f8d9c5b68e576e763e50cd091b8f903cac0f307c11a18",
+			"res://ui/instrumentation/compact_instrument_button.gd": "3f224f3c8ea63696f9e27d4f8b7e0c38fefa9c1eb6a755bb443950e2653cc746",
+			"res://ui/instrumentation/data_bake_identity.gd": "ce74e7abd0724fbb3d2b879894e0366c0904829f4f0571673c0b0529e0e98ecc",
+			"res://ui/instrumentation/data_baked_profile.gd": "94e1b0777f4bfc2cdbcd02b26b0352deae613e032caf72fe8b61b2c7e382b3fc",
+			"res://ui/instrumentation/data_compact_profile.gd": "b9d151488a7a5f05ecd01fda7ebd17fb200cafa627a5c3207670cbbe8daa5eac",
+			"res://ui/instrumentation/data_compact_replay.gd": "ea8cc31a2537a9deec054aa8667a643d6e5b587f5dcf76a0a164633bed772622",
+			"res://ui/instrumentation/instrument_draw.gd": "3c284d99c24ad9c908c3fa2c0b6133ce0e3ffd8e9b55e9be43b630c805d94032",
+			"res://ui/instrumentation/instrument_typography.gd": "385ca601aa6c779f2597c2e8173623d7edea68dafe1a8730f020b222110d4d40",
+			"res://ui/instrumentation/recessed_screen.gd": "5d0406404fb659979f6f74b2253d5ca9bca65b33c1d3eda47754014c0f17b3a7",
+			"res://ui/instrumentation/sat_bake_controller.gd": "48761138ef2d1a589c6fb695c19b2cb203334bc566a49da869fa82b5de7e1817",
+			"res://ui/instrumentation/sat_compact_cap.gd": "ac02229d87090fa571a3ecf6cdbcc945ef54dee618e192385a563dfa2c8cd9f4",
+			"res://ui/instrumentation/sat_compact_profile.gd": "e87c3264080eb34af1a8de69c97ce6fc14df471ef7752137754f246bd9fbdd7b",
+			"res://ui/instrumentation/sat_detail_profile.gd": "967d626a89c5928d238a2ea10fc4e1e2e6bc6a9b9ca164031f43048a5299c5bf",
+			"res://ui/instrumentation/sat_detail_replay.gd": "e2ba1b78b74245a22cfba12d5a842e319051592b73efcc100da5f112bb289719",
+			"res://ui/instrumentation/sat_static_profile.gd": "3523814496adfed9c467bb9812f2e74b77472002533806ce6d00fdab6144bd39",
+			"res://ui/instrumentation/sat_static_replay.gd": "7fbcf307ca1eaea9b3516322185366f459a2a155246e0640c599efefaf3a520a",
+			"res://ui/instrumentation/shell_baked_profile.gd": "00d96efe0aacde4e43c6b762c16ceb48364b55f3d920d371a38449a64f5fb918",
+			"res://ui/main.gd": "a1b5a12db6200ea742c3e7c8821d0512e557e999d378a6579926800a6056c3d1",
+			"res://ui/mfd_shell.gd": "8243e44e90c24c65a292434b195f32280244a1abf3d7e08e0c8a4bfa9e67db82",
+			"res://ui/palettes.gd": "11b569c15e1247ba40353cbb3896a9eb44a37572c5f81b133866b292dca895bd",
+			"res://ui/presentation_resources.gd": "a9383f7e292fc98df3a7879ebf88f9a5914cd25c080df93ccc7d428c823d4a8a",
+			"res://ui/satellite_page.gd": "49348c435f4abc163a80455c6b82b981547f0892a6a8f6049db2214cf8344442",
+			"res://ui/technical_font.tres": "c3514e65b65d3de188cd411b033e9bcf85e838fd280a72237cce47afc779fbae"
+		},
+		"static": {
+			"res://project.godot": "f982c4b6bed107e39c9f8d9c5b68e576e763e50cd091b8f903cac0f307c11a18",
+			"res://ui/instrumentation/compact_instrument_button.gd": "3f224f3c8ea63696f9e27d4f8b7e0c38fefa9c1eb6a755bb443950e2653cc746",
+			"res://ui/instrumentation/data_bake_identity.gd": "ce74e7abd0724fbb3d2b879894e0366c0904829f4f0571673c0b0529e0e98ecc",
+			"res://ui/instrumentation/data_baked_profile.gd": "94e1b0777f4bfc2cdbcd02b26b0352deae613e032caf72fe8b61b2c7e382b3fc",
+			"res://ui/instrumentation/data_compact_profile.gd": "b9d151488a7a5f05ecd01fda7ebd17fb200cafa627a5c3207670cbbe8daa5eac",
+			"res://ui/instrumentation/data_compact_replay.gd": "ea8cc31a2537a9deec054aa8667a643d6e5b587f5dcf76a0a164633bed772622",
+			"res://ui/instrumentation/instrument_draw.gd": "3c284d99c24ad9c908c3fa2c0b6133ce0e3ffd8e9b55e9be43b630c805d94032",
+			"res://ui/instrumentation/instrument_typography.gd": "385ca601aa6c779f2597c2e8173623d7edea68dafe1a8730f020b222110d4d40",
+			"res://ui/instrumentation/recessed_screen.gd": "5d0406404fb659979f6f74b2253d5ca9bca65b33c1d3eda47754014c0f17b3a7",
+			"res://ui/instrumentation/sat_bake_controller.gd": "48761138ef2d1a589c6fb695c19b2cb203334bc566a49da869fa82b5de7e1817",
+			"res://ui/instrumentation/sat_compact_cap.gd": "ac02229d87090fa571a3ecf6cdbcc945ef54dee618e192385a563dfa2c8cd9f4",
+			"res://ui/instrumentation/sat_compact_profile.gd": "e87c3264080eb34af1a8de69c97ce6fc14df471ef7752137754f246bd9fbdd7b",
+			"res://ui/instrumentation/sat_static_profile.gd": "3523814496adfed9c467bb9812f2e74b77472002533806ce6d00fdab6144bd39",
+			"res://ui/instrumentation/sat_static_replay.gd": "7fbcf307ca1eaea9b3516322185366f459a2a155246e0640c599efefaf3a520a",
+			"res://ui/instrumentation/shell_baked_profile.gd": "00d96efe0aacde4e43c6b762c16ceb48364b55f3d920d371a38449a64f5fb918",
+			"res://ui/main.gd": "a1b5a12db6200ea742c3e7c8821d0512e557e999d378a6579926800a6056c3d1",
+			"res://ui/mfd_shell.gd": "8243e44e90c24c65a292434b195f32280244a1abf3d7e08e0c8a4bfa9e67db82",
+			"res://ui/palettes.gd": "11b569c15e1247ba40353cbb3896a9eb44a37572c5f81b133866b292dca895bd",
+			"res://ui/presentation_resources.gd": "a9383f7e292fc98df3a7879ebf88f9a5914cd25c080df93ccc7d428c823d4a8a",
+			"res://ui/satellite_page.gd": "49348c435f4abc163a80455c6b82b981547f0892a6a8f6049db2214cf8344442",
+			"res://ui/technical_font.tres": "c3514e65b65d3de188cd411b033e9bcf85e838fd280a72237cce47afc779fbae"
+		}
+	},
+	"utc": "2026-12-12T08:43:44"
+}

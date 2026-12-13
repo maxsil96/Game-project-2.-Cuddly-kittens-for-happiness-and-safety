@@ -1,0 +1,243 @@
+﻿{
+    "protocol":  "bake-runner-v1",
+    "complete":  true,
+    "target":  "Laptop",
+    "tier":  "Full",
+    "palette":  "",
+    "banks":  [
+                  "sat_compact",
+                  "sat_static",
+                  "sat_detail",
+                  "data_compact"
+              ],
+    "generated":  false,
+    "preflight_only":  false,
+    "saved_pacing":  false,
+    "stages":  [
+                   {
+                       "name":  "sat_compact_preflight",
+                       "run_id":  "dd7406d2e0184a19abeff0c6e265678b",
+                       "exit_code":  0,
+                       "elapsed_seconds":  1.66,
+                       "manifest":  null,
+                       "cases":  null,
+                       "timing":  null,
+                       "pass":  true
+                   },
+                   {
+                       "name":  "sat_static_preflight",
+                       "run_id":  "d94cac6c1c8d48a5a84d0e0bf8c79004",
+                       "exit_code":  0,
+                       "elapsed_seconds":  1.67,
+                       "manifest":  null,
+                       "cases":  null,
+                       "timing":  null,
+                       "pass":  true
+                   },
+                   {
+                       "name":  "sat_detail_preflight",
+                       "run_id":  "ad647518ded74c3cbe3fab370aa3d1a4",
+                       "exit_code":  0,
+                       "elapsed_seconds":  1.75,
+                       "manifest":  null,
+                       "cases":  null,
+                       "timing":  null,
+                       "pass":  true
+                   },
+                   {
+                       "name":  "data_compact_preflight",
+                       "run_id":  "b5b270ab17484a429ac05f3e9d94ce8d",
+                       "exit_code":  0,
+                       "elapsed_seconds":  1.48,
+                       "manifest":  null,
+                       "cases":  null,
+                       "timing":  null,
+                       "pass":  true
+                   },
+                   {
+                       "name":  "sat_compact_verify",
+                       "run_id":  "d96b3d903ea3410e89b0c5eb202fa40a",
+                       "exit_code":  0,
+                       "elapsed_seconds":  167.44,
+                       "manifest":  "benchmarks\\results\\sat_compact_bake_verify_2026-12-12T08-34-56_6416\\manifest.json",
+                       "cases":  264,
+                       "timing":  {
+                                      "fixture_prepare":  {
+                                                              "calls":  24,
+                                                              "max_us":  1127904,
+                                                              "total_us":  26054732
+                                                          },
+                                      "frame_wait":  {
+                                                         "calls":  816,
+                                                         "max_us":  485042,
+                                                         "total_us":  83903580
+                                                     },
+                                      "framebuffer_readback":  {
+                                                                   "calls":  816,
+                                                                   "max_us":  17329,
+                                                                   "total_us":  7746941
+                                                               },
+                                      "image_format":  {
+                                                           "calls":  816,
+                                                           "max_us":  36,
+                                                           "total_us":  2640
+                                                       },
+                                      "pixel_compare":  {
+                                                            "calls":  264,
+                                                            "max_us":  141545,
+                                                            "total_us":  30167633
+                                                        },
+                                      "report_write":  {
+                                                           "calls":  33,
+                                                           "max_us":  22185,
+                                                           "total_us":  387687
+                                                       }
+                                  },
+                       "pass":  true
+                   },
+                   {
+                       "name":  "sat_static_verify",
+                       "run_id":  "4031361373f746ee915c2b8fdfbebe55",
+                       "exit_code":  0,
+                       "elapsed_seconds":  142.12,
+                       "manifest":  "benchmarks\\results\\sat_static_bake_verify_2026-12-12T08-37-44_9924\\manifest.json",
+                       "cases":  92,
+                       "timing":  {
+                                      "fixed_profile_acquire":  {
+                                                                    "calls":  24,
+                                                                    "max_us":  54662,
+                                                                    "total_us":  1227605
+                                                                },
+                                      "fixture_prepare":  {
+                                                              "calls":  24,
+                                                              "max_us":  1124291,
+                                                              "total_us":  26187029
+                                                          },
+                                      "frame_wait":  {
+                                                         "calls":  324,
+                                                         "max_us":  484138,
+                                                         "total_us":  33639305
+                                                     },
+                                      "framebuffer_readback":  {
+                                                                   "calls":  324,
+                                                                   "max_us":  11855,
+                                                                   "total_us":  3155325
+                                                               },
+                                      "image_format":  {
+                                                           "calls":  324,
+                                                           "max_us":  118,
+                                                           "total_us":  1203
+                                                       },
+                                      "pixel_compare":  {
+                                                            "calls":  92,
+                                                            "max_us":  1497034,
+                                                            "total_us":  59641203
+                                                        },
+                                      "report_write":  {
+                                                           "calls":  12,
+                                                           "max_us":  9279,
+                                                           "total_us":  66854
+                                                       }
+                                  },
+                       "pass":  true
+                   },
+                   {
+                       "name":  "sat_detail_verify",
+                       "run_id":  "0f28a07082ea4364971c816c50bf53ca",
+                       "exit_code":  0,
+                       "elapsed_seconds":  146.61,
+                       "manifest":  "benchmarks\\results\\sat_detail_bake_verify_2026-12-12T08-40-06_8480\\manifest.json",
+                       "cases":  316,
+                       "timing":  {
+                                      "fixed_profile_acquire":  {
+                                                                    "calls":  48,
+                                                                    "max_us":  67844,
+                                                                    "total_us":  2765092
+                                                                },
+                                      "fixture_prepare":  {
+                                                              "calls":  24,
+                                                              "max_us":  1105103,
+                                                              "total_us":  25957721
+                                                          },
+                                      "frame_wait":  {
+                                                         "calls":  1080,
+                                                         "max_us":  460870,
+                                                         "total_us":  77433164
+                                                     },
+                                      "framebuffer_readback":  {
+                                                                   "calls":  1080,
+                                                                   "max_us":  12344,
+                                                                   "total_us":  10285405
+                                                               },
+                                      "image_format":  {
+                                                           "calls":  1080,
+                                                           "max_us":  18,
+                                                           "total_us":  3565
+                                                       },
+                                      "pixel_compare":  {
+                                                            "calls":  316,
+                                                            "max_us":  34857,
+                                                            "total_us":  8444184
+                                                        },
+                                      "report_write":  {
+                                                           "calls":  40,
+                                                           "max_us":  63991,
+                                                           "total_us":  1333475
+                                                       }
+                                  },
+                       "pass":  true
+                   },
+                   {
+                       "name":  "data_compact_verify",
+                       "run_id":  "64c114d965fc425b95638fedeb41d3f9",
+                       "exit_code":  0,
+                       "elapsed_seconds":  72.25,
+                       "manifest":  "benchmarks\\results\\data_bake_compact_verify_2026-12-12T08-42-32_12248\\manifest.json",
+                       "cases":  192,
+                       "timing":  {
+                                      "fixture_prepare":  {
+                                                              "calls":  16,
+                                                              "max_us":  226148,
+                                                              "total_us":  3191383
+                                                          },
+                                      "frame_wait":  {
+                                                         "calls":  596,
+                                                         "max_us":  247945,
+                                                         "total_us":  36055434
+                                                     },
+                                      "framebuffer_readback":  {
+                                                                   "calls":  528,
+                                                                   "max_us":  11917,
+                                                                   "total_us":  5282944
+                                                               },
+                                      "image_format":  {
+                                                           "calls":  528,
+                                                           "max_us":  26,
+                                                           "total_us":  1667
+                                                       },
+                                      "pixel_compare":  {
+                                                            "calls":  176,
+                                                            "max_us":  59848,
+                                                            "total_us":  9233762
+                                                        },
+                                      "report_write":  {
+                                                           "calls":  24,
+                                                           "max_us":  28775,
+                                                           "total_us":  377406
+                                                       }
+                                  },
+                       "pass":  true
+                   },
+                   {
+                       "name":  "sat_acceptance",
+                       "run_id":  "da9fca31cbb849b494e6d9fc43edb1f0",
+                       "exit_code":  0,
+                       "elapsed_seconds":  28.38,
+                       "manifest":  "benchmarks\\results\\sat_bake_acceptance_2026-12-12T08-43-44_4476\\manifest.json",
+                       "cases":  25,
+                       "timing":  null,
+                       "pass":  true
+                   }
+               ],
+    "error":  ""
+}

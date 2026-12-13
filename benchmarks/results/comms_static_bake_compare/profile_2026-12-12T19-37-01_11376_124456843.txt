@@ -1,0 +1,23 @@
+MERIDIAN // SHARED GRAPHICS COMPARISON
+Protocol: comms-static-compare-v1 / revision: 2f55de89cab3ada2720d07f68802d9a6fc082574 / host: Intel(R) Pentium(R) CPU N4200 @ 1.10GHz / GPU: ANGLE (Intel, Intel(R) HD Graphics 505 (0x00005A84) Direct3D11 vs_5_0 ps_5_0, D3D11-30.0.101.1003)
+Window: (1366, 768) / cap: 0 / VSync: 0 / palette: amber
+Interrupted: false / 
+Two reversed-order passes; 2 s warmup / 10 s measurement. Frozen suspends simulation and publications, not rendering.
+PAGE | PASS | FROZEN | FPS | p50/p95/p99/max ms | simulated s / publications | draws / primitives
+communications | 1 | false | 32.06 | 29.91 / 38.42 / 59.21 / 62.51 | 4 / 4 | 428.0 / 6457.0
+communications | 1 | false | 34.91 | 27.73 / 30.55 / 53.24 / 61.93 | 4 / 4 | 393.0 / 6306.0
+communications | 1 | true | 33.53 | 29.68 / 31.73 / 33.26 / 33.30 | 0 / 0 | 419.0 / 6103.0
+communications | 1 | true | 37.03 | 26.85 / 28.98 / 30.13 / 31.02 | 0 / 0 | 384.0 / 5952.0
+communications | 1 | false | 31.57 | 30.39 / 40.77 / 54.55 / 62.82 | 4 / 4 | 433.0 / 6483.0
+communications | 1 | false | 34.69 | 27.95 / 32.33 / 50.20 / 61.25 | 4 / 4 | 398.0 / 6332.0
+communications | 1 | true | 32.15 | 30.86 / 33.48 / 41.51 / 50.71 | 0 / 0 | 424.0 / 6129.0
+communications | 1 | true | 34.67 | 27.42 / 41.40 / 41.68 / 43.80 | 0 / 0 | 389.0 / 5978.0
+communications | 2 | true | 35.85 | 27.74 / 29.80 / 31.86 / 35.12 | 0 / 0 | 389.0 / 5978.0
+communications | 2 | true | 32.59 | 30.45 / 32.69 / 35.18 / 35.21 | 0 / 0 | 424.0 / 6129.0
+communications | 2 | false | 34.56 | 28.06 / 30.61 / 51.44 / 60.73 | 4 / 4 | 398.0 / 6332.0
+communications | 2 | false | 31.80 | 30.53 / 33.79 / 52.08 / 62.12 | 4 / 4 | 433.0 / 6483.0
+communications | 2 | true | 36.80 | 27.18 / 28.95 / 29.61 / 29.73 | 0 / 0 | 384.0 / 5952.0
+communications | 2 | true | 33.17 | 29.87 / 33.21 / 36.53 / 43.19 | 0 / 0 | 419.0 / 6103.0
+communications | 2 | false | 34.71 | 27.91 / 30.51 / 50.47 / 63.27 | 4 / 4 | 393.0 / 6306.0
+communications | 2 | false | 29.05 | 31.39 / 46.31 / 61.07 / 63.73 | 4 / 4 | 428.0 / 6457.0
+Viewport counters are not GPU timings. Compare same page/mode and both repetitions across branches; branch-local installed equipment differs.

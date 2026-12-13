@@ -165,7 +165,7 @@ static func outside_bank_matches(image: Image, backdrop: Image, crops: Array[Rec
 	return masked.get_data() == backdrop.get_data()
 
 # Deterministic shelf packing with two pixels reserved around every region.
-static func pack_sizes(sizes: Array[Vector2i]) -> Dictionary:
+static func pack_sizes(sizes: Array[Vector2i], page_width: int = PAGE_WIDTH, page_height: int = PAGE_HEIGHT) -> Dictionary:
 	var regions: Array[Rect2i] = []
 	var x := 0
 	var y := 0
@@ -173,13 +173,13 @@ static func pack_sizes(sizes: Array[Vector2i]) -> Dictionary:
 	var used_width := 0
 	for extent in sizes:
 		var padded := extent + Vector2i(PAD*2,PAD*2)
-		if padded.x > PAGE_WIDTH or padded.y > PAGE_HEIGHT or extent.x <= 0 or extent.y <= 0:
+		if padded.x > page_width or padded.y > page_height or extent.x <= 0 or extent.y <= 0:
 			return {}
-		if x+padded.x > PAGE_WIDTH:
+		if x+padded.x > page_width:
 			x = 0
 			y += row_height
 			row_height = 0
-		if y+padded.y > PAGE_HEIGHT:
+		if y+padded.y > page_height:
 			return {}
 		regions.append(Rect2i(Vector2i(x+PAD,y+PAD),extent))
 		x += padded.x

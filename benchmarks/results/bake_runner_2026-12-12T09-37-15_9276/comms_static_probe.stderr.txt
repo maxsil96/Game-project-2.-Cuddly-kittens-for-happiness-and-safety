@@ -1,0 +1,9 @@
+WARNING: Your video card drivers are known to have low quality OpenGL 3.3 support, switching to ANGLE.
+   at: DisplayServerWindows (platform/windows/display_server_windows.cpp:8229)
+ERROR: Single-owner replay rejected: amber / standard / routes / Framebuffer/coverage mismatch
+   at: push_error (core/variant/variant_utility.cpp:1023)
+   GDScript backtrace (most recent call first):
+       [0] _finish (res://tests/comms_static_bake_diagnostic.gd:101)
+       [1] _run (res://tests/comms_static_bake_diagnostic.gd:391)
+       [2] _compare (res://tests/comms_static_bake_diagnostic.gd:319)
+       [3] _capture (res://tests/comms_static_bake_diagnostic.gd:119)

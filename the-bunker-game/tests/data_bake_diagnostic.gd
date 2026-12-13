@@ -2,6 +2,8 @@ extends Control
 ## Native-window cartridge-only developer capture. Real application, real
 ## archive fixture, no synthetic approximation of shelf layout or backing.
 const Shared = preload("res://tests/shared_graphics_compare.gd")
+const BakeRun = preload("res://tests/bake_diagnostic_run.gd")
+var _timing := BakeRun.new()
 const Generator = preload("res://tests/shell_bake_generate.gd")
 const Profile = preload("res://ui/instrumentation/data_baked_profile.gd")
 const DataPage = preload("res://ui/data_page.gd")
@@ -41,11 +43,15 @@ func _ready() -> void:
 	_report.merge({"protocol":_diagnostic_protocol(),
 		"driver":_driver, "gpu":RenderingServer.get_video_adapter_name(), "complete":false,
 		"profiles":[], "inventory":[], "cases":[], "compact_inventory":[], "sources":Profile.source_hashes()})
+	var selection_error := _timing.configure(_diagnostic_kind() in ["verify","compact_verify"],P.IDS)
 	if DirAccess.make_dir_recursive_absolute(_output) != OK:
 		_fail("Cannot create report directory")
 		return
 	if _report.sources.is_empty():
 		_fail("Source fingerprint inventory unavailable")
+		return
+	if not selection_error.is_empty():
+		_fail(selection_error)
 		return
 	_fixture = Shared.new()
 	_fixture.test_mode = true
@@ -54,6 +60,8 @@ func _ready() -> void:
 	_fixture.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	_fixture.set_process_input(false)
 	_fixture.app.preferences.show_fps = false
+	_fixture.app.shell.set_fps_overlay_enabled(false)
+	_timing.configure_fixture(_fixture.app,_report)
 	# No incidental pointer interaction during synthetic appearance captures.
 	get_viewport().gui_disable_input = true
 	await get_tree().create_timer(1.0).timeout
@@ -62,6 +70,9 @@ func _ready() -> void:
 	_report["physical"] = str(_physical)
 	_report["logical"] = str(_logical)
 	_report["projection"] = str(get_viewport().get_final_transform())
+	if not _timing.target_matches(_driver,_physical,_logical):
+		_fail("Actual display/driver differs from requested native target")
+		return
 	if _physical not in Generator.TARGETS or _logical != Vector2(Generator.logical_size(_physical)):
 		_fail("Set the actual supported native fullscreen resolution in CONFIG first")
 		return
@@ -72,16 +83,16 @@ func _ready() -> void:
 
 func _input(event: InputEvent) -> void:
 	if event is InputEventKey and event.pressed and not event.echo and event.keycode == KEY_ESCAPE:
+		if not _complete:
+			_report["interrupted"] = true
+			_write_report(true)
 		get_tree().quit(0 if _complete else 2)
 
-func _write_report() -> void:
-	var file := FileAccess.open(_output.path_join("manifest.json"), FileAccess.WRITE)
-	if file != null:
-		file.store_string(JSON.stringify(_report, "\t"))
-		file.close()
+func _write_report(force: bool = false) -> void:
+	_timing.checkpoint(_report,_output.path_join("manifest.json"),force)
 
 func _finish(message: String) -> void:
-	_write_report()
+	_write_report(true)
 	var backdrop := ColorRect.new()
 	backdrop.color = Color("#15110b")
 	add_child(backdrop)
@@ -95,6 +106,8 @@ func _finish(message: String) -> void:
 	backdrop.add_child(label)
 	label.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	get_viewport().gui_disable_input = false
+	if _timing.auto_exit:
+		get_tree().quit(0 if _complete else 2)
 
 func _fail(reason: String) -> void:
 	_report["error"] = reason
@@ -102,21 +115,29 @@ func _fail(reason: String) -> void:
 	push_error(reason)
 
 func _settle(frames: int = 4) -> void:
+	var begin := Time.get_ticks_usec()
 	for i in range(frames):
 		await get_tree().process_frame
 	await RenderingServer.frame_post_draw
+	_timing.record("frame_wait",begin)
 
 func _capture(frames: int = 4) -> Image:
 	await _settle(frames)
+	var begin := Time.get_ticks_usec()
 	var image := get_viewport().get_texture().get_image()
+	_timing.record("framebuffer_readback",begin)
 	if image == null or image.is_empty() or image.get_size() != _physical or get_window().size != _physical or get_viewport_rect().size != _logical:
 		return null
+	begin = Time.get_ticks_usec()
 	image.convert(Image.FORMAT_RGBA8)
+	_timing.record("image_format",begin)
 	return image
 
 func _prepare(palette: String, context: String) -> bool:
 	_fixture.app.preferences.palette = palette
-	var reason := _fixture.prepare_case({"page":context, "rate":1, "frozen":true})
+	var begin := Time.get_ticks_usec()
+	var reason := _fixture.prepare_case({"page":context, "rate":1, "frozen":true},_timing.record_fixture)
+	_timing.record("fixture_prepare",begin)
 	if not reason.is_empty():
 		_report["fixture_error"] = reason
 		return false
@@ -155,16 +176,7 @@ static func same_geometry(a: Dictionary, b: Dictionary) -> bool:
 # Compare the actual full-viewport captures; no omitted outside regions.
 # Inside the cartridge crop use the established one-channel-level tolerance.
 static func crop_delta(a: Image, b: Image, crop: Rect2i) -> int:
-	if a == null or b == null or a.get_size() != b.get_size() or not Rect2i(Vector2i.ZERO, a.get_size()).encloses(crop):
-		return 256
-	var left := a.get_region(crop).get_data()
-	var right := b.get_region(crop).get_data()
-	if left.size() != right.size():
-		return 256
-	var worst := 0
-	for i in range(left.size()):
-		worst = maxi(worst, absi(int(left[i]) - int(right[i])))
-	return worst
+	return BakeRun.crop_delta(a,b,crop)
 
 static func uniform_backing(image: Image, crop: Rect2i, expected: Color) -> bool:
 	var sample := image.get_region(crop)
@@ -368,20 +380,22 @@ func _verify(palette: String, entries: Dictionary) -> bool:
 		for visual in FULL_STATES:
 			_view.set_cartridge_baking(false)
 			_view.set_cartridge_capture("full", visual)
-			var reference := await _capture()
+			var reference := await _capture(_timing.comparison_frames)
 			if reference == null or _view.cartridge_bake_status().baked != 0:
 				return false
 			_view.set_cartridge_baking(true)
 			var first := await _capture(1)
 			var first_status := _view.cartridge_bake_status()
-			var settled := await _capture()
+			var settled := await _capture(_timing.comparison_frames)
 			var status := _view.cartridge_bake_status()
+			var compare_begin := Time.get_ticks_usec()
 			var first_max := 0
 			var settled_max := 0
 			for crop in crops:
-				first_max = maxi(first_max, crop_delta(reference, first, crop))
-				settled_max = maxi(settled_max, crop_delta(reference, settled, crop))
+				first_max = maxi(first_max, _timing.compare_crop(reference, first, crop))
+				settled_max = maxi(settled_max, _timing.compare_crop(reference, settled, crop))
 			var outside := Generator.outside_bank_matches(settled, reference, crops) and Generator.outside_bank_matches(first, reference, crops)
+			_timing.record("pixel_compare",compare_begin)
 			var row := {"palette":palette, "context":context, "visual":visual,
 				"first_coverage":first_status, "settled_coverage":status,
 				"first_max_delta":first_max, "settled_max_delta":settled_max, "outside_exact":outside}
@@ -423,7 +437,7 @@ func _verify(palette: String, entries: Dictionary) -> bool:
 	return true
 
 func _run() -> void:
-	for palette in P.IDS:
+	for palette in _timing.selected_palettes(P.IDS):
 		print("DATA BAKE: ", palette, " / ", "verify" if verify_only else "generate")
 		var entries := await _inventory(palette)
 		_write_report()
@@ -439,6 +453,6 @@ func _run() -> void:
 		if not passed:
 			_fail("Cartridge " + ("verification" if verify_only else "generation") + " rejected: " + palette)
 			return
-	_report["complete"] = _report.profiles.size() == P.IDS.size()
+	_report["complete"] = _report.profiles.size() == _timing.selected_palettes(P.IDS).size()
 	_complete = _report.complete
 	_finish("DATA BAKE " + ("VERIFICATION" if verify_only else "GENERATION") + " COMPLETE")

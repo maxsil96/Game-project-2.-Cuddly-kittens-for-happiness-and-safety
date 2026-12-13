@@ -1,0 +1,668 @@
+﻿{
+    "protocol":  "bake-runner-v1",
+    "complete":  true,
+    "target":  "Desktop",
+    "tier":  "Full",
+    "palette":  "",
+    "banks":  [
+                  "sat_compact",
+                  "sat_static",
+                  "sat_detail"
+              ],
+    "generated":  true,
+    "preflight_only":  false,
+    "saved_pacing":  false,
+    "compare_tooling":  false,
+    "comparison_frames":  4,
+    "pixel_compare_policy":  "chunked",
+    "stages":  [
+                   {
+                       "name":  "sat_compact_generate",
+                       "run_id":  "84d6a9f0d2b1438b916ea60928b9aef2",
+                       "exit_code":  0,
+                       "elapsed_seconds":  33.46,
+                       "process_seconds":  33.2831933,
+                       "output_seconds":  0.0095081999999990785,
+                       "manifest_seconds":  0.1332412000000005,
+                       "validation_seconds":  0.027944599999997877,
+                       "diagnostic_seconds":  29.103341,
+                       "manifest":  "benchmarks\\results\\sat_compact_bake_generate_2026-12-12T09-13-59_13664\\manifest.json",
+                       "cases":  264,
+                       "timing":  {
+                                      "fixture_prepare":  {
+                                                              "calls":  48,
+                                                              "max_us":  237695,
+                                                              "total_us":  9982218
+                                                          },
+                                      "frame_wait":  {
+                                                         "calls":  984,
+                                                         "max_us":  44475,
+                                                         "total_us":  4444452
+                                                     },
+                                      "framebuffer_readback":  {
+                                                                   "calls":  984,
+                                                                   "max_us":  9335,
+                                                                   "total_us":  5062102
+                                                               },
+                                      "image_format":  {
+                                                           "calls":  984,
+                                                           "max_us":  5,
+                                                           "total_us":  1387
+                                                       },
+                                      "pixel_compare":  {
+                                                            "calls":  264,
+                                                            "max_us":  36015,
+                                                            "total_us":  6069723
+                                                        },
+                                      "report_write":  {
+                                                           "calls":  33,
+                                                           "max_us":  7141,
+                                                           "total_us":  116290
+                                                       }
+                                  },
+                       "fixture_breakdown":  {
+                                                 "configure_context":  {
+                                                                           "calls":  48,
+                                                                           "max_us":  27,
+                                                                           "total_us":  729
+                                                                       },
+                                                 "construct_station":  {
+                                                                           "calls":  48,
+                                                                           "max_us":  70086,
+                                                                           "total_us":  3019728
+                                                                       },
+                                                 "finalize_context":  {
+                                                                          "calls":  48,
+                                                                          "max_us":  43,
+                                                                          "total_us":  1116
+                                                                      },
+                                                 "release_previous":  {
+                                                                          "calls":  48,
+                                                                          "max_us":  33,
+                                                                          "total_us":  422
+                                                                      },
+                                                 "render_workspace":  {
+                                                                          "calls":  48,
+                                                                          "max_us":  29938,
+                                                                          "total_us":  966203
+                                                                      },
+                                                 "reset_workspaces":  {
+                                                                          "calls":  48,
+                                                                          "max_us":  8386,
+                                                                          "total_us":  256304
+                                                                      },
+                                                 "restore_station":  {
+                                                                         "calls":  48,
+                                                                         "max_us":  151890,
+                                                                         "total_us":  5707311
+                                                                     },
+                                                 "validate_station":  {
+                                                                          "calls":  48,
+                                                                          "max_us":  1005,
+                                                                          "total_us":  28468
+                                                                      }
+                                             },
+                       "pass":  true
+                   },
+                   {
+                       "name":  "sat_compact_import",
+                       "run_id":  "5d7705b6b83641328fd2ec5780cc909c",
+                       "exit_code":  0,
+                       "elapsed_seconds":  8.46,
+                       "process_seconds":  8.456173999999999,
+                       "output_seconds":  0.0013756000000011426,
+                       "manifest_seconds":  null,
+                       "validation_seconds":  0.0062139999999999418,
+                       "diagnostic_seconds":  null,
+                       "manifest":  null,
+                       "cases":  null,
+                       "timing":  null,
+                       "fixture_breakdown":  null,
+                       "pass":  true
+                   },
+                   {
+                       "name":  "sat_compact_preflight",
+                       "run_id":  "7992faac188e44278ab22153107d6918",
+                       "exit_code":  0,
+                       "elapsed_seconds":  0.37,
+                       "process_seconds":  0.3604676,
+                       "output_seconds":  0.0016728999999999772,
+                       "manifest_seconds":  null,
+                       "validation_seconds":  0.012134800000000001,
+                       "diagnostic_seconds":  null,
+                       "manifest":  null,
+                       "cases":  null,
+                       "timing":  null,
+                       "fixture_breakdown":  null,
+                       "pass":  true
+                   },
+                   {
+                       "name":  "sat_compact_verify",
+                       "run_id":  "9f38d6d21fdd4de3bd05c6c0ec549cd4",
+                       "exit_code":  0,
+                       "elapsed_seconds":  25.17,
+                       "process_seconds":  25.0964208,
+                       "output_seconds":  0.0016600999999987209,
+                       "manifest_seconds":  0.048989200000001176,
+                       "validation_seconds":  0.022189000000000902,
+                       "diagnostic_seconds":  20.838125,
+                       "manifest":  "benchmarks\\results\\sat_compact_bake_verify_2026-12-12T09-14-42_10036\\manifest.json",
+                       "cases":  264,
+                       "timing":  {
+                                      "fixture_prepare":  {
+                                                              "calls":  24,
+                                                              "max_us":  219906,
+                                                              "total_us":  5120686
+                                                          },
+                                      "frame_wait":  {
+                                                         "calls":  816,
+                                                         "max_us":  31715,
+                                                         "total_us":  3256889
+                                                     },
+                                      "framebuffer_readback":  {
+                                                                   "calls":  816,
+                                                                   "max_us":  50189,
+                                                                   "total_us":  4245617
+                                                               },
+                                      "image_format":  {
+                                                           "calls":  816,
+                                                           "max_us":  310,
+                                                           "total_us":  1524
+                                                       },
+                                      "pixel_compare":  {
+                                                            "calls":  264,
+                                                            "max_us":  30712,
+                                                            "total_us":  6166886
+                                                        },
+                                      "report_write":  {
+                                                           "calls":  33,
+                                                           "max_us":  6615,
+                                                           "total_us":  118709
+                                                       }
+                                  },
+                       "fixture_breakdown":  {
+                                                 "configure_context":  {
+                                                                           "calls":  24,
+                                                                           "max_us":  28,
+                                                                           "total_us":  392
+                                                                       },
+                                                 "construct_station":  {
+                                                                           "calls":  24,
+                                                                           "max_us":  74940,
+                                                                           "total_us":  1556475
+                                                                       },
+                                                 "finalize_context":  {
+                                                                          "calls":  24,
+                                                                          "max_us":  30,
+                                                                          "total_us":  550
+                                                                      },
+                                                 "release_previous":  {
+                                                                          "calls":  24,
+                                                                          "max_us":  17,
+                                                                          "total_us":  213
+                                                                      },
+                                                 "render_workspace":  {
+                                                                          "calls":  24,
+                                                                          "max_us":  23471,
+                                                                          "total_us":  471786
+                                                                      },
+                                                 "reset_workspaces":  {
+                                                                          "calls":  24,
+                                                                          "max_us":  8316,
+                                                                          "total_us":  135021
+                                                                      },
+                                                 "restore_station":  {
+                                                                         "calls":  24,
+                                                                         "max_us":  129095,
+                                                                         "total_us":  2940710
+                                                                     },
+                                                 "validate_station":  {
+                                                                          "calls":  24,
+                                                                          "max_us":  697,
+                                                                          "total_us":  14586
+                                                                      }
+                                             },
+                       "pass":  true
+                   },
+                   {
+                       "name":  "sat_static_generate",
+                       "run_id":  "624043e242784c758f7506c299eb3290",
+                       "exit_code":  0,
+                       "elapsed_seconds":  28.61,
+                       "process_seconds":  28.5750338,
+                       "output_seconds":  0.0039808999999984,
+                       "manifest_seconds":  0.027644900000002082,
+                       "validation_seconds":  0.0034662999999994781,
+                       "diagnostic_seconds":  24.421039,
+                       "manifest":  "benchmarks\\results\\sat_static_bake_generate_2026-12-12T09-15-07_5408\\manifest.json",
+                       "cases":  92,
+                       "timing":  {
+                                      "fixed_profile_acquire":  {
+                                                                    "calls":  48,
+                                                                    "max_us":  22041,
+                                                                    "total_us":  927178
+                                                                },
+                                      "fixture_prepare":  {
+                                                              "calls":  48,
+                                                              "max_us":  221201,
+                                                              "total_us":  10134550
+                                                          },
+                                      "frame_wait":  {
+                                                         "calls":  576,
+                                                         "max_us":  30580,
+                                                         "total_us":  2659265
+                                                     },
+                                      "framebuffer_readback":  {
+                                                                   "calls":  576,
+                                                                   "max_us":  9405,
+                                                                   "total_us":  2801111
+                                                               },
+                                      "image_format":  {
+                                                           "calls":  576,
+                                                           "max_us":  6,
+                                                           "total_us":  762
+                                                       },
+                                      "pixel_compare":  {
+                                                            "calls":  92,
+                                                            "max_us":  92175,
+                                                            "total_us":  4167500
+                                                        },
+                                      "report_write":  {
+                                                           "calls":  12,
+                                                           "max_us":  3462,
+                                                           "total_us":  23082
+                                                       }
+                                  },
+                       "fixture_breakdown":  {
+                                                 "configure_context":  {
+                                                                           "calls":  48,
+                                                                           "max_us":  29,
+                                                                           "total_us":  739
+                                                                       },
+                                                 "construct_station":  {
+                                                                           "calls":  48,
+                                                                           "max_us":  72908,
+                                                                           "total_us":  3093371
+                                                                       },
+                                                 "finalize_context":  {
+                                                                          "calls":  48,
+                                                                          "max_us":  84,
+                                                                          "total_us":  1209
+                                                                      },
+                                                 "release_previous":  {
+                                                                          "calls":  48,
+                                                                          "max_us":  15,
+                                                                          "total_us":  330
+                                                                      },
+                                                 "render_workspace":  {
+                                                                          "calls":  48,
+                                                                          "max_us":  23168,
+                                                                          "total_us":  943218
+                                                                      },
+                                                 "reset_workspaces":  {
+                                                                          "calls":  48,
+                                                                          "max_us":  7279,
+                                                                          "total_us":  259830
+                                                                      },
+                                                 "restore_station":  {
+                                                                         "calls":  48,
+                                                                         "max_us":  127251,
+                                                                         "total_us":  5803785
+                                                                     },
+                                                 "validate_station":  {
+                                                                          "calls":  48,
+                                                                          "max_us":  1152,
+                                                                          "total_us":  30164
+                                                                      }
+                                             },
+                       "pass":  true
+                   },
+                   {
+                       "name":  "sat_static_import",
+                       "run_id":  "f0e44450e21b4340961341f57c11e93e",
+                       "exit_code":  0,
+                       "elapsed_seconds":  7.52,
+                       "process_seconds":  7.5147279,
+                       "output_seconds":  0.0012322000000004607,
+                       "manifest_seconds":  null,
+                       "validation_seconds":  0.00071909999999952845,
+                       "diagnostic_seconds":  null,
+                       "manifest":  null,
+                       "cases":  null,
+                       "timing":  null,
+                       "fixture_breakdown":  null,
+                       "pass":  true
+                   },
+                   {
+                       "name":  "sat_static_preflight",
+                       "run_id":  "f5d69b2b7dd44f7f9162cca0b7f6a0d7",
+                       "exit_code":  0,
+                       "elapsed_seconds":  0.55,
+                       "process_seconds":  0.5416465,
+                       "output_seconds":  0.0015387999999999513,
+                       "manifest_seconds":  null,
+                       "validation_seconds":  0.0057572000000000179,
+                       "diagnostic_seconds":  null,
+                       "manifest":  null,
+                       "cases":  null,
+                       "timing":  null,
+                       "fixture_breakdown":  null,
+                       "pass":  true
+                   },
+                   {
+                       "name":  "sat_static_verify",
+                       "run_id":  "5d31f0ee27e04186b900a96fb3a97ca2",
+                       "exit_code":  0,
+                       "elapsed_seconds":  18.85,
+                       "process_seconds":  18.8313036,
+                       "output_seconds":  0.001496200000001835,
+                       "manifest_seconds":  0.012834500000000304,
+                       "validation_seconds":  0.0043144000000019389,
+                       "diagnostic_seconds":  14.624133,
+                       "manifest":  "benchmarks\\results\\sat_static_bake_verify_2026-12-12T09-15-43_19712\\manifest.json",
+                       "cases":  92,
+                       "timing":  {
+                                      "fixed_profile_acquire":  {
+                                                                    "calls":  24,
+                                                                    "max_us":  22356,
+                                                                    "total_us":  465063
+                                                                },
+                                      "fixture_prepare":  {
+                                                              "calls":  24,
+                                                              "max_us":  228900,
+                                                              "total_us":  5128920
+                                                          },
+                                      "frame_wait":  {
+                                                         "calls":  324,
+                                                         "max_us":  35866,
+                                                         "total_us":  1438472
+                                                     },
+                                      "framebuffer_readback":  {
+                                                                   "calls":  324,
+                                                                   "max_us":  8491,
+                                                                   "total_us":  1689896
+                                                               },
+                                      "image_format":  {
+                                                           "calls":  324,
+                                                           "max_us":  3,
+                                                           "total_us":  450
+                                                       },
+                                      "pixel_compare":  {
+                                                            "calls":  92,
+                                                            "max_us":  92907,
+                                                            "total_us":  4193356
+                                                        },
+                                      "report_write":  {
+                                                           "calls":  12,
+                                                           "max_us":  3864,
+                                                           "total_us":  23148
+                                                       }
+                                  },
+                       "fixture_breakdown":  {
+                                                 "configure_context":  {
+                                                                           "calls":  24,
+                                                                           "max_us":  30,
+                                                                           "total_us":  415
+                                                                       },
+                                                 "construct_station":  {
+                                                                           "calls":  24,
+                                                                           "max_us":  68914,
+                                                                           "total_us":  1550475
+                                                                       },
+                                                 "finalize_context":  {
+                                                                          "calls":  24,
+                                                                          "max_us":  47,
+                                                                          "total_us":  581
+                                                                      },
+                                                 "release_previous":  {
+                                                                          "calls":  24,
+                                                                          "max_us":  16,
+                                                                          "total_us":  177
+                                                                      },
+                                                 "render_workspace":  {
+                                                                          "calls":  24,
+                                                                          "max_us":  32755,
+                                                                          "total_us":  500933
+                                                                      },
+                                                 "reset_workspaces":  {
+                                                                          "calls":  24,
+                                                                          "max_us":  7009,
+                                                                          "total_us":  133893
+                                                                      },
+                                                 "restore_station":  {
+                                                                         "calls":  24,
+                                                                         "max_us":  133396,
+                                                                         "total_us":  2926393
+                                                                     },
+                                                 "validate_station":  {
+                                                                          "calls":  24,
+                                                                          "max_us":  1243,
+                                                                          "total_us":  15109
+                                                                      }
+                                             },
+                       "pass":  true
+                   },
+                   {
+                       "name":  "sat_detail_generate",
+                       "run_id":  "b51e185781f844e2aedca812181f5191",
+                       "exit_code":  0,
+                       "elapsed_seconds":  40.58,
+                       "process_seconds":  40.4855762,
+                       "output_seconds":  0.0015233000000023367,
+                       "manifest_seconds":  0.082683000000002949,
+                       "validation_seconds":  0.011070699999997657,
+                       "diagnostic_seconds":  36.189742,
+                       "manifest":  "benchmarks\\results\\sat_detail_bake_generate_2026-12-12T09-16-02_14396\\manifest.json",
+                       "cases":  316,
+                       "timing":  {
+                                      "fixed_profile_acquire":  {
+                                                                    "calls":  96,
+                                                                    "max_us":  41140,
+                                                                    "total_us":  2758720
+                                                                },
+                                      "fixture_prepare":  {
+                                                              "calls":  48,
+                                                              "max_us":  255616,
+                                                              "total_us":  10303483
+                                                          },
+                                      "frame_wait":  {
+                                                         "calls":  1800,
+                                                         "max_us":  31863,
+                                                         "total_us":  6623440
+                                                     },
+                                      "framebuffer_readback":  {
+                                                                   "calls":  1800,
+                                                                   "max_us":  8461,
+                                                                   "total_us":  8228027
+                                                               },
+                                      "image_format":  {
+                                                           "calls":  1800,
+                                                           "max_us":  9,
+                                                           "total_us":  2530
+                                                       },
+                                      "pixel_compare":  {
+                                                            "calls":  316,
+                                                            "max_us":  20644,
+                                                            "total_us":  3968410
+                                                        },
+                                      "report_write":  {
+                                                           "calls":  40,
+                                                           "max_us":  20115,
+                                                           "total_us":  396166
+                                                       }
+                                  },
+                       "fixture_breakdown":  {
+                                                 "configure_context":  {
+                                                                           "calls":  48,
+                                                                           "max_us":  25,
+                                                                           "total_us":  777
+                                                                       },
+                                                 "construct_station":  {
+                                                                           "calls":  48,
+                                                                           "max_us":  107665,
+                                                                           "total_us":  3131099
+                                                                       },
+                                                 "finalize_context":  {
+                                                                          "calls":  48,
+                                                                          "max_us":  55,
+                                                                          "total_us":  1167
+                                                                      },
+                                                 "release_previous":  {
+                                                                          "calls":  48,
+                                                                          "max_us":  16,
+                                                                          "total_us":  338
+                                                                      },
+                                                 "render_workspace":  {
+                                                                          "calls":  48,
+                                                                          "max_us":  22775,
+                                                                          "total_us":  958749
+                                                                      },
+                                                 "reset_workspaces":  {
+                                                                          "calls":  48,
+                                                                          "max_us":  7127,
+                                                                          "total_us":  264367
+                                                                      },
+                                                 "restore_station":  {
+                                                                         "calls":  48,
+                                                                         "max_us":  148249,
+                                                                         "total_us":  5913522
+                                                                     },
+                                                 "validate_station":  {
+                                                                          "calls":  48,
+                                                                          "max_us":  1102,
+                                                                          "total_us":  31531
+                                                                      }
+                                             },
+                       "pass":  true
+                   },
+                   {
+                       "name":  "sat_detail_import",
+                       "run_id":  "00042c9f168c4f94b4e2af7017827b69",
+                       "exit_code":  0,
+                       "elapsed_seconds":  7.34,
+                       "process_seconds":  7.3372139,
+                       "output_seconds":  0.0013201999999994385,
+                       "manifest_seconds":  null,
+                       "validation_seconds":  0.000861099999999837,
+                       "diagnostic_seconds":  null,
+                       "manifest":  null,
+                       "cases":  null,
+                       "timing":  null,
+                       "fixture_breakdown":  null,
+                       "pass":  true
+                   },
+                   {
+                       "name":  "sat_detail_preflight",
+                       "run_id":  "9ba82a73b0634ad78c9a11f8ab76f67b",
+                       "exit_code":  0,
+                       "elapsed_seconds":  0.54,
+                       "process_seconds":  0.536882,
+                       "output_seconds":  0.0014583000000000235,
+                       "manifest_seconds":  null,
+                       "validation_seconds":  0.0054121000000000308,
+                       "diagnostic_seconds":  null,
+                       "manifest":  null,
+                       "cases":  null,
+                       "timing":  null,
+                       "fixture_breakdown":  null,
+                       "pass":  true
+                   },
+                   {
+                       "name":  "sat_detail_verify",
+                       "run_id":  "b194c4b6d90e4943aae8eb07cdd25b84",
+                       "exit_code":  0,
+                       "elapsed_seconds":  26.08,
+                       "process_seconds":  26.000030499999998,
+                       "output_seconds":  0.0014220000000015887,
+                       "manifest_seconds":  0.065999200000000258,
+                       "validation_seconds":  0.012387600000000276,
+                       "diagnostic_seconds":  21.767331,
+                       "manifest":  "benchmarks\\results\\sat_detail_bake_verify_2026-12-12T09-16-51_372\\manifest.json",
+                       "cases":  316,
+                       "timing":  {
+                                      "fixed_profile_acquire":  {
+                                                                    "calls":  48,
+                                                                    "max_us":  42536,
+                                                                    "total_us":  1382094
+                                                                },
+                                      "fixture_prepare":  {
+                                                              "calls":  24,
+                                                              "max_us":  242993,
+                                                              "total_us":  5122248
+                                                          },
+                                      "frame_wait":  {
+                                                         "calls":  1080,
+                                                         "max_us":  33933,
+                                                         "total_us":  3964767
+                                                     },
+                                      "framebuffer_readback":  {
+                                                                   "calls":  1080,
+                                                                   "max_us":  8982,
+                                                                   "total_us":  4946428
+                                                               },
+                                      "image_format":  {
+                                                           "calls":  1080,
+                                                           "max_us":  33,
+                                                           "total_us":  1567
+                                                       },
+                                      "pixel_compare":  {
+                                                            "calls":  316,
+                                                            "max_us":  22888,
+                                                            "total_us":  4035404
+                                                        },
+                                      "report_write":  {
+                                                           "calls":  40,
+                                                           "max_us":  18862,
+                                                           "total_us":  404280
+                                                       }
+                                  },
+                       "fixture_breakdown":  {
+                                                 "configure_context":  {
+                                                                           "calls":  24,
+                                                                           "max_us":  22,
+                                                                           "total_us":  392
+                                                                       },
+                                                 "construct_station":  {
+                                                                           "calls":  24,
+                                                                           "max_us":  75224,
+                                                                           "total_us":  1542151
+                                                                       },
+                                                 "finalize_context":  {
+                                                                          "calls":  24,
+                                                                          "max_us":  40,
+                                                                          "total_us":  576
+                                                                      },
+                                                 "release_previous":  {
+                                                                          "calls":  24,
+                                                                          "max_us":  19,
+                                                                          "total_us":  176
+                                                                      },
+                                                 "render_workspace":  {
+                                                                          "calls":  24,
+                                                                          "max_us":  24485,
+                                                                          "total_us":  480645
+                                                                      },
+                                                 "reset_workspaces":  {
+                                                                          "calls":  24,
+                                                                          "max_us":  7086,
+                                                                          "total_us":  137283
+                                                                      },
+                                                 "restore_station":  {
+                                                                         "calls":  24,
+                                                                         "max_us":  142388,
+                                                                         "total_us":  2944690
+                                                                     },
+                                                 "validate_station":  {
+                                                                          "calls":  24,
+                                                                          "max_us":  1208,
+                                                                          "total_us":  15387
+                                                                      }
+                                             },
+                       "pass":  true
+                   }
+               ],
+    "pairs":  [
+
+              ],
+    "error":  ""
+}

@@ -1,0 +1,26 @@
+WARNING: Loaded resource as image file, this will not work on export: 'res://generated/sat_detail_bake/opengl3_2560x1440_phosphor.png'. Instead, import the image file as an Image resource and load it normally as a resource.
+   at: load_from_file (core/io/image.cpp:2780)
+   GDScript backtrace (most recent call first):
+       [0] _run (res://tests/sat_detail_bake_diagnostic.gd:345)
+       [1] _ready (res://tests/sat_detail_bake_diagnostic.gd:54)
+WARNING: Loaded resource as image file, this will not work on export: 'res://generated/sat_detail_bake/opengl3_2560x1440_amber.png'. Instead, import the image file as an Image resource and load it normally as a resource.
+   at: load_from_file (core/io/image.cpp:2780)
+   GDScript backtrace (most recent call first):
+       [0] _run (res://tests/sat_detail_bake_diagnostic.gd:345)
+       [1] _verify_detail_context (res://tests/sat_detail_bake_diagnostic.gd:314)
+       [2] _compare_detail (res://tests/sat_detail_bake_diagnostic.gd:305)
+       [3] _capture (res://tests/sat_compact_bake_diagnostic.gd:121)
+WARNING: Loaded resource as image file, this will not work on export: 'res://generated/sat_detail_bake/opengl3_2560x1440_spacecraft_blue.png'. Instead, import the image file as an Image resource and load it normally as a resource.
+   at: load_from_file (core/io/image.cpp:2780)
+   GDScript backtrace (most recent call first):
+       [0] _run (res://tests/sat_detail_bake_diagnostic.gd:345)
+       [1] _verify_detail_context (res://tests/sat_detail_bake_diagnostic.gd:314)
+       [2] _compare_detail (res://tests/sat_detail_bake_diagnostic.gd:305)
+       [3] _capture (res://tests/sat_compact_bake_diagnostic.gd:121)
+WARNING: Loaded resource as image file, this will not work on export: 'res://generated/sat_detail_bake/opengl3_2560x1440_avionics_white.png'. Instead, import the image file as an Image resource and load it normally as a resource.
+   at: load_from_file (core/io/image.cpp:2780)
+   GDScript backtrace (most recent call first):
+       [0] _run (res://tests/sat_detail_bake_diagnostic.gd:345)
+       [1] _verify_detail_context (res://tests/sat_detail_bake_diagnostic.gd:314)
+       [2] _compare_detail (res://tests/sat_detail_bake_diagnostic.gd:305)
+       [3] _capture (res://tests/sat_compact_bake_diagnostic.gd:121)

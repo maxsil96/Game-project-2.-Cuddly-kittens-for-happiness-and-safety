@@ -701,9 +701,6 @@ class NetworkMap extends Control:
 
 	func _draw_ground_glyph(kind: String, p: Vector2, ink: Color, fill: Color, target: CanvasItem) -> void:
 		match kind:
-			"MERIDIAN":
-				_ground_shape(PackedVector2Array([p+Vector2(0,-17),p+Vector2(17,0),p+Vector2(0,17),p+Vector2(-17,0)]),ink,fill,target)
-				target.draw_polyline(PackedVector2Array([p+Vector2(-8,6),p+Vector2(-8,-6),p,p+Vector2(8,-6),p+Vector2(8,6)]),ink,2.0,true)
 			"OBSERVATORY":
 				target.draw_circle(p,15,fill)
 				target.draw_arc(p,15,0,TAU,32,ink,1.5,true)

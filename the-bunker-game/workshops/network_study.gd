@@ -1,12 +1,12 @@
 extends VBoxContainer
-## Isolated layout comparison. The production map and navigator can pan,
+## B2 is the approved visual baseline. The production map and navigator can pan,
 ## but all operational text, paths and contacts below are specimens.
 const P = preload("res://ui/palettes.gd")
 const Page = preload("res://ui/network_page.gd")
 const Recess = preload("res://ui/instrumentation/recessed_screen.gd")
 const CANVAS := Vector2(970,468)
 enum Layout { DOCK, INDEX, FASCIA, OVERLAY }
-const LAYOUTS := ["A  /  DOCK 232", "B  /  INDEX 200", "B2  /  FASCIA 200", "C  /  OVERLAY"]
+const LAYOUTS := ["A  /  DOCK 232", "B  /  INDEX 200", "B2  /  FASCIA 200  /  BASELINE", "C  /  OVERLAY"]
 # The header, map and command strip share one electronic face.
 const SCREENS := [Rect2(0,0,738,468),Rect2(0,0,770,468),Rect2(8,8,756,452),Rect2(0,0,970,468)]
 const NAVIGATORS := [Rect2(744,368,220,44),Rect2(775,23,190,40),Rect2(780,24,180,40),Rect2(740,28,220,44)]

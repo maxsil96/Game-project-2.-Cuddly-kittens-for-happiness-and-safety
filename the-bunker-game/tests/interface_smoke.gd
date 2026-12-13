@@ -700,7 +700,9 @@ func _run() -> void:
 	check(overview.get_parent() != map.get_parent() and app._network._control_strip.get_parent() == map.get_parent(), "Pan controls in right panel; dedicated strip remains beneath topology")
 	var network_page = app._network
 	check(network_page._annunciators.get_parent() == network_page._controls.get_parent() and network_page._annunciators.get_index() < network_page._controls.get_index() and network_page._annunciators.mouse_filter == Control.MOUSE_FILTER_IGNORE,"Network lamps above permanent command row")
-	check(network_page._result.get_parent() == overview.get_parent() and not network_page._result.visible,"No idle command text; feedback outside map footer")
+	check(network_page._receipt_scroll.is_ancestor_of(network_page._result) and not network_page._result.visible,"No idle command text; feedback in independent lower right register")
+	check(network_page._fixed_buttons["BUILD"].get_index() == network_page._controls.get_child_count()-1 and network_page._fixed_buttons["CONNECT"].get_index() == network_page._controls.get_child_count()-2, "BUILD and CONNECT occupy permanent adjacent positions")
+	check(network_page._fixed_buttons["BUILD"].visible and network_page._fixed_buttons["BUILD"].disabled and network_page._fixed_buttons["CONNECT"].visible and network_page._fixed_buttons["CONNECT"].disabled, "Offline command positions remain visible and disabled")
 	network_page.show_result({"accepted":false,"message":"TEST / REJECTED"})
 	check(network_page._result.visible and network_page._result.text == "TEST / REJECTED","Meaningful rejection visible in right panel")
 	network_page.show_result({"accepted":true,"message":""})
@@ -7599,9 +7601,11 @@ func _test_network_graphical_chain() -> void:
 	held.pressed.emit()
 	check(state.network.export_state() == before, "Changed held CONNECT cannot submit shorter path")
 	page._map.selected.emit("node", "WX-01")
+	var submit_pan: float = page._map.pan
 	_comms_button(page._command_buttons[4])
 	check(not page.has_preview() and not page._active_chain("HF-01").is_empty(), "Direct SYS CONNECT starts timed chain")
-	check(page.selection_kind == "uplink" and page.selected_id == "HF-01", "Accepted command focuses operation source without panning")
+	check(page.selection_kind == "node" and page.selected_id == "WX-01" and page._map.pan == submit_pan and page._inspection_view.visible, "Accepted command retains endpoint, pan and inspection")
+	check(page._route_receipt.text.contains("WX-01") and page._fixed_buttons["BUILD"].disabled, "Actual active chain remains in the lower receipt; no new BUILD access")
 	if page._active_chain("HF-01").is_empty():
 		app.free()
 		return
@@ -7678,6 +7682,12 @@ func _test_authored_build_defaults() -> void:
 			_comms_button(row)
 			break
 	check(page._selection.binding.uplink == "VHF-01","Explicit access returns to VHF")
+	check(page._band_controls.visible and page._fixed_buttons["BUILD"].button_pressed, "Parallel ground bands and latched fixed BUILD are available")
+	page._band_buttons["HF"].pressed.emit()
+	page._map.selected.emit("node",destination)
+	check(page._selection.path.edges == [hf_edge], "HF preference selects the exact alternative ground hop")
+	_comms_button(page._command_buttons[2])
+	page._band_buttons["AUTO"].pressed.emit()
 	page._map.selected.emit("node",destination)
 	check(page._selection.path.edges == [vhf_edge] and page._choices.is_empty(),"Authored destination defaults to VHF")
 	var pinned: Dictionary = page._selection.duplicate(true)
@@ -7729,6 +7739,28 @@ func _test_authored_build_defaults() -> void:
 	page._snapshot = live
 	page._refresh_network_annunciators()
 	check(state.export_state() == before,"Annunciator fixtures do not modify simulation")
+	# Actual successful relay construction must leave the fixed controls and
+	# selected forwarding endpoint ready for immediate onward construction.
+	page.select_item("node",target,false)
+	var build_button: Button = page._fixed_buttons["BUILD"]
+	var connect_button: Button = page._fixed_buttons["CONNECT"]
+	var retained_pan: float = map.pan
+	_comms_button(build_button)
+	page._map.selected.emit("node",destination)
+	check(page._selection.path.edges == [vhf_edge] and not connect_button.disabled,"Permanent CONNECT is bound to the exact selected VHF hop")
+	_comms_button(connect_button)
+	check(page.selected_id == destination and map.pan == retained_pan and page._inspection_view.visible,"Successful submission keeps the destination and current view")
+	check(build_button.disabled and connect_button.disabled and page._route_receipt.text.contains("ACTIVE"),"Pending chain inhibits repeated construction and reports actual progress")
+	for step in range(100):
+		if page._active_chain("VHF-01").is_empty():
+			break
+		session.advance(1.0)
+	check(page._snapshot.nodes[destination].status == "REACHABLE" and not build_button.disabled and page._route_receipt.text.contains("COMPLETE"),"Actual ACK restores BUILD on the new forwarding endpoint")
+	if not build_button.disabled:
+		_comms_button(build_button)
+		check(page._selection.path.nodes == [target,destination] and page._selection.get("prefix_count",-1) == 1 and page._map.eligible_nodes.has("RLY-05"),"Next BUILD reuses the newly verified prefix without reselecting a relay")
+		_right_click()
+	check(page._fixed_buttons["BUILD"] == build_button and page._fixed_buttons["CONNECT"] == connect_button and map.pan == retained_pan,"Repeated construction retains native button identities and map pan")
 	app.free()
 	await process_frame
 
@@ -7764,7 +7796,9 @@ func _test_network_fault_activity() -> void:
 		app.free()
 		return
 	_comms_button(page._command_buttons[4])
-	check(page._activity_view.visible and not page._active_chain("HF-01").is_empty(), "Accepted CONNECT opens activity view")
+	check(page._inspection_view.visible and page.selected_id == "RLY-02" and not page._active_chain("HF-01").is_empty(), "Accepted CONNECT retains destination and inspection")
+	page._activity_toggle.pressed.emit()
+	check(page._activity_view.visible, "Tactile ACTIVITY opens actual operation view")
 	for i in range(60):
 		if page._active_chain("HF-01").is_empty():
 			break

@@ -795,7 +795,9 @@ func _hide_choice_register() -> void:
 	_choice_page_label.hide()
 
 func refresh(devices: Array[Dictionary], electrical: Dictionary, hf: Dictionary, scenario_now: int, satellite: Dictionary, vhf: Dictionary = {}) -> void:
-	_predictions = satellite.predictions
+	# The contact provider returns empty rows for catalogue members with
+	# no finite local pass. Never interpret those as a zero-second AOS/LOS.
+	_predictions = satellite.predictions.filter(func(prediction: Dictionary) -> bool: return not prediction.is_empty())
 	var previous_mode := _coupled()
 	var previous_tx: String = _shared_sat.get("tx", "")
 	_shared_sat = satellite.get("long_range", {})

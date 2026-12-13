@@ -12,7 +12,7 @@ metadata/palette = "spacecraft_blue"
 metadata/sources = {
 "res://project.godot": "f982c4b6bed107e39c9f8d9c5b68e576e763e50cd091b8f903cac0f307c11a18",
 "res://ui/comms_asset_geometry.gd": "c2fa1cdd5956696aeb5cd716cb5dd73982f8d2d48fa119df007da691f0196726",
-"res://ui/communications_overview.gd": "905b5019fb6d4b4a9faf81462bbff1d60692574f66496e5a7f396658380dbf73",
+"res://ui/communications_overview.gd": "4d68b337b3fbf731f52aed81037f6159a76f730b1285f6f76fd89074482433c9",
 "res://ui/communications_page.gd": "527f763df7475608575975ca27e2f6212a58e7640b0c92fa1a138b631e47fee9",
 "res://ui/instrumentation/comms_static_profile.gd": "6f07f66fde47ec7e5dd88cf4da43f00413f833b87c58116993cfa2bb8c4ace52",
 "res://ui/instrumentation/data_bake_identity.gd": "ce74e7abd0724fbb3d2b879894e0366c0904829f4f0571673c0b0529e0e98ecc",

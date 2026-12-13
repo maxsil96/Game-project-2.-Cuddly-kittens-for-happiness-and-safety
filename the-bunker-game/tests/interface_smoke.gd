@@ -7970,6 +7970,28 @@ func _test_network_fault_activity() -> void:
 	page._activity_toggle.pressed.emit()
 	var receipt: String = page._receipt_scope.text
 	check(receipt.contains("ACCEPTED") and receipt.contains("RLY-02"),"Local command receipt captures original destination and acceptance")
+	# Same-second admission across uplinks is ordered by the actual
+	# monotonic chain ID, not the alphabetically sorted uplink inventory.
+	var saved_snapshot: Dictionary = page._snapshot
+	page._snapshot = saved_snapshot.duplicate(true)
+	var older: Dictionary = page._snapshot.chains[0].duplicate(true)
+	var newer: Dictionary = older.duplicate(true)
+	older.status = "CANCELED"
+	newer.status = "COMPLETE"
+	newer.id = int(older.id)+1
+	newer.binding.uplink = "VHF-01"
+	page._snapshot.chains = [older,newer]
+	page.selection_kind = "node"
+	page.selected_id = "RLY-02"
+	page._refresh_route_receipt()
+	check(page._route_receipt.text.contains("VHF-01") and page._route_receipt.text.contains("COMPLETE"),"Same-second receipt selects latest actual chain identity")
+	older.status = "ACTIVE"
+	page._refresh_route_receipt()
+	check(page._route_receipt.text.contains("HF-01") and page._route_receipt.text.contains("ACTIVE"),"Active receipt takes precedence over newer terminal chain")
+	page._snapshot = saved_snapshot
+	page.selection_kind = "uplink"
+	page.selected_id = "HF-01"
+	page._refresh_route_receipt()
 	# Presentation-only projection proves progress belongs to TX/RX, not
 	# waiting or queued work. Do not mutate the actual model.
 	var live_snapshot: Dictionary = page._snapshot
@@ -10478,7 +10500,19 @@ func _test_authored_playable_map() -> void:
 	check(map._coverage_key.is_empty(), "Unknown/withdrawn LEO cannot draw stale footprint")
 	map.show_all_satellites = false
 	map.refresh(snapshot,current,"node","MERIDIAN",earlier)
-
+	var expected_predictions: Dictionary = map.predictions.duplicate(true)
+	var expected_recent: Dictionary = map._recent.duplicate(true)
+	var with_missing: Array[Dictionary] = current.duplicate(true)
+	with_missing.push_front({})
+	var earlier_with_missing: Array[Dictionary] = earlier.duplicate(true)
+	earlier_with_missing.push_front({})
+	map.refresh(snapshot,with_missing,"node","MERIDIAN",earlier_with_missing)
+	check(map.predictions==expected_predictions and map._recent==expected_recent,"Missing local pass rows do not create or remove map predictions")
+	app._network.refresh(snapshot,with_missing,earlier_with_missing)
+	app._network.select_item("node",leo,false)
+	check(app._network.selected_id==leo,"Orbital inspector accepts missing prediction rows")
+	app._network.refresh(snapshot,current,earlier)
+	app._network.select_item("node","MERIDIAN",false)
 
 	for id in state.external_world.directory().nodes:
 		if not known.nodes.has(id):
@@ -10549,6 +10583,11 @@ func _test_authored_playable_map() -> void:
 	var receipt_clock := Time.get_time_string_from_unix_time(Time.get_unix_time_from_datetime_string(state.SCENARIO_EPOCH) + int(received.received_at))
 	check(comms._exchange_rows[0].text.contains(receipt_clock) and comms._exchange_rows[1].text == "VHF-01 / "+received.source and comms._exchange_phases[1].text == "QUERY ACK" and comms._exchange_rows[2].text == "RX %d B" % received.bytes, "Overview recovers actual query receipt and station time after off-page completion and DROP")
 	check(comms._active_exchanges == 0 and comms._activity_progress == [-1.0,-1.0,-1.0], "Receipt is not live traffic")
+	var satellite_view: Dictionary = state.satellites.readings(state.scenario_seconds(),false)
+	var original_predictions: Array = comms._predictions.duplicate(true)
+	satellite_view.predictions.push_front({})
+	comms.refresh(comms._devices,{"consumers":comms._consumers.values()},state.hf_link.readings(),state.scenario_seconds(),satellite_view,state.vhf_link.readings())
+	check(comms._predictions==original_predictions,"COMMS omits unavailable finite pass rows without inventing countdowns")
 	comms.select_device("SAT-01")
 	check(comms._sat_pass.text.contains("NO TARGET") and not comms._sat_pass.text.contains("LOCK"), "Missing target takes precedence over lock and processor")
 	comms.select_device("VHF-01")

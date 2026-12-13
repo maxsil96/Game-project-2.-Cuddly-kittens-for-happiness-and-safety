@@ -154,8 +154,12 @@ class NetworkMap extends Control:
 		predictions.clear()
 		_recent.clear()
 		for contact in contacts:
-			predictions[contact.id] = contact
+			# Known catalogue members may have no finite local prediction.
+			if not contact.is_empty():
+				predictions[contact.id] = contact
 		for contact in earlier:
+			if contact.is_empty():
+				continue
 			var end: Variant = contact.get("end")
 			if end is int and end <= int(snapshot.now) and end > int(snapshot.now) - 60:
 				_recent[contact.id] = true
@@ -3491,7 +3495,9 @@ func _refresh_route_receipt() -> void:
 		var same: bool = (selection_kind=="uplink" and chain.binding.uplink==target) or (selection_kind=="node" and chain.path.nodes[-1]==target) or (selection_kind=="edge" and target in chain.path.edges)
 		if not same:
 			continue
-		if matching.is_empty() or (chain.status=="ACTIVE" and matching.status!="ACTIVE") or ((chain.status=="ACTIVE")==(matching.status=="ACTIVE") and int(chain.started_at)>int(matching.started_at)):
+		# Chain IDs are monotonic even for commands admitted in the same
+		# simulated second. Prefer active, then the actual latest admission.
+		if matching.is_empty() or (chain.status=="ACTIVE" and matching.status!="ACTIVE") or ((chain.status=="ACTIVE")==(matching.status=="ACTIVE") and int(chain.id)>int(matching.id)):
 			matching = chain
 	var role := "text"
 	if not _selection.is_empty():
@@ -3842,10 +3848,14 @@ func _refresh_inspector(now: int, latency_unit: float) -> void:
 		var orbital: bool = node.definition.has("orbital_id")
 		var fields: Array = []
 		if orbital:
+			var prediction_found := false
 			for contact in _predictions:
-				if contact.id == selected_id:
+				if not contact.is_empty() and contact.id == selected_id:
 					fields.append(["PRED LOS" if contact.visible else "PRED AOS","%d s" % (contact.seconds_remaining if contact.visible else contact.seconds_to_start)])
+					prediction_found = true
 					break
+			if not prediction_found:
+				fields.append(["PREDICTION","NO PRED"])
 			if _snapshot.get("authored_layout",false) and node.definition.get("orbit_class","") == "LEO":
 				fields.append(["COVERAGE","IN REGION" if _snapshot.get("leo_coverage",{}).has(selected_id) else "OUTSIDE REGION"])
 		fields.append(["ROUTE","VERIFIED" if node.status == "REACHABLE" else ("CANDIDATE" if not path.is_empty() else "NONE")])

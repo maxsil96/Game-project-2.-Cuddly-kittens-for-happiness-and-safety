@@ -19,6 +19,10 @@ class NetworkMap extends Control:
 	const TERRAIN = preload("res://assets/illustrations/network_terrain.svg")
 	const STATION = preload("res://assets/illustrations/network_station.svg")
 	# Approved monochrome source art; shared imported textures, retained draw lists.
+	const MERIDIAN_ICON = preload("res://assets/illustrations/network_meridian.svg")
+	const MERIDIAN_BACKING = preload("res://assets/illustrations/network_meridian_backing.svg")
+	const MERIDIAN_ICON_SIZE := 44.0
+	const MERIDIAN_BRACKET_RADIUS := 26.0
 	const GROUND_ICON_SIZE := 32.0
 	const GROUND_STATUS_RADIUS := 21.0
 	const SAT_STATUS_RADIUS := 24.0
@@ -381,7 +385,10 @@ class NetworkMap extends Control:
 					var rect := _station_rect()
 					_hit_nodes[id] = rect
 					_hit_glyphs[id] = rect
-					_record_label("node", id, Rect2(p + Vector2(-33, 18 if snapshot.get("authored_layout", false) else 6), Vector2(80, 18)))
+					if snapshot.get("authored_layout", false):
+						_record_label("node", id, _backed_ground_label_rect(p, GROUND_LABEL_TOP, "MERIDIAN", 13))
+					else:
+						_record_label("node", id, Rect2(p + Vector2(-33, 6), Vector2(80, 18)))
 				"heo", "leo":
 					var heo: bool = entry[2] == "heo"
 					_hit_nodes[id] = Rect2(p - Vector2(17, 14), Vector2(34, 36))
@@ -509,7 +516,7 @@ class NetworkMap extends Control:
 
 	func _station_rect() -> Rect2:
 		if snapshot.get("authored_layout", false):
-			return Rect2(ground_point("MERIDIAN") - Vector2(18,18), Vector2(36,36))
+			return Rect2(ground_point("MERIDIAN") - Vector2.ONE * MERIDIAN_ICON_SIZE * 0.5, Vector2.ONE * MERIDIAN_ICON_SIZE)
 		return Rect2(ground_point("MERIDIAN") - STATION_SIZE * STATION_FOOT, STATION_SIZE)
 
 	func _point(id: String) -> Vector2:
@@ -768,14 +775,17 @@ class NetworkMap extends Control:
 
 	# Labels use the same panel tint as masks, keeping links out of the text.
 	# Keep the identification at a fixed top edge independent of state.
-	func _backed_ground_label(p: Vector2, top: float, value: String, ink: Color, fill: Color, font_size: int, target: CanvasItem) -> float:
+	func _backed_ground_label_rect(p: Vector2, top: float, value: String, font_size: int) -> Rect2:
 		var font := get_theme_default_font()
 		var width := font.get_string_size(value, HORIZONTAL_ALIGNMENT_LEFT, -1, font_size).x
-		var height := font.get_height(font_size) + 2.0
-		var pos := Vector2(p.x - width * 0.5, p.y + top)
-		target.draw_rect(Rect2(pos - Vector2(2, 0), Vector2(width + 4.0, height)), fill)
-		target.draw_string(font, pos + Vector2(0, 1.0 + font.get_ascent(font_size)), value, HORIZONTAL_ALIGNMENT_LEFT, -1, font_size, ink)
-		return height
+		return Rect2(p + Vector2(-width * 0.5 - 2.0, top), Vector2(width + 4.0, font.get_height(font_size) + 2.0))
+
+	func _backed_ground_label(p: Vector2, top: float, value: String, ink: Color, fill: Color, font_size: int, target: CanvasItem) -> float:
+		var font := get_theme_default_font()
+		var rect := _backed_ground_label_rect(p, top, value, font_size)
+		target.draw_rect(rect, fill)
+		target.draw_string(font, rect.position + Vector2(2, 1.0 + font.get_ascent(font_size)), value, HORIZONTAL_ALIGNMENT_LEFT, -1, font_size, ink)
+		return rect.size.y
 
 	# A retained bridge may belong to a previously tracked target or rack.
 	func bridge_uses_current_uplink(bridge: Dictionary, uplink: String) -> bool:
@@ -1282,13 +1292,17 @@ class NetworkMap extends Control:
 			var anchor := ground_anchor("MERIDIAN")
 			var station_rect := _station_rect()
 			station_rect.position += Vector2(pan,0)
-			if snapshot.get("authored_layout", false):
-				_draw_ground_glyph("MERIDIAN",anchor,bright,fill,target)
+			if authored:
+				target.draw_texture_rect(MERIDIAN_BACKING, station_rect, false, fill)
+				target.draw_texture_rect(MERIDIAN_ICON, station_rect, false, bright)
+				if _hovering("node", "MERIDIAN"):
+					_brackets(anchor, MERIDIAN_BRACKET_RADIUS, bright, target)
+				_backed_ground_label(anchor, GROUND_LABEL_TOP, "MERIDIAN", bright, fill, 13, target)
 			else:
 				target.draw_texture_rect(STATION, station_rect, false, bright)
-			_label(anchor + Vector2(-33, 28 if snapshot.get("authored_layout", false) else 22), "MERIDIAN", bright, 13 if snapshot.get("authored_layout", false) else 15, target)
-			if _hovering("node", "MERIDIAN"):
-				_brackets(station_rect.get_center(), 22 if snapshot.get("authored_layout", false) else 34, bright, target)
+				_label(anchor + Vector2(-33, 22), "MERIDIAN", bright, 15, target)
+				if _hovering("node", "MERIDIAN"):
+					_brackets(station_rect.get_center(), 34, bright, target)
 		# Post glyphs are purely static known geography, never hit targets or
 		# actual operating-status indicators.
 		for id in snapshot.get("monitoring_posts", {}):

@@ -10041,7 +10041,12 @@ func _test_authored_playable_map() -> void:
 		check(is_equal_approx(NetworkPage.NetworkMap._sat_icon_rotation(kind), expected_rotation), "SAT modifier rotation " + kind)
 	check(NetworkPage.NetworkMap.SAT_ICON.get_size() == Vector2(64,64) and NetworkPage.NetworkMap.SAT_BACKING.get_size() == Vector2(64,64), "Imported satellite modifier dimensions")
 	check(not NetworkPage.NetworkMap._has_sat_icon({"kind": "ORBITAL", "dishes": 1}), "No ground SAT capability mark on orbital contact")
-	check(map._station_rect().size == Vector2(36,36) and map._point("MERIDIAN") == map.ground_point("MERIDIAN"), "Schematic Meridian centered on original anchor")
+	check(NetworkPage.NetworkMap.MERIDIAN_ICON.get_size() == Vector2(40,40) and NetworkPage.NetworkMap.MERIDIAN_BACKING.get_size() == Vector2(40,40), "Imported C4 Meridian artwork dimensions")
+	check(map._station_rect().size == Vector2(44,44) and map._station_rect().get_center() == map.ground_point("MERIDIAN") and map._point("MERIDIAN") == map.ground_point("MERIDIAN"), "C4 Meridian centered on original anchor")
+	check(map._hit_glyphs.get("MERIDIAN", Rect2()) == map._station_rect(), "C4 Meridian uses matching glyph hit rectangle")
+	var meridian_label: Rect2 = map._backed_ground_label_rect(map.ground_point("MERIDIAN"), NetworkPage.NetworkMap.GROUND_LABEL_TOP, "MERIDIAN", 13)
+	check(map._hit_labels.get("node/MERIDIAN", Rect2()) == meridian_label and meridian_label.position.y > map._station_rect().end.y, "C4 Meridian label hit rectangle matches centered backed identification")
+	check({"kind": "node", "id": "MERIDIAN"} in map.hit_candidates(meridian_label.get_center()), "Meridian remains selectable by backed identification")
 	var known: Dictionary = state.external_world.known_directory(state.known_orbits)
 	check(snapshot.nodes.size() == known.nodes.size() and snapshot.edges.size() == known.edges.size(), "Map uses complete known directory")
 	for id in snapshot.nodes:

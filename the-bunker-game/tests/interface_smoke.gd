@@ -10028,6 +10028,19 @@ func _test_authored_playable_map() -> void:
 	var map = app._network._map
 	var snapshot: Dictionary = map.snapshot
 	check(snapshot.get("authored_layout", false), "Authored map presentation selected")
+	var icon_classes := ["RELAY", "GATEWAY", "WEATHER", "OBSERVATORY", "RESEARCH", "LOGISTICS", "CONTROL", "MILITARY"]
+	check(NetworkPage.NetworkMap.GROUND_ICONS.size() == icon_classes.size(), "Approved ground icon class inventory")
+	for kind in icon_classes:
+		var pair: Array = NetworkPage.NetworkMap.GROUND_ICONS.get(kind, [])
+		check(pair.size() == 2, "Foreground and backing for " + kind)
+		for texture in pair:
+			check(texture is Texture2D and texture.get_size() == Vector2(40,40), "Imported ground icon dimensions " + kind)
+		check(not NetworkPage.NetworkMap._has_sat_icon({"kind": kind, "dishes": 0}), "No satellite mark without installed dishes " + kind)
+		check(NetworkPage.NetworkMap._has_sat_icon({"kind": kind, "dishes": 1}) == (kind != "RELAY"), "Installed SAT capability eligibility " + kind)
+		var expected_rotation := NetworkPage.NetworkMap.FACILITY_SAT_ROTATION if kind in ["RESEARCH", "LOGISTICS"] else 0.0
+		check(is_equal_approx(NetworkPage.NetworkMap._sat_icon_rotation(kind), expected_rotation), "SAT modifier rotation " + kind)
+	check(NetworkPage.NetworkMap.SAT_ICON.get_size() == Vector2(64,64) and NetworkPage.NetworkMap.SAT_BACKING.get_size() == Vector2(64,64), "Imported satellite modifier dimensions")
+	check(not NetworkPage.NetworkMap._has_sat_icon({"kind": "ORBITAL", "dishes": 1}), "No ground SAT capability mark on orbital contact")
 	check(map._station_rect().size == Vector2(36,36) and map._point("MERIDIAN") == map.ground_point("MERIDIAN"), "Schematic Meridian centered on original anchor")
 	var known: Dictionary = state.external_world.known_directory(state.known_orbits)
 	check(snapshot.nodes.size() == known.nodes.size() and snapshot.edges.size() == known.edges.size(), "Map uses complete known directory")

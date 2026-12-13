@@ -1,0 +1,200 @@
+{
+	"bake_tier": "quick",
+	"captures": [],
+	"cases": [
+		{
+			"actual_key": [
+				0,
+				0,
+				0,
+				2,
+				0,
+				0
+			],
+			"candidate_canvas": {
+				"draws": 336,
+				"primitives": 5844
+			},
+			"clone_delta": 0,
+			"clone_outside_exact": true,
+			"context": "standard",
+			"crop": "[P: (766, 447), S: (201, 149)]",
+			"first_coverage": true,
+			"first_max_delta": 1,
+			"native_canvas": {
+				"draws": 384,
+				"primitives": 5952
+			},
+			"native_disjoint": false,
+			"native_phases": false,
+			"outside_exact": true,
+			"palette": "amber",
+			"passed": true,
+			"phase": "(-0.5, 0.0)",
+			"settled_coverage": true,
+			"settled_max_delta": 1
+		},
+		{
+			"actual_key": [
+				0,
+				0,
+				0,
+				2,
+				0,
+				2
+			],
+			"candidate_canvas": {
+				"draws": 341,
+				"primitives": 5870
+			},
+			"clone_delta": 0,
+			"clone_outside_exact": true,
+			"context": "long_range",
+			"crop": "[P: (766, 447), S: (201, 149)]",
+			"first_coverage": true,
+			"first_max_delta": 1,
+			"native_canvas": {
+				"draws": 389,
+				"primitives": 5978
+			},
+			"native_disjoint": false,
+			"native_phases": false,
+			"outside_exact": true,
+			"palette": "amber",
+			"passed": true,
+			"phase": "(-0.5, 0.0)",
+			"settled_coverage": true,
+			"settled_max_delta": 1
+		}
+	],
+	"certification_settling": true,
+	"comparison_frames": 4,
+	"complete": true,
+	"cpu": "Intel(R) Pentium(R) CPU N4200 @ 1.10GHz",
+	"display_driver": "Windows",
+	"driver": "opengl3_angle",
+	"elapsed_us": 6576478,
+	"engine": "4.7.2-stable (official)",
+	"error": "",
+	"fixture_breakdown": {
+		"configure_context": {
+			"calls": 2,
+			"max_us": 52,
+			"total_us": 102
+		},
+		"construct_station": {
+			"calls": 2,
+			"max_us": 392030,
+			"total_us": 769439
+		},
+		"finalize_context": {
+			"calls": 2,
+			"max_us": 133,
+			"total_us": 229
+		},
+		"release_previous": {
+			"calls": 2,
+			"max_us": 22,
+			"total_us": 41
+		},
+		"render_workspace": {
+			"calls": 2,
+			"max_us": 147893,
+			"total_us": 289992
+		},
+		"reset_workspaces": {
+			"calls": 2,
+			"max_us": 22987,
+			"total_us": 45847
+		},
+		"restore_station": {
+			"calls": 2,
+			"max_us": 706045,
+			"total_us": 1407479
+		},
+		"validate_station": {
+			"calls": 2,
+			"max_us": 3342,
+			"total_us": 6565
+		}
+	},
+	"full_matrix": false,
+	"logical": "(1067.0, 600.0)",
+	"logical_cpus": 4,
+	"max_fps": 0,
+	"mode": "probe",
+	"os": "Windows",
+	"pacing": {
+		"max_fps": 60,
+		"uncapped_requested": false,
+		"vsync": 0
+	},
+	"pacing_before": {
+		"max_fps": 60,
+		"vsync": 0
+	},
+	"physical": "(1366, 768)",
+	"pixel_compare_policy": "chunked",
+	"profiles": [],
+	"projection": "[X: (1.280225, 0.0), Y: (0.0, 1.28), O: (0.0, 0.0)]",
+	"protocol": "comms-annunciator-probe-v1",
+	"reference_treatment": false,
+	"replay_coordinates": "physical_draw_transform",
+	"replay_filter": "nearest",
+	"replay_phase": "(-0.5, 0.0)",
+	"requested_target": "",
+	"revision": "2fa96bb9695e326f15040733dbf270d5b4cbbfaf",
+	"run_id": "",
+	"schema": 1,
+	"scope": "Central matrix actual-state whole-prefix upper-bound screen, not a production finite-state profile or performance test. Static fixed, compact native.",
+	"selected_palette": "",
+	"selected_palettes": [
+		"amber"
+	],
+	"sources": {
+		"res://project.godot": "f982c4b6bed107e39c9f8d9c5b68e576e763e50cd091b8f903cac0f307c11a18",
+		"res://ui/comms_asset_geometry.gd": "c2fa1cdd5956696aeb5cd716cb5dd73982f8d2d48fa119df007da691f0196726",
+		"res://ui/communications_overview.gd": "01dc08443a87f6dabdf3fd316d4bb61f366243c7dde9a854fee7067203aea15a",
+		"res://ui/communications_page.gd": "527f763df7475608575975ca27e2f6212a58e7640b0c92fa1a138b631e47fee9",
+		"res://ui/instrumentation/comms_static_profile.gd": "6f07f66fde47ec7e5dd88cf4da43f00413f833b87c58116993cfa2bb8c4ace52",
+		"res://ui/instrumentation/data_bake_identity.gd": "ce74e7abd0724fbb3d2b879894e0366c0904829f4f0571673c0b0529e0e98ecc",
+		"res://ui/instrumentation/data_baked_profile.gd": "94e1b0777f4bfc2cdbcd02b26b0352deae613e032caf72fe8b61b2c7e382b3fc",
+		"res://ui/instrumentation/instrument_draw.gd": "3c284d99c24ad9c908c3fa2c0b6133ce0e3ffd8e9b55e9be43b630c805d94032",
+		"res://ui/instrumentation/recessed_screen.gd": "5d0406404fb659979f6f74b2253d5ca9bca65b33c1d3eda47754014c0f17b3a7",
+		"res://ui/instrumentation/shell_baked_profile.gd": "00d96efe0aacde4e43c6b762c16ceb48364b55f3d920d371a38449a64f5fb918",
+		"res://ui/main.gd": "a1b5a12db6200ea742c3e7c8821d0512e557e999d378a6579926800a6056c3d1",
+		"res://ui/mfd_shell.gd": "8243e44e90c24c65a292434b195f32280244a1abf3d7e08e0c8a4bfa9e67db82",
+		"res://ui/palettes.gd": "11b569c15e1247ba40353cbb3896a9eb44a37572c5f81b133866b292dca895bd",
+		"res://ui/technical_font.tres": "c3514e65b65d3de188cd411b033e9bcf85e838fd280a72237cce47afc779fbae"
+	},
+	"timing": {
+		"fixture_prepare": {
+			"calls": 2,
+			"max_us": 1272705,
+			"total_us": 2520093
+		},
+		"frame_wait": {
+			"calls": 16,
+			"max_us": 497463,
+			"total_us": 2220698
+		},
+		"framebuffer_readback": {
+			"calls": 16,
+			"max_us": 11577,
+			"total_us": 156950
+		},
+		"image_format": {
+			"calls": 16,
+			"max_us": 4,
+			"total_us": 64
+		},
+		"report_write": {
+			"calls": 1,
+			"max_us": 1909,
+			"total_us": 1909
+		}
+	},
+	"timing_note": "Wall-time stages; frame wait includes rendering/scheduling, readback includes synchronization. No GPU attribution.",
+	"utc": "2026-12-12T22:31:56",
+	"verify_only": false
+}

@@ -1,0 +1,2259 @@
+{
+	"bake_tier": "quick",
+	"captures": [
+		{
+			"lit": false,
+			"mode": 0,
+			"outside_exact": true,
+			"palette": "amber",
+			"roles": 30
+		},
+		{
+			"lit": true,
+			"mode": 0,
+			"outside_exact": true,
+			"palette": "amber",
+			"roles": 30
+		},
+		{
+			"lit": false,
+			"mode": 2,
+			"outside_exact": true,
+			"palette": "amber",
+			"roles": 30
+		},
+		{
+			"lit": true,
+			"mode": 2,
+			"outside_exact": true,
+			"palette": "amber",
+			"roles": 30
+		},
+		{
+			"lit": false,
+			"mode": 1,
+			"outside_exact": true,
+			"palette": "amber",
+			"roles": 30
+		},
+		{
+			"lit": true,
+			"mode": 1,
+			"outside_exact": true,
+			"palette": "amber",
+			"roles": 30
+		},
+		{
+			"lit": false,
+			"mode": 4,
+			"outside_exact": true,
+			"palette": "amber",
+			"roles": 30
+		},
+		{
+			"lit": true,
+			"mode": 4,
+			"outside_exact": true,
+			"palette": "amber",
+			"roles": 30
+		},
+		{
+			"lit": false,
+			"mode": 3,
+			"outside_exact": true,
+			"palette": "amber",
+			"roles": 30
+		},
+		{
+			"lit": true,
+			"mode": 3,
+			"outside_exact": true,
+			"palette": "amber",
+			"roles": 30
+		}
+	],
+	"cases": [
+		{
+			"candidate_canvas": {
+				"draws": 384,
+				"primitives": 5040
+			},
+			"context": "standard",
+			"first_coverage": 30,
+			"first_max_delta": 1,
+			"lit": false,
+			"mode": -1,
+			"native_canvas": {
+				"draws": 384,
+				"primitives": 5952
+			},
+			"outside_exact": true,
+			"palette": "amber",
+			"passed": true,
+			"roles": {
+				"HF-01/assign": [
+					1,
+					1
+				],
+				"HF-01/channel": [
+					1,
+					1
+				],
+				"HF-01/connect": [
+					1,
+					1
+				],
+				"HF-01/power": [
+					1,
+					1
+				],
+				"HF-01/query": [
+					1,
+					1
+				],
+				"NET-01/power": [
+					1,
+					1
+				],
+				"NET-02/power": [
+					1,
+					1
+				],
+				"SAT-01/anti": [
+					1,
+					1
+				],
+				"SAT-01/assign": [
+					1,
+					1
+				],
+				"SAT-01/connect": [
+					1,
+					1
+				],
+				"SAT-01/deice": [
+					1,
+					1
+				],
+				"SAT-01/off": [
+					1,
+					1
+				],
+				"SAT-01/power": [
+					1,
+					1
+				],
+				"SAT-01/target": [
+					1,
+					1
+				],
+				"SAT-01/track": [
+					1,
+					1
+				],
+				"SAT-01/upload": [
+					1,
+					1
+				],
+				"SAT-02/anti": [
+					1,
+					1
+				],
+				"SAT-02/assign": [
+					1,
+					1
+				],
+				"SAT-02/connect": [
+					1,
+					1
+				],
+				"SAT-02/deice": [
+					1,
+					1
+				],
+				"SAT-02/off": [
+					1,
+					1
+				],
+				"SAT-02/power": [
+					1,
+					1
+				],
+				"SAT-02/target": [
+					1,
+					1
+				],
+				"SAT-02/track": [
+					1,
+					1
+				],
+				"SAT-02/upload": [
+					1,
+					1
+				],
+				"VHF-01/assign": [
+					1,
+					1
+				],
+				"VHF-01/channel": [
+					1,
+					1
+				],
+				"VHF-01/connect": [
+					1,
+					1
+				],
+				"VHF-01/power": [
+					1,
+					1
+				],
+				"VHF-01/query": [
+					1,
+					1
+				]
+			},
+			"settled_coverage": 30,
+			"settled_max_delta": 1
+		},
+		{
+			"candidate_canvas": {
+				"draws": 383,
+				"primitives": 5038
+			},
+			"context": "standard",
+			"first_coverage": 30,
+			"first_max_delta": 1,
+			"lit": false,
+			"mode": 0,
+			"native_canvas": {
+				"draws": 383,
+				"primitives": 5950
+			},
+			"outside_exact": true,
+			"palette": "amber",
+			"passed": true,
+			"roles": {
+				"HF-01/assign": [
+					1,
+					1
+				],
+				"HF-01/channel": [
+					1,
+					1
+				],
+				"HF-01/connect": [
+					1,
+					1
+				],
+				"HF-01/power": [
+					1,
+					1
+				],
+				"HF-01/query": [
+					1,
+					1
+				],
+				"NET-01/power": [
+					1,
+					1
+				],
+				"NET-02/power": [
+					1,
+					1
+				],
+				"SAT-01/anti": [
+					1,
+					1
+				],
+				"SAT-01/assign": [
+					1,
+					1
+				],
+				"SAT-01/connect": [
+					1,
+					1
+				],
+				"SAT-01/deice": [
+					1,
+					1
+				],
+				"SAT-01/off": [
+					1,
+					1
+				],
+				"SAT-01/power": [
+					1,
+					1
+				],
+				"SAT-01/target": [
+					1,
+					1
+				],
+				"SAT-01/track": [
+					1,
+					1
+				],
+				"SAT-01/upload": [
+					1,
+					1
+				],
+				"SAT-02/anti": [
+					1,
+					1
+				],
+				"SAT-02/assign": [
+					1,
+					1
+				],
+				"SAT-02/connect": [
+					1,
+					1
+				],
+				"SAT-02/deice": [
+					1,
+					1
+				],
+				"SAT-02/off": [
+					1,
+					1
+				],
+				"SAT-02/power": [
+					1,
+					1
+				],
+				"SAT-02/target": [
+					1,
+					1
+				],
+				"SAT-02/track": [
+					1,
+					1
+				],
+				"SAT-02/upload": [
+					1,
+					1
+				],
+				"VHF-01/assign": [
+					1,
+					1
+				],
+				"VHF-01/channel": [
+					1,
+					1
+				],
+				"VHF-01/connect": [
+					1,
+					1
+				],
+				"VHF-01/power": [
+					1,
+					1
+				],
+				"VHF-01/query": [
+					1,
+					1
+				]
+			},
+			"settled_coverage": 30,
+			"settled_max_delta": 1
+		},
+		{
+			"candidate_canvas": {
+				"draws": 384,
+				"primitives": 5044
+			},
+			"context": "standard",
+			"first_coverage": 30,
+			"first_max_delta": 1,
+			"lit": true,
+			"mode": 0,
+			"native_canvas": {
+				"draws": 384,
+				"primitives": 5956
+			},
+			"outside_exact": true,
+			"palette": "amber",
+			"passed": true,
+			"roles": {
+				"HF-01/assign": [
+					1,
+					1
+				],
+				"HF-01/channel": [
+					1,
+					1
+				],
+				"HF-01/connect": [
+					1,
+					1
+				],
+				"HF-01/power": [
+					1,
+					1
+				],
+				"HF-01/query": [
+					1,
+					1
+				],
+				"NET-01/power": [
+					1,
+					1
+				],
+				"NET-02/power": [
+					1,
+					1
+				],
+				"SAT-01/anti": [
+					1,
+					1
+				],
+				"SAT-01/assign": [
+					1,
+					1
+				],
+				"SAT-01/connect": [
+					1,
+					1
+				],
+				"SAT-01/deice": [
+					1,
+					1
+				],
+				"SAT-01/off": [
+					1,
+					1
+				],
+				"SAT-01/power": [
+					1,
+					1
+				],
+				"SAT-01/target": [
+					1,
+					1
+				],
+				"SAT-01/track": [
+					1,
+					1
+				],
+				"SAT-01/upload": [
+					1,
+					1
+				],
+				"SAT-02/anti": [
+					1,
+					1
+				],
+				"SAT-02/assign": [
+					1,
+					1
+				],
+				"SAT-02/connect": [
+					1,
+					1
+				],
+				"SAT-02/deice": [
+					1,
+					1
+				],
+				"SAT-02/off": [
+					1,
+					1
+				],
+				"SAT-02/power": [
+					1,
+					1
+				],
+				"SAT-02/target": [
+					1,
+					1
+				],
+				"SAT-02/track": [
+					1,
+					1
+				],
+				"SAT-02/upload": [
+					1,
+					1
+				],
+				"VHF-01/assign": [
+					1,
+					1
+				],
+				"VHF-01/channel": [
+					1,
+					1
+				],
+				"VHF-01/connect": [
+					1,
+					1
+				],
+				"VHF-01/power": [
+					1,
+					1
+				],
+				"VHF-01/query": [
+					1,
+					1
+				]
+			},
+			"settled_coverage": 30,
+			"settled_max_delta": 1
+		},
+		{
+			"candidate_canvas": {
+				"draws": 383,
+				"primitives": 5038
+			},
+			"context": "standard",
+			"first_coverage": 30,
+			"first_max_delta": 1,
+			"lit": false,
+			"mode": 2,
+			"native_canvas": {
+				"draws": 383,
+				"primitives": 5950
+			},
+			"outside_exact": true,
+			"palette": "amber",
+			"passed": true,
+			"roles": {
+				"HF-01/assign": [
+					1,
+					1
+				],
+				"HF-01/channel": [
+					1,
+					1
+				],
+				"HF-01/connect": [
+					1,
+					1
+				],
+				"HF-01/power": [
+					1,
+					1
+				],
+				"HF-01/query": [
+					1,
+					1
+				],
+				"NET-01/power": [
+					1,
+					1
+				],
+				"NET-02/power": [
+					1,
+					1
+				],
+				"SAT-01/anti": [
+					1,
+					1
+				],
+				"SAT-01/assign": [
+					1,
+					1
+				],
+				"SAT-01/connect": [
+					1,
+					1
+				],
+				"SAT-01/deice": [
+					1,
+					1
+				],
+				"SAT-01/off": [
+					1,
+					1
+				],
+				"SAT-01/power": [
+					1,
+					1
+				],
+				"SAT-01/target": [
+					1,
+					1
+				],
+				"SAT-01/track": [
+					1,
+					1
+				],
+				"SAT-01/upload": [
+					1,
+					1
+				],
+				"SAT-02/anti": [
+					1,
+					1
+				],
+				"SAT-02/assign": [
+					1,
+					1
+				],
+				"SAT-02/connect": [
+					1,
+					1
+				],
+				"SAT-02/deice": [
+					1,
+					1
+				],
+				"SAT-02/off": [
+					1,
+					1
+				],
+				"SAT-02/power": [
+					1,
+					1
+				],
+				"SAT-02/target": [
+					1,
+					1
+				],
+				"SAT-02/track": [
+					1,
+					1
+				],
+				"SAT-02/upload": [
+					1,
+					1
+				],
+				"VHF-01/assign": [
+					1,
+					1
+				],
+				"VHF-01/channel": [
+					1,
+					1
+				],
+				"VHF-01/connect": [
+					1,
+					1
+				],
+				"VHF-01/power": [
+					1,
+					1
+				],
+				"VHF-01/query": [
+					1,
+					1
+				]
+			},
+			"settled_coverage": 30,
+			"settled_max_delta": 1
+		},
+		{
+			"candidate_canvas": {
+				"draws": 384,
+				"primitives": 5044
+			},
+			"context": "standard",
+			"first_coverage": 30,
+			"first_max_delta": 1,
+			"lit": true,
+			"mode": 2,
+			"native_canvas": {
+				"draws": 384,
+				"primitives": 5956
+			},
+			"outside_exact": true,
+			"palette": "amber",
+			"passed": true,
+			"roles": {
+				"HF-01/assign": [
+					1,
+					1
+				],
+				"HF-01/channel": [
+					1,
+					1
+				],
+				"HF-01/connect": [
+					1,
+					1
+				],
+				"HF-01/power": [
+					1,
+					1
+				],
+				"HF-01/query": [
+					1,
+					1
+				],
+				"NET-01/power": [
+					1,
+					1
+				],
+				"NET-02/power": [
+					1,
+					1
+				],
+				"SAT-01/anti": [
+					1,
+					1
+				],
+				"SAT-01/assign": [
+					1,
+					1
+				],
+				"SAT-01/connect": [
+					1,
+					1
+				],
+				"SAT-01/deice": [
+					1,
+					1
+				],
+				"SAT-01/off": [
+					1,
+					1
+				],
+				"SAT-01/power": [
+					1,
+					1
+				],
+				"SAT-01/target": [
+					1,
+					1
+				],
+				"SAT-01/track": [
+					1,
+					1
+				],
+				"SAT-01/upload": [
+					1,
+					1
+				],
+				"SAT-02/anti": [
+					1,
+					1
+				],
+				"SAT-02/assign": [
+					1,
+					1
+				],
+				"SAT-02/connect": [
+					1,
+					1
+				],
+				"SAT-02/deice": [
+					1,
+					1
+				],
+				"SAT-02/off": [
+					1,
+					1
+				],
+				"SAT-02/power": [
+					1,
+					1
+				],
+				"SAT-02/target": [
+					1,
+					1
+				],
+				"SAT-02/track": [
+					1,
+					1
+				],
+				"SAT-02/upload": [
+					1,
+					1
+				],
+				"VHF-01/assign": [
+					1,
+					1
+				],
+				"VHF-01/channel": [
+					1,
+					1
+				],
+				"VHF-01/connect": [
+					1,
+					1
+				],
+				"VHF-01/power": [
+					1,
+					1
+				],
+				"VHF-01/query": [
+					1,
+					1
+				]
+			},
+			"settled_coverage": 30,
+			"settled_max_delta": 1
+		},
+		{
+			"candidate_canvas": {
+				"draws": 383,
+				"primitives": 5038
+			},
+			"context": "standard",
+			"first_coverage": 30,
+			"first_max_delta": 1,
+			"lit": false,
+			"mode": 1,
+			"native_canvas": {
+				"draws": 383,
+				"primitives": 5950
+			},
+			"outside_exact": true,
+			"palette": "amber",
+			"passed": true,
+			"roles": {
+				"HF-01/assign": [
+					1,
+					1
+				],
+				"HF-01/channel": [
+					1,
+					1
+				],
+				"HF-01/connect": [
+					1,
+					1
+				],
+				"HF-01/power": [
+					1,
+					1
+				],
+				"HF-01/query": [
+					1,
+					1
+				],
+				"NET-01/power": [
+					1,
+					1
+				],
+				"NET-02/power": [
+					1,
+					1
+				],
+				"SAT-01/anti": [
+					1,
+					1
+				],
+				"SAT-01/assign": [
+					1,
+					1
+				],
+				"SAT-01/connect": [
+					1,
+					1
+				],
+				"SAT-01/deice": [
+					1,
+					1
+				],
+				"SAT-01/off": [
+					1,
+					1
+				],
+				"SAT-01/power": [
+					1,
+					1
+				],
+				"SAT-01/target": [
+					1,
+					1
+				],
+				"SAT-01/track": [
+					1,
+					1
+				],
+				"SAT-01/upload": [
+					1,
+					1
+				],
+				"SAT-02/anti": [
+					1,
+					1
+				],
+				"SAT-02/assign": [
+					1,
+					1
+				],
+				"SAT-02/connect": [
+					1,
+					1
+				],
+				"SAT-02/deice": [
+					1,
+					1
+				],
+				"SAT-02/off": [
+					1,
+					1
+				],
+				"SAT-02/power": [
+					1,
+					1
+				],
+				"SAT-02/target": [
+					1,
+					1
+				],
+				"SAT-02/track": [
+					1,
+					1
+				],
+				"SAT-02/upload": [
+					1,
+					1
+				],
+				"VHF-01/assign": [
+					1,
+					1
+				],
+				"VHF-01/channel": [
+					1,
+					1
+				],
+				"VHF-01/connect": [
+					1,
+					1
+				],
+				"VHF-01/power": [
+					1,
+					1
+				],
+				"VHF-01/query": [
+					1,
+					1
+				]
+			},
+			"settled_coverage": 30,
+			"settled_max_delta": 1
+		},
+		{
+			"candidate_canvas": {
+				"draws": 384,
+				"primitives": 5044
+			},
+			"context": "standard",
+			"first_coverage": 30,
+			"first_max_delta": 1,
+			"lit": true,
+			"mode": 1,
+			"native_canvas": {
+				"draws": 384,
+				"primitives": 5956
+			},
+			"outside_exact": true,
+			"palette": "amber",
+			"passed": true,
+			"roles": {
+				"HF-01/assign": [
+					1,
+					1
+				],
+				"HF-01/channel": [
+					1,
+					1
+				],
+				"HF-01/connect": [
+					1,
+					1
+				],
+				"HF-01/power": [
+					1,
+					1
+				],
+				"HF-01/query": [
+					1,
+					1
+				],
+				"NET-01/power": [
+					1,
+					1
+				],
+				"NET-02/power": [
+					1,
+					1
+				],
+				"SAT-01/anti": [
+					1,
+					1
+				],
+				"SAT-01/assign": [
+					1,
+					1
+				],
+				"SAT-01/connect": [
+					1,
+					1
+				],
+				"SAT-01/deice": [
+					1,
+					1
+				],
+				"SAT-01/off": [
+					1,
+					1
+				],
+				"SAT-01/power": [
+					1,
+					1
+				],
+				"SAT-01/target": [
+					1,
+					1
+				],
+				"SAT-01/track": [
+					1,
+					1
+				],
+				"SAT-01/upload": [
+					1,
+					1
+				],
+				"SAT-02/anti": [
+					1,
+					1
+				],
+				"SAT-02/assign": [
+					1,
+					1
+				],
+				"SAT-02/connect": [
+					1,
+					1
+				],
+				"SAT-02/deice": [
+					1,
+					1
+				],
+				"SAT-02/off": [
+					1,
+					1
+				],
+				"SAT-02/power": [
+					1,
+					1
+				],
+				"SAT-02/target": [
+					1,
+					1
+				],
+				"SAT-02/track": [
+					1,
+					1
+				],
+				"SAT-02/upload": [
+					1,
+					1
+				],
+				"VHF-01/assign": [
+					1,
+					1
+				],
+				"VHF-01/channel": [
+					1,
+					1
+				],
+				"VHF-01/connect": [
+					1,
+					1
+				],
+				"VHF-01/power": [
+					1,
+					1
+				],
+				"VHF-01/query": [
+					1,
+					1
+				]
+			},
+			"settled_coverage": 30,
+			"settled_max_delta": 1
+		},
+		{
+			"candidate_canvas": {
+				"draws": 383,
+				"primitives": 5038
+			},
+			"context": "standard",
+			"first_coverage": 30,
+			"first_max_delta": 1,
+			"lit": false,
+			"mode": 4,
+			"native_canvas": {
+				"draws": 383,
+				"primitives": 5950
+			},
+			"outside_exact": true,
+			"palette": "amber",
+			"passed": true,
+			"roles": {
+				"HF-01/assign": [
+					1,
+					1
+				],
+				"HF-01/channel": [
+					1,
+					1
+				],
+				"HF-01/connect": [
+					1,
+					1
+				],
+				"HF-01/power": [
+					1,
+					1
+				],
+				"HF-01/query": [
+					1,
+					1
+				],
+				"NET-01/power": [
+					1,
+					1
+				],
+				"NET-02/power": [
+					1,
+					1
+				],
+				"SAT-01/anti": [
+					1,
+					1
+				],
+				"SAT-01/assign": [
+					1,
+					1
+				],
+				"SAT-01/connect": [
+					1,
+					1
+				],
+				"SAT-01/deice": [
+					1,
+					1
+				],
+				"SAT-01/off": [
+					1,
+					1
+				],
+				"SAT-01/power": [
+					1,
+					1
+				],
+				"SAT-01/target": [
+					1,
+					1
+				],
+				"SAT-01/track": [
+					1,
+					1
+				],
+				"SAT-01/upload": [
+					1,
+					1
+				],
+				"SAT-02/anti": [
+					1,
+					1
+				],
+				"SAT-02/assign": [
+					1,
+					1
+				],
+				"SAT-02/connect": [
+					1,
+					1
+				],
+				"SAT-02/deice": [
+					1,
+					1
+				],
+				"SAT-02/off": [
+					1,
+					1
+				],
+				"SAT-02/power": [
+					1,
+					1
+				],
+				"SAT-02/target": [
+					1,
+					1
+				],
+				"SAT-02/track": [
+					1,
+					1
+				],
+				"SAT-02/upload": [
+					1,
+					1
+				],
+				"VHF-01/assign": [
+					1,
+					1
+				],
+				"VHF-01/channel": [
+					1,
+					1
+				],
+				"VHF-01/connect": [
+					1,
+					1
+				],
+				"VHF-01/power": [
+					1,
+					1
+				],
+				"VHF-01/query": [
+					1,
+					1
+				]
+			},
+			"settled_coverage": 30,
+			"settled_max_delta": 1
+		},
+		{
+			"candidate_canvas": {
+				"draws": 384,
+				"primitives": 5044
+			},
+			"context": "standard",
+			"first_coverage": 30,
+			"first_max_delta": 1,
+			"lit": true,
+			"mode": 4,
+			"native_canvas": {
+				"draws": 384,
+				"primitives": 5956
+			},
+			"outside_exact": true,
+			"palette": "amber",
+			"passed": true,
+			"roles": {
+				"HF-01/assign": [
+					1,
+					1
+				],
+				"HF-01/channel": [
+					1,
+					1
+				],
+				"HF-01/connect": [
+					1,
+					1
+				],
+				"HF-01/power": [
+					1,
+					1
+				],
+				"HF-01/query": [
+					1,
+					1
+				],
+				"NET-01/power": [
+					1,
+					1
+				],
+				"NET-02/power": [
+					1,
+					1
+				],
+				"SAT-01/anti": [
+					1,
+					1
+				],
+				"SAT-01/assign": [
+					1,
+					1
+				],
+				"SAT-01/connect": [
+					1,
+					1
+				],
+				"SAT-01/deice": [
+					1,
+					1
+				],
+				"SAT-01/off": [
+					1,
+					1
+				],
+				"SAT-01/power": [
+					1,
+					1
+				],
+				"SAT-01/target": [
+					1,
+					1
+				],
+				"SAT-01/track": [
+					1,
+					1
+				],
+				"SAT-01/upload": [
+					1,
+					1
+				],
+				"SAT-02/anti": [
+					1,
+					1
+				],
+				"SAT-02/assign": [
+					1,
+					1
+				],
+				"SAT-02/connect": [
+					1,
+					1
+				],
+				"SAT-02/deice": [
+					1,
+					1
+				],
+				"SAT-02/off": [
+					1,
+					1
+				],
+				"SAT-02/power": [
+					1,
+					1
+				],
+				"SAT-02/target": [
+					1,
+					1
+				],
+				"SAT-02/track": [
+					1,
+					1
+				],
+				"SAT-02/upload": [
+					1,
+					1
+				],
+				"VHF-01/assign": [
+					1,
+					1
+				],
+				"VHF-01/channel": [
+					1,
+					1
+				],
+				"VHF-01/connect": [
+					1,
+					1
+				],
+				"VHF-01/power": [
+					1,
+					1
+				],
+				"VHF-01/query": [
+					1,
+					1
+				]
+			},
+			"settled_coverage": 30,
+			"settled_max_delta": 1
+		},
+		{
+			"candidate_canvas": {
+				"draws": 383,
+				"primitives": 5038
+			},
+			"context": "standard",
+			"first_coverage": 30,
+			"first_max_delta": 1,
+			"lit": false,
+			"mode": 3,
+			"native_canvas": {
+				"draws": 383,
+				"primitives": 5950
+			},
+			"outside_exact": true,
+			"palette": "amber",
+			"passed": true,
+			"roles": {
+				"HF-01/assign": [
+					1,
+					1
+				],
+				"HF-01/channel": [
+					1,
+					1
+				],
+				"HF-01/connect": [
+					1,
+					1
+				],
+				"HF-01/power": [
+					1,
+					1
+				],
+				"HF-01/query": [
+					1,
+					1
+				],
+				"NET-01/power": [
+					1,
+					1
+				],
+				"NET-02/power": [
+					1,
+					1
+				],
+				"SAT-01/anti": [
+					1,
+					1
+				],
+				"SAT-01/assign": [
+					1,
+					1
+				],
+				"SAT-01/connect": [
+					1,
+					1
+				],
+				"SAT-01/deice": [
+					1,
+					1
+				],
+				"SAT-01/off": [
+					1,
+					1
+				],
+				"SAT-01/power": [
+					1,
+					1
+				],
+				"SAT-01/target": [
+					1,
+					1
+				],
+				"SAT-01/track": [
+					1,
+					1
+				],
+				"SAT-01/upload": [
+					1,
+					1
+				],
+				"SAT-02/anti": [
+					1,
+					1
+				],
+				"SAT-02/assign": [
+					1,
+					1
+				],
+				"SAT-02/connect": [
+					1,
+					1
+				],
+				"SAT-02/deice": [
+					1,
+					1
+				],
+				"SAT-02/off": [
+					1,
+					1
+				],
+				"SAT-02/power": [
+					1,
+					1
+				],
+				"SAT-02/target": [
+					1,
+					1
+				],
+				"SAT-02/track": [
+					1,
+					1
+				],
+				"SAT-02/upload": [
+					1,
+					1
+				],
+				"VHF-01/assign": [
+					1,
+					1
+				],
+				"VHF-01/channel": [
+					1,
+					1
+				],
+				"VHF-01/connect": [
+					1,
+					1
+				],
+				"VHF-01/power": [
+					1,
+					1
+				],
+				"VHF-01/query": [
+					1,
+					1
+				]
+			},
+			"settled_coverage": 30,
+			"settled_max_delta": 1
+		},
+		{
+			"candidate_canvas": {
+				"draws": 384,
+				"primitives": 5044
+			},
+			"context": "standard",
+			"first_coverage": 30,
+			"first_max_delta": 1,
+			"lit": true,
+			"mode": 3,
+			"native_canvas": {
+				"draws": 384,
+				"primitives": 5956
+			},
+			"outside_exact": true,
+			"palette": "amber",
+			"passed": true,
+			"roles": {
+				"HF-01/assign": [
+					1,
+					1
+				],
+				"HF-01/channel": [
+					1,
+					1
+				],
+				"HF-01/connect": [
+					1,
+					1
+				],
+				"HF-01/power": [
+					1,
+					1
+				],
+				"HF-01/query": [
+					1,
+					1
+				],
+				"NET-01/power": [
+					1,
+					1
+				],
+				"NET-02/power": [
+					1,
+					1
+				],
+				"SAT-01/anti": [
+					1,
+					1
+				],
+				"SAT-01/assign": [
+					1,
+					1
+				],
+				"SAT-01/connect": [
+					1,
+					1
+				],
+				"SAT-01/deice": [
+					1,
+					1
+				],
+				"SAT-01/off": [
+					1,
+					1
+				],
+				"SAT-01/power": [
+					1,
+					1
+				],
+				"SAT-01/target": [
+					1,
+					1
+				],
+				"SAT-01/track": [
+					1,
+					1
+				],
+				"SAT-01/upload": [
+					1,
+					1
+				],
+				"SAT-02/anti": [
+					1,
+					1
+				],
+				"SAT-02/assign": [
+					1,
+					1
+				],
+				"SAT-02/connect": [
+					1,
+					1
+				],
+				"SAT-02/deice": [
+					1,
+					1
+				],
+				"SAT-02/off": [
+					1,
+					1
+				],
+				"SAT-02/power": [
+					1,
+					1
+				],
+				"SAT-02/target": [
+					1,
+					1
+				],
+				"SAT-02/track": [
+					1,
+					1
+				],
+				"SAT-02/upload": [
+					1,
+					1
+				],
+				"VHF-01/assign": [
+					1,
+					1
+				],
+				"VHF-01/channel": [
+					1,
+					1
+				],
+				"VHF-01/connect": [
+					1,
+					1
+				],
+				"VHF-01/power": [
+					1,
+					1
+				],
+				"VHF-01/query": [
+					1,
+					1
+				]
+			},
+			"settled_coverage": 30,
+			"settled_max_delta": 1
+		}
+	],
+	"certification_settling": true,
+	"comparison_frames": 4,
+	"complete": true,
+	"cpu": "Intel(R) Pentium(R) CPU N4200 @ 1.10GHz",
+	"display_driver": "Windows",
+	"driver": "opengl3_angle",
+	"elapsed_us": 9374735,
+	"engine": "4.7.2-stable (official)",
+	"error": "",
+	"fixture_breakdown": {
+		"configure_context": {
+			"calls": 1,
+			"max_us": 52,
+			"total_us": 52
+		},
+		"construct_station": {
+			"calls": 1,
+			"max_us": 398477,
+			"total_us": 398477
+		},
+		"finalize_context": {
+			"calls": 1,
+			"max_us": 145,
+			"total_us": 145
+		},
+		"release_previous": {
+			"calls": 1,
+			"max_us": 21,
+			"total_us": 21
+		},
+		"render_workspace": {
+			"calls": 1,
+			"max_us": 154260,
+			"total_us": 154260
+		},
+		"reset_workspaces": {
+			"calls": 1,
+			"max_us": 24562,
+			"total_us": 24562
+		},
+		"restore_station": {
+			"calls": 1,
+			"max_us": 718367,
+			"total_us": 718367
+		},
+		"validate_station": {
+			"calls": 1,
+			"max_us": 3189,
+			"total_us": 3189
+		}
+	},
+	"foreground_filter_policy": "same_as_native_bank",
+	"full_matrix": false,
+	"inventory": [
+		{
+			"caption": "OFF",
+			"geometry": {
+				"axis_x": "(1.336157, 0.0)",
+				"axis_y": "(0.0, 1.335922)",
+				"clip_contents": false,
+				"crop": "[P: (38, 126), S: (97, 28)]",
+				"extent": "(72.0, 20.0)",
+				"origin": "(38.25138, 126.5647)",
+				"vertical": false
+			},
+			"indicator": false,
+			"lamp": true,
+			"mode": 0,
+			"role": "SAT-01/off"
+		},
+		{
+			"caption": "ANTI-ICE",
+			"geometry": {
+				"axis_x": "(1.336157, 0.0)",
+				"axis_y": "(0.0, 1.335922)",
+				"clip_contents": false,
+				"crop": "[P: (139, 126), S: (98, 28)]",
+				"extent": "(72.0, 20.0)",
+				"origin": "(139.7993, 126.5647)",
+				"vertical": false
+			},
+			"indicator": true,
+			"lamp": true,
+			"mode": 3,
+			"role": "SAT-01/anti"
+		},
+		{
+			"caption": "DE-ICE",
+			"geometry": {
+				"axis_x": "(1.336157, 0.0)",
+				"axis_y": "(0.0, 1.335922)",
+				"clip_contents": false,
+				"crop": "[P: (241, 126), S: (97, 28)]",
+				"extent": "(72.0, 20.0)",
+				"origin": "(241.3473, 126.5647)",
+				"vertical": false
+			},
+			"indicator": false,
+			"lamp": true,
+			"mode": 0,
+			"role": "SAT-01/deice"
+		},
+		{
+			"caption": "CAT",
+			"geometry": {
+				"axis_x": "(1.336157, 0.0)",
+				"axis_y": "(0.0, 1.335922)",
+				"clip_contents": false,
+				"crop": "[P: (245, 159), S: (92, 31)]",
+				"extent": "(68.0, 22.0)",
+				"origin": "(245.3557, 159.9627)",
+				"vertical": false
+			},
+			"indicator": false,
+			"lamp": false,
+			"mode": 0,
+			"role": "SAT-01/target"
+		},
+		{
+			"caption": "NO NET",
+			"geometry": {
+				"axis_x": "(1.336157, 0.0)",
+				"axis_y": "(0.0, 1.335922)",
+				"clip_contents": false,
+				"crop": "[P: (245, 192), S: (92, 30)]",
+				"extent": "(68.0, 22.0)",
+				"origin": "(245.3557, 192.0248)",
+				"vertical": false
+			},
+			"indicator": false,
+			"lamp": false,
+			"mode": 0,
+			"role": "SAT-01/assign"
+		},
+		{
+			"caption": "TRACK",
+			"geometry": {
+				"axis_x": "(1.336157, 0.0)",
+				"axis_y": "(0.0, 1.335922)",
+				"clip_contents": false,
+				"crop": "[P: (245, 226), S: (92, 31)]",
+				"extent": "(68.0, 22.0)",
+				"origin": "(245.3557, 226.7588)",
+				"vertical": false
+			},
+			"indicator": false,
+			"lamp": false,
+			"mode": 3,
+			"role": "SAT-01/track"
+		},
+		{
+			"caption": "CONNECT",
+			"geometry": {
+				"axis_x": "(1.336157, 0.0)",
+				"axis_y": "(0.0, 1.335922)",
+				"clip_contents": false,
+				"crop": "[P: (245, 258), S: (92, 31)]",
+				"extent": "(68.0, 22.0)",
+				"origin": "(245.3557, 258.821)",
+				"vertical": false
+			},
+			"indicator": false,
+			"lamp": false,
+			"mode": 3,
+			"role": "SAT-01/connect"
+		},
+		{
+			"caption": "SEND DIAG",
+			"geometry": {
+				"axis_x": "(1.336157, 0.0)",
+				"axis_y": "(0.0, 1.335922)",
+				"clip_contents": false,
+				"crop": "[P: (245, 290), S: (92, 31)]",
+				"extent": "(68.0, 22.0)",
+				"origin": "(245.3557, 290.8831)",
+				"vertical": false
+			},
+			"indicator": false,
+			"lamp": false,
+			"mode": 3,
+			"role": "SAT-01/upload"
+		},
+		{
+			"caption": "STOP",
+			"geometry": {
+				"axis_x": "(1.336157, 0.0)",
+				"axis_y": "(0.0, 1.335922)",
+				"clip_contents": false,
+				"crop": "[P: (245, 325), S: (92, 31)]",
+				"extent": "(68.0, 22.0)",
+				"origin": "(245.3557, 325.6171)",
+				"vertical": false
+			},
+			"indicator": false,
+			"lamp": false,
+			"mode": 0,
+			"role": "SAT-01/power"
+		},
+		{
+			"caption": "OFF",
+			"geometry": {
+				"axis_x": "(1.336157, 0.0)",
+				"axis_y": "(0.0, 1.335922)",
+				"clip_contents": false,
+				"crop": "[P: (358, 126), S: (98, 28)]",
+				"extent": "(72.0, 20.0)",
+				"origin": "(358.9291, 126.5647)",
+				"vertical": false
+			},
+			"indicator": false,
+			"lamp": true,
+			"mode": 0,
+			"role": "SAT-02/off"
+		},
+		{
+			"caption": "ANTI-ICE",
+			"geometry": {
+				"axis_x": "(1.336157, 0.0)",
+				"axis_y": "(0.0, 1.335922)",
+				"clip_contents": false,
+				"crop": "[P: (460, 126), S: (97, 28)]",
+				"extent": "(72.0, 20.0)",
+				"origin": "(460.477, 126.5647)",
+				"vertical": false
+			},
+			"indicator": true,
+			"lamp": true,
+			"mode": 3,
+			"role": "SAT-02/anti"
+		},
+		{
+			"caption": "DE-ICE",
+			"geometry": {
+				"axis_x": "(1.336157, 0.0)",
+				"axis_y": "(0.0, 1.335922)",
+				"clip_contents": false,
+				"crop": "[P: (562, 126), S: (97, 28)]",
+				"extent": "(72.0, 20.0)",
+				"origin": "(562.025, 126.5647)",
+				"vertical": false
+			},
+			"indicator": false,
+			"lamp": true,
+			"mode": 0,
+			"role": "SAT-02/deice"
+		},
+		{
+			"caption": "CAT",
+			"geometry": {
+				"axis_x": "(1.336157, 0.0)",
+				"axis_y": "(0.0, 1.335922)",
+				"clip_contents": false,
+				"crop": "[P: (566, 159), S: (91, 31)]",
+				"extent": "(68.0, 22.0)",
+				"origin": "(566.0334, 159.9627)",
+				"vertical": false
+			},
+			"indicator": false,
+			"lamp": false,
+			"mode": 0,
+			"role": "SAT-02/target"
+		},
+		{
+			"caption": "NO NET",
+			"geometry": {
+				"axis_x": "(1.336157, 0.0)",
+				"axis_y": "(0.0, 1.335922)",
+				"clip_contents": false,
+				"crop": "[P: (566, 192), S: (91, 30)]",
+				"extent": "(68.0, 22.0)",
+				"origin": "(566.0334, 192.0248)",
+				"vertical": false
+			},
+			"indicator": false,
+			"lamp": false,
+			"mode": 0,
+			"role": "SAT-02/assign"
+		},
+		{
+			"caption": "TRACK",
+			"geometry": {
+				"axis_x": "(1.336157, 0.0)",
+				"axis_y": "(0.0, 1.335922)",
+				"clip_contents": false,
+				"crop": "[P: (566, 226), S: (91, 31)]",
+				"extent": "(68.0, 22.0)",
+				"origin": "(566.0334, 226.7588)",
+				"vertical": false
+			},
+			"indicator": false,
+			"lamp": false,
+			"mode": 3,
+			"role": "SAT-02/track"
+		},
+		{
+			"caption": "CONNECT",
+			"geometry": {
+				"axis_x": "(1.336157, 0.0)",
+				"axis_y": "(0.0, 1.335922)",
+				"clip_contents": false,
+				"crop": "[P: (566, 258), S: (91, 31)]",
+				"extent": "(68.0, 22.0)",
+				"origin": "(566.0334, 258.821)",
+				"vertical": false
+			},
+			"indicator": false,
+			"lamp": false,
+			"mode": 3,
+			"role": "SAT-02/connect"
+		},
+		{
+			"caption": "SEND DIAG",
+			"geometry": {
+				"axis_x": "(1.336157, 0.0)",
+				"axis_y": "(0.0, 1.335922)",
+				"clip_contents": false,
+				"crop": "[P: (566, 290), S: (91, 31)]",
+				"extent": "(68.0, 22.0)",
+				"origin": "(566.0334, 290.8831)",
+				"vertical": false
+			},
+			"indicator": false,
+			"lamp": false,
+			"mode": 3,
+			"role": "SAT-02/upload"
+		},
+		{
+			"caption": "STOP",
+			"geometry": {
+				"axis_x": "(1.336157, 0.0)",
+				"axis_y": "(0.0, 1.335922)",
+				"clip_contents": false,
+				"crop": "[P: (566, 325), S: (91, 31)]",
+				"extent": "(68.0, 22.0)",
+				"origin": "(566.0334, 325.6171)",
+				"vertical": false
+			},
+			"indicator": false,
+			"lamp": false,
+			"mode": 0,
+			"role": "SAT-02/power"
+		},
+		{
+			"caption": "RLY-01",
+			"geometry": {
+				"axis_x": "(1.336157, 0.0)",
+				"axis_y": "(0.0, 1.335922)",
+				"clip_contents": false,
+				"crop": "[P: (886, 159), S: (92, 31)]",
+				"extent": "(68.0, 22.0)",
+				"origin": "(886.7112, 159.9627)",
+				"vertical": false
+			},
+			"indicator": false,
+			"lamp": false,
+			"mode": 0,
+			"role": "HF-01/channel"
+		},
+		{
+			"caption": "NO NET",
+			"geometry": {
+				"axis_x": "(1.336157, 0.0)",
+				"axis_y": "(0.0, 1.335922)",
+				"clip_contents": false,
+				"crop": "[P: (886, 192), S: (92, 30)]",
+				"extent": "(68.0, 22.0)",
+				"origin": "(886.7112, 192.0248)",
+				"vertical": false
+			},
+			"indicator": false,
+			"lamp": false,
+			"mode": 0,
+			"role": "HF-01/assign"
+		},
+		{
+			"caption": "CONNECT",
+			"geometry": {
+				"axis_x": "(1.336157, 0.0)",
+				"axis_y": "(0.0, 1.335922)",
+				"clip_contents": false,
+				"crop": "[P: (886, 226), S: (92, 31)]",
+				"extent": "(68.0, 22.0)",
+				"origin": "(886.7112, 226.7588)",
+				"vertical": false
+			},
+			"indicator": false,
+			"lamp": false,
+			"mode": 3,
+			"role": "HF-01/connect"
+		},
+		{
+			"caption": "QUERY",
+			"geometry": {
+				"axis_x": "(1.336157, 0.0)",
+				"axis_y": "(0.0, 1.335922)",
+				"clip_contents": false,
+				"crop": "[P: (886, 258), S: (92, 31)]",
+				"extent": "(68.0, 22.0)",
+				"origin": "(886.7112, 258.821)",
+				"vertical": false
+			},
+			"indicator": false,
+			"lamp": false,
+			"mode": 3,
+			"role": "HF-01/query"
+		},
+		{
+			"caption": "STOP",
+			"geometry": {
+				"axis_x": "(1.336157, 0.0)",
+				"axis_y": "(0.0, 1.335922)",
+				"clip_contents": false,
+				"crop": "[P: (886, 325), S: (92, 31)]",
+				"extent": "(68.0, 22.0)",
+				"origin": "(886.7112, 325.6171)",
+				"vertical": false
+			},
+			"indicator": false,
+			"lamp": false,
+			"mode": 0,
+			"role": "HF-01/power"
+		},
+		{
+			"caption": "RLY-01",
+			"geometry": {
+				"axis_x": "(1.336157, 0.0)",
+				"axis_y": "(0.0, 1.335922)",
+				"clip_contents": false,
+				"crop": "[P: (1207, 159), S: (92, 31)]",
+				"extent": "(68.0, 22.0)",
+				"origin": "(1207.389, 159.9627)",
+				"vertical": false
+			},
+			"indicator": false,
+			"lamp": false,
+			"mode": 0,
+			"role": "VHF-01/channel"
+		},
+		{
+			"caption": "NO NET",
+			"geometry": {
+				"axis_x": "(1.336157, 0.0)",
+				"axis_y": "(0.0, 1.335922)",
+				"clip_contents": false,
+				"crop": "[P: (1207, 192), S: (92, 30)]",
+				"extent": "(68.0, 22.0)",
+				"origin": "(1207.389, 192.0248)",
+				"vertical": false
+			},
+			"indicator": false,
+			"lamp": false,
+			"mode": 0,
+			"role": "VHF-01/assign"
+		},
+		{
+			"caption": "CONNECT",
+			"geometry": {
+				"axis_x": "(1.336157, 0.0)",
+				"axis_y": "(0.0, 1.335922)",
+				"clip_contents": false,
+				"crop": "[P: (1207, 226), S: (92, 31)]",
+				"extent": "(68.0, 22.0)",
+				"origin": "(1207.389, 226.7588)",
+				"vertical": false
+			},
+			"indicator": false,
+			"lamp": false,
+			"mode": 3,
+			"role": "VHF-01/connect"
+		},
+		{
+			"caption": "QUERY",
+			"geometry": {
+				"axis_x": "(1.336157, 0.0)",
+				"axis_y": "(0.0, 1.335922)",
+				"clip_contents": false,
+				"crop": "[P: (1207, 258), S: (92, 31)]",
+				"extent": "(68.0, 22.0)",
+				"origin": "(1207.389, 258.821)",
+				"vertical": false
+			},
+			"indicator": false,
+			"lamp": false,
+			"mode": 3,
+			"role": "VHF-01/query"
+		},
+		{
+			"caption": "STOP",
+			"geometry": {
+				"axis_x": "(1.336157, 0.0)",
+				"axis_y": "(0.0, 1.335922)",
+				"clip_contents": false,
+				"crop": "[P: (1207, 325), S: (92, 31)]",
+				"extent": "(68.0, 22.0)",
+				"origin": "(1207.389, 325.6171)",
+				"vertical": false
+			},
+			"indicator": false,
+			"lamp": false,
+			"mode": 0,
+			"role": "VHF-01/power"
+		},
+		{
+			"caption": "STOP",
+			"geometry": {
+				"axis_x": "(1.336157, 0.0)",
+				"axis_y": "(0.0, 1.335922)",
+				"clip_contents": false,
+				"crop": "[P: (153, 576), S: (113, 31)]",
+				"extent": "(84.0, 22.0)",
+				"origin": "(153.1609, 576.7705)",
+				"vertical": false
+			},
+			"indicator": false,
+			"lamp": false,
+			"mode": 0,
+			"role": "NET-01/power"
+		},
+		{
+			"caption": "STOP",
+			"geometry": {
+				"axis_x": "(1.336157, 0.0)",
+				"axis_y": "(0.0, 1.335922)",
+				"clip_contents": false,
+				"crop": "[P: (399, 576), S: (113, 31)]",
+				"extent": "(84.0, 22.0)",
+				"origin": "(399.0138, 576.7705)",
+				"vertical": false
+			},
+			"indicator": false,
+			"lamp": false,
+			"mode": 0,
+			"role": "NET-02/power"
+		}
+	],
+	"logical": "(1067.0, 600.0)",
+	"logical_cpus": 4,
+	"max_fps": 0,
+	"mode": "probe",
+	"native_clone": {
+		"clone_filter": 0,
+		"foreground_filter": 0,
+		"max_delta": 0,
+		"native_filter": 0,
+		"outside_exact": true,
+		"passed": true
+	},
+	"os": "Windows",
+	"pacing": {
+		"max_fps": 60,
+		"uncapped_requested": false,
+		"vsync": 0
+	},
+	"pacing_before": {
+		"max_fps": 60,
+		"vsync": 0
+	},
+	"physical": "(1366, 768)",
+	"pixel_compare_policy": "chunked",
+	"profiles": [
+		{
+			"atlas_size": "(2030, 309)",
+			"palette": "amber",
+			"raw_rgba_bytes": 2509080,
+			"states": 180
+		}
+	],
+	"projection": "[X: (1.280225, 0.0), Y: (0.0, 1.28), O: (0.0, 0.0)]",
+	"protocol": "comms-compact-probe-v1",
+	"reference_treatment": false,
+	"replay_coordinates": "physical_draw_transform",
+	"replay_filter": "nearest",
+	"replay_phase": "(-0.5, 0.0)",
+	"requested_target": "",
+	"revision": "3b4909f55b0219a7f6e6e831310539999116a78a",
+	"run_id": "",
+	"schema": 1,
+	"scope": "Transient standard-context grouped cap feasibility only; no generated assets or production activation.",
+	"selected_palette": "",
+	"selected_palettes": [
+		"amber"
+	],
+	"sources": {
+		"res://tests/comms_compact_bake_probe.gd": "ee62244504eab8d272ec38c7b2bbd37402d04b988aaff0e87407f8a5c8493fff",
+		"res://ui/communications_overview.gd": "01dc08443a87f6dabdf3fd316d4bb61f366243c7dde9a854fee7067203aea15a",
+		"res://ui/instrumentation/comms_static_profile.gd": "6f07f66fde47ec7e5dd88cf4da43f00413f833b87c58116993cfa2bb8c4ace52",
+		"res://ui/instrumentation/compact_instrument_button.gd": "3f224f3c8ea63696f9e27d4f8b7e0c38fefa9c1eb6a755bb443950e2653cc746",
+		"res://ui/instrumentation/data_compact_profile.gd": "b9d151488a7a5f05ecd01fda7ebd17fb200cafa627a5c3207670cbbe8daa5eac",
+		"res://ui/instrumentation/instrument_draw.gd": "3c284d99c24ad9c908c3fa2c0b6133ce0e3ffd8e9b55e9be43b630c805d94032"
+	},
+	"timing": {
+		"fixture_prepare": {
+			"calls": 1,
+			"max_us": 1299245,
+			"total_us": 1299245
+		},
+		"frame_wait": {
+			"calls": 48,
+			"max_us": 545030,
+			"total_us": 4627832
+		},
+		"framebuffer_readback": {
+			"calls": 48,
+			"max_us": 11208,
+			"total_us": 476135
+		},
+		"image_format": {
+			"calls": 48,
+			"max_us": 6,
+			"total_us": 198
+		},
+		"report_write": {
+			"calls": 12,
+			"max_us": 5143,
+			"total_us": 50078
+		}
+	},
+	"timing_note": "Wall-time stages; frame wait includes rendering/scheduling, readback includes synchronization. No GPU attribution.",
+	"utc": "2026-12-12T21:50:51",
+	"verify_only": false
+}

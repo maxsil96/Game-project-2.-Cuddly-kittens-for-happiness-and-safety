@@ -1,0 +1,1037 @@
+{
+	"bake_tier": "quick",
+	"captures": [
+		{
+			"context": "standard",
+			"group": "routes",
+			"outside_exact": true,
+			"palette": "amber",
+			"passed": true,
+			"roles": {
+				"routes": {
+					"crop": "[P: (31, 391), S: (1276, 35)]",
+					"nonblank": true,
+					"stable": true
+				}
+			}
+		},
+		{
+			"context": "standard",
+			"group": "SAT-01",
+			"outside_exact": true,
+			"palette": "amber",
+			"passed": true,
+			"roles": {
+				"SAT-01": {
+					"crop": "[P: (36, 153), S: (205, 209)]",
+					"nonblank": true,
+					"stable": true
+				}
+			}
+		},
+		{
+			"context": "standard",
+			"group": "SAT-02",
+			"outside_exact": true,
+			"palette": "amber",
+			"passed": true,
+			"roles": {
+				"SAT-02": {
+					"crop": "[P: (357, 153), S: (204, 209)]",
+					"nonblank": true,
+					"stable": true
+				}
+			}
+		},
+		{
+			"context": "standard",
+			"group": "HF-01",
+			"outside_exact": true,
+			"palette": "amber",
+			"passed": true,
+			"roles": {
+				"HF-01": {
+					"crop": "[P: (678, 153), S: (204, 209)]",
+					"nonblank": true,
+					"stable": true
+				}
+			}
+		},
+		{
+			"context": "standard",
+			"group": "VHF-01",
+			"outside_exact": true,
+			"palette": "amber",
+			"passed": true,
+			"roles": {
+				"VHF-01": {
+					"crop": "[P: (998, 153), S: (205, 209)]",
+					"nonblank": true,
+					"stable": true
+				}
+			}
+		},
+		{
+			"context": "standard",
+			"group": "NET-01",
+			"outside_exact": true,
+			"palette": "amber",
+			"passed": true,
+			"roles": {
+				"NET-01/display": {
+					"crop": "[P: (36, 448), S: (111, 160)]",
+					"nonblank": true,
+					"stable": true
+				},
+				"NET-01/indicators": {
+					"crop": "[P: (151, 530), S: (116, 49)]",
+					"nonblank": true,
+					"stable": true
+				}
+			}
+		},
+		{
+			"context": "standard",
+			"group": "NET-02",
+			"outside_exact": true,
+			"palette": "amber",
+			"passed": true,
+			"roles": {
+				"NET-02/display": {
+					"crop": "[P: (282, 448), S: (111, 160)]",
+					"nonblank": true,
+					"stable": true
+				},
+				"NET-02/indicators": {
+					"crop": "[P: (397, 530), S: (116, 49)]",
+					"nonblank": true,
+					"stable": true
+				}
+			}
+		},
+		{
+			"context": "standard",
+			"group": "register",
+			"outside_exact": true,
+			"palette": "amber",
+			"passed": true,
+			"roles": {
+				"register": {
+					"crop": "[P: (523, 424), S: (784, 197)]",
+					"nonblank": true,
+					"stable": true
+				}
+			}
+		},
+		{
+			"context": "deselected",
+			"group": "routes",
+			"outside_exact": true,
+			"palette": "amber",
+			"passed": true,
+			"roles": {
+				"routes": {
+					"crop": "[P: (31, 391), S: (1276, 35)]",
+					"nonblank": true,
+					"stable": true
+				}
+			}
+		},
+		{
+			"context": "deselected",
+			"group": "SAT-01",
+			"outside_exact": true,
+			"palette": "amber",
+			"passed": true,
+			"roles": {
+				"SAT-01": {
+					"crop": "[P: (36, 153), S: (205, 209)]",
+					"nonblank": true,
+					"stable": true
+				}
+			}
+		},
+		{
+			"context": "deselected",
+			"group": "SAT-02",
+			"outside_exact": true,
+			"palette": "amber",
+			"passed": true,
+			"roles": {
+				"SAT-02": {
+					"crop": "[P: (357, 153), S: (204, 209)]",
+					"nonblank": true,
+					"stable": true
+				}
+			}
+		},
+		{
+			"context": "deselected",
+			"group": "HF-01",
+			"outside_exact": true,
+			"palette": "amber",
+			"passed": true,
+			"roles": {
+				"HF-01": {
+					"crop": "[P: (678, 153), S: (204, 209)]",
+					"nonblank": true,
+					"stable": true
+				}
+			}
+		},
+		{
+			"context": "deselected",
+			"group": "VHF-01",
+			"outside_exact": true,
+			"palette": "amber",
+			"passed": true,
+			"roles": {
+				"VHF-01": {
+					"crop": "[P: (998, 153), S: (205, 209)]",
+					"nonblank": true,
+					"stable": true
+				}
+			}
+		},
+		{
+			"context": "deselected",
+			"group": "NET-01",
+			"outside_exact": true,
+			"palette": "amber",
+			"passed": true,
+			"roles": {
+				"NET-01/display": {
+					"crop": "[P: (36, 448), S: (111, 160)]",
+					"nonblank": true,
+					"stable": true
+				},
+				"NET-01/indicators": {
+					"crop": "[P: (151, 530), S: (116, 49)]",
+					"nonblank": true,
+					"stable": true
+				}
+			}
+		},
+		{
+			"context": "deselected",
+			"group": "NET-02",
+			"outside_exact": true,
+			"palette": "amber",
+			"passed": true,
+			"roles": {
+				"NET-02/display": {
+					"crop": "[P: (282, 448), S: (111, 160)]",
+					"nonblank": true,
+					"stable": true
+				},
+				"NET-02/indicators": {
+					"crop": "[P: (397, 530), S: (116, 49)]",
+					"nonblank": true,
+					"stable": true
+				}
+			}
+		},
+		{
+			"context": "deselected",
+			"group": "register",
+			"outside_exact": true,
+			"palette": "amber",
+			"passed": true,
+			"roles": {
+				"register": {
+					"crop": "[P: (523, 424), S: (784, 197)]",
+					"nonblank": true,
+					"stable": true
+				}
+			}
+		},
+		{
+			"context": "assign_sat",
+			"group": "routes",
+			"outside_exact": true,
+			"palette": "amber",
+			"passed": true,
+			"roles": {
+				"routes": {
+					"crop": "[P: (31, 391), S: (1276, 35)]",
+					"nonblank": true,
+					"stable": true
+				}
+			}
+		},
+		{
+			"context": "assign_sat",
+			"group": "SAT-01",
+			"outside_exact": true,
+			"palette": "amber",
+			"passed": true,
+			"roles": {
+				"SAT-01": {
+					"crop": "[P: (36, 153), S: (205, 209)]",
+					"nonblank": true,
+					"stable": true
+				}
+			}
+		},
+		{
+			"context": "assign_sat",
+			"group": "SAT-02",
+			"outside_exact": true,
+			"palette": "amber",
+			"passed": true,
+			"roles": {
+				"SAT-02": {
+					"crop": "[P: (357, 153), S: (204, 209)]",
+					"nonblank": true,
+					"stable": true
+				}
+			}
+		},
+		{
+			"context": "assign_sat",
+			"group": "HF-01",
+			"outside_exact": true,
+			"palette": "amber",
+			"passed": true,
+			"roles": {
+				"HF-01": {
+					"crop": "[P: (678, 153), S: (204, 209)]",
+					"nonblank": true,
+					"stable": true
+				}
+			}
+		},
+		{
+			"context": "assign_sat",
+			"group": "VHF-01",
+			"outside_exact": true,
+			"palette": "amber",
+			"passed": true,
+			"roles": {
+				"VHF-01": {
+					"crop": "[P: (998, 153), S: (205, 209)]",
+					"nonblank": true,
+					"stable": true
+				}
+			}
+		},
+		{
+			"context": "assign_sat",
+			"group": "NET-01",
+			"outside_exact": true,
+			"palette": "amber",
+			"passed": true,
+			"roles": {
+				"NET-01/display": {
+					"crop": "[P: (36, 448), S: (111, 160)]",
+					"nonblank": true,
+					"stable": true
+				},
+				"NET-01/indicators": {
+					"crop": "[P: (151, 530), S: (116, 49)]",
+					"nonblank": true,
+					"stable": true
+				}
+			}
+		},
+		{
+			"context": "assign_sat",
+			"group": "NET-02",
+			"outside_exact": true,
+			"palette": "amber",
+			"passed": true,
+			"roles": {
+				"NET-02/display": {
+					"crop": "[P: (282, 448), S: (111, 160)]",
+					"nonblank": true,
+					"stable": true
+				},
+				"NET-02/indicators": {
+					"crop": "[P: (397, 530), S: (116, 49)]",
+					"nonblank": true,
+					"stable": true
+				}
+			}
+		},
+		{
+			"context": "assign_sat",
+			"group": "register",
+			"outside_exact": true,
+			"palette": "amber",
+			"passed": true,
+			"roles": {
+				"register": {
+					"crop": "[P: (523, 424), S: (784, 197)]",
+					"nonblank": true,
+					"stable": true
+				}
+			}
+		},
+		{
+			"context": "assign_vhf",
+			"group": "routes",
+			"outside_exact": true,
+			"palette": "amber",
+			"passed": true,
+			"roles": {
+				"routes": {
+					"crop": "[P: (31, 391), S: (1276, 35)]",
+					"nonblank": true,
+					"stable": true
+				}
+			}
+		},
+		{
+			"context": "assign_vhf",
+			"group": "SAT-01",
+			"outside_exact": true,
+			"palette": "amber",
+			"passed": true,
+			"roles": {
+				"SAT-01": {
+					"crop": "[P: (36, 153), S: (205, 209)]",
+					"nonblank": true,
+					"stable": true
+				}
+			}
+		},
+		{
+			"context": "assign_vhf",
+			"group": "SAT-02",
+			"outside_exact": true,
+			"palette": "amber",
+			"passed": true,
+			"roles": {
+				"SAT-02": {
+					"crop": "[P: (357, 153), S: (204, 209)]",
+					"nonblank": true,
+					"stable": true
+				}
+			}
+		},
+		{
+			"context": "assign_vhf",
+			"group": "HF-01",
+			"outside_exact": true,
+			"palette": "amber",
+			"passed": true,
+			"roles": {
+				"HF-01": {
+					"crop": "[P: (678, 153), S: (204, 209)]",
+					"nonblank": true,
+					"stable": true
+				}
+			}
+		},
+		{
+			"context": "assign_vhf",
+			"group": "VHF-01",
+			"outside_exact": true,
+			"palette": "amber",
+			"passed": true,
+			"roles": {
+				"VHF-01": {
+					"crop": "[P: (998, 153), S: (205, 209)]",
+					"nonblank": true,
+					"stable": true
+				}
+			}
+		},
+		{
+			"context": "assign_vhf",
+			"group": "NET-01",
+			"outside_exact": true,
+			"palette": "amber",
+			"passed": true,
+			"roles": {
+				"NET-01/display": {
+					"crop": "[P: (36, 448), S: (111, 160)]",
+					"nonblank": true,
+					"stable": true
+				},
+				"NET-01/indicators": {
+					"crop": "[P: (151, 530), S: (116, 49)]",
+					"nonblank": true,
+					"stable": true
+				}
+			}
+		},
+		{
+			"context": "assign_vhf",
+			"group": "NET-02",
+			"outside_exact": true,
+			"palette": "amber",
+			"passed": true,
+			"roles": {
+				"NET-02/display": {
+					"crop": "[P: (282, 448), S: (111, 160)]",
+					"nonblank": true,
+					"stable": true
+				},
+				"NET-02/indicators": {
+					"crop": "[P: (397, 530), S: (116, 49)]",
+					"nonblank": true,
+					"stable": true
+				}
+			}
+		},
+		{
+			"context": "assign_vhf",
+			"group": "register",
+			"outside_exact": true,
+			"palette": "amber",
+			"passed": true,
+			"roles": {
+				"register": {
+					"crop": "[P: (523, 424), S: (784, 197)]",
+					"nonblank": true,
+					"stable": true
+				}
+			}
+		},
+		{
+			"context": "long_range",
+			"group": "routes",
+			"outside_exact": true,
+			"palette": "amber",
+			"passed": true,
+			"roles": {
+				"routes": {
+					"crop": "[P: (31, 391), S: (1276, 35)]",
+					"nonblank": true,
+					"stable": true
+				}
+			}
+		},
+		{
+			"context": "long_range",
+			"group": "SAT-01",
+			"outside_exact": true,
+			"palette": "amber",
+			"passed": true,
+			"roles": {
+				"SAT-01": {
+					"crop": "[P: (36, 153), S: (205, 209)]",
+					"nonblank": true,
+					"stable": true
+				}
+			}
+		},
+		{
+			"context": "long_range",
+			"group": "SAT-02",
+			"outside_exact": true,
+			"palette": "amber",
+			"passed": true,
+			"roles": {
+				"SAT-02": {
+					"crop": "[P: (357, 153), S: (204, 209)]",
+					"nonblank": true,
+					"stable": true
+				}
+			}
+		},
+		{
+			"context": "long_range",
+			"group": "HF-01",
+			"outside_exact": true,
+			"palette": "amber",
+			"passed": true,
+			"roles": {
+				"HF-01": {
+					"crop": "[P: (678, 153), S: (204, 209)]",
+					"nonblank": true,
+					"stable": true
+				}
+			}
+		},
+		{
+			"context": "long_range",
+			"group": "VHF-01",
+			"outside_exact": true,
+			"palette": "amber",
+			"passed": true,
+			"roles": {
+				"VHF-01": {
+					"crop": "[P: (998, 153), S: (205, 209)]",
+					"nonblank": true,
+					"stable": true
+				}
+			}
+		},
+		{
+			"context": "long_range",
+			"group": "NET-01",
+			"outside_exact": true,
+			"palette": "amber",
+			"passed": true,
+			"roles": {
+				"NET-01/display": {
+					"crop": "[P: (36, 448), S: (111, 160)]",
+					"nonblank": true,
+					"stable": true
+				},
+				"NET-01/indicators": {
+					"crop": "[P: (151, 530), S: (116, 49)]",
+					"nonblank": true,
+					"stable": true
+				}
+			}
+		},
+		{
+			"context": "long_range",
+			"group": "NET-02",
+			"outside_exact": true,
+			"palette": "amber",
+			"passed": true,
+			"roles": {
+				"NET-02/display": {
+					"crop": "[P: (282, 448), S: (111, 160)]",
+					"nonblank": true,
+					"stable": true
+				},
+				"NET-02/indicators": {
+					"crop": "[P: (397, 530), S: (116, 49)]",
+					"nonblank": true,
+					"stable": true
+				}
+			}
+		},
+		{
+			"context": "long_range",
+			"group": "register",
+			"outside_exact": true,
+			"palette": "amber",
+			"passed": true,
+			"roles": {
+				"register": {
+					"crop": "[P: (523, 424), S: (784, 197)]",
+					"nonblank": true,
+					"stable": true
+				}
+			}
+		},
+		{
+			"context": "assign_lr",
+			"group": "routes",
+			"outside_exact": true,
+			"palette": "amber",
+			"passed": true,
+			"roles": {
+				"routes": {
+					"crop": "[P: (31, 391), S: (1276, 35)]",
+					"nonblank": true,
+					"stable": true
+				}
+			}
+		},
+		{
+			"context": "assign_lr",
+			"group": "SAT-01",
+			"outside_exact": true,
+			"palette": "amber",
+			"passed": true,
+			"roles": {
+				"SAT-01": {
+					"crop": "[P: (36, 153), S: (205, 209)]",
+					"nonblank": true,
+					"stable": true
+				}
+			}
+		},
+		{
+			"context": "assign_lr",
+			"group": "SAT-02",
+			"outside_exact": true,
+			"palette": "amber",
+			"passed": true,
+			"roles": {
+				"SAT-02": {
+					"crop": "[P: (357, 153), S: (204, 209)]",
+					"nonblank": true,
+					"stable": true
+				}
+			}
+		},
+		{
+			"context": "assign_lr",
+			"group": "HF-01",
+			"outside_exact": true,
+			"palette": "amber",
+			"passed": true,
+			"roles": {
+				"HF-01": {
+					"crop": "[P: (678, 153), S: (204, 209)]",
+					"nonblank": true,
+					"stable": true
+				}
+			}
+		},
+		{
+			"context": "assign_lr",
+			"group": "VHF-01",
+			"outside_exact": true,
+			"palette": "amber",
+			"passed": true,
+			"roles": {
+				"VHF-01": {
+					"crop": "[P: (998, 153), S: (205, 209)]",
+					"nonblank": true,
+					"stable": true
+				}
+			}
+		},
+		{
+			"context": "assign_lr",
+			"group": "NET-01",
+			"outside_exact": true,
+			"palette": "amber",
+			"passed": true,
+			"roles": {
+				"NET-01/display": {
+					"crop": "[P: (36, 448), S: (111, 160)]",
+					"nonblank": true,
+					"stable": true
+				},
+				"NET-01/indicators": {
+					"crop": "[P: (151, 530), S: (116, 49)]",
+					"nonblank": true,
+					"stable": true
+				}
+			}
+		},
+		{
+			"context": "assign_lr",
+			"group": "NET-02",
+			"outside_exact": true,
+			"palette": "amber",
+			"passed": true,
+			"roles": {
+				"NET-02/display": {
+					"crop": "[P: (282, 448), S: (111, 160)]",
+					"nonblank": true,
+					"stable": true
+				},
+				"NET-02/indicators": {
+					"crop": "[P: (397, 530), S: (116, 49)]",
+					"nonblank": true,
+					"stable": true
+				}
+			}
+		},
+		{
+			"context": "assign_lr",
+			"group": "register",
+			"outside_exact": true,
+			"palette": "amber",
+			"passed": true,
+			"roles": {
+				"register": {
+					"crop": "[P: (523, 424), S: (784, 197)]",
+					"nonblank": true,
+					"stable": true
+				}
+			}
+		},
+		{
+			"context": "rack_off",
+			"group": "routes",
+			"outside_exact": true,
+			"palette": "amber",
+			"passed": true,
+			"roles": {
+				"routes": {
+					"crop": "[P: (31, 391), S: (1276, 35)]",
+					"nonblank": true,
+					"stable": true
+				}
+			}
+		},
+		{
+			"context": "rack_off",
+			"group": "SAT-01",
+			"outside_exact": true,
+			"palette": "amber",
+			"passed": true,
+			"roles": {
+				"SAT-01": {
+					"crop": "[P: (36, 153), S: (205, 209)]",
+					"nonblank": true,
+					"stable": true
+				}
+			}
+		},
+		{
+			"context": "rack_off",
+			"group": "SAT-02",
+			"outside_exact": true,
+			"palette": "amber",
+			"passed": true,
+			"roles": {
+				"SAT-02": {
+					"crop": "[P: (357, 153), S: (204, 209)]",
+					"nonblank": true,
+					"stable": true
+				}
+			}
+		},
+		{
+			"context": "rack_off",
+			"group": "HF-01",
+			"outside_exact": true,
+			"palette": "amber",
+			"passed": true,
+			"roles": {
+				"HF-01": {
+					"crop": "[P: (678, 153), S: (204, 209)]",
+					"nonblank": true,
+					"stable": true
+				}
+			}
+		},
+		{
+			"context": "rack_off",
+			"group": "VHF-01",
+			"outside_exact": true,
+			"palette": "amber",
+			"passed": true,
+			"roles": {
+				"VHF-01": {
+					"crop": "[P: (998, 153), S: (205, 209)]",
+					"nonblank": true,
+					"stable": true
+				}
+			}
+		},
+		{
+			"context": "rack_off",
+			"group": "NET-01",
+			"outside_exact": true,
+			"palette": "amber",
+			"passed": true,
+			"roles": {
+				"NET-01/display": {
+					"crop": "[P: (36, 448), S: (111, 160)]",
+					"nonblank": true,
+					"stable": true
+				},
+				"NET-01/indicators": {
+					"crop": "[P: (151, 530), S: (116, 49)]",
+					"nonblank": true,
+					"stable": true
+				}
+			}
+		},
+		{
+			"context": "rack_off",
+			"group": "NET-02",
+			"outside_exact": true,
+			"palette": "amber",
+			"passed": true,
+			"roles": {
+				"NET-02/display": {
+					"crop": "[P: (282, 448), S: (111, 160)]",
+					"nonblank": true,
+					"stable": true
+				},
+				"NET-02/indicators": {
+					"crop": "[P: (397, 530), S: (116, 49)]",
+					"nonblank": true,
+					"stable": true
+				}
+			}
+		},
+		{
+			"context": "rack_off",
+			"group": "register",
+			"outside_exact": true,
+			"palette": "amber",
+			"passed": true,
+			"roles": {
+				"register": {
+					"crop": "[P: (523, 424), S: (784, 197)]",
+					"nonblank": true,
+					"stable": true
+				}
+			}
+		}
+	],
+	"cases": [
+		{
+			"context": "standard",
+			"failure_artifacts": [
+				"failure_000_routes_native.png",
+				"failure_000_routes_first.png",
+				"failure_000_routes_settled.png",
+				"failure_000_routes_atlas.png"
+			],
+			"first_coverage": {
+				"baked": 1,
+				"roles": {
+					"routes": "baked"
+				},
+				"total": 1
+			},
+			"first_max_delta": 122,
+			"groups": [
+				"routes"
+			],
+			"outside_exact": true,
+			"palette": "amber",
+			"passed": false,
+			"roles": {
+				"routes": [
+					122,
+					122
+				]
+			},
+			"settled_coverage": {
+				"baked": 1,
+				"roles": {
+					"routes": "baked"
+				},
+				"total": 1
+			},
+			"settled_max_delta": 122,
+			"shell": {
+				"baked": 12,
+				"counts": {
+					"baked": 12
+				},
+				"requested": true,
+				"total": 12
+			}
+		}
+	],
+	"certification_settling": true,
+	"comparison_frames": 4,
+	"complete": false,
+	"cpu": "Intel(R) Pentium(R) CPU N4200 @ 1.10GHz",
+	"display_driver": "Windows",
+	"driver": "opengl3_angle",
+	"elapsed_us": 43463929,
+	"engine": "4.7.2-stable (official)",
+	"error": "Single-owner replay rejected: amber / standard / routes / Framebuffer/coverage mismatch",
+	"fixture_breakdown": {
+		"configure_context": {
+			"calls": 8,
+			"max_us": 51,
+			"total_us": 387
+		},
+		"construct_station": {
+			"calls": 8,
+			"max_us": 364854,
+			"total_us": 2711327
+		},
+		"finalize_context": {
+			"calls": 8,
+			"max_us": 122,
+			"total_us": 770
+		},
+		"release_previous": {
+			"calls": 8,
+			"max_us": 18,
+			"total_us": 132
+		},
+		"render_workspace": {
+			"calls": 8,
+			"max_us": 173254,
+			"total_us": 1176748
+		},
+		"reset_workspaces": {
+			"calls": 8,
+			"max_us": 25850,
+			"total_us": 170458
+		},
+		"restore_station": {
+			"calls": 8,
+			"max_us": 699422,
+			"total_us": 5075895
+		},
+		"validate_station": {
+			"calls": 8,
+			"max_us": 3316,
+			"total_us": 25605
+		}
+	},
+	"full_matrix": false,
+	"logical": "(1067.0, 600.0)",
+	"logical_cpus": 4,
+	"max_fps": 0,
+	"mode": "probe",
+	"os": "Windows",
+	"pacing": {
+		"max_fps": 0,
+		"uncapped_requested": true,
+		"vsync": 0
+	},
+	"pacing_before": {
+		"max_fps": 60,
+		"vsync": 0
+	},
+	"physical": "(1366, 768)",
+	"pixel_compare_policy": "chunked",
+	"profiles": [],
+	"projection": "[X: (1.280225, 0.0), Y: (0.0, 1.28), O: (0.0, 0.0)]",
+	"protocol": "comms-static-bake-v1",
+	"reference_treatment": false,
+	"requested_target": "laptop",
+	"revision": "8f18d8695c4af201e3c594b98b50eb2951cfc254",
+	"run_id": "3267ee2783ad46fbb765f32fada08d75",
+	"schema": 1,
+	"selected_palette": "",
+	"selected_palettes": [
+		"amber"
+	],
+	"sources": {
+		"res://project.godot": "f982c4b6bed107e39c9f8d9c5b68e576e763e50cd091b8f903cac0f307c11a18",
+		"res://ui/comms_asset_geometry.gd": "c2fa1cdd5956696aeb5cd716cb5dd73982f8d2d48fa119df007da691f0196726",
+		"res://ui/communications_overview.gd": "06fed4a3a20c255b166290d48fe8a237915fc4503400f202c376e2cdb50e5310",
+		"res://ui/communications_page.gd": "527f763df7475608575975ca27e2f6212a58e7640b0c92fa1a138b631e47fee9",
+		"res://ui/instrumentation/comms_static_profile.gd": "5ac61ad2a30f70cf8fc18eb751bd3e11373c129d0fccad8cae04e00753589b61",
+		"res://ui/instrumentation/data_bake_identity.gd": "ce74e7abd0724fbb3d2b879894e0366c0904829f4f0571673c0b0529e0e98ecc",
+		"res://ui/instrumentation/data_baked_profile.gd": "94e1b0777f4bfc2cdbcd02b26b0352deae613e032caf72fe8b61b2c7e382b3fc",
+		"res://ui/instrumentation/instrument_draw.gd": "3c284d99c24ad9c908c3fa2c0b6133ce0e3ffd8e9b55e9be43b630c805d94032",
+		"res://ui/instrumentation/recessed_screen.gd": "5d0406404fb659979f6f74b2253d5ca9bca65b33c1d3eda47754014c0f17b3a7",
+		"res://ui/instrumentation/shell_baked_profile.gd": "00d96efe0aacde4e43c6b762c16ceb48364b55f3d920d371a38449a64f5fb918",
+		"res://ui/main.gd": "a1b5a12db6200ea742c3e7c8821d0512e557e999d378a6579926800a6056c3d1",
+		"res://ui/mfd_shell.gd": "8243e44e90c24c65a292434b195f32280244a1abf3d7e08e0c8a4bfa9e67db82",
+		"res://ui/palettes.gd": "11b569c15e1247ba40353cbb3896a9eb44a37572c5f81b133866b292dca895bd",
+		"res://ui/technical_font.tres": "c3514e65b65d3de188cd411b033e9bcf85e838fd280a72237cce47afc779fbae"
+	},
+	"timing": {
+		"fixture_prepare": {
+			"calls": 8,
+			"max_us": 1267052,
+			"total_us": 9162826
+		},
+		"frame_wait": {
+			"calls": 179,
+			"max_us": 578522,
+			"total_us": 30114186
+		},
+		"framebuffer_readback": {
+			"calls": 179,
+			"max_us": 14021,
+			"total_us": 1855149
+		},
+		"image_format": {
+			"calls": 179,
+			"max_us": 11,
+			"total_us": 740
+		},
+		"pixel_compare": {
+			"calls": 1,
+			"max_us": 31362,
+			"total_us": 31362
+		},
+		"report_write": {
+			"calls": 1,
+			"max_us": 3876,
+			"total_us": 3876
+		}
+	},
+	"timing_note": "Wall-time stages; frame wait includes rendering/scheduling, readback includes synchronization. No GPU attribution.",
+	"utc": "2026-12-12T09:47:17",
+	"verify_only": false
+}

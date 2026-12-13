@@ -1,0 +1,39 @@
+﻿{
+    "protocol":  "bake-runner-v1",
+    "complete":  false,
+    "target":  "Laptop",
+    "tier":  "Quick",
+    "palette":  "",
+    "banks":  [
+                  "comms_static"
+              ],
+    "generated":  false,
+    "preflight_only":  false,
+    "probe_only":  true,
+    "saved_pacing":  false,
+    "compare_tooling":  false,
+    "comparison_frames":  4,
+    "pixel_compare_policy":  "chunked",
+    "stages":  [
+                   {
+                       "name":  "comms_static_probe",
+                       "run_id":  "90a441d118384259b32a894f3e803a62",
+                       "exit_code":  2,
+                       "elapsed_seconds":  23.04,
+                       "process_seconds":  23.0360709,
+                       "output_seconds":  null,
+                       "manifest_seconds":  null,
+                       "validation_seconds":  null,
+                       "diagnostic_seconds":  null,
+                       "manifest":  null,
+                       "cases":  null,
+                       "timing":  null,
+                       "fixture_breakdown":  null,
+                       "pass":  false
+                   }
+               ],
+    "pairs":  [
+
+              ],
+    "error":  "Godot exited 2: comms_static_probe; inspect C:\\Users\\Max\\Documents\\GitHub\\Game-project-2.-Cuddly-kittens-for-happiness-and-safety\\benchmarks\\results\\bake_runner_2026-12-12T10-02-17_9276\\comms_static_probe.godot.log"
+}

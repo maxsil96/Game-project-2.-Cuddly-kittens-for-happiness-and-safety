@@ -1,0 +1,55 @@
+Godot Engine v4.7.2.stable.official.ed1daf0bf - https://godotengine.org
+WARNING: Your video card drivers are known to have low quality OpenGL 3.3 support, switching to ANGLE.
+   at: DisplayServerWindows (platform/windows/display_server_windows.cpp:8229)
+OpenGL API OpenGL ES 3.0 (ANGLE 2.1.1 git hash: aaebda1c5a40) - Compatibility - Using Device: Google Inc. (Intel) - ANGLE (Intel, Intel(R) HD Graphics 505 (0x00005A84) Direct3D11 vs_5_0 ps_5_0, D3D11-30.0.101.1003)
+
+WARNING: Loaded resource as image file, this will not work on export: 'res://generated/sat_detail_bake/opengl3_angle_1366x768_phosphor.png'. Instead, import the image file as an Image resource and load it normally as a resource.
+   at: load_from_file (core/io/image.cpp:2780)
+   GDScript backtrace (most recent call first):
+       [0] _run (res://tests/sat_detail_bake_diagnostic.gd:345)
+       [1] _ready (res://tests/sat_detail_bake_diagnostic.gd:54)
+SAT DETAIL VERIFY: phosphor / ["sat_ctrl_01", "std"]
+SAT DETAIL VERIFY: phosphor / ["sat_ctrl_02", "std"]
+SAT DETAIL VERIFY: phosphor / ["sat_ctrl_01", "lr"]
+SAT DETAIL VERIFY: phosphor / ["sat_ctrl_02", "lr"]
+SAT DETAIL VERIFY: phosphor / ["sat_ctrl_01", "target"]
+SAT DETAIL VERIFY: phosphor / ["sat_ctrl_02", "rack"]
+WARNING: Loaded resource as image file, this will not work on export: 'res://generated/sat_detail_bake/opengl3_angle_1366x768_amber.png'. Instead, import the image file as an Image resource and load it normally as a resource.
+   at: load_from_file (core/io/image.cpp:2780)
+   GDScript backtrace (most recent call first):
+       [0] _run (res://tests/sat_detail_bake_diagnostic.gd:345)
+       [1] _verify_detail_context (res://tests/sat_detail_bake_diagnostic.gd:314)
+       [2] _compare_detail (res://tests/sat_detail_bake_diagnostic.gd:305)
+       [3] _capture (res://tests/sat_compact_bake_diagnostic.gd:121)
+SAT DETAIL VERIFY: amber / ["sat_ctrl_01", "std"]
+SAT DETAIL VERIFY: amber / ["sat_ctrl_02", "std"]
+SAT DETAIL VERIFY: amber / ["sat_ctrl_01", "lr"]
+SAT DETAIL VERIFY: amber / ["sat_ctrl_02", "lr"]
+SAT DETAIL VERIFY: amber / ["sat_ctrl_01", "target"]
+SAT DETAIL VERIFY: amber / ["sat_ctrl_02", "rack"]
+WARNING: Loaded resource as image file, this will not work on export: 'res://generated/sat_detail_bake/opengl3_angle_1366x768_spacecraft_blue.png'. Instead, import the image file as an Image resource and load it normally as a resource.
+   at: load_from_file (core/io/image.cpp:2780)
+   GDScript backtrace (most recent call first):
+       [0] _run (res://tests/sat_detail_bake_diagnostic.gd:345)
+       [1] _verify_detail_context (res://tests/sat_detail_bake_diagnostic.gd:314)
+       [2] _compare_detail (res://tests/sat_detail_bake_diagnostic.gd:305)
+       [3] _capture (res://tests/sat_compact_bake_diagnostic.gd:121)
+SAT DETAIL VERIFY: spacecraft_blue / ["sat_ctrl_01", "std"]
+SAT DETAIL VERIFY: spacecraft_blue / ["sat_ctrl_02", "std"]
+SAT DETAIL VERIFY: spacecraft_blue / ["sat_ctrl_01", "lr"]
+SAT DETAIL VERIFY: spacecraft_blue / ["sat_ctrl_02", "lr"]
+SAT DETAIL VERIFY: spacecraft_blue / ["sat_ctrl_01", "target"]
+SAT DETAIL VERIFY: spacecraft_blue / ["sat_ctrl_02", "rack"]
+WARNING: Loaded resource as image file, this will not work on export: 'res://generated/sat_detail_bake/opengl3_angle_1366x768_avionics_white.png'. Instead, import the image file as an Image resource and load it normally as a resource.
+   at: load_from_file (core/io/image.cpp:2780)
+   GDScript backtrace (most recent call first):
+       [0] _run (res://tests/sat_detail_bake_diagnostic.gd:345)
+       [1] _verify_detail_context (res://tests/sat_detail_bake_diagnostic.gd:314)
+       [2] _compare_detail (res://tests/sat_detail_bake_diagnostic.gd:305)
+       [3] _capture (res://tests/sat_compact_bake_diagnostic.gd:121)
+SAT DETAIL VERIFY: avionics_white / ["sat_ctrl_01", "std"]
+SAT DETAIL VERIFY: avionics_white / ["sat_ctrl_02", "std"]
+SAT DETAIL VERIFY: avionics_white / ["sat_ctrl_01", "lr"]
+SAT DETAIL VERIFY: avionics_white / ["sat_ctrl_02", "lr"]
+SAT DETAIL VERIFY: avionics_white / ["sat_ctrl_01", "target"]
+SAT DETAIL VERIFY: avionics_white / ["sat_ctrl_02", "rack"]

@@ -2,15 +2,34 @@ extends VBoxContainer
 ## Shared HF/VHF instrument. Displays detached observations and emits no simulation changes.
 const RadioControls = preload("res://ui/terrestrial_radio_controls.gd")
 const Palettes = preload("res://ui/palettes.gd")
+const RecessPaint = preload("res://ui/instrumentation/recessed_screen.gd")
+const Draw = preload("res://ui/instrumentation/instrument_draw.gd")
+const Cap = preload("res://ui/instrumentation/compact_instrument_button.gd")
+const CANVAS := Vector2(960,450)
+const HEADER := Rect2(4,4,952,38)
+const PATH_FRAME := Rect2(4,47,952,54)
+const CONFIG_FRAME := Rect2(4,106,246,300)
+const RECEIVER_FRAME := Rect2(256,106,320,300)
+const EXCHANGE_FRAME := Rect2(582,106,374,300)
+const CONFIG_SCREEN := Rect2(12,178,230,92)
+const ACQUISITION_SCREEN := Rect2(12,290,230,70)
+const RECEIVER_SCREEN := Rect2(264,126,304,238)
+const CONDITION_BANK := Rect2(264,370,304,28)
+const PHASE_BANK := Rect2(8,21,358,18)
+const TRANSFER_SCREEN := Rect2(590,148,358,90)
+const REPORT_SCREEN := Rect2(590,286,358,112)
+const FEEDBACK_FRAME := Rect2(4,412,952,34)
 signal command_requested(command: Dictionary)
 signal slots_changed
 signal overview_requested
+signal antenna_requested(terminal: String)
 
 class LinkPath extends Control:
 	signal rack_requested
 	const PATH_SIZE := Vector2(900,52)
 	const RACK_RECT := Rect2(10,4,205,44)
 	const Colors = preload("res://ui/palettes.gd")
+	const Recess = preload("res://ui/instrumentation/recessed_screen.gd")
 	var palette_id := "amber"
 	var radio_id := "HF-01"
 	var snapshot: Dictionary = {}
@@ -100,7 +119,7 @@ class LinkPath extends Control:
 			var rect: Rect2 = boxes[i]
 			var line_color := accent if (i == 0 and snapshot.rack_ready) or (i == 1 and snapshot.hf_ready) or (i == 2 and snapshot.state == "LINKED") else border
 			var hot: bool = i == 0 and rack_selectable and _hovered and _rack_hit(get_local_mouse_position())
-			draw_rect(rect, Colors.color(palette_id, "panel_alt" if hot else "panel"))
+			draw_rect(rect, Colors.color(palette_id, "panel_alt") if hot else Recess.fascia_ink(palette_id))
 			draw_rect(rect, accent if hot else line_color, false, 1.5)
 			draw_string(font, rect.position + Vector2(0, 18), names[i], HORIZONTAL_ALIGNMENT_CENTER, rect.size.x, 16, bright)
 			draw_string(font, rect.position + Vector2(0, 34), subtitles[i], HORIZONTAL_ALIGNMENT_CENTER, rect.size.x, 11, muted)
@@ -129,46 +148,68 @@ class ReceiverMeters extends Control:
 	const Colors = preload("res://ui/palettes.gd")
 	const SCALES := [[-130.0,-50.0],[-150.0,-30.0],[0.0,40.0]]
 	const NAMES := ["SIGNAL","NOISE","SNR"]
+	const MeterDraw = preload("res://ui/instrumentation/instrument_draw.gd")
+	const Typography = preload("res://ui/instrumentation/instrument_typography.gd")
 	var palette_id := "amber"
 	var values: Array = [null,null,null]
+	var thresholds := Vector2(3.0,6.0)
 
-	func refresh(observation: Dictionary) -> void:
+	func refresh(observation: Dictionary, limits: Vector2 = Vector2(3.0,6.0)) -> void:
 		var next: Array = [observation.get("signal_dbm"),observation.get("noise_dbm"),observation.get("snr_db")]
 		if not observation.get("carrier",false):
 			next[0] = null
 			next[2] = null
-		if values != next:
+		if values != next or thresholds != limits:
 			values = next
+			thresholds = limits
 			queue_redraw()
 
 	func _draw() -> void:
 		var font := get_theme_default_font()
-		var ink := Colors.color(palette_id,"accent")
 		var text := Colors.color(palette_id,"text_bright")
 		var muted := Colors.color(palette_id,"muted")
-		var border := Colors.color(palette_id,"border")
-		var empty := Colors.color(palette_id,"panel_alt")
 		var width := maxf(1.0,size.x-8.0)
+		var pitch := size.y/3.0
+		var compact := pitch < 42.0
 		for i in range(3):
-			var y := 12.0+float(i)*33.0
+			var y := 12.0+float(i)*pitch
 			var value = values[i]
 			var low: float = SCALES[i][0]
 			var high: float = SCALES[i][1]
 			var units := " dB" if i == 2 else " dBm"
 			var reading := "--" if value == null else "%.1f" % float(value)
-			draw_string(font,Vector2(4,y),NAMES[i],HORIZONTAL_ALIGNMENT_LEFT,-1,11,muted)
-			draw_string(font,Vector2(4,y),reading+units,HORIZONTAL_ALIGNMENT_RIGHT,width,11,text)
+			draw_string(font,Vector2(4,y),NAMES[i],HORIZONTAL_ALIGNMENT_LEFT,-1,11 if compact else 12,muted)
+			if compact:
+				draw_string(font,Vector2(4,y),reading+units,HORIZONTAL_ALIGNMENT_RIGHT,width,11,text)
+			else:
+				var number_rect := Rect2(size.x-144,y-15,140,20)
+				var display := Typography.layout_recessed_display([[[reading if value != null else "0.0","number","text_bright"],[units.strip_edges(),"text","muted"]]],14,number_rect.size,number_rect.size.x)
+				if not display.is_empty():
+					var window: Rect2 = display.window
+					window.position += number_rect.position
+					# The enclosing receiver screen is the only physical recess.
+					if value == null:
+						MeterDraw.draw_centered_label(self,window,"--",muted,11)
+						MeterDraw.draw_centered_label(self,Rect2(Vector2(window.end.x+2,window.position.y),Vector2(number_rect.end.x-window.end.x-2,window.size.y)),units.strip_edges(),muted,10)
+					else:
+						Typography.draw_recessed_display(self,display,palette_id,number_rect.position,true,false)
 			var fraction := 0.0 if value == null else clampf((float(value)-low)/(high-low),0.0,1.0)
-			var segment_width := width/24.0
-			for j in range(24):
-				var rect := Rect2(4.0+float(j)*segment_width,y+4.0,maxf(1.0,segment_width-2.0),9.0)
-				draw_rect(rect,ink if value != null and fraction >= float(j+1)/24.0 else empty)
-				draw_rect(rect,border,false)
-			draw_string(font,Vector2(4,y+24),"%d" % int(low),HORIZONTAL_ALIGNMENT_LEFT,-1,9,muted)
-			draw_string(font,Vector2(4,y+24),"%d" % int(high),HORIZONTAL_ALIGNMENT_RIGHT,width,9,muted)
+			var track_height := 8.0 if compact else clampf(pitch-32.0,9.0,16.0)
+			var track := Rect2(4,y+(8.0 if not compact else 4.0),width,track_height)
+			MeterDraw.draw_progress(self,track,fraction,palette_id,24)
+			if i == 2 and not compact:
+				for threshold in [thresholds.x,thresholds.y]:
+					var x := track.position.x+1.0+(track.size.x-2.0)*clampf(float(threshold)/40.0,0.0,1.0)
+					draw_line(Vector2(x,track.position.y-2),Vector2(x,track.end.y+2),text,1.0)
+			var scale_y := y+22.0 if compact else y+track_height+22.0
+			draw_string(font,Vector2(4,scale_y),"%d" % int(low),HORIZONTAL_ALIGNMENT_LEFT,-1,9 if compact else 10,muted)
+			draw_string(font,Vector2(4,scale_y),"%d" % int(high),HORIZONTAL_ALIGNMENT_RIGHT,width,9 if compact else 10,muted)
 
 var palette_id: String
 var radio_id: String
+var vhf_available := true
+var _nav_buttons: Dictionary = {}
+var _header_title: Label
 var _radio_binding: Array = []
 var _snapshot: Dictionary = {}
 var _headline: Label
@@ -176,6 +217,13 @@ var _path: LinkPath
 var _config: Label
 var _signal: Label
 var _acquisition: Label
+var _obs_summary: Label
+var _threshold_summary: Label
+var _diagnostics: Control
+var _phases: Control
+var _diagnostic_key: Array = []
+var _phase_key := ""
+var _report_source: Label
 var _transfer: Label
 var _transfer_progress: ProgressBar
 var _report_header: Label
@@ -189,7 +237,11 @@ var _query_button: Button
 var _inhibitor: Label
 var _query_status: Label
 var _traffic: Label
-var _normal: VBoxContainer
+var _holder: Control
+var _face: Control
+var _normal: Control
+var _report_scroll: ScrollContainer
+const PREVIEW_SCREEN := Rect2(8,24,358,228)
 var _register: Control
 var _choice_heading: Label
 var _choice_status: Label
@@ -215,104 +267,219 @@ func _label(parent: Control, value: String, font_size: int, role: String) -> Lab
 	parent.add_child(label)
 	return label
 
-func _panel(parent: Container, ratio: float) -> VBoxContainer:
-	var panel := PanelContainer.new()
-	panel.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	panel.size_flags_stretch_ratio = ratio
-	parent.add_child(panel)
-	var stack := VBoxContainer.new()
-	stack.add_theme_constant_override("separation", 3)
-	panel.add_child(stack)
-	return stack
+func _place(node: Control, rect: Rect2) -> void:
+	node.position = rect.position
+	node.size = rect.size
+
+func _fixed_label(parent: Control, rect: Rect2, value: String, fs: int, role: String) -> Label:
+	var label := _label(parent,value,fs,role)
+	label.add_theme_font_override("font",Palettes.technical_font())
+	label.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	label.clip_text = true
+	label.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+	_place(label,rect)
+	return label
+
+func _button(parent: Control, rect: Rect2, tactile: bool = true) -> Button:
+	var b: Button = Cap.new() if tactile else Button.new()
+	b.focus_mode = Control.FOCUS_NONE
+	b.clip_text = true
+	b.add_theme_font_size_override("font_size",11)
+	parent.add_child(b)
+	if b is Cap:
+		b.palette_id = palette_id
+		b.set_prepared_individual(true)
+	else:
+		for mode in ["normal","hover","pressed","disabled"]:
+			var idle: bool = mode in ["normal","disabled"]
+			b.add_theme_stylebox_override(mode,_register_style("background" if idle else "panel_alt","background" if idle else "border",true,true))
+	_place(b,rect)
+	b.button_down.connect(_capture.bind(b))
+	b.pressed.connect(_release.bind(b))
+	return b
+
+func _fixed_navigation(key: String, caption: String, x: float, selected: bool, available: bool, action: Callable) -> void:
+	var button := Cap.new()
+	button.palette_id = palette_id
+	button.text = caption
+	button.clip_text = true
+	button.focus_mode = Control.FOCUS_NONE
+	button.disabled = selected or not available
+	button.lamp = selected
+	button.indicator_on = selected
+	button.add_theme_font_size_override("font_size",11)
+	_face.add_child(button)
+	_place(button,Rect2(x,9,76,28))
+	button.pressed.connect(action)
+	_nav_buttons[key] = button
+
+func _request_antenna(terminal: String) -> void:
+	antenna_requested.emit(terminal)
 
 func _ready() -> void:
-	add_theme_constant_override("separation", 3)
-	var header := HBoxContainer.new()
-	add_child(header)
-	var back := Button.new()
-	back.text = "COMMS"
-	back.focus_mode = Control.FOCUS_NONE
-	back.add_theme_font_size_override("font_size",12)
-	back.pressed.connect(func() -> void: overview_requested.emit())
-	header.add_child(back)
-	_headline = _label(header, "", 14, "text_bright")
-	_headline.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_holder = Control.new()
+	_holder.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_holder.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	add_child(_holder)
+	_face = Control.new()
+	_face.size = CANVAS
+	_face.texture_filter = CanvasItem.TEXTURE_FILTER_LINEAR
+	_holder.add_child(_face)
+	_face.draw.connect(_paint_face)
+	_holder.resized.connect(_fit)
+	_fit()
+	var terminals := ["SAT-01","SAT-02","HF-01","VHF-01"]
+	for i in range(terminals.size()):
+		var terminal: String = terminals[i]
+		_fixed_navigation(terminal,terminal,632.0+float(i)*80.0,terminal == radio_id,terminal != "VHF-01" or vhf_available,_request_antenna.bind(terminal))
+	# Two-line heading centered as a group within the 38-unit fascia.
+	_header_title = _fixed_label(_face,Rect2(12,6,608,20),radio_id+" / "+("HF LINK CONTROL" if radio_id == "HF-01" else "VHF REGIONAL CONTROL"),16,"text_bright")
+	_headline = _fixed_label(_face,Rect2(12,26,608,14),"",10,"text")
 	_headline.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
 	_path = LinkPath.new()
 	_path.palette_id = palette_id
 	_path.radio_id = radio_id
-	_path.custom_minimum_size.y = 52
-	add_child(_path)
+	_face.add_child(_path)
+	_place(_path,PATH_FRAME.grow(-1))
 	_path.rack_requested.connect(_open_choice.bind("rack"))
-	add_child(HSeparator.new())
-	var body := HBoxContainer.new()
-	body.size_flags_vertical = Control.SIZE_EXPAND_FILL
-	body.add_theme_constant_override("separation", 10)
-	add_child(body)
-	var left := _panel(body, 1.0)
-	_label(left, "// LINK CONFIGURATION", 12, "accent")
-	var config := HBoxContainer.new()
-	left.add_child(config)
-	_channel_button = _button(config)
-	_rack_button = _button(config)
-	_config = _label(left, "", 11, "text")
-	left.add_child(HSeparator.new())
-	_label(left, "// RECEIVER OBSERVATION", 13, "accent")
-	_signal = _label(left, "", 11, "text_bright")
+	_fixed_label(_face,Rect2(12,108,230,16),"CONFIGURATION / ACQUISITION",11,"muted")
+	_channel_button = _button(_face,Rect2(12,128,230,23))
+	_rack_button = _button(_face,Rect2(12,153,230,23))
+	_config = _fixed_label(_face,Rect2(18,184,218,80),"",11,"text")
+	_config.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	_fixed_label(_face,Rect2(12,272,230,16),"LINK ACQUISITION",11,"muted")
+	_acquisition = _fixed_label(_face,Rect2(18,294,218,44),"",11,"text_bright")
+	_acquisition.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	_inhibitor = _fixed_label(_face,Rect2(18,338,218,18),"",10,"muted")
+	_inhibitor.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
+	_connect_button = _button(_face,Rect2(12,368,230,30))
+	_fixed_label(_face,Rect2(264,108,304,16),"RECEIVER OBSERVATION",11,"muted")
+	_signal = _fixed_label(_face,Rect2(270,130,292,18),"",11,"text_bright")
+	_signal.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
+	_obs_summary = _fixed_label(_face,Rect2(270,148,292,16),"",10,"muted")
 	_meters = ReceiverMeters.new()
 	_meters.palette_id = palette_id
-	_meters.custom_minimum_size = Vector2(190,105)
-	left.add_child(_meters)
-	_acquisition = _label(left, "", 11, "text")
-	_acquisition.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	_connect_button = _button(left)
-	_inhibitor = _label(left,"",10,"muted")
-	_inhibitor.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
-	var right := _panel(body, 1.15)
-	_normal = right
-	_label(right, "// DATA EXCHANGE / STATUS QUERY", 13, "accent")
-	_transfer = _label(right, "", 12, "text_bright")
+	_meters.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_face.add_child(_meters)
+	_place(_meters,Rect2(270,170,292,172))
+	_threshold_summary = _fixed_label(_face,Rect2(274,346,284,14),"",10,"muted")
+	_diagnostics = Control.new()
+	_diagnostics.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_face.add_child(_diagnostics)
+	_place(_diagnostics,Rect2(Vector2.ZERO,CANVAS))
+	_diagnostics.draw.connect(_paint_diagnostics)
+	_normal = Control.new()
+	_normal.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_face.add_child(_normal)
+	_place(_normal,EXCHANGE_FRAME)
+	_normal.draw.connect(_paint_exchange)
+	_fixed_label(_normal,Rect2(8,2,358,16),"DATA EXCHANGE / STATUS QUERY",11,"muted")
+	_phases = Control.new()
+	_phases.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_normal.add_child(_phases)
+	_place(_phases,PHASE_BANK)
+	_phases.draw.connect(_paint_phases)
+	_transfer = _fixed_label(_normal,Rect2(14,46,346,30),"",11,"text_bright")
 	_transfer_progress = ProgressBar.new()
-	_transfer_progress.custom_minimum_size.y = 12
 	_transfer_progress.show_percentage = false
-	_transfer_progress.add_theme_stylebox_override("background", Palettes.style(palette_id, "panel_alt", "border"))
-	_transfer_progress.add_theme_stylebox_override("fill", Palettes.style(palette_id, "active_bg", "accent"))
-	right.add_child(_transfer_progress)
-	_traffic = _label(right,"",11,"text")
-	_query_button = _button(right)
-	_query_status = _label(right,"",10,"muted")
+	_transfer_progress.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_transfer_progress.add_theme_stylebox_override("background",StyleBoxEmpty.new())
+	_transfer_progress.add_theme_stylebox_override("fill",StyleBoxEmpty.new())
+	_normal.add_child(_transfer_progress)
+	_place(_transfer_progress,Rect2(14,78,346,8))
+	_transfer_progress.draw.connect(func(): Draw.draw_progress(_transfer_progress,Rect2(Vector2.ZERO,_transfer_progress.size),_transfer_progress.value/maxf(1.0,_transfer_progress.max_value),palette_id,16))
+	_traffic = _fixed_label(_normal,Rect2(14,88,346,39),"",10,"text")
+	_query_button = _button(_normal,Rect2(8,136,358,24))
+	_query_status = _fixed_label(_normal,Rect2(14,161,346,16),"",10,"muted")
 	_query_status.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
-	right.add_child(HSeparator.new())
-	_report_header = _label(right, "", 13, "accent")
-	var scroll := ScrollContainer.new()
-	scroll.size_flags_vertical = Control.SIZE_EXPAND_FILL
-	scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
-	scroll.custom_minimum_size.y = 80
-	right.add_child(scroll)
-	_report = _label(scroll, "", 12, "text")
+	_report_header = _fixed_label(_normal,Rect2(14,184,346,16),"",11,"text_bright")
+	_report_source = _fixed_label(_normal,Rect2(14,200,346,14),"",10,"muted")
+	_report_header.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
+	_report_scroll = ScrollContainer.new()
+	_report_scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
+	_normal.add_child(_report_scroll)
+	_place(_report_scroll,Rect2(14,216,346,72))
+	_report = _label(_report_scroll,"",11,"text")
 	_report.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	_report.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	_build_register(right.get_parent())
-	_result = _label(self, "COMMAND CHANNEL READY", 13, "muted")
+	_build_register(_face)
+	_result = _fixed_label(_face,FEEDBACK_FRAME.grow(-7),"COMMAND CHANNEL READY",11,"text")
 	_result.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
 
-func _button(parent: Control) -> Button:
-	var b := Button.new()
-	b.focus_mode = Control.FOCUS_NONE
-	b.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	b.clip_text = true
-	b.add_theme_font_size_override("font_size",12)
-	parent.add_child(b)
-	for role in ["normal","hover","pressed","disabled"]:
-		var style := b.get_theme_stylebox(role).duplicate() as StyleBox
-		style.content_margin_top = 2
-		style.content_margin_bottom = 2
-		style.content_margin_left = 4
-		style.content_margin_right = 4
-		b.add_theme_stylebox_override(role,style)
-	b.button_down.connect(_capture.bind(b))
-	b.pressed.connect(_release.bind(b))
-	return b
+func _fit() -> void:
+	var factor := maxf(0.001,minf(_holder.size.x/CANVAS.x,_holder.size.y/CANVAS.y))
+	_face.scale = Vector2.ONE*factor
+	_face.position = ((_holder.size-CANVAS*factor)*0.5).round()
+	_face.queue_redraw()
+
+func _fascia(target: CanvasItem, rect: Rect2) -> void:
+	target.draw_rect(rect,RecessPaint.fascia_ink(palette_id))
+	target.draw_rect(rect,Palettes.color(palette_id,"border"),false)
+
+func _paint_face() -> void:
+	for frame in [HEADER,PATH_FRAME,CONFIG_FRAME,RECEIVER_FRAME,EXCHANGE_FRAME]:
+		_fascia(_face,frame)
+	for screen in [CONFIG_SCREEN,ACQUISITION_SCREEN,RECEIVER_SCREEN]:
+		RecessPaint.draw_recess(_face,screen,palette_id,2.0,true)
+	RecessPaint.draw_recess(_face,FEEDBACK_FRAME,palette_id,1.0)
+
+func _paint_exchange() -> void:
+	for screen in [TRANSFER_SCREEN,REPORT_SCREEN]:
+		RecessPaint.draw_recess(_normal,Rect2(screen.position-EXCHANGE_FRAME.position,screen.size),palette_id,2.0,true)
+
+# Retain a small paint key. Unrelated traffic/report changes do not
+# regenerate the local observation and acquisition instrument.
+func _condition_states() -> Array:
+	var obs: Dictionary = _snapshot.get("measurement",{})
+	return [bool(_snapshot.get("hf_ready",false)),bool(obs.get("carrier",false)),
+		bool(_snapshot.get("active",false)) and bool(_snapshot.get("rack_ready",false)),
+		_snapshot.get("state","") == "ACQUIRING",_snapshot.get("state","") == "LINKED"]
+
+func _refresh_diagnostics() -> void:
+	var key: Array = [_condition_states(),_snapshot.state,
+		_snapshot.acquire_elapsed,_snapshot.acquire_timeout,_snapshot.handshake_seconds,_snapshot.handshake_required]
+	if key != _diagnostic_key:
+		_diagnostic_key = key
+		_diagnostics.queue_redraw()
+	var phase: String = _snapshot.transfer
+	if phase != _phase_key:
+		_phase_key = phase
+		_phases.queue_redraw()
+
+func _paint_diagnostics() -> void:
+	if _snapshot.is_empty():
+		return
+	var states := _condition_states()
+	var plans: Array = []
+	for i in range(5):
+		var rect := Rect2(CONDITION_BANK.position+Vector2(float(i)*61,0),Vector2(60,28))
+		var plan := Draw.compact_annunciator_plan(rect,["RDY","CARR","NET","ACQ","LINK"][i],palette_id,"accent" if states[i] else "",10,false,false)
+		plan.layout.label = (plan.layout.lens as Rect2).grow(-1)
+		plan.inks.on = false
+		plans.append(plan)
+	Draw.draw_compact_annunciator_bank(_diagnostics,plans)
+	if _snapshot.state == "ACQUIRING":
+		var tracks := [Rect2(18,307,218,7),Rect2(18,329,218,7)]
+		var elapsed := [int(_snapshot.acquire_elapsed),int(_snapshot.handshake_seconds)]
+		var required := [maxi(1,int(_snapshot.acquire_timeout)),maxi(1,int(_snapshot.handshake_required))]
+		for i in range(2):
+			var track: Rect2 = tracks[i]
+			var caption := "%s %d/%d s" % [["ACQUIRE","VERIFY"][i],elapsed[i],required[i]]
+			Draw.draw_centered_label(_diagnostics,Rect2(track.position-Vector2(0,14),Vector2(track.size.x,13)),caption,Palettes.color(palette_id,"text_bright"),10)
+			Draw.draw_progress(_diagnostics,track,float(elapsed[i])/float(required[i]),palette_id,required[i])
+
+func _phase_index() -> int:
+	return ["TX REQUEST","WAIT REPLY","RX RESPONSE","ACKNOWLEDGED"].find(_phase_key)
+
+func _paint_phases() -> void:
+	var plans: Array = []
+	for i in range(4):
+		var rect := Rect2(float(i)*90,0,88,18)
+		var plan := Draw.compact_annunciator_plan(rect,["TX REQ","WAIT","RX REPLY","ACK"][i],palette_id,"accent" if i == _phase_index() else "",9,false,false)
+		plan.layout.label = (plan.layout.lens as Rect2).grow(-1)
+		plan.inks.on = false
+		plans.append(plan)
+	Draw.draw_compact_annunciator_bank(_phases,plans)
 
 func _command(caption: String, action: String, value: String = "") -> Dictionary:
 	return {"caption":caption,"action":action,"value":value}
@@ -338,26 +505,22 @@ func _build_register(panel: Control) -> void:
 	_register = Control.new()
 	_register.mouse_filter = Control.MOUSE_FILTER_STOP
 	panel.add_child(_register)
-	var stack := VBoxContainer.new()
-	stack.add_theme_constant_override("separation",5)
-	_register.add_child(stack)
-	stack.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
-	_choice_heading = _label(stack,"",13,"accent")
-	_choice_status = _label(stack,"",12,"text_bright")
-	stack.add_child(HSeparator.new())
+	_place(_register,EXCHANGE_FRAME)
+	_register.draw.connect(_paint_register)
+	_choice_heading = _fixed_label(_register,Rect2(8,2,358,18),"",11,"muted")
+	_choice_status = _fixed_label(_register,Rect2(16,30,342,42),"",12,"text_bright")
 	for i in range(3):
-		var b := _button(stack)
-		b.custom_minimum_size.y = 28
+		var b := _button(_register,Rect2(16,80+float(i)*42,342,34),false)
 		b.alignment = HORIZONTAL_ALIGNMENT_LEFT
 		_choice_rows.append(b)
-	var spacer := Control.new()
-	spacer.size_flags_vertical = Control.SIZE_EXPAND_FILL
-	stack.add_child(spacer)
-	var actions := HBoxContainer.new()
-	stack.add_child(actions)
-	_apply = _button(actions)
-	_cancel = _button(actions)
+	_fixed_label(_register,Rect2(16,218,342,24),"ASSIGNMENT DOES NOT RESERVE A PROCESSOR",10,"muted")
+	_apply = _button(_register,Rect2(8,260,175,32))
+	_cancel = _button(_register,Rect2(191,260,175,32))
 	_register.hide()
+
+func _paint_register() -> void:
+	_fascia(_register,Rect2(Vector2.ZERO,EXCHANGE_FRAME.size))
+	RecessPaint.draw_recess(_register,PREVIEW_SCREEN,palette_id,2.0,true)
 
 func _choices() -> Array[String]:
 	var values: Array[String] = []
@@ -448,6 +611,9 @@ func _update_controls() -> void:
 	_inhibitor.text = "APPLY OR CANCEL CONFIGURATION" if preview else reason
 	_query_status.text = "FINISH CONFIGURATION" if preview else ("LINK REQUIRED" if _snapshot.state != "LINKED" else ("EXCHANGE IN PROGRESS" if not _snapshot.can_query else ""))
 	_normal.modulate.a = 0.0 if preview else 1.0
+	# Keep geometry stable, but hide normal controls from input while
+	# the right-hand preview owns the same region.
+	_normal.visible = not preview
 	_register.visible = preview
 	if not preview:
 		return
@@ -469,7 +635,7 @@ func _update_controls() -> void:
 			caption += " *"
 		var selected := value == _candidate
 		_set_button(b,("> " if selected else "  ")+caption,"pick",value,true)
-		var style := _register_style("active_bg" if selected else "panel","accent" if selected else "border", true)
+		var style := _register_style("active_bg" if selected else "background","accent" if selected else "background", true,true)
 		if not b.has_theme_stylebox_override("normal") or b.get_theme_stylebox("normal") != style:
 			b.add_theme_stylebox_override("normal",style)
 	_set_button(_apply,"APPLY","apply",_candidate,_candidate != _original)
@@ -507,15 +673,19 @@ func refresh(snapshot: Dictionary, now: int, rack_conditions: Dictionary = {}, t
 	_path.refresh(snapshot)
 	_headline.text = "%s / %s     %s" % [radio_id,snapshot.state, snapshot.reason]
 	_headline.add_theme_color_override("font_color", Palettes.color(palette_id, "warning" if snapshot.state in ["FAILED", "LOST"] else "text_bright"))
-	_config.text = "DIRECTORY %s / CH %s\n%s %s / NET %s" % [snapshot.relay_id,snapshot.directory_channel,radio_id.get_slice("-",0),"READY" if snapshot.hf_ready else "NOT READY",str(_rack_conditions.get(snapshot.rack,"UNASSIGNED"))]
+	_config.text = "DIRECTORY %s\nCH %s\n%s %s\nNET %s" % [snapshot.relay_id,snapshot.directory_channel,radio_id.get_slice("-",0),"READY" if snapshot.hf_ready else "NOT READY",str(_rack_conditions.get(snapshot.rack,"UNASSIGNED"))]
 	var obs: Dictionary = snapshot.measurement
 	var tuned: String = snapshot.channel if not snapshot.channel.is_empty() else "--"
 	_signal.text = "CH "+tuned+" / "+("NO CURRENT OBSERVATION" if obs.is_empty() else ("RX CARRIER DETECTED" if obs.carrier else "NO CARRIER DETECTED"))
-	_meters.refresh(obs)
-	if snapshot.state == "ACQUIRING":
-		_acquisition.text = "ACQUIRE %d/%d s\nVERIFY %d/%d s" % [snapshot.acquire_elapsed,snapshot.acquire_timeout,snapshot.handshake_seconds,snapshot.handshake_required]
-	else:
-		_acquisition.text = "LAST VERIFIED "+_stamp(snapshot.last_verified_at)
+	var thresholds := Vector2(float(snapshot.carrier_threshold_db),float(snapshot.data_threshold_db))
+	_meters.refresh(obs,thresholds)
+	var age := "--" if obs.is_empty() else "%d s" % maxi(0,now-int(obs.observed_at))
+	var margin := "%+.1f dB" % (float(obs.snr_db)-thresholds.y) if obs.get("carrier",false) else "--"
+	_obs_summary.text = "OBS AGE "+age+" / RX MARGIN "+margin
+	_threshold_summary.text = "CARR %.0f dB / DATA %.0f dB" % [thresholds.x,thresholds.y]
+	_acquisition.visible = snapshot.state != "ACQUIRING"
+	_acquisition.text = "LAST VERIFIED "+_stamp(snapshot.last_verified_at)+"\nCAPACITY "+("%d B/s" % int(snapshot.network_rate) if snapshot.state == "LINKED" else "--")
+	_refresh_diagnostics()
 	var rx_total: String = str(snapshot.response_bytes) if snapshot.response_bytes > 0 else "--"
 	_transfer.text = "%s / REQ %06d\nTX %d/%d B    RX %d/%s B" % [snapshot.transfer, snapshot.request_id,
 		snapshot.sent_bytes, snapshot.request_bytes, snapshot.received_bytes, rx_total]
@@ -537,10 +707,12 @@ func refresh(snapshot: Dictionary, now: int, rack_conditions: Dictionary = {}, t
 		_traffic.text = "LAST INTERVAL / %s\nNATIVE TX %d B / RX %d B\nROUTED TX %d B / RX %d B" % [_stamp(int(traffic.interval_end)),int(interval.get("native_tx",0)),int(interval.get("native_rx",0)),int(interval.get("routed_tx",0)),int(interval.get("routed_rx",0))]
 	var report: Dictionary = snapshot.last_report
 	if report.is_empty():
+		_report_source.text = ""
 		_report_header.text = "RECEIVED REPORT / NONE"
 		_report.text = "NO ACKNOWLEDGED STATUS REPORT"
 	else:
 		_report_header.text = "LAST REPORT / %s / AGE %d s" % [report.source, maxi(0, now - int(report.received_at))]
+		_report_source.text = "CURRENT TARGET" if report.source == snapshot.relay_id else "RETAINED / DIFFERENT TARGET"
 		_report.text = "%s\n\n%d B / ISSUED %s\nRECEIVED %s" % [report.text,report.bytes,_stamp(report.issued_at),_stamp(report.received_at)]
 	if not _choice_key.is_empty() and not _preview_valid():
 		cancel_preview()

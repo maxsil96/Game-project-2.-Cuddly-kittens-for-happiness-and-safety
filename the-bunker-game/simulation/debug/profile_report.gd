@@ -209,11 +209,13 @@ static func _isolation_summary(result: Dictionary) -> String:
 static func _shared_graphics_summary(result: Dictionary) -> String:
 	var compact: bool = result.get("protocol", "") == "data-compact-compare-v1"
 	var data_bake: bool = compact or result.get("protocol", "") == "data-cartridge-compare-v1"
+	var sat_bake: bool = str(result.get("protocol","")).begins_with("sat-")
+	var fixture: Dictionary = result.get("fixture",{})
 	var lines: Array[String] = ["MERIDIAN // DATA COMPACT COMPARISON" if compact else ("MERIDIAN // DATA CARTRIDGE COMPARISON" if data_bake else "MERIDIAN // SHARED GRAPHICS COMPARISON"),
 		"Protocol: %s / revision: %s / host: %s / GPU: %s" % [result.get("protocol", ""), result.get("revision", ""), result.get("cpu", ""), result.get("gpu", "")],
 		"Window: %s / cap: %s / VSync: %s / palette: %s" % [result.get("window_size", ""), result.get("max_fps", ""), result.get("vsync_actual", ""), result.get("palette", "")],
 		"Interrupted: %s / %s" % [result.get("interrupted", true), result.get("error", "")],
-		("Same revision; two reversed-order passes; 1 s warmup / 3 s sample; shell baked in both treatments." if data_bake else ("One frozen 30 s capture; 2 s warmup. No viewport timing enabled." if result.get("case") == "comms_etw_trace" else "Two reversed-order passes; 2 s warmup / 10 s measurement. Frozen suspends simulation and publications, not rendering.")),
+		("Same revision; two reversed-order passes; %.1f s warmup / %.1f s sample; fixed banks as recorded in JSON." % [float(fixture.get("warmup_us",1000000))/1000000.0,float(fixture.get("sample_us",4000000))/1000000.0] if sat_bake else ("Same revision; two reversed-order passes; 1 s warmup / 3 s sample; shell baked in both treatments." if data_bake else ("One frozen 30 s capture; 2 s warmup. No viewport timing enabled." if result.get("case") == "comms_etw_trace" else "Two reversed-order passes; 2 s warmup / 10 s measurement. Frozen suspends simulation and publications, not rendering."))),
 		"PAGE | PASS | FROZEN | FPS | p50/p95/p99/max ms | simulated s / publications | draws / primitives"]
 	for row in result.get("comparisons", []):
 		lines.append("%s | %d | %s | %.2f | %.2f / %.2f / %.2f / %.2f | %d / %d | %s" % [
@@ -223,6 +225,8 @@ static func _shared_graphics_summary(result: Dictionary) -> String:
 			lines.append("  DATA %s | entry setup %.3f ms | next process %.3f ms | coverage %s" % ["BAKED" if row.data_baked else "PROCEDURAL", row.entry_prepare_us / 1000.0, row.entry_first_process_us / 1000.0, str(row.coverage_end.data)])
 			if compact:
 				lines.append("  COMPACT %s | coverage %s | acquisition %s" % ["BAKED" if row.compact_baked else "PROCEDURAL", str(row.coverage_end.compact), str(row.compact_acquisition)])
+		if sat_bake:
+			lines.append("  SAT compact=%s static=%s detail=%s | entry %.3f ms | coverage %s" % [row.get("sat_compact_baked",false),row.get("sat_static_baked",false),row.get("sat_detail_baked",false),row.get("entry_prepare_us",0)/1000.0,str(row.get("coverage_end",{}))])
 		if row.has("viewport_timing"):
 			lines.append("  Viewport timing: %s / UTC Unix seconds %.6f–%.6f / PID %s" % ["ON" if row.viewport_timing else "OFF",row.sample_start_unix_seconds,row.sample_end_unix_seconds,result.get("process_id","unknown")])
 			if row.has("viewport_cpu"):

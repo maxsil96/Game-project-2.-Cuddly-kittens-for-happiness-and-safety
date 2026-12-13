@@ -1,0 +1,15 @@
+Godot Engine v4.7.2.stable.official.ed1daf0bf - https://godotengine.org
+
+ERROR: Missing or stale bake profile: res://generated/comms_annunciator_bake/opengl3_angle_1366x768_phosphor.tres
+   at: push_error (core/variant/variant_utility.cpp:1023)
+   GDScript backtrace (most recent call first):
+       [0] _initialize (res://tests/bake_preflight.gd:78)
+ERROR: Missing or stale bake profile: res://generated/comms_annunciator_bake/opengl3_angle_1366x768_amber.tres
+   at: push_error (core/variant/variant_utility.cpp:1023)
+   GDScript backtrace (most recent call first):
+       [0] _initialize (res://tests/bake_preflight.gd:78)
+ERROR: Missing or stale bake profile: res://generated/comms_annunciator_bake/opengl3_angle_1366x768_spacecraft_blue.tres
+   at: push_error (core/variant/variant_utility.cpp:1023)
+   GDScript backtrace (most recent call first):
+       [0] _initialize (res://tests/bake_preflight.gd:78)
+{"pass":false,"protocol":"bake-preflight-v1","rows":[{"bank":"comms_static","palette":"phosphor","pass":true,"path":"res://generated/comms_static_bake/opengl3_angle_1366x768_phosphor.tres"},{"bank":"comms_static","palette":"amber","pass":true,"path":"res://generated/comms_static_bake/opengl3_angle_1366x768_amber.tres"},{"bank":"comms_static","palette":"spacecraft_blue","pass":true,"path":"res://generated/comms_static_bake/opengl3_angle_1366x768_spacecraft_blue.tres"},{"bank":"comms_static","palette":"avionics_white","pass":true,"path":"res://generated/comms_static_bake/opengl3_angle_1366x768_avionics_white.tres"},{"bank":"comms_annunciator","palette":"phosphor","pass":false,"path":"res://generated/comms_annunciator_bake/opengl3_angle_1366x768_phosphor.tres"},{"bank":"comms_annunciator","palette":"amber","pass":false,"path":"res://generated/comms_annunciator_bake/opengl3_angle_1366x768_amber.tres"},{"bank":"comms_annunciator","palette":"spacecraft_blue","pass":false,"path":"res://generated/comms_annunciator_bake/opengl3_angle_1366x768_spacecraft_blue.tres"},{"bank":"comms_annunciator","palette":"avionics_white","pass":true,"path":"res://generated/comms_annunciator_bake/opengl3_angle_1366x768_avionics_white.tres"}],"target":"laptop","tier":"full"}

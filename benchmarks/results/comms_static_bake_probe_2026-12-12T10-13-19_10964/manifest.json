@@ -1,0 +1,1105 @@
+{
+	"alignment_atlas_size": "(1905.0, 426.0)",
+	"alignment_cases": [
+		{
+			"context": "standard",
+			"diagnostic_only": true,
+			"failure_artifacts": [
+				"alignment_current_001_SAT-01_native.png",
+				"alignment_current_001_SAT-01_first.png",
+				"alignment_current_001_SAT-01_settled.png",
+				"alignment_current_001_SAT-01_atlas.png"
+			],
+			"first_coverage": {
+				"baked": 1,
+				"roles": {
+					"SAT-01": "baked"
+				},
+				"total": 1
+			},
+			"first_max_delta": 158,
+			"groups": [
+				"SAT-01"
+			],
+			"outside_exact": true,
+			"palette": "amber",
+			"passed": false,
+			"roles": {
+				"SAT-01": [
+					158,
+					158
+				]
+			},
+			"settled_coverage": {
+				"baked": 1,
+				"roles": {
+					"SAT-01": "baked"
+				},
+				"total": 1
+			},
+			"settled_max_delta": 158,
+			"shell": {
+				"baked": 12,
+				"counts": {
+					"baked": 12
+				},
+				"requested": true,
+				"total": 12
+			},
+			"treatment": "current"
+		},
+		{
+			"context": "standard",
+			"diagnostic_only": true,
+			"failure_artifacts": [
+				"alignment_current_001_SAT-02_native.png",
+				"alignment_current_001_SAT-02_first.png",
+				"alignment_current_001_SAT-02_settled.png",
+				"alignment_current_001_SAT-02_atlas.png"
+			],
+			"first_coverage": {
+				"baked": 1,
+				"roles": {
+					"SAT-02": "baked"
+				},
+				"total": 1
+			},
+			"first_max_delta": 158,
+			"groups": [
+				"SAT-02"
+			],
+			"outside_exact": true,
+			"palette": "amber",
+			"passed": false,
+			"roles": {
+				"SAT-02": [
+					158,
+					158
+				]
+			},
+			"settled_coverage": {
+				"baked": 1,
+				"roles": {
+					"SAT-02": "baked"
+				},
+				"total": 1
+			},
+			"settled_max_delta": 158,
+			"shell": {
+				"baked": 12,
+				"counts": {
+					"baked": 12
+				},
+				"requested": true,
+				"total": 12
+			},
+			"treatment": "current"
+		},
+		{
+			"context": "standard",
+			"diagnostic_only": true,
+			"failure_artifacts": [
+				"alignment_current_001_HF-01_native.png",
+				"alignment_current_001_HF-01_first.png",
+				"alignment_current_001_HF-01_settled.png",
+				"alignment_current_001_HF-01_atlas.png"
+			],
+			"first_coverage": {
+				"baked": 1,
+				"roles": {
+					"HF-01": "baked"
+				},
+				"total": 1
+			},
+			"first_max_delta": 158,
+			"groups": [
+				"HF-01"
+			],
+			"outside_exact": true,
+			"palette": "amber",
+			"passed": false,
+			"roles": {
+				"HF-01": [
+					158,
+					158
+				]
+			},
+			"settled_coverage": {
+				"baked": 1,
+				"roles": {
+					"HF-01": "baked"
+				},
+				"total": 1
+			},
+			"settled_max_delta": 158,
+			"shell": {
+				"baked": 12,
+				"counts": {
+					"baked": 12
+				},
+				"requested": true,
+				"total": 12
+			},
+			"treatment": "current"
+		},
+		{
+			"context": "standard",
+			"diagnostic_only": true,
+			"failure_artifacts": [
+				"alignment_current_001_VHF-01_native.png",
+				"alignment_current_001_VHF-01_first.png",
+				"alignment_current_001_VHF-01_settled.png",
+				"alignment_current_001_VHF-01_atlas.png"
+			],
+			"first_coverage": {
+				"baked": 1,
+				"roles": {
+					"VHF-01": "baked"
+				},
+				"total": 1
+			},
+			"first_max_delta": 158,
+			"groups": [
+				"VHF-01"
+			],
+			"outside_exact": true,
+			"palette": "amber",
+			"passed": false,
+			"roles": {
+				"VHF-01": [
+					158,
+					158
+				]
+			},
+			"settled_coverage": {
+				"baked": 1,
+				"roles": {
+					"VHF-01": "baked"
+				},
+				"total": 1
+			},
+			"settled_max_delta": 158,
+			"shell": {
+				"baked": 12,
+				"counts": {
+					"baked": 12
+				},
+				"requested": true,
+				"total": 12
+			},
+			"treatment": "current"
+		},
+		{
+			"context": "standard",
+			"diagnostic_only": true,
+			"failure_artifacts": [
+				"alignment_current_001_NET-01_display_native.png",
+				"alignment_current_001_NET-01_display_first.png",
+				"alignment_current_001_NET-01_display_settled.png",
+				"alignment_current_001_NET-01_display_atlas.png",
+				"alignment_current_001_NET-01_indicators_native.png",
+				"alignment_current_001_NET-01_indicators_first.png",
+				"alignment_current_001_NET-01_indicators_settled.png",
+				"alignment_current_001_NET-01_indicators_atlas.png"
+			],
+			"first_coverage": {
+				"baked": 2,
+				"roles": {
+					"NET-01/display": "baked",
+					"NET-01/indicators": "baked"
+				},
+				"total": 2
+			},
+			"first_max_delta": 166,
+			"groups": [
+				"NET-01"
+			],
+			"outside_exact": true,
+			"palette": "amber",
+			"passed": false,
+			"roles": {
+				"NET-01/display": [
+					158,
+					158
+				],
+				"NET-01/indicators": [
+					166,
+					166
+				]
+			},
+			"settled_coverage": {
+				"baked": 2,
+				"roles": {
+					"NET-01/display": "baked",
+					"NET-01/indicators": "baked"
+				},
+				"total": 2
+			},
+			"settled_max_delta": 166,
+			"shell": {
+				"baked": 12,
+				"counts": {
+					"baked": 12
+				},
+				"requested": true,
+				"total": 12
+			},
+			"treatment": "current"
+		},
+		{
+			"context": "standard",
+			"diagnostic_only": true,
+			"failure_artifacts": [
+				"alignment_current_001_NET-02_display_native.png",
+				"alignment_current_001_NET-02_display_first.png",
+				"alignment_current_001_NET-02_display_settled.png",
+				"alignment_current_001_NET-02_display_atlas.png",
+				"alignment_current_001_NET-02_indicators_native.png",
+				"alignment_current_001_NET-02_indicators_first.png",
+				"alignment_current_001_NET-02_indicators_settled.png",
+				"alignment_current_001_NET-02_indicators_atlas.png"
+			],
+			"first_coverage": {
+				"baked": 2,
+				"roles": {
+					"NET-02/display": "baked",
+					"NET-02/indicators": "baked"
+				},
+				"total": 2
+			},
+			"first_max_delta": 166,
+			"groups": [
+				"NET-02"
+			],
+			"outside_exact": true,
+			"palette": "amber",
+			"passed": false,
+			"roles": {
+				"NET-02/display": [
+					158,
+					158
+				],
+				"NET-02/indicators": [
+					166,
+					166
+				]
+			},
+			"settled_coverage": {
+				"baked": 2,
+				"roles": {
+					"NET-02/display": "baked",
+					"NET-02/indicators": "baked"
+				},
+				"total": 2
+			},
+			"settled_max_delta": 166,
+			"shell": {
+				"baked": 12,
+				"counts": {
+					"baked": 12
+				},
+				"requested": true,
+				"total": 12
+			},
+			"treatment": "current"
+		},
+		{
+			"context": "standard",
+			"diagnostic_only": true,
+			"failure_artifacts": [
+				"alignment_current_001_register_native.png",
+				"alignment_current_001_register_first.png",
+				"alignment_current_001_register_settled.png",
+				"alignment_current_001_register_atlas.png"
+			],
+			"first_coverage": {
+				"baked": 1,
+				"roles": {
+					"register": "baked"
+				},
+				"total": 1
+			},
+			"first_max_delta": 175,
+			"groups": [
+				"register"
+			],
+			"outside_exact": true,
+			"palette": "amber",
+			"passed": false,
+			"roles": {
+				"register": [
+					175,
+					175
+				]
+			},
+			"settled_coverage": {
+				"baked": 1,
+				"roles": {
+					"register": "baked"
+				},
+				"total": 1
+			},
+			"settled_max_delta": 175,
+			"shell": {
+				"baked": 12,
+				"counts": {
+					"baked": 12
+				},
+				"requested": true,
+				"total": 12
+			},
+			"treatment": "current"
+		},
+		{
+			"context": "standard",
+			"diagnostic_only": true,
+			"failure_artifacts": [
+				"alignment_standalone_001_routes_native.png",
+				"alignment_standalone_001_routes_first.png",
+				"alignment_standalone_001_routes_settled.png",
+				"alignment_standalone_001_routes_atlas.png"
+			],
+			"first_coverage": {
+				"baked": 1,
+				"roles": {
+					"routes": "baked"
+				},
+				"total": 1
+			},
+			"first_max_delta": 158,
+			"groups": [
+				"routes"
+			],
+			"outside_exact": true,
+			"palette": "amber",
+			"passed": false,
+			"roles": {
+				"routes": [
+					158,
+					158
+				]
+			},
+			"settled_coverage": {
+				"baked": 1,
+				"roles": {
+					"routes": "baked"
+				},
+				"total": 1
+			},
+			"settled_max_delta": 158,
+			"shell": {
+				"baked": 12,
+				"counts": {
+					"baked": 12
+				},
+				"requested": true,
+				"total": 12
+			},
+			"treatment": "standalone"
+		},
+		{
+			"context": "standard",
+			"diagnostic_only": true,
+			"failure_artifacts": [
+				"alignment_polygon_001_routes_native.png",
+				"alignment_polygon_001_routes_first.png",
+				"alignment_polygon_001_routes_settled.png",
+				"alignment_polygon_001_routes_atlas.png"
+			],
+			"first_coverage": {
+				"baked": 1,
+				"roles": {
+					"routes": "baked"
+				},
+				"total": 1
+			},
+			"first_max_delta": 158,
+			"groups": [
+				"routes"
+			],
+			"outside_exact": true,
+			"palette": "amber",
+			"passed": false,
+			"roles": {
+				"routes": [
+					158,
+					158
+				]
+			},
+			"settled_coverage": {
+				"baked": 1,
+				"roles": {
+					"routes": "baked"
+				},
+				"total": 1
+			},
+			"settled_max_delta": 158,
+			"shell": {
+				"baked": 12,
+				"counts": {
+					"baked": 12
+				},
+				"requested": true,
+				"total": 12
+			},
+			"treatment": "polygon"
+		},
+		{
+			"context": "standard",
+			"diagnostic_only": true,
+			"first_coverage": {
+				"baked": 1,
+				"roles": {
+					"routes": "baked"
+				},
+				"total": 1
+			},
+			"first_max_delta": 0,
+			"groups": [
+				"routes"
+			],
+			"outside_exact": true,
+			"palette": "amber",
+			"passed": true,
+			"roles": {
+				"routes": [
+					0,
+					0
+				]
+			},
+			"settled_coverage": {
+				"baked": 1,
+				"roles": {
+					"routes": "baked"
+				},
+				"total": 1
+			},
+			"settled_max_delta": 0,
+			"shell": {
+				"baked": 12,
+				"counts": {
+					"baked": 12
+				},
+				"requested": true,
+				"total": 12
+			},
+			"treatment": "phase_left"
+		},
+		{
+			"context": "standard",
+			"diagnostic_only": true,
+			"failure_artifacts": [
+				"alignment_phase_right_001_routes_native.png",
+				"alignment_phase_right_001_routes_first.png",
+				"alignment_phase_right_001_routes_settled.png",
+				"alignment_phase_right_001_routes_atlas.png"
+			],
+			"first_coverage": {
+				"baked": 1,
+				"roles": {
+					"routes": "baked"
+				},
+				"total": 1
+			},
+			"first_max_delta": 158,
+			"groups": [
+				"routes"
+			],
+			"outside_exact": true,
+			"palette": "amber",
+			"passed": false,
+			"roles": {
+				"routes": [
+					158,
+					158
+				]
+			},
+			"settled_coverage": {
+				"baked": 1,
+				"roles": {
+					"routes": "baked"
+				},
+				"total": 1
+			},
+			"settled_max_delta": 158,
+			"shell": {
+				"baked": 12,
+				"counts": {
+					"baked": 12
+				},
+				"requested": true,
+				"total": 12
+			},
+			"treatment": "phase_right"
+		},
+		{
+			"context": "standard",
+			"diagnostic_only": true,
+			"failure_artifacts": [
+				"alignment_standalone_001_SAT-01_native.png",
+				"alignment_standalone_001_SAT-01_first.png",
+				"alignment_standalone_001_SAT-01_settled.png",
+				"alignment_standalone_001_SAT-01_atlas.png"
+			],
+			"first_coverage": {
+				"baked": 1,
+				"roles": {
+					"SAT-01": "baked"
+				},
+				"total": 1
+			},
+			"first_max_delta": 158,
+			"groups": [
+				"SAT-01"
+			],
+			"outside_exact": true,
+			"palette": "amber",
+			"passed": false,
+			"roles": {
+				"SAT-01": [
+					158,
+					158
+				]
+			},
+			"settled_coverage": {
+				"baked": 1,
+				"roles": {
+					"SAT-01": "baked"
+				},
+				"total": 1
+			},
+			"settled_max_delta": 158,
+			"shell": {
+				"baked": 12,
+				"counts": {
+					"baked": 12
+				},
+				"requested": true,
+				"total": 12
+			},
+			"treatment": "standalone"
+		},
+		{
+			"context": "standard",
+			"diagnostic_only": true,
+			"failure_artifacts": [
+				"alignment_polygon_001_SAT-01_native.png",
+				"alignment_polygon_001_SAT-01_first.png",
+				"alignment_polygon_001_SAT-01_settled.png",
+				"alignment_polygon_001_SAT-01_atlas.png"
+			],
+			"first_coverage": {
+				"baked": 1,
+				"roles": {
+					"SAT-01": "baked"
+				},
+				"total": 1
+			},
+			"first_max_delta": 158,
+			"groups": [
+				"SAT-01"
+			],
+			"outside_exact": true,
+			"palette": "amber",
+			"passed": false,
+			"roles": {
+				"SAT-01": [
+					158,
+					158
+				]
+			},
+			"settled_coverage": {
+				"baked": 1,
+				"roles": {
+					"SAT-01": "baked"
+				},
+				"total": 1
+			},
+			"settled_max_delta": 158,
+			"shell": {
+				"baked": 12,
+				"counts": {
+					"baked": 12
+				},
+				"requested": true,
+				"total": 12
+			},
+			"treatment": "polygon"
+		},
+		{
+			"context": "standard",
+			"diagnostic_only": true,
+			"first_coverage": {
+				"baked": 1,
+				"roles": {
+					"SAT-01": "baked"
+				},
+				"total": 1
+			},
+			"first_max_delta": 0,
+			"groups": [
+				"SAT-01"
+			],
+			"outside_exact": true,
+			"palette": "amber",
+			"passed": true,
+			"roles": {
+				"SAT-01": [
+					0,
+					0
+				]
+			},
+			"settled_coverage": {
+				"baked": 1,
+				"roles": {
+					"SAT-01": "baked"
+				},
+				"total": 1
+			},
+			"settled_max_delta": 0,
+			"shell": {
+				"baked": 12,
+				"counts": {
+					"baked": 12
+				},
+				"requested": true,
+				"total": 12
+			},
+			"treatment": "phase_left"
+		},
+		{
+			"context": "standard",
+			"diagnostic_only": true,
+			"failure_artifacts": [
+				"alignment_phase_right_001_SAT-01_native.png",
+				"alignment_phase_right_001_SAT-01_first.png",
+				"alignment_phase_right_001_SAT-01_settled.png",
+				"alignment_phase_right_001_SAT-01_atlas.png"
+			],
+			"first_coverage": {
+				"baked": 1,
+				"roles": {
+					"SAT-01": "baked"
+				},
+				"total": 1
+			},
+			"first_max_delta": 158,
+			"groups": [
+				"SAT-01"
+			],
+			"outside_exact": true,
+			"palette": "amber",
+			"passed": false,
+			"roles": {
+				"SAT-01": [
+					158,
+					158
+				]
+			},
+			"settled_coverage": {
+				"baked": 1,
+				"roles": {
+					"SAT-01": "baked"
+				},
+				"total": 1
+			},
+			"settled_max_delta": 158,
+			"shell": {
+				"baked": 12,
+				"counts": {
+					"baked": 12
+				},
+				"requested": true,
+				"total": 12
+			},
+			"treatment": "phase_right"
+		}
+	],
+	"alignment_geometry": {
+		"HF-01": {
+			"crop": "[P: (678, 153), S: (204, 209)]",
+			"origin": "(678.2706, 153.2831)",
+			"owner_transform": "[X: (1.043689, 0.0), Y: (0.0, 1.043689), O: (21.52913, 14.33981)]",
+			"projected_transform": "[X: (1.336157, 0.0), Y: (0.0, 1.335922), O: (27.56212, 18.35495)]",
+			"rect": "[P: (487.0, 101.0), S: (152.0, 156.0)]",
+			"region": "[P: (1699, 2), S: (204, 209)]"
+		},
+		"NET-01/display": {
+			"crop": "[P: (36, 448), S: (111, 160)]",
+			"origin": "(36.91522, 448.5219)",
+			"owner_transform": "[X: (1.043689, 0.0), Y: (0.0, 1.043689), O: (21.52913, 14.33981)]",
+			"projected_transform": "[X: (1.336157, 0.0), Y: (0.0, 1.335922), O: (27.56212, 18.35495)]",
+			"rect": "[P: (7.0, 322.0), S: (82.0, 119.0)]",
+			"region": "[P: (211, 215), S: (111, 160)]"
+		},
+		"NET-01/indicators": {
+			"crop": "[P: (151, 530), S: (116, 49)]",
+			"origin": "(151.8247, 530.0132)",
+			"owner_transform": "[X: (1.043689, 0.0), Y: (0.0, 1.043689), O: (21.52913, 14.33981)]",
+			"projected_transform": "[X: (1.336157, 0.0), Y: (0.0, 1.335922), O: (27.56212, 18.35495)]",
+			"rect": "[P: (93.0, 383.0), S: (86.0, 36.0)]",
+			"region": "[P: (326, 215), S: (116, 49)]"
+		},
+		"NET-02/display": {
+			"crop": "[P: (282, 448), S: (111, 160)]",
+			"origin": "(282.7681, 448.5219)",
+			"owner_transform": "[X: (1.043689, 0.0), Y: (0.0, 1.043689), O: (21.52913, 14.33981)]",
+			"projected_transform": "[X: (1.336157, 0.0), Y: (0.0, 1.335922), O: (27.56212, 18.35495)]",
+			"rect": "[P: (191.0, 322.0), S: (82.0, 119.0)]",
+			"region": "[P: (446, 215), S: (111, 160)]"
+		},
+		"NET-02/indicators": {
+			"crop": "[P: (397, 530), S: (116, 49)]",
+			"origin": "(397.6776, 530.0132)",
+			"owner_transform": "[X: (1.043689, 0.0), Y: (0.0, 1.043689), O: (21.52913, 14.33981)]",
+			"projected_transform": "[X: (1.336157, 0.0), Y: (0.0, 1.335922), O: (27.56212, 18.35495)]",
+			"rect": "[P: (277.0, 383.0), S: (86.0, 36.0)]",
+			"region": "[P: (561, 215), S: (116, 49)]"
+		},
+		"SAT-01": {
+			"crop": "[P: (36, 153), S: (205, 209)]",
+			"origin": "(36.91522, 153.2831)",
+			"owner_transform": "[X: (1.043689, 0.0), Y: (0.0, 1.043689), O: (21.52913, 14.33981)]",
+			"projected_transform": "[X: (1.336157, 0.0), Y: (0.0, 1.335922), O: (27.56212, 18.35495)]",
+			"rect": "[P: (7.0, 101.0), S: (152.0, 156.0)]",
+			"region": "[P: (1282, 2), S: (205, 209)]"
+		},
+		"SAT-02": {
+			"crop": "[P: (357, 153), S: (204, 209)]",
+			"origin": "(357.5929, 153.2831)",
+			"owner_transform": "[X: (1.043689, 0.0), Y: (0.0, 1.043689), O: (21.52913, 14.33981)]",
+			"projected_transform": "[X: (1.336157, 0.0), Y: (0.0, 1.335922), O: (27.56212, 18.35495)]",
+			"rect": "[P: (247.0, 101.0), S: (152.0, 156.0)]",
+			"region": "[P: (1491, 2), S: (204, 209)]"
+		},
+		"VHF-01": {
+			"crop": "[P: (998, 153), S: (205, 209)]",
+			"origin": "(998.9483, 153.2831)",
+			"owner_transform": "[X: (1.043689, 0.0), Y: (0.0, 1.043689), O: (21.52913, 14.33981)]",
+			"projected_transform": "[X: (1.336157, 0.0), Y: (0.0, 1.335922), O: (27.56212, 18.35495)]",
+			"rect": "[P: (727.0, 101.0), S: (152.0, 156.0)]",
+			"region": "[P: (2, 215), S: (205, 209)]"
+		},
+		"register": {
+			"crop": "[P: (523, 424), S: (784, 197)]",
+			"origin": "(523.2764, 424.4753)",
+			"owner_transform": "[X: (1.043689, 0.0), Y: (0.0, 1.043689), O: (21.52913, 14.33981)]",
+			"projected_transform": "[X: (1.336157, 0.0), Y: (0.0, 1.335922), O: (27.56212, 18.35495)]",
+			"rect": "[P: (371.0, 304.0), S: (586.0, 147.0)]",
+			"region": "[P: (681, 215), S: (784, 197)]"
+		},
+		"routes": {
+			"crop": "[P: (31, 391), S: (1276, 35)]",
+			"origin": "(31.57059, 391.0773)",
+			"owner_transform": "[X: (1.043689, 0.0), Y: (0.0, 1.043689), O: (21.52913, 14.33981)]",
+			"projected_transform": "[X: (1.336157, 0.0), Y: (0.0, 1.335922), O: (27.56212, 18.35495)]",
+			"rect": "[P: (3.0, 279.0), S: (954.0, 26.0)]",
+			"region": "[P: (2, 2), S: (1276, 35)]"
+		}
+	},
+	"bake_tier": "quick",
+	"captures": [
+		{
+			"context": "standard",
+			"group": "routes",
+			"outside_exact": true,
+			"palette": "amber",
+			"passed": true,
+			"roles": {
+				"routes": {
+					"crop": "[P: (31, 391), S: (1276, 35)]",
+					"nonblank": true,
+					"stable": true
+				}
+			}
+		},
+		{
+			"context": "standard",
+			"group": "SAT-01",
+			"outside_exact": true,
+			"palette": "amber",
+			"passed": true,
+			"roles": {
+				"SAT-01": {
+					"crop": "[P: (36, 153), S: (205, 209)]",
+					"nonblank": true,
+					"stable": true
+				}
+			}
+		},
+		{
+			"context": "standard",
+			"group": "SAT-02",
+			"outside_exact": true,
+			"palette": "amber",
+			"passed": true,
+			"roles": {
+				"SAT-02": {
+					"crop": "[P: (357, 153), S: (204, 209)]",
+					"nonblank": true,
+					"stable": true
+				}
+			}
+		},
+		{
+			"context": "standard",
+			"group": "HF-01",
+			"outside_exact": true,
+			"palette": "amber",
+			"passed": true,
+			"roles": {
+				"HF-01": {
+					"crop": "[P: (678, 153), S: (204, 209)]",
+					"nonblank": true,
+					"stable": true
+				}
+			}
+		},
+		{
+			"context": "standard",
+			"group": "VHF-01",
+			"outside_exact": true,
+			"palette": "amber",
+			"passed": true,
+			"roles": {
+				"VHF-01": {
+					"crop": "[P: (998, 153), S: (205, 209)]",
+					"nonblank": true,
+					"stable": true
+				}
+			}
+		},
+		{
+			"context": "standard",
+			"group": "NET-01",
+			"outside_exact": true,
+			"palette": "amber",
+			"passed": true,
+			"roles": {
+				"NET-01/display": {
+					"crop": "[P: (36, 448), S: (111, 160)]",
+					"nonblank": true,
+					"stable": true
+				},
+				"NET-01/indicators": {
+					"crop": "[P: (151, 530), S: (116, 49)]",
+					"nonblank": true,
+					"stable": true
+				}
+			}
+		},
+		{
+			"context": "standard",
+			"group": "NET-02",
+			"outside_exact": true,
+			"palette": "amber",
+			"passed": true,
+			"roles": {
+				"NET-02/display": {
+					"crop": "[P: (282, 448), S: (111, 160)]",
+					"nonblank": true,
+					"stable": true
+				},
+				"NET-02/indicators": {
+					"crop": "[P: (397, 530), S: (116, 49)]",
+					"nonblank": true,
+					"stable": true
+				}
+			}
+		},
+		{
+			"context": "standard",
+			"group": "register",
+			"outside_exact": true,
+			"palette": "amber",
+			"passed": true,
+			"roles": {
+				"register": {
+					"crop": "[P: (523, 424), S: (784, 197)]",
+					"nonblank": true,
+					"stable": true
+				}
+			}
+		}
+	],
+	"cases": [
+		{
+			"context": "standard",
+			"failure_artifacts": [
+				"failure_000_routes_native.png",
+				"failure_000_routes_first.png",
+				"failure_000_routes_settled.png",
+				"failure_000_routes_atlas.png"
+			],
+			"first_coverage": {
+				"baked": 1,
+				"roles": {
+					"routes": "baked"
+				},
+				"total": 1
+			},
+			"first_max_delta": 158,
+			"groups": [
+				"routes"
+			],
+			"outside_exact": true,
+			"palette": "amber",
+			"passed": false,
+			"roles": {
+				"routes": [
+					158,
+					158
+				]
+			},
+			"settled_coverage": {
+				"baked": 1,
+				"roles": {
+					"routes": "baked"
+				},
+				"total": 1
+			},
+			"settled_max_delta": 158,
+			"shell": {
+				"baked": 12,
+				"counts": {
+					"baked": 12
+				},
+				"requested": true,
+				"total": 12
+			}
+		}
+	],
+	"certification_settling": true,
+	"comparison_frames": 4,
+	"complete": false,
+	"cpu": "Intel(R) Pentium(R) CPU N4200 @ 1.10GHz",
+	"display_driver": "Windows",
+	"driver": "opengl3_angle",
+	"elapsed_us": 18092413,
+	"engine": "4.7.2-stable (official)",
+	"error": "Single-owner replay rejected: amber / standard / routes / Framebuffer/coverage mismatch",
+	"fixture_breakdown": {
+		"configure_context": {
+			"calls": 2,
+			"max_us": 48,
+			"total_us": 95
+		},
+		"construct_station": {
+			"calls": 2,
+			"max_us": 363892,
+			"total_us": 723396
+		},
+		"finalize_context": {
+			"calls": 2,
+			"max_us": 153,
+			"total_us": 279
+		},
+		"release_previous": {
+			"calls": 2,
+			"max_us": 22,
+			"total_us": 40
+		},
+		"render_workspace": {
+			"calls": 2,
+			"max_us": 151029,
+			"total_us": 296352
+		},
+		"reset_workspaces": {
+			"calls": 2,
+			"max_us": 25504,
+			"total_us": 48823
+		},
+		"restore_station": {
+			"calls": 2,
+			"max_us": 657796,
+			"total_us": 1296428
+		},
+		"validate_station": {
+			"calls": 2,
+			"max_us": 3356,
+			"total_us": 6711
+		}
+	},
+	"full_matrix": false,
+	"logical": "(1067.0, 600.0)",
+	"logical_cpus": 4,
+	"max_fps": 0,
+	"mode": "probe",
+	"os": "Windows",
+	"pacing": {
+		"max_fps": 0,
+		"uncapped_requested": true,
+		"vsync": 0
+	},
+	"pacing_before": {
+		"max_fps": 60,
+		"vsync": 0
+	},
+	"physical": "(1366, 768)",
+	"pixel_compare_policy": "chunked",
+	"profiles": [],
+	"projection": "[X: (1.280225, 0.0), Y: (0.0, 1.28), O: (0.0, 0.0)]",
+	"protocol": "comms-static-bake-v1",
+	"reference_treatment": false,
+	"replay_coordinates": "physical_draw_transform",
+	"replay_filter": "nearest",
+	"requested_target": "laptop",
+	"revision": "be51ad0f629447898f6ee89ed473c5e5c6cc8897",
+	"run_id": "c9122456c44740e489ee1c64be69ebca",
+	"schema": 1,
+	"selected_palette": "",
+	"selected_palettes": [
+		"amber"
+	],
+	"sources": {
+		"res://project.godot": "f982c4b6bed107e39c9f8d9c5b68e576e763e50cd091b8f903cac0f307c11a18",
+		"res://ui/comms_asset_geometry.gd": "c2fa1cdd5956696aeb5cd716cb5dd73982f8d2d48fa119df007da691f0196726",
+		"res://ui/communications_overview.gd": "bc1db926615374b4016eba5565bd897c19f870d620d824980e1d09fd8dd9d284",
+		"res://ui/communications_page.gd": "527f763df7475608575975ca27e2f6212a58e7640b0c92fa1a138b631e47fee9",
+		"res://ui/instrumentation/comms_static_profile.gd": "9c7d6a6ecc9d61558437d3995791fdaf8129fbba7ce4f8e4568b45cf2a39cea2",
+		"res://ui/instrumentation/data_bake_identity.gd": "ce74e7abd0724fbb3d2b879894e0366c0904829f4f0571673c0b0529e0e98ecc",
+		"res://ui/instrumentation/data_baked_profile.gd": "94e1b0777f4bfc2cdbcd02b26b0352deae613e032caf72fe8b61b2c7e382b3fc",
+		"res://ui/instrumentation/instrument_draw.gd": "3c284d99c24ad9c908c3fa2c0b6133ce0e3ffd8e9b55e9be43b630c805d94032",
+		"res://ui/instrumentation/recessed_screen.gd": "5d0406404fb659979f6f74b2253d5ca9bca65b33c1d3eda47754014c0f17b3a7",
+		"res://ui/instrumentation/shell_baked_profile.gd": "00d96efe0aacde4e43c6b762c16ceb48364b55f3d920d371a38449a64f5fb918",
+		"res://ui/main.gd": "a1b5a12db6200ea742c3e7c8821d0512e557e999d378a6579926800a6056c3d1",
+		"res://ui/mfd_shell.gd": "8243e44e90c24c65a292434b195f32280244a1abf3d7e08e0c8a4bfa9e67db82",
+		"res://ui/palettes.gd": "11b569c15e1247ba40353cbb3896a9eb44a37572c5f81b133866b292dca895bd",
+		"res://ui/technical_font.tres": "c3514e65b65d3de188cd411b033e9bcf85e838fd280a72237cce47afc779fbae"
+	},
+	"timing": {
+		"fixture_prepare": {
+			"calls": 2,
+			"max_us": 1197587,
+			"total_us": 2372516
+		},
+		"frame_wait": {
+			"calls": 74,
+			"max_us": 557656,
+			"total_us": 11939483
+		},
+		"framebuffer_readback": {
+			"calls": 74,
+			"max_us": 13115,
+			"total_us": 762595
+		},
+		"image_format": {
+			"calls": 74,
+			"max_us": 8,
+			"total_us": 305
+		},
+		"pixel_compare": {
+			"calls": 16,
+			"max_us": 113061,
+			"total_us": 575511
+		},
+		"report_write": {
+			"calls": 1,
+			"max_us": 2885,
+			"total_us": 2885
+		}
+	},
+	"timing_note": "Wall-time stages; frame wait includes rendering/scheduling, readback includes synchronization. No GPU attribution.",
+	"utc": "2026-12-12T10:13:19",
+	"verify_only": false
+}

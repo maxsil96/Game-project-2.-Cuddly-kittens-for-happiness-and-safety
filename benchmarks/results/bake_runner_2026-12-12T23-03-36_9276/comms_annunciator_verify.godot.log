@@ -1,0 +1,57 @@
+Godot Engine v4.7.2.stable.official.ed1daf0bf - https://godotengine.org
+WARNING: Your video card drivers are known to have low quality OpenGL 3.3 support, switching to ANGLE.
+   at: DisplayServerWindows (platform/windows/display_server_windows.cpp:8229)
+OpenGL API OpenGL ES 3.0 (ANGLE 2.1.1 git hash: aaebda1c5a40) - Compatibility - Using Device: Google Inc. (Intel) - ANGLE (Intel, Intel(R) HD Graphics 505 (0x00005A84) Direct3D11 vs_5_0 ps_5_0, D3D11-30.0.101.1003)
+
+WARNING: Loaded resource as image file, this will not work on export: 'res://generated/comms_annunciator_bake/opengl3_angle_1366x768_phosphor.png'. Instead, import the image file as an Image resource and load it normally as a resource.
+   at: load_from_file (core/io/image.cpp:2780)
+   GDScript backtrace (most recent call first):
+       [0] _run (res://tests/comms_annunciator_cells_probe.gd:402)
+       [1] _ready (res://tests/comms_annunciator_cells_probe.gd:58)
+COMMS ANNUNCIATOR VERIFY: phosphor / standard
+COMMS ANNUNCIATOR VERIFY: phosphor / deselected
+COMMS ANNUNCIATOR VERIFY: phosphor / assign_sat
+COMMS ANNUNCIATOR VERIFY: phosphor / assign_vhf
+COMMS ANNUNCIATOR VERIFY: phosphor / long_range
+COMMS ANNUNCIATOR VERIFY: phosphor / assign_lr
+COMMS ANNUNCIATOR VERIFY: phosphor / rack_off
+WARNING: Loaded resource as image file, this will not work on export: 'res://generated/comms_annunciator_bake/opengl3_angle_1366x768_amber.png'. Instead, import the image file as an Image resource and load it normally as a resource.
+   at: load_from_file (core/io/image.cpp:2780)
+   GDScript backtrace (most recent call first):
+       [0] _run (res://tests/comms_annunciator_cells_probe.gd:402)
+       [1] _compare_cells (res://tests/comms_annunciator_cells_probe.gd:383)
+       [2] _capture (res://tests/comms_static_bake_diagnostic.gd:121)
+COMMS ANNUNCIATOR VERIFY: amber / standard
+COMMS ANNUNCIATOR VERIFY: amber / deselected
+COMMS ANNUNCIATOR VERIFY: amber / assign_sat
+COMMS ANNUNCIATOR VERIFY: amber / assign_vhf
+COMMS ANNUNCIATOR VERIFY: amber / long_range
+COMMS ANNUNCIATOR VERIFY: amber / assign_lr
+COMMS ANNUNCIATOR VERIFY: amber / rack_off
+WARNING: Loaded resource as image file, this will not work on export: 'res://generated/comms_annunciator_bake/opengl3_angle_1366x768_spacecraft_blue.png'. Instead, import the image file as an Image resource and load it normally as a resource.
+   at: load_from_file (core/io/image.cpp:2780)
+   GDScript backtrace (most recent call first):
+       [0] _run (res://tests/comms_annunciator_cells_probe.gd:402)
+       [1] _compare_cells (res://tests/comms_annunciator_cells_probe.gd:383)
+       [2] _capture (res://tests/comms_static_bake_diagnostic.gd:121)
+COMMS ANNUNCIATOR VERIFY: spacecraft_blue / standard
+COMMS ANNUNCIATOR VERIFY: spacecraft_blue / deselected
+COMMS ANNUNCIATOR VERIFY: spacecraft_blue / assign_sat
+COMMS ANNUNCIATOR VERIFY: spacecraft_blue / assign_vhf
+COMMS ANNUNCIATOR VERIFY: spacecraft_blue / long_range
+COMMS ANNUNCIATOR VERIFY: spacecraft_blue / assign_lr
+COMMS ANNUNCIATOR VERIFY: spacecraft_blue / rack_off
+WARNING: Loaded resource as image file, this will not work on export: 'res://generated/comms_annunciator_bake/opengl3_angle_1366x768_avionics_white.png'. Instead, import the image file as an Image resource and load it normally as a resource.
+   at: load_from_file (core/io/image.cpp:2780)
+   GDScript backtrace (most recent call first):
+       [0] _run (res://tests/comms_annunciator_cells_probe.gd:402)
+       [1] _compare_cells (res://tests/comms_annunciator_cells_probe.gd:383)
+       [2] _capture (res://tests/comms_static_bake_diagnostic.gd:121)
+COMMS ANNUNCIATOR VERIFY: avionics_white / standard
+COMMS ANNUNCIATOR VERIFY: avionics_white / deselected
+COMMS ANNUNCIATOR VERIFY: avionics_white / assign_sat
+COMMS ANNUNCIATOR VERIFY: avionics_white / assign_vhf
+COMMS ANNUNCIATOR VERIFY: avionics_white / long_range
+COMMS ANNUNCIATOR VERIFY: avionics_white / assign_lr
+COMMS ANNUNCIATOR VERIFY: avionics_white / rack_off
+BAKE_MANIFEST: C:/Users/Max/Documents/GitHub/Game-project-2.-Cuddly-kittens-for-happiness-and-safety/benchmarks/results/comms_annunciator_bake_verify_2026-12-12T23-03-51_1140/manifest.json

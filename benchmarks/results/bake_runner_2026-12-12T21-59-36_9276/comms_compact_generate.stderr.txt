@@ -1,0 +1,10 @@
+WARNING: Your video card drivers are known to have low quality OpenGL 3.3 support, switching to ANGLE.
+   at: DisplayServerWindows (platform/windows/display_server_windows.cpp:8229)
+ERROR: Capture rejected: phosphor / long_range / Native cap ownership or visibility mismatch: SAT-02/assign
+   at: push_error (core/variant/variant_utility.cpp:1023)
+   GDScript backtrace (most recent call first):
+       [0] _finish (res://tests/comms_static_bake_diagnostic.gd:103)
+       [1] _finish (res://tests/comms_compact_bake_probe.gd:94)
+       [2] _run (res://tests/comms_compact_bake_probe.gd:531)
+       [3] _prepare_caps (res://tests/comms_compact_bake_probe.gd:130)
+       [4] _capture (res://tests/comms_static_bake_diagnostic.gd:121)

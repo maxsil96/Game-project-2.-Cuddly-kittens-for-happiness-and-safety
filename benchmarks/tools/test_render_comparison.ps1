@@ -142,6 +142,7 @@ Assert-Equal @(Get-SharedPlan 'Quick').Count 6 'quick case count'
 Assert-Equal @(Get-SharedPlan 'Standard').Count 24 'standard case count'
 Assert-Equal @(Get-SharedPlan 'Full').Count 36 'full steady case count'
 Assert-Equal @(Get-SharedPlan 'Data').Count 18 'DATA populated comparison case count'
+Assert-Equal @(Get-SharedPlan 'Comms').Count 12 'COMMS screening case count'
 Assert-Equal (Get-ShellPolicyArgument 'baseline' $false $true) '--shell-baked' 'DATA baseline baked'
 Assert-Equal (Get-ShellPolicyArgument 'candidate' $false $true) '--shell-baked' 'DATA candidate baked'
 $sharedPlan = @(Get-SharedPlan 'Quick')
@@ -193,3 +194,103 @@ $dataReport = @{file='data.json';data=[pscustomobject]@{protocol='shared-shell-c
 Assert-Equal @(Assert-SharedReport $dataReport 'abc' 'Data' 'baked').Count 18 'valid populated DATA report'
 $dataRows[0].data_context.viewer_id = 'wrong'
 Assert-Rejected { Assert-SharedReport $dataReport 'abc' 'Data' 'baked' } 'unexpected DATA context'
+
+$commsPlan = @(Get-SharedPlan 'Comms')
+Assert-Equal $commsPlan[0].page 'home' 'COMMS HOME reference first'
+Assert-Equal $commsPlan[0].sample_us 5000000 'COMMS HOME duration'
+Assert-Equal @($commsPlan | Where-Object { $_.frozen }).Count 0 'COMMS screening live only'
+$commsRows = @(foreach ($p in $commsPlan) {
+    $expectedPage = $p.page; $target = ''
+    switch -Wildcard ($p.page) {
+        'sat_ctrl_*' { $expectedPage = 'satellite'; $target = 'SAT-' + $p.page.Substring($p.page.Length-2) }
+        'sat_data_*' { $expectedPage = 'satellite_data'; $target = 'SAT-' + $p.page.Substring($p.page.Length-2) }
+        'hf_link' { $target = 'HF-01' }
+        'vhf_link' { $target = 'VHF-01' }
+        'catalogue' { $target = 'LEO-017' }
+        'network' { $target = 'MERIDIAN' }
+        'remote_node' { $target = 'RLY-01' }
+    }
+    [pscustomobject]@{page=$p.page;frozen=$p.frozen;rate=$p.rate;repeat=$p.repeat;sample_us=$p.sample_us;wall_us=$p.sample_us;frames=100;canvas_samples=6;
+        advanced_seconds=($p.sample_us / 1000000);publications=($p.sample_us / 1000000);
+        sample_start_unix_seconds=100;sample_end_unix_seconds=(100 + $p.sample_us / 1000000);shell_geometry=@{buttons=@(1..10)};
+        comms_context=@{page=$expectedPage;target=$target}}
+})
+$commsReport = @{file='comms.json';data=[pscustomobject]@{protocol='shared-shell-compare-v1';shared_tier='comms';revision='abc';interrupted=$false;error='';max_fps=0;vsync_actual=0;embedded=$false;
+    fixture=@{sample_us=4000000;home_sample_us=5000000;warmup_us=1000000;case_count=12};comparisons=$commsRows}}
+Assert-Equal @(Assert-SharedReport $commsReport 'abc' 'Comms').Count 12 'valid COMMS screening report'
+$commsRows[0].wall_us = 4000000
+Assert-Rejected { Assert-SharedReport $commsReport 'abc' 'Comms' } 'short HOME reference rejected'
+$commsRows[0].wall_us = 5000000
+$commsRows[3].comms_context.target = 'SAT-02'
+Assert-Rejected { Assert-SharedReport $commsReport 'abc' 'Comms' } 'incorrect COMMS terminal rejected'
+
+# Offline baking runner: parse in Windows PowerShell 5.1 and exercise the
+# pure manifest gate without launching Godot or requiring a physical display.
+$bakeTokens = $null; $bakeErrors = $null
+$bakeAst = [System.Management.Automation.Language.Parser]::ParseFile((Join-Path $PSScriptRoot 'run_baking.ps1'),[ref]$bakeTokens,[ref]$bakeErrors)
+if ($bakeErrors.Count -ne 0) { throw ($bakeErrors | Out-String) }
+$bakeDef = $bakeAst.Find({param($node) $node -is [System.Management.Automation.Language.FunctionDefinitionAst] -and $node.Name -eq 'Assert-BakeManifest'},$true)
+if ($null -eq $bakeDef) { throw 'Missing bake manifest validation helper' }
+. ([scriptblock]::Create($bakeDef.Extent.Text))
+$bakeDoc = [pscustomobject]@{complete=$true;error='';bake_tier='quick';full_matrix=$false;cases=@([pscustomobject]@{passed=$true})}
+Assert-BakeManifest $bakeDoc 'example' 'example.json' 1 'Quick'
+Assert-Rejected { Assert-BakeManifest $bakeDoc 'example' 'example.json' 2 'Quick' } 'bake missing case'
+Assert-Rejected { Assert-BakeManifest $bakeDoc 'example' 'example.json' 1 'Full' } 'bake quick cannot certify full'
+$bakeDoc.cases[0].passed = $false
+Assert-Rejected { Assert-BakeManifest $bakeDoc 'example' 'example.json' 1 'Quick' } 'bake failed case'
+$bakeDoc.cases[0].passed = $true
+$bakeDoc.complete = $false
+Assert-Rejected { Assert-BakeManifest $bakeDoc 'example' 'example.json' 1 'Quick' } 'bake incomplete report'
+Write-Host 'Offline baking runner parser and manifest gate passed'
+
+# Exercise the exact bake launch helper with real Windows process exit codes.
+$bakeLaunch = $bakeAst.Find({param($node) $node -is [System.Management.Automation.Language.FunctionDefinitionAst] -and $node.Name -eq 'Start-BakeOwnedProcess'},$true)
+if ($null -eq $bakeLaunch) { throw 'Missing bake process helper' }
+. ([scriptblock]::Create($bakeLaunch.Extent.Text))
+foreach ($expected in @(0,7)) {
+    $bakeChild = $null
+    try {
+        $bakeChild = Start-BakeOwnedProcess $env:ComSpec "/d /c echo BAKE-TEST & echo BAKE-ERR 1>&2 & exit /b $expected" $PSScriptRoot
+        $bakeOut = $bakeChild.StandardOutput.ReadToEndAsync()
+        $bakeErr = $bakeChild.StandardError.ReadToEndAsync()
+        if (-not $bakeChild.WaitForExit(10000)) { throw 'Bake child exit timed out.' }
+        $bakeChild.WaitForExit()
+        if ($null -eq $bakeChild.ExitCode) { throw 'Bake child exit status missing.' }
+        Assert-Equal $bakeChild.ExitCode $expected 'bake child exit code'
+        if (-not $bakeOut.Wait(5000) -or -not $bakeErr.Wait(5000)) { throw 'Bake output did not close.' }
+        Assert-Equal ($bakeOut.Result.Trim()) 'BAKE-TEST' 'bake stdout'
+        Assert-Equal ($bakeErr.Result.Trim()) 'BAKE-ERR' 'bake stderr'
+    } finally { Stop-OwnedProcess $bakeChild }
+}
+Write-Host 'Offline baking runner owned-process tests passed'
+
+# Direct manifest receipt lookup and exact paired-evidence gate.
+foreach ($name in @('Assert-BakeTreatment','Read-BakeManifest','Assert-BakePair')) {
+    $def = $bakeAst.Find({param($node) $node -is [System.Management.Automation.Language.FunctionDefinitionAst] -and $node.Name -eq $name},$true)
+    if ($null -eq $def) { throw "Missing bake helper: $name" }
+    . ([scriptblock]::Create($def.Extent.Text))
+}
+$bakeFolder = Join-Path ([IO.Path]::GetTempPath()) ('meridian-bake-test-' + [guid]::NewGuid().ToString())
+try {
+    $bankFolder = Join-Path $bakeFolder 'sat_test'
+    New-Item -ItemType Directory -Path $bankFolder -Force | Out-Null
+    $bakeManifest = Join-Path $bankFolder 'manifest.json'
+    $bakeLog = Join-Path $bakeFolder 'test.log'
+    $ref = [pscustomobject]@{comparison_frames=4;pixel_compare_policy='reference';reference_treatment=$true;run_id='reference';protocol='sat-test';revision='rev';driver='angle';physical='size';logical='logical';projection='projection';bake_tier='quick';selected_palettes=@('amber');pacing=@{max_fps=0};sources=@{file='hash'};cases=@([pscustomobject]@{passed=$true;first_max_delta=1;settled_max_delta=1;outside_exact=$true})}
+    $ref | ConvertTo-Json -Depth 10 | Set-Content -LiteralPath $bakeManifest -Encoding UTF8
+    "BAKE_MANIFEST: $bakeManifest" | Set-Content -LiteralPath $bakeLog -Encoding UTF8
+    Assert-Equal (Read-BakeManifest $bakeLog $bakeFolder 'reference').doc.run_id 'reference' 'bake receipt exact lookup'
+    Assert-Rejected { Read-BakeManifest $bakeLog $bakeFolder 'old' } 'bake receipt wrong nonce'
+    Add-Content -LiteralPath $bakeLog "BAKE_MANIFEST: $bakeManifest"
+    Assert-Rejected { Read-BakeManifest $bakeLog $bakeFolder 'reference' } 'bake duplicate receipt'
+    $cand = $ref | ConvertTo-Json -Depth 10 | ConvertFrom-Json
+    $cand.comparison_frames=2; $cand.pixel_compare_policy='chunked'; $cand.reference_treatment=$false; $cand.run_id='candidate'
+    $ref = $ref | ConvertTo-Json -Depth 10 | ConvertFrom-Json
+    Assert-BakePair $ref $cand
+    $cand.cases[0].settled_max_delta = 0
+    Assert-Rejected { Assert-BakePair $ref $cand } 'paired case delta changed'
+    $cand.cases[0].settled_max_delta = 1
+    $cand.revision = 'other'
+    Assert-Rejected { Assert-BakePair $ref $cand } 'paired revision changed'
+} finally { Remove-Item -LiteralPath $bakeFolder -Recurse -Force }
+Write-Host 'Offline baking receipt and paired evidence tests passed'

@@ -1,0 +1,977 @@
+{
+	"bake_tier": "full",
+	"captures": [
+		{
+			"context": "standard",
+			"lit": false,
+			"mode": 0,
+			"outside_exact": true,
+			"palette": "phosphor",
+			"roles": 30
+		},
+		{
+			"context": "standard",
+			"lit": true,
+			"mode": 0,
+			"outside_exact": true,
+			"palette": "phosphor",
+			"roles": 30
+		},
+		{
+			"context": "standard",
+			"lit": false,
+			"mode": 2,
+			"outside_exact": true,
+			"palette": "phosphor",
+			"roles": 30
+		},
+		{
+			"context": "standard",
+			"lit": true,
+			"mode": 2,
+			"outside_exact": true,
+			"palette": "phosphor",
+			"roles": 30
+		},
+		{
+			"context": "standard",
+			"lit": false,
+			"mode": 1,
+			"outside_exact": true,
+			"palette": "phosphor",
+			"roles": 30
+		},
+		{
+			"context": "standard",
+			"lit": true,
+			"mode": 1,
+			"outside_exact": true,
+			"palette": "phosphor",
+			"roles": 30
+		},
+		{
+			"context": "standard",
+			"lit": false,
+			"mode": 4,
+			"outside_exact": true,
+			"palette": "phosphor",
+			"roles": 30
+		},
+		{
+			"context": "standard",
+			"lit": true,
+			"mode": 4,
+			"outside_exact": true,
+			"palette": "phosphor",
+			"roles": 30
+		},
+		{
+			"context": "standard",
+			"lit": false,
+			"mode": 3,
+			"outside_exact": true,
+			"palette": "phosphor",
+			"roles": 30
+		},
+		{
+			"context": "standard",
+			"lit": true,
+			"mode": 3,
+			"outside_exact": true,
+			"palette": "phosphor",
+			"roles": 30
+		},
+		{
+			"context": "deselected",
+			"lit": false,
+			"mode": 0,
+			"outside_exact": true,
+			"palette": "phosphor",
+			"roles": 30
+		},
+		{
+			"context": "deselected",
+			"lit": true,
+			"mode": 0,
+			"outside_exact": true,
+			"palette": "phosphor",
+			"roles": 30
+		},
+		{
+			"context": "deselected",
+			"lit": false,
+			"mode": 2,
+			"outside_exact": true,
+			"palette": "phosphor",
+			"roles": 30
+		},
+		{
+			"context": "deselected",
+			"lit": true,
+			"mode": 2,
+			"outside_exact": true,
+			"palette": "phosphor",
+			"roles": 30
+		},
+		{
+			"context": "deselected",
+			"lit": false,
+			"mode": 1,
+			"outside_exact": true,
+			"palette": "phosphor",
+			"roles": 30
+		},
+		{
+			"context": "deselected",
+			"lit": true,
+			"mode": 1,
+			"outside_exact": true,
+			"palette": "phosphor",
+			"roles": 30
+		},
+		{
+			"context": "deselected",
+			"lit": false,
+			"mode": 4,
+			"outside_exact": true,
+			"palette": "phosphor",
+			"roles": 30
+		},
+		{
+			"context": "deselected",
+			"lit": true,
+			"mode": 4,
+			"outside_exact": true,
+			"palette": "phosphor",
+			"roles": 30
+		},
+		{
+			"context": "deselected",
+			"lit": false,
+			"mode": 3,
+			"outside_exact": true,
+			"palette": "phosphor",
+			"roles": 30
+		},
+		{
+			"context": "deselected",
+			"lit": true,
+			"mode": 3,
+			"outside_exact": true,
+			"palette": "phosphor",
+			"roles": 30
+		},
+		{
+			"context": "assign_sat",
+			"lit": false,
+			"mode": 0,
+			"outside_exact": true,
+			"palette": "phosphor",
+			"roles": 30
+		},
+		{
+			"context": "assign_sat",
+			"lit": true,
+			"mode": 0,
+			"outside_exact": true,
+			"palette": "phosphor",
+			"roles": 30
+		},
+		{
+			"context": "assign_sat",
+			"lit": false,
+			"mode": 2,
+			"outside_exact": true,
+			"palette": "phosphor",
+			"roles": 30
+		},
+		{
+			"context": "assign_sat",
+			"lit": true,
+			"mode": 2,
+			"outside_exact": true,
+			"palette": "phosphor",
+			"roles": 30
+		},
+		{
+			"context": "assign_sat",
+			"lit": false,
+			"mode": 1,
+			"outside_exact": true,
+			"palette": "phosphor",
+			"roles": 30
+		},
+		{
+			"context": "assign_sat",
+			"lit": true,
+			"mode": 1,
+			"outside_exact": true,
+			"palette": "phosphor",
+			"roles": 30
+		},
+		{
+			"context": "assign_sat",
+			"lit": false,
+			"mode": 4,
+			"outside_exact": true,
+			"palette": "phosphor",
+			"roles": 30
+		},
+		{
+			"context": "assign_sat",
+			"lit": true,
+			"mode": 4,
+			"outside_exact": true,
+			"palette": "phosphor",
+			"roles": 30
+		},
+		{
+			"context": "assign_sat",
+			"lit": false,
+			"mode": 3,
+			"outside_exact": true,
+			"palette": "phosphor",
+			"roles": 30
+		},
+		{
+			"context": "assign_sat",
+			"lit": true,
+			"mode": 3,
+			"outside_exact": true,
+			"palette": "phosphor",
+			"roles": 30
+		},
+		{
+			"context": "assign_vhf",
+			"lit": false,
+			"mode": 0,
+			"outside_exact": true,
+			"palette": "phosphor",
+			"roles": 30
+		},
+		{
+			"context": "assign_vhf",
+			"lit": true,
+			"mode": 0,
+			"outside_exact": true,
+			"palette": "phosphor",
+			"roles": 30
+		},
+		{
+			"context": "assign_vhf",
+			"lit": false,
+			"mode": 2,
+			"outside_exact": true,
+			"palette": "phosphor",
+			"roles": 30
+		},
+		{
+			"context": "assign_vhf",
+			"lit": true,
+			"mode": 2,
+			"outside_exact": true,
+			"palette": "phosphor",
+			"roles": 30
+		},
+		{
+			"context": "assign_vhf",
+			"lit": false,
+			"mode": 1,
+			"outside_exact": true,
+			"palette": "phosphor",
+			"roles": 30
+		},
+		{
+			"context": "assign_vhf",
+			"lit": true,
+			"mode": 1,
+			"outside_exact": true,
+			"palette": "phosphor",
+			"roles": 30
+		},
+		{
+			"context": "assign_vhf",
+			"lit": false,
+			"mode": 4,
+			"outside_exact": true,
+			"palette": "phosphor",
+			"roles": 30
+		},
+		{
+			"context": "assign_vhf",
+			"lit": true,
+			"mode": 4,
+			"outside_exact": true,
+			"palette": "phosphor",
+			"roles": 30
+		},
+		{
+			"context": "assign_vhf",
+			"lit": false,
+			"mode": 3,
+			"outside_exact": true,
+			"palette": "phosphor",
+			"roles": 30
+		},
+		{
+			"context": "assign_vhf",
+			"lit": true,
+			"mode": 3,
+			"outside_exact": true,
+			"palette": "phosphor",
+			"roles": 30
+		}
+	],
+	"cases": [],
+	"certification_settling": true,
+	"comparison_frames": 4,
+	"complete": false,
+	"cpu": "Intel(R) Pentium(R) CPU N4200 @ 1.10GHz",
+	"display_driver": "Windows",
+	"driver": "opengl3_angle",
+	"elapsed_us": 15578778,
+	"engine": "4.7.2-stable (official)",
+	"error": "Capture rejected: phosphor / long_range / Native cap ownership or visibility mismatch: SAT-02/assign",
+	"fixture_breakdown": {
+		"configure_context": {
+			"calls": 5,
+			"max_us": 49,
+			"total_us": 238
+		},
+		"construct_station": {
+			"calls": 5,
+			"max_us": 345282,
+			"total_us": 1656974
+		},
+		"finalize_context": {
+			"calls": 5,
+			"max_us": 118,
+			"total_us": 498
+		},
+		"release_previous": {
+			"calls": 5,
+			"max_us": 25,
+			"total_us": 106
+		},
+		"render_workspace": {
+			"calls": 5,
+			"max_us": 152364,
+			"total_us": 727592
+		},
+		"reset_workspaces": {
+			"calls": 5,
+			"max_us": 23608,
+			"total_us": 105243
+		},
+		"restore_station": {
+			"calls": 5,
+			"max_us": 644149,
+			"total_us": 3128778
+		},
+		"validate_station": {
+			"calls": 5,
+			"max_us": 3451,
+			"total_us": 16331
+		}
+	},
+	"foreground_filter_policy": "same_as_native_bank",
+	"full_matrix": true,
+	"inventory": [
+		{
+			"caption": "OFF",
+			"geometry": {
+				"axis_x": "(1.336157, 0.0)",
+				"axis_y": "(0.0, 1.335922)",
+				"clip_contents": false,
+				"crop": "[P: (38, 126), S: (97, 28)]",
+				"extent": "(72.0, 20.0)",
+				"lamp": true,
+				"origin": "(38.25138, 126.5647)",
+				"vertical": false
+			},
+			"indicator": false,
+			"lamp": true,
+			"mode": 3,
+			"role": "SAT-01/off"
+		},
+		{
+			"caption": "ANTI-ICE",
+			"geometry": {
+				"axis_x": "(1.336157, 0.0)",
+				"axis_y": "(0.0, 1.335922)",
+				"clip_contents": false,
+				"crop": "[P: (139, 126), S: (98, 28)]",
+				"extent": "(72.0, 20.0)",
+				"lamp": true,
+				"origin": "(139.7993, 126.5647)",
+				"vertical": false
+			},
+			"indicator": true,
+			"lamp": true,
+			"mode": 3,
+			"role": "SAT-01/anti"
+		},
+		{
+			"caption": "DE-ICE",
+			"geometry": {
+				"axis_x": "(1.336157, 0.0)",
+				"axis_y": "(0.0, 1.335922)",
+				"clip_contents": false,
+				"crop": "[P: (241, 126), S: (97, 28)]",
+				"extent": "(72.0, 20.0)",
+				"lamp": true,
+				"origin": "(241.3473, 126.5647)",
+				"vertical": false
+			},
+			"indicator": false,
+			"lamp": true,
+			"mode": 3,
+			"role": "SAT-01/deice"
+		},
+		{
+			"caption": "CAT",
+			"geometry": {
+				"axis_x": "(1.336157, 0.0)",
+				"axis_y": "(0.0, 1.335922)",
+				"clip_contents": false,
+				"crop": "[P: (245, 159), S: (92, 31)]",
+				"extent": "(68.0, 22.0)",
+				"lamp": false,
+				"origin": "(245.3557, 159.9627)",
+				"vertical": false
+			},
+			"indicator": false,
+			"lamp": false,
+			"mode": 3,
+			"role": "SAT-01/target"
+		},
+		{
+			"caption": "NO NET",
+			"geometry": {
+				"axis_x": "(1.336157, 0.0)",
+				"axis_y": "(0.0, 1.335922)",
+				"clip_contents": false,
+				"crop": "[P: (245, 192), S: (92, 30)]",
+				"extent": "(68.0, 22.0)",
+				"lamp": false,
+				"origin": "(245.3557, 192.0248)",
+				"vertical": false
+			},
+			"indicator": false,
+			"lamp": false,
+			"mode": 3,
+			"role": "SAT-01/assign"
+		},
+		{
+			"caption": "TRACK",
+			"geometry": {
+				"axis_x": "(1.336157, 0.0)",
+				"axis_y": "(0.0, 1.335922)",
+				"clip_contents": false,
+				"crop": "[P: (245, 226), S: (92, 31)]",
+				"extent": "(68.0, 22.0)",
+				"lamp": false,
+				"origin": "(245.3557, 226.7588)",
+				"vertical": false
+			},
+			"indicator": false,
+			"lamp": false,
+			"mode": 3,
+			"role": "SAT-01/track"
+		},
+		{
+			"caption": "CONNECT",
+			"geometry": {
+				"axis_x": "(1.336157, 0.0)",
+				"axis_y": "(0.0, 1.335922)",
+				"clip_contents": false,
+				"crop": "[P: (245, 258), S: (92, 31)]",
+				"extent": "(68.0, 22.0)",
+				"lamp": false,
+				"origin": "(245.3557, 258.821)",
+				"vertical": false
+			},
+			"indicator": false,
+			"lamp": false,
+			"mode": 3,
+			"role": "SAT-01/connect"
+		},
+		{
+			"caption": "SEND DIAG",
+			"geometry": {
+				"axis_x": "(1.336157, 0.0)",
+				"axis_y": "(0.0, 1.335922)",
+				"clip_contents": false,
+				"crop": "[P: (245, 290), S: (92, 31)]",
+				"extent": "(68.0, 22.0)",
+				"lamp": false,
+				"origin": "(245.3557, 290.8831)",
+				"vertical": false
+			},
+			"indicator": false,
+			"lamp": false,
+			"mode": 3,
+			"role": "SAT-01/upload"
+		},
+		{
+			"caption": "STOP",
+			"geometry": {
+				"axis_x": "(1.336157, 0.0)",
+				"axis_y": "(0.0, 1.335922)",
+				"clip_contents": false,
+				"crop": "[P: (245, 325), S: (92, 31)]",
+				"extent": "(68.0, 22.0)",
+				"lamp": false,
+				"origin": "(245.3557, 325.6171)",
+				"vertical": false
+			},
+			"indicator": false,
+			"lamp": false,
+			"mode": 3,
+			"role": "SAT-01/power"
+		},
+		{
+			"caption": "OFF",
+			"geometry": {
+				"axis_x": "(1.336157, 0.0)",
+				"axis_y": "(0.0, 1.335922)",
+				"clip_contents": false,
+				"crop": "[P: (358, 126), S: (98, 28)]",
+				"extent": "(72.0, 20.0)",
+				"lamp": true,
+				"origin": "(358.9291, 126.5647)",
+				"vertical": false
+			},
+			"indicator": false,
+			"lamp": true,
+			"mode": 3,
+			"role": "SAT-02/off"
+		},
+		{
+			"caption": "ANTI-ICE",
+			"geometry": {
+				"axis_x": "(1.336157, 0.0)",
+				"axis_y": "(0.0, 1.335922)",
+				"clip_contents": false,
+				"crop": "[P: (460, 126), S: (97, 28)]",
+				"extent": "(72.0, 20.0)",
+				"lamp": true,
+				"origin": "(460.477, 126.5647)",
+				"vertical": false
+			},
+			"indicator": true,
+			"lamp": true,
+			"mode": 3,
+			"role": "SAT-02/anti"
+		},
+		{
+			"caption": "DE-ICE",
+			"geometry": {
+				"axis_x": "(1.336157, 0.0)",
+				"axis_y": "(0.0, 1.335922)",
+				"clip_contents": false,
+				"crop": "[P: (562, 126), S: (97, 28)]",
+				"extent": "(72.0, 20.0)",
+				"lamp": true,
+				"origin": "(562.025, 126.5647)",
+				"vertical": false
+			},
+			"indicator": false,
+			"lamp": true,
+			"mode": 3,
+			"role": "SAT-02/deice"
+		},
+		{
+			"caption": "CAT",
+			"geometry": {
+				"axis_x": "(1.336157, 0.0)",
+				"axis_y": "(0.0, 1.335922)",
+				"clip_contents": false,
+				"crop": "[P: (566, 159), S: (91, 31)]",
+				"extent": "(68.0, 22.0)",
+				"lamp": false,
+				"origin": "(566.0334, 159.9627)",
+				"vertical": false
+			},
+			"indicator": false,
+			"lamp": false,
+			"mode": 3,
+			"role": "SAT-02/target"
+		},
+		{
+			"caption": "NO NET",
+			"geometry": {
+				"axis_x": "(1.336157, 0.0)",
+				"axis_y": "(0.0, 1.335922)",
+				"clip_contents": false,
+				"crop": "[P: (566, 192), S: (91, 30)]",
+				"extent": "(68.0, 22.0)",
+				"lamp": false,
+				"origin": "(566.0334, 192.0248)",
+				"vertical": false
+			},
+			"indicator": false,
+			"lamp": false,
+			"mode": 3,
+			"role": "SAT-02/assign"
+		},
+		{
+			"caption": "TRACK",
+			"geometry": {
+				"axis_x": "(1.336157, 0.0)",
+				"axis_y": "(0.0, 1.335922)",
+				"clip_contents": false,
+				"crop": "[P: (566, 226), S: (91, 31)]",
+				"extent": "(68.0, 22.0)",
+				"lamp": false,
+				"origin": "(566.0334, 226.7588)",
+				"vertical": false
+			},
+			"indicator": false,
+			"lamp": false,
+			"mode": 3,
+			"role": "SAT-02/track"
+		},
+		{
+			"caption": "CONNECT",
+			"geometry": {
+				"axis_x": "(1.336157, 0.0)",
+				"axis_y": "(0.0, 1.335922)",
+				"clip_contents": false,
+				"crop": "[P: (566, 258), S: (91, 31)]",
+				"extent": "(68.0, 22.0)",
+				"lamp": false,
+				"origin": "(566.0334, 258.821)",
+				"vertical": false
+			},
+			"indicator": false,
+			"lamp": false,
+			"mode": 3,
+			"role": "SAT-02/connect"
+		},
+		{
+			"caption": "SEND DIAG",
+			"geometry": {
+				"axis_x": "(1.336157, 0.0)",
+				"axis_y": "(0.0, 1.335922)",
+				"clip_contents": false,
+				"crop": "[P: (566, 290), S: (91, 31)]",
+				"extent": "(68.0, 22.0)",
+				"lamp": false,
+				"origin": "(566.0334, 290.8831)",
+				"vertical": false
+			},
+			"indicator": false,
+			"lamp": false,
+			"mode": 3,
+			"role": "SAT-02/upload"
+		},
+		{
+			"caption": "STOP",
+			"geometry": {
+				"axis_x": "(1.336157, 0.0)",
+				"axis_y": "(0.0, 1.335922)",
+				"clip_contents": false,
+				"crop": "[P: (566, 325), S: (91, 31)]",
+				"extent": "(68.0, 22.0)",
+				"lamp": false,
+				"origin": "(566.0334, 325.6171)",
+				"vertical": false
+			},
+			"indicator": false,
+			"lamp": false,
+			"mode": 3,
+			"role": "SAT-02/power"
+		},
+		{
+			"caption": "RLY-01",
+			"geometry": {
+				"axis_x": "(1.336157, 0.0)",
+				"axis_y": "(0.0, 1.335922)",
+				"clip_contents": false,
+				"crop": "[P: (886, 159), S: (92, 31)]",
+				"extent": "(68.0, 22.0)",
+				"lamp": false,
+				"origin": "(886.7112, 159.9627)",
+				"vertical": false
+			},
+			"indicator": false,
+			"lamp": false,
+			"mode": 3,
+			"role": "HF-01/channel"
+		},
+		{
+			"caption": "NO NET",
+			"geometry": {
+				"axis_x": "(1.336157, 0.0)",
+				"axis_y": "(0.0, 1.335922)",
+				"clip_contents": false,
+				"crop": "[P: (886, 192), S: (92, 30)]",
+				"extent": "(68.0, 22.0)",
+				"lamp": false,
+				"origin": "(886.7112, 192.0248)",
+				"vertical": false
+			},
+			"indicator": false,
+			"lamp": false,
+			"mode": 3,
+			"role": "HF-01/assign"
+		},
+		{
+			"caption": "CONNECT",
+			"geometry": {
+				"axis_x": "(1.336157, 0.0)",
+				"axis_y": "(0.0, 1.335922)",
+				"clip_contents": false,
+				"crop": "[P: (886, 226), S: (92, 31)]",
+				"extent": "(68.0, 22.0)",
+				"lamp": false,
+				"origin": "(886.7112, 226.7588)",
+				"vertical": false
+			},
+			"indicator": false,
+			"lamp": false,
+			"mode": 3,
+			"role": "HF-01/connect"
+		},
+		{
+			"caption": "QUERY",
+			"geometry": {
+				"axis_x": "(1.336157, 0.0)",
+				"axis_y": "(0.0, 1.335922)",
+				"clip_contents": false,
+				"crop": "[P: (886, 258), S: (92, 31)]",
+				"extent": "(68.0, 22.0)",
+				"lamp": false,
+				"origin": "(886.7112, 258.821)",
+				"vertical": false
+			},
+			"indicator": false,
+			"lamp": false,
+			"mode": 3,
+			"role": "HF-01/query"
+		},
+		{
+			"caption": "STOP",
+			"geometry": {
+				"axis_x": "(1.336157, 0.0)",
+				"axis_y": "(0.0, 1.335922)",
+				"clip_contents": false,
+				"crop": "[P: (886, 325), S: (92, 31)]",
+				"extent": "(68.0, 22.0)",
+				"lamp": false,
+				"origin": "(886.7112, 325.6171)",
+				"vertical": false
+			},
+			"indicator": false,
+			"lamp": false,
+			"mode": 3,
+			"role": "HF-01/power"
+		},
+		{
+			"caption": "RLY-01",
+			"geometry": {
+				"axis_x": "(1.336157, 0.0)",
+				"axis_y": "(0.0, 1.335922)",
+				"clip_contents": false,
+				"crop": "[P: (1207, 159), S: (92, 31)]",
+				"extent": "(68.0, 22.0)",
+				"lamp": false,
+				"origin": "(1207.389, 159.9627)",
+				"vertical": false
+			},
+			"indicator": false,
+			"lamp": false,
+			"mode": 3,
+			"role": "VHF-01/channel"
+		},
+		{
+			"caption": "NO NET",
+			"geometry": {
+				"axis_x": "(1.336157, 0.0)",
+				"axis_y": "(0.0, 1.335922)",
+				"clip_contents": false,
+				"crop": "[P: (1207, 192), S: (92, 30)]",
+				"extent": "(68.0, 22.0)",
+				"lamp": false,
+				"origin": "(1207.389, 192.0248)",
+				"vertical": false
+			},
+			"indicator": false,
+			"lamp": false,
+			"mode": 3,
+			"role": "VHF-01/assign"
+		},
+		{
+			"caption": "CONNECT",
+			"geometry": {
+				"axis_x": "(1.336157, 0.0)",
+				"axis_y": "(0.0, 1.335922)",
+				"clip_contents": false,
+				"crop": "[P: (1207, 226), S: (92, 31)]",
+				"extent": "(68.0, 22.0)",
+				"lamp": false,
+				"origin": "(1207.389, 226.7588)",
+				"vertical": false
+			},
+			"indicator": false,
+			"lamp": false,
+			"mode": 3,
+			"role": "VHF-01/connect"
+		},
+		{
+			"caption": "QUERY",
+			"geometry": {
+				"axis_x": "(1.336157, 0.0)",
+				"axis_y": "(0.0, 1.335922)",
+				"clip_contents": false,
+				"crop": "[P: (1207, 258), S: (92, 31)]",
+				"extent": "(68.0, 22.0)",
+				"lamp": false,
+				"origin": "(1207.389, 258.821)",
+				"vertical": false
+			},
+			"indicator": false,
+			"lamp": false,
+			"mode": 3,
+			"role": "VHF-01/query"
+		},
+		{
+			"caption": "STOP",
+			"geometry": {
+				"axis_x": "(1.336157, 0.0)",
+				"axis_y": "(0.0, 1.335922)",
+				"clip_contents": false,
+				"crop": "[P: (1207, 325), S: (92, 31)]",
+				"extent": "(68.0, 22.0)",
+				"lamp": false,
+				"origin": "(1207.389, 325.6171)",
+				"vertical": false
+			},
+			"indicator": false,
+			"lamp": false,
+			"mode": 3,
+			"role": "VHF-01/power"
+		},
+		{
+			"caption": "STOP",
+			"geometry": {
+				"axis_x": "(1.336157, 0.0)",
+				"axis_y": "(0.0, 1.335922)",
+				"clip_contents": false,
+				"crop": "[P: (153, 576), S: (113, 31)]",
+				"extent": "(84.0, 22.0)",
+				"lamp": false,
+				"origin": "(153.1609, 576.7705)",
+				"vertical": false
+			},
+			"indicator": false,
+			"lamp": false,
+			"mode": 3,
+			"role": "NET-01/power"
+		},
+		{
+			"caption": "STOP",
+			"geometry": {
+				"axis_x": "(1.336157, 0.0)",
+				"axis_y": "(0.0, 1.335922)",
+				"clip_contents": false,
+				"crop": "[P: (399, 576), S: (113, 31)]",
+				"extent": "(84.0, 22.0)",
+				"lamp": false,
+				"origin": "(399.0138, 576.7705)",
+				"vertical": false
+			},
+			"indicator": false,
+			"lamp": false,
+			"mode": 3,
+			"role": "NET-02/power"
+		}
+	],
+	"logical": "(1067.0, 600.0)",
+	"logical_cpus": 4,
+	"max_fps": 0,
+	"mode": "generate",
+	"native_clones": [],
+	"os": "Windows",
+	"pacing": {
+		"max_fps": 0,
+		"uncapped_requested": true,
+		"vsync": 0
+	},
+	"pacing_before": {
+		"max_fps": 60,
+		"vsync": 0
+	},
+	"physical": "(1366, 768)",
+	"pixel_compare_policy": "chunked",
+	"profiles": [],
+	"projection": "[X: (1.280225, 0.0), Y: (0.0, 1.28), O: (0.0, 0.0)]",
+	"protocol": "comms-compact-bake-v1",
+	"reference_treatment": false,
+	"replay_coordinates": "physical_draw_transform",
+	"replay_filter": "nearest",
+	"replay_phase": "(-0.5, 0.0)",
+	"requested_target": "laptop",
+	"revision": "278a06c8508033bc06d42fa6643f003e7d239fe7",
+	"run_id": "9fc2dc80a0d84bc3aace5396a0efe79e",
+	"schema": 1,
+	"scope": "Grouped cap offline candidate; static and shell fixed, no ordinary activation.",
+	"selected_palette": "",
+	"selected_palettes": [
+		"phosphor",
+		"amber",
+		"spacecraft_blue",
+		"avionics_white"
+	],
+	"sources": {
+		"res://project.godot": "f982c4b6bed107e39c9f8d9c5b68e576e763e50cd091b8f903cac0f307c11a18",
+		"res://tests/comms_compact_bake_probe.gd": "3c3a4bb57ad77ade03e45d8995e60983f231846d2b133b1f42936bdf850be52b",
+		"res://ui/comms_asset_geometry.gd": "c2fa1cdd5956696aeb5cd716cb5dd73982f8d2d48fa119df007da691f0196726",
+		"res://ui/communications_overview.gd": "01dc08443a87f6dabdf3fd316d4bb61f366243c7dde9a854fee7067203aea15a",
+		"res://ui/communications_page.gd": "527f763df7475608575975ca27e2f6212a58e7640b0c92fa1a138b631e47fee9",
+		"res://ui/instrumentation/comms_compact_profile.gd": "b0a3b655ce0397880c0ba7259d94ca23b78d6b11a446820bf2aa2a88a18acdfb",
+		"res://ui/instrumentation/comms_static_profile.gd": "6f07f66fde47ec7e5dd88cf4da43f00413f833b87c58116993cfa2bb8c4ace52",
+		"res://ui/instrumentation/compact_instrument_button.gd": "3f224f3c8ea63696f9e27d4f8b7e0c38fefa9c1eb6a755bb443950e2653cc746",
+		"res://ui/instrumentation/data_bake_identity.gd": "ce74e7abd0724fbb3d2b879894e0366c0904829f4f0571673c0b0529e0e98ecc",
+		"res://ui/instrumentation/data_baked_profile.gd": "94e1b0777f4bfc2cdbcd02b26b0352deae613e032caf72fe8b61b2c7e382b3fc",
+		"res://ui/instrumentation/data_compact_profile.gd": "b9d151488a7a5f05ecd01fda7ebd17fb200cafa627a5c3207670cbbe8daa5eac",
+		"res://ui/instrumentation/instrument_draw.gd": "3c284d99c24ad9c908c3fa2c0b6133ce0e3ffd8e9b55e9be43b630c805d94032",
+		"res://ui/instrumentation/recessed_screen.gd": "5d0406404fb659979f6f74b2253d5ca9bca65b33c1d3eda47754014c0f17b3a7",
+		"res://ui/instrumentation/shell_baked_profile.gd": "00d96efe0aacde4e43c6b762c16ceb48364b55f3d920d371a38449a64f5fb918",
+		"res://ui/main.gd": "a1b5a12db6200ea742c3e7c8821d0512e557e999d378a6579926800a6056c3d1",
+		"res://ui/mfd_shell.gd": "8243e44e90c24c65a292434b195f32280244a1abf3d7e08e0c8a4bfa9e67db82",
+		"res://ui/palettes.gd": "11b569c15e1247ba40353cbb3896a9eb44a37572c5f81b133866b292dca895bd",
+		"res://ui/technical_font.tres": "c3514e65b65d3de188cd411b033e9bcf85e838fd280a72237cce47afc779fbae"
+	},
+	"timing": {
+		"fixture_prepare": {
+			"calls": 5,
+			"max_us": 1158878,
+			"total_us": 5636621
+		},
+		"frame_wait": {
+			"calls": 54,
+			"max_us": 585958,
+			"total_us": 7134864
+		},
+		"framebuffer_readback": {
+			"calls": 54,
+			"max_us": 12025,
+			"total_us": 522719
+		},
+		"image_format": {
+			"calls": 54,
+			"max_us": 5,
+			"total_us": 210
+		},
+		"report_write": {
+			"calls": 1,
+			"max_us": 3497,
+			"total_us": 3497
+		}
+	},
+	"timing_note": "Wall-time stages; frame wait includes rendering/scheduling, readback includes synchronization. No GPU attribution.",
+	"utc": "2026-12-12T21:59:50",
+	"verify_only": false
+}

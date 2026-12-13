@@ -1,0 +1,307 @@
+{
+	"bake_tier": "quick",
+	"captures": [
+		{
+			"context": "standard",
+			"group": "routes",
+			"outside_exact": true,
+			"palette": "amber",
+			"passed": true,
+			"roles": {
+				"routes": {
+					"crop": "[P: (31, 391), S: (1276, 35)]",
+					"nonblank": true,
+					"stable": true
+				}
+			}
+		},
+		{
+			"context": "standard",
+			"group": "SAT-01",
+			"outside_exact": true,
+			"palette": "amber",
+			"passed": true,
+			"roles": {
+				"SAT-01": {
+					"crop": "[P: (36, 153), S: (205, 209)]",
+					"nonblank": true,
+					"stable": true
+				}
+			}
+		},
+		{
+			"context": "standard",
+			"group": "SAT-02",
+			"outside_exact": true,
+			"palette": "amber",
+			"passed": true,
+			"roles": {
+				"SAT-02": {
+					"crop": "[P: (357, 153), S: (204, 209)]",
+					"nonblank": true,
+					"stable": true
+				}
+			}
+		},
+		{
+			"context": "standard",
+			"group": "HF-01",
+			"outside_exact": true,
+			"palette": "amber",
+			"passed": true,
+			"roles": {
+				"HF-01": {
+					"crop": "[P: (678, 153), S: (204, 209)]",
+					"nonblank": true,
+					"stable": true
+				}
+			}
+		},
+		{
+			"context": "standard",
+			"group": "VHF-01",
+			"outside_exact": true,
+			"palette": "amber",
+			"passed": true,
+			"roles": {
+				"VHF-01": {
+					"crop": "[P: (998, 153), S: (205, 209)]",
+					"nonblank": true,
+					"stable": true
+				}
+			}
+		},
+		{
+			"context": "standard",
+			"group": "NET-01",
+			"outside_exact": true,
+			"palette": "amber",
+			"passed": true,
+			"roles": {
+				"NET-01/display": {
+					"crop": "[P: (36, 448), S: (111, 160)]",
+					"nonblank": true,
+					"stable": true
+				},
+				"NET-01/indicators": {
+					"crop": "[P: (151, 530), S: (116, 49)]",
+					"nonblank": true,
+					"stable": true
+				}
+			}
+		},
+		{
+			"context": "standard",
+			"group": "NET-02",
+			"outside_exact": true,
+			"palette": "amber",
+			"passed": true,
+			"roles": {
+				"NET-02/display": {
+					"crop": "[P: (282, 448), S: (111, 160)]",
+					"nonblank": true,
+					"stable": true
+				},
+				"NET-02/indicators": {
+					"crop": "[P: (397, 530), S: (116, 49)]",
+					"nonblank": true,
+					"stable": true
+				}
+			}
+		},
+		{
+			"context": "standard",
+			"group": "register",
+			"outside_exact": true,
+			"palette": "amber",
+			"passed": true,
+			"roles": {
+				"register": {
+					"crop": "[P: (523, 424), S: (784, 197)]",
+					"nonblank": true,
+					"stable": true
+				}
+			}
+		}
+	],
+	"cases": [
+		{
+			"context": "standard",
+			"failure_artifacts": [
+				"failure_000_routes_native.png",
+				"failure_000_routes_first.png",
+				"failure_000_routes_settled.png",
+				"failure_000_routes_atlas.png"
+			],
+			"first_coverage": {
+				"baked": 1,
+				"roles": {
+					"routes": "baked"
+				},
+				"total": 1
+			},
+			"first_max_delta": 158,
+			"groups": [
+				"routes"
+			],
+			"outside_exact": true,
+			"palette": "amber",
+			"passed": false,
+			"roles": {
+				"routes": [
+					158,
+					158
+				]
+			},
+			"settled_coverage": {
+				"baked": 1,
+				"roles": {
+					"routes": "baked"
+				},
+				"total": 1
+			},
+			"settled_max_delta": 158,
+			"shell": {
+				"baked": 12,
+				"counts": {
+					"baked": 12
+				},
+				"requested": true,
+				"total": 12
+			}
+		}
+	],
+	"certification_settling": true,
+	"comparison_frames": 4,
+	"complete": false,
+	"cpu": "Intel(R) Pentium(R) CPU N4200 @ 1.10GHz",
+	"display_driver": "Windows",
+	"driver": "opengl3_angle",
+	"elapsed_us": 9713587,
+	"engine": "4.7.2-stable (official)",
+	"error": "Single-owner replay rejected: amber / standard / routes / Framebuffer/coverage mismatch",
+	"fixture_breakdown": {
+		"configure_context": {
+			"calls": 2,
+			"max_us": 50,
+			"total_us": 98
+		},
+		"construct_station": {
+			"calls": 2,
+			"max_us": 354378,
+			"total_us": 707701
+		},
+		"finalize_context": {
+			"calls": 2,
+			"max_us": 122,
+			"total_us": 214
+		},
+		"release_previous": {
+			"calls": 2,
+			"max_us": 20,
+			"total_us": 39
+		},
+		"render_workspace": {
+			"calls": 2,
+			"max_us": 150409,
+			"total_us": 296284
+		},
+		"reset_workspaces": {
+			"calls": 2,
+			"max_us": 22846,
+			"total_us": 45485
+		},
+		"restore_station": {
+			"calls": 2,
+			"max_us": 692978,
+			"total_us": 1343666
+		},
+		"validate_station": {
+			"calls": 2,
+			"max_us": 3490,
+			"total_us": 6794
+		}
+	},
+	"full_matrix": false,
+	"logical": "(1067.0, 600.0)",
+	"logical_cpus": 4,
+	"max_fps": 0,
+	"mode": "probe",
+	"os": "Windows",
+	"pacing": {
+		"max_fps": 0,
+		"uncapped_requested": true,
+		"vsync": 0
+	},
+	"pacing_before": {
+		"max_fps": 60,
+		"vsync": 0
+	},
+	"physical": "(1366, 768)",
+	"pixel_compare_policy": "chunked",
+	"profiles": [],
+	"projection": "[X: (1.280225, 0.0), Y: (0.0, 1.28), O: (0.0, 0.0)]",
+	"protocol": "comms-static-bake-v1",
+	"reference_treatment": false,
+	"replay_coordinates": "physical_draw_transform",
+	"replay_filter": "nearest",
+	"requested_target": "laptop",
+	"revision": "8d76c9e02bf15fc47ca53f738b1add1e15ec57ea",
+	"run_id": "90a441d118384259b32a894f3e803a62",
+	"schema": 1,
+	"selected_palette": "",
+	"selected_palettes": [
+		"amber"
+	],
+	"sources": {
+		"res://project.godot": "f982c4b6bed107e39c9f8d9c5b68e576e763e50cd091b8f903cac0f307c11a18",
+		"res://ui/comms_asset_geometry.gd": "c2fa1cdd5956696aeb5cd716cb5dd73982f8d2d48fa119df007da691f0196726",
+		"res://ui/communications_overview.gd": "bc1db926615374b4016eba5565bd897c19f870d620d824980e1d09fd8dd9d284",
+		"res://ui/communications_page.gd": "527f763df7475608575975ca27e2f6212a58e7640b0c92fa1a138b631e47fee9",
+		"res://ui/instrumentation/comms_static_profile.gd": "9c7d6a6ecc9d61558437d3995791fdaf8129fbba7ce4f8e4568b45cf2a39cea2",
+		"res://ui/instrumentation/data_bake_identity.gd": "ce74e7abd0724fbb3d2b879894e0366c0904829f4f0571673c0b0529e0e98ecc",
+		"res://ui/instrumentation/data_baked_profile.gd": "94e1b0777f4bfc2cdbcd02b26b0352deae613e032caf72fe8b61b2c7e382b3fc",
+		"res://ui/instrumentation/instrument_draw.gd": "3c284d99c24ad9c908c3fa2c0b6133ce0e3ffd8e9b55e9be43b630c805d94032",
+		"res://ui/instrumentation/recessed_screen.gd": "5d0406404fb659979f6f74b2253d5ca9bca65b33c1d3eda47754014c0f17b3a7",
+		"res://ui/instrumentation/shell_baked_profile.gd": "00d96efe0aacde4e43c6b762c16ceb48364b55f3d920d371a38449a64f5fb918",
+		"res://ui/main.gd": "a1b5a12db6200ea742c3e7c8821d0512e557e999d378a6579926800a6056c3d1",
+		"res://ui/mfd_shell.gd": "8243e44e90c24c65a292434b195f32280244a1abf3d7e08e0c8a4bfa9e67db82",
+		"res://ui/palettes.gd": "11b569c15e1247ba40353cbb3896a9eb44a37572c5f81b133866b292dca895bd",
+		"res://ui/technical_font.tres": "c3514e65b65d3de188cd411b033e9bcf85e838fd280a72237cce47afc779fbae"
+	},
+	"timing": {
+		"fixture_prepare": {
+			"calls": 2,
+			"max_us": 1224084,
+			"total_us": 2400671
+		},
+		"frame_wait": {
+			"calls": 29,
+			"max_us": 549785,
+			"total_us": 5258069
+		},
+		"framebuffer_readback": {
+			"calls": 29,
+			"max_us": 13031,
+			"total_us": 309386
+		},
+		"image_format": {
+			"calls": 29,
+			"max_us": 5,
+			"total_us": 118
+		},
+		"pixel_compare": {
+			"calls": 1,
+			"max_us": 17628,
+			"total_us": 17628
+		},
+		"report_write": {
+			"calls": 1,
+			"max_us": 3069,
+			"total_us": 3069
+		}
+	},
+	"timing_note": "Wall-time stages; frame wait includes rendering/scheduling, readback includes synchronization. No GPU attribution.",
+	"utc": "2026-12-12T10:02:29",
+	"verify_only": false
+}

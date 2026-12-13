@@ -1,0 +1,10 @@
+Godot Engine v4.7.2.stable.official.ed1daf0bf - https://godotengine.org
+OpenGL API OpenGL ES 3.0 (ANGLE 2.1.1 git hash: aaebda1c5a40) - Compatibility - Using Device: Google Inc. (Intel) - ANGLE (Intel, Intel(R) HD Graphics 505 (0x00005A84) Direct3D11 vs_5_0 ps_5_0, D3D11-30.0.101.1003)
+
+SAT COMPACT VERIFY: amber / ["sat_ctrl_01", "std"]
+SAT COMPACT VERIFY: amber / ["sat_ctrl_02", "std"]
+SAT COMPACT VERIFY: amber / ["sat_ctrl_01", "lr"]
+SAT COMPACT VERIFY: amber / ["sat_ctrl_02", "lr"]
+SAT COMPACT VERIFY: amber / ["sat_ctrl_01", "target"]
+SAT COMPACT VERIFY: amber / ["sat_ctrl_02", "rack"]
+BAKE_MANIFEST: C:/Users/Max/Documents/GitHub/Game-project-2.-Cuddly-kittens-for-happiness-and-safety/benchmarks/results/sat_compact_bake_verify_2026-12-12T09-00-58_8868/manifest.json

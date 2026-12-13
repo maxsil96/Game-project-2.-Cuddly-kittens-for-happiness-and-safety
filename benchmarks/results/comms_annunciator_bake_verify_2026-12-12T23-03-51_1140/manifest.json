@@ -1,0 +1,11453 @@
+{
+	"bake_tier": "full",
+	"captures": [],
+	"cases": [
+		{
+			"actual": true,
+			"candidate_canvas": {
+				"draws": 336,
+				"primitives": 5862
+			},
+			"context": "standard",
+			"first_coverage": 10,
+			"first_max_delta": 1,
+			"native_canvas": {
+				"draws": 384,
+				"primitives": 5952
+			},
+			"outside_exact": true,
+			"palette": "phosphor",
+			"passed": true,
+			"settled_coverage": 10,
+			"settled_max_delta": 1,
+			"states": [
+				0,
+				0,
+				0,
+				2,
+				0,
+				0,
+				0,
+				0,
+				0,
+				0
+			]
+		},
+		{
+			"actual": false,
+			"candidate_canvas": {
+				"draws": 336,
+				"primitives": 5860
+			},
+			"context": "standard",
+			"first_coverage": 10,
+			"first_max_delta": 1,
+			"native_canvas": {
+				"draws": 384,
+				"primitives": 5950
+			},
+			"outside_exact": true,
+			"palette": "phosphor",
+			"passed": true,
+			"settled_coverage": 10,
+			"settled_max_delta": 1,
+			"states": [
+				0,
+				0,
+				0,
+				0,
+				0,
+				0,
+				0,
+				0,
+				0,
+				0
+			]
+		},
+		{
+			"actual": false,
+			"candidate_canvas": {
+				"draws": 336,
+				"primitives": 5860
+			},
+			"context": "standard",
+			"first_coverage": 10,
+			"first_max_delta": 1,
+			"native_canvas": {
+				"draws": 384,
+				"primitives": 5950
+			},
+			"outside_exact": true,
+			"palette": "phosphor",
+			"passed": true,
+			"settled_coverage": 10,
+			"settled_max_delta": 1,
+			"states": [
+				0,
+				0,
+				0,
+				0,
+				0,
+				2,
+				0,
+				0,
+				0,
+				0
+			]
+		},
+		{
+			"actual": false,
+			"candidate_canvas": {
+				"draws": 336,
+				"primitives": 5870
+			},
+			"context": "standard",
+			"first_coverage": 10,
+			"first_max_delta": 1,
+			"native_canvas": {
+				"draws": 384,
+				"primitives": 5960
+			},
+			"outside_exact": true,
+			"palette": "phosphor",
+			"passed": true,
+			"settled_coverage": 10,
+			"settled_max_delta": 1,
+			"states": [
+				1,
+				1,
+				1,
+				1,
+				1,
+				0,
+				0,
+				0,
+				0,
+				0
+			]
+		},
+		{
+			"actual": false,
+			"candidate_canvas": {
+				"draws": 336,
+				"primitives": 5870
+			},
+			"context": "standard",
+			"first_coverage": 10,
+			"first_max_delta": 1,
+			"native_canvas": {
+				"draws": 384,
+				"primitives": 5960
+			},
+			"outside_exact": true,
+			"palette": "phosphor",
+			"passed": true,
+			"settled_coverage": 10,
+			"settled_max_delta": 1,
+			"states": [
+				1,
+				1,
+				1,
+				1,
+				1,
+				2,
+				0,
+				0,
+				0,
+				0
+			]
+		},
+		{
+			"actual": false,
+			"candidate_canvas": {
+				"draws": 336,
+				"primitives": 5870
+			},
+			"context": "standard",
+			"first_coverage": 10,
+			"first_max_delta": 1,
+			"native_canvas": {
+				"draws": 384,
+				"primitives": 5960
+			},
+			"outside_exact": true,
+			"palette": "phosphor",
+			"passed": true,
+			"settled_coverage": 10,
+			"settled_max_delta": 1,
+			"states": [
+				2,
+				2,
+				2,
+				2,
+				2,
+				0,
+				0,
+				0,
+				0,
+				0
+			]
+		},
+		{
+			"actual": false,
+			"candidate_canvas": {
+				"draws": 336,
+				"primitives": 5870
+			},
+			"context": "standard",
+			"first_coverage": 10,
+			"first_max_delta": 1,
+			"native_canvas": {
+				"draws": 384,
+				"primitives": 5960
+			},
+			"outside_exact": true,
+			"palette": "phosphor",
+			"passed": true,
+			"settled_coverage": 10,
+			"settled_max_delta": 1,
+			"states": [
+				2,
+				2,
+				2,
+				2,
+				2,
+				2,
+				0,
+				0,
+				0,
+				0
+			]
+		},
+		{
+			"actual": false,
+			"candidate_canvas": {
+				"draws": 336,
+				"primitives": 5866
+			},
+			"context": "standard",
+			"first_coverage": 10,
+			"first_max_delta": 1,
+			"native_canvas": {
+				"draws": 384,
+				"primitives": 5956
+			},
+			"outside_exact": true,
+			"palette": "phosphor",
+			"passed": true,
+			"settled_coverage": 10,
+			"settled_max_delta": 1,
+			"states": [
+				0,
+				1,
+				2,
+				0,
+				1,
+				0,
+				0,
+				0,
+				0,
+				0
+			]
+		},
+		{
+			"actual": false,
+			"candidate_canvas": {
+				"draws": 336,
+				"primitives": 5866
+			},
+			"context": "standard",
+			"first_coverage": 10,
+			"first_max_delta": 1,
+			"native_canvas": {
+				"draws": 384,
+				"primitives": 5956
+			},
+			"outside_exact": true,
+			"palette": "phosphor",
+			"passed": true,
+			"settled_coverage": 10,
+			"settled_max_delta": 1,
+			"states": [
+				0,
+				1,
+				2,
+				0,
+				1,
+				2,
+				0,
+				0,
+				0,
+				0
+			]
+		},
+		{
+			"actual": false,
+			"candidate_canvas": {
+				"draws": 336,
+				"primitives": 5868
+			},
+			"context": "standard",
+			"first_coverage": 10,
+			"first_max_delta": 1,
+			"native_canvas": {
+				"draws": 384,
+				"primitives": 5958
+			},
+			"outside_exact": true,
+			"palette": "phosphor",
+			"passed": true,
+			"settled_coverage": 10,
+			"settled_max_delta": 1,
+			"states": [
+				1,
+				2,
+				0,
+				1,
+				2,
+				0,
+				0,
+				0,
+				0,
+				0
+			]
+		},
+		{
+			"actual": false,
+			"candidate_canvas": {
+				"draws": 336,
+				"primitives": 5868
+			},
+			"context": "standard",
+			"first_coverage": 10,
+			"first_max_delta": 1,
+			"native_canvas": {
+				"draws": 384,
+				"primitives": 5958
+			},
+			"outside_exact": true,
+			"palette": "phosphor",
+			"passed": true,
+			"settled_coverage": 10,
+			"settled_max_delta": 1,
+			"states": [
+				1,
+				2,
+				0,
+				1,
+				2,
+				2,
+				0,
+				0,
+				0,
+				0
+			]
+		},
+		{
+			"actual": false,
+			"candidate_canvas": {
+				"draws": 336,
+				"primitives": 5866
+			},
+			"context": "standard",
+			"first_coverage": 10,
+			"first_max_delta": 1,
+			"native_canvas": {
+				"draws": 384,
+				"primitives": 5956
+			},
+			"outside_exact": true,
+			"palette": "phosphor",
+			"passed": true,
+			"settled_coverage": 10,
+			"settled_max_delta": 1,
+			"states": [
+				2,
+				0,
+				1,
+				2,
+				0,
+				0,
+				0,
+				0,
+				0,
+				0
+			]
+		},
+		{
+			"actual": false,
+			"candidate_canvas": {
+				"draws": 336,
+				"primitives": 5866
+			},
+			"context": "standard",
+			"first_coverage": 10,
+			"first_max_delta": 1,
+			"native_canvas": {
+				"draws": 384,
+				"primitives": 5956
+			},
+			"outside_exact": true,
+			"palette": "phosphor",
+			"passed": true,
+			"settled_coverage": 10,
+			"settled_max_delta": 1,
+			"states": [
+				2,
+				0,
+				1,
+				2,
+				0,
+				2,
+				0,
+				0,
+				0,
+				0
+			]
+		},
+		{
+			"actual": true,
+			"candidate_canvas": {
+				"draws": 320,
+				"primitives": 5616
+			},
+			"context": "deselected",
+			"first_coverage": 10,
+			"first_max_delta": 1,
+			"native_canvas": {
+				"draws": 368,
+				"primitives": 5706
+			},
+			"outside_exact": true,
+			"palette": "phosphor",
+			"passed": true,
+			"settled_coverage": 10,
+			"settled_max_delta": 1,
+			"states": [
+				0,
+				0,
+				0,
+				2,
+				0,
+				0,
+				0,
+				0,
+				0,
+				0
+			]
+		},
+		{
+			"actual": false,
+			"candidate_canvas": {
+				"draws": 320,
+				"primitives": 5614
+			},
+			"context": "deselected",
+			"first_coverage": 10,
+			"first_max_delta": 1,
+			"native_canvas": {
+				"draws": 368,
+				"primitives": 5704
+			},
+			"outside_exact": true,
+			"palette": "phosphor",
+			"passed": true,
+			"settled_coverage": 10,
+			"settled_max_delta": 1,
+			"states": [
+				0,
+				0,
+				0,
+				0,
+				0,
+				0,
+				0,
+				0,
+				0,
+				0
+			]
+		},
+		{
+			"actual": false,
+			"candidate_canvas": {
+				"draws": 320,
+				"primitives": 5614
+			},
+			"context": "deselected",
+			"first_coverage": 10,
+			"first_max_delta": 1,
+			"native_canvas": {
+				"draws": 368,
+				"primitives": 5704
+			},
+			"outside_exact": true,
+			"palette": "phosphor",
+			"passed": true,
+			"settled_coverage": 10,
+			"settled_max_delta": 1,
+			"states": [
+				0,
+				0,
+				0,
+				0,
+				0,
+				2,
+				0,
+				0,
+				0,
+				0
+			]
+		},
+		{
+			"actual": false,
+			"candidate_canvas": {
+				"draws": 320,
+				"primitives": 5624
+			},
+			"context": "deselected",
+			"first_coverage": 10,
+			"first_max_delta": 1,
+			"native_canvas": {
+				"draws": 368,
+				"primitives": 5714
+			},
+			"outside_exact": true,
+			"palette": "phosphor",
+			"passed": true,
+			"settled_coverage": 10,
+			"settled_max_delta": 1,
+			"states": [
+				1,
+				1,
+				1,
+				1,
+				1,
+				0,
+				0,
+				0,
+				0,
+				0
+			]
+		},
+		{
+			"actual": false,
+			"candidate_canvas": {
+				"draws": 320,
+				"primitives": 5624
+			},
+			"context": "deselected",
+			"first_coverage": 10,
+			"first_max_delta": 1,
+			"native_canvas": {
+				"draws": 368,
+				"primitives": 5714
+			},
+			"outside_exact": true,
+			"palette": "phosphor",
+			"passed": true,
+			"settled_coverage": 10,
+			"settled_max_delta": 1,
+			"states": [
+				1,
+				1,
+				1,
+				1,
+				1,
+				2,
+				0,
+				0,
+				0,
+				0
+			]
+		},
+		{
+			"actual": false,
+			"candidate_canvas": {
+				"draws": 320,
+				"primitives": 5624
+			},
+			"context": "deselected",
+			"first_coverage": 10,
+			"first_max_delta": 1,
+			"native_canvas": {
+				"draws": 368,
+				"primitives": 5714
+			},
+			"outside_exact": true,
+			"palette": "phosphor",
+			"passed": true,
+			"settled_coverage": 10,
+			"settled_max_delta": 1,
+			"states": [
+				2,
+				2,
+				2,
+				2,
+				2,
+				0,
+				0,
+				0,
+				0,
+				0
+			]
+		},
+		{
+			"actual": false,
+			"candidate_canvas": {
+				"draws": 320,
+				"primitives": 5624
+			},
+			"context": "deselected",
+			"first_coverage": 10,
+			"first_max_delta": 1,
+			"native_canvas": {
+				"draws": 368,
+				"primitives": 5714
+			},
+			"outside_exact": true,
+			"palette": "phosphor",
+			"passed": true,
+			"settled_coverage": 10,
+			"settled_max_delta": 1,
+			"states": [
+				2,
+				2,
+				2,
+				2,
+				2,
+				2,
+				0,
+				0,
+				0,
+				0
+			]
+		},
+		{
+			"actual": false,
+			"candidate_canvas": {
+				"draws": 320,
+				"primitives": 5620
+			},
+			"context": "deselected",
+			"first_coverage": 10,
+			"first_max_delta": 1,
+			"native_canvas": {
+				"draws": 368,
+				"primitives": 5710
+			},
+			"outside_exact": true,
+			"palette": "phosphor",
+			"passed": true,
+			"settled_coverage": 10,
+			"settled_max_delta": 1,
+			"states": [
+				0,
+				1,
+				2,
+				0,
+				1,
+				0,
+				0,
+				0,
+				0,
+				0
+			]
+		},
+		{
+			"actual": false,
+			"candidate_canvas": {
+				"draws": 320,
+				"primitives": 5620
+			},
+			"context": "deselected",
+			"first_coverage": 10,
+			"first_max_delta": 1,
+			"native_canvas": {
+				"draws": 368,
+				"primitives": 5710
+			},
+			"outside_exact": true,
+			"palette": "phosphor",
+			"passed": true,
+			"settled_coverage": 10,
+			"settled_max_delta": 1,
+			"states": [
+				0,
+				1,
+				2,
+				0,
+				1,
+				2,
+				0,
+				0,
+				0,
+				0
+			]
+		},
+		{
+			"actual": false,
+			"candidate_canvas": {
+				"draws": 320,
+				"primitives": 5622
+			},
+			"context": "deselected",
+			"first_coverage": 10,
+			"first_max_delta": 1,
+			"native_canvas": {
+				"draws": 368,
+				"primitives": 5712
+			},
+			"outside_exact": true,
+			"palette": "phosphor",
+			"passed": true,
+			"settled_coverage": 10,
+			"settled_max_delta": 1,
+			"states": [
+				1,
+				2,
+				0,
+				1,
+				2,
+				0,
+				0,
+				0,
+				0,
+				0
+			]
+		},
+		{
+			"actual": false,
+			"candidate_canvas": {
+				"draws": 320,
+				"primitives": 5622
+			},
+			"context": "deselected",
+			"first_coverage": 10,
+			"first_max_delta": 1,
+			"native_canvas": {
+				"draws": 368,
+				"primitives": 5712
+			},
+			"outside_exact": true,
+			"palette": "phosphor",
+			"passed": true,
+			"settled_coverage": 10,
+			"settled_max_delta": 1,
+			"states": [
+				1,
+				2,
+				0,
+				1,
+				2,
+				2,
+				0,
+				0,
+				0,
+				0
+			]
+		},
+		{
+			"actual": false,
+			"candidate_canvas": {
+				"draws": 320,
+				"primitives": 5620
+			},
+			"context": "deselected",
+			"first_coverage": 10,
+			"first_max_delta": 1,
+			"native_canvas": {
+				"draws": 368,
+				"primitives": 5710
+			},
+			"outside_exact": true,
+			"palette": "phosphor",
+			"passed": true,
+			"settled_coverage": 10,
+			"settled_max_delta": 1,
+			"states": [
+				2,
+				0,
+				1,
+				2,
+				0,
+				0,
+				0,
+				0,
+				0,
+				0
+			]
+		},
+		{
+			"actual": false,
+			"candidate_canvas": {
+				"draws": 320,
+				"primitives": 5620
+			},
+			"context": "deselected",
+			"first_coverage": 10,
+			"first_max_delta": 1,
+			"native_canvas": {
+				"draws": 368,
+				"primitives": 5710
+			},
+			"outside_exact": true,
+			"palette": "phosphor",
+			"passed": true,
+			"settled_coverage": 10,
+			"settled_max_delta": 1,
+			"states": [
+				2,
+				0,
+				1,
+				2,
+				0,
+				2,
+				0,
+				0,
+				0,
+				0
+			]
+		},
+		{
+			"actual": true,
+			"candidate_canvas": {
+				"draws": 330,
+				"primitives": 5790
+			},
+			"context": "assign_sat",
+			"first_coverage": 10,
+			"first_max_delta": 1,
+			"native_canvas": {
+				"draws": 378,
+				"primitives": 5880
+			},
+			"outside_exact": true,
+			"palette": "phosphor",
+			"passed": true,
+			"settled_coverage": 10,
+			"settled_max_delta": 1,
+			"states": [
+				0,
+				0,
+				0,
+				2,
+				0,
+				0,
+				0,
+				0,
+				0,
+				0
+			]
+		},
+		{
+			"actual": false,
+			"candidate_canvas": {
+				"draws": 330,
+				"primitives": 5788
+			},
+			"context": "assign_sat",
+			"first_coverage": 10,
+			"first_max_delta": 1,
+			"native_canvas": {
+				"draws": 378,
+				"primitives": 5878
+			},
+			"outside_exact": true,
+			"palette": "phosphor",
+			"passed": true,
+			"settled_coverage": 10,
+			"settled_max_delta": 1,
+			"states": [
+				0,
+				0,
+				0,
+				0,
+				0,
+				0,
+				0,
+				0,
+				0,
+				0
+			]
+		},
+		{
+			"actual": false,
+			"candidate_canvas": {
+				"draws": 330,
+				"primitives": 5788
+			},
+			"context": "assign_sat",
+			"first_coverage": 10,
+			"first_max_delta": 1,
+			"native_canvas": {
+				"draws": 378,
+				"primitives": 5878
+			},
+			"outside_exact": true,
+			"palette": "phosphor",
+			"passed": true,
+			"settled_coverage": 10,
+			"settled_max_delta": 1,
+			"states": [
+				0,
+				0,
+				0,
+				0,
+				0,
+				2,
+				0,
+				0,
+				0,
+				0
+			]
+		},
+		{
+			"actual": false,
+			"candidate_canvas": {
+				"draws": 330,
+				"primitives": 5798
+			},
+			"context": "assign_sat",
+			"first_coverage": 10,
+			"first_max_delta": 1,
+			"native_canvas": {
+				"draws": 378,
+				"primitives": 5888
+			},
+			"outside_exact": true,
+			"palette": "phosphor",
+			"passed": true,
+			"settled_coverage": 10,
+			"settled_max_delta": 1,
+			"states": [
+				1,
+				1,
+				1,
+				1,
+				1,
+				0,
+				0,
+				0,
+				0,
+				0
+			]
+		},
+		{
+			"actual": false,
+			"candidate_canvas": {
+				"draws": 330,
+				"primitives": 5798
+			},
+			"context": "assign_sat",
+			"first_coverage": 10,
+			"first_max_delta": 1,
+			"native_canvas": {
+				"draws": 378,
+				"primitives": 5888
+			},
+			"outside_exact": true,
+			"palette": "phosphor",
+			"passed": true,
+			"settled_coverage": 10,
+			"settled_max_delta": 1,
+			"states": [
+				1,
+				1,
+				1,
+				1,
+				1,
+				2,
+				0,
+				0,
+				0,
+				0
+			]
+		},
+		{
+			"actual": false,
+			"candidate_canvas": {
+				"draws": 330,
+				"primitives": 5798
+			},
+			"context": "assign_sat",
+			"first_coverage": 10,
+			"first_max_delta": 1,
+			"native_canvas": {
+				"draws": 378,
+				"primitives": 5888
+			},
+			"outside_exact": true,
+			"palette": "phosphor",
+			"passed": true,
+			"settled_coverage": 10,
+			"settled_max_delta": 1,
+			"states": [
+				2,
+				2,
+				2,
+				2,
+				2,
+				0,
+				0,
+				0,
+				0,
+				0
+			]
+		},
+		{
+			"actual": false,
+			"candidate_canvas": {
+				"draws": 330,
+				"primitives": 5798
+			},
+			"context": "assign_sat",
+			"first_coverage": 10,
+			"first_max_delta": 1,
+			"native_canvas": {
+				"draws": 378,
+				"primitives": 5888
+			},
+			"outside_exact": true,
+			"palette": "phosphor",
+			"passed": true,
+			"settled_coverage": 10,
+			"settled_max_delta": 1,
+			"states": [
+				2,
+				2,
+				2,
+				2,
+				2,
+				2,
+				0,
+				0,
+				0,
+				0
+			]
+		},
+		{
+			"actual": false,
+			"candidate_canvas": {
+				"draws": 330,
+				"primitives": 5794
+			},
+			"context": "assign_sat",
+			"first_coverage": 10,
+			"first_max_delta": 1,
+			"native_canvas": {
+				"draws": 378,
+				"primitives": 5884
+			},
+			"outside_exact": true,
+			"palette": "phosphor",
+			"passed": true,
+			"settled_coverage": 10,
+			"settled_max_delta": 1,
+			"states": [
+				0,
+				1,
+				2,
+				0,
+				1,
+				0,
+				0,
+				0,
+				0,
+				0
+			]
+		},
+		{
+			"actual": false,
+			"candidate_canvas": {
+				"draws": 330,
+				"primitives": 5794
+			},
+			"context": "assign_sat",
+			"first_coverage": 10,
+			"first_max_delta": 1,
+			"native_canvas": {
+				"draws": 378,
+				"primitives": 5884
+			},
+			"outside_exact": true,
+			"palette": "phosphor",
+			"passed": true,
+			"settled_coverage": 10,
+			"settled_max_delta": 1,
+			"states": [
+				0,
+				1,
+				2,
+				0,
+				1,
+				2,
+				0,
+				0,
+				0,
+				0
+			]
+		},
+		{
+			"actual": false,
+			"candidate_canvas": {
+				"draws": 330,
+				"primitives": 5796
+			},
+			"context": "assign_sat",
+			"first_coverage": 10,
+			"first_max_delta": 1,
+			"native_canvas": {
+				"draws": 378,
+				"primitives": 5886
+			},
+			"outside_exact": true,
+			"palette": "phosphor",
+			"passed": true,
+			"settled_coverage": 10,
+			"settled_max_delta": 1,
+			"states": [
+				1,
+				2,
+				0,
+				1,
+				2,
+				0,
+				0,
+				0,
+				0,
+				0
+			]
+		},
+		{
+			"actual": false,
+			"candidate_canvas": {
+				"draws": 330,
+				"primitives": 5796
+			},
+			"context": "assign_sat",
+			"first_coverage": 10,
+			"first_max_delta": 1,
+			"native_canvas": {
+				"draws": 378,
+				"primitives": 5886
+			},
+			"outside_exact": true,
+			"palette": "phosphor",
+			"passed": true,
+			"settled_coverage": 10,
+			"settled_max_delta": 1,
+			"states": [
+				1,
+				2,
+				0,
+				1,
+				2,
+				2,
+				0,
+				0,
+				0,
+				0
+			]
+		},
+		{
+			"actual": false,
+			"candidate_canvas": {
+				"draws": 330,
+				"primitives": 5794
+			},
+			"context": "assign_sat",
+			"first_coverage": 10,
+			"first_max_delta": 1,
+			"native_canvas": {
+				"draws": 378,
+				"primitives": 5884
+			},
+			"outside_exact": true,
+			"palette": "phosphor",
+			"passed": true,
+			"settled_coverage": 10,
+			"settled_max_delta": 1,
+			"states": [
+				2,
+				0,
+				1,
+				2,
+				0,
+				0,
+				0,
+				0,
+				0,
+				0
+			]
+		},
+		{
+			"actual": false,
+			"candidate_canvas": {
+				"draws": 330,
+				"primitives": 5794
+			},
+			"context": "assign_sat",
+			"first_coverage": 10,
+			"first_max_delta": 1,
+			"native_canvas": {
+				"draws": 378,
+				"primitives": 5884
+			},
+			"outside_exact": true,
+			"palette": "phosphor",
+			"passed": true,
+			"settled_coverage": 10,
+			"settled_max_delta": 1,
+			"states": [
+				2,
+				0,
+				1,
+				2,
+				0,
+				2,
+				0,
+				0,
+				0,
+				0
+			]
+		},
+		{
+			"actual": true,
+			"candidate_canvas": {
+				"draws": 330,
+				"primitives": 6168
+			},
+			"context": "assign_vhf",
+			"first_coverage": 10,
+			"first_max_delta": 1,
+			"native_canvas": {
+				"draws": 378,
+				"primitives": 6258
+			},
+			"outside_exact": true,
+			"palette": "phosphor",
+			"passed": true,
+			"settled_coverage": 10,
+			"settled_max_delta": 1,
+			"states": [
+				0,
+				0,
+				0,
+				2,
+				0,
+				0,
+				0,
+				0,
+				0,
+				0
+			]
+		},
+		{
+			"actual": false,
+			"candidate_canvas": {
+				"draws": 330,
+				"primitives": 6166
+			},
+			"context": "assign_vhf",
+			"first_coverage": 10,
+			"first_max_delta": 1,
+			"native_canvas": {
+				"draws": 378,
+				"primitives": 6256
+			},
+			"outside_exact": true,
+			"palette": "phosphor",
+			"passed": true,
+			"settled_coverage": 10,
+			"settled_max_delta": 1,
+			"states": [
+				0,
+				0,
+				0,
+				0,
+				0,
+				0,
+				0,
+				0,
+				0,
+				0
+			]
+		},
+		{
+			"actual": false,
+			"candidate_canvas": {
+				"draws": 330,
+				"primitives": 6166
+			},
+			"context": "assign_vhf",
+			"first_coverage": 10,
+			"first_max_delta": 1,
+			"native_canvas": {
+				"draws": 378,
+				"primitives": 6256
+			},
+			"outside_exact": true,
+			"palette": "phosphor",
+			"passed": true,
+			"settled_coverage": 10,
+			"settled_max_delta": 1,
+			"states": [
+				0,
+				0,
+				0,
+				0,
+				0,
+				2,
+				0,
+				0,
+				0,
+				0
+			]
+		},
+		{
+			"actual": false,
+			"candidate_canvas": {
+				"draws": 330,
+				"primitives": 6176
+			},
+			"context": "assign_vhf",
+			"first_coverage": 10,
+			"first_max_delta": 1,
+			"native_canvas": {
+				"draws": 378,
+				"primitives": 6266
+			},
+			"outside_exact": true,
+			"palette": "phosphor",
+			"passed": true,
+			"settled_coverage": 10,
+			"settled_max_delta": 1,
+			"states": [
+				1,
+				1,
+				1,
+				1,
+				1,
+				0,
+				0,
+				0,
+				0,
+				0
+			]
+		},
+		{
+			"actual": false,
+			"candidate_canvas": {
+				"draws": 330,
+				"primitives": 6176
+			},
+			"context": "assign_vhf",
+			"first_coverage": 10,
+			"first_max_delta": 1,
+			"native_canvas": {
+				"draws": 378,
+				"primitives": 6266
+			},
+			"outside_exact": true,
+			"palette": "phosphor",
+			"passed": true,
+			"settled_coverage": 10,
+			"settled_max_delta": 1,
+			"states": [
+				1,
+				1,
+				1,
+				1,
+				1,
+				2,
+				0,
+				0,
+				0,
+				0
+			]
+		},
+		{
+			"actual": false,
+			"candidate_canvas": {
+				"draws": 330,
+				"primitives": 6176
+			},
+			"context": "assign_vhf",
+			"first_coverage": 10,
+			"first_max_delta": 1,
+			"native_canvas": {
+				"draws": 378,
+				"primitives": 6266
+			},
+			"outside_exact": true,
+			"palette": "phosphor",
+			"passed": true,
+			"settled_coverage": 10,
+			"settled_max_delta": 1,
+			"states": [
+				2,
+				2,
+				2,
+				2,
+				2,
+				0,
+				0,
+				0,
+				0,
+				0
+			]
+		},
+		{
+			"actual": false,
+			"candidate_canvas": {
+				"draws": 330,
+				"primitives": 6176
+			},
+			"context": "assign_vhf",
+			"first_coverage": 10,
+			"first_max_delta": 1,
+			"native_canvas": {
+				"draws": 378,
+				"primitives": 6266
+			},
+			"outside_exact": true,
+			"palette": "phosphor",
+			"passed": true,
+			"settled_coverage": 10,
+			"settled_max_delta": 1,
+			"states": [
+				2,
+				2,
+				2,
+				2,
+				2,
+				2,
+				0,
+				0,
+				0,
+				0
+			]
+		},
+		{
+			"actual": false,
+			"candidate_canvas": {
+				"draws": 330,
+				"primitives": 6172
+			},
+			"context": "assign_vhf",
+			"first_coverage": 10,
+			"first_max_delta": 1,
+			"native_canvas": {
+				"draws": 378,
+				"primitives": 6262
+			},
+			"outside_exact": true,
+			"palette": "phosphor",
+			"passed": true,
+			"settled_coverage": 10,
+			"settled_max_delta": 1,
+			"states": [
+				0,
+				1,
+				2,
+				0,
+				1,
+				0,
+				0,
+				0,
+				0,
+				0
+			]
+		},
+		{
+			"actual": false,
+			"candidate_canvas": {
+				"draws": 330,
+				"primitives": 6172
+			},
+			"context": "assign_vhf",
+			"first_coverage": 10,
+			"first_max_delta": 1,
+			"native_canvas": {
+				"draws": 378,
+				"primitives": 6262
+			},
+			"outside_exact": true,
+			"palette": "phosphor",
+			"passed": true,
+			"settled_coverage": 10,
+			"settled_max_delta": 1,
+			"states": [
+				0,
+				1,
+				2,
+				0,
+				1,
+				2,
+				0,
+				0,
+				0,
+				0
+			]
+		},
+		{
+			"actual": false,
+			"candidate_canvas": {
+				"draws": 330,
+				"primitives": 6174
+			},
+			"context": "assign_vhf",
+			"first_coverage": 10,
+			"first_max_delta": 1,
+			"native_canvas": {
+				"draws": 378,
+				"primitives": 6264
+			},
+			"outside_exact": true,
+			"palette": "phosphor",
+			"passed": true,
+			"settled_coverage": 10,
+			"settled_max_delta": 1,
+			"states": [
+				1,
+				2,
+				0,
+				1,
+				2,
+				0,
+				0,
+				0,
+				0,
+				0
+			]
+		},
+		{
+			"actual": false,
+			"candidate_canvas": {
+				"draws": 330,
+				"primitives": 6174
+			},
+			"context": "assign_vhf",
+			"first_coverage": 10,
+			"first_max_delta": 1,
+			"native_canvas": {
+				"draws": 378,
+				"primitives": 6264
+			},
+			"outside_exact": true,
+			"palette": "phosphor",
+			"passed": true,
+			"settled_coverage": 10,
+			"settled_max_delta": 1,
+			"states": [
+				1,
+				2,
+				0,
+				1,
+				2,
+				2,
+				0,
+				0,
+				0,
+				0
+			]
+		},
+		{
+			"actual": false,
+			"candidate_canvas": {
+				"draws": 330,
+				"primitives": 6172
+			},
+			"context": "assign_vhf",
+			"first_coverage": 10,
+			"first_max_delta": 1,
+			"native_canvas": {
+				"draws": 378,
+				"primitives": 6262
+			},
+			"outside_exact": true,
+			"palette": "phosphor",
+			"passed": true,
+			"settled_coverage": 10,
+			"settled_max_delta": 1,
+			"states": [
+				2,
+				0,
+				1,
+				2,
+				0,
+				0,
+				0,
+				0,
+				0,
+				0
+			]
+		},
+		{
+			"actual": false,
+			"candidate_canvas": {
+				"draws": 330,
+				"primitives": 6172
+			},
+			"context": "assign_vhf",
+			"first_coverage": 10,
+			"first_max_delta": 1,
+			"native_canvas": {
+				"draws": 378,
+				"primitives": 6262
+			},
+			"outside_exact": true,
+			"palette": "phosphor",
+			"passed": true,
+			"settled_coverage": 10,
+			"settled_max_delta": 1,
+			"states": [
+				2,
+				0,
+				1,
+				2,
+				0,
+				2,
+				0,
+				0,
+				0,
+				0
+			]
+		},
+		{
+			"actual": true,
+			"candidate_canvas": {
+				"draws": 341,
+				"primitives": 5888
+			},
+			"context": "long_range",
+			"first_coverage": 10,
+			"first_max_delta": 1,
+			"native_canvas": {
+				"draws": 389,
+				"primitives": 5978
+			},
+			"outside_exact": true,
+			"palette": "phosphor",
+			"passed": true,
+			"settled_coverage": 10,
+			"settled_max_delta": 1,
+			"states": [
+				0,
+				0,
+				0,
+				2,
+				0,
+				2,
+				0,
+				0,
+				0,
+				0
+			]
+		},
+		{
+			"actual": false,
+			"candidate_canvas": {
+				"draws": 341,
+				"primitives": 5886
+			},
+			"context": "long_range",
+			"first_coverage": 10,
+			"first_max_delta": 1,
+			"native_canvas": {
+				"draws": 389,
+				"primitives": 5976
+			},
+			"outside_exact": true,
+			"palette": "phosphor",
+			"passed": true,
+			"settled_coverage": 10,
+			"settled_max_delta": 1,
+			"states": [
+				0,
+				0,
+				0,
+				0,
+				0,
+				0,
+				0,
+				0,
+				0,
+				0
+			]
+		},
+		{
+			"actual": false,
+			"candidate_canvas": {
+				"draws": 341,
+				"primitives": 5886
+			},
+			"context": "long_range",
+			"first_coverage": 10,
+			"first_max_delta": 1,
+			"native_canvas": {
+				"draws": 389,
+				"primitives": 5976
+			},
+			"outside_exact": true,
+			"palette": "phosphor",
+			"passed": true,
+			"settled_coverage": 10,
+			"settled_max_delta": 1,
+			"states": [
+				0,
+				0,
+				0,
+				0,
+				0,
+				2,
+				0,
+				0,
+				0,
+				0
+			]
+		},
+		{
+			"actual": false,
+			"candidate_canvas": {
+				"draws": 341,
+				"primitives": 5896
+			},
+			"context": "long_range",
+			"first_coverage": 10,
+			"first_max_delta": 1,
+			"native_canvas": {
+				"draws": 389,
+				"primitives": 5986
+			},
+			"outside_exact": true,
+			"palette": "phosphor",
+			"passed": true,
+			"settled_coverage": 10,
+			"settled_max_delta": 1,
+			"states": [
+				1,
+				1,
+				1,
+				1,
+				1,
+				0,
+				0,
+				0,
+				0,
+				0
+			]
+		},
+		{
+			"actual": false,
+			"candidate_canvas": {
+				"draws": 341,
+				"primitives": 5896
+			},
+			"context": "long_range",
+			"first_coverage": 10,
+			"first_max_delta": 1,
+			"native_canvas": {
+				"draws": 389,
+				"primitives": 5986
+			},
+			"outside_exact": true,
+			"palette": "phosphor",
+			"passed": true,
+			"settled_coverage": 10,
+			"settled_max_delta": 1,
+			"states": [
+				1,
+				1,
+				1,
+				1,
+				1,
+				2,
+				0,
+				0,
+				0,
+				0
+			]
+		},
+		{
+			"actual": false,
+			"candidate_canvas": {
+				"draws": 341,
+				"primitives": 5896
+			},
+			"context": "long_range",
+			"first_coverage": 10,
+			"first_max_delta": 1,
+			"native_canvas": {
+				"draws": 389,
+				"primitives": 5986
+			},
+			"outside_exact": true,
+			"palette": "phosphor",
+			"passed": true,
+			"settled_coverage": 10,
+			"settled_max_delta": 1,
+			"states": [
+				2,
+				2,
+				2,
+				2,
+				2,
+				0,
+				0,
+				0,
+				0,
+				0
+			]
+		},
+		{
+			"actual": false,
+			"candidate_canvas": {
+				"draws": 341,
+				"primitives": 5896
+			},
+			"context": "long_range",
+			"first_coverage": 10,
+			"first_max_delta": 1,
+			"native_canvas": {
+				"draws": 389,
+				"primitives": 5986
+			},
+			"outside_exact": true,
+			"palette": "phosphor",
+			"passed": true,
+			"settled_coverage": 10,
+			"settled_max_delta": 1,
+			"states": [
+				2,
+				2,
+				2,
+				2,
+				2,
+				2,
+				0,
+				0,
+				0,
+				0
+			]
+		},
+		{
+			"actual": false,
+			"candidate_canvas": {
+				"draws": 341,
+				"primitives": 5892
+			},
+			"context": "long_range",
+			"first_coverage": 10,
+			"first_max_delta": 1,
+			"native_canvas": {
+				"draws": 389,
+				"primitives": 5982
+			},
+			"outside_exact": true,
+			"palette": "phosphor",
+			"passed": true,
+			"settled_coverage": 10,
+			"settled_max_delta": 1,
+			"states": [
+				0,
+				1,
+				2,
+				0,
+				1,
+				0,
+				0,
+				0,
+				0,
+				0
+			]
+		},
+		{
+			"actual": false,
+			"candidate_canvas": {
+				"draws": 341,
+				"primitives": 5892
+			},
+			"context": "long_range",
+			"first_coverage": 10,
+			"first_max_delta": 1,
+			"native_canvas": {
+				"draws": 389,
+				"primitives": 5982
+			},
+			"outside_exact": true,
+			"palette": "phosphor",
+			"passed": true,
+			"settled_coverage": 10,
+			"settled_max_delta": 1,
+			"states": [
+				0,
+				1,
+				2,
+				0,
+				1,
+				2,
+				0,
+				0,
+				0,
+				0
+			]
+		},
+		{
+			"actual": false,
+			"candidate_canvas": {
+				"draws": 341,
+				"primitives": 5894
+			},
+			"context": "long_range",
+			"first_coverage": 10,
+			"first_max_delta": 1,
+			"native_canvas": {
+				"draws": 389,
+				"primitives": 5984
+			},
+			"outside_exact": true,
+			"palette": "phosphor",
+			"passed": true,
+			"settled_coverage": 10,
+			"settled_max_delta": 1,
+			"states": [
+				1,
+				2,
+				0,
+				1,
+				2,
+				0,
+				0,
+				0,
+				0,
+				0
+			]
+		},
+		{
+			"actual": false,
+			"candidate_canvas": {
+				"draws": 341,
+				"primitives": 5894
+			},
+			"context": "long_range",
+			"first_coverage": 10,
+			"first_max_delta": 1,
+			"native_canvas": {
+				"draws": 389,
+				"primitives": 5984
+			},
+			"outside_exact": true,
+			"palette": "phosphor",
+			"passed": true,
+			"settled_coverage": 10,
+			"settled_max_delta": 1,
+			"states": [
+				1,
+				2,
+				0,
+				1,
+				2,
+				2,
+				0,
+				0,
+				0,
+				0
+			]
+		},
+		{
+			"actual": false,
+			"candidate_canvas": {
+				"draws": 341,
+				"primitives": 5892
+			},
+			"context": "long_range",
+			"first_coverage": 10,
+			"first_max_delta": 1,
+			"native_canvas": {
+				"draws": 389,
+				"primitives": 5982
+			},
+			"outside_exact": true,
+			"palette": "phosphor",
+			"passed": true,
+			"settled_coverage": 10,
+			"settled_max_delta": 1,
+			"states": [
+				2,
+				0,
+				1,
+				2,
+				0,
+				0,
+				0,
+				0,
+				0,
+				0
+			]
+		},
+		{
+			"actual": false,
+			"candidate_canvas": {
+				"draws": 341,
+				"primitives": 5892
+			},
+			"context": "long_range",
+			"first_coverage": 10,
+			"first_max_delta": 1,
+			"native_canvas": {
+				"draws": 389,
+				"primitives": 5982
+			},
+			"outside_exact": true,
+			"palette": "phosphor",
+			"passed": true,
+			"settled_coverage": 10,
+			"settled_max_delta": 1,
+			"states": [
+				2,
+				0,
+				1,
+				2,
+				0,
+				2,
+				0,
+				0,
+				0,
+				0
+			]
+		},
+		{
+			"actual": true,
+			"candidate_canvas": {
+				"draws": 335,
+				"primitives": 6004
+			},
+			"context": "assign_lr",
+			"first_coverage": 10,
+			"first_max_delta": 1,
+			"native_canvas": {
+				"draws": 383,
+				"primitives": 6094
+			},
+			"outside_exact": true,
+			"palette": "phosphor",
+			"passed": true,
+			"settled_coverage": 10,
+			"settled_max_delta": 1,
+			"states": [
+				0,
+				0,
+				0,
+				2,
+				0,
+				2,
+				0,
+				0,
+				0,
+				0
+			]
+		},
+		{
+			"actual": false,
+			"candidate_canvas": {
+				"draws": 335,
+				"primitives": 6002
+			},
+			"context": "assign_lr",
+			"first_coverage": 10,
+			"first_max_delta": 1,
+			"native_canvas": {
+				"draws": 383,
+				"primitives": 6092
+			},
+			"outside_exact": true,
+			"palette": "phosphor",
+			"passed": true,
+			"settled_coverage": 10,
+			"settled_max_delta": 1,
+			"states": [
+				0,
+				0,
+				0,
+				0,
+				0,
+				0,
+				0,
+				0,
+				0,
+				0
+			]
+		},
+		{
+			"actual": false,
+			"candidate_canvas": {
+				"draws": 335,
+				"primitives": 6002
+			},
+			"context": "assign_lr",
+			"first_coverage": 10,
+			"first_max_delta": 1,
+			"native_canvas": {
+				"draws": 383,
+				"primitives": 6092
+			},
+			"outside_exact": true,
+			"palette": "phosphor",
+			"passed": true,
+			"settled_coverage": 10,
+			"settled_max_delta": 1,
+			"states": [
+				0,
+				0,
+				0,
+				0,
+				0,
+				2,
+				0,
+				0,
+				0,
+				0
+			]
+		},
+		{
+			"actual": false,
+			"candidate_canvas": {
+				"draws": 335,
+				"primitives": 6012
+			},
+			"context": "assign_lr",
+			"first_coverage": 10,
+			"first_max_delta": 1,
+			"native_canvas": {
+				"draws": 383,
+				"primitives": 6102
+			},
+			"outside_exact": true,
+			"palette": "phosphor",
+			"passed": true,
+			"settled_coverage": 10,
+			"settled_max_delta": 1,
+			"states": [
+				1,
+				1,
+				1,
+				1,
+				1,
+				0,
+				0,
+				0,
+				0,
+				0
+			]
+		},
+		{
+			"actual": false,
+			"candidate_canvas": {
+				"draws": 335,
+				"primitives": 6012
+			},
+			"context": "assign_lr",
+			"first_coverage": 10,
+			"first_max_delta": 1,
+			"native_canvas": {
+				"draws": 383,
+				"primitives": 6102
+			},
+			"outside_exact": true,
+			"palette": "phosphor",
+			"passed": true,
+			"settled_coverage": 10,
+			"settled_max_delta": 1,
+			"states": [
+				1,
+				1,
+				1,
+				1,
+				1,
+				2,
+				0,
+				0,
+				0,
+				0
+			]
+		},
+		{
+			"actual": false,
+			"candidate_canvas": {
+				"draws": 335,
+				"primitives": 6012
+			},
+			"context": "assign_lr",
+			"first_coverage": 10,
+			"first_max_delta": 1,
+			"native_canvas": {
+				"draws": 383,
+				"primitives": 6102
+			},
+			"outside_exact": true,
+			"palette": "phosphor",
+			"passed": true,
+			"settled_coverage": 10,
+			"settled_max_delta": 1,
+			"states": [
+				2,
+				2,
+				2,
+				2,
+				2,
+				0,
+				0,
+				0,
+				0,
+				0
+			]
+		},
+		{
+			"actual": false,
+			"candidate_canvas": {
+				"draws": 335,
+				"primitives": 6012
+			},
+			"context": "assign_lr",
+			"first_coverage": 10,
+			"first_max_delta": 1,
+			"native_canvas": {
+				"draws": 383,
+				"primitives": 6102
+			},
+			"outside_exact": true,
+			"palette": "phosphor",
+			"passed": true,
+			"settled_coverage": 10,
+			"settled_max_delta": 1,
+			"states": [
+				2,
+				2,
+				2,
+				2,
+				2,
+				2,
+				0,
+				0,
+				0,
+				0
+			]
+		},
+		{
+			"actual": false,
+			"candidate_canvas": {
+				"draws": 335,
+				"primitives": 6008
+			},
+			"context": "assign_lr",
+			"first_coverage": 10,
+			"first_max_delta": 1,
+			"native_canvas": {
+				"draws": 383,
+				"primitives": 6098
+			},
+			"outside_exact": true,
+			"palette": "phosphor",
+			"passed": true,
+			"settled_coverage": 10,
+			"settled_max_delta": 1,
+			"states": [
+				0,
+				1,
+				2,
+				0,
+				1,
+				0,
+				0,
+				0,
+				0,
+				0
+			]
+		},
+		{
+			"actual": false,
+			"candidate_canvas": {
+				"draws": 335,
+				"primitives": 6008
+			},
+			"context": "assign_lr",
+			"first_coverage": 10,
+			"first_max_delta": 1,
+			"native_canvas": {
+				"draws": 383,
+				"primitives": 6098
+			},
+			"outside_exact": true,
+			"palette": "phosphor",
+			"passed": true,
+			"settled_coverage": 10,
+			"settled_max_delta": 1,
+			"states": [
+				0,
+				1,
+				2,
+				0,
+				1,
+				2,
+				0,
+				0,
+				0,
+				0
+			]
+		},
+		{
+			"actual": false,
+			"candidate_canvas": {
+				"draws": 335,
+				"primitives": 6010
+			},
+			"context": "assign_lr",
+			"first_coverage": 10,
+			"first_max_delta": 1,
+			"native_canvas": {
+				"draws": 383,
+				"primitives": 6100
+			},
+			"outside_exact": true,
+			"palette": "phosphor",
+			"passed": true,
+			"settled_coverage": 10,
+			"settled_max_delta": 1,
+			"states": [
+				1,
+				2,
+				0,
+				1,
+				2,
+				0,
+				0,
+				0,
+				0,
+				0
+			]
+		},
+		{
+			"actual": false,
+			"candidate_canvas": {
+				"draws": 335,
+				"primitives": 6010
+			},
+			"context": "assign_lr",
+			"first_coverage": 10,
+			"first_max_delta": 1,
+			"native_canvas": {
+				"draws": 383,
+				"primitives": 6100
+			},
+			"outside_exact": true,
+			"palette": "phosphor",
+			"passed": true,
+			"settled_coverage": 10,
+			"settled_max_delta": 1,
+			"states": [
+				1,
+				2,
+				0,
+				1,
+				2,
+				2,
+				0,
+				0,
+				0,
+				0
+			]
+		},
+		{
+			"actual": false,
+			"candidate_canvas": {
+				"draws": 335,
+				"primitives": 6008
+			},
+			"context": "assign_lr",
+			"first_coverage": 10,
+			"first_max_delta": 1,
+			"native_canvas": {
+				"draws": 383,
+				"primitives": 6098
+			},
+			"outside_exact": true,
+			"palette": "phosphor",
+			"passed": true,
+			"settled_coverage": 10,
+			"settled_max_delta": 1,
+			"states": [
+				2,
+				0,
+				1,
+				2,
+				0,
+				0,
+				0,
+				0,
+				0,
+				0
+			]
+		},
+		{
+			"actual": false,
+			"candidate_canvas": {
+				"draws": 335,
+				"primitives": 6008
+			},
+			"context": "assign_lr",
+			"first_coverage": 10,
+			"first_max_delta": 1,
+			"native_canvas": {
+				"draws": 383,
+				"primitives": 6098
+			},
+			"outside_exact": true,
+			"palette": "phosphor",
+			"passed": true,
+			"settled_coverage": 10,
+			"settled_max_delta": 1,
+			"states": [
+				2,
+				0,
+				1,
+				2,
+				0,
+				2,
+				0,
+				0,
+				0,
+				0
+			]
+		},
+		{
+			"actual": true,
+			"candidate_canvas": {
+				"draws": 330,
+				"primitives": 5580
+			},
+			"context": "rack_off",
+			"first_coverage": 10,
+			"first_max_delta": 1,
+			"native_canvas": {
+				"draws": 378,
+				"primitives": 5670
+			},
+			"outside_exact": true,
+			"palette": "phosphor",
+			"passed": true,
+			"settled_coverage": 10,
+			"settled_max_delta": 1,
+			"states": [
+				0,
+				0,
+				0,
+				2,
+				0,
+				0,
+				0,
+				0,
+				0,
+				0
+			]
+		},
+		{
+			"actual": false,
+			"candidate_canvas": {
+				"draws": 330,
+				"primitives": 5578
+			},
+			"context": "rack_off",
+			"first_coverage": 10,
+			"first_max_delta": 1,
+			"native_canvas": {
+				"draws": 378,
+				"primitives": 5668
+			},
+			"outside_exact": true,
+			"palette": "phosphor",
+			"passed": true,
+			"settled_coverage": 10,
+			"settled_max_delta": 1,
+			"states": [
+				0,
+				0,
+				0,
+				0,
+				0,
+				0,
+				0,
+				0,
+				0,
+				0
+			]
+		},
+		{
+			"actual": false,
+			"candidate_canvas": {
+				"draws": 330,
+				"primitives": 5578
+			},
+			"context": "rack_off",
+			"first_coverage": 10,
+			"first_max_delta": 1,
+			"native_canvas": {
+				"draws": 378,
+				"primitives": 5668
+			},
+			"outside_exact": true,
+			"palette": "phosphor",
+			"passed": true,
+			"settled_coverage": 10,
+			"settled_max_delta": 1,
+			"states": [
+				0,
+				0,
+				0,
+				0,
+				0,
+				2,
+				0,
+				0,
+				0,
+				0
+			]
+		},
+		{
+			"actual": false,
+			"candidate_canvas": {
+				"draws": 330,
+				"primitives": 5588
+			},
+			"context": "rack_off",
+			"first_coverage": 10,
+			"first_max_delta": 1,
+			"native_canvas": {
+				"draws": 378,
+				"primitives": 5678
+			},
+			"outside_exact": true,
+			"palette": "phosphor",
+			"passed": true,
+			"settled_coverage": 10,
+			"settled_max_delta": 1,
+			"states": [
+				1,
+				1,
+				1,
+				1,
+				1,
+				0,
+				0,
+				0,
+				0,
+				0
+			]
+		},
+		{
+			"actual": false,
+			"candidate_canvas": {
+				"draws": 330,
+				"primitives": 5588
+			},
+			"context": "rack_off",
+			"first_coverage": 10,
+			"first_max_delta": 1,
+			"native_canvas": {
+				"draws": 378,
+				"primitives": 5678
+			},
+			"outside_exact": true,
+			"palette": "phosphor",
+			"passed": true,
+			"settled_coverage": 10,
+			"settled_max_delta": 1,
+			"states": [
+				1,
+				1,
+				1,
+				1,
+				1,
+				2,
+				0,
+				0,
+				0,
+				0
+			]
+		},
+		{
+			"actual": false,
+			"candidate_canvas": {
+				"draws": 330,
+				"primitives": 5588
+			},
+			"context": "rack_off",
+			"first_coverage": 10,
+			"first_max_delta": 1,
+			"native_canvas": {
+				"draws": 378,
+				"primitives": 5678
+			},
+			"outside_exact": true,
+			"palette": "phosphor",
+			"passed": true,
+			"settled_coverage": 10,
+			"settled_max_delta": 1,
+			"states": [
+				2,
+				2,
+				2,
+				2,
+				2,
+				0,
+				0,
+				0,
+				0,
+				0
+			]
+		},
+		{
+			"actual": false,
+			"candidate_canvas": {
+				"draws": 330,
+				"primitives": 5588
+			},
+			"context": "rack_off",
+			"first_coverage": 10,
+			"first_max_delta": 1,
+			"native_canvas": {
+				"draws": 378,
+				"primitives": 5678
+			},
+			"outside_exact": true,
+			"palette": "phosphor",
+			"passed": true,
+			"settled_coverage": 10,
+			"settled_max_delta": 1,
+			"states": [
+				2,
+				2,
+				2,
+				2,
+				2,
+				2,
+				0,
+				0,
+				0,
+				0
+			]
+		},
+		{
+			"actual": false,
+			"candidate_canvas": {
+				"draws": 330,
+				"primitives": 5584
+			},
+			"context": "rack_off",
+			"first_coverage": 10,
+			"first_max_delta": 1,
+			"native_canvas": {
+				"draws": 378,
+				"primitives": 5674
+			},
+			"outside_exact": true,
+			"palette": "phosphor",
+			"passed": true,
+			"settled_coverage": 10,
+			"settled_max_delta": 1,
+			"states": [
+				0,
+				1,
+				2,
+				0,
+				1,
+				0,
+				0,
+				0,
+				0,
+				0
+			]
+		},
+		{
+			"actual": false,
+			"candidate_canvas": {
+				"draws": 330,
+				"primitives": 5584
+			},
+			"context": "rack_off",
+			"first_coverage": 10,
+			"first_max_delta": 1,
+			"native_canvas": {
+				"draws": 378,
+				"primitives": 5674
+			},
+			"outside_exact": true,
+			"palette": "phosphor",
+			"passed": true,
+			"settled_coverage": 10,
+			"settled_max_delta": 1,
+			"states": [
+				0,
+				1,
+				2,
+				0,
+				1,
+				2,
+				0,
+				0,
+				0,
+				0
+			]
+		},
+		{
+			"actual": false,
+			"candidate_canvas": {
+				"draws": 330,
+				"primitives": 5586
+			},
+			"context": "rack_off",
+			"first_coverage": 10,
+			"first_max_delta": 1,
+			"native_canvas": {
+				"draws": 378,
+				"primitives": 5676
+			},
+			"outside_exact": true,
+			"palette": "phosphor",
+			"passed": true,
+			"settled_coverage": 10,
+			"settled_max_delta": 1,
+			"states": [
+				1,
+				2,
+				0,
+				1,
+				2,
+				0,
+				0,
+				0,
+				0,
+				0
+			]
+		},
+		{
+			"actual": false,
+			"candidate_canvas": {
+				"draws": 330,
+				"primitives": 5586
+			},
+			"context": "rack_off",
+			"first_coverage": 10,
+			"first_max_delta": 1,
+			"native_canvas": {
+				"draws": 378,
+				"primitives": 5676
+			},
+			"outside_exact": true,
+			"palette": "phosphor",
+			"passed": true,
+			"settled_coverage": 10,
+			"settled_max_delta": 1,
+			"states": [
+				1,
+				2,
+				0,
+				1,
+				2,
+				2,
+				0,
+				0,
+				0,
+				0
+			]
+		},
+		{
+			"actual": false,
+			"candidate_canvas": {
+				"draws": 330,
+				"primitives": 5584
+			},
+			"context": "rack_off",
+			"first_coverage": 10,
+			"first_max_delta": 1,
+			"native_canvas": {
+				"draws": 378,
+				"primitives": 5674
+			},
+			"outside_exact": true,
+			"palette": "phosphor",
+			"passed": true,
+			"settled_coverage": 10,
+			"settled_max_delta": 1,
+			"states": [
+				2,
+				0,
+				1,
+				2,
+				0,
+				0,
+				0,
+				0,
+				0,
+				0
+			]
+		},
+		{
+			"actual": false,
+			"candidate_canvas": {
+				"draws": 330,
+				"primitives": 5584
+			},
+			"context": "rack_off",
+			"first_coverage": 10,
+			"first_max_delta": 1,
+			"native_canvas": {
+				"draws": 378,
+				"primitives": 5674
+			},
+			"outside_exact": true,
+			"palette": "phosphor",
+			"passed": true,
+			"settled_coverage": 10,
+			"settled_max_delta": 1,
+			"states": [
+				2,
+				0,
+				1,
+				2,
+				0,
+				2,
+				0,
+				0,
+				0,
+				0
+			]
+		},
+		{
+			"actual": true,
+			"candidate_canvas": {
+				"draws": 336,
+				"primitives": 5862
+			},
+			"context": "standard",
+			"first_coverage": 10,
+			"first_max_delta": 1,
+			"native_canvas": {
+				"draws": 384,
+				"primitives": 5952
+			},
+			"outside_exact": true,
+			"palette": "amber",
+			"passed": true,
+			"settled_coverage": 10,
+			"settled_max_delta": 1,
+			"states": [
+				0,
+				0,
+				0,
+				2,
+				0,
+				0,
+				0,
+				0,
+				0,
+				0
+			]
+		},
+		{
+			"actual": false,
+			"candidate_canvas": {
+				"draws": 336,
+				"primitives": 5860
+			},
+			"context": "standard",
+			"first_coverage": 10,
+			"first_max_delta": 1,
+			"native_canvas": {
+				"draws": 384,
+				"primitives": 5950
+			},
+			"outside_exact": true,
+			"palette": "amber",
+			"passed": true,
+			"settled_coverage": 10,
+			"settled_max_delta": 1,
+			"states": [
+				0,
+				0,
+				0,
+				0,
+				0,
+				0,
+				0,
+				0,
+				0,
+				0
+			]
+		},
+		{
+			"actual": false,
+			"candidate_canvas": {
+				"draws": 336,
+				"primitives": 5860
+			},
+			"context": "standard",
+			"first_coverage": 10,
+			"first_max_delta": 1,
+			"native_canvas": {
+				"draws": 384,
+				"primitives": 5950
+			},
+			"outside_exact": true,
+			"palette": "amber",
+			"passed": true,
+			"settled_coverage": 10,
+			"settled_max_delta": 1,
+			"states": [
+				0,
+				0,
+				0,
+				0,
+				0,
+				2,
+				0,
+				0,
+				0,
+				0
+			]
+		},
+		{
+			"actual": false,
+			"candidate_canvas": {
+				"draws": 336,
+				"primitives": 5870
+			},
+			"context": "standard",
+			"first_coverage": 10,
+			"first_max_delta": 1,
+			"native_canvas": {
+				"draws": 384,
+				"primitives": 5960
+			},
+			"outside_exact": true,
+			"palette": "amber",
+			"passed": true,
+			"settled_coverage": 10,
+			"settled_max_delta": 1,
+			"states": [
+				1,
+				1,
+				1,
+				1,
+				1,
+				0,
+				0,
+				0,
+				0,
+				0
+			]
+		},
+		{
+			"actual": false,
+			"candidate_canvas": {
+				"draws": 336,
+				"primitives": 5870
+			},
+			"context": "standard",
+			"first_coverage": 10,
+			"first_max_delta": 1,
+			"native_canvas": {
+				"draws": 384,
+				"primitives": 5960
+			},
+			"outside_exact": true,
+			"palette": "amber",
+			"passed": true,
+			"settled_coverage": 10,
+			"settled_max_delta": 1,
+			"states": [
+				1,
+				1,
+				1,
+				1,
+				1,
+				2,
+				0,
+				0,
+				0,
+				0
+			]
+		},
+		{
+			"actual": false,
+			"candidate_canvas": {
+				"draws": 336,
+				"primitives": 5870
+			},
+			"context": "standard",
+			"first_coverage": 10,
+			"first_max_delta": 1,
+			"native_canvas": {
+				"draws": 384,
+				"primitives": 5960
+			},
+			"outside_exact": true,
+			"palette": "amber",
+			"passed": true,
+			"settled_coverage": 10,
+			"settled_max_delta": 1,
+			"states": [
+				2,
+				2,
+				2,
+				2,
+				2,
+				0,
+				0,
+				0,
+				0,
+				0
+			]
+		},
+		{
+			"actual": false,
+			"candidate_canvas": {
+				"draws": 336,
+				"primitives": 5870
+			},
+			"context": "standard",
+			"first_coverage": 10,
+			"first_max_delta": 1,
+			"native_canvas": {
+				"draws": 384,
+				"primitives": 5960
+			},
+			"outside_exact": true,
+			"palette": "amber",
+			"passed": true,
+			"settled_coverage": 10,
+			"settled_max_delta": 1,
+			"states": [
+				2,
+				2,
+				2,
+				2,
+				2,
+				2,
+				0,
+				0,
+				0,
+				0
+			]
+		},
+		{
+			"actual": false,
+			"candidate_canvas": {
+				"draws": 336,
+				"primitives": 5866
+			},
+			"context": "standard",
+			"first_coverage": 10,
+			"first_max_delta": 1,
+			"native_canvas": {
+				"draws": 384,
+				"primitives": 5956
+			},
+			"outside_exact": true,
+			"palette": "amber",
+			"passed": true,
+			"settled_coverage": 10,
+			"settled_max_delta": 1,
+			"states": [
+				0,
+				1,
+				2,
+				0,
+				1,
+				0,
+				0,
+				0,
+				0,
+				0
+			]
+		},
+		{
+			"actual": false,
+			"candidate_canvas": {
+				"draws": 336,
+				"primitives": 5866
+			},
+			"context": "standard",
+			"first_coverage": 10,
+			"first_max_delta": 1,
+			"native_canvas": {
+				"draws": 384,
+				"primitives": 5956
+			},
+			"outside_exact": true,
+			"palette": "amber",
+			"passed": true,
+			"settled_coverage": 10,
+			"settled_max_delta": 1,
+			"states": [
+				0,
+				1,
+				2,
+				0,
+				1,
+				2,
+				0,
+				0,
+				0,
+				0
+			]
+		},
+		{
+			"actual": false,
+			"candidate_canvas": {
+				"draws": 336,
+				"primitives": 5868
+			},
+			"context": "standard",
+			"first_coverage": 10,
+			"first_max_delta": 1,
+			"native_canvas": {
+				"draws": 384,
+				"primitives": 5958
+			},
+			"outside_exact": true,
+			"palette": "amber",
+			"passed": true,
+			"settled_coverage": 10,
+			"settled_max_delta": 1,
+			"states": [
+				1,
+				2,
+				0,
+				1,
+				2,
+				0,
+				0,
+				0,
+				0,
+				0
+			]
+		},
+		{
+			"actual": false,
+			"candidate_canvas": {
+				"draws": 336,
+				"primitives": 5868
+			},
+			"context": "standard",
+			"first_coverage": 10,
+			"first_max_delta": 1,
+			"native_canvas": {
+				"draws": 384,
+				"primitives": 5958
+			},
+			"outside_exact": true,
+			"palette": "amber",
+			"passed": true,
+			"settled_coverage": 10,
+			"settled_max_delta": 1,
+			"states": [
+				1,
+				2,
+				0,
+				1,
+				2,
+				2,
+				0,
+				0,
+				0,
+				0
+			]
+		},
+		{
+			"actual": false,
+			"candidate_canvas": {
+				"draws": 336,
+				"primitives": 5866
+			},
+			"context": "standard",
+			"first_coverage": 10,
+			"first_max_delta": 1,
+			"native_canvas": {
+				"draws": 384,
+				"primitives": 5956
+			},
+			"outside_exact": true,
+			"palette": "amber",
+			"passed": true,
+			"settled_coverage": 10,
+			"settled_max_delta": 1,
+			"states": [
+				2,
+				0,
+				1,
+				2,
+				0,
+				0,
+				0,
+				0,
+				0,
+				0
+			]
+		},
+		{
+			"actual": false,
+			"candidate_canvas": {
+				"draws": 336,
+				"primitives": 5866
+			},
+			"context": "standard",
+			"first_coverage": 10,
+			"first_max_delta": 1,
+			"native_canvas": {
+				"draws": 384,
+				"primitives": 5956
+			},
+			"outside_exact": true,
+			"palette": "amber",
+			"passed": true,
+			"settled_coverage": 10,
+			"settled_max_delta": 1,
+			"states": [
+				2,
+				0,
+				1,
+				2,
+				0,
+				2,
+				0,
+				0,
+				0,
+				0
+			]
+		},
+		{
+			"actual": true,
+			"candidate_canvas": {
+				"draws": 320,
+				"primitives": 5616
+			},
+			"context": "deselected",
+			"first_coverage": 10,
+			"first_max_delta": 1,
+			"native_canvas": {
+				"draws": 368,
+				"primitives": 5706
+			},
+			"outside_exact": true,
+			"palette": "amber",
+			"passed": true,
+			"settled_coverage": 10,
+			"settled_max_delta": 1,
+			"states": [
+				0,
+				0,
+				0,
+				2,
+				0,
+				0,
+				0,
+				0,
+				0,
+				0
+			]
+		},
+		{
+			"actual": false,
+			"candidate_canvas": {
+				"draws": 320,
+				"primitives": 5614
+			},
+			"context": "deselected",
+			"first_coverage": 10,
+			"first_max_delta": 1,
+			"native_canvas": {
+				"draws": 368,
+				"primitives": 5704
+			},
+			"outside_exact": true,
+			"palette": "amber",
+			"passed": true,
+			"settled_coverage": 10,
+			"settled_max_delta": 1,
+			"states": [
+				0,
+				0,
+				0,
+				0,
+				0,
+				0,
+				0,
+				0,
+				0,
+				0
+			]
+		},
+		{
+			"actual": false,
+			"candidate_canvas": {
+				"draws": 320,
+				"primitives": 5614
+			},
+			"context": "deselected",
+			"first_coverage": 10,
+			"first_max_delta": 1,
+			"native_canvas": {
+				"draws": 368,
+				"primitives": 5704
+			},
+			"outside_exact": true,
+			"palette": "amber",
+			"passed": true,
+			"settled_coverage": 10,
+			"settled_max_delta": 1,
+			"states": [
+				0,
+				0,
+				0,
+				0,
+				0,
+				2,
+				0,
+				0,
+				0,
+				0
+			]
+		},
+		{
+			"actual": false,
+			"candidate_canvas": {
+				"draws": 320,
+				"primitives": 5624
+			},
+			"context": "deselected",
+			"first_coverage": 10,
+			"first_max_delta": 1,
+			"native_canvas": {
+				"draws": 368,
+				"primitives": 5714
+			},
+			"outside_exact": true,
+			"palette": "amber",
+			"passed": true,
+			"settled_coverage": 10,
+			"settled_max_delta": 1,
+			"states": [
+				1,
+				1,
+				1,
+				1,
+				1,
+				0,
+				0,
+				0,
+				0,
+				0
+			]
+		},
+		{
+			"actual": false,
+			"candidate_canvas": {
+				"draws": 320,
+				"primitives": 5624
+			},
+			"context": "deselected",
+			"first_coverage": 10,
+			"first_max_delta": 1,
+			"native_canvas": {
+				"draws": 368,
+				"primitives": 5714
+			},
+			"outside_exact": true,
+			"palette": "amber",
+			"passed": true,
+			"settled_coverage": 10,
+			"settled_max_delta": 1,
+			"states": [
+				1,
+				1,
+				1,
+				1,
+				1,
+				2,
+				0,
+				0,
+				0,
+				0
+			]
+		},
+		{
+			"actual": false,
+			"candidate_canvas": {
+				"draws": 320,
+				"primitives": 5624
+			},
+			"context": "deselected",
+			"first_coverage": 10,
+			"first_max_delta": 1,
+			"native_canvas": {
+				"draws": 368,
+				"primitives": 5714
+			},
+			"outside_exact": true,
+			"palette": "amber",
+			"passed": true,
+			"settled_coverage": 10,
+			"settled_max_delta": 1,
+			"states": [
+				2,
+				2,
+				2,
+				2,
+				2,
+				0,
+				0,
+				0,
+				0,
+				0
+			]
+		},
+		{
+			"actual": false,
+			"candidate_canvas": {
+				"draws": 320,
+				"primitives": 5624
+			},
+			"context": "deselected",
+			"first_coverage": 10,
+			"first_max_delta": 1,
+			"native_canvas": {
+				"draws": 368,
+				"primitives": 5714
+			},
+			"outside_exact": true,
+			"palette": "amber",
+			"passed": true,
+			"settled_coverage": 10,
+			"settled_max_delta": 1,
+			"states": [
+				2,
+				2,
+				2,
+				2,
+				2,
+				2,
+				0,
+				0,
+				0,
+				0
+			]
+		},
+		{
+			"actual": false,
+			"candidate_canvas": {
+				"draws": 320,
+				"primitives": 5620
+			},
+			"context": "deselected",
+			"first_coverage": 10,
+			"first_max_delta": 1,
+			"native_canvas": {
+				"draws": 368,
+				"primitives": 5710
+			},
+			"outside_exact": true,
+			"palette": "amber",
+			"passed": true,
+			"settled_coverage": 10,
+			"settled_max_delta": 1,
+			"states": [
+				0,
+				1,
+				2,
+				0,
+				1,
+				0,
+				0,
+				0,
+				0,
+				0
+			]
+		},
+		{
+			"actual": false,
+			"candidate_canvas": {
+				"draws": 320,
+				"primitives": 5620
+			},
+			"context": "deselected",
+			"first_coverage": 10,
+			"first_max_delta": 1,
+			"native_canvas": {
+				"draws": 368,
+				"primitives": 5710
+			},
+			"outside_exact": true,
+			"palette": "amber",
+			"passed": true,
+			"settled_coverage": 10,
+			"settled_max_delta": 1,
+			"states": [
+				0,
+				1,
+				2,
+				0,
+				1,
+				2,
+				0,
+				0,
+				0,
+				0
+			]
+		},
+		{
+			"actual": false,
+			"candidate_canvas": {
+				"draws": 320,
+				"primitives": 5622
+			},
+			"context": "deselected",
+			"first_coverage": 10,
+			"first_max_delta": 1,
+			"native_canvas": {
+				"draws": 368,
+				"primitives": 5712
+			},
+			"outside_exact": true,
+			"palette": "amber",
+			"passed": true,
+			"settled_coverage": 10,
+			"settled_max_delta": 1,
+			"states": [
+				1,
+				2,
+				0,
+				1,
+				2,
+				0,
+				0,
+				0,
+				0,
+				0
+			]
+		},
+		{
+			"actual": false,
+			"candidate_canvas": {
+				"draws": 320,
+				"primitives": 5622
+			},
+			"context": "deselected",
+			"first_coverage": 10,
+			"first_max_delta": 1,
+			"native_canvas": {
+				"draws": 368,
+				"primitives": 5712
+			},
+			"outside_exact": true,
+			"palette": "amber",
+			"passed": true,
+			"settled_coverage": 10,
+			"settled_max_delta": 1,
+			"states": [
+				1,
+				2,
+				0,
+				1,
+				2,
+				2,
+				0,
+				0,
+				0,
+				0
+			]
+		},
+		{
+			"actual": false,
+			"candidate_canvas": {
+				"draws": 320,
+				"primitives": 5620
+			},
+			"context": "deselected",
+			"first_coverage": 10,
+			"first_max_delta": 1,
+			"native_canvas": {
+				"draws": 368,
+				"primitives": 5710
+			},
+			"outside_exact": true,
+			"palette": "amber",
+			"passed": true,
+			"settled_coverage": 10,
+			"settled_max_delta": 1,
+			"states": [
+				2,
+				0,
+				1,
+				2,
+				0,
+				0,
+				0,
+				0,
+				0,
+				0
+			]
+		},
+		{
+			"actual": false,
+			"candidate_canvas": {
+				"draws": 320,
+				"primitives": 5620
+			},
+			"context": "deselected",
+			"first_coverage": 10,
+			"first_max_delta": 1,
+			"native_canvas": {
+				"draws": 368,
+				"primitives": 5710
+			},
+			"outside_exact": true,
+			"palette": "amber",
+			"passed": true,
+			"settled_coverage": 10,
+			"settled_max_delta": 1,
+			"states": [
+				2,
+				0,
+				1,
+				2,
+				0,
+				2,
+				0,
+				0,
+				0,
+				0
+			]
+		},
+		{
+			"actual": true,
+			"candidate_canvas": {
+				"draws": 330,
+				"primitives": 5790
+			},
+			"context": "assign_sat",
+			"first_coverage": 10,
+			"first_max_delta": 1,
+			"native_canvas": {
+				"draws": 378,
+				"primitives": 5880
+			},
+			"outside_exact": true,
+			"palette": "amber",
+			"passed": true,
+			"settled_coverage": 10,
+			"settled_max_delta": 1,
+			"states": [
+				0,
+				0,
+				0,
+				2,
+				0,
+				0,
+				0,
+				0,
+				0,
+				0
+			]
+		},
+		{
+			"actual": false,
+			"candidate_canvas": {
+				"draws": 330,
+				"primitives": 5788
+			},
+			"context": "assign_sat",
+			"first_coverage": 10,
+			"first_max_delta": 1,
+			"native_canvas": {
+				"draws": 378,
+				"primitives": 5878
+			},
+			"outside_exact": true,
+			"palette": "amber",
+			"passed": true,
+			"settled_coverage": 10,
+			"settled_max_delta": 1,
+			"states": [
+				0,
+				0,
+				0,
+				0,
+				0,
+				0,
+				0,
+				0,
+				0,
+				0
+			]
+		},
+		{
+			"actual": false,
+			"candidate_canvas": {
+				"draws": 330,
+				"primitives": 5788
+			},
+			"context": "assign_sat",
+			"first_coverage": 10,
+			"first_max_delta": 1,
+			"native_canvas": {
+				"draws": 378,
+				"primitives": 5878
+			},
+			"outside_exact": true,
+			"palette": "amber",
+			"passed": true,
+			"settled_coverage": 10,
+			"settled_max_delta": 1,
+			"states": [
+				0,
+				0,
+				0,
+				0,
+				0,
+				2,
+				0,
+				0,
+				0,
+				0
+			]
+		},
+		{
+			"actual": false,
+			"candidate_canvas": {
+				"draws": 330,
+				"primitives": 5798
+			},
+			"context": "assign_sat",
+			"first_coverage": 10,
+			"first_max_delta": 1,
+			"native_canvas": {
+				"draws": 378,
+				"primitives": 5888
+			},
+			"outside_exact": true,
+			"palette": "amber",
+			"passed": true,
+			"settled_coverage": 10,
+			"settled_max_delta": 1,
+			"states": [
+				1,
+				1,
+				1,
+				1,
+				1,
+				0,
+				0,
+				0,
+				0,
+				0
+			]
+		},
+		{
+			"actual": false,
+			"candidate_canvas": {
+				"draws": 330,
+				"primitives": 5798
+			},
+			"context": "assign_sat",
+			"first_coverage": 10,
+			"first_max_delta": 1,
+			"native_canvas": {
+				"draws": 378,
+				"primitives": 5888
+			},
+			"outside_exact": true,
+			"palette": "amber",
+			"passed": true,
+			"settled_coverage": 10,
+			"settled_max_delta": 1,
+			"states": [
+				1,
+				1,
+				1,
+				1,
+				1,
+				2,
+				0,
+				0,
+				0,
+				0
+			]
+		},
+		{
+			"actual": false,
+			"candidate_canvas": {
+				"draws": 330,
+				"primitives": 5798
+			},
+			"context": "assign_sat",
+			"first_coverage": 10,
+			"first_max_delta": 1,
+			"native_canvas": {
+				"draws": 378,
+				"primitives": 5888
+			},
+			"outside_exact": true,
+			"palette": "amber",
+			"passed": true,
+			"settled_coverage": 10,
+			"settled_max_delta": 1,
+			"states": [
+				2,
+				2,
+				2,
+				2,
+				2,
+				0,
+				0,
+				0,
+				0,
+				0
+			]
+		},
+		{
+			"actual": false,
+			"candidate_canvas": {
+				"draws": 330,
+				"primitives": 5798
+			},
+			"context": "assign_sat",
+			"first_coverage": 10,
+			"first_max_delta": 1,
+			"native_canvas": {
+				"draws": 378,
+				"primitives": 5888
+			},
+			"outside_exact": true,
+			"palette": "amber",
+			"passed": true,
+			"settled_coverage": 10,
+			"settled_max_delta": 1,
+			"states": [
+				2,
+				2,
+				2,
+				2,
+				2,
+				2,
+				0,
+				0,
+				0,
+				0
+			]
+		},
+		{
+			"actual": false,
+			"candidate_canvas": {
+				"draws": 330,
+				"primitives": 5794
+			},
+			"context": "assign_sat",
+			"first_coverage": 10,
+			"first_max_delta": 1,
+			"native_canvas": {
+				"draws": 378,
+				"primitives": 5884
+			},
+			"outside_exact": true,
+			"palette": "amber",
+			"passed": true,
+			"settled_coverage": 10,
+			"settled_max_delta": 1,
+			"states": [
+				0,
+				1,
+				2,
+				0,
+				1,
+				0,
+				0,
+				0,
+				0,
+				0
+			]
+		},
+		{
+			"actual": false,
+			"candidate_canvas": {
+				"draws": 330,
+				"primitives": 5794
+			},
+			"context": "assign_sat",
+			"first_coverage": 10,
+			"first_max_delta": 1,
+			"native_canvas": {
+				"draws": 378,
+				"primitives": 5884
+			},
+			"outside_exact": true,
+			"palette": "amber",
+			"passed": true,
+			"settled_coverage": 10,
+			"settled_max_delta": 1,
+			"states": [
+				0,
+				1,
+				2,
+				0,
+				1,
+				2,
+				0,
+				0,
+				0,
+				0
+			]
+		},
+		{
+			"actual": false,
+			"candidate_canvas": {
+				"draws": 330,
+				"primitives": 5796
+			},
+			"context": "assign_sat",
+			"first_coverage": 10,
+			"first_max_delta": 1,
+			"native_canvas": {
+				"draws": 378,
+				"primitives": 5886
+			},
+			"outside_exact": true,
+			"palette": "amber",
+			"passed": true,
+			"settled_coverage": 10,
+			"settled_max_delta": 1,
+			"states": [
+				1,
+				2,
+				0,
+				1,
+				2,
+				0,
+				0,
+				0,
+				0,
+				0
+			]
+		},
+		{
+			"actual": false,
+			"candidate_canvas": {
+				"draws": 330,
+				"primitives": 5796
+			},
+			"context": "assign_sat",
+			"first_coverage": 10,
+			"first_max_delta": 1,
+			"native_canvas": {
+				"draws": 378,
+				"primitives": 5886
+			},
+			"outside_exact": true,
+			"palette": "amber",
+			"passed": true,
+			"settled_coverage": 10,
+			"settled_max_delta": 1,
+			"states": [
+				1,
+				2,
+				0,
+				1,
+				2,
+				2,
+				0,
+				0,
+				0,
+				0
+			]
+		},
+		{
+			"actual": false,
+			"candidate_canvas": {
+				"draws": 330,
+				"primitives": 5794
+			},
+			"context": "assign_sat",
+			"first_coverage": 10,
+			"first_max_delta": 1,
+			"native_canvas": {
+				"draws": 378,
+				"primitives": 5884
+			},
+			"outside_exact": true,
+			"palette": "amber",
+			"passed": true,
+			"settled_coverage": 10,
+			"settled_max_delta": 1,
+			"states": [
+				2,
+				0,
+				1,
+				2,
+				0,
+				0,
+				0,
+				0,
+				0,
+				0
+			]
+		},
+		{
+			"actual": false,
+			"candidate_canvas": {
+				"draws": 330,
+				"primitives": 5794
+			},
+			"context": "assign_sat",
+			"first_coverage": 10,
+			"first_max_delta": 1,
+			"native_canvas": {
+				"draws": 378,
+				"primitives": 5884
+			},
+			"outside_exact": true,
+			"palette": "amber",
+			"passed": true,
+			"settled_coverage": 10,
+			"settled_max_delta": 1,
+			"states": [
+				2,
+				0,
+				1,
+				2,
+				0,
+				2,
+				0,
+				0,
+				0,
+				0
+			]
+		},
+		{
+			"actual": true,
+			"candidate_canvas": {
+				"draws": 330,
+				"primitives": 6168
+			},
+			"context": "assign_vhf",
+			"first_coverage": 10,
+			"first_max_delta": 1,
+			"native_canvas": {
+				"draws": 378,
+				"primitives": 6258
+			},
+			"outside_exact": true,
+			"palette": "amber",
+			"passed": true,
+			"settled_coverage": 10,
+			"settled_max_delta": 1,
+			"states": [
+				0,
+				0,
+				0,
+				2,
+				0,
+				0,
+				0,
+				0,
+				0,
+				0
+			]
+		},
+		{
+			"actual": false,
+			"candidate_canvas": {
+				"draws": 330,
+				"primitives": 6166
+			},
+			"context": "assign_vhf",
+			"first_coverage": 10,
+			"first_max_delta": 1,
+			"native_canvas": {
+				"draws": 378,
+				"primitives": 6256
+			},
+			"outside_exact": true,
+			"palette": "amber",
+			"passed": true,
+			"settled_coverage": 10,
+			"settled_max_delta": 1,
+			"states": [
+				0,
+				0,
+				0,
+				0,
+				0,
+				0,
+				0,
+				0,
+				0,
+				0
+			]
+		},
+		{
+			"actual": false,
+			"candidate_canvas": {
+				"draws": 330,
+				"primitives": 6166
+			},
+			"context": "assign_vhf",
+			"first_coverage": 10,
+			"first_max_delta": 1,
+			"native_canvas": {
+				"draws": 378,
+				"primitives": 6256
+			},
+			"outside_exact": true,
+			"palette": "amber",
+			"passed": true,
+			"settled_coverage": 10,
+			"settled_max_delta": 1,
+			"states": [
+				0,
+				0,
+				0,
+				0,
+				0,
+				2,
+				0,
+				0,
+				0,
+				0
+			]
+		},
+		{
+			"actual": false,
+			"candidate_canvas": {
+				"draws": 330,
+				"primitives": 6176
+			},
+			"context": "assign_vhf",
+			"first_coverage": 10,
+			"first_max_delta": 1,
+			"native_canvas": {
+				"draws": 378,
+				"primitives": 6266
+			},
+			"outside_exact": true,
+			"palette": "amber",
+			"passed": true,
+			"settled_coverage": 10,
+			"settled_max_delta": 1,
+			"states": [
+				1,
+				1,
+				1,
+				1,
+				1,
+				0,
+				0,
+				0,
+				0,
+				0
+			]
+		},
+		{
+			"actual": false,
+			"candidate_canvas": {
+				"draws": 330,
+				"primitives": 6176
+			},
+			"context": "assign_vhf",
+			"first_coverage": 10,
+			"first_max_delta": 1,
+			"native_canvas": {
+				"draws": 378,
+				"primitives": 6266
+			},
+			"outside_exact": true,
+			"palette": "amber",
+			"passed": true,
+			"settled_coverage": 10,
+			"settled_max_delta": 1,
+			"states": [
+				1,
+				1,
+				1,
+				1,
+				1,
+				2,
+				0,
+				0,
+				0,
+				0
+			]
+		},
+		{
+			"actual": false,
+			"candidate_canvas": {
+				"draws": 330,
+				"primitives": 6176
+			},
+			"context": "assign_vhf",
+			"first_coverage": 10,
+			"first_max_delta": 1,
+			"native_canvas": {
+				"draws": 378,
+				"primitives": 6266
+			},
+			"outside_exact": true,
+			"palette": "amber",
+			"passed": true,
+			"settled_coverage": 10,
+			"settled_max_delta": 1,
+			"states": [
+				2,
+				2,
+				2,
+				2,
+				2,
+				0,
+				0,
+				0,
+				0,
+				0
+			]
+		},
+		{
+			"actual": false,
+			"candidate_canvas": {
+				"draws": 330,
+				"primitives": 6176
+			},
+			"context": "assign_vhf",
+			"first_coverage": 10,
+			"first_max_delta": 1,
+			"native_canvas": {
+				"draws": 378,
+				"primitives": 6266
+			},
+			"outside_exact": true,
+			"palette": "amber",
+			"passed": true,
+			"settled_coverage": 10,
+			"settled_max_delta": 1,
+			"states": [
+				2,
+				2,
+				2,
+				2,
+				2,
+				2,
+				0,
+				0,
+				0,
+				0
+			]
+		},
+		{
+			"actual": false,
+			"candidate_canvas": {
+				"draws": 330,
+				"primitives": 6172
+			},
+			"context": "assign_vhf",
+			"first_coverage": 10,
+			"first_max_delta": 1,
+			"native_canvas": {
+				"draws": 378,
+				"primitives": 6262
+			},
+			"outside_exact": true,
+			"palette": "amber",
+			"passed": true,
+			"settled_coverage": 10,
+			"settled_max_delta": 1,
+			"states": [
+				0,
+				1,
+				2,
+				0,
+				1,
+				0,
+				0,
+				0,
+				0,
+				0
+			]
+		},
+		{
+			"actual": false,
+			"candidate_canvas": {
+				"draws": 330,
+				"primitives": 6172
+			},
+			"context": "assign_vhf",
+			"first_coverage": 10,
+			"first_max_delta": 1,
+			"native_canvas": {
+				"draws": 378,
+				"primitives": 6262
+			},
+			"outside_exact": true,
+			"palette": "amber",
+			"passed": true,
+			"settled_coverage": 10,
+			"settled_max_delta": 1,
+			"states": [
+				0,
+				1,
+				2,
+				0,
+				1,
+				2,
+				0,
+				0,
+				0,
+				0
+			]
+		},
+		{
+			"actual": false,
+			"candidate_canvas": {
+				"draws": 330,
+				"primitives": 6174
+			},
+			"context": "assign_vhf",
+			"first_coverage": 10,
+			"first_max_delta": 1,
+			"native_canvas": {
+				"draws": 378,
+				"primitives": 6264
+			},
+			"outside_exact": true,
+			"palette": "amber",
+			"passed": true,
+			"settled_coverage": 10,
+			"settled_max_delta": 1,
+			"states": [
+				1,
+				2,
+				0,
+				1,
+				2,
+				0,
+				0,
+				0,
+				0,
+				0
+			]
+		},
+		{
+			"actual": false,
+			"candidate_canvas": {
+				"draws": 330,
+				"primitives": 6174
+			},
+			"context": "assign_vhf",
+			"first_coverage": 10,
+			"first_max_delta": 1,
+			"native_canvas": {
+				"draws": 378,
+				"primitives": 6264
+			},
+			"outside_exact": true,
+			"palette": "amber",
+			"passed": true,
+			"settled_coverage": 10,
+			"settled_max_delta": 1,
+			"states": [
+				1,
+				2,
+				0,
+				1,
+				2,
+				2,
+				0,
+				0,
+				0,
+				0
+			]
+		},
+		{
+			"actual": false,
+			"candidate_canvas": {
+				"draws": 330,
+				"primitives": 6172
+			},
+			"context": "assign_vhf",
+			"first_coverage": 10,
+			"first_max_delta": 1,
+			"native_canvas": {
+				"draws": 378,
+				"primitives": 6262
+			},
+			"outside_exact": true,
+			"palette": "amber",
+			"passed": true,
+			"settled_coverage": 10,
+			"settled_max_delta": 1,
+			"states": [
+				2,
+				0,
+				1,
+				2,
+				0,
+				0,
+				0,
+				0,
+				0,
+				0
+			]
+		},
+		{
+			"actual": false,
+			"candidate_canvas": {
+				"draws": 330,
+				"primitives": 6172
+			},
+			"context": "assign_vhf",
+			"first_coverage": 10,
+			"first_max_delta": 1,
+			"native_canvas": {
+				"draws": 378,
+				"primitives": 6262
+			},
+			"outside_exact": true,
+			"palette": "amber",
+			"passed": true,
+			"settled_coverage": 10,
+			"settled_max_delta": 1,
+			"states": [
+				2,
+				0,
+				1,
+				2,
+				0,
+				2,
+				0,
+				0,
+				0,
+				0
+			]
+		},
+		{
+			"actual": true,
+			"candidate_canvas": {
+				"draws": 341,
+				"primitives": 5888
+			},
+			"context": "long_range",
+			"first_coverage": 10,
+			"first_max_delta": 1,
+			"native_canvas": {
+				"draws": 389,
+				"primitives": 5978
+			},
+			"outside_exact": true,
+			"palette": "amber",
+			"passed": true,
+			"settled_coverage": 10,
+			"settled_max_delta": 1,
+			"states": [
+				0,
+				0,
+				0,
+				2,
+				0,
+				2,
+				0,
+				0,
+				0,
+				0
+			]
+		},
+		{
+			"actual": false,
+			"candidate_canvas": {
+				"draws": 341,
+				"primitives": 5886
+			},
+			"context": "long_range",
+			"first_coverage": 10,
+			"first_max_delta": 1,
+			"native_canvas": {
+				"draws": 389,
+				"primitives": 5976
+			},
+			"outside_exact": true,
+			"palette": "amber",
+			"passed": true,
+			"settled_coverage": 10,
+			"settled_max_delta": 1,
+			"states": [
+				0,
+				0,
+				0,
+				0,
+				0,
+				0,
+				0,
+				0,
+				0,
+				0
+			]
+		},
+		{
+			"actual": false,
+			"candidate_canvas": {
+				"draws": 341,
+				"primitives": 5886
+			},
+			"context": "long_range",
+			"first_coverage": 10,
+			"first_max_delta": 1,
+			"native_canvas": {
+				"draws": 389,
+				"primitives": 5976
+			},
+			"outside_exact": true,
+			"palette": "amber",
+			"passed": true,
+			"settled_coverage": 10,
+			"settled_max_delta": 1,
+			"states": [
+				0,
+				0,
+				0,
+				0,
+				0,
+				2,
+				0,
+				0,
+				0,
+				0
+			]
+		},
+		{
+			"actual": false,
+			"candidate_canvas": {
+				"draws": 341,
+				"primitives": 5896
+			},
+			"context": "long_range",
+			"first_coverage": 10,
+			"first_max_delta": 1,
+			"native_canvas": {
+				"draws": 389,
+				"primitives": 5986
+			},
+			"outside_exact": true,
+			"palette": "amber",
+			"passed": true,
+			"settled_coverage": 10,
+			"settled_max_delta": 1,
+			"states": [
+				1,
+				1,
+				1,
+				1,
+				1,
+				0,
+				0,
+				0,
+				0,
+				0
+			]
+		},
+		{
+			"actual": false,
+			"candidate_canvas": {
+				"draws": 341,
+				"primitives": 5896
+			},
+			"context": "long_range",
+			"first_coverage": 10,
+			"first_max_delta": 1,
+			"native_canvas": {
+				"draws": 389,
+				"primitives": 5986
+			},
+			"outside_exact": true,
+			"palette": "amber",
+			"passed": true,
+			"settled_coverage": 10,
+			"settled_max_delta": 1,
+			"states": [
+				1,
+				1,
+				1,
+				1,
+				1,
+				2,
+				0,
+				0,
+				0,
+				0
+			]
+		},
+		{
+			"actual": false,
+			"candidate_canvas": {
+				"draws": 341,
+				"primitives": 5896
+			},
+			"context": "long_range",
+			"first_coverage": 10,
+			"first_max_delta": 1,
+			"native_canvas": {
+				"draws": 389,
+				"primitives": 5986
+			},
+			"outside_exact": true,
+			"palette": "amber",
+			"passed": true,
+			"settled_coverage": 10,
+			"settled_max_delta": 1,
+			"states": [
+				2,
+				2,
+				2,
+				2,
+				2,
+				0,
+				0,
+				0,
+				0,
+				0
+			]
+		},
+		{
+			"actual": false,
+			"candidate_canvas": {
+				"draws": 341,
+				"primitives": 5896
+			},
+			"context": "long_range",
+			"first_coverage": 10,
+			"first_max_delta": 1,
+			"native_canvas": {
+				"draws": 389,
+				"primitives": 5986
+			},
+			"outside_exact": true,
+			"palette": "amber",
+			"passed": true,
+			"settled_coverage": 10,
+			"settled_max_delta": 1,
+			"states": [
+				2,
+				2,
+				2,
+				2,
+				2,
+				2,
+				0,
+				0,
+				0,
+				0
+			]
+		},
+		{
+			"actual": false,
+			"candidate_canvas": {
+				"draws": 341,
+				"primitives": 5892
+			},
+			"context": "long_range",
+			"first_coverage": 10,
+			"first_max_delta": 1,
+			"native_canvas": {
+				"draws": 389,
+				"primitives": 5982
+			},
+			"outside_exact": true,
+			"palette": "amber",
+			"passed": true,
+			"settled_coverage": 10,
+			"settled_max_delta": 1,
+			"states": [
+				0,
+				1,
+				2,
+				0,
+				1,
+				0,
+				0,
+				0,
+				0,
+				0
+			]
+		},
+		{
+			"actual": false,
+			"candidate_canvas": {
+				"draws": 341,
+				"primitives": 5892
+			},
+			"context": "long_range",
+			"first_coverage": 10,
+			"first_max_delta": 1,
+			"native_canvas": {
+				"draws": 389,
+				"primitives": 5982
+			},
+			"outside_exact": true,
+			"palette": "amber",
+			"passed": true,
+			"settled_coverage": 10,
+			"settled_max_delta": 1,
+			"states": [
+				0,
+				1,
+				2,
+				0,
+				1,
+				2,
+				0,
+				0,
+				0,
+				0
+			]
+		},
+		{
+			"actual": false,
+			"candidate_canvas": {
+				"draws": 341,
+				"primitives": 5894
+			},
+			"context": "long_range",
+			"first_coverage": 10,
+			"first_max_delta": 1,
+			"native_canvas": {
+				"draws": 389,
+				"primitives": 5984
+			},
+			"outside_exact": true,
+			"palette": "amber",
+			"passed": true,
+			"settled_coverage": 10,
+			"settled_max_delta": 1,
+			"states": [
+				1,
+				2,
+				0,
+				1,
+				2,
+				0,
+				0,
+				0,
+				0,
+				0
+			]
+		},
+		{
+			"actual": false,
+			"candidate_canvas": {
+				"draws": 341,
+				"primitives": 5894
+			},
+			"context": "long_range",
+			"first_coverage": 10,
+			"first_max_delta": 1,
+			"native_canvas": {
+				"draws": 389,
+				"primitives": 5984
+			},
+			"outside_exact": true,
+			"palette": "amber",
+			"passed": true,
+			"settled_coverage": 10,
+			"settled_max_delta": 1,
+			"states": [
+				1,
+				2,
+				0,
+				1,
+				2,
+				2,
+				0,
+				0,
+				0,
+				0
+			]
+		},
+		{
+			"actual": false,
+			"candidate_canvas": {
+				"draws": 341,
+				"primitives": 5892
+			},
+			"context": "long_range",
+			"first_coverage": 10,
+			"first_max_delta": 1,
+			"native_canvas": {
+				"draws": 389,
+				"primitives": 5982
+			},
+			"outside_exact": true,
+			"palette": "amber",
+			"passed": true,
+			"settled_coverage": 10,
+			"settled_max_delta": 1,
+			"states": [
+				2,
+				0,
+				1,
+				2,
+				0,
+				0,
+				0,
+				0,
+				0,
+				0
+			]
+		},
+		{
+			"actual": false,
+			"candidate_canvas": {
+				"draws": 341,
+				"primitives": 5892
+			},
+			"context": "long_range",
+			"first_coverage": 10,
+			"first_max_delta": 1,
+			"native_canvas": {
+				"draws": 389,
+				"primitives": 5982
+			},
+			"outside_exact": true,
+			"palette": "amber",
+			"passed": true,
+			"settled_coverage": 10,
+			"settled_max_delta": 1,
+			"states": [
+				2,
+				0,
+				1,
+				2,
+				0,
+				2,
+				0,
+				0,
+				0,
+				0
+			]
+		},
+		{
+			"actual": true,
+			"candidate_canvas": {
+				"draws": 335,
+				"primitives": 6004
+			},
+			"context": "assign_lr",
+			"first_coverage": 10,
+			"first_max_delta": 1,
+			"native_canvas": {
+				"draws": 383,
+				"primitives": 6094
+			},
+			"outside_exact": true,
+			"palette": "amber",
+			"passed": true,
+			"settled_coverage": 10,
+			"settled_max_delta": 1,
+			"states": [
+				0,
+				0,
+				0,
+				2,
+				0,
+				2,
+				0,
+				0,
+				0,
+				0
+			]
+		},
+		{
+			"actual": false,
+			"candidate_canvas": {
+				"draws": 335,
+				"primitives": 6002
+			},
+			"context": "assign_lr",
+			"first_coverage": 10,
+			"first_max_delta": 1,
+			"native_canvas": {
+				"draws": 383,
+				"primitives": 6092
+			},
+			"outside_exact": true,
+			"palette": "amber",
+			"passed": true,
+			"settled_coverage": 10,
+			"settled_max_delta": 1,
+			"states": [
+				0,
+				0,
+				0,
+				0,
+				0,
+				0,
+				0,
+				0,
+				0,
+				0
+			]
+		},
+		{
+			"actual": false,
+			"candidate_canvas": {
+				"draws": 335,
+				"primitives": 6002
+			},
+			"context": "assign_lr",
+			"first_coverage": 10,
+			"first_max_delta": 1,
+			"native_canvas": {
+				"draws": 383,
+				"primitives": 6092
+			},
+			"outside_exact": true,
+			"palette": "amber",
+			"passed": true,
+			"settled_coverage": 10,
+			"settled_max_delta": 1,
+			"states": [
+				0,
+				0,
+				0,
+				0,
+				0,
+				2,
+				0,
+				0,
+				0,
+				0
+			]
+		},
+		{
+			"actual": false,
+			"candidate_canvas": {
+				"draws": 335,
+				"primitives": 6012
+			},
+			"context": "assign_lr",
+			"first_coverage": 10,
+			"first_max_delta": 1,
+			"native_canvas": {
+				"draws": 383,
+				"primitives": 6102
+			},
+			"outside_exact": true,
+			"palette": "amber",
+			"passed": true,
+			"settled_coverage": 10,
+			"settled_max_delta": 1,
+			"states": [
+				1,
+				1,
+				1,
+				1,
+				1,
+				0,
+				0,
+				0,
+				0,
+				0
+			]
+		},
+		{
+			"actual": false,
+			"candidate_canvas": {
+				"draws": 335,
+				"primitives": 6012
+			},
+			"context": "assign_lr",
+			"first_coverage": 10,
+			"first_max_delta": 1,
+			"native_canvas": {
+				"draws": 383,
+				"primitives": 6102
+			},
+			"outside_exact": true,
+			"palette": "amber",
+			"passed": true,
+			"settled_coverage": 10,
+			"settled_max_delta": 1,
+			"states": [
+				1,
+				1,
+				1,
+				1,
+				1,
+				2,
+				0,
+				0,
+				0,
+				0
+			]
+		},
+		{
+			"actual": false,
+			"candidate_canvas": {
+				"draws": 335,
+				"primitives": 6012
+			},
+			"context": "assign_lr",
+			"first_coverage": 10,
+			"first_max_delta": 1,
+			"native_canvas": {
+				"draws": 383,
+				"primitives": 6102
+			},
+			"outside_exact": true,
+			"palette": "amber",
+			"passed": true,
+			"settled_coverage": 10,
+			"settled_max_delta": 1,
+			"states": [
+				2,
+				2,
+				2,
+				2,
+				2,
+				0,
+				0,
+				0,
+				0,
+				0
+			]
+		},
+		{
+			"actual": false,
+			"candidate_canvas": {
+				"draws": 335,
+				"primitives": 6012
+			},
+			"context": "assign_lr",
+			"first_coverage": 10,
+			"first_max_delta": 1,
+			"native_canvas": {
+				"draws": 383,
+				"primitives": 6102
+			},
+			"outside_exact": true,
+			"palette": "amber",
+			"passed": true,
+			"settled_coverage": 10,
+			"settled_max_delta": 1,
+			"states": [
+				2,
+				2,
+				2,
+				2,
+				2,
+				2,
+				0,
+				0,
+				0,
+				0
+			]
+		},
+		{
+			"actual": false,
+			"candidate_canvas": {
+				"draws": 335,
+				"primitives": 6008
+			},
+			"context": "assign_lr",
+			"first_coverage": 10,
+			"first_max_delta": 1,
+			"native_canvas": {
+				"draws": 383,
+				"primitives": 6098
+			},
+			"outside_exact": true,
+			"palette": "amber",
+			"passed": true,
+			"settled_coverage": 10,
+			"settled_max_delta": 1,
+			"states": [
+				0,
+				1,
+				2,
+				0,
+				1,
+				0,
+				0,
+				0,
+				0,
+				0
+			]
+		},
+		{
+			"actual": false,
+			"candidate_canvas": {
+				"draws": 335,
+				"primitives": 6008
+			},
+			"context": "assign_lr",
+			"first_coverage": 10,
+			"first_max_delta": 1,
+			"native_canvas": {
+				"draws": 383,
+				"primitives": 6098
+			},
+			"outside_exact": true,
+			"palette": "amber",
+			"passed": true,
+			"settled_coverage": 10,
+			"settled_max_delta": 1,
+			"states": [
+				0,
+				1,
+				2,
+				0,
+				1,
+				2,
+				0,
+				0,
+				0,
+				0
+			]
+		},
+		{
+			"actual": false,
+			"candidate_canvas": {
+				"draws": 335,
+				"primitives": 6010
+			},
+			"context": "assign_lr",
+			"first_coverage": 10,
+			"first_max_delta": 1,
+			"native_canvas": {
+				"draws": 383,
+				"primitives": 6100
+			},
+			"outside_exact": true,
+			"palette": "amber",
+			"passed": true,
+			"settled_coverage": 10,
+			"settled_max_delta": 1,
+			"states": [
+				1,
+				2,
+				0,
+				1,
+				2,
+				0,
+				0,
+				0,
+				0,
+				0
+			]
+		},
+		{
+			"actual": false,
+			"candidate_canvas": {
+				"draws": 335,
+				"primitives": 6010
+			},
+			"context": "assign_lr",
+			"first_coverage": 10,
+			"first_max_delta": 1,
+			"native_canvas": {
+				"draws": 383,
+				"primitives": 6100
+			},
+			"outside_exact": true,
+			"palette": "amber",
+			"passed": true,
+			"settled_coverage": 10,
+			"settled_max_delta": 1,
+			"states": [
+				1,
+				2,
+				0,
+				1,
+				2,
+				2,
+				0,
+				0,
+				0,
+				0
+			]
+		},
+		{
+			"actual": false,
+			"candidate_canvas": {
+				"draws": 335,
+				"primitives": 6008
+			},
+			"context": "assign_lr",
+			"first_coverage": 10,
+			"first_max_delta": 1,
+			"native_canvas": {
+				"draws": 383,
+				"primitives": 6098
+			},
+			"outside_exact": true,
+			"palette": "amber",
+			"passed": true,
+			"settled_coverage": 10,
+			"settled_max_delta": 1,
+			"states": [
+				2,
+				0,
+				1,
+				2,
+				0,
+				0,
+				0,
+				0,
+				0,
+				0
+			]
+		},
+		{
+			"actual": false,
+			"candidate_canvas": {
+				"draws": 335,
+				"primitives": 6008
+			},
+			"context": "assign_lr",
+			"first_coverage": 10,
+			"first_max_delta": 1,
+			"native_canvas": {
+				"draws": 383,
+				"primitives": 6098
+			},
+			"outside_exact": true,
+			"palette": "amber",
+			"passed": true,
+			"settled_coverage": 10,
+			"settled_max_delta": 1,
+			"states": [
+				2,
+				0,
+				1,
+				2,
+				0,
+				2,
+				0,
+				0,
+				0,
+				0
+			]
+		},
+		{
+			"actual": true,
+			"candidate_canvas": {
+				"draws": 330,
+				"primitives": 5580
+			},
+			"context": "rack_off",
+			"first_coverage": 10,
+			"first_max_delta": 1,
+			"native_canvas": {
+				"draws": 378,
+				"primitives": 5670
+			},
+			"outside_exact": true,
+			"palette": "amber",
+			"passed": true,
+			"settled_coverage": 10,
+			"settled_max_delta": 1,
+			"states": [
+				0,
+				0,
+				0,
+				2,
+				0,
+				0,
+				0,
+				0,
+				0,
+				0
+			]
+		},
+		{
+			"actual": false,
+			"candidate_canvas": {
+				"draws": 330,
+				"primitives": 5578
+			},
+			"context": "rack_off",
+			"first_coverage": 10,
+			"first_max_delta": 1,
+			"native_canvas": {
+				"draws": 378,
+				"primitives": 5668
+			},
+			"outside_exact": true,
+			"palette": "amber",
+			"passed": true,
+			"settled_coverage": 10,
+			"settled_max_delta": 1,
+			"states": [
+				0,
+				0,
+				0,
+				0,
+				0,
+				0,
+				0,
+				0,
+				0,
+				0
+			]
+		},
+		{
+			"actual": false,
+			"candidate_canvas": {
+				"draws": 330,
+				"primitives": 5578
+			},
+			"context": "rack_off",
+			"first_coverage": 10,
+			"first_max_delta": 1,
+			"native_canvas": {
+				"draws": 378,
+				"primitives": 5668
+			},
+			"outside_exact": true,
+			"palette": "amber",
+			"passed": true,
+			"settled_coverage": 10,
+			"settled_max_delta": 1,
+			"states": [
+				0,
+				0,
+				0,
+				0,
+				0,
+				2,
+				0,
+				0,
+				0,
+				0
+			]
+		},
+		{
+			"actual": false,
+			"candidate_canvas": {
+				"draws": 330,
+				"primitives": 5588
+			},
+			"context": "rack_off",
+			"first_coverage": 10,
+			"first_max_delta": 1,
+			"native_canvas": {
+				"draws": 378,
+				"primitives": 5678
+			},
+			"outside_exact": true,
+			"palette": "amber",
+			"passed": true,
+			"settled_coverage": 10,
+			"settled_max_delta": 1,
+			"states": [
+				1,
+				1,
+				1,
+				1,
+				1,
+				0,
+				0,
+				0,
+				0,
+				0
+			]
+		},
+		{
+			"actual": false,
+			"candidate_canvas": {
+				"draws": 330,
+				"primitives": 5588
+			},
+			"context": "rack_off",
+			"first_coverage": 10,
+			"first_max_delta": 1,
+			"native_canvas": {
+				"draws": 378,
+				"primitives": 5678
+			},
+			"outside_exact": true,
+			"palette": "amber",
+			"passed": true,
+			"settled_coverage": 10,
+			"settled_max_delta": 1,
+			"states": [
+				1,
+				1,
+				1,
+				1,
+				1,
+				2,
+				0,
+				0,
+				0,
+				0
+			]
+		},
+		{
+			"actual": false,
+			"candidate_canvas": {
+				"draws": 330,
+				"primitives": 5588
+			},
+			"context": "rack_off",
+			"first_coverage": 10,
+			"first_max_delta": 1,
+			"native_canvas": {
+				"draws": 378,
+				"primitives": 5678
+			},
+			"outside_exact": true,
+			"palette": "amber",
+			"passed": true,
+			"settled_coverage": 10,
+			"settled_max_delta": 1,
+			"states": [
+				2,
+				2,
+				2,
+				2,
+				2,
+				0,
+				0,
+				0,
+				0,
+				0
+			]
+		},
+		{
+			"actual": false,
+			"candidate_canvas": {
+				"draws": 330,
+				"primitives": 5588
+			},
+			"context": "rack_off",
+			"first_coverage": 10,
+			"first_max_delta": 1,
+			"native_canvas": {
+				"draws": 378,
+				"primitives": 5678
+			},
+			"outside_exact": true,
+			"palette": "amber",
+			"passed": true,
+			"settled_coverage": 10,
+			"settled_max_delta": 1,
+			"states": [
+				2,
+				2,
+				2,
+				2,
+				2,
+				2,
+				0,
+				0,
+				0,
+				0
+			]
+		},
+		{
+			"actual": false,
+			"candidate_canvas": {
+				"draws": 330,
+				"primitives": 5584
+			},
+			"context": "rack_off",
+			"first_coverage": 10,
+			"first_max_delta": 1,
+			"native_canvas": {
+				"draws": 378,
+				"primitives": 5674
+			},
+			"outside_exact": true,
+			"palette": "amber",
+			"passed": true,
+			"settled_coverage": 10,
+			"settled_max_delta": 1,
+			"states": [
+				0,
+				1,
+				2,
+				0,
+				1,
+				0,
+				0,
+				0,
+				0,
+				0
+			]
+		},
+		{
+			"actual": false,
+			"candidate_canvas": {
+				"draws": 330,
+				"primitives": 5584
+			},
+			"context": "rack_off",
+			"first_coverage": 10,
+			"first_max_delta": 1,
+			"native_canvas": {
+				"draws": 378,
+				"primitives": 5674
+			},
+			"outside_exact": true,
+			"palette": "amber",
+			"passed": true,
+			"settled_coverage": 10,
+			"settled_max_delta": 1,
+			"states": [
+				0,
+				1,
+				2,
+				0,
+				1,
+				2,
+				0,
+				0,
+				0,
+				0
+			]
+		},
+		{
+			"actual": false,
+			"candidate_canvas": {
+				"draws": 330,
+				"primitives": 5586
+			},
+			"context": "rack_off",
+			"first_coverage": 10,
+			"first_max_delta": 1,
+			"native_canvas": {
+				"draws": 378,
+				"primitives": 5676
+			},
+			"outside_exact": true,
+			"palette": "amber",
+			"passed": true,
+			"settled_coverage": 10,
+			"settled_max_delta": 1,
+			"states": [
+				1,
+				2,
+				0,
+				1,
+				2,
+				0,
+				0,
+				0,
+				0,
+				0
+			]
+		},
+		{
+			"actual": false,
+			"candidate_canvas": {
+				"draws": 330,
+				"primitives": 5586
+			},
+			"context": "rack_off",
+			"first_coverage": 10,
+			"first_max_delta": 1,
+			"native_canvas": {
+				"draws": 378,
+				"primitives": 5676
+			},
+			"outside_exact": true,
+			"palette": "amber",
+			"passed": true,
+			"settled_coverage": 10,
+			"settled_max_delta": 1,
+			"states": [
+				1,
+				2,
+				0,
+				1,
+				2,
+				2,
+				0,
+				0,
+				0,
+				0
+			]
+		},
+		{
+			"actual": false,
+			"candidate_canvas": {
+				"draws": 330,
+				"primitives": 5584
+			},
+			"context": "rack_off",
+			"first_coverage": 10,
+			"first_max_delta": 1,
+			"native_canvas": {
+				"draws": 378,
+				"primitives": 5674
+			},
+			"outside_exact": true,
+			"palette": "amber",
+			"passed": true,
+			"settled_coverage": 10,
+			"settled_max_delta": 1,
+			"states": [
+				2,
+				0,
+				1,
+				2,
+				0,
+				0,
+				0,
+				0,
+				0,
+				0
+			]
+		},
+		{
+			"actual": false,
+			"candidate_canvas": {
+				"draws": 330,
+				"primitives": 5584
+			},
+			"context": "rack_off",
+			"first_coverage": 10,
+			"first_max_delta": 1,
+			"native_canvas": {
+				"draws": 378,
+				"primitives": 5674
+			},
+			"outside_exact": true,
+			"palette": "amber",
+			"passed": true,
+			"settled_coverage": 10,
+			"settled_max_delta": 1,
+			"states": [
+				2,
+				0,
+				1,
+				2,
+				0,
+				2,
+				0,
+				0,
+				0,
+				0
+			]
+		},
+		{
+			"actual": true,
+			"candidate_canvas": {
+				"draws": 336,
+				"primitives": 5862
+			},
+			"context": "standard",
+			"first_coverage": 10,
+			"first_max_delta": 1,
+			"native_canvas": {
+				"draws": 384,
+				"primitives": 5952
+			},
+			"outside_exact": true,
+			"palette": "spacecraft_blue",
+			"passed": true,
+			"settled_coverage": 10,
+			"settled_max_delta": 1,
+			"states": [
+				0,
+				0,
+				0,
+				2,
+				0,
+				0,
+				0,
+				0,
+				0,
+				0
+			]
+		},
+		{
+			"actual": false,
+			"candidate_canvas": {
+				"draws": 336,
+				"primitives": 5860
+			},
+			"context": "standard",
+			"first_coverage": 10,
+			"first_max_delta": 1,
+			"native_canvas": {
+				"draws": 384,
+				"primitives": 5950
+			},
+			"outside_exact": true,
+			"palette": "spacecraft_blue",
+			"passed": true,
+			"settled_coverage": 10,
+			"settled_max_delta": 1,
+			"states": [
+				0,
+				0,
+				0,
+				0,
+				0,
+				0,
+				0,
+				0,
+				0,
+				0
+			]
+		},
+		{
+			"actual": false,
+			"candidate_canvas": {
+				"draws": 336,
+				"primitives": 5860
+			},
+			"context": "standard",
+			"first_coverage": 10,
+			"first_max_delta": 1,
+			"native_canvas": {
+				"draws": 384,
+				"primitives": 5950
+			},
+			"outside_exact": true,
+			"palette": "spacecraft_blue",
+			"passed": true,
+			"settled_coverage": 10,
+			"settled_max_delta": 1,
+			"states": [
+				0,
+				0,
+				0,
+				0,
+				0,
+				2,
+				0,
+				0,
+				0,
+				0
+			]
+		},
+		{
+			"actual": false,
+			"candidate_canvas": {
+				"draws": 336,
+				"primitives": 5870
+			},
+			"context": "standard",
+			"first_coverage": 10,
+			"first_max_delta": 1,
+			"native_canvas": {
+				"draws": 384,
+				"primitives": 5960
+			},
+			"outside_exact": true,
+			"palette": "spacecraft_blue",
+			"passed": true,
+			"settled_coverage": 10,
+			"settled_max_delta": 1,
+			"states": [
+				1,
+				1,
+				1,
+				1,
+				1,
+				0,
+				0,
+				0,
+				0,
+				0
+			]
+		},
+		{
+			"actual": false,
+			"candidate_canvas": {
+				"draws": 336,
+				"primitives": 5870
+			},
+			"context": "standard",
+			"first_coverage": 10,
+			"first_max_delta": 1,
+			"native_canvas": {
+				"draws": 384,
+				"primitives": 5960
+			},
+			"outside_exact": true,
+			"palette": "spacecraft_blue",
+			"passed": true,
+			"settled_coverage": 10,
+			"settled_max_delta": 1,
+			"states": [
+				1,
+				1,
+				1,
+				1,
+				1,
+				2,
+				0,
+				0,
+				0,
+				0
+			]
+		},
+		{
+			"actual": false,
+			"candidate_canvas": {
+				"draws": 336,
+				"primitives": 5870
+			},
+			"context": "standard",
+			"first_coverage": 10,
+			"first_max_delta": 1,
+			"native_canvas": {
+				"draws": 384,
+				"primitives": 5960
+			},
+			"outside_exact": true,
+			"palette": "spacecraft_blue",
+			"passed": true,
+			"settled_coverage": 10,
+			"settled_max_delta": 1,
+			"states": [
+				2,
+				2,
+				2,
+				2,
+				2,
+				0,
+				0,
+				0,
+				0,
+				0
+			]
+		},
+		{
+			"actual": false,
+			"candidate_canvas": {
+				"draws": 336,
+				"primitives": 5870
+			},
+			"context": "standard",
+			"first_coverage": 10,
+			"first_max_delta": 1,
+			"native_canvas": {
+				"draws": 384,
+				"primitives": 5960
+			},
+			"outside_exact": true,
+			"palette": "spacecraft_blue",
+			"passed": true,
+			"settled_coverage": 10,
+			"settled_max_delta": 1,
+			"states": [
+				2,
+				2,
+				2,
+				2,
+				2,
+				2,
+				0,
+				0,
+				0,
+				0
+			]
+		},
+		{
+			"actual": false,
+			"candidate_canvas": {
+				"draws": 336,
+				"primitives": 5866
+			},
+			"context": "standard",
+			"first_coverage": 10,
+			"first_max_delta": 1,
+			"native_canvas": {
+				"draws": 384,
+				"primitives": 5956
+			},
+			"outside_exact": true,
+			"palette": "spacecraft_blue",
+			"passed": true,
+			"settled_coverage": 10,
+			"settled_max_delta": 1,
+			"states": [
+				0,
+				1,
+				2,
+				0,
+				1,
+				0,
+				0,
+				0,
+				0,
+				0
+			]
+		},
+		{
+			"actual": false,
+			"candidate_canvas": {
+				"draws": 336,
+				"primitives": 5866
+			},
+			"context": "standard",
+			"first_coverage": 10,
+			"first_max_delta": 1,
+			"native_canvas": {
+				"draws": 384,
+				"primitives": 5956
+			},
+			"outside_exact": true,
+			"palette": "spacecraft_blue",
+			"passed": true,
+			"settled_coverage": 10,
+			"settled_max_delta": 1,
+			"states": [
+				0,
+				1,
+				2,
+				0,
+				1,
+				2,
+				0,
+				0,
+				0,
+				0
+			]
+		},
+		{
+			"actual": false,
+			"candidate_canvas": {
+				"draws": 336,
+				"primitives": 5868
+			},
+			"context": "standard",
+			"first_coverage": 10,
+			"first_max_delta": 1,
+			"native_canvas": {
+				"draws": 384,
+				"primitives": 5958
+			},
+			"outside_exact": true,
+			"palette": "spacecraft_blue",
+			"passed": true,
+			"settled_coverage": 10,
+			"settled_max_delta": 1,
+			"states": [
+				1,
+				2,
+				0,
+				1,
+				2,
+				0,
+				0,
+				0,
+				0,
+				0
+			]
+		},
+		{
+			"actual": false,
+			"candidate_canvas": {
+				"draws": 336,
+				"primitives": 5868
+			},
+			"context": "standard",
+			"first_coverage": 10,
+			"first_max_delta": 1,
+			"native_canvas": {
+				"draws": 384,
+				"primitives": 5958
+			},
+			"outside_exact": true,
+			"palette": "spacecraft_blue",
+			"passed": true,
+			"settled_coverage": 10,
+			"settled_max_delta": 1,
+			"states": [
+				1,
+				2,
+				0,
+				1,
+				2,
+				2,
+				0,
+				0,
+				0,
+				0
+			]
+		},
+		{
+			"actual": false,
+			"candidate_canvas": {
+				"draws": 336,
+				"primitives": 5866
+			},
+			"context": "standard",
+			"first_coverage": 10,
+			"first_max_delta": 1,
+			"native_canvas": {
+				"draws": 384,
+				"primitives": 5956
+			},
+			"outside_exact": true,
+			"palette": "spacecraft_blue",
+			"passed": true,
+			"settled_coverage": 10,
+			"settled_max_delta": 1,
+			"states": [
+				2,
+				0,
+				1,
+				2,
+				0,
+				0,
+				0,
+				0,
+				0,
+				0
+			]
+		},
+		{
+			"actual": false,
+			"candidate_canvas": {
+				"draws": 336,
+				"primitives": 5866
+			},
+			"context": "standard",
+			"first_coverage": 10,
+			"first_max_delta": 1,
+			"native_canvas": {
+				"draws": 384,
+				"primitives": 5956
+			},
+			"outside_exact": true,
+			"palette": "spacecraft_blue",
+			"passed": true,
+			"settled_coverage": 10,
+			"settled_max_delta": 1,
+			"states": [
+				2,
+				0,
+				1,
+				2,
+				0,
+				2,
+				0,
+				0,
+				0,
+				0
+			]
+		},
+		{
+			"actual": true,
+			"candidate_canvas": {
+				"draws": 320,
+				"primitives": 5616
+			},
+			"context": "deselected",
+			"first_coverage": 10,
+			"first_max_delta": 1,
+			"native_canvas": {
+				"draws": 368,
+				"primitives": 5706
+			},
+			"outside_exact": true,
+			"palette": "spacecraft_blue",
+			"passed": true,
+			"settled_coverage": 10,
+			"settled_max_delta": 1,
+			"states": [
+				0,
+				0,
+				0,
+				2,
+				0,
+				0,
+				0,
+				0,
+				0,
+				0
+			]
+		},
+		{
+			"actual": false,
+			"candidate_canvas": {
+				"draws": 320,
+				"primitives": 5614
+			},
+			"context": "deselected",
+			"first_coverage": 10,
+			"first_max_delta": 1,
+			"native_canvas": {
+				"draws": 368,
+				"primitives": 5704
+			},
+			"outside_exact": true,
+			"palette": "spacecraft_blue",
+			"passed": true,
+			"settled_coverage": 10,
+			"settled_max_delta": 1,
+			"states": [
+				0,
+				0,
+				0,
+				0,
+				0,
+				0,
+				0,
+				0,
+				0,
+				0
+			]
+		},
+		{
+			"actual": false,
+			"candidate_canvas": {
+				"draws": 320,
+				"primitives": 5614
+			},
+			"context": "deselected",
+			"first_coverage": 10,
+			"first_max_delta": 1,
+			"native_canvas": {
+				"draws": 368,
+				"primitives": 5704
+			},
+			"outside_exact": true,
+			"palette": "spacecraft_blue",
+			"passed": true,
+			"settled_coverage": 10,
+			"settled_max_delta": 1,
+			"states": [
+				0,
+				0,
+				0,
+				0,
+				0,
+				2,
+				0,
+				0,
+				0,
+				0
+			]
+		},
+		{
+			"actual": false,
+			"candidate_canvas": {
+				"draws": 320,
+				"primitives": 5624
+			},
+			"context": "deselected",
+			"first_coverage": 10,
+			"first_max_delta": 1,
+			"native_canvas": {
+				"draws": 368,
+				"primitives": 5714
+			},
+			"outside_exact": true,
+			"palette": "spacecraft_blue",
+			"passed": true,
+			"settled_coverage": 10,
+			"settled_max_delta": 1,
+			"states": [
+				1,
+				1,
+				1,
+				1,
+				1,
+				0,
+				0,
+				0,
+				0,
+				0
+			]
+		},
+		{
+			"actual": false,
+			"candidate_canvas": {
+				"draws": 320,
+				"primitives": 5624
+			},
+			"context": "deselected",
+			"first_coverage": 10,
+			"first_max_delta": 1,
+			"native_canvas": {
+				"draws": 368,
+				"primitives": 5714
+			},
+			"outside_exact": true,
+			"palette": "spacecraft_blue",
+			"passed": true,
+			"settled_coverage": 10,
+			"settled_max_delta": 1,
+			"states": [
+				1,
+				1,
+				1,
+				1,
+				1,
+				2,
+				0,
+				0,
+				0,
+				0
+			]
+		},
+		{
+			"actual": false,
+			"candidate_canvas": {
+				"draws": 320,
+				"primitives": 5624
+			},
+			"context": "deselected",
+			"first_coverage": 10,
+			"first_max_delta": 1,
+			"native_canvas": {
+				"draws": 368,
+				"primitives": 5714
+			},
+			"outside_exact": true,
+			"palette": "spacecraft_blue",
+			"passed": true,
+			"settled_coverage": 10,
+			"settled_max_delta": 1,
+			"states": [
+				2,
+				2,
+				2,
+				2,
+				2,
+				0,
+				0,
+				0,
+				0,
+				0
+			]
+		},
+		{
+			"actual": false,
+			"candidate_canvas": {
+				"draws": 320,
+				"primitives": 5624
+			},
+			"context": "deselected",
+			"first_coverage": 10,
+			"first_max_delta": 1,
+			"native_canvas": {
+				"draws": 368,
+				"primitives": 5714
+			},
+			"outside_exact": true,
+			"palette": "spacecraft_blue",
+			"passed": true,
+			"settled_coverage": 10,
+			"settled_max_delta": 1,
+			"states": [
+				2,
+				2,
+				2,
+				2,
+				2,
+				2,
+				0,
+				0,
+				0,
+				0
+			]
+		},
+		{
+			"actual": false,
+			"candidate_canvas": {
+				"draws": 320,
+				"primitives": 5620
+			},
+			"context": "deselected",
+			"first_coverage": 10,
+			"first_max_delta": 1,
+			"native_canvas": {
+				"draws": 368,
+				"primitives": 5710
+			},
+			"outside_exact": true,
+			"palette": "spacecraft_blue",
+			"passed": true,
+			"settled_coverage": 10,
+			"settled_max_delta": 1,
+			"states": [
+				0,
+				1,
+				2,
+				0,
+				1,
+				0,
+				0,
+				0,
+				0,
+				0
+			]
+		},
+		{
+			"actual": false,
+			"candidate_canvas": {
+				"draws": 320,
+				"primitives": 5620
+			},
+			"context": "deselected",
+			"first_coverage": 10,
+			"first_max_delta": 1,
+			"native_canvas": {
+				"draws": 368,
+				"primitives": 5710
+			},
+			"outside_exact": true,
+			"palette": "spacecraft_blue",
+			"passed": true,
+			"settled_coverage": 10,
+			"settled_max_delta": 1,
+			"states": [
+				0,
+				1,
+				2,
+				0,
+				1,
+				2,
+				0,
+				0,
+				0,
+				0
+			]
+		},
+		{
+			"actual": false,
+			"candidate_canvas": {
+				"draws": 320,
+				"primitives": 5622
+			},
+			"context": "deselected",
+			"first_coverage": 10,
+			"first_max_delta": 1,
+			"native_canvas": {
+				"draws": 368,
+				"primitives": 5712
+			},
+			"outside_exact": true,
+			"palette": "spacecraft_blue",
+			"passed": true,
+			"settled_coverage": 10,
+			"settled_max_delta": 1,
+			"states": [
+				1,
+				2,
+				0,
+				1,
+				2,
+				0,
+				0,
+				0,
+				0,
+				0
+			]
+		},
+		{
+			"actual": false,
+			"candidate_canvas": {
+				"draws": 320,
+				"primitives": 5622
+			},
+			"context": "deselected",
+			"first_coverage": 10,
+			"first_max_delta": 1,
+			"native_canvas": {
+				"draws": 368,
+				"primitives": 5712
+			},
+			"outside_exact": true,
+			"palette": "spacecraft_blue",
+			"passed": true,
+			"settled_coverage": 10,
+			"settled_max_delta": 1,
+			"states": [
+				1,
+				2,
+				0,
+				1,
+				2,
+				2,
+				0,
+				0,
+				0,
+				0
+			]
+		},
+		{
+			"actual": false,
+			"candidate_canvas": {
+				"draws": 320,
+				"primitives": 5620
+			},
+			"context": "deselected",
+			"first_coverage": 10,
+			"first_max_delta": 1,
+			"native_canvas": {
+				"draws": 368,
+				"primitives": 5710
+			},
+			"outside_exact": true,
+			"palette": "spacecraft_blue",
+			"passed": true,
+			"settled_coverage": 10,
+			"settled_max_delta": 1,
+			"states": [
+				2,
+				0,
+				1,
+				2,
+				0,
+				0,
+				0,
+				0,
+				0,
+				0
+			]
+		},
+		{
+			"actual": false,
+			"candidate_canvas": {
+				"draws": 320,
+				"primitives": 5620
+			},
+			"context": "deselected",
+			"first_coverage": 10,
+			"first_max_delta": 1,
+			"native_canvas": {
+				"draws": 368,
+				"primitives": 5710
+			},
+			"outside_exact": true,
+			"palette": "spacecraft_blue",
+			"passed": true,
+			"settled_coverage": 10,
+			"settled_max_delta": 1,
+			"states": [
+				2,
+				0,
+				1,
+				2,
+				0,
+				2,
+				0,
+				0,
+				0,
+				0
+			]
+		},
+		{
+			"actual": true,
+			"candidate_canvas": {
+				"draws": 330,
+				"primitives": 5790
+			},
+			"context": "assign_sat",
+			"first_coverage": 10,
+			"first_max_delta": 1,
+			"native_canvas": {
+				"draws": 378,
+				"primitives": 5880
+			},
+			"outside_exact": true,
+			"palette": "spacecraft_blue",
+			"passed": true,
+			"settled_coverage": 10,
+			"settled_max_delta": 1,
+			"states": [
+				0,
+				0,
+				0,
+				2,
+				0,
+				0,
+				0,
+				0,
+				0,
+				0
+			]
+		},
+		{
+			"actual": false,
+			"candidate_canvas": {
+				"draws": 330,
+				"primitives": 5788
+			},
+			"context": "assign_sat",
+			"first_coverage": 10,
+			"first_max_delta": 1,
+			"native_canvas": {
+				"draws": 378,
+				"primitives": 5878
+			},
+			"outside_exact": true,
+			"palette": "spacecraft_blue",
+			"passed": true,
+			"settled_coverage": 10,
+			"settled_max_delta": 1,
+			"states": [
+				0,
+				0,
+				0,
+				0,
+				0,
+				0,
+				0,
+				0,
+				0,
+				0
+			]
+		},
+		{
+			"actual": false,
+			"candidate_canvas": {
+				"draws": 330,
+				"primitives": 5788
+			},
+			"context": "assign_sat",
+			"first_coverage": 10,
+			"first_max_delta": 1,
+			"native_canvas": {
+				"draws": 378,
+				"primitives": 5878
+			},
+			"outside_exact": true,
+			"palette": "spacecraft_blue",
+			"passed": true,
+			"settled_coverage": 10,
+			"settled_max_delta": 1,
+			"states": [
+				0,
+				0,
+				0,
+				0,
+				0,
+				2,
+				0,
+				0,
+				0,
+				0
+			]
+		},
+		{
+			"actual": false,
+			"candidate_canvas": {
+				"draws": 330,
+				"primitives": 5798
+			},
+			"context": "assign_sat",
+			"first_coverage": 10,
+			"first_max_delta": 1,
+			"native_canvas": {
+				"draws": 378,
+				"primitives": 5888
+			},
+			"outside_exact": true,
+			"palette": "spacecraft_blue",
+			"passed": true,
+			"settled_coverage": 10,
+			"settled_max_delta": 1,
+			"states": [
+				1,
+				1,
+				1,
+				1,
+				1,
+				0,
+				0,
+				0,
+				0,
+				0
+			]
+		},
+		{
+			"actual": false,
+			"candidate_canvas": {
+				"draws": 330,
+				"primitives": 5798
+			},
+			"context": "assign_sat",
+			"first_coverage": 10,
+			"first_max_delta": 1,
+			"native_canvas": {
+				"draws": 378,
+				"primitives": 5888
+			},
+			"outside_exact": true,
+			"palette": "spacecraft_blue",
+			"passed": true,
+			"settled_coverage": 10,
+			"settled_max_delta": 1,
+			"states": [
+				1,
+				1,
+				1,
+				1,
+				1,
+				2,
+				0,
+				0,
+				0,
+				0
+			]
+		},
+		{
+			"actual": false,
+			"candidate_canvas": {
+				"draws": 330,
+				"primitives": 5798
+			},
+			"context": "assign_sat",
+			"first_coverage": 10,
+			"first_max_delta": 1,
+			"native_canvas": {
+				"draws": 378,
+				"primitives": 5888
+			},
+			"outside_exact": true,
+			"palette": "spacecraft_blue",
+			"passed": true,
+			"settled_coverage": 10,
+			"settled_max_delta": 1,
+			"states": [
+				2,
+				2,
+				2,
+				2,
+				2,
+				0,
+				0,
+				0,
+				0,
+				0
+			]
+		},
+		{
+			"actual": false,
+			"candidate_canvas": {
+				"draws": 330,
+				"primitives": 5798
+			},
+			"context": "assign_sat",
+			"first_coverage": 10,
+			"first_max_delta": 1,
+			"native_canvas": {
+				"draws": 378,
+				"primitives": 5888
+			},
+			"outside_exact": true,
+			"palette": "spacecraft_blue",
+			"passed": true,
+			"settled_coverage": 10,
+			"settled_max_delta": 1,
+			"states": [
+				2,
+				2,
+				2,
+				2,
+				2,
+				2,
+				0,
+				0,
+				0,
+				0
+			]
+		},
+		{
+			"actual": false,
+			"candidate_canvas": {
+				"draws": 330,
+				"primitives": 5794
+			},
+			"context": "assign_sat",
+			"first_coverage": 10,
+			"first_max_delta": 1,
+			"native_canvas": {
+				"draws": 378,
+				"primitives": 5884
+			},
+			"outside_exact": true,
+			"palette": "spacecraft_blue",
+			"passed": true,
+			"settled_coverage": 10,
+			"settled_max_delta": 1,
+			"states": [
+				0,
+				1,
+				2,
+				0,
+				1,
+				0,
+				0,
+				0,
+				0,
+				0
+			]
+		},
+		{
+			"actual": false,
+			"candidate_canvas": {
+				"draws": 330,
+				"primitives": 5794
+			},
+			"context": "assign_sat",
+			"first_coverage": 10,
+			"first_max_delta": 1,
+			"native_canvas": {
+				"draws": 378,
+				"primitives": 5884
+			},
+			"outside_exact": true,
+			"palette": "spacecraft_blue",
+			"passed": true,
+			"settled_coverage": 10,
+			"settled_max_delta": 1,
+			"states": [
+				0,
+				1,
+				2,
+				0,
+				1,
+				2,
+				0,
+				0,
+				0,
+				0
+			]
+		},
+		{
+			"actual": false,
+			"candidate_canvas": {
+				"draws": 330,
+				"primitives": 5796
+			},
+			"context": "assign_sat",
+			"first_coverage": 10,
+			"first_max_delta": 1,
+			"native_canvas": {
+				"draws": 378,
+				"primitives": 5886
+			},
+			"outside_exact": true,
+			"palette": "spacecraft_blue",
+			"passed": true,
+			"settled_coverage": 10,
+			"settled_max_delta": 1,
+			"states": [
+				1,
+				2,
+				0,
+				1,
+				2,
+				0,
+				0,
+				0,
+				0,
+				0
+			]
+		},
+		{
+			"actual": false,
+			"candidate_canvas": {
+				"draws": 330,
+				"primitives": 5796
+			},
+			"context": "assign_sat",
+			"first_coverage": 10,
+			"first_max_delta": 1,
+			"native_canvas": {
+				"draws": 378,
+				"primitives": 5886
+			},
+			"outside_exact": true,
+			"palette": "spacecraft_blue",
+			"passed": true,
+			"settled_coverage": 10,
+			"settled_max_delta": 1,
+			"states": [
+				1,
+				2,
+				0,
+				1,
+				2,
+				2,
+				0,
+				0,
+				0,
+				0
+			]
+		},
+		{
+			"actual": false,
+			"candidate_canvas": {
+				"draws": 330,
+				"primitives": 5794
+			},
+			"context": "assign_sat",
+			"first_coverage": 10,
+			"first_max_delta": 1,
+			"native_canvas": {
+				"draws": 378,
+				"primitives": 5884
+			},
+			"outside_exact": true,
+			"palette": "spacecraft_blue",
+			"passed": true,
+			"settled_coverage": 10,
+			"settled_max_delta": 1,
+			"states": [
+				2,
+				0,
+				1,
+				2,
+				0,
+				0,
+				0,
+				0,
+				0,
+				0
+			]
+		},
+		{
+			"actual": false,
+			"candidate_canvas": {
+				"draws": 330,
+				"primitives": 5794
+			},
+			"context": "assign_sat",
+			"first_coverage": 10,
+			"first_max_delta": 1,
+			"native_canvas": {
+				"draws": 378,
+				"primitives": 5884
+			},
+			"outside_exact": true,
+			"palette": "spacecraft_blue",
+			"passed": true,
+			"settled_coverage": 10,
+			"settled_max_delta": 1,
+			"states": [
+				2,
+				0,
+				1,
+				2,
+				0,
+				2,
+				0,
+				0,
+				0,
+				0
+			]
+		},
+		{
+			"actual": true,
+			"candidate_canvas": {
+				"draws": 330,
+				"primitives": 6168
+			},
+			"context": "assign_vhf",
+			"first_coverage": 10,
+			"first_max_delta": 1,
+			"native_canvas": {
+				"draws": 378,
+				"primitives": 6258
+			},
+			"outside_exact": true,
+			"palette": "spacecraft_blue",
+			"passed": true,
+			"settled_coverage": 10,
+			"settled_max_delta": 1,
+			"states": [
+				0,
+				0,
+				0,
+				2,
+				0,
+				0,
+				0,
+				0,
+				0,
+				0
+			]
+		},
+		{
+			"actual": false,
+			"candidate_canvas": {
+				"draws": 330,
+				"primitives": 6166
+			},
+			"context": "assign_vhf",
+			"first_coverage": 10,
+			"first_max_delta": 1,
+			"native_canvas": {
+				"draws": 378,
+				"primitives": 6256
+			},
+			"outside_exact": true,
+			"palette": "spacecraft_blue",
+			"passed": true,
+			"settled_coverage": 10,
+			"settled_max_delta": 1,
+			"states": [
+				0,
+				0,
+				0,
+				0,
+				0,
+				0,
+				0,
+				0,
+				0,
+				0
+			]
+		},
+		{
+			"actual": false,
+			"candidate_canvas": {
+				"draws": 330,
+				"primitives": 6166
+			},
+			"context": "assign_vhf",
+			"first_coverage": 10,
+			"first_max_delta": 1,
+			"native_canvas": {
+				"draws": 378,
+				"primitives": 6256
+			},
+			"outside_exact": true,
+			"palette": "spacecraft_blue",
+			"passed": true,
+			"settled_coverage": 10,
+			"settled_max_delta": 1,
+			"states": [
+				0,
+				0,
+				0,
+				0,
+				0,
+				2,
+				0,
+				0,
+				0,
+				0
+			]
+		},
+		{
+			"actual": false,
+			"candidate_canvas": {
+				"draws": 330,
+				"primitives": 6176
+			},
+			"context": "assign_vhf",
+			"first_coverage": 10,
+			"first_max_delta": 1,
+			"native_canvas": {
+				"draws": 378,
+				"primitives": 6266
+			},
+			"outside_exact": true,
+			"palette": "spacecraft_blue",
+			"passed": true,
+			"settled_coverage": 10,
+			"settled_max_delta": 1,
+			"states": [
+				1,
+				1,
+				1,
+				1,
+				1,
+				0,
+				0,
+				0,
+				0,
+				0
+			]
+		},
+		{
+			"actual": false,
+			"candidate_canvas": {
+				"draws": 330,
+				"primitives": 6176
+			},
+			"context": "assign_vhf",
+			"first_coverage": 10,
+			"first_max_delta": 1,
+			"native_canvas": {
+				"draws": 378,
+				"primitives": 6266
+			},
+			"outside_exact": true,
+			"palette": "spacecraft_blue",
+			"passed": true,
+			"settled_coverage": 10,
+			"settled_max_delta": 1,
+			"states": [
+				1,
+				1,
+				1,
+				1,
+				1,
+				2,
+				0,
+				0,
+				0,
+				0
+			]
+		},
+		{
+			"actual": false,
+			"candidate_canvas": {
+				"draws": 330,
+				"primitives": 6176
+			},
+			"context": "assign_vhf",
+			"first_coverage": 10,
+			"first_max_delta": 1,
+			"native_canvas": {
+				"draws": 378,
+				"primitives": 6266
+			},
+			"outside_exact": true,
+			"palette": "spacecraft_blue",
+			"passed": true,
+			"settled_coverage": 10,
+			"settled_max_delta": 1,
+			"states": [
+				2,
+				2,
+				2,
+				2,
+				2,
+				0,
+				0,
+				0,
+				0,
+				0
+			]
+		},
+		{
+			"actual": false,
+			"candidate_canvas": {
+				"draws": 330,
+				"primitives": 6176
+			},
+			"context": "assign_vhf",
+			"first_coverage": 10,
+			"first_max_delta": 1,
+			"native_canvas": {
+				"draws": 378,
+				"primitives": 6266
+			},
+			"outside_exact": true,
+			"palette": "spacecraft_blue",
+			"passed": true,
+			"settled_coverage": 10,
+			"settled_max_delta": 1,
+			"states": [
+				2,
+				2,
+				2,
+				2,
+				2,
+				2,
+				0,
+				0,
+				0,
+				0
+			]
+		},
+		{
+			"actual": false,
+			"candidate_canvas": {
+				"draws": 330,
+				"primitives": 6172
+			},
+			"context": "assign_vhf",
+			"first_coverage": 10,
+			"first_max_delta": 1,
+			"native_canvas": {
+				"draws": 378,
+				"primitives": 6262
+			},
+			"outside_exact": true,
+			"palette": "spacecraft_blue",
+			"passed": true,
+			"settled_coverage": 10,
+			"settled_max_delta": 1,
+			"states": [
+				0,
+				1,
+				2,
+				0,
+				1,
+				0,
+				0,
+				0,
+				0,
+				0
+			]
+		},
+		{
+			"actual": false,
+			"candidate_canvas": {
+				"draws": 330,
+				"primitives": 6172
+			},
+			"context": "assign_vhf",
+			"first_coverage": 10,
+			"first_max_delta": 1,
+			"native_canvas": {
+				"draws": 378,
+				"primitives": 6262
+			},
+			"outside_exact": true,
+			"palette": "spacecraft_blue",
+			"passed": true,
+			"settled_coverage": 10,
+			"settled_max_delta": 1,
+			"states": [
+				0,
+				1,
+				2,
+				0,
+				1,
+				2,
+				0,
+				0,
+				0,
+				0
+			]
+		},
+		{
+			"actual": false,
+			"candidate_canvas": {
+				"draws": 330,
+				"primitives": 6174
+			},
+			"context": "assign_vhf",
+			"first_coverage": 10,
+			"first_max_delta": 1,
+			"native_canvas": {
+				"draws": 378,
+				"primitives": 6264
+			},
+			"outside_exact": true,
+			"palette": "spacecraft_blue",
+			"passed": true,
+			"settled_coverage": 10,
+			"settled_max_delta": 1,
+			"states": [
+				1,
+				2,
+				0,
+				1,
+				2,
+				0,
+				0,
+				0,
+				0,
+				0
+			]
+		},
+		{
+			"actual": false,
+			"candidate_canvas": {
+				"draws": 330,
+				"primitives": 6174
+			},
+			"context": "assign_vhf",
+			"first_coverage": 10,
+			"first_max_delta": 1,
+			"native_canvas": {
+				"draws": 378,
+				"primitives": 6264
+			},
+			"outside_exact": true,
+			"palette": "spacecraft_blue",
+			"passed": true,
+			"settled_coverage": 10,
+			"settled_max_delta": 1,
+			"states": [
+				1,
+				2,
+				0,
+				1,
+				2,
+				2,
+				0,
+				0,
+				0,
+				0
+			]
+		},
+		{
+			"actual": false,
+			"candidate_canvas": {
+				"draws": 330,
+				"primitives": 6172
+			},
+			"context": "assign_vhf",
+			"first_coverage": 10,
+			"first_max_delta": 1,
+			"native_canvas": {
+				"draws": 378,
+				"primitives": 6262
+			},
+			"outside_exact": true,
+			"palette": "spacecraft_blue",
+			"passed": true,
+			"settled_coverage": 10,
+			"settled_max_delta": 1,
+			"states": [
+				2,
+				0,
+				1,
+				2,
+				0,
+				0,
+				0,
+				0,
+				0,
+				0
+			]
+		},
+		{
+			"actual": false,
+			"candidate_canvas": {
+				"draws": 330,
+				"primitives": 6172
+			},
+			"context": "assign_vhf",
+			"first_coverage": 10,
+			"first_max_delta": 1,
+			"native_canvas": {
+				"draws": 378,
+				"primitives": 6262
+			},
+			"outside_exact": true,
+			"palette": "spacecraft_blue",
+			"passed": true,
+			"settled_coverage": 10,
+			"settled_max_delta": 1,
+			"states": [
+				2,
+				0,
+				1,
+				2,
+				0,
+				2,
+				0,
+				0,
+				0,
+				0
+			]
+		},
+		{
+			"actual": true,
+			"candidate_canvas": {
+				"draws": 341,
+				"primitives": 5888
+			},
+			"context": "long_range",
+			"first_coverage": 10,
+			"first_max_delta": 1,
+			"native_canvas": {
+				"draws": 389,
+				"primitives": 5978
+			},
+			"outside_exact": true,
+			"palette": "spacecraft_blue",
+			"passed": true,
+			"settled_coverage": 10,
+			"settled_max_delta": 1,
+			"states": [
+				0,
+				0,
+				0,
+				2,
+				0,
+				2,
+				0,
+				0,
+				0,
+				0
+			]
+		},
+		{
+			"actual": false,
+			"candidate_canvas": {
+				"draws": 341,
+				"primitives": 5886
+			},
+			"context": "long_range",
+			"first_coverage": 10,
+			"first_max_delta": 1,
+			"native_canvas": {
+				"draws": 389,
+				"primitives": 5976
+			},
+			"outside_exact": true,
+			"palette": "spacecraft_blue",
+			"passed": true,
+			"settled_coverage": 10,
+			"settled_max_delta": 1,
+			"states": [
+				0,
+				0,
+				0,
+				0,
+				0,
+				0,
+				0,
+				0,
+				0,
+				0
+			]
+		},
+		{
+			"actual": false,
+			"candidate_canvas": {
+				"draws": 341,
+				"primitives": 5886
+			},
+			"context": "long_range",
+			"first_coverage": 10,
+			"first_max_delta": 1,
+			"native_canvas": {
+				"draws": 389,
+				"primitives": 5976
+			},
+			"outside_exact": true,
+			"palette": "spacecraft_blue",
+			"passed": true,
+			"settled_coverage": 10,
+			"settled_max_delta": 1,
+			"states": [
+				0,
+				0,
+				0,
+				0,
+				0,
+				2,
+				0,
+				0,
+				0,
+				0
+			]
+		},
+		{
+			"actual": false,
+			"candidate_canvas": {
+				"draws": 341,
+				"primitives": 5896
+			},
+			"context": "long_range",
+			"first_coverage": 10,
+			"first_max_delta": 1,
+			"native_canvas": {
+				"draws": 389,
+				"primitives": 5986
+			},
+			"outside_exact": true,
+			"palette": "spacecraft_blue",
+			"passed": true,
+			"settled_coverage": 10,
+			"settled_max_delta": 1,
+			"states": [
+				1,
+				1,
+				1,
+				1,
+				1,
+				0,
+				0,
+				0,
+				0,
+				0
+			]
+		},
+		{
+			"actual": false,
+			"candidate_canvas": {
+				"draws": 341,
+				"primitives": 5896
+			},
+			"context": "long_range",
+			"first_coverage": 10,
+			"first_max_delta": 1,
+			"native_canvas": {
+				"draws": 389,
+				"primitives": 5986
+			},
+			"outside_exact": true,
+			"palette": "spacecraft_blue",
+			"passed": true,
+			"settled_coverage": 10,
+			"settled_max_delta": 1,
+			"states": [
+				1,
+				1,
+				1,
+				1,
+				1,
+				2,
+				0,
+				0,
+				0,
+				0
+			]
+		},
+		{
+			"actual": false,
+			"candidate_canvas": {
+				"draws": 341,
+				"primitives": 5896
+			},
+			"context": "long_range",
+			"first_coverage": 10,
+			"first_max_delta": 1,
+			"native_canvas": {
+				"draws": 389,
+				"primitives": 5986
+			},
+			"outside_exact": true,
+			"palette": "spacecraft_blue",
+			"passed": true,
+			"settled_coverage": 10,
+			"settled_max_delta": 1,
+			"states": [
+				2,
+				2,
+				2,
+				2,
+				2,
+				0,
+				0,
+				0,
+				0,
+				0
+			]
+		},
+		{
+			"actual": false,
+			"candidate_canvas": {
+				"draws": 341,
+				"primitives": 5896
+			},
+			"context": "long_range",
+			"first_coverage": 10,
+			"first_max_delta": 1,
+			"native_canvas": {
+				"draws": 389,
+				"primitives": 5986
+			},
+			"outside_exact": true,
+			"palette": "spacecraft_blue",
+			"passed": true,
+			"settled_coverage": 10,
+			"settled_max_delta": 1,
+			"states": [
+				2,
+				2,
+				2,
+				2,
+				2,
+				2,
+				0,
+				0,
+				0,
+				0
+			]
+		},
+		{
+			"actual": false,
+			"candidate_canvas": {
+				"draws": 341,
+				"primitives": 5892
+			},
+			"context": "long_range",
+			"first_coverage": 10,
+			"first_max_delta": 1,
+			"native_canvas": {
+				"draws": 389,
+				"primitives": 5982
+			},
+			"outside_exact": true,
+			"palette": "spacecraft_blue",
+			"passed": true,
+			"settled_coverage": 10,
+			"settled_max_delta": 1,
+			"states": [
+				0,
+				1,
+				2,
+				0,
+				1,
+				0,
+				0,
+				0,
+				0,
+				0
+			]
+		},
+		{
+			"actual": false,
+			"candidate_canvas": {
+				"draws": 341,
+				"primitives": 5892
+			},
+			"context": "long_range",
+			"first_coverage": 10,
+			"first_max_delta": 1,
+			"native_canvas": {
+				"draws": 389,
+				"primitives": 5982
+			},
+			"outside_exact": true,
+			"palette": "spacecraft_blue",
+			"passed": true,
+			"settled_coverage": 10,
+			"settled_max_delta": 1,
+			"states": [
+				0,
+				1,
+				2,
+				0,
+				1,
+				2,
+				0,
+				0,
+				0,
+				0
+			]
+		},
+		{
+			"actual": false,
+			"candidate_canvas": {
+				"draws": 341,
+				"primitives": 5894
+			},
+			"context": "long_range",
+			"first_coverage": 10,
+			"first_max_delta": 1,
+			"native_canvas": {
+				"draws": 389,
+				"primitives": 5984
+			},
+			"outside_exact": true,
+			"palette": "spacecraft_blue",
+			"passed": true,
+			"settled_coverage": 10,
+			"settled_max_delta": 1,
+			"states": [
+				1,
+				2,
+				0,
+				1,
+				2,
+				0,
+				0,
+				0,
+				0,
+				0
+			]
+		},
+		{
+			"actual": false,
+			"candidate_canvas": {
+				"draws": 341,
+				"primitives": 5894
+			},
+			"context": "long_range",
+			"first_coverage": 10,
+			"first_max_delta": 1,
+			"native_canvas": {
+				"draws": 389,
+				"primitives": 5984
+			},
+			"outside_exact": true,
+			"palette": "spacecraft_blue",
+			"passed": true,
+			"settled_coverage": 10,
+			"settled_max_delta": 1,
+			"states": [
+				1,
+				2,
+				0,
+				1,
+				2,
+				2,
+				0,
+				0,
+				0,
+				0
+			]
+		},
+		{
+			"actual": false,
+			"candidate_canvas": {
+				"draws": 341,
+				"primitives": 5892
+			},
+			"context": "long_range",
+			"first_coverage": 10,
+			"first_max_delta": 1,
+			"native_canvas": {
+				"draws": 389,
+				"primitives": 5982
+			},
+			"outside_exact": true,
+			"palette": "spacecraft_blue",
+			"passed": true,
+			"settled_coverage": 10,
+			"settled_max_delta": 1,
+			"states": [
+				2,
+				0,
+				1,
+				2,
+				0,
+				0,
+				0,
+				0,
+				0,
+				0
+			]
+		},
+		{
+			"actual": false,
+			"candidate_canvas": {
+				"draws": 341,
+				"primitives": 5892
+			},
+			"context": "long_range",
+			"first_coverage": 10,
+			"first_max_delta": 1,
+			"native_canvas": {
+				"draws": 389,
+				"primitives": 5982
+			},
+			"outside_exact": true,
+			"palette": "spacecraft_blue",
+			"passed": true,
+			"settled_coverage": 10,
+			"settled_max_delta": 1,
+			"states": [
+				2,
+				0,
+				1,
+				2,
+				0,
+				2,
+				0,
+				0,
+				0,
+				0
+			]
+		},
+		{
+			"actual": true,
+			"candidate_canvas": {
+				"draws": 335,
+				"primitives": 6004
+			},
+			"context": "assign_lr",
+			"first_coverage": 10,
+			"first_max_delta": 1,
+			"native_canvas": {
+				"draws": 383,
+				"primitives": 6094
+			},
+			"outside_exact": true,
+			"palette": "spacecraft_blue",
+			"passed": true,
+			"settled_coverage": 10,
+			"settled_max_delta": 1,
+			"states": [
+				0,
+				0,
+				0,
+				2,
+				0,
+				2,
+				0,
+				0,
+				0,
+				0
+			]
+		},
+		{
+			"actual": false,
+			"candidate_canvas": {
+				"draws": 335,
+				"primitives": 6002
+			},
+			"context": "assign_lr",
+			"first_coverage": 10,
+			"first_max_delta": 1,
+			"native_canvas": {
+				"draws": 383,
+				"primitives": 6092
+			},
+			"outside_exact": true,
+			"palette": "spacecraft_blue",
+			"passed": true,
+			"settled_coverage": 10,
+			"settled_max_delta": 1,
+			"states": [
+				0,
+				0,
+				0,
+				0,
+				0,
+				0,
+				0,
+				0,
+				0,
+				0
+			]
+		},
+		{
+			"actual": false,
+			"candidate_canvas": {
+				"draws": 335,
+				"primitives": 6002
+			},
+			"context": "assign_lr",
+			"first_coverage": 10,
+			"first_max_delta": 1,
+			"native_canvas": {
+				"draws": 383,
+				"primitives": 6092
+			},
+			"outside_exact": true,
+			"palette": "spacecraft_blue",
+			"passed": true,
+			"settled_coverage": 10,
+			"settled_max_delta": 1,
+			"states": [
+				0,
+				0,
+				0,
+				0,
+				0,
+				2,
+				0,
+				0,
+				0,
+				0
+			]
+		},
+		{
+			"actual": false,
+			"candidate_canvas": {
+				"draws": 335,
+				"primitives": 6012
+			},
+			"context": "assign_lr",
+			"first_coverage": 10,
+			"first_max_delta": 1,
+			"native_canvas": {
+				"draws": 383,
+				"primitives": 6102
+			},
+			"outside_exact": true,
+			"palette": "spacecraft_blue",
+			"passed": true,
+			"settled_coverage": 10,
+			"settled_max_delta": 1,
+			"states": [
+				1,
+				1,
+				1,
+				1,
+				1,
+				0,
+				0,
+				0,
+				0,
+				0
+			]
+		},
+		{
+			"actual": false,
+			"candidate_canvas": {
+				"draws": 335,
+				"primitives": 6012
+			},
+			"context": "assign_lr",
+			"first_coverage": 10,
+			"first_max_delta": 1,
+			"native_canvas": {
+				"draws": 383,
+				"primitives": 6102
+			},
+			"outside_exact": true,
+			"palette": "spacecraft_blue",
+			"passed": true,
+			"settled_coverage": 10,
+			"settled_max_delta": 1,
+			"states": [
+				1,
+				1,
+				1,
+				1,
+				1,
+				2,
+				0,
+				0,
+				0,
+				0
+			]
+		},
+		{
+			"actual": false,
+			"candidate_canvas": {
+				"draws": 335,
+				"primitives": 6012
+			},
+			"context": "assign_lr",
+			"first_coverage": 10,
+			"first_max_delta": 1,
+			"native_canvas": {
+				"draws": 383,
+				"primitives": 6102
+			},
+			"outside_exact": true,
+			"palette": "spacecraft_blue",
+			"passed": true,
+			"settled_coverage": 10,
+			"settled_max_delta": 1,
+			"states": [
+				2,
+				2,
+				2,
+				2,
+				2,
+				0,
+				0,
+				0,
+				0,
+				0
+			]
+		},
+		{
+			"actual": false,
+			"candidate_canvas": {
+				"draws": 335,
+				"primitives": 6012
+			},
+			"context": "assign_lr",
+			"first_coverage": 10,
+			"first_max_delta": 1,
+			"native_canvas": {
+				"draws": 383,
+				"primitives": 6102
+			},
+			"outside_exact": true,
+			"palette": "spacecraft_blue",
+			"passed": true,
+			"settled_coverage": 10,
+			"settled_max_delta": 1,
+			"states": [
+				2,
+				2,
+				2,
+				2,
+				2,
+				2,
+				0,
+				0,
+				0,
+				0
+			]
+		},
+		{
+			"actual": false,
+			"candidate_canvas": {
+				"draws": 335,
+				"primitives": 6008
+			},
+			"context": "assign_lr",
+			"first_coverage": 10,
+			"first_max_delta": 1,
+			"native_canvas": {
+				"draws": 383,
+				"primitives": 6098
+			},
+			"outside_exact": true,
+			"palette": "spacecraft_blue",
+			"passed": true,
+			"settled_coverage": 10,
+			"settled_max_delta": 1,
+			"states": [
+				0,
+				1,
+				2,
+				0,
+				1,
+				0,
+				0,
+				0,
+				0,
+				0
+			]
+		},
+		{
+			"actual": false,
+			"candidate_canvas": {
+				"draws": 335,
+				"primitives": 6008
+			},
+			"context": "assign_lr",
+			"first_coverage": 10,
+			"first_max_delta": 1,
+			"native_canvas": {
+				"draws": 383,
+				"primitives": 6098
+			},
+			"outside_exact": true,
+			"palette": "spacecraft_blue",
+			"passed": true,
+			"settled_coverage": 10,
+			"settled_max_delta": 1,
+			"states": [
+				0,
+				1,
+				2,
+				0,
+				1,
+				2,
+				0,
+				0,
+				0,
+				0
+			]
+		},
+		{
+			"actual": false,
+			"candidate_canvas": {
+				"draws": 335,
+				"primitives": 6010
+			},
+			"context": "assign_lr",
+			"first_coverage": 10,
+			"first_max_delta": 1,
+			"native_canvas": {
+				"draws": 383,
+				"primitives": 6100
+			},
+			"outside_exact": true,
+			"palette": "spacecraft_blue",
+			"passed": true,
+			"settled_coverage": 10,
+			"settled_max_delta": 1,
+			"states": [
+				1,
+				2,
+				0,
+				1,
+				2,
+				0,
+				0,
+				0,
+				0,
+				0
+			]
+		},
+		{
+			"actual": false,
+			"candidate_canvas": {
+				"draws": 335,
+				"primitives": 6010
+			},
+			"context": "assign_lr",
+			"first_coverage": 10,
+			"first_max_delta": 1,
+			"native_canvas": {
+				"draws": 383,
+				"primitives": 6100
+			},
+			"outside_exact": true,
+			"palette": "spacecraft_blue",
+			"passed": true,
+			"settled_coverage": 10,
+			"settled_max_delta": 1,
+			"states": [
+				1,
+				2,
+				0,
+				1,
+				2,
+				2,
+				0,
+				0,
+				0,
+				0
+			]
+		},
+		{
+			"actual": false,
+			"candidate_canvas": {
+				"draws": 335,
+				"primitives": 6008
+			},
+			"context": "assign_lr",
+			"first_coverage": 10,
+			"first_max_delta": 1,
+			"native_canvas": {
+				"draws": 383,
+				"primitives": 6098
+			},
+			"outside_exact": true,
+			"palette": "spacecraft_blue",
+			"passed": true,
+			"settled_coverage": 10,
+			"settled_max_delta": 1,
+			"states": [
+				2,
+				0,
+				1,
+				2,
+				0,
+				0,
+				0,
+				0,
+				0,
+				0
+			]
+		},
+		{
+			"actual": false,
+			"candidate_canvas": {
+				"draws": 335,
+				"primitives": 6008
+			},
+			"context": "assign_lr",
+			"first_coverage": 10,
+			"first_max_delta": 1,
+			"native_canvas": {
+				"draws": 383,
+				"primitives": 6098
+			},
+			"outside_exact": true,
+			"palette": "spacecraft_blue",
+			"passed": true,
+			"settled_coverage": 10,
+			"settled_max_delta": 1,
+			"states": [
+				2,
+				0,
+				1,
+				2,
+				0,
+				2,
+				0,
+				0,
+				0,
+				0
+			]
+		},
+		{
+			"actual": true,
+			"candidate_canvas": {
+				"draws": 330,
+				"primitives": 5580
+			},
+			"context": "rack_off",
+			"first_coverage": 10,
+			"first_max_delta": 1,
+			"native_canvas": {
+				"draws": 378,
+				"primitives": 5670
+			},
+			"outside_exact": true,
+			"palette": "spacecraft_blue",
+			"passed": true,
+			"settled_coverage": 10,
+			"settled_max_delta": 1,
+			"states": [
+				0,
+				0,
+				0,
+				2,
+				0,
+				0,
+				0,
+				0,
+				0,
+				0
+			]
+		},
+		{
+			"actual": false,
+			"candidate_canvas": {
+				"draws": 330,
+				"primitives": 5578
+			},
+			"context": "rack_off",
+			"first_coverage": 10,
+			"first_max_delta": 1,
+			"native_canvas": {
+				"draws": 378,
+				"primitives": 5668
+			},
+			"outside_exact": true,
+			"palette": "spacecraft_blue",
+			"passed": true,
+			"settled_coverage": 10,
+			"settled_max_delta": 1,
+			"states": [
+				0,
+				0,
+				0,
+				0,
+				0,
+				0,
+				0,
+				0,
+				0,
+				0
+			]
+		},
+		{
+			"actual": false,
+			"candidate_canvas": {
+				"draws": 330,
+				"primitives": 5578
+			},
+			"context": "rack_off",
+			"first_coverage": 10,
+			"first_max_delta": 1,
+			"native_canvas": {
+				"draws": 378,
+				"primitives": 5668
+			},
+			"outside_exact": true,
+			"palette": "spacecraft_blue",
+			"passed": true,
+			"settled_coverage": 10,
+			"settled_max_delta": 1,
+			"states": [
+				0,
+				0,
+				0,
+				0,
+				0,
+				2,
+				0,
+				0,
+				0,
+				0
+			]
+		},
+		{
+			"actual": false,
+			"candidate_canvas": {
+				"draws": 330,
+				"primitives": 5588
+			},
+			"context": "rack_off",
+			"first_coverage": 10,
+			"first_max_delta": 1,
+			"native_canvas": {
+				"draws": 378,
+				"primitives": 5678
+			},
+			"outside_exact": true,
+			"palette": "spacecraft_blue",
+			"passed": true,
+			"settled_coverage": 10,
+			"settled_max_delta": 1,
+			"states": [
+				1,
+				1,
+				1,
+				1,
+				1,
+				0,
+				0,
+				0,
+				0,
+				0
+			]
+		},
+		{
+			"actual": false,
+			"candidate_canvas": {
+				"draws": 330,
+				"primitives": 5588
+			},
+			"context": "rack_off",
+			"first_coverage": 10,
+			"first_max_delta": 1,
+			"native_canvas": {
+				"draws": 378,
+				"primitives": 5678
+			},
+			"outside_exact": true,
+			"palette": "spacecraft_blue",
+			"passed": true,
+			"settled_coverage": 10,
+			"settled_max_delta": 1,
+			"states": [
+				1,
+				1,
+				1,
+				1,
+				1,
+				2,
+				0,
+				0,
+				0,
+				0
+			]
+		},
+		{
+			"actual": false,
+			"candidate_canvas": {
+				"draws": 330,
+				"primitives": 5588
+			},
+			"context": "rack_off",
+			"first_coverage": 10,
+			"first_max_delta": 1,
+			"native_canvas": {
+				"draws": 378,
+				"primitives": 5678
+			},
+			"outside_exact": true,
+			"palette": "spacecraft_blue",
+			"passed": true,
+			"settled_coverage": 10,
+			"settled_max_delta": 1,
+			"states": [
+				2,
+				2,
+				2,
+				2,
+				2,
+				0,
+				0,
+				0,
+				0,
+				0
+			]
+		},
+		{
+			"actual": false,
+			"candidate_canvas": {
+				"draws": 330,
+				"primitives": 5588
+			},
+			"context": "rack_off",
+			"first_coverage": 10,
+			"first_max_delta": 1,
+			"native_canvas": {
+				"draws": 378,
+				"primitives": 5678
+			},
+			"outside_exact": true,
+			"palette": "spacecraft_blue",
+			"passed": true,
+			"settled_coverage": 10,
+			"settled_max_delta": 1,
+			"states": [
+				2,
+				2,
+				2,
+				2,
+				2,
+				2,
+				0,
+				0,
+				0,
+				0
+			]
+		},
+		{
+			"actual": false,
+			"candidate_canvas": {
+				"draws": 330,
+				"primitives": 5584
+			},
+			"context": "rack_off",
+			"first_coverage": 10,
+			"first_max_delta": 1,
+			"native_canvas": {
+				"draws": 378,
+				"primitives": 5674
+			},
+			"outside_exact": true,
+			"palette": "spacecraft_blue",
+			"passed": true,
+			"settled_coverage": 10,
+			"settled_max_delta": 1,
+			"states": [
+				0,
+				1,
+				2,
+				0,
+				1,
+				0,
+				0,
+				0,
+				0,
+				0
+			]
+		},
+		{
+			"actual": false,
+			"candidate_canvas": {
+				"draws": 330,
+				"primitives": 5584
+			},
+			"context": "rack_off",
+			"first_coverage": 10,
+			"first_max_delta": 1,
+			"native_canvas": {
+				"draws": 378,
+				"primitives": 5674
+			},
+			"outside_exact": true,
+			"palette": "spacecraft_blue",
+			"passed": true,
+			"settled_coverage": 10,
+			"settled_max_delta": 1,
+			"states": [
+				0,
+				1,
+				2,
+				0,
+				1,
+				2,
+				0,
+				0,
+				0,
+				0
+			]
+		},
+		{
+			"actual": false,
+			"candidate_canvas": {
+				"draws": 330,
+				"primitives": 5586
+			},
+			"context": "rack_off",
+			"first_coverage": 10,
+			"first_max_delta": 1,
+			"native_canvas": {
+				"draws": 378,
+				"primitives": 5676
+			},
+			"outside_exact": true,
+			"palette": "spacecraft_blue",
+			"passed": true,
+			"settled_coverage": 10,
+			"settled_max_delta": 1,
+			"states": [
+				1,
+				2,
+				0,
+				1,
+				2,
+				0,
+				0,
+				0,
+				0,
+				0
+			]
+		},
+		{
+			"actual": false,
+			"candidate_canvas": {
+				"draws": 330,
+				"primitives": 5586
+			},
+			"context": "rack_off",
+			"first_coverage": 10,
+			"first_max_delta": 1,
+			"native_canvas": {
+				"draws": 378,
+				"primitives": 5676
+			},
+			"outside_exact": true,
+			"palette": "spacecraft_blue",
+			"passed": true,
+			"settled_coverage": 10,
+			"settled_max_delta": 1,
+			"states": [
+				1,
+				2,
+				0,
+				1,
+				2,
+				2,
+				0,
+				0,
+				0,
+				0
+			]
+		},
+		{
+			"actual": false,
+			"candidate_canvas": {
+				"draws": 330,
+				"primitives": 5584
+			},
+			"context": "rack_off",
+			"first_coverage": 10,
+			"first_max_delta": 1,
+			"native_canvas": {
+				"draws": 378,
+				"primitives": 5674
+			},
+			"outside_exact": true,
+			"palette": "spacecraft_blue",
+			"passed": true,
+			"settled_coverage": 10,
+			"settled_max_delta": 1,
+			"states": [
+				2,
+				0,
+				1,
+				2,
+				0,
+				0,
+				0,
+				0,
+				0,
+				0
+			]
+		},
+		{
+			"actual": false,
+			"candidate_canvas": {
+				"draws": 330,
+				"primitives": 5584
+			},
+			"context": "rack_off",
+			"first_coverage": 10,
+			"first_max_delta": 1,
+			"native_canvas": {
+				"draws": 378,
+				"primitives": 5674
+			},
+			"outside_exact": true,
+			"palette": "spacecraft_blue",
+			"passed": true,
+			"settled_coverage": 10,
+			"settled_max_delta": 1,
+			"states": [
+				2,
+				0,
+				1,
+				2,
+				0,
+				2,
+				0,
+				0,
+				0,
+				0
+			]
+		},
+		{
+			"actual": true,
+			"candidate_canvas": {
+				"draws": 336,
+				"primitives": 5862
+			},
+			"context": "standard",
+			"first_coverage": 10,
+			"first_max_delta": 1,
+			"native_canvas": {
+				"draws": 384,
+				"primitives": 5952
+			},
+			"outside_exact": true,
+			"palette": "avionics_white",
+			"passed": true,
+			"settled_coverage": 10,
+			"settled_max_delta": 1,
+			"states": [
+				0,
+				0,
+				0,
+				2,
+				0,
+				0,
+				0,
+				0,
+				0,
+				0
+			]
+		},
+		{
+			"actual": false,
+			"candidate_canvas": {
+				"draws": 336,
+				"primitives": 5860
+			},
+			"context": "standard",
+			"first_coverage": 10,
+			"first_max_delta": 1,
+			"native_canvas": {
+				"draws": 384,
+				"primitives": 5950
+			},
+			"outside_exact": true,
+			"palette": "avionics_white",
+			"passed": true,
+			"settled_coverage": 10,
+			"settled_max_delta": 1,
+			"states": [
+				0,
+				0,
+				0,
+				0,
+				0,
+				0,
+				0,
+				0,
+				0,
+				0
+			]
+		},
+		{
+			"actual": false,
+			"candidate_canvas": {
+				"draws": 336,
+				"primitives": 5860
+			},
+			"context": "standard",
+			"first_coverage": 10,
+			"first_max_delta": 1,
+			"native_canvas": {
+				"draws": 384,
+				"primitives": 5950
+			},
+			"outside_exact": true,
+			"palette": "avionics_white",
+			"passed": true,
+			"settled_coverage": 10,
+			"settled_max_delta": 1,
+			"states": [
+				0,
+				0,
+				0,
+				0,
+				0,
+				2,
+				0,
+				0,
+				0,
+				0
+			]
+		},
+		{
+			"actual": false,
+			"candidate_canvas": {
+				"draws": 336,
+				"primitives": 5870
+			},
+			"context": "standard",
+			"first_coverage": 10,
+			"first_max_delta": 1,
+			"native_canvas": {
+				"draws": 384,
+				"primitives": 5960
+			},
+			"outside_exact": true,
+			"palette": "avionics_white",
+			"passed": true,
+			"settled_coverage": 10,
+			"settled_max_delta": 1,
+			"states": [
+				1,
+				1,
+				1,
+				1,
+				1,
+				0,
+				0,
+				0,
+				0,
+				0
+			]
+		},
+		{
+			"actual": false,
+			"candidate_canvas": {
+				"draws": 336,
+				"primitives": 5870
+			},
+			"context": "standard",
+			"first_coverage": 10,
+			"first_max_delta": 1,
+			"native_canvas": {
+				"draws": 384,
+				"primitives": 5960
+			},
+			"outside_exact": true,
+			"palette": "avionics_white",
+			"passed": true,
+			"settled_coverage": 10,
+			"settled_max_delta": 1,
+			"states": [
+				1,
+				1,
+				1,
+				1,
+				1,
+				2,
+				0,
+				0,
+				0,
+				0
+			]
+		},
+		{
+			"actual": false,
+			"candidate_canvas": {
+				"draws": 336,
+				"primitives": 5870
+			},
+			"context": "standard",
+			"first_coverage": 10,
+			"first_max_delta": 1,
+			"native_canvas": {
+				"draws": 384,
+				"primitives": 5960
+			},
+			"outside_exact": true,
+			"palette": "avionics_white",
+			"passed": true,
+			"settled_coverage": 10,
+			"settled_max_delta": 1,
+			"states": [
+				2,
+				2,
+				2,
+				2,
+				2,
+				0,
+				0,
+				0,
+				0,
+				0
+			]
+		},
+		{
+			"actual": false,
+			"candidate_canvas": {
+				"draws": 336,
+				"primitives": 5870
+			},
+			"context": "standard",
+			"first_coverage": 10,
+			"first_max_delta": 1,
+			"native_canvas": {
+				"draws": 384,
+				"primitives": 5960
+			},
+			"outside_exact": true,
+			"palette": "avionics_white",
+			"passed": true,
+			"settled_coverage": 10,
+			"settled_max_delta": 1,
+			"states": [
+				2,
+				2,
+				2,
+				2,
+				2,
+				2,
+				0,
+				0,
+				0,
+				0
+			]
+		},
+		{
+			"actual": false,
+			"candidate_canvas": {
+				"draws": 336,
+				"primitives": 5866
+			},
+			"context": "standard",
+			"first_coverage": 10,
+			"first_max_delta": 1,
+			"native_canvas": {
+				"draws": 384,
+				"primitives": 5956
+			},
+			"outside_exact": true,
+			"palette": "avionics_white",
+			"passed": true,
+			"settled_coverage": 10,
+			"settled_max_delta": 1,
+			"states": [
+				0,
+				1,
+				2,
+				0,
+				1,
+				0,
+				0,
+				0,
+				0,
+				0
+			]
+		},
+		{
+			"actual": false,
+			"candidate_canvas": {
+				"draws": 336,
+				"primitives": 5866
+			},
+			"context": "standard",
+			"first_coverage": 10,
+			"first_max_delta": 1,
+			"native_canvas": {
+				"draws": 384,
+				"primitives": 5956
+			},
+			"outside_exact": true,
+			"palette": "avionics_white",
+			"passed": true,
+			"settled_coverage": 10,
+			"settled_max_delta": 1,
+			"states": [
+				0,
+				1,
+				2,
+				0,
+				1,
+				2,
+				0,
+				0,
+				0,
+				0
+			]
+		},
+		{
+			"actual": false,
+			"candidate_canvas": {
+				"draws": 336,
+				"primitives": 5868
+			},
+			"context": "standard",
+			"first_coverage": 10,
+			"first_max_delta": 1,
+			"native_canvas": {
+				"draws": 384,
+				"primitives": 5958
+			},
+			"outside_exact": true,
+			"palette": "avionics_white",
+			"passed": true,
+			"settled_coverage": 10,
+			"settled_max_delta": 1,
+			"states": [
+				1,
+				2,
+				0,
+				1,
+				2,
+				0,
+				0,
+				0,
+				0,
+				0
+			]
+		},
+		{
+			"actual": false,
+			"candidate_canvas": {
+				"draws": 336,
+				"primitives": 5868
+			},
+			"context": "standard",
+			"first_coverage": 10,
+			"first_max_delta": 1,
+			"native_canvas": {
+				"draws": 384,
+				"primitives": 5958
+			},
+			"outside_exact": true,
+			"palette": "avionics_white",
+			"passed": true,
+			"settled_coverage": 10,
+			"settled_max_delta": 1,
+			"states": [
+				1,
+				2,
+				0,
+				1,
+				2,
+				2,
+				0,
+				0,
+				0,
+				0
+			]
+		},
+		{
+			"actual": false,
+			"candidate_canvas": {
+				"draws": 336,
+				"primitives": 5866
+			},
+			"context": "standard",
+			"first_coverage": 10,
+			"first_max_delta": 1,
+			"native_canvas": {
+				"draws": 384,
+				"primitives": 5956
+			},
+			"outside_exact": true,
+			"palette": "avionics_white",
+			"passed": true,
+			"settled_coverage": 10,
+			"settled_max_delta": 1,
+			"states": [
+				2,
+				0,
+				1,
+				2,
+				0,
+				0,
+				0,
+				0,
+				0,
+				0
+			]
+		},
+		{
+			"actual": false,
+			"candidate_canvas": {
+				"draws": 336,
+				"primitives": 5866
+			},
+			"context": "standard",
+			"first_coverage": 10,
+			"first_max_delta": 1,
+			"native_canvas": {
+				"draws": 384,
+				"primitives": 5956
+			},
+			"outside_exact": true,
+			"palette": "avionics_white",
+			"passed": true,
+			"settled_coverage": 10,
+			"settled_max_delta": 1,
+			"states": [
+				2,
+				0,
+				1,
+				2,
+				0,
+				2,
+				0,
+				0,
+				0,
+				0
+			]
+		},
+		{
+			"actual": true,
+			"candidate_canvas": {
+				"draws": 320,
+				"primitives": 5616
+			},
+			"context": "deselected",
+			"first_coverage": 10,
+			"first_max_delta": 1,
+			"native_canvas": {
+				"draws": 368,
+				"primitives": 5706
+			},
+			"outside_exact": true,
+			"palette": "avionics_white",
+			"passed": true,
+			"settled_coverage": 10,
+			"settled_max_delta": 1,
+			"states": [
+				0,
+				0,
+				0,
+				2,
+				0,
+				0,
+				0,
+				0,
+				0,
+				0
+			]
+		},
+		{
+			"actual": false,
+			"candidate_canvas": {
+				"draws": 320,
+				"primitives": 5614
+			},
+			"context": "deselected",
+			"first_coverage": 10,
+			"first_max_delta": 1,
+			"native_canvas": {
+				"draws": 368,
+				"primitives": 5704
+			},
+			"outside_exact": true,
+			"palette": "avionics_white",
+			"passed": true,
+			"settled_coverage": 10,
+			"settled_max_delta": 1,
+			"states": [
+				0,
+				0,
+				0,
+				0,
+				0,
+				0,
+				0,
+				0,
+				0,
+				0
+			]
+		},
+		{
+			"actual": false,
+			"candidate_canvas": {
+				"draws": 320,
+				"primitives": 5614
+			},
+			"context": "deselected",
+			"first_coverage": 10,
+			"first_max_delta": 1,
+			"native_canvas": {
+				"draws": 368,
+				"primitives": 5704
+			},
+			"outside_exact": true,
+			"palette": "avionics_white",
+			"passed": true,
+			"settled_coverage": 10,
+			"settled_max_delta": 1,
+			"states": [
+				0,
+				0,
+				0,
+				0,
+				0,
+				2,
+				0,
+				0,
+				0,
+				0
+			]
+		},
+		{
+			"actual": false,
+			"candidate_canvas": {
+				"draws": 320,
+				"primitives": 5624
+			},
+			"context": "deselected",
+			"first_coverage": 10,
+			"first_max_delta": 1,
+			"native_canvas": {
+				"draws": 368,
+				"primitives": 5714
+			},
+			"outside_exact": true,
+			"palette": "avionics_white",
+			"passed": true,
+			"settled_coverage": 10,
+			"settled_max_delta": 1,
+			"states": [
+				1,
+				1,
+				1,
+				1,
+				1,
+				0,
+				0,
+				0,
+				0,
+				0
+			]
+		},
+		{
+			"actual": false,
+			"candidate_canvas": {
+				"draws": 320,
+				"primitives": 5624
+			},
+			"context": "deselected",
+			"first_coverage": 10,
+			"first_max_delta": 1,
+			"native_canvas": {
+				"draws": 368,
+				"primitives": 5714
+			},
+			"outside_exact": true,
+			"palette": "avionics_white",
+			"passed": true,
+			"settled_coverage": 10,
+			"settled_max_delta": 1,
+			"states": [
+				1,
+				1,
+				1,
+				1,
+				1,
+				2,
+				0,
+				0,
+				0,
+				0
+			]
+		},
+		{
+			"actual": false,
+			"candidate_canvas": {
+				"draws": 320,
+				"primitives": 5624
+			},
+			"context": "deselected",
+			"first_coverage": 10,
+			"first_max_delta": 1,
+			"native_canvas": {
+				"draws": 368,
+				"primitives": 5714
+			},
+			"outside_exact": true,
+			"palette": "avionics_white",
+			"passed": true,
+			"settled_coverage": 10,
+			"settled_max_delta": 1,
+			"states": [
+				2,
+				2,
+				2,
+				2,
+				2,
+				0,
+				0,
+				0,
+				0,
+				0
+			]
+		},
+		{
+			"actual": false,
+			"candidate_canvas": {
+				"draws": 320,
+				"primitives": 5624
+			},
+			"context": "deselected",
+			"first_coverage": 10,
+			"first_max_delta": 1,
+			"native_canvas": {
+				"draws": 368,
+				"primitives": 5714
+			},
+			"outside_exact": true,
+			"palette": "avionics_white",
+			"passed": true,
+			"settled_coverage": 10,
+			"settled_max_delta": 1,
+			"states": [
+				2,
+				2,
+				2,
+				2,
+				2,
+				2,
+				0,
+				0,
+				0,
+				0
+			]
+		},
+		{
+			"actual": false,
+			"candidate_canvas": {
+				"draws": 320,
+				"primitives": 5620
+			},
+			"context": "deselected",
+			"first_coverage": 10,
+			"first_max_delta": 1,
+			"native_canvas": {
+				"draws": 368,
+				"primitives": 5710
+			},
+			"outside_exact": true,
+			"palette": "avionics_white",
+			"passed": true,
+			"settled_coverage": 10,
+			"settled_max_delta": 1,
+			"states": [
+				0,
+				1,
+				2,
+				0,
+				1,
+				0,
+				0,
+				0,
+				0,
+				0
+			]
+		},
+		{
+			"actual": false,
+			"candidate_canvas": {
+				"draws": 320,
+				"primitives": 5620
+			},
+			"context": "deselected",
+			"first_coverage": 10,
+			"first_max_delta": 1,
+			"native_canvas": {
+				"draws": 368,
+				"primitives": 5710
+			},
+			"outside_exact": true,
+			"palette": "avionics_white",
+			"passed": true,
+			"settled_coverage": 10,
+			"settled_max_delta": 1,
+			"states": [
+				0,
+				1,
+				2,
+				0,
+				1,
+				2,
+				0,
+				0,
+				0,
+				0
+			]
+		},
+		{
+			"actual": false,
+			"candidate_canvas": {
+				"draws": 320,
+				"primitives": 5622
+			},
+			"context": "deselected",
+			"first_coverage": 10,
+			"first_max_delta": 1,
+			"native_canvas": {
+				"draws": 368,
+				"primitives": 5712
+			},
+			"outside_exact": true,
+			"palette": "avionics_white",
+			"passed": true,
+			"settled_coverage": 10,
+			"settled_max_delta": 1,
+			"states": [
+				1,
+				2,
+				0,
+				1,
+				2,
+				0,
+				0,
+				0,
+				0,
+				0
+			]
+		},
+		{
+			"actual": false,
+			"candidate_canvas": {
+				"draws": 320,
+				"primitives": 5622
+			},
+			"context": "deselected",
+			"first_coverage": 10,
+			"first_max_delta": 1,
+			"native_canvas": {
+				"draws": 368,
+				"primitives": 5712
+			},
+			"outside_exact": true,
+			"palette": "avionics_white",
+			"passed": true,
+			"settled_coverage": 10,
+			"settled_max_delta": 1,
+			"states": [
+				1,
+				2,
+				0,
+				1,
+				2,
+				2,
+				0,
+				0,
+				0,
+				0
+			]
+		},
+		{
+			"actual": false,
+			"candidate_canvas": {
+				"draws": 320,
+				"primitives": 5620
+			},
+			"context": "deselected",
+			"first_coverage": 10,
+			"first_max_delta": 1,
+			"native_canvas": {
+				"draws": 368,
+				"primitives": 5710
+			},
+			"outside_exact": true,
+			"palette": "avionics_white",
+			"passed": true,
+			"settled_coverage": 10,
+			"settled_max_delta": 1,
+			"states": [
+				2,
+				0,
+				1,
+				2,
+				0,
+				0,
+				0,
+				0,
+				0,
+				0
+			]
+		},
+		{
+			"actual": false,
+			"candidate_canvas": {
+				"draws": 320,
+				"primitives": 5620
+			},
+			"context": "deselected",
+			"first_coverage": 10,
+			"first_max_delta": 1,
+			"native_canvas": {
+				"draws": 368,
+				"primitives": 5710
+			},
+			"outside_exact": true,
+			"palette": "avionics_white",
+			"passed": true,
+			"settled_coverage": 10,
+			"settled_max_delta": 1,
+			"states": [
+				2,
+				0,
+				1,
+				2,
+				0,
+				2,
+				0,
+				0,
+				0,
+				0
+			]
+		},
+		{
+			"actual": true,
+			"candidate_canvas": {
+				"draws": 330,
+				"primitives": 5790
+			},
+			"context": "assign_sat",
+			"first_coverage": 10,
+			"first_max_delta": 1,
+			"native_canvas": {
+				"draws": 378,
+				"primitives": 5880
+			},
+			"outside_exact": true,
+			"palette": "avionics_white",
+			"passed": true,
+			"settled_coverage": 10,
+			"settled_max_delta": 1,
+			"states": [
+				0,
+				0,
+				0,
+				2,
+				0,
+				0,
+				0,
+				0,
+				0,
+				0
+			]
+		},
+		{
+			"actual": false,
+			"candidate_canvas": {
+				"draws": 330,
+				"primitives": 5788
+			},
+			"context": "assign_sat",
+			"first_coverage": 10,
+			"first_max_delta": 1,
+			"native_canvas": {
+				"draws": 378,
+				"primitives": 5878
+			},
+			"outside_exact": true,
+			"palette": "avionics_white",
+			"passed": true,
+			"settled_coverage": 10,
+			"settled_max_delta": 1,
+			"states": [
+				0,
+				0,
+				0,
+				0,
+				0,
+				0,
+				0,
+				0,
+				0,
+				0
+			]
+		},
+		{
+			"actual": false,
+			"candidate_canvas": {
+				"draws": 330,
+				"primitives": 5788
+			},
+			"context": "assign_sat",
+			"first_coverage": 10,
+			"first_max_delta": 1,
+			"native_canvas": {
+				"draws": 378,
+				"primitives": 5878
+			},
+			"outside_exact": true,
+			"palette": "avionics_white",
+			"passed": true,
+			"settled_coverage": 10,
+			"settled_max_delta": 1,
+			"states": [
+				0,
+				0,
+				0,
+				0,
+				0,
+				2,
+				0,
+				0,
+				0,
+				0
+			]
+		},
+		{
+			"actual": false,
+			"candidate_canvas": {
+				"draws": 330,
+				"primitives": 5798
+			},
+			"context": "assign_sat",
+			"first_coverage": 10,
+			"first_max_delta": 1,
+			"native_canvas": {
+				"draws": 378,
+				"primitives": 5888
+			},
+			"outside_exact": true,
+			"palette": "avionics_white",
+			"passed": true,
+			"settled_coverage": 10,
+			"settled_max_delta": 1,
+			"states": [
+				1,
+				1,
+				1,
+				1,
+				1,
+				0,
+				0,
+				0,
+				0,
+				0
+			]
+		},
+		{
+			"actual": false,
+			"candidate_canvas": {
+				"draws": 330,
+				"primitives": 5798
+			},
+			"context": "assign_sat",
+			"first_coverage": 10,
+			"first_max_delta": 1,
+			"native_canvas": {
+				"draws": 378,
+				"primitives": 5888
+			},
+			"outside_exact": true,
+			"palette": "avionics_white",
+			"passed": true,
+			"settled_coverage": 10,
+			"settled_max_delta": 1,
+			"states": [
+				1,
+				1,
+				1,
+				1,
+				1,
+				2,
+				0,
+				0,
+				0,
+				0
+			]
+		},
+		{
+			"actual": false,
+			"candidate_canvas": {
+				"draws": 330,
+				"primitives": 5798
+			},
+			"context": "assign_sat",
+			"first_coverage": 10,
+			"first_max_delta": 1,
+			"native_canvas": {
+				"draws": 378,
+				"primitives": 5888
+			},
+			"outside_exact": true,
+			"palette": "avionics_white",
+			"passed": true,
+			"settled_coverage": 10,
+			"settled_max_delta": 1,
+			"states": [
+				2,
+				2,
+				2,
+				2,
+				2,
+				0,
+				0,
+				0,
+				0,
+				0
+			]
+		},
+		{
+			"actual": false,
+			"candidate_canvas": {
+				"draws": 330,
+				"primitives": 5798
+			},
+			"context": "assign_sat",
+			"first_coverage": 10,
+			"first_max_delta": 1,
+			"native_canvas": {
+				"draws": 378,
+				"primitives": 5888
+			},
+			"outside_exact": true,
+			"palette": "avionics_white",
+			"passed": true,
+			"settled_coverage": 10,
+			"settled_max_delta": 1,
+			"states": [
+				2,
+				2,
+				2,
+				2,
+				2,
+				2,
+				0,
+				0,
+				0,
+				0
+			]
+		},
+		{
+			"actual": false,
+			"candidate_canvas": {
+				"draws": 330,
+				"primitives": 5794
+			},
+			"context": "assign_sat",
+			"first_coverage": 10,
+			"first_max_delta": 1,
+			"native_canvas": {
+				"draws": 378,
+				"primitives": 5884
+			},
+			"outside_exact": true,
+			"palette": "avionics_white",
+			"passed": true,
+			"settled_coverage": 10,
+			"settled_max_delta": 1,
+			"states": [
+				0,
+				1,
+				2,
+				0,
+				1,
+				0,
+				0,
+				0,
+				0,
+				0
+			]
+		},
+		{
+			"actual": false,
+			"candidate_canvas": {
+				"draws": 330,
+				"primitives": 5794
+			},
+			"context": "assign_sat",
+			"first_coverage": 10,
+			"first_max_delta": 1,
+			"native_canvas": {
+				"draws": 378,
+				"primitives": 5884
+			},
+			"outside_exact": true,
+			"palette": "avionics_white",
+			"passed": true,
+			"settled_coverage": 10,
+			"settled_max_delta": 1,
+			"states": [
+				0,
+				1,
+				2,
+				0,
+				1,
+				2,
+				0,
+				0,
+				0,
+				0
+			]
+		},
+		{
+			"actual": false,
+			"candidate_canvas": {
+				"draws": 330,
+				"primitives": 5796
+			},
+			"context": "assign_sat",
+			"first_coverage": 10,
+			"first_max_delta": 1,
+			"native_canvas": {
+				"draws": 378,
+				"primitives": 5886
+			},
+			"outside_exact": true,
+			"palette": "avionics_white",
+			"passed": true,
+			"settled_coverage": 10,
+			"settled_max_delta": 1,
+			"states": [
+				1,
+				2,
+				0,
+				1,
+				2,
+				0,
+				0,
+				0,
+				0,
+				0
+			]
+		},
+		{
+			"actual": false,
+			"candidate_canvas": {
+				"draws": 330,
+				"primitives": 5796
+			},
+			"context": "assign_sat",
+			"first_coverage": 10,
+			"first_max_delta": 1,
+			"native_canvas": {
+				"draws": 378,
+				"primitives": 5886
+			},
+			"outside_exact": true,
+			"palette": "avionics_white",
+			"passed": true,
+			"settled_coverage": 10,
+			"settled_max_delta": 1,
+			"states": [
+				1,
+				2,
+				0,
+				1,
+				2,
+				2,
+				0,
+				0,
+				0,
+				0
+			]
+		},
+		{
+			"actual": false,
+			"candidate_canvas": {
+				"draws": 330,
+				"primitives": 5794
+			},
+			"context": "assign_sat",
+			"first_coverage": 10,
+			"first_max_delta": 1,
+			"native_canvas": {
+				"draws": 378,
+				"primitives": 5884
+			},
+			"outside_exact": true,
+			"palette": "avionics_white",
+			"passed": true,
+			"settled_coverage": 10,
+			"settled_max_delta": 1,
+			"states": [
+				2,
+				0,
+				1,
+				2,
+				0,
+				0,
+				0,
+				0,
+				0,
+				0
+			]
+		},
+		{
+			"actual": false,
+			"candidate_canvas": {
+				"draws": 330,
+				"primitives": 5794
+			},
+			"context": "assign_sat",
+			"first_coverage": 10,
+			"first_max_delta": 1,
+			"native_canvas": {
+				"draws": 378,
+				"primitives": 5884
+			},
+			"outside_exact": true,
+			"palette": "avionics_white",
+			"passed": true,
+			"settled_coverage": 10,
+			"settled_max_delta": 1,
+			"states": [
+				2,
+				0,
+				1,
+				2,
+				0,
+				2,
+				0,
+				0,
+				0,
+				0
+			]
+		},
+		{
+			"actual": true,
+			"candidate_canvas": {
+				"draws": 330,
+				"primitives": 6168
+			},
+			"context": "assign_vhf",
+			"first_coverage": 10,
+			"first_max_delta": 1,
+			"native_canvas": {
+				"draws": 378,
+				"primitives": 6258
+			},
+			"outside_exact": true,
+			"palette": "avionics_white",
+			"passed": true,
+			"settled_coverage": 10,
+			"settled_max_delta": 1,
+			"states": [
+				0,
+				0,
+				0,
+				2,
+				0,
+				0,
+				0,
+				0,
+				0,
+				0
+			]
+		},
+		{
+			"actual": false,
+			"candidate_canvas": {
+				"draws": 330,
+				"primitives": 6166
+			},
+			"context": "assign_vhf",
+			"first_coverage": 10,
+			"first_max_delta": 1,
+			"native_canvas": {
+				"draws": 378,
+				"primitives": 6256
+			},
+			"outside_exact": true,
+			"palette": "avionics_white",
+			"passed": true,
+			"settled_coverage": 10,
+			"settled_max_delta": 1,
+			"states": [
+				0,
+				0,
+				0,
+				0,
+				0,
+				0,
+				0,
+				0,
+				0,
+				0
+			]
+		},
+		{
+			"actual": false,
+			"candidate_canvas": {
+				"draws": 330,
+				"primitives": 6166
+			},
+			"context": "assign_vhf",
+			"first_coverage": 10,
+			"first_max_delta": 1,
+			"native_canvas": {
+				"draws": 378,
+				"primitives": 6256
+			},
+			"outside_exact": true,
+			"palette": "avionics_white",
+			"passed": true,
+			"settled_coverage": 10,
+			"settled_max_delta": 1,
+			"states": [
+				0,
+				0,
+				0,
+				0,
+				0,
+				2,
+				0,
+				0,
+				0,
+				0
+			]
+		},
+		{
+			"actual": false,
+			"candidate_canvas": {
+				"draws": 330,
+				"primitives": 6176
+			},
+			"context": "assign_vhf",
+			"first_coverage": 10,
+			"first_max_delta": 1,
+			"native_canvas": {
+				"draws": 378,
+				"primitives": 6266
+			},
+			"outside_exact": true,
+			"palette": "avionics_white",
+			"passed": true,
+			"settled_coverage": 10,
+			"settled_max_delta": 1,
+			"states": [
+				1,
+				1,
+				1,
+				1,
+				1,
+				0,
+				0,
+				0,
+				0,
+				0
+			]
+		},
+		{
+			"actual": false,
+			"candidate_canvas": {
+				"draws": 330,
+				"primitives": 6176
+			},
+			"context": "assign_vhf",
+			"first_coverage": 10,
+			"first_max_delta": 1,
+			"native_canvas": {
+				"draws": 378,
+				"primitives": 6266
+			},
+			"outside_exact": true,
+			"palette": "avionics_white",
+			"passed": true,
+			"settled_coverage": 10,
+			"settled_max_delta": 1,
+			"states": [
+				1,
+				1,
+				1,
+				1,
+				1,
+				2,
+				0,
+				0,
+				0,
+				0
+			]
+		},
+		{
+			"actual": false,
+			"candidate_canvas": {
+				"draws": 330,
+				"primitives": 6176
+			},
+			"context": "assign_vhf",
+			"first_coverage": 10,
+			"first_max_delta": 1,
+			"native_canvas": {
+				"draws": 378,
+				"primitives": 6266
+			},
+			"outside_exact": true,
+			"palette": "avionics_white",
+			"passed": true,
+			"settled_coverage": 10,
+			"settled_max_delta": 1,
+			"states": [
+				2,
+				2,
+				2,
+				2,
+				2,
+				0,
+				0,
+				0,
+				0,
+				0
+			]
+		},
+		{
+			"actual": false,
+			"candidate_canvas": {
+				"draws": 330,
+				"primitives": 6176
+			},
+			"context": "assign_vhf",
+			"first_coverage": 10,
+			"first_max_delta": 1,
+			"native_canvas": {
+				"draws": 378,
+				"primitives": 6266
+			},
+			"outside_exact": true,
+			"palette": "avionics_white",
+			"passed": true,
+			"settled_coverage": 10,
+			"settled_max_delta": 1,
+			"states": [
+				2,
+				2,
+				2,
+				2,
+				2,
+				2,
+				0,
+				0,
+				0,
+				0
+			]
+		},
+		{
+			"actual": false,
+			"candidate_canvas": {
+				"draws": 330,
+				"primitives": 6172
+			},
+			"context": "assign_vhf",
+			"first_coverage": 10,
+			"first_max_delta": 1,
+			"native_canvas": {
+				"draws": 378,
+				"primitives": 6262
+			},
+			"outside_exact": true,
+			"palette": "avionics_white",
+			"passed": true,
+			"settled_coverage": 10,
+			"settled_max_delta": 1,
+			"states": [
+				0,
+				1,
+				2,
+				0,
+				1,
+				0,
+				0,
+				0,
+				0,
+				0
+			]
+		},
+		{
+			"actual": false,
+			"candidate_canvas": {
+				"draws": 330,
+				"primitives": 6172
+			},
+			"context": "assign_vhf",
+			"first_coverage": 10,
+			"first_max_delta": 1,
+			"native_canvas": {
+				"draws": 378,
+				"primitives": 6262
+			},
+			"outside_exact": true,
+			"palette": "avionics_white",
+			"passed": true,
+			"settled_coverage": 10,
+			"settled_max_delta": 1,
+			"states": [
+				0,
+				1,
+				2,
+				0,
+				1,
+				2,
+				0,
+				0,
+				0,
+				0
+			]
+		},
+		{
+			"actual": false,
+			"candidate_canvas": {
+				"draws": 330,
+				"primitives": 6174
+			},
+			"context": "assign_vhf",
+			"first_coverage": 10,
+			"first_max_delta": 1,
+			"native_canvas": {
+				"draws": 378,
+				"primitives": 6264
+			},
+			"outside_exact": true,
+			"palette": "avionics_white",
+			"passed": true,
+			"settled_coverage": 10,
+			"settled_max_delta": 1,
+			"states": [
+				1,
+				2,
+				0,
+				1,
+				2,
+				0,
+				0,
+				0,
+				0,
+				0
+			]
+		},
+		{
+			"actual": false,
+			"candidate_canvas": {
+				"draws": 330,
+				"primitives": 6174
+			},
+			"context": "assign_vhf",
+			"first_coverage": 10,
+			"first_max_delta": 1,
+			"native_canvas": {
+				"draws": 378,
+				"primitives": 6264
+			},
+			"outside_exact": true,
+			"palette": "avionics_white",
+			"passed": true,
+			"settled_coverage": 10,
+			"settled_max_delta": 1,
+			"states": [
+				1,
+				2,
+				0,
+				1,
+				2,
+				2,
+				0,
+				0,
+				0,
+				0
+			]
+		},
+		{
+			"actual": false,
+			"candidate_canvas": {
+				"draws": 330,
+				"primitives": 6172
+			},
+			"context": "assign_vhf",
+			"first_coverage": 10,
+			"first_max_delta": 1,
+			"native_canvas": {
+				"draws": 378,
+				"primitives": 6262
+			},
+			"outside_exact": true,
+			"palette": "avionics_white",
+			"passed": true,
+			"settled_coverage": 10,
+			"settled_max_delta": 1,
+			"states": [
+				2,
+				0,
+				1,
+				2,
+				0,
+				0,
+				0,
+				0,
+				0,
+				0
+			]
+		},
+		{
+			"actual": false,
+			"candidate_canvas": {
+				"draws": 330,
+				"primitives": 6172
+			},
+			"context": "assign_vhf",
+			"first_coverage": 10,
+			"first_max_delta": 1,
+			"native_canvas": {
+				"draws": 378,
+				"primitives": 6262
+			},
+			"outside_exact": true,
+			"palette": "avionics_white",
+			"passed": true,
+			"settled_coverage": 10,
+			"settled_max_delta": 1,
+			"states": [
+				2,
+				0,
+				1,
+				2,
+				0,
+				2,
+				0,
+				0,
+				0,
+				0
+			]
+		},
+		{
+			"actual": true,
+			"candidate_canvas": {
+				"draws": 341,
+				"primitives": 5888
+			},
+			"context": "long_range",
+			"first_coverage": 10,
+			"first_max_delta": 1,
+			"native_canvas": {
+				"draws": 389,
+				"primitives": 5978
+			},
+			"outside_exact": true,
+			"palette": "avionics_white",
+			"passed": true,
+			"settled_coverage": 10,
+			"settled_max_delta": 1,
+			"states": [
+				0,
+				0,
+				0,
+				2,
+				0,
+				2,
+				0,
+				0,
+				0,
+				0
+			]
+		},
+		{
+			"actual": false,
+			"candidate_canvas": {
+				"draws": 341,
+				"primitives": 5886
+			},
+			"context": "long_range",
+			"first_coverage": 10,
+			"first_max_delta": 1,
+			"native_canvas": {
+				"draws": 389,
+				"primitives": 5976
+			},
+			"outside_exact": true,
+			"palette": "avionics_white",
+			"passed": true,
+			"settled_coverage": 10,
+			"settled_max_delta": 1,
+			"states": [
+				0,
+				0,
+				0,
+				0,
+				0,
+				0,
+				0,
+				0,
+				0,
+				0
+			]
+		},
+		{
+			"actual": false,
+			"candidate_canvas": {
+				"draws": 341,
+				"primitives": 5886
+			},
+			"context": "long_range",
+			"first_coverage": 10,
+			"first_max_delta": 1,
+			"native_canvas": {
+				"draws": 389,
+				"primitives": 5976
+			},
+			"outside_exact": true,
+			"palette": "avionics_white",
+			"passed": true,
+			"settled_coverage": 10,
+			"settled_max_delta": 1,
+			"states": [
+				0,
+				0,
+				0,
+				0,
+				0,
+				2,
+				0,
+				0,
+				0,
+				0
+			]
+		},
+		{
+			"actual": false,
+			"candidate_canvas": {
+				"draws": 341,
+				"primitives": 5896
+			},
+			"context": "long_range",
+			"first_coverage": 10,
+			"first_max_delta": 1,
+			"native_canvas": {
+				"draws": 389,
+				"primitives": 5986
+			},
+			"outside_exact": true,
+			"palette": "avionics_white",
+			"passed": true,
+			"settled_coverage": 10,
+			"settled_max_delta": 1,
+			"states": [
+				1,
+				1,
+				1,
+				1,
+				1,
+				0,
+				0,
+				0,
+				0,
+				0
+			]
+		},
+		{
+			"actual": false,
+			"candidate_canvas": {
+				"draws": 341,
+				"primitives": 5896
+			},
+			"context": "long_range",
+			"first_coverage": 10,
+			"first_max_delta": 1,
+			"native_canvas": {
+				"draws": 389,
+				"primitives": 5986
+			},
+			"outside_exact": true,
+			"palette": "avionics_white",
+			"passed": true,
+			"settled_coverage": 10,
+			"settled_max_delta": 1,
+			"states": [
+				1,
+				1,
+				1,
+				1,
+				1,
+				2,
+				0,
+				0,
+				0,
+				0
+			]
+		},
+		{
+			"actual": false,
+			"candidate_canvas": {
+				"draws": 341,
+				"primitives": 5896
+			},
+			"context": "long_range",
+			"first_coverage": 10,
+			"first_max_delta": 1,
+			"native_canvas": {
+				"draws": 389,
+				"primitives": 5986
+			},
+			"outside_exact": true,
+			"palette": "avionics_white",
+			"passed": true,
+			"settled_coverage": 10,
+			"settled_max_delta": 1,
+			"states": [
+				2,
+				2,
+				2,
+				2,
+				2,
+				0,
+				0,
+				0,
+				0,
+				0
+			]
+		},
+		{
+			"actual": false,
+			"candidate_canvas": {
+				"draws": 341,
+				"primitives": 5896
+			},
+			"context": "long_range",
+			"first_coverage": 10,
+			"first_max_delta": 1,
+			"native_canvas": {
+				"draws": 389,
+				"primitives": 5986
+			},
+			"outside_exact": true,
+			"palette": "avionics_white",
+			"passed": true,
+			"settled_coverage": 10,
+			"settled_max_delta": 1,
+			"states": [
+				2,
+				2,
+				2,
+				2,
+				2,
+				2,
+				0,
+				0,
+				0,
+				0
+			]
+		},
+		{
+			"actual": false,
+			"candidate_canvas": {
+				"draws": 341,
+				"primitives": 5892
+			},
+			"context": "long_range",
+			"first_coverage": 10,
+			"first_max_delta": 1,
+			"native_canvas": {
+				"draws": 389,
+				"primitives": 5982
+			},
+			"outside_exact": true,
+			"palette": "avionics_white",
+			"passed": true,
+			"settled_coverage": 10,
+			"settled_max_delta": 1,
+			"states": [
+				0,
+				1,
+				2,
+				0,
+				1,
+				0,
+				0,
+				0,
+				0,
+				0
+			]
+		},
+		{
+			"actual": false,
+			"candidate_canvas": {
+				"draws": 341,
+				"primitives": 5892
+			},
+			"context": "long_range",
+			"first_coverage": 10,
+			"first_max_delta": 1,
+			"native_canvas": {
+				"draws": 389,
+				"primitives": 5982
+			},
+			"outside_exact": true,
+			"palette": "avionics_white",
+			"passed": true,
+			"settled_coverage": 10,
+			"settled_max_delta": 1,
+			"states": [
+				0,
+				1,
+				2,
+				0,
+				1,
+				2,
+				0,
+				0,
+				0,
+				0
+			]
+		},
+		{
+			"actual": false,
+			"candidate_canvas": {
+				"draws": 341,
+				"primitives": 5894
+			},
+			"context": "long_range",
+			"first_coverage": 10,
+			"first_max_delta": 1,
+			"native_canvas": {
+				"draws": 389,
+				"primitives": 5984
+			},
+			"outside_exact": true,
+			"palette": "avionics_white",
+			"passed": true,
+			"settled_coverage": 10,
+			"settled_max_delta": 1,
+			"states": [
+				1,
+				2,
+				0,
+				1,
+				2,
+				0,
+				0,
+				0,
+				0,
+				0
+			]
+		},
+		{
+			"actual": false,
+			"candidate_canvas": {
+				"draws": 341,
+				"primitives": 5894
+			},
+			"context": "long_range",
+			"first_coverage": 10,
+			"first_max_delta": 1,
+			"native_canvas": {
+				"draws": 389,
+				"primitives": 5984
+			},
+			"outside_exact": true,
+			"palette": "avionics_white",
+			"passed": true,
+			"settled_coverage": 10,
+			"settled_max_delta": 1,
+			"states": [
+				1,
+				2,
+				0,
+				1,
+				2,
+				2,
+				0,
+				0,
+				0,
+				0
+			]
+		},
+		{
+			"actual": false,
+			"candidate_canvas": {
+				"draws": 341,
+				"primitives": 5892
+			},
+			"context": "long_range",
+			"first_coverage": 10,
+			"first_max_delta": 1,
+			"native_canvas": {
+				"draws": 389,
+				"primitives": 5982
+			},
+			"outside_exact": true,
+			"palette": "avionics_white",
+			"passed": true,
+			"settled_coverage": 10,
+			"settled_max_delta": 1,
+			"states": [
+				2,
+				0,
+				1,
+				2,
+				0,
+				0,
+				0,
+				0,
+				0,
+				0
+			]
+		},
+		{
+			"actual": false,
+			"candidate_canvas": {
+				"draws": 341,
+				"primitives": 5892
+			},
+			"context": "long_range",
+			"first_coverage": 10,
+			"first_max_delta": 1,
+			"native_canvas": {
+				"draws": 389,
+				"primitives": 5982
+			},
+			"outside_exact": true,
+			"palette": "avionics_white",
+			"passed": true,
+			"settled_coverage": 10,
+			"settled_max_delta": 1,
+			"states": [
+				2,
+				0,
+				1,
+				2,
+				0,
+				2,
+				0,
+				0,
+				0,
+				0
+			]
+		},
+		{
+			"actual": true,
+			"candidate_canvas": {
+				"draws": 335,
+				"primitives": 6004
+			},
+			"context": "assign_lr",
+			"first_coverage": 10,
+			"first_max_delta": 1,
+			"native_canvas": {
+				"draws": 383,
+				"primitives": 6094
+			},
+			"outside_exact": true,
+			"palette": "avionics_white",
+			"passed": true,
+			"settled_coverage": 10,
+			"settled_max_delta": 1,
+			"states": [
+				0,
+				0,
+				0,
+				2,
+				0,
+				2,
+				0,
+				0,
+				0,
+				0
+			]
+		},
+		{
+			"actual": false,
+			"candidate_canvas": {
+				"draws": 335,
+				"primitives": 6002
+			},
+			"context": "assign_lr",
+			"first_coverage": 10,
+			"first_max_delta": 1,
+			"native_canvas": {
+				"draws": 383,
+				"primitives": 6092
+			},
+			"outside_exact": true,
+			"palette": "avionics_white",
+			"passed": true,
+			"settled_coverage": 10,
+			"settled_max_delta": 1,
+			"states": [
+				0,
+				0,
+				0,
+				0,
+				0,
+				0,
+				0,
+				0,
+				0,
+				0
+			]
+		},
+		{
+			"actual": false,
+			"candidate_canvas": {
+				"draws": 335,
+				"primitives": 6002
+			},
+			"context": "assign_lr",
+			"first_coverage": 10,
+			"first_max_delta": 1,
+			"native_canvas": {
+				"draws": 383,
+				"primitives": 6092
+			},
+			"outside_exact": true,
+			"palette": "avionics_white",
+			"passed": true,
+			"settled_coverage": 10,
+			"settled_max_delta": 1,
+			"states": [
+				0,
+				0,
+				0,
+				0,
+				0,
+				2,
+				0,
+				0,
+				0,
+				0
+			]
+		},
+		{
+			"actual": false,
+			"candidate_canvas": {
+				"draws": 335,
+				"primitives": 6012
+			},
+			"context": "assign_lr",
+			"first_coverage": 10,
+			"first_max_delta": 1,
+			"native_canvas": {
+				"draws": 383,
+				"primitives": 6102
+			},
+			"outside_exact": true,
+			"palette": "avionics_white",
+			"passed": true,
+			"settled_coverage": 10,
+			"settled_max_delta": 1,
+			"states": [
+				1,
+				1,
+				1,
+				1,
+				1,
+				0,
+				0,
+				0,
+				0,
+				0
+			]
+		},
+		{
+			"actual": false,
+			"candidate_canvas": {
+				"draws": 335,
+				"primitives": 6012
+			},
+			"context": "assign_lr",
+			"first_coverage": 10,
+			"first_max_delta": 1,
+			"native_canvas": {
+				"draws": 383,
+				"primitives": 6102
+			},
+			"outside_exact": true,
+			"palette": "avionics_white",
+			"passed": true,
+			"settled_coverage": 10,
+			"settled_max_delta": 1,
+			"states": [
+				1,
+				1,
+				1,
+				1,
+				1,
+				2,
+				0,
+				0,
+				0,
+				0
+			]
+		},
+		{
+			"actual": false,
+			"candidate_canvas": {
+				"draws": 335,
+				"primitives": 6012
+			},
+			"context": "assign_lr",
+			"first_coverage": 10,
+			"first_max_delta": 1,
+			"native_canvas": {
+				"draws": 383,
+				"primitives": 6102
+			},
+			"outside_exact": true,
+			"palette": "avionics_white",
+			"passed": true,
+			"settled_coverage": 10,
+			"settled_max_delta": 1,
+			"states": [
+				2,
+				2,
+				2,
+				2,
+				2,
+				0,
+				0,
+				0,
+				0,
+				0
+			]
+		},
+		{
+			"actual": false,
+			"candidate_canvas": {
+				"draws": 335,
+				"primitives": 6012
+			},
+			"context": "assign_lr",
+			"first_coverage": 10,
+			"first_max_delta": 1,
+			"native_canvas": {
+				"draws": 383,
+				"primitives": 6102
+			},
+			"outside_exact": true,
+			"palette": "avionics_white",
+			"passed": true,
+			"settled_coverage": 10,
+			"settled_max_delta": 1,
+			"states": [
+				2,
+				2,
+				2,
+				2,
+				2,
+				2,
+				0,
+				0,
+				0,
+				0
+			]
+		},
+		{
+			"actual": false,
+			"candidate_canvas": {
+				"draws": 335,
+				"primitives": 6008
+			},
+			"context": "assign_lr",
+			"first_coverage": 10,
+			"first_max_delta": 1,
+			"native_canvas": {
+				"draws": 383,
+				"primitives": 6098
+			},
+			"outside_exact": true,
+			"palette": "avionics_white",
+			"passed": true,
+			"settled_coverage": 10,
+			"settled_max_delta": 1,
+			"states": [
+				0,
+				1,
+				2,
+				0,
+				1,
+				0,
+				0,
+				0,
+				0,
+				0
+			]
+		},
+		{
+			"actual": false,
+			"candidate_canvas": {
+				"draws": 335,
+				"primitives": 6008
+			},
+			"context": "assign_lr",
+			"first_coverage": 10,
+			"first_max_delta": 1,
+			"native_canvas": {
+				"draws": 383,
+				"primitives": 6098
+			},
+			"outside_exact": true,
+			"palette": "avionics_white",
+			"passed": true,
+			"settled_coverage": 10,
+			"settled_max_delta": 1,
+			"states": [
+				0,
+				1,
+				2,
+				0,
+				1,
+				2,
+				0,
+				0,
+				0,
+				0
+			]
+		},
+		{
+			"actual": false,
+			"candidate_canvas": {
+				"draws": 335,
+				"primitives": 6010
+			},
+			"context": "assign_lr",
+			"first_coverage": 10,
+			"first_max_delta": 1,
+			"native_canvas": {
+				"draws": 383,
+				"primitives": 6100
+			},
+			"outside_exact": true,
+			"palette": "avionics_white",
+			"passed": true,
+			"settled_coverage": 10,
+			"settled_max_delta": 1,
+			"states": [
+				1,
+				2,
+				0,
+				1,
+				2,
+				0,
+				0,
+				0,
+				0,
+				0
+			]
+		},
+		{
+			"actual": false,
+			"candidate_canvas": {
+				"draws": 335,
+				"primitives": 6010
+			},
+			"context": "assign_lr",
+			"first_coverage": 10,
+			"first_max_delta": 1,
+			"native_canvas": {
+				"draws": 383,
+				"primitives": 6100
+			},
+			"outside_exact": true,
+			"palette": "avionics_white",
+			"passed": true,
+			"settled_coverage": 10,
+			"settled_max_delta": 1,
+			"states": [
+				1,
+				2,
+				0,
+				1,
+				2,
+				2,
+				0,
+				0,
+				0,
+				0
+			]
+		},
+		{
+			"actual": false,
+			"candidate_canvas": {
+				"draws": 335,
+				"primitives": 6008
+			},
+			"context": "assign_lr",
+			"first_coverage": 10,
+			"first_max_delta": 1,
+			"native_canvas": {
+				"draws": 383,
+				"primitives": 6098
+			},
+			"outside_exact": true,
+			"palette": "avionics_white",
+			"passed": true,
+			"settled_coverage": 10,
+			"settled_max_delta": 1,
+			"states": [
+				2,
+				0,
+				1,
+				2,
+				0,
+				0,
+				0,
+				0,
+				0,
+				0
+			]
+		},
+		{
+			"actual": false,
+			"candidate_canvas": {
+				"draws": 335,
+				"primitives": 6008
+			},
+			"context": "assign_lr",
+			"first_coverage": 10,
+			"first_max_delta": 1,
+			"native_canvas": {
+				"draws": 383,
+				"primitives": 6098
+			},
+			"outside_exact": true,
+			"palette": "avionics_white",
+			"passed": true,
+			"settled_coverage": 10,
+			"settled_max_delta": 1,
+			"states": [
+				2,
+				0,
+				1,
+				2,
+				0,
+				2,
+				0,
+				0,
+				0,
+				0
+			]
+		},
+		{
+			"actual": true,
+			"candidate_canvas": {
+				"draws": 330,
+				"primitives": 5580
+			},
+			"context": "rack_off",
+			"first_coverage": 10,
+			"first_max_delta": 1,
+			"native_canvas": {
+				"draws": 378,
+				"primitives": 5670
+			},
+			"outside_exact": true,
+			"palette": "avionics_white",
+			"passed": true,
+			"settled_coverage": 10,
+			"settled_max_delta": 1,
+			"states": [
+				0,
+				0,
+				0,
+				2,
+				0,
+				0,
+				0,
+				0,
+				0,
+				0
+			]
+		},
+		{
+			"actual": false,
+			"candidate_canvas": {
+				"draws": 330,
+				"primitives": 5578
+			},
+			"context": "rack_off",
+			"first_coverage": 10,
+			"first_max_delta": 1,
+			"native_canvas": {
+				"draws": 378,
+				"primitives": 5668
+			},
+			"outside_exact": true,
+			"palette": "avionics_white",
+			"passed": true,
+			"settled_coverage": 10,
+			"settled_max_delta": 1,
+			"states": [
+				0,
+				0,
+				0,
+				0,
+				0,
+				0,
+				0,
+				0,
+				0,
+				0
+			]
+		},
+		{
+			"actual": false,
+			"candidate_canvas": {
+				"draws": 330,
+				"primitives": 5578
+			},
+			"context": "rack_off",
+			"first_coverage": 10,
+			"first_max_delta": 1,
+			"native_canvas": {
+				"draws": 378,
+				"primitives": 5668
+			},
+			"outside_exact": true,
+			"palette": "avionics_white",
+			"passed": true,
+			"settled_coverage": 10,
+			"settled_max_delta": 1,
+			"states": [
+				0,
+				0,
+				0,
+				0,
+				0,
+				2,
+				0,
+				0,
+				0,
+				0
+			]
+		},
+		{
+			"actual": false,
+			"candidate_canvas": {
+				"draws": 330,
+				"primitives": 5588
+			},
+			"context": "rack_off",
+			"first_coverage": 10,
+			"first_max_delta": 1,
+			"native_canvas": {
+				"draws": 378,
+				"primitives": 5678
+			},
+			"outside_exact": true,
+			"palette": "avionics_white",
+			"passed": true,
+			"settled_coverage": 10,
+			"settled_max_delta": 1,
+			"states": [
+				1,
+				1,
+				1,
+				1,
+				1,
+				0,
+				0,
+				0,
+				0,
+				0
+			]
+		},
+		{
+			"actual": false,
+			"candidate_canvas": {
+				"draws": 330,
+				"primitives": 5588
+			},
+			"context": "rack_off",
+			"first_coverage": 10,
+			"first_max_delta": 1,
+			"native_canvas": {
+				"draws": 378,
+				"primitives": 5678
+			},
+			"outside_exact": true,
+			"palette": "avionics_white",
+			"passed": true,
+			"settled_coverage": 10,
+			"settled_max_delta": 1,
+			"states": [
+				1,
+				1,
+				1,
+				1,
+				1,
+				2,
+				0,
+				0,
+				0,
+				0
+			]
+		},
+		{
+			"actual": false,
+			"candidate_canvas": {
+				"draws": 330,
+				"primitives": 5588
+			},
+			"context": "rack_off",
+			"first_coverage": 10,
+			"first_max_delta": 1,
+			"native_canvas": {
+				"draws": 378,
+				"primitives": 5678
+			},
+			"outside_exact": true,
+			"palette": "avionics_white",
+			"passed": true,
+			"settled_coverage": 10,
+			"settled_max_delta": 1,
+			"states": [
+				2,
+				2,
+				2,
+				2,
+				2,
+				0,
+				0,
+				0,
+				0,
+				0
+			]
+		},
+		{
+			"actual": false,
+			"candidate_canvas": {
+				"draws": 330,
+				"primitives": 5588
+			},
+			"context": "rack_off",
+			"first_coverage": 10,
+			"first_max_delta": 1,
+			"native_canvas": {
+				"draws": 378,
+				"primitives": 5678
+			},
+			"outside_exact": true,
+			"palette": "avionics_white",
+			"passed": true,
+			"settled_coverage": 10,
+			"settled_max_delta": 1,
+			"states": [
+				2,
+				2,
+				2,
+				2,
+				2,
+				2,
+				0,
+				0,
+				0,
+				0
+			]
+		},
+		{
+			"actual": false,
+			"candidate_canvas": {
+				"draws": 330,
+				"primitives": 5584
+			},
+			"context": "rack_off",
+			"first_coverage": 10,
+			"first_max_delta": 1,
+			"native_canvas": {
+				"draws": 378,
+				"primitives": 5674
+			},
+			"outside_exact": true,
+			"palette": "avionics_white",
+			"passed": true,
+			"settled_coverage": 10,
+			"settled_max_delta": 1,
+			"states": [
+				0,
+				1,
+				2,
+				0,
+				1,
+				0,
+				0,
+				0,
+				0,
+				0
+			]
+		},
+		{
+			"actual": false,
+			"candidate_canvas": {
+				"draws": 330,
+				"primitives": 5584
+			},
+			"context": "rack_off",
+			"first_coverage": 10,
+			"first_max_delta": 1,
+			"native_canvas": {
+				"draws": 378,
+				"primitives": 5674
+			},
+			"outside_exact": true,
+			"palette": "avionics_white",
+			"passed": true,
+			"settled_coverage": 10,
+			"settled_max_delta": 1,
+			"states": [
+				0,
+				1,
+				2,
+				0,
+				1,
+				2,
+				0,
+				0,
+				0,
+				0
+			]
+		},
+		{
+			"actual": false,
+			"candidate_canvas": {
+				"draws": 330,
+				"primitives": 5586
+			},
+			"context": "rack_off",
+			"first_coverage": 10,
+			"first_max_delta": 1,
+			"native_canvas": {
+				"draws": 378,
+				"primitives": 5676
+			},
+			"outside_exact": true,
+			"palette": "avionics_white",
+			"passed": true,
+			"settled_coverage": 10,
+			"settled_max_delta": 1,
+			"states": [
+				1,
+				2,
+				0,
+				1,
+				2,
+				0,
+				0,
+				0,
+				0,
+				0
+			]
+		},
+		{
+			"actual": false,
+			"candidate_canvas": {
+				"draws": 330,
+				"primitives": 5586
+			},
+			"context": "rack_off",
+			"first_coverage": 10,
+			"first_max_delta": 1,
+			"native_canvas": {
+				"draws": 378,
+				"primitives": 5676
+			},
+			"outside_exact": true,
+			"palette": "avionics_white",
+			"passed": true,
+			"settled_coverage": 10,
+			"settled_max_delta": 1,
+			"states": [
+				1,
+				2,
+				0,
+				1,
+				2,
+				2,
+				0,
+				0,
+				0,
+				0
+			]
+		},
+		{
+			"actual": false,
+			"candidate_canvas": {
+				"draws": 330,
+				"primitives": 5584
+			},
+			"context": "rack_off",
+			"first_coverage": 10,
+			"first_max_delta": 1,
+			"native_canvas": {
+				"draws": 378,
+				"primitives": 5674
+			},
+			"outside_exact": true,
+			"palette": "avionics_white",
+			"passed": true,
+			"settled_coverage": 10,
+			"settled_max_delta": 1,
+			"states": [
+				2,
+				0,
+				1,
+				2,
+				0,
+				0,
+				0,
+				0,
+				0,
+				0
+			]
+		},
+		{
+			"actual": false,
+			"candidate_canvas": {
+				"draws": 330,
+				"primitives": 5584
+			},
+			"context": "rack_off",
+			"first_coverage": 10,
+			"first_max_delta": 1,
+			"native_canvas": {
+				"draws": 378,
+				"primitives": 5674
+			},
+			"outside_exact": true,
+			"palette": "avionics_white",
+			"passed": true,
+			"settled_coverage": 10,
+			"settled_max_delta": 1,
+			"states": [
+				2,
+				0,
+				1,
+				2,
+				0,
+				2,
+				0,
+				0,
+				0,
+				0
+			]
+		}
+	],
+	"certification_settling": true,
+	"comparison_frames": 4,
+	"complete": true,
+	"cpu": "Intel(R) Pentium(R) CPU N4200 @ 1.10GHz",
+	"display_driver": "Windows",
+	"driver": "opengl3_angle",
+	"elapsed_us": 144973582,
+	"engine": "4.7.2-stable (official)",
+	"error": "",
+	"fixture_breakdown": {
+		"configure_context": {
+			"calls": 28,
+			"max_us": 50,
+			"total_us": 1325
+		},
+		"construct_station": {
+			"calls": 28,
+			"max_us": 344341,
+			"total_us": 9200642
+		},
+		"finalize_context": {
+			"calls": 28,
+			"max_us": 126,
+			"total_us": 2634
+		},
+		"release_previous": {
+			"calls": 28,
+			"max_us": 22,
+			"total_us": 582
+		},
+		"render_workspace": {
+			"calls": 28,
+			"max_us": 159568,
+			"total_us": 4097392
+		},
+		"reset_workspaces": {
+			"calls": 28,
+			"max_us": 22787,
+			"total_us": 567157
+		},
+		"restore_station": {
+			"calls": 28,
+			"max_us": 656582,
+			"total_us": 17418865
+		},
+		"validate_station": {
+			"calls": 28,
+			"max_us": 3727,
+			"total_us": 91163
+		}
+	},
+	"full_matrix": true,
+	"logical": "(1067.0, 600.0)",
+	"logical_cpus": 4,
+	"max_fps": 0,
+	"mode": "verify",
+	"os": "Windows",
+	"pacing": {
+		"max_fps": 0,
+		"uncapped_requested": true,
+		"vsync": 0
+	},
+	"pacing_before": {
+		"max_fps": 60,
+		"vsync": 0
+	},
+	"partitions": [],
+	"physical": "(1366, 768)",
+	"pixel_compare_policy": "chunked",
+	"profiles": [
+		{
+			"import_exact": true,
+			"palette": "phosphor",
+			"roles": 10,
+			"states": 21
+		},
+		{
+			"import_exact": true,
+			"palette": "amber",
+			"roles": 10,
+			"states": 21
+		},
+		{
+			"import_exact": true,
+			"palette": "spacecraft_blue",
+			"roles": 10,
+			"states": 21
+		},
+		{
+			"import_exact": true,
+			"palette": "avionics_white",
+			"roles": 10,
+			"states": 21
+		}
+	],
+	"projection": "[X: (1.280225, 0.0), Y: (0.0, 1.28), O: (0.0, 0.0)]",
+	"protocol": "comms-annunciator-bake-v1",
+	"reference_treatment": false,
+	"replay_coordinates": "physical_draw_transform",
+	"replay_filter": "nearest",
+	"replay_phase": "(-0.5, 0.0)",
+	"requested_target": "laptop",
+	"revision": "f4449eec0da49c1c6fdce2307a6b14140a7d7043",
+	"run_id": "fd24078a8d134717843da6ffe8f988a1",
+	"schema": 1,
+	"scope": "21-state central cell bank, measured isolated-state ownership; actual and mixed native comparisons, static fixed and caps native.",
+	"selected_palette": "",
+	"selected_palettes": [
+		"phosphor",
+		"amber",
+		"spacecraft_blue",
+		"avionics_white"
+	],
+	"sources": {
+		"res://project.godot": "f982c4b6bed107e39c9f8d9c5b68e576e763e50cd091b8f903cac0f307c11a18",
+		"res://simulation/communications/communications_conditions.gd": "3b27f6857fa897c32ca0023e4c66819a355853a0dbde4a86934fac2d4c0e5a17",
+		"res://tests/comms_annunciator_bake_probe.gd": "6f08cdd99ffb78611c01e73f4f718146a96b481d8a1a8c93444d7936ea598058",
+		"res://tests/comms_annunciator_cells_probe.gd": "ce3ec381ff93fe1e1819a967aa28421444e49169f1d3eea3577ef21f2d2c7163",
+		"res://ui/comms_asset_geometry.gd": "c2fa1cdd5956696aeb5cd716cb5dd73982f8d2d48fa119df007da691f0196726",
+		"res://ui/communications_overview.gd": "01dc08443a87f6dabdf3fd316d4bb61f366243c7dde9a854fee7067203aea15a",
+		"res://ui/communications_page.gd": "527f763df7475608575975ca27e2f6212a58e7640b0c92fa1a138b631e47fee9",
+		"res://ui/instrumentation/comms_annunciator_profile.gd": "347775eedc35b704c7407525a422bd7ca1858dc5f21bc7db14de6870a9f7e6c2",
+		"res://ui/instrumentation/comms_static_profile.gd": "6f07f66fde47ec7e5dd88cf4da43f00413f833b87c58116993cfa2bb8c4ace52",
+		"res://ui/instrumentation/data_bake_identity.gd": "ce74e7abd0724fbb3d2b879894e0366c0904829f4f0571673c0b0529e0e98ecc",
+		"res://ui/instrumentation/data_baked_profile.gd": "94e1b0777f4bfc2cdbcd02b26b0352deae613e032caf72fe8b61b2c7e382b3fc",
+		"res://ui/instrumentation/instrument_draw.gd": "3c284d99c24ad9c908c3fa2c0b6133ce0e3ffd8e9b55e9be43b630c805d94032",
+		"res://ui/instrumentation/recessed_screen.gd": "5d0406404fb659979f6f74b2253d5ca9bca65b33c1d3eda47754014c0f17b3a7",
+		"res://ui/instrumentation/shell_baked_profile.gd": "00d96efe0aacde4e43c6b762c16ceb48364b55f3d920d371a38449a64f5fb918",
+		"res://ui/main.gd": "a1b5a12db6200ea742c3e7c8821d0512e557e999d378a6579926800a6056c3d1",
+		"res://ui/mfd_shell.gd": "8243e44e90c24c65a292434b195f32280244a1abf3d7e08e0c8a4bfa9e67db82",
+		"res://ui/palettes.gd": "11b569c15e1247ba40353cbb3896a9eb44a37572c5f81b133866b292dca895bd",
+		"res://ui/technical_font.tres": "c3514e65b65d3de188cd411b033e9bcf85e838fd280a72237cce47afc779fbae"
+	},
+	"timing": {
+		"fixture_prepare": {
+			"calls": 28,
+			"max_us": 1168524,
+			"total_us": 31384841
+		},
+		"frame_wait": {
+			"calls": 1176,
+			"max_us": 535083,
+			"total_us": 90712683
+		},
+		"framebuffer_readback": {
+			"calls": 1176,
+			"max_us": 17682,
+			"total_us": 11536500
+		},
+		"image_format": {
+			"calls": 1176,
+			"max_us": 20,
+			"total_us": 4632
+		},
+		"report_write": {
+			"calls": 46,
+			"max_us": 14836,
+			"total_us": 391022
+		}
+	},
+	"timing_note": "Wall-time stages; frame wait includes rendering/scheduling, readback includes synchronization. No GPU attribution.",
+	"utc": "2026-12-12T23:03:51",
+	"verify_only": true
+}

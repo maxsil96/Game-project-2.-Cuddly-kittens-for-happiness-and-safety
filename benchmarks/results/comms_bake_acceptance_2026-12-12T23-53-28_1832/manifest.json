@@ -1,0 +1,526 @@
+{
+	"cases": [
+		{
+			"coverage": {
+				"acquisition": {
+					"attempts": 1,
+					"last": {
+						"matrix_loaded": true,
+						"matrix_us": 37700,
+						"static_loaded": true,
+						"static_us": 57531,
+						"total_us": 95232
+					}
+				},
+				"baked": 20,
+				"matrix": {
+					"baked": 10,
+					"foreground": true,
+					"reason": "bound",
+					"refreshes": 2,
+					"states": [
+						0,
+						0,
+						0,
+						2,
+						0,
+						0,
+						0,
+						0,
+						0,
+						0
+					],
+					"total": 10,
+					"valid": true
+				},
+				"requested": true,
+				"static": {
+					"baked": 10,
+					"roles": {
+						"HF-01": "baked",
+						"NET-01/display": "baked",
+						"NET-01/indicators": "baked",
+						"NET-02/display": "baked",
+						"NET-02/indicators": "baked",
+						"SAT-01": "baked",
+						"SAT-02": "baked",
+						"VHF-01": "baked",
+						"register": "baked",
+						"routes": "baked"
+					},
+					"total": 10
+				},
+				"total": 20
+			},
+			"expected_resources": [
+				2,
+				2
+			],
+			"name": "default",
+			"native_caps": true,
+			"page": "communications",
+			"pass": true,
+			"resources": [
+				2,
+				2
+			],
+			"shell": {
+				"baked": 12,
+				"counts": {
+					"baked": 12
+				},
+				"requested": true,
+				"total": 12
+			}
+		},
+		{
+			"coverage": {
+				"acquisition": {
+					"attempts": 1,
+					"last": {
+						"matrix_loaded": true,
+						"matrix_us": 37700,
+						"static_loaded": true,
+						"static_us": 57531,
+						"total_us": 95232
+					}
+				},
+				"baked": 0,
+				"matrix": {
+					"baked": 0,
+					"reason": "native",
+					"total": 10,
+					"valid": false
+				},
+				"requested": false,
+				"static": {
+					"baked": 0,
+					"roles": {},
+					"total": 0
+				},
+				"total": 20
+			},
+			"expected_resources": [
+				0,
+				0
+			],
+			"name": "P_native",
+			"native_caps": true,
+			"page": "communications",
+			"pass": true,
+			"resources": [
+				0,
+				0
+			],
+			"shell": {
+				"baked": 0,
+				"counts": {
+					"procedural": 12
+				},
+				"requested": false,
+				"total": 12
+			}
+		},
+		{
+			"coverage": {
+				"acquisition": {
+					"attempts": 2,
+					"last": {
+						"matrix_loaded": true,
+						"matrix_us": 38693,
+						"static_loaded": true,
+						"static_us": 44339,
+						"total_us": 83035
+					}
+				},
+				"baked": 20,
+				"matrix": {
+					"baked": 10,
+					"foreground": true,
+					"reason": "bound",
+					"refreshes": 2,
+					"states": [
+						0,
+						0,
+						0,
+						2,
+						0,
+						0,
+						0,
+						0,
+						0,
+						0
+					],
+					"total": 10,
+					"valid": true
+				},
+				"requested": true,
+				"static": {
+					"baked": 10,
+					"roles": {
+						"HF-01": "baked",
+						"NET-01/display": "baked",
+						"NET-01/indicators": "baked",
+						"NET-02/display": "baked",
+						"NET-02/indicators": "baked",
+						"SAT-01": "baked",
+						"SAT-02": "baked",
+						"VHF-01": "baked",
+						"register": "baked",
+						"routes": "baked"
+					},
+					"total": 10
+				},
+				"total": 20
+			},
+			"expected_resources": [
+				2,
+				2
+			],
+			"name": "P_baked",
+			"native_caps": true,
+			"page": "communications",
+			"pass": true,
+			"resources": [
+				2,
+				2
+			],
+			"shell": {
+				"baked": 12,
+				"counts": {
+					"baked": 12
+				},
+				"requested": true,
+				"total": 12
+			}
+		},
+		{
+			"coverage": {
+				"acquisition": {
+					"attempts": 2,
+					"last": {
+						"matrix_loaded": true,
+						"matrix_us": 38693,
+						"static_loaded": true,
+						"static_us": 44339,
+						"total_us": 83035
+					}
+				},
+				"baked": 20,
+				"matrix": {
+					"baked": 10,
+					"foreground": true,
+					"reason": "bound",
+					"refreshes": 3,
+					"states": [
+						0,
+						0,
+						0,
+						2,
+						0,
+						2,
+						0,
+						0,
+						0,
+						0
+					],
+					"total": 10,
+					"valid": true
+				},
+				"requested": true,
+				"static": {
+					"baked": 10,
+					"roles": {
+						"HF-01": "baked",
+						"NET-01/display": "baked",
+						"NET-01/indicators": "baked",
+						"NET-02/display": "baked",
+						"NET-02/indicators": "baked",
+						"SAT-01": "baked",
+						"SAT-02": "baked",
+						"VHF-01": "baked",
+						"register": "baked",
+						"routes": "baked"
+					},
+					"total": 10
+				},
+				"total": 20
+			},
+			"expected_resources": [
+				2,
+				2
+			],
+			"name": "long_range",
+			"native_caps": true,
+			"page": "communications",
+			"pass": true,
+			"resources": [
+				2,
+				2
+			],
+			"shell": {
+				"baked": 12,
+				"counts": {
+					"baked": 12
+				},
+				"requested": true,
+				"total": 12
+			}
+		},
+		{
+			"coverage": {
+				"acquisition": {
+					"attempts": 2,
+					"last": {
+						"matrix_loaded": true,
+						"matrix_us": 38693,
+						"static_loaded": true,
+						"static_us": 44339,
+						"total_us": 83035
+					}
+				},
+				"baked": 20,
+				"matrix": {
+					"baked": 10,
+					"foreground": true,
+					"reason": "bound",
+					"refreshes": 4,
+					"states": [
+						0,
+						0,
+						0,
+						2,
+						0,
+						0,
+						0,
+						0,
+						0,
+						0
+					],
+					"total": 10,
+					"valid": true
+				},
+				"requested": true,
+				"static": {
+					"baked": 10,
+					"roles": {
+						"HF-01": "baked",
+						"NET-01/display": "baked",
+						"NET-01/indicators": "baked",
+						"NET-02/display": "baked",
+						"NET-02/indicators": "baked",
+						"SAT-01": "baked",
+						"SAT-02": "baked",
+						"VHF-01": "baked",
+						"register": "baked",
+						"routes": "baked"
+					},
+					"total": 10
+				},
+				"total": 20
+			},
+			"expected_resources": [
+				2,
+				2
+			],
+			"name": "standard",
+			"native_caps": true,
+			"page": "communications",
+			"pass": true,
+			"resources": [
+				2,
+				2
+			],
+			"shell": {
+				"baked": 12,
+				"counts": {
+					"baked": 12
+				},
+				"requested": true,
+				"total": 12
+			}
+		},
+		{
+			"coverage": {
+				"acquisition": {
+					"attempts": 2,
+					"last": {
+						"matrix_loaded": true,
+						"matrix_us": 38693,
+						"static_loaded": true,
+						"static_us": 44339,
+						"total_us": 83035
+					}
+				},
+				"baked": 0,
+				"matrix": {
+					"baked": 0,
+					"foreground": false,
+					"reason": "geometry/state rejected",
+					"refreshes": 5,
+					"states": [],
+					"total": 10,
+					"valid": false
+				},
+				"requested": true,
+				"static": {
+					"baked": 0,
+					"roles": {
+						"HF-01": "procedural",
+						"NET-01/display": "procedural",
+						"NET-01/indicators": "procedural",
+						"NET-02/display": "procedural",
+						"NET-02/indicators": "procedural",
+						"SAT-01": "procedural",
+						"SAT-02": "procedural",
+						"VHF-01": "procedural",
+						"register": "procedural",
+						"routes": "procedural"
+					},
+					"total": 10
+				},
+				"total": 20
+			},
+			"expected_resources": [
+				2,
+				2
+			],
+			"name": "unsupported_projection",
+			"native_caps": true,
+			"page": "communications",
+			"pass": true,
+			"resources": [
+				2,
+				2
+			],
+			"shell": {
+				"baked": 12,
+				"counts": {
+					"baked": 12
+				},
+				"requested": true,
+				"total": 12
+			}
+		},
+		{
+			"coverage": {
+				"acquisition": {
+					"attempts": 2,
+					"last": {
+						"matrix_loaded": true,
+						"matrix_us": 38693,
+						"static_loaded": true,
+						"static_us": 44339,
+						"total_us": 83035
+					}
+				},
+				"baked": 10,
+				"matrix": {
+					"baked": 0,
+					"foreground": false,
+					"reason": "geometry/state rejected",
+					"refreshes": 5,
+					"states": [],
+					"total": 10,
+					"valid": false
+				},
+				"requested": true,
+				"static": {
+					"baked": 10,
+					"roles": {
+						"HF-01": "baked",
+						"NET-01/display": "baked",
+						"NET-01/indicators": "baked",
+						"NET-02/display": "baked",
+						"NET-02/indicators": "baked",
+						"SAT-01": "baked",
+						"SAT-02": "baked",
+						"VHF-01": "baked",
+						"register": "baked",
+						"routes": "baked"
+					},
+					"total": 10
+				},
+				"total": 20
+			},
+			"expected_resources": [
+				2,
+				2
+			],
+			"name": "projection_recovery",
+			"native_caps": true,
+			"page": "communications",
+			"pass": false,
+			"resources": [
+				2,
+				2
+			],
+			"shell": {
+				"baked": 12,
+				"counts": {
+					"baked": 12
+				},
+				"requested": true,
+				"total": 12
+			}
+		}
+	],
+	"complete": false,
+	"cpu": "Intel(R) Pentium(R) CPU N4200 @ 1.10GHz",
+	"display_driver": "Windows",
+	"driver": "opengl3_angle",
+	"engine": "4.7.2-stable (official)",
+	"errors": [
+		"Geometry recovery failed"
+	],
+	"exported": false,
+	"logical": "(1067.0, 600.0)",
+	"logical_cpus": 4,
+	"max_fps": 0,
+	"os": "Windows",
+	"pass": false,
+	"physical": "(1366, 768)",
+	"protocol": "comms-bake-acceptance-v1",
+	"resource_note": "Weak refs are resource objects, not measured VRAM.",
+	"revision": "376ac7745354660085cd00bb24eb9dc0ea7df290",
+	"schema": 1,
+	"sources": {
+		"matrix": {
+			"res://project.godot": "f982c4b6bed107e39c9f8d9c5b68e576e763e50cd091b8f903cac0f307c11a18",
+			"res://simulation/communications/communications_conditions.gd": "3b27f6857fa897c32ca0023e4c66819a355853a0dbde4a86934fac2d4c0e5a17",
+			"res://tests/comms_annunciator_bake_probe.gd": "6f08cdd99ffb78611c01e73f4f718146a96b481d8a1a8c93444d7936ea598058",
+			"res://tests/comms_annunciator_cells_probe.gd": "ce3ec381ff93fe1e1819a967aa28421444e49169f1d3eea3577ef21f2d2c7163",
+			"res://ui/comms_asset_geometry.gd": "c2fa1cdd5956696aeb5cd716cb5dd73982f8d2d48fa119df007da691f0196726",
+			"res://ui/communications_overview.gd": "c2a420416a1838c87a392e4ae918601e9f922a7ebc817e31690fd8d12f22e05c",
+			"res://ui/communications_page.gd": "527f763df7475608575975ca27e2f6212a58e7640b0c92fa1a138b631e47fee9",
+			"res://ui/instrumentation/comms_annunciator_profile.gd": "347775eedc35b704c7407525a422bd7ca1858dc5f21bc7db14de6870a9f7e6c2",
+			"res://ui/instrumentation/comms_static_profile.gd": "6f07f66fde47ec7e5dd88cf4da43f00413f833b87c58116993cfa2bb8c4ace52",
+			"res://ui/instrumentation/data_bake_identity.gd": "ce74e7abd0724fbb3d2b879894e0366c0904829f4f0571673c0b0529e0e98ecc",
+			"res://ui/instrumentation/data_baked_profile.gd": "94e1b0777f4bfc2cdbcd02b26b0352deae613e032caf72fe8b61b2c7e382b3fc",
+			"res://ui/instrumentation/instrument_draw.gd": "3c284d99c24ad9c908c3fa2c0b6133ce0e3ffd8e9b55e9be43b630c805d94032",
+			"res://ui/instrumentation/recessed_screen.gd": "5d0406404fb659979f6f74b2253d5ca9bca65b33c1d3eda47754014c0f17b3a7",
+			"res://ui/instrumentation/shell_baked_profile.gd": "00d96efe0aacde4e43c6b762c16ceb48364b55f3d920d371a38449a64f5fb918",
+			"res://ui/main.gd": "32bd6b516812c21724e6cf54a59f0fff188c189fdcba20ee03686913b11d1c96",
+			"res://ui/mfd_shell.gd": "8243e44e90c24c65a292434b195f32280244a1abf3d7e08e0c8a4bfa9e67db82",
+			"res://ui/palettes.gd": "11b569c15e1247ba40353cbb3896a9eb44a37572c5f81b133866b292dca895bd",
+			"res://ui/technical_font.tres": "c3514e65b65d3de188cd411b033e9bcf85e838fd280a72237cce47afc779fbae"
+		},
+		"static": {
+			"res://project.godot": "f982c4b6bed107e39c9f8d9c5b68e576e763e50cd091b8f903cac0f307c11a18",
+			"res://ui/comms_asset_geometry.gd": "c2fa1cdd5956696aeb5cd716cb5dd73982f8d2d48fa119df007da691f0196726",
+			"res://ui/communications_overview.gd": "c2a420416a1838c87a392e4ae918601e9f922a7ebc817e31690fd8d12f22e05c",
+			"res://ui/communications_page.gd": "527f763df7475608575975ca27e2f6212a58e7640b0c92fa1a138b631e47fee9",
+			"res://ui/instrumentation/comms_static_profile.gd": "6f07f66fde47ec7e5dd88cf4da43f00413f833b87c58116993cfa2bb8c4ace52",
+			"res://ui/instrumentation/data_bake_identity.gd": "ce74e7abd0724fbb3d2b879894e0366c0904829f4f0571673c0b0529e0e98ecc",
+			"res://ui/instrumentation/data_baked_profile.gd": "94e1b0777f4bfc2cdbcd02b26b0352deae613e032caf72fe8b61b2c7e382b3fc",
+			"res://ui/instrumentation/instrument_draw.gd": "3c284d99c24ad9c908c3fa2c0b6133ce0e3ffd8e9b55e9be43b630c805d94032",
+			"res://ui/instrumentation/recessed_screen.gd": "5d0406404fb659979f6f74b2253d5ca9bca65b33c1d3eda47754014c0f17b3a7",
+			"res://ui/instrumentation/shell_baked_profile.gd": "00d96efe0aacde4e43c6b762c16ceb48364b55f3d920d371a38449a64f5fb918",
+			"res://ui/main.gd": "32bd6b516812c21724e6cf54a59f0fff188c189fdcba20ee03686913b11d1c96",
+			"res://ui/mfd_shell.gd": "8243e44e90c24c65a292434b195f32280244a1abf3d7e08e0c8a4bfa9e67db82",
+			"res://ui/palettes.gd": "11b569c15e1247ba40353cbb3896a9eb44a37572c5f81b133866b292dca895bd",
+			"res://ui/technical_font.tres": "c3514e65b65d3de188cd411b033e9bcf85e838fd280a72237cce47afc779fbae"
+		}
+	},
+	"utc": "2026-12-12T23:53:28"
+}

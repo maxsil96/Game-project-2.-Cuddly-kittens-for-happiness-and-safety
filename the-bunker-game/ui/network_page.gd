@@ -42,6 +42,12 @@ class NetworkMap extends Control:
 	}
 	const SAT_ICON = preload("res://assets/illustrations/network_sat_modifier.svg")
 	const SAT_BACKING = preload("res://assets/illustrations/network_sat_modifier_backing.svg")
+	# Shared imported monochrome masks. The standalone sources remain the
+	# asset authority and fallback; source rectangles use the same 3x pixels.
+	const GROUND_MASK_ATLAS = preload("res://assets/illustrations/network_ground_masks.svg")
+	const GROUND_MASK_SIZE := Vector2(792,600)
+	const GROUND_MASK_ORDER := ["MERIDIAN","RELAY","GATEWAY","WEATHER","OBSERVATORY","RESEARCH","LOGISTICS","CONTROL","MILITARY","SAT"]
+
 	const CANVAS := Vector2(960, 450)
 	const PANORAMA := Vector2(2880, 450)
 	const DEFAULT_PAN := 634.0
@@ -751,6 +757,22 @@ class NetworkMap extends Control:
 	static func _sat_icon_rotation(kind: String) -> float:
 		return FACILITY_SAT_ROTATION if kind in ["RESEARCH", "LOGISTICS"] else 0.0
 
+	static func ground_mask_source(kind: String, backing: bool) -> Rect2:
+		var pair := GROUND_MASK_ORDER.find(kind)
+		if pair < 0:
+			return Rect2()
+		if kind == "SAT":
+			return Rect2(Vector2(70 if backing else 2,134)*3.0,Vector2(192,192))
+		var tile := pair*2+int(backing)
+		return Rect2(Vector2(2+(tile%6)*44,2+floori(float(tile)/6.0)*44)*3.0,Vector2(120,120))
+
+	func _draw_ground_mask(target: CanvasItem, kind: String, backing: bool, rect: Rect2, ink: Color, fallback: Texture2D) -> void:
+		var source := ground_mask_source(kind,backing)
+		if GROUND_MASK_ATLAS.get_size() == GROUND_MASK_SIZE and source.has_area():
+			target.draw_texture_rect_region(GROUND_MASK_ATLAS,rect,source,ink)
+		else:
+			target.draw_texture_rect(fallback,rect,false,ink)
+
 	# The base canvas is 40 x 40 with anchor (20,20). The independent
 	# 64 x 64 SAT canvas has anchor (32,36). Both use the same unit scale.
 	# Paint BOTH masks first so the SAT clearance does not erase the frame.
@@ -760,18 +782,18 @@ class NetworkMap extends Control:
 			_draw_ground_glyph(kind, p, ink, fill, target)
 			return
 		var rect := Rect2(p - Vector2.ONE * GROUND_ICON_SIZE * 0.5, Vector2.ONE * GROUND_ICON_SIZE)
-		target.draw_texture_rect(pair[1], rect, false, fill)
+		_draw_ground_mask(target,kind,true,rect,fill,pair[1])
 		var sat_rect := Rect2(Vector2(-32, -36), Vector2(64, 64))
 		var sat_scale := Vector2.ONE * (GROUND_ICON_SIZE / 40.0)
 		var angle := _sat_icon_rotation(kind)
 		if sat:
 			target.draw_set_transform(p, angle, sat_scale)
-			target.draw_texture_rect(SAT_BACKING, sat_rect, false, fill)
+			_draw_ground_mask(target,"SAT",true,sat_rect,fill,SAT_BACKING)
 			target.draw_set_transform(Vector2.ZERO)
-		target.draw_texture_rect(pair[0], rect, false, ink)
+		_draw_ground_mask(target,kind,false,rect,ink,pair[0])
 		if sat:
 			target.draw_set_transform(p, angle, sat_scale)
-			target.draw_texture_rect(SAT_ICON, sat_rect, false, ink)
+			_draw_ground_mask(target,"SAT",false,sat_rect,ink,SAT_ICON)
 			target.draw_set_transform(Vector2.ZERO)
 
 	# Labels use the same panel tint as masks, keeping links out of the text.
@@ -1022,10 +1044,114 @@ class NetworkMap extends Control:
 		var key: Array = _post_region_keys[index] if posts else _mark_region_keys[index]
 		if key.size() <= 1 or not snapshot.get("authored_layout",false):
 			return
+		if not posts:
+			_draw_authored_mark_region(_mark_regions[index],key)
+			return
 		var ids := {}
 		for i in range(1,key.size()):
 			ids[key[i][0]] = true
-		_draw_ground_items(_post_regions[index] if posts else _mark_regions[index],ids)
+		_draw_ground_items(_post_regions[index],ids)
+
+	# Reorder only contiguous, mutually disjoint marks inside the existing
+	# ordered region. A conservative paint envelope includes modifier rotation,
+	# selection/AA and every text backing/overhang. An overlap is a hard
+	# barrier; later marks cannot jump across it.
+	static func disjoint_mark_runs(plans: Array) -> Array:
+		var runs: Array = []
+		var run: Array = []
+		for plan in plans:
+			var bounds: Rect2 = plan.bounds
+			var overlap := false
+			for prior in run:
+				if bounds.intersects(prior.bounds,true):
+					overlap = true
+					break
+			if overlap:
+				runs.append(run)
+				run = []
+			run.append(plan)
+		if not run.is_empty():
+			runs.append(run)
+		return runs
+
+	func _authored_mark_plan(record: Array) -> Dictionary:
+		var id: String = record[0]
+		var station := id == "MERIDIAN"
+		var p := ground_anchor(id)
+		var kind: String = "MERIDIAN" if station else record[1]
+		var status: String = "" if station else record[3]
+		var sat: bool = not station and kind != "RELAY" and GROUND_ICONS.has(kind) and int(record[4]) > 0
+		var bright := Colors.color(palette_id,"text_bright")
+		var fill := Colors.color(palette_id,"panel")
+		var ink := bright if station else (Colors.color(palette_id,"accent") if status == "REACHABLE" else (Colors.color(palette_id,"warning") if status == "NO REPLY" else Colors.color(palette_id,"muted")))
+		if not station and bool(record[10]):
+			ink = ink.lerp(fill,0.42)
+		var labels: Array = []
+		var id_rect := _backed_ground_label_rect(p,GROUND_LABEL_TOP,id,13)
+		labels.append([id_rect,id,13])
+		if not station and (status != "KNOWN" or bool(record[9])):
+			labels.append([_backed_ground_label_rect(p,GROUND_LABEL_TOP+id_rect.size.y,status,11),status,11])
+		var radius := 45.0 if sat else 33.0
+		var bounds := Rect2(p-Vector2.ONE*radius,Vector2.ONE*radius*2.0)
+		for label in labels:
+			var rect: Rect2 = label[0]
+			bounds = bounds.merge(rect.grow(4.0))
+		return {"id":id,"kind":kind,"station":station,"p":p,"status":status,"sat":sat,
+			"ink":ink,"selected":false if station else record[5],"hovered":record[1] if station else record[6],
+			"tail":false if station else record[7],"candidate":false if station else record[8],
+			"labels":labels,"bounds":bounds}
+
+	func _draw_authored_mark_region(target: CanvasItem,key: Array) -> void:
+		if snapshot.is_empty() or size.x <= 0.0 or size.y <= 0.0:
+			return
+		# Unknown future glyph families retain the original procedural painter.
+		for i in range(1,key.size()):
+			if key[i][0] != "MERIDIAN" and not GROUND_ICONS.has(key[i][1]):
+				var ids := {}
+				for entry in key.slice(1):
+					ids[entry[0]] = true
+				_draw_ground_items(target,ids)
+				return
+		var capture: Profiler = draw_profiler_source.call() if draw_profiler_source.is_valid() else null
+		if capture != null:
+			capture.begin_scope("ui.network_draw_ground")
+		var plans: Array = []
+		for i in range(1,key.size()):
+			plans.append(_authored_mark_plan(key[i]))
+		var bright := Colors.color(palette_id,"text_bright")
+		var fill := Colors.color(palette_id,"panel")
+		var font := get_theme_default_font()
+		for run in disjoint_mark_runs(plans):
+			# Shared atlas masks/foreground stay consecutive, then native
+			# status geometry. Preserve each mark's internal painter order.
+			for plan in run:
+				var p: Vector2 = plan.p
+				if plan.station:
+					var rect := Rect2(p-Vector2.ONE*MERIDIAN_ICON_SIZE*0.5,Vector2.ONE*MERIDIAN_ICON_SIZE)
+					_draw_ground_mask(target,"MERIDIAN",true,rect,fill,MERIDIAN_BACKING)
+					_draw_ground_mask(target,"MERIDIAN",false,rect,bright,MERIDIAN_ICON)
+				else:
+					_draw_authored_ground_icon(plan.kind,p,plan.ink,fill,target,plan.sat)
+			for plan in run:
+				if plan.station:
+					if plan.hovered:
+						_brackets(plan.p,MERIDIAN_BRACKET_RADIUS,bright,target)
+				else:
+					_draw_ground_status(target,plan.p,plan.status,plan.ink,bright,plan.sat,true,plan.selected,plan.hovered,plan.tail,plan.candidate)
+			# ID and status are separate ordered stages even within a mark.
+			# Group only the compatible label backings and native strings.
+			for label_index in range(2):
+				for plan in run:
+					if label_index < plan.labels.size():
+						target.draw_rect(plan.labels[label_index][0],fill)
+				for plan in run:
+					if label_index < plan.labels.size():
+						var label: Array = plan.labels[label_index]
+						var rect: Rect2 = label[0]
+						var font_size: int = label[2]
+						target.draw_string(font,rect.position+Vector2(2,1.0+font.get_ascent(font_size)),label[1],HORIZONTAL_ALIGNMENT_LEFT,-1,font_size,plan.ink)
+		if capture != null:
+			capture.end_scope()
 
 	func _sync_ground_lines_transform() -> void:
 		if not is_instance_valid(_ground_lines_layer):
@@ -1272,8 +1398,8 @@ class NetworkMap extends Control:
 			var station_rect := _station_rect()
 			station_rect.position += Vector2(pan,0)
 			if authored:
-				target.draw_texture_rect(MERIDIAN_BACKING, station_rect, false, fill)
-				target.draw_texture_rect(MERIDIAN_ICON, station_rect, false, bright)
+				_draw_ground_mask(target,"MERIDIAN",true,station_rect,fill,MERIDIAN_BACKING)
+				_draw_ground_mask(target,"MERIDIAN",false,station_rect,bright,MERIDIAN_ICON)
 				if _hovering("node", "MERIDIAN"):
 					_brackets(anchor, MERIDIAN_BRACKET_RADIUS, bright, target)
 				_backed_ground_label(anchor, GROUND_LABEL_TOP, "MERIDIAN", bright, fill, 13, target)
@@ -1312,22 +1438,7 @@ class NetworkMap extends Control:
 				_draw_authored_ground_icon(node.definition.kind, p, ink, fill, target, sat)
 			else:
 				_draw_ground_glyph(node.definition.kind, p, ink, fill, target)
-			var status_radius := SAT_STATUS_RADIUS if sat else GROUND_STATUS_RADIUS
-			if node.status == "REACHABLE":
-				target.draw_arc(p, status_radius, 0, TAU, 40, ink, 1.2, true)
-			elif node.status == "STALE":
-				target.draw_arc(p, status_radius, 0.2, PI-0.2, 16, ink, 1.3, true)
-				target.draw_arc(p, status_radius, PI+0.2, TAU-0.2, 16, ink, 1.3, true)
-			elif node.status == "NO REPLY":
-				var offset := Vector2(-2, -2) if authored else Vector2.ZERO
-				target.draw_line(p+Vector2(-22,-18)+offset,p+Vector2(-13,-9)+offset,ink,2)
-				target.draw_line(p+Vector2(-22,-9)+offset,p+Vector2(-13,-18)+offset,ink,2)
-			if (selection_kind == "node" and selection_id == id) or hovered:
-				_brackets(p, 25, bright, target)
-			if tail:
-				target.draw_arc(p, 29.0, 0, TAU, 40, bright, 1.5, true)
-			elif candidate:
-				_brackets(p, 29.0, bright, target)
+			_draw_ground_status(target,p,node.status,ink,bright,sat,authored,selection_kind == "node" and selection_id == id,hovered,tail,candidate)
 			if authored:
 				var label_height := _backed_ground_label(p, GROUND_LABEL_TOP, id, ink, fill, 13, target)
 				if node.status != "KNOWN" or selection_id == id:
@@ -1337,6 +1448,24 @@ class NetworkMap extends Control:
 				_label(p + Vector2(-29,42),node.status,ink,11, target)
 		if capture != null:
 			capture.end_scope()
+
+	func _draw_ground_status(target: CanvasItem,p: Vector2,status: String,ink: Color,bright: Color,sat: bool,authored: bool,selected: bool,hovered: bool,tail: bool,candidate: bool) -> void:
+		var status_radius := SAT_STATUS_RADIUS if sat else GROUND_STATUS_RADIUS
+		if status == "REACHABLE":
+			target.draw_arc(p, status_radius, 0, TAU, 40, ink, 1.2, true)
+		elif status == "STALE":
+			target.draw_arc(p, status_radius, 0.2, PI-0.2, 16, ink, 1.3, true)
+			target.draw_arc(p, status_radius, PI+0.2, TAU-0.2, 16, ink, 1.3, true)
+		elif status == "NO REPLY":
+			var offset := Vector2(-2, -2) if authored else Vector2.ZERO
+			target.draw_line(p+Vector2(-22,-18)+offset,p+Vector2(-13,-9)+offset,ink,2)
+			target.draw_line(p+Vector2(-22,-9)+offset,p+Vector2(-13,-18)+offset,ink,2)
+		if selected or hovered:
+			_brackets(p, 25, bright, target)
+		if tail:
+			target.draw_arc(p, 29.0, 0, TAU, 40, bright, 1.5, true)
+		elif candidate:
+			_brackets(p, 29.0, bright, target)
 
 	# Fixed orbital drawing is independent of horizontal pan. Node hit
 	# rectangles are maintained independently in original directory order.

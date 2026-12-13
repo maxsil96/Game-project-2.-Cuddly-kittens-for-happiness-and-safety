@@ -10194,7 +10194,48 @@ func _test_remote_node_interface() -> void:
 	await process_frame
 
 
+# Source raster parity is independent of headless GPU texture readback.
+# Exact geometry and alpha are preserved within rasterizer rounding.
+func _check_network_mask_atlas() -> void:
+	var cls = NetworkPage.NetworkMap
+	check(cls.GROUND_MASK_ATLAS.get_size()==cls.GROUND_MASK_SIZE,"NETWORK atlas keeps approved 3x import scale")
+	var atlas := Image.new()
+	var path := "res://assets/illustrations/network_"
+	var ok := atlas.load_svg_from_string(FileAccess.get_file_as_string(path+"ground_masks.svg"),3.0)==OK
+	check(ok and atlas.get_size()==Vector2i(cls.GROUND_MASK_SIZE),"NETWORK atlas source loads at actual mask resolution")
+	if not ok:
+		return
+	atlas.convert(Image.FORMAT_RGBA8)
+	var sources := []
+	for kind in cls.GROUND_MASK_ORDER:
+		var name: String = "sat_modifier" if kind=="SAT" else kind.to_lower()
+		for backing in [false,true]:
+			var source: Rect2 = cls.ground_mask_source(kind,backing)
+			var region := Rect2i(source)
+			var original := Image.new()
+			var suffix: String = "_backing" if backing else ""
+			var loaded := original.load_svg_from_string(FileAccess.get_file_as_string(path+name+suffix+".svg"),3.0)==OK
+			check(loaded and original.get_size()==region.size and Rect2i(Vector2i.ZERO,atlas.get_size()).encloses(region),"NETWORK mask source bounds "+name+suffix)
+			if not loaded or original.get_size()!=region.size:
+				continue
+			for earlier in sources:
+				check(not region.grow(2).intersects(earlier.grow(2)),"NETWORK mask atlas maintains isolated padded tiles")
+			sources.append(region)
+			original.convert(Image.FORMAT_RGBA8)
+			var before := original.get_data()
+			var packed := atlas.get_region(region).get_data()
+			var alpha_error := 0
+			for at in range(3,before.size(),4):
+				alpha_error = maxi(alpha_error,absi(int(before[at])-int(packed[at])))
+			check(alpha_error<=2,"NETWORK source mask raster parity "+name+suffix+" / max alpha error "+str(alpha_error))
+	var plans := [{"id":"A","bounds":Rect2(0,0,20,20)},{"id":"B","bounds":Rect2(40,0,20,20)},{"id":"C","bounds":Rect2(15,0,20,20)},{"id":"D","bounds":Rect2(70,0,20,20)}]
+	var runs: Array = cls.disjoint_mark_runs(plans)
+	check(runs.size()==2 and runs[0]==plans.slice(0,2) and runs[1]==plans.slice(2),"NETWORK grouping preserves contiguous painter order across overlap")
+	var touching: Array = cls.disjoint_mark_runs([{"bounds":Rect2(0,0,20,20)},{"bounds":Rect2(20,0,20,20)}])
+	check(touching.size()==2,"Touching paint envelopes are conservative grouping barriers")
+
 func _test_authored_playable_map() -> void:
+	_check_network_mask_atlas()
 	var app = Scene.instantiate()
 	root.add_child(app)
 	await process_frame
@@ -10269,6 +10310,14 @@ func _test_authored_playable_map() -> void:
 		post_count += maxi(0,key.size()-1)
 	check(line_count == retained_count + map._retained_native_lines.size(), "Each background link assigned exactly once")
 	check(mark_count == 1 + known.nodes.size() - 22 and populated_marks > 1, "Known ground marks split into spatial CanvasItems")
+	var grouped_count := 0
+	for key in map._mark_region_keys:
+		var plans: Array = []
+		for record in key.slice(1):
+			plans.append(map._authored_mark_plan(record))
+		for run in NetworkPage.NetworkMap.disjoint_mark_runs(plans):
+			grouped_count += run.size()
+	check(grouped_count==mark_count,"Grouped painter preserves every commissioned ground mark exactly once")
 	check(post_count == snapshot.monitoring_posts.size(), "Each known post assigned exactly once")
 	for layer in map._line_regions + map._post_regions + map._mark_regions:
 		layer.draw.connect(func(): region_draws.count += 1)

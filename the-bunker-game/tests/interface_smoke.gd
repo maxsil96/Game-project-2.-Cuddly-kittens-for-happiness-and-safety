@@ -5457,6 +5457,28 @@ func _test_shared_graphics_comparison() -> void:
 		check(network_runner.app.station_session.is_config_paused()==spec.frozen,"NETWORK benchmark freeze matches")
 	network_runner.queue_free()
 	await process_frame
+	var quick_runner := SharedGraphicsCompare.new()
+	quick_runner.test_mode = true
+	quick_runner._shared_tier = "networkquick"
+	root.add_child(quick_runner)
+	await process_frame
+	var quick_plan := SharedGraphicsCompare.shared_case_plan("networkquick")
+	var expected_quick: Array[Dictionary] = []
+	for at in [0,2,3,4,10,21]:
+		expected_quick.append(network_plan[at])
+	check(quick_plan==expected_quick and quick_runner._cases==expected_quick,"NETWORK Quick exact six-case subset including drift repeat")
+	check(quick_runner._warmup_duration_us()==1000000 and quick_runner._sample_duration_us()==5000000,"NETWORK Quick preserves full sample timing")
+	for spec in quick_plan:
+		var problem := quick_runner.prepare_case(spec)
+		check(problem.is_empty(),"NETWORK Quick prepares "+str(spec.workload)+": "+problem)
+		if not problem.is_empty():
+			break
+		await process_frame
+		await process_frame
+		check(quick_runner._network_context_matches(spec,quick_runner._network_context()),"NETWORK Quick actual workload "+str(spec.workload))
+		check(quick_runner.app.station_session.is_config_paused()==spec.frozen and quick_runner.app.station_session.time_rate()==spec.rate,"NETWORK Quick preserves freeze and rate")
+	quick_runner.queue_free()
+	await process_frame
 
 func _test_logistics_debug() -> void:
 	var app = Scene.instantiate()

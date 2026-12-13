@@ -6719,7 +6719,7 @@ func _check_network_shell_fit(shell: Shell, network: NetworkPage, viewport_size:
 	var rail: Rect2 = shell.buttons[7].get_global_rect()
 	check(plate.position.is_equal_approx(shell.global_position) and absf(plate.size.x-viewport_size.x)<0.1 and absf(plate.end.y-footer.position.y)<0.1,prefix+"plate meets actual shell")
 	check(absf(live.end.y-normal.end.y)<0.1 and live.end.x<=rail.position.x-4.9,prefix+"live workspace retains actual shell reserve")
-	for surface in [network._map_header,network._map,network._annunciators,network._controls,network._fixed_buttons["CONNECT"],network._fixed_buttons["BUILD"],network._right_top,network._inspector_scroll,network._right_bottom,network._receipt_scroll]:
+	for surface in [network._map_header,network._map,network._annunciators,network._controls,network._fixed_buttons["CONNECT"],network._fixed_buttons["BUILD"],network._right_top,network._inspection_screen,network._inspector_scroll,network._right_bottom,network._receipt_scroll]:
 		check(live.grow(0.1).encloses(surface.get_global_rect()),prefix+"actual "+str(surface.name)+" fits unclipped workspace")
 	var screen: Rect2 = network._topology.get_global_rect()
 	var lamps: Rect2 = network._annunciators.get_global_rect()
@@ -6730,6 +6730,9 @@ func _check_network_shell_fit(shell: Shell, network: NetworkPage, viewport_size:
 	check(absf(lamps.size.y-NetworkPage.ANNUNCIATOR_HEIGHT)<0.1 and network._annunciators.get_parent()==network._workspace_frame,prefix+"physical bank retains independent native surface")
 	check(network._map.get_global_rect().end.y<=network._control_strip.get_global_rect().position.y+0.1 and network._inspector_scroll.get_global_rect().end.y<=network._right_bottom.get_global_rect().position.y,prefix+"map and scrolling register cannot displace fixed banks")
 	check(network._map.size.y>300 and network._fixed_buttons["BUILD"].size.y>=20,prefix+"dominant map and usable command height retained")
+	if network._identity.visible:
+		check(network._inspection_screen.get_global_rect().grow(0.1).encloses(network._identity.get_global_rect()) and network._identity.get_global_rect().end.y<=network._inspector_scroll.get_global_rect().position.y,prefix+"pinned identity clear of scrolling content")
+		check(network._title.text=="MERIDIAN" and network._fields_heading.text=="// LOCAL UPLINKS",prefix+"Meridian displays local uplink register")
 	check(shell.content.get_global_rect().position.is_equal_approx(Vector2(16,16)) and shell.content.get_global_rect().end.is_equal_approx(viewport_size-Vector2(38,116)),prefix+"shared shell unchanged")
 
 func _test_main_layout() -> void:
@@ -7606,11 +7609,12 @@ func _test_network_graphical_chain() -> void:
 	_comms_button(page._link_rows["N/RLY-01"])
 	check(page.selected_id == "RLY-01" and page._link_rows.has("U/HF-01") and not page._link_rows.has("N/RLY-01"), "Node inspection exposes only contextual access")
 	check(not page.has_preview() and page.command_slots().get(3, {}).get("caption") == "BUILD", "Accessible node offers BUILD without starting preview")
+	check(page._title.text=="RLY-01" and page._identity_status.text==page._snapshot.nodes["RLY-01"].status and page._fields_heading.text=="// ROUTE / ACCESS","Node identity and route fields use detached readings")
 	check(page._map._edge_visible("T01", {}) and not page._map._edge_visible("T03", {}), "Selected relay previews only its own predicted connections before BUILD")
 	check(state.network.export_state() == before, "Inspection contact overlay makes no network changes")
 	_comms_button(page._command_buttons[3])
 	check(page.has_preview() and page._map.eligible_nodes.has("RLY-02"), "Explicit node BUILD exposes compatible next destination")
-	check(not page._link_register.visible and not page._title.visible and page._preview_label.visible, "BUILD uses contextual preview rather than cumulative inspection registers")
+	check(not page._link_register.visible and page._title.visible and page._identity_kind.text == "ROUTE CONSTRUCTION" and page._preview_label.visible, "BUILD uses contextual preview rather than cumulative inspection registers")
 	page._open_choices([{"kind": "edge", "id": "T01"}, {"kind": "edge", "id": "T03"}])
 	check(page._choice.visible and page._choice.get_child_count() == 3 and page.command_slots().get(7, {}).get("action") == "clear_choice", "Geometric ambiguity exposes direct rows and cancel")
 	_right_click()

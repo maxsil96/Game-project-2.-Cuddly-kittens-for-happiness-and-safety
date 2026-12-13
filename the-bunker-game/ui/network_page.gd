@@ -1852,6 +1852,15 @@ var _right_bottom: VBoxContainer
 var _face_rect := Rect2()
 var _workspace_fit_pending := false
 var _host_shell: Shell
+var _inspection_screen: Control
+var _identity: PanelContainer
+var _identity_kind: Label
+var _identity_status: Label
+var _fields_heading: Label
+var _field_register: VBoxContainer
+var _field_rows: Array = []
+var _inspection_context: Array = []
+var _record_heading: Label
 var _inspector_scroll: ScrollContainer
 var _receipt_scroll: ScrollContainer
 var _route_receipt: Label
@@ -2057,22 +2066,53 @@ func _ready() -> void:
 	_activity_toggle.lamp = true
 	_activity_toggle.pressed.connect(func(): _show_activity(true))
 	tabs.add_child(_activity_toggle)
+	# One recessed software display, with a pinned identity band and a
+	# separately scrolling technical register. No new physical bezels.
+	_inspection_screen = Control.new()
+	_inspection_screen.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_inspection_screen.clip_contents = true
+	_right_panel.add_child(_inspection_screen)
+	_identity = PanelContainer.new()
+	_identity.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_identity.add_theme_stylebox_override("panel",_software_style("active_bg","border"))
+	_inspection_screen.add_child(_identity)
+	var identity_stack := VBoxContainer.new()
+	identity_stack.add_theme_constant_override("separation",1)
+	_identity.add_child(identity_stack)
+	_identity_kind = _label(identity_stack,"",10,"muted")
+	_title = _label(identity_stack,"",15,"text_bright")
+	_identity_status = _label(identity_stack,"",11,"accent")
 	_inspector_scroll = ScrollContainer.new()
 	var scroll := _inspector_scroll
 	scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
-	_right_panel.add_child(scroll)
+	_inspection_screen.add_child(scroll)
 	var inspection := VBoxContainer.new()
 	inspection.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	inspection.add_theme_constant_override("separation", 7)
+	inspection.add_theme_constant_override("separation", 4)
 	var content := VBoxContainer.new()
 	content.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	scroll.add_child(content)
 	content.add_child(inspection)
 	_inspection_view = inspection
-	_title = _label(inspection, "", 15, "text_bright")
-	_detail = _label(inspection, "", 12, "text")
-	_record = _label(inspection, "", 12, "muted")
-	_preview_label = _label(inspection, "", 12, "text_bright")
+	_fields_heading = _label(inspection,"",11,"muted")
+	_field_register = VBoxContainer.new()
+	_field_register.add_theme_constant_override("separation",2)
+	inspection.add_child(_field_register)
+	# Bounded reusable native rows; only displayed strings and visibility
+	# change with publications. No per-reading control/style allocation.
+	for i in range(12):
+		var row := HBoxContainer.new()
+		row.add_theme_constant_override("separation",4)
+		_field_register.add_child(row)
+		var key := _label(row,"",10,"muted")
+		key.custom_minimum_size.x = 65
+		key.size_flags_horizontal = Control.SIZE_SHRINK_BEGIN
+		var value := _label(row,"",11,"text_bright")
+		value.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
+		_field_rows.append([row,key,value])
+		row.hide()
+	_detail = _label(inspection, "", 11, "text")
+	_preview_label = _label(inspection, "", 11, "text_bright")
 	_band_controls = HBoxContainer.new()
 	_band_controls.add_theme_constant_override("separation",2)
 	inspection.add_child(_band_controls)
@@ -2103,11 +2143,14 @@ func _ready() -> void:
 		_show_all_links = enabled
 		_refresh_connections()
 	)
+	_configure_software_button(_all_links_button)
 	inspection.add_child(_all_links_button)
 	_connection_heading = _label(inspection, "// CONNECTIONS", 12, "muted")
 	_connection_register = VBoxContainer.new()
 	_connection_register.add_theme_constant_override("separation", 2)
 	inspection.add_child(_connection_register)
+	_record_heading = _label(inspection,"// OBSERVATION",11,"muted")
+	_record = _label(inspection,"",11,"muted")
 	_activity_view = VBoxContainer.new()
 	_activity_view.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	content.add_child(_activity_view)
@@ -2177,12 +2220,12 @@ func _ready() -> void:
 	_result.hide()
 	# Static faceplate redraws on actual geometry changes, not observations,
 	# pan, traffic or pointer hover. Child controls own their own draw lists.
-	for surface in [_topology,_pan_overview,_inspector_scroll,_receipt_scroll]:
+	for surface in [_topology,_pan_overview,_inspection_screen,_receipt_scroll]:
 		surface.item_rect_changed.connect(queue_redraw)
 	# Text metrics, visibility of management commands, and initial
 	# container settlement can change the true minimum after first entry.
 	# Refit on those changes, without any per-frame layout polling.
-	for section in [_map_header,_control_strip,_right_top,_right_bottom]:
+	for section in [_map_header,_control_strip,_right_top,_right_bottom,_identity]:
 		section.minimum_size_changed.connect(_schedule_workspace_fit)
 	item_rect_changed.connect(_schedule_workspace_fit)
 	var parent := get_parent()
@@ -2204,6 +2247,10 @@ func _ready() -> void:
 		label.custom_minimum_size.x = 0
 
 func _show_activity(enabled: bool) -> void:
+	if _identity.visible == enabled:
+		_identity.visible = not enabled
+		_schedule_workspace_fit()
+		_inspector_scroll.scroll_vertical = 0
 	_inspection_view.visible = not enabled
 	_activity_view.visible = enabled
 	_inspect_toggle.set_pressed_no_signal(not enabled)
@@ -2535,7 +2582,7 @@ func _refresh_access_register() -> void:
 			button.alignment = HORIZONTAL_ALIGNMENT_LEFT
 			button.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
 			button.clip_text = true
-			button.add_theme_font_size_override("font_size",11)
+			_configure_software_button(button)
 			var captured: String = key
 			button.command_pressed.connect(func(): _switch_access(captured))
 			_access_register.add_child(button)
@@ -2726,7 +2773,7 @@ func _refresh_link_register() -> void:
 			button.toggle_mode = true
 			button.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
 			button.clip_text = true
-			button.add_theme_font_size_override("font_size", 11)
+			_configure_software_button(button)
 			var kind: String = entry.kind
 			var id: String = entry.id
 			button.command_pressed.connect(func(): _inspect_register_item(kind, id))
@@ -2794,7 +2841,7 @@ func _refresh_connections() -> void:
 			button.alignment = HORIZONTAL_ALIGNMENT_LEFT
 			button.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
 			button.clip_text = true
-			button.add_theme_font_size_override("font_size", 11)
+			_configure_software_button(button)
 			var key: String = id
 			button.command_pressed.connect(func(): _activate_connection_row(key))
 			_connection_register.add_child(button)
@@ -3042,7 +3089,14 @@ func _fit_workspace() -> void:
 	_fit_rect(_right_bottom,Rect2(0,extent.y-receipt_height,right_width,receipt_height))
 	var inspect_top := _right_top.size.y+4.0
 	var inspect_bottom := _right_bottom.position.y-4.0
-	_fit_rect(_inspector_scroll,Rect2(0,inspect_top,right_width,maxf(0.0,inspect_bottom-inspect_top)))
+	var display_height := maxf(0.0,inspect_bottom-inspect_top)
+	_fit_rect(_inspection_screen,Rect2(0,inspect_top,right_width,display_height))
+	var identity_height := 0.0
+	if _identity.visible:
+		identity_height = _identity.get_combined_minimum_size().y
+		_fit_rect(_identity,Rect2(0,0,right_width,identity_height))
+		identity_height += 4.0
+	_fit_rect(_inspector_scroll,Rect2(0,identity_height,right_width,maxf(0.0,display_height-identity_height)))
 
 func _fascia_rect(control: Control) -> Rect2:
 	return get_global_transform().affine_inverse() * control.get_global_rect()
@@ -3053,7 +3107,7 @@ func _draw() -> void:
 	# Match the installed B2.1 shell plate across the shared boundary.
 	var face := Palettes.color(palette_id,"panel").lerp(Palettes.color(palette_id,"panel_alt"),0.45)
 	draw_rect(_face_rect,face)
-	for surface in [_topology,_pan_overview,_inspector_scroll,_receipt_scroll]:
+	for surface in [_topology,_pan_overview,_inspection_screen,_receipt_scroll]:
 		var lip := 3.0 if surface == _topology else 2.0
 		Recess.draw_recess(self,_fascia_rect(surface).grow(lip+1.0),palette_id,lip,true)
 
@@ -3082,10 +3136,12 @@ func _refresh_selection() -> void:
 	var overview: bool = not building and selection_kind == "node" and selected_id == "MERIDIAN"
 	_nodes_button.disabled = building
 	_mode_label.text = "BUILD" if building else "INSPECT"
-	_title.visible = not building and not overview
-	_detail.visible = not building and not overview
-	_record.visible = not building and not overview
-	_preview_label.visible = not overview
+	_title.visible = true
+	_preview_label.visible = building
+	var context: Array = [selection_kind,selected_id,building]
+	if _inspection_context != context:
+		_inspection_context = context
+		_inspector_scroll.scroll_vertical = 0
 	_map.preview_prefix_count = int(_selection.get("prefix_count", 0))
 	_map.preview_edges = [] if _selection.is_empty() else _selection.path.edges.duplicate()
 	_map.preview_nodes = [] if _selection.is_empty() else _selection.path.nodes.duplicate()
@@ -3178,64 +3234,102 @@ func _refresh_selection() -> void:
 	if _activity_toggle.text != activity_caption:
 		_activity_toggle.text = activity_caption
 		_activity_toggle.refresh_appearance()
+	_refresh_inspector(now,latency_unit)
+
+# The identity band and compact field register share the same software
+# recess. Status text identifies the observed condition, never a hidden
+# remote failure; candidate and verified routes remain separate.
+func _set_inspector(kind: String, title: String, status: String, role: String, heading: String, fields: Array, detail: String = "", record: String = "") -> void:
+	_identity_kind.text = kind
+	_title.text = title
+	_identity_status.text = status
+	_identity_status.add_theme_color_override("font_color",Palettes.color(palette_id,role))
+	_fields_heading.text = heading
+	_fields_heading.visible = not fields.is_empty()
+	_field_register.visible = not fields.is_empty()
+	for i in range(_field_rows.size()):
+		var row: Array = _field_rows[i]
+		var shown := i < fields.size()
+		row[0].visible = shown
+		if shown:
+			row[1].text = fields[i][0]
+			row[2].text = fields[i][1]
+	_detail.text = detail
+	_detail.visible = not detail.is_empty()
+	_record.text = record
+	_record.visible = not record.is_empty()
+	_record_heading.visible = _record.visible
+
+func _window_text(seconds: int) -> String:
+	return "PERSISTENT" if seconds < 0 else "%d s" % seconds
+
+func _refresh_inspector(now: int, latency_unit: float) -> void:
+	if not _selection.is_empty():
+		var tail: String = _selection.path.nodes[-1]
+		var count: int = _selection.path.edges.size()-int(_selection.get("prefix_count",0))
+		var kind := "CONNECTION MANAGEMENT" if _selection.has("managed_edge") else "ROUTE CONSTRUCTION"
+		_set_inspector(kind,tail,"%d NEW HOPS" % count,"accent","// CONTROL ACCESS",[["UPLINK",_selection.binding.uplink]])
+		return
 	if selection_kind == "edge":
 		var edge: Dictionary = _snapshot.edges[selected_id]
-		_title.text = "%s / %s <-> %s" % [selected_id,edge.a,edge.b]
-		_detail.text = "%s / %s\nNOMINAL CAPACITY %d B/s / HOP %.1f s" % ["CONFIRMED" if edge.configured else "NOT CONFIRMED","PREDICTED AVAILABLE" if edge.predicted else "OUTSIDE WINDOW",edge.rate,float(edge.latency) * latency_unit]
-		if edge.remaining > 0:
-			_detail.text += " / LOS %d s" % edge.remaining
 		var record: Dictionary = edge.connection.configuration
 		var operation: Dictionary = edge.connection.operation
-		_record.text = "OBSERVED %s / INTENT %s" % [record.get("observed", "UNKNOWN"),record.get("desired", "--")]
+		var fields: Array = [["BAND",str(edge.get("band",selected_id))],["CAPACITY","%d B/s" % edge.rate],["HOP LATENCY","%.1f s" % (float(edge.latency)*latency_unit)],["CONTACT","PREDICTED" if edge.predicted else "OUTSIDE WINDOW"],["WINDOW",_window_text(edge.remaining) if edge.predicted else "--"],["OBSERVED",str(record.get("observed","UNKNOWN"))],["INTENT",str(record.get("desired","--"))]]
 		if not operation.is_empty():
-			_record.text += " / " + operation.phase
+			fields.append(["OPERATION",str(operation.phase)])
+		_set_inspector("CONNECTION", "%s ↔ %s" % [edge.a,edge.b], "CONFIGURATION CONFIRMED" if edge.configured else "NOT CONFIRMED","accent" if edge.configured else "muted","// CONNECTION RECORD",fields)
 	elif selection_kind == "bridge":
 		var bridge: Dictionary = _snapshot.bridges[selected_id]
-		_title.text = "%s / LOCAL BRIDGE / %s" % [bridge.binding.uplink,bridge.activation]
 		var hops := PackedStringArray([bridge.binding.target])
 		for hop in bridge.orbital_hops:
 			hops.append("%s > %s" % [hop[1],hop[2]])
-		_detail.text = " / ".join(hops)
-		_record.text = "LOCAL DISCONNECT/REMOVE RETAINS SHARED REMOTE CONNECTIONS"
+		_set_inspector("LOCAL BRIDGE",bridge.binding.uplink,str(bridge.activation),"accent","// RETAINED PATH",[["TARGET",bridge.binding.target]]," / ".join(hops),"LOCAL DISCONNECT/REMOVE RETAINS SHARED REMOTE CONNECTIONS")
 	elif selection_kind == "uplink":
 		for link in _snapshot.uplinks:
 			if link.id == selected_id:
-				_title.text = "%s / %s" % [link.id,link.target]
-				_detail.text = "%s / CAPACITY %d B/s" % [link.state,link.rate]
+				var fields: Array = [["TARGET",str(link.target)],["CAPACITY","%d B/s" % link.rate],["TRANSFER","ACTIVE" if link.busy else "IDLE"]]
+				var detail := ""
 				if link.id == "SAT-LR":
-					_detail.text += "\nPAIRED SAT-01/02 / HOP %.1f s" % (float(link.get("latency", 2)) * latency_unit)
-				_record.text = "APPLICATION TRANSFER ACTIVE" if link.busy else "NO ACTIVE APPLICATION TRANSFER"
+					detail = "PAIRED SAT-01/02 / HOP %.1f s" % (float(link.get("latency",2))*latency_unit)
+				_set_inspector("LOCAL UPLINK","%s / %s" % [link.id,link.target],str(link.state),"accent" if link.linked else "muted","// LOCAL SESSION",fields,detail)
+				break
 	elif selected_id == "MERIDIAN":
-		_title.text = "MERIDIAN / LOCAL UPLINK REGISTER"
-		var lines := PackedStringArray()
+		var fields: Array = []
+		var linked := 0
 		for link in _snapshot.uplinks:
-			if not link.configured:
-				lines.append("%s / %s" % [link.id, link.state])
-		_detail.text = "\n".join(lines)
-		_record.text = "Normal external service is separate.\nSelect a known node or connection."
+			fields.append([str(link.id),str(link.state)])
+			if link.linked:
+				linked += 1
+		_set_inspector("LOCAL STATION","MERIDIAN","%d LINKED UPLINKS" % linked,"accent" if linked>0 else "muted","// LOCAL UPLINKS",fields,"" if not fields.is_empty() else "NO LOCAL UPLINK READINGS")
 	else:
 		var node: Dictionary = _snapshot.nodes[selected_id]
-		_title.text = "%s / %s / %s" % [selected_id,node.definition.get("orbit_class", node.definition.kind),node.status]
 		var path: Dictionary = node.path if node.status == "REACHABLE" else node.candidate
-		var route := "NO CONFIGURED ROUTE"
-		if not path.is_empty():
-			route = "%s > %s\n%s %d B/s / %.1f s" % [path.uplink," > ".join(PackedStringArray(path.nodes)),"VERIFIED" if node.status == "REACHABLE" else "CANDIDATE",path.rate,float(path.latency) * latency_unit]
-		var window := "PERSISTENT" if node.remaining < 0 else "%d s" % node.remaining
-		_detail.text = route + "\nWINDOW %s" % [window if not path.is_empty() else "--"]
-		if node.definition.has("orbital_id"):
+		var kind: String = str(node.definition.get("orbit_class",node.definition.kind))
+		var orbital: bool = node.definition.has("orbital_id")
+		var fields: Array = []
+		if orbital:
 			for contact in _predictions:
 				if contact.id == selected_id:
-					_detail.text += "\nPRED %s %d s" % ["LOS" if contact.visible else "AOS", contact.seconds_remaining if contact.visible else contact.seconds_to_start]
+					fields.append(["PRED LOS" if contact.visible else "PRED AOS","%d s" % (contact.seconds_remaining if contact.visible else contact.seconds_to_start)])
 					break
-		if _snapshot.get("authored_layout",false) and node.definition.get("orbit_class","") == "LEO":
-			var in_map: bool = _snapshot.get("leo_coverage",{}).has(selected_id)
-			_detail.text += "\nPREDICTED COVERAGE: " + ("IN REGION" if in_map else "OUTSIDE REGION")
+			if _snapshot.get("authored_layout",false) and node.definition.get("orbit_class","") == "LEO":
+				fields.append(["COVERAGE","IN REGION" if _snapshot.get("leo_coverage",{}).has(selected_id) else "OUTSIDE REGION"])
+		fields.append(["ROUTE","VERIFIED" if node.status == "REACHABLE" else ("CANDIDATE" if not path.is_empty() else "NONE")])
+		fields.append(["UPLINK",str(path.get("uplink","--"))])
+		fields.append(["CAPACITY","%d B/s" % path.rate if not path.is_empty() else "--"])
+		fields.append(["LATENCY","%.1f s" % (float(path.latency)*latency_unit) if not path.is_empty() else "--"])
+		fields.append(["WINDOW",_window_text(node.remaining) if not path.is_empty() else "--"])
+		fields.append(["FORWARD","YES" if node.definition.forward else "NO"])
+		fields.append(["BUILD ACCESS","AVAILABLE" if not _access_options.is_empty() else "UNAVAILABLE"])
+		var detail := " > ".join(PackedStringArray(path.nodes)) if not path.is_empty() else ""
 		var age := "--" if node.verified_at < 0 else "%d s ago" % maxi(0,now-int(node.verified_at))
-		_record.text = "LAST VERIFIED %s" % age
+		var record := "LAST VERIFIED %s" % age
 		if not node.report.is_empty():
-			_record.text += " / REPORT %s %d s AGO\n%s\nISS %s / RX %s" % [node.equipment_observation.quality,maxi(0,now-int(node.report.received_at)),node.report.text.replace("\n"," / "),_stamp(node.report.issued_at),_stamp(node.report.received_at)]
+			record += "\nREPORT %s / %d s AGO\n%s\nISS %s / RX %s" % [node.equipment_observation.quality,maxi(0,now-int(node.report.received_at)),node.report.text,_stamp(node.report.issued_at),_stamp(node.report.received_at)]
 		else:
-			_record.text += "\nNO STATUS REPORT RECEIVED"
+			record += "\nNO STATUS REPORT RECEIVED"
+		var role := "accent" if node.status == "REACHABLE" else ("warning" if node.status in ["STALE","NO REPLY","NO ROUTE"] else "muted")
+		_set_inspector(kind,selected_id,str(node.status),role,"// ROUTE / ACCESS",fields,detail,record)
 
 # The provisional schematic supports an explicit ordered selection from
 # a chosen local uplink. It never picks another satellite automatically.

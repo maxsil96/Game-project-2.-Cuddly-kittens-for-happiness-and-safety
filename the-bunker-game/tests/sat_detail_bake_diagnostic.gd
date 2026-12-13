@@ -12,9 +12,12 @@ func _ready() -> void:
 		push_error("SAT detail bake requires standalone Compatibility")
 		get_tree().quit(2)
 		return
+	print("SAT DETAIL START: diagnostic ready")
 	_driver = RenderingServer.get_current_rendering_driver_name()
 	_output = Report.directory().path_join("sat_detail_bake_%s_%s_%d" % ["verify" if verify_only else "generate",Time.get_datetime_string_from_system(true).replace(":","-"),OS.get_process_id()])
+	print("SAT DETAIL START: report metadata")
 	_report = Report.metadata()
+	print("SAT DETAIL START: source identity")
 	_report.merge({"protocol":"sat-detail-bake-v1","verify_only":verify_only,"complete":false,"profiles":[],"cases":[],"sources":DetailProfile.source_hashes()})
 	var selection_error := _timing.configure(verify_only,P.IDS)
 	if DirAccess.make_dir_recursive_absolute(_output) != OK or _report.sources.is_empty():
@@ -23,10 +26,14 @@ func _ready() -> void:
 	if not selection_error.is_empty():
 		_finish(selection_error)
 		return
+	print("SAT DETAIL START: report directory ",_output)
+	_write_report()
+	print("SAT DETAIL START: construct shared fixture")
 	_fixture = Shared.new()
 	_fixture.test_mode = true
 	_fixture._shared_tier = "comms"
 	add_child(_fixture)
+	print("SAT DETAIL START: fixture constructed")
 	_fixture.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	_fixture.set_process_input(false)
 	_fixture.app.preferences.show_fps = false
@@ -35,7 +42,9 @@ func _ready() -> void:
 	_fixture.app._baked_rendering_requested = true
 	_fixture.app.shell.set_baked_pilot_enabled(true)
 	get_viewport().gui_disable_input = true
+	print("SAT DETAIL START: wait for initial display")
 	await get_tree().create_timer(1.0).timeout
+	print("SAT DETAIL START: initial display settled")
 	_physical = get_window().size
 	_logical = get_viewport_rect().size
 	_report["physical"] = str(_physical)
@@ -51,6 +60,7 @@ func _ready() -> void:
 	if not verify_only and DirAccess.make_dir_recursive_absolute(ProjectSettings.globalize_path(DetailProfile.DIRECTORY)) != OK:
 		_finish("Cannot create SAT detail bank directory")
 		return
+	print("SAT DETAIL START: target confirmed ",_driver," ",_physical," / ",_logical)
 	await _run()
 
 
@@ -335,22 +345,27 @@ func _run() -> void:
 		var packed := {}
 		var profile: Resource
 		if verify_only:
+			print("SAT DETAIL IMPORT: ",palette," / load profile")
 			profile = DetailProfile.load_profile(_driver,_physical,_logical,palette)
 			if profile == null:
 				_finish("Missing or stale imported detail profile: "+palette)
 				return
 			var path := DetailProfile.path_for(_driver,_physical,palette)
 			var atlas: Texture2D = profile.get_meta("atlas")
+			print("SAT DETAIL IMPORT: ",palette," / atlas readback")
 			var imported := atlas.get_image()
+			print("SAT DETAIL IMPORT: ",palette," / disk PNG")
 			var png := Image.load_from_file(path.get_basename()+".png")
 			if imported == null or png == null or imported.is_empty() or png.is_empty():
 				_finish("Cannot inspect imported detail atlas: "+palette)
 				return
+			print("SAT DETAIL IMPORT: ",palette," / compare bytes")
 			imported.convert(Image.FORMAT_RGBA8)
 			png.convert(Image.FORMAT_RGBA8)
 			if imported.get_size() != png.get_size() or imported.get_data() != png.get_data():
 				_finish("Lossless detail import mismatch: "+palette)
 				return
+			print("SAT DETAIL IMPORT: ",palette," / exact")
 		else:
 			for context in CONTEXTS:
 				print("SAT DETAIL CAPTURE: ",palette," / ",context)

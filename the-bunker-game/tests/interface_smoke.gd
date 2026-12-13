@@ -10167,14 +10167,14 @@ func _test_authored_playable_map() -> void:
 		var pair: Array = NetworkPage.NetworkMap.GROUND_ICONS.get(kind, [])
 		check(pair.size() == 2, "Foreground and backing for " + kind)
 		for texture in pair:
-			check(texture is Texture2D and texture.get_size() == Vector2(40,40), "Imported ground icon dimensions " + kind)
+			check(texture is Texture2D and texture.get_size() == Vector2(120,120), "Imported ground icon dimensions " + kind)
 		check(not NetworkPage.NetworkMap._has_sat_icon({"kind": kind, "dishes": 0}), "No satellite mark without installed dishes " + kind)
 		check(NetworkPage.NetworkMap._has_sat_icon({"kind": kind, "dishes": 1}) == (kind != "RELAY"), "Installed SAT capability eligibility " + kind)
 		var expected_rotation := NetworkPage.NetworkMap.FACILITY_SAT_ROTATION if kind in ["RESEARCH", "LOGISTICS"] else 0.0
 		check(is_equal_approx(NetworkPage.NetworkMap._sat_icon_rotation(kind), expected_rotation), "SAT modifier rotation " + kind)
-	check(NetworkPage.NetworkMap.SAT_ICON.get_size() == Vector2(64,64) and NetworkPage.NetworkMap.SAT_BACKING.get_size() == Vector2(64,64), "Imported satellite modifier dimensions")
+	check(NetworkPage.NetworkMap.SAT_ICON.get_size() == Vector2(192,192) and NetworkPage.NetworkMap.SAT_BACKING.get_size() == Vector2(192,192), "Imported satellite modifier dimensions")
 	check(not NetworkPage.NetworkMap._has_sat_icon({"kind": "ORBITAL", "dishes": 1}), "No ground SAT capability mark on orbital contact")
-	check(NetworkPage.NetworkMap.MERIDIAN_ICON.get_size() == Vector2(40,40) and NetworkPage.NetworkMap.MERIDIAN_BACKING.get_size() == Vector2(40,40), "Imported C4 Meridian artwork dimensions")
+	check(NetworkPage.NetworkMap.MERIDIAN_ICON.get_size() == Vector2(120,120) and NetworkPage.NetworkMap.MERIDIAN_BACKING.get_size() == Vector2(120,120), "Imported C4 Meridian artwork dimensions")
 	check(map._station_rect().size == Vector2(44,44) and map._station_rect().get_center() == map.ground_point("MERIDIAN") and map._point("MERIDIAN") == map.ground_point("MERIDIAN"), "C4 Meridian centered on original anchor")
 	check(map._hit_glyphs.get("MERIDIAN", Rect2()) == map._station_rect(), "C4 Meridian uses matching glyph hit rectangle")
 	var meridian_label: Rect2 = map._backed_ground_label_rect(map.ground_point("MERIDIAN"), NetworkPage.NetworkMap.GROUND_LABEL_TOP, "MERIDIAN", 13)

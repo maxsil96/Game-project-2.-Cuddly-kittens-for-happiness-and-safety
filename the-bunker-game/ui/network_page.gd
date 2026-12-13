@@ -1847,7 +1847,16 @@ var _title: Label
 var _detail: Label
 var _record: Label
 var _result: Label
-var _activity: Label
+var _activity_header: VBoxContainer
+var _activity_summary: Label
+var _exchange_register: VBoxContainer
+var _exchange_empty: Label
+var _exchange_rows: Dictionary = {}
+var _history_navigation: VBoxContainer
+var _history_records: Array = []
+var _history_empty: Label
+var _operation_empty: Label
+var _receipt_scope: Label
 # Held, unsubmitted selection is presentation state only.
 var _selection: Dictionary = {}
 var _preview_label: Label
@@ -1922,7 +1931,6 @@ var _history_view: VBoxContainer
 var _live_button: Button
 var _history_button: Button
 var _history_range: Label
-var _history_lines: Label
 var _history_newer: Button
 var _history_older: Button
 var _history_anchor: int = 0
@@ -1932,6 +1940,7 @@ var _activity_toggle: CompactCap
 var _inspect_toggle: CompactCap
 var _operation_register: VBoxContainer
 var _operation_rows: Dictionary = {}
+var _operation_cards: Dictionary = {}
 var _connection_heading: Label
 var _register_heading: Label
 var _all_links_button: Button
@@ -2190,48 +2199,69 @@ func _ready() -> void:
 	_activity_view = VBoxContainer.new()
 	_activity_view.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	content.add_child(_activity_view)
+	_activity_header = VBoxContainer.new()
+	_activity_header.add_theme_constant_override("separation",3)
+	_inspection_screen.add_child(_activity_header)
 	var activity_tabs := HBoxContainer.new()
-	_activity_view.add_child(activity_tabs)
+	activity_tabs.add_theme_constant_override("separation",2)
+	_activity_header.add_child(activity_tabs)
 	_live_button = Button.new()
 	_live_button.text = "LIVE"
 	_live_button.toggle_mode = true
 	_live_button.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_configure_software_button(_live_button)
 	_live_button.pressed.connect(func(): _show_history(false))
 	activity_tabs.add_child(_live_button)
 	_history_button = Button.new()
 	_history_button.text = "HISTORY"
 	_history_button.toggle_mode = true
 	_history_button.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_configure_software_button(_history_button)
 	_history_button.pressed.connect(func(): _show_history(true))
 	activity_tabs.add_child(_history_button)
+	_activity_summary = _label(_activity_header,"NO CURRENT OPERATIONS",10,"muted")
 	_live_view = VBoxContainer.new()
 	_live_view.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	_activity_view.add_child(_live_view)
-	_label(_live_view, "// LATEST CONTROL OPERATIONS", 12, "muted")
+	_label(_live_view, "// CONTROL CHAINS", 11, "muted")
 	_operation_register = VBoxContainer.new()
 	_operation_register.add_theme_constant_override("separation", 3)
 	_live_view.add_child(_operation_register)
-	_label(_live_view, "// CURRENT EXCHANGES / NOTICES", 12, "muted")
-	_activity = _label(_live_view, "", 12, "accent")
+	_operation_empty = _label(_live_view,"NO RETAINED CHAINS",10,"muted")
+	_label(_live_view,"// EXCHANGES / NOTICES",11,"muted")
+	_exchange_register = VBoxContainer.new()
+	_exchange_register.add_theme_constant_override("separation",3)
+	_live_view.add_child(_exchange_register)
+	_exchange_empty = _label(_live_view,"NO CURRENT EXCHANGES",10,"muted")
 	_history_view = VBoxContainer.new()
 	_history_view.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	_activity_view.add_child(_history_view)
-	_history_range = _label(_history_view, "NO RETAINED EVENTS", 11, "muted")
+	_history_navigation = VBoxContainer.new()
+	_history_navigation.add_theme_constant_override("separation",2)
+	_activity_header.add_child(_history_navigation)
+	_history_range = _label(_history_navigation, "NO RETAINED EVENTS", 10, "muted")
 	var paging := HBoxContainer.new()
-	_history_view.add_child(paging)
+	paging.add_theme_constant_override("separation",2)
+	_history_navigation.add_child(paging)
 	_history_newer = Button.new()
 	_history_newer.text = "NEWER"
 	_history_newer.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_configure_software_button(_history_newer)
 	_history_newer.pressed.connect(func(): _page_history(-1))
 	paging.add_child(_history_newer)
 	_history_older = Button.new()
 	_history_older.text = "OLDER"
 	_history_older.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_configure_software_button(_history_older)
 	_history_older.pressed.connect(func(): _page_history(1))
 	paging.add_child(_history_older)
-	_history_lines = _label(_history_view, "", 12, "text")
-	_history_lines.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	_history_lines.custom_minimum_size.x = 0
+	# Journal is a bounded six-entry projection, not a second event log.
+	_history_view.add_theme_constant_override("separation",3)
+	for i in range(HISTORY_PAGE_SIZE):
+		var card := _new_activity_card(_history_view)
+		card.panel.hide()
+		_history_records.append(card)
+	_history_empty = _label(_history_view,"NO RETAINED EVENTS",11,"muted")
 	# Management and cancel retain their exact commands without displacing
 	# the six permanent software actions.
 	_right_bottom = VBoxContainer.new()
@@ -2252,6 +2282,8 @@ func _ready() -> void:
 	receipt_content.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	_receipt_scroll.add_child(receipt_content)
 	_route_receipt = _label(receipt_content,"NO SELECTED CHAIN",11,"text")
+	_receipt_scope = _label(receipt_content,"",10,"muted")
+	_receipt_scope.hide()
 	_result = _label(receipt_content,"",11,"muted")
 	_result.hide()
 	# Static faceplate redraws on actual geometry changes, not observations,
@@ -2261,7 +2293,7 @@ func _ready() -> void:
 	# Text metrics, visibility of management commands, and initial
 	# container settlement can change the true minimum after first entry.
 	# Refit on those changes, without any per-frame layout polling.
-	for section in [_map_header,_control_strip,_right_top,_right_bottom,_identity]:
+	for section in [_map_header,_control_strip,_right_top,_right_bottom,_identity,_activity_header]:
 		section.minimum_size_changed.connect(_schedule_workspace_fit)
 	item_rect_changed.connect(_schedule_workspace_fit)
 	var parent := get_parent()
@@ -2277,14 +2309,15 @@ func _ready() -> void:
 	_fit_workspace()
 	_show_history(false)
 	_show_activity(false)
-	for label in [_title, _detail, _record, _preview_label, _activity]:
+	for label in [_title, _detail, _record, _preview_label]:
 		label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 		label.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 		label.custom_minimum_size.x = 0
 
 func _show_activity(enabled: bool) -> void:
-	if _identity.visible == enabled:
+	if _identity.visible == enabled or _activity_header.visible != enabled:
 		_identity.visible = not enabled
+		_activity_header.visible = enabled
 		_schedule_workspace_fit()
 		_inspector_scroll.scroll_vertical = 0
 	_inspection_view.visible = not enabled
@@ -2293,14 +2326,22 @@ func _show_activity(enabled: bool) -> void:
 	_activity_toggle.set_pressed_no_signal(enabled)
 	_inspect_toggle.indicator_on = not enabled
 	_activity_toggle.indicator_on = enabled
+	if enabled and not _snapshot.is_empty():
+		_refresh_activity()
 
 func _show_history(enabled: bool) -> void:
 	_live_view.visible = not enabled
 	_history_view.visible = enabled
+	_history_navigation.visible = enabled
+	_activity_summary.visible = not enabled
 	_live_button.set_pressed_no_signal(not enabled)
 	_history_button.set_pressed_no_signal(enabled)
+	_inspector_scroll.scroll_vertical = 0
+	_schedule_workspace_fit()
 	if enabled:
 		_refresh_history()
+	elif not _snapshot.is_empty():
+		_refresh_activity()
 
 func _history_index(events: Array) -> int:
 	if events.is_empty():
@@ -2320,28 +2361,29 @@ func _page_history(direction: int) -> void:
 	var next: int = clampi(current - direction * HISTORY_PAGE_SIZE, mini(HISTORY_PAGE_SIZE - 1, events.size() - 1), events.size() - 1)
 	_history_anchor = 0 if next == events.size() - 1 else int(events[next].id)
 	_refresh_history()
+	_inspector_scroll.scroll_vertical = 0
 
 func _refresh_history() -> void:
 	var events: Array = _snapshot.get("events", [])
 	var index: int = _history_index(events)
 	_history_newer.disabled = index < 0 or index == events.size() - 1
 	_history_older.disabled = index < HISTORY_PAGE_SIZE
-	if index < 0:
-		_history_range.text = "NO RETAINED EVENTS"
-		_history_lines.text = "Operator exchanges and acknowledged or uncertain outcomes appear here."
-		return
-	var last: int = maxi(0, index - HISTORY_PAGE_SIZE + 1)
-	_history_range.text = "EVENTS %d-%d / %d" % [events.size() - index, events.size() - last, events.size()]
-	var lines := PackedStringArray()
-	for i in range(index, last - 1, -1):
-		var event: Dictionary = events[i]
-		var action: String = "CONNECT" if event.action == "ENABLED" else ("DISCONNECT" if event.action == "DISABLED" else event.action)
-		var identity: String = event.target if event.uplink.is_empty() else "%s > %s" % [event.uplink, event.target]
+	_history_empty.visible = index < 0
+	var last: int = maxi(0,index-HISTORY_PAGE_SIZE+1)
+	_history_range.text = "NO RETAINED EVENTS" if index < 0 else "EVENTS %d-%d / %d" % [events.size()-index,events.size()-last,events.size()]
+	for slot in range(_history_records.size()):
+		var card: Dictionary = _history_records[slot]
+		var at: int = index-slot
+		card.panel.visible = at >= last and index >= 0
+		if not card.panel.visible:
+			continue
+		var event: Dictionary = events[at]
+		var identity: String = event.target if event.uplink.is_empty() else "%s > %s" % [event.uplink,event.target]
 		if not event.edge.is_empty():
-			identity += " / " + event.edge
+			identity += "\n" + event.edge
 		var reference: String = " #%d" % event.reference if event.reference > 0 else ""
-		lines.append("%s / %s%s\n%s\n%s / %s" % [_stamp(event.time), event.kind, reference, identity, action, event.outcome])
-	_history_lines.text = "\n\n".join(lines)
+		_update_activity_card(card,"%s / %s%s" % [_stamp(event.time),event.kind,reference],identity,_action_caption(event.action)+" / "+event.outcome,_outcome_role(event.outcome))
+		card["event_id"] = event.id
 
 func cancel_drag() -> bool:
 	var main_drag := _map.cancel_drag()
@@ -2911,37 +2953,175 @@ func _activate_connection_row(id: String) -> void:
 
 # These are latest retained model outcomes, not an invented event history.
 # Selecting a row inspects its actual source and exposes CANCEL OP if active.
+# Flat software records; allocated only when a live identity enters or
+# leaves the bounded projection. Journal slots are created once.
+func _new_activity_card(parent: Control, clickable: bool = false) -> Dictionary:
+	var panel := PanelContainer.new()
+	panel.add_theme_stylebox_override("panel",_software_style("background","border"))
+	parent.add_child(panel)
+	var content := VBoxContainer.new()
+	content.add_theme_constant_override("separation",1)
+	panel.add_child(content)
+	var title: Label = _label(content,"",10,"muted")
+	var identity := _label(content,"",11,"text_bright")
+	var status := _label(content,"",10,"text")
+	var meter := ProgressBar.new()
+	meter.custom_minimum_size.y = 4
+	meter.show_percentage = false
+	meter.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	meter.add_theme_stylebox_override("background",_software_style("panel_alt","border"))
+	meter.add_theme_stylebox_override("fill",_software_style("accent","accent"))
+	content.add_child(meter)
+	meter.hide()
+	var card := {"panel":panel,"title":title,"identity":identity,"status":status,"meter":meter}
+	if clickable:
+		var button := CommandButton.new()
+		button.alignment = HORIZONTAL_ALIGNMENT_LEFT
+		_configure_software_button(button)
+		content.add_child(button)
+		card["button"] = button
+	return card
+
+func _outcome_role(outcome: String) -> String:
+	if outcome in ["UNCERTAIN","INTERRUPTED","NO ACK","NO REPLY","REJECTED","FAILED"]:
+		return "warning"
+	if outcome in ["ACTIVE","COMPLETE","ACKNOWLEDGED","ACCEPTED","REACHABLE"]:
+		return "accent"
+	return "text"
+
+func _action_caption(action: String) -> String:
+	return "CONNECT" if action=="ENABLED" else ("DISCONNECT" if action=="DISABLED" else action)
+
+func _update_activity_card(card: Dictionary, title: String, identity: String, status: String, role: String = "text", progress: float = -1.0) -> void:
+	card.title.text = title
+	card.identity.text = identity
+	card.identity.visible = not identity.is_empty()
+	card.status.text = status
+	var ink := Palettes.color(palette_id,role)
+	if card.status.get_theme_color("font_color") != ink:
+		card.status.add_theme_color_override("font_color",ink)
+	card.meter.visible = progress >= 0.0
+	if progress >= 0.0:
+		card.meter.value = clampf(progress,0.0,1.0)*100.0
+
+func _remove_activity_card(register: Control, card: Dictionary) -> void:
+	register.remove_child(card.panel)
+	card.panel.queue_free()
+
 func _refresh_operations() -> void:
 	var entries := {}
+	var order: Array = []
 	for chain in _snapshot.chains:
 		entries[chain.binding.uplink] = chain
-	for key in _operation_rows.keys():
-		if not entries.has(key):
-			var old: Button = _operation_rows[key]
-			_operation_register.remove_child(old)
-			old.queue_free()
-			_operation_rows.erase(key)
+		if chain.status=="ACTIVE":
+			order.append(chain.binding.uplink)
 	for uplink in entries:
+		if uplink not in order:
+			order.append(uplink)
+	for key in _operation_cards.keys():
+		if not entries.has(key):
+			_remove_activity_card(_operation_register,_operation_cards[key])
+			_operation_cards.erase(key)
+			_operation_rows.erase(key)
+	var index := 0
+	for uplink in order:
 		var chain: Dictionary = entries[uplink]
-		if not _operation_rows.has(uplink):
-			var button := CommandButton.new()
-			button.alignment = HORIZONTAL_ALIGNMENT_LEFT
-			button.add_theme_font_size_override("font_size", 11)
-			button.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
-			button.clip_text = true
+		if not _operation_cards.has(uplink):
+			var card := _new_activity_card(_operation_register,true)
+			var button: CommandButton = card.button
 			var key: String = uplink
-			button.command_pressed.connect(func(): select_item("uplink", key))
-			_operation_register.add_child(button)
+			button.command_pressed.connect(func(): select_item("uplink",key))
+			_operation_cards[uplink] = card
 			_operation_rows[uplink] = button
+		var card: Dictionary = _operation_cards[uplink]
+		if card.panel.get_index()!=index:
+			_operation_register.move_child(card.panel,index)
+		index += 1
 		var outcome: String = chain.status
-		if outcome == "UNCERTAIN":
-			outcome = "UNCERTAIN / ACK NOT CONFIRMED"
 		var target: String = chain.path.nodes[-1]
-		var row = _operation_rows[uplink]
-		row.text = "%s > %s\n%s / %d/%d / %s" % [uplink, target, chain.desired, chain.next_index, chain.path.edges.size(), outcome]
+		var steps: int = chain.path.edges.size()
+		var status := "%s / %d/%d HOPS" % [outcome,chain.next_index,steps]
+		if outcome=="UNCERTAIN":
+			status += "\nACK NOT CONFIRMED"
+		var fraction := float(chain.next_index)/steps if outcome=="ACTIVE" and steps>0 else -1.0
+		_update_activity_card(card,"%s #%d" % [_action_caption(chain.desired),chain.id],"%s > %s" % [uplink,target],status,_outcome_role(outcome),fraction)
+		var row: CommandButton = card.button
+		row.text = "INSPECT "+str(uplink)
 		row.disabled = uplink not in _ids("uplink")
-		row.set_command_binding([] if row.disabled else [uplink, chain.id])
-		row.add_theme_color_override("font_color", Palettes.color(palette_id, "warning" if chain.status in ["UNCERTAIN", "INTERRUPTED"] else "text_bright"))
+		row.set_command_binding([] if row.disabled else [uplink,chain.id])
+	_operation_empty.visible = entries.is_empty()
+
+# Transfer meters are the current frame's byte progress, not estimated
+# completion of a route or an end-to-end remote request. Waiting/transit
+# are textual states; a queued request has no fabricated byte progress.
+func _exchange_entries() -> Dictionary:
+	var entries := {}
+	for tr in _snapshot.get("control_pending",[]):
+		var key := "C/%s/%d" % [tr.uplink,tr.sequence]
+		var edge: Dictionary = _snapshot.edges.get(tr.edge,{})
+		var endpoints: String = "%s <> %s" % [edge.a,edge.b] if not edge.is_empty() else str(tr.edge)
+		var moving: bool = tr.phase in ["TX","RX"] and tr.total>0
+		var detail: String = "%s / %d/%d B" % [tr.phase,tr.bytes,tr.total] if moving else str(tr.phase)
+		entries[key] = ["CONTROL #%d / TRY %d" % [tr.sequence,tr.attempt],str(tr.uplink)+"\n"+endpoints,detail,"accent",float(tr.bytes)/tr.total if moving else -1.0]
+	for tr in _snapshot.get("pending",[]):
+		var key := "X/%s/%d" % [tr.uplink,tr.sequence]
+		var moving: bool = tr.phase in ["TX","RX"] and tr.total>0
+		var detail: String = "%s / %d/%d B" % [tr.phase,tr.bytes,tr.total] if moving else str(tr.phase)
+		if tr.phase=="WAIT REPLY":
+			detail += " / %.1f s" % tr.reply_wait_seconds
+		entries[key] = ["%s #%d" % [tr.kind,tr.sequence],"%s > %s" % [tr.uplink,tr.target],detail,"accent",float(tr.bytes)/tr.total if moving else -1.0]
+	for target in _snapshot.get("queued_queries",[]):
+		entries["Q/"+str(target)] = ["STATUS",str(target),"QUEUED","muted",-1.0]
+	for target in _snapshot.get("queued_verifies",[]):
+		entries["V/"+str(target)] = ["VERIFY",str(target),"QUEUED","muted",-1.0]
+	for target in _snapshot.get("query_notices",{}):
+		entries["N/"+str(target)] = ["NOTICE",str(target),str(_snapshot.query_notices[target]),"text",-1.0]
+	return entries
+
+func _refresh_exchanges() -> void:
+	var entries := _exchange_entries()
+	for key in _exchange_rows.keys():
+		if not entries.has(key):
+			_remove_activity_card(_exchange_register,_exchange_rows[key])
+			_exchange_rows.erase(key)
+	var index := 0
+	for key in entries:
+		if not _exchange_rows.has(key):
+			_exchange_rows[key] = _new_activity_card(_exchange_register)
+		var card: Dictionary = _exchange_rows[key]
+		if card.panel.get_index()!=index:
+			_exchange_register.move_child(card.panel,index)
+		index += 1
+		var entry: Array = entries[key]
+		_update_activity_card(card,entry[0],entry[1],entry[2],entry[3],entry[4])
+	_exchange_empty.visible = entries.is_empty()
+
+func _refresh_activity() -> void:
+	if _snapshot.is_empty():
+		return
+	var chains := {}
+	for chain in _snapshot.chains:
+		if chain.status=="ACTIVE":
+			chains[chain.binding.uplink] = true
+	var control: Array = _snapshot.control_pending
+	var pending: Array = _snapshot.pending
+	var queued: int = _snapshot.queued_queries.size()+_snapshot.get("queued_verifies",[]).size()
+	var count: int = chains.size()+pending.size()+queued
+	for tr in control:
+		if not chains.has(tr.uplink):
+			count += 1
+	var caption := "ACTIVITY %d" % count if count>0 else ("ACTIVITY *" if not _snapshot.get("events",[]).is_empty() or not _snapshot.chains.is_empty() or not _snapshot.query_notices.is_empty() else "ACTIVITY")
+	if _activity_toggle.text!=caption:
+		_activity_toggle.text = caption
+		_activity_toggle.refresh_appearance()
+	if not _activity_view.visible:
+		return
+	if _history_view.visible:
+		_refresh_history()
+	else:
+		_activity_summary.text = "%d CHAINS / %d EXCHANGES\n%d QUEUED" % [chains.size(),control.size()+pending.size(),queued]
+		_refresh_operations()
+		_refresh_exchanges()
 
 # Cheap immutable styles, constructed once per native button/page.
 # No render targets or per-publication theme construction.
@@ -3043,17 +3223,25 @@ func _refresh_route_receipt() -> void:
 	var matching: Dictionary = {}
 	var target := selected_id
 	for chain in _snapshot.get("chains",[]):
-		var same: bool = (selection_kind == "uplink" and chain.binding.uplink == target) or (selection_kind == "node" and chain.path.nodes[-1] == target)
-		if same and (matching.is_empty() or (chain.status == "ACTIVE" and matching.status != "ACTIVE")):
+		var same: bool = (selection_kind=="uplink" and chain.binding.uplink==target) or (selection_kind=="node" and chain.path.nodes[-1]==target) or (selection_kind=="edge" and target in chain.path.edges)
+		if not same:
+			continue
+		if matching.is_empty() or (chain.status=="ACTIVE" and matching.status!="ACTIVE") or ((chain.status=="ACTIVE")==(matching.status=="ACTIVE") and int(chain.started_at)>int(matching.started_at)):
 			matching = chain
+	var role := "text"
 	if not _selection.is_empty():
-		_route_receipt.text = "DRAFT / %d NEW HOPS" % (_selection.path.edges.size()-int(_selection.get("prefix_count",0)))
+		_route_receipt.text = "%s > %s\nDRAFT / %d NEW HOPS" % [_selection.binding.uplink,_selection.path.nodes[-1],_selection.path.edges.size()-int(_selection.get("prefix_count",0))]
+		role = "accent"
 	elif not matching.is_empty():
-		_route_receipt.text = "%s > %s\n%s / %d/%d / %s" % [matching.binding.uplink,matching.path.nodes[-1],matching.desired,matching.next_index,matching.path.edges.size(),matching.status]
-	elif selection_kind == "node" and _snapshot.nodes.has(target):
+		_route_receipt.text = "%s > %s\n%s / %s\n%d/%d HOPS" % [matching.binding.uplink,matching.path.nodes[-1],_action_caption(matching.desired),matching.status,matching.next_index,matching.path.edges.size()]
+		role = _outcome_role(matching.status)
+	elif selection_kind=="node" and _snapshot.nodes.has(target):
 		_route_receipt.text = "%s / %s" % [target,_snapshot.nodes[target].status]
 	else:
 		_route_receipt.text = "NO SELECTED CHAIN"
+	var ink := Palettes.color(palette_id,role)
+	if _route_receipt.get_theme_color("font_color")!=ink:
+		_route_receipt.add_theme_color_override("font_color",ink)
 
 # The B2.1 shell reserves 116 logical pixels for the ordinary workspace
 # and a 108-pixel footer plate. The page plate fills the eight-unit gap,
@@ -3132,6 +3320,10 @@ func _fit_workspace() -> void:
 		identity_height = _identity.get_combined_minimum_size().y
 		_fit_rect(_identity,Rect2(0,0,right_width,identity_height))
 		identity_height += 4.0
+	elif _activity_header.visible:
+		identity_height = _activity_header.get_combined_minimum_size().y
+		_fit_rect(_activity_header,Rect2(0,0,right_width,identity_height))
+		identity_height += 4.0
 	_fit_rect(_inspector_scroll,Rect2(0,identity_height,right_width,maxf(0.0,display_height-identity_height)))
 
 func _fascia_rect(control: Control) -> Rect2:
@@ -3199,10 +3391,8 @@ func _refresh_selection() -> void:
 	_refresh_link_register()
 	_refresh_access_register()
 	_refresh_connections()
-	_refresh_operations()
+	_refresh_activity()
 	_refresh_network_annunciators()
-	if _history_view.visible:
-		_refresh_history()
 	# Stationary overview marks depend on directory and size, not pan.
 	var ground_key: Array = []
 	for id in _snapshot.nodes:
@@ -3213,10 +3403,6 @@ func _refresh_selection() -> void:
 		_pan_overview.invalidate_ground()
 	var now: int = _snapshot.now
 	var latency_unit: float = _snapshot.get("latency_unit_seconds", 1.0)
-	var pending: Array = _snapshot.pending
-	var activity := PackedStringArray()
-	for tr in _snapshot.control_pending:
-		activity.append("%s %s / %s %d/%d B" % [tr.uplink,tr.edge,tr.phase,tr.bytes,tr.total])
 	var draft_preview: Dictionary = {}
 	_preview_label.text = ""
 	if building:
@@ -3247,28 +3433,6 @@ func _refresh_selection() -> void:
 				continue
 			var reason: String = readiness_provider.call(command.preview)
 			_preview_label.text += "\n%s / %s" % [command.caption, "READY TO SUBMIT" if reason.is_empty() else reason]
-	for transaction in pending:
-		var progress := "%d/%d B" % [transaction.bytes,transaction.total]
-		if transaction.phase == "WAIT REPLY":
-			progress = "%.1f s" % transaction.reply_wait_seconds
-		activity.append("%s > %s / %s\n%s %s" % [transaction.uplink, transaction.target,transaction.kind,transaction.phase,progress])
-	if activity.is_empty() and not pending.is_empty():
-		activity.append("NETWORK / %d ACTIVE EXCHANGES" % pending.size())
-	for target in _snapshot.queued_queries:
-		activity.append("%s / STATUS QUEUED" % target)
-	for target in _snapshot.get("queued_verifies", []):
-		activity.append("%s / VERIFY QUEUED" % target)
-	for target in _snapshot.query_notices:
-		activity.append("%s / %s" % [target, _snapshot.query_notices[target]])
-	_activity.text = "NO CURRENT EXCHANGES" if activity.is_empty() else "\n\n".join(activity)
-	var control_pending: Array = _snapshot.control_pending
-	var queued_queries: Array = _snapshot.queued_queries
-	var queued_verifies: Array = _snapshot.get("queued_verifies", [])
-	var active_count: int = control_pending.size() + pending.size() + queued_queries.size() + queued_verifies.size()
-	var activity_caption := "ACTIVITY %d" % active_count if active_count > 0 else ("ACTIVITY *" if not _snapshot.get("events", []).is_empty() or not _snapshot.chains.is_empty() or not _snapshot.query_notices.is_empty() else "ACTIVITY")
-	if _activity_toggle.text != activity_caption:
-		_activity_toggle.text = activity_caption
-		_activity_toggle.refresh_appearance()
 	_refresh_inspector(now,latency_unit)
 
 # The identity band and compact field register share the same software
@@ -3584,4 +3748,9 @@ func command_slots() -> Dictionary:
 func show_result(result: Dictionary) -> void:
 	_result.text = result.message
 	_result.visible = not _result.text.is_empty()
+	_receipt_scope.visible = _result.visible
+	# Capture the context at receipt time, not the next selected object.
+	# Acceptance is only a local command response, never a remote ACK.
+	_receipt_scope.text = ("ACCEPTED" if result.accepted else "REJECTED")+" / "+selected_id if _result.visible else ""
 	_result.add_theme_color_override("font_color",Palettes.color(palette_id,"accent" if result.accepted else "warning"))
+	_receipt_scroll.scroll_vertical = 0

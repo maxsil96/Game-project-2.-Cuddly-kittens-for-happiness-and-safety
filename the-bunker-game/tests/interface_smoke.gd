@@ -6733,6 +6733,8 @@ func _check_network_shell_fit(shell: Shell, network: NetworkPage, viewport_size:
 	if network._identity.visible:
 		check(network._inspection_screen.get_global_rect().grow(0.1).encloses(network._identity.get_global_rect()) and network._identity.get_global_rect().end.y<=network._inspector_scroll.get_global_rect().position.y,prefix+"pinned identity clear of scrolling content")
 		check(network._title.text=="MERIDIAN" and network._fields_heading.text=="// LOCAL UPLINKS",prefix+"Meridian displays local uplink register")
+	else:
+		check(network._activity_header.visible and network._inspection_screen.get_global_rect().grow(0.1).encloses(network._activity_header.get_global_rect()) and network._activity_header.get_global_rect().end.y<=network._inspector_scroll.get_global_rect().position.y,prefix+"activity navigation pinned above scrolling records")
 	check(shell.content.get_global_rect().position.is_equal_approx(Vector2(16,16)) and shell.content.get_global_rect().end.is_equal_approx(viewport_size-Vector2(38,116)),prefix+"shared shell unchanged")
 
 func _test_main_layout() -> void:
@@ -7826,6 +7828,13 @@ func _test_authored_build_defaults() -> void:
 	app.free()
 	await process_frame
 
+func _network_history_text(page: NetworkPage) -> String:
+	var lines := PackedStringArray()
+	for card in page._history_records:
+		if card.panel.visible:
+			lines.append("%s / %s / %s" % [card.title.text,card.identity.text,card.status.text])
+	return "\n".join(lines)
+
 func _test_network_fault_activity() -> void:
 	var app = Scene.instantiate()
 	app.station_session = Session.new(TimingFixture.new())
@@ -7860,17 +7869,35 @@ func _test_network_fault_activity() -> void:
 	_comms_button(page._command_buttons[4])
 	check(page._inspection_view.visible and page.selected_id == "RLY-02" and not page._active_chain("HF-01").is_empty(), "Accepted CONNECT retains destination and inspection")
 	page._activity_toggle.pressed.emit()
-	check(page._activity_view.visible, "Tactile ACTIVITY opens actual operation view")
+	check(page._activity_view.visible and page._activity_header.visible and not page._identity.visible, "Tactile ACTIVITY opens live register with pinned software tabs")
+	check(page._operation_cards.has("HF-01") and page._operation_cards["HF-01"].status.text.contains("ACTIVE"),"Active chain is presented independently of its transport")
+	var receipt: String = page._receipt_scope.text
+	check(receipt.contains("ACCEPTED") and receipt.contains("RLY-02"),"Local command receipt captures original destination and acceptance")
+	# Presentation-only projection proves progress belongs to TX/RX, not
+	# waiting or queued work. Do not mutate the actual model.
+	var live_snapshot: Dictionary = page._snapshot
+	page._snapshot = live_snapshot.duplicate(true)
+	page._snapshot.pending = [{"uplink":"HF-01","sequence":501,"target":"RLY-02","kind":"STATUS","phase":"TX","bytes":12,"total":24}]
+	page._snapshot.queued_queries = ["WX-01"]
+	page._refresh_exchanges()
+	var exchange: Dictionary = page._exchange_rows["X/HF-01/501"]
+	check(exchange.meter.visible and is_equal_approx(exchange.meter.value,50.0) and page._exchange_rows["Q/WX-01"].status.text=="QUEUED" and not page._exchange_rows["Q/WX-01"].meter.visible,"Actual phase bytes and queued state use separate records")
+	page._snapshot.pending[0].phase = "WAIT REPLY"
+	page._snapshot.pending[0].reply_wait_seconds = 2.0
+	page._refresh_exchanges()
+	check(page._exchange_rows["X/HF-01/501"].panel==exchange.panel and not exchange.meter.visible and exchange.status.text.contains("WAIT REPLY"),"Same exchange card retained; waiting is not byte progress")
+	page._snapshot = live_snapshot
+	page._refresh_activity()
 	for i in range(60):
 		if page._active_chain("HF-01").is_empty():
 			break
 		session.advance(1.0)
 	check(page._operation_rows.has("HF-01"), "Latest operation retained in activity register")
 	if page._operation_rows.has("HF-01"):
-		check(page._operation_rows["HF-01"].text.contains("UNCERTAIN"), "No ACK appears as uncertain operation, not confirmed configuration")
+		check(page._operation_cards["HF-01"].status.text.contains("UNCERTAIN") and page._operation_cards["HF-01"].status.text.contains("ACK NOT CONFIRMED"), "No ACK appears as uncertain operation, not confirmed configuration")
 	check(not state.network.readings().edges["T01"].configured, "Failed physical path has no confirmed logical connection")
 	page._history_button.pressed.emit()
-	check(page._history_view.visible and not page._live_view.visible and page._history_lines.text.contains("NO ACK") and page._history_lines.text.contains("UNCERTAIN"), "History distinguishes submitted chain, no ACK and terminal uncertainty")
+	check(page._history_view.visible and not page._live_view.visible and _network_history_text(page).contains("NO ACK") and _network_history_text(page).contains("UNCERTAIN"), "History distinguishes submitted chain, no ACK and terminal uncertainty")
 	var journal: Array = state.network.readings().events
 	check(journal.size() == 3 and journal[0].outcome == "ACCEPTED", "Automatic verification does not flood operator journal")
 	# Presentation-only fixture verifies stable paging during a new event.
@@ -7882,22 +7909,23 @@ func _test_network_fault_activity() -> void:
 		rows.append(entry)
 	page._snapshot.events = rows
 	page._refresh_history()
-	check(page._history_range.text == "EVENTS 1-6 / 13", "Newest six journal events displayed")
+	check(page._history_range.text == "EVENTS 1-6 / 13" and page._history_records[0].event_id==13 and page._history_records[5].event_id==8, "Newest six journal records displayed in order")
 	page._history_older.pressed.emit()
 	var anchor: int = page._history_anchor
-	var prior_text: String = page._history_lines.text
+	var prior_text := _network_history_text(page)
 	var incoming: Dictionary = rows[-1].duplicate(true)
 	incoming.id = 14
 	incoming.reference = 14
 	rows.append(incoming)
 	page._refresh_history()
-	check(page._history_anchor == anchor and page._history_lines.text == prior_text, "Older journal page remains stable as events arrive")
+	check(page._history_anchor == anchor and _network_history_text(page) == prior_text, "Older journal page remains stable as events arrive")
 	page._snapshot.events = journal
 	page._history_anchor = 0
 	page._live_button.pressed.emit()
 	check(page._live_view.visible and not page._history_view.visible and state.network.readings().events == journal, "Return to live activity without changing journal")
 	page._map.selected.emit("node", "RLY-01")
 	check(page._inspection_view.visible and page._connection_rows["T01"].text.contains("UNCERTAIN"), "Node-local connection register retains observed unresolved operation")
+	check(page._receipt_scope.text==receipt and page._route_receipt.text.contains("RLY-01"),"Latest command receipt retains original scope after selection changes")
 	page._nodes_button.pressed.emit()
 	check(page._link_rows.has("N/RLY-02") and page._link_rows["N/RLY-02"].text.contains("OP UNCERTAIN"), "Active overview identifies unresolved edge operation without asserting node failure")
 	app.free()

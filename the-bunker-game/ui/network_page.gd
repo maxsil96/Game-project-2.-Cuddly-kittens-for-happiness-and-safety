@@ -178,7 +178,7 @@ class NetworkMap extends Control:
 				continue
 			key.append([id, _position_definition(node.definition), node.status, _local_contact(id),
 				selection_kind == "node" and selection_id == id,
-				not preview_nodes.is_empty() and preview_nodes[-1] == id, id in eligible_nodes, _hovering("node", id)])
+				not preview_nodes.is_empty() and preview_nodes[-1] == id, id in eligible_nodes, _hovering("node", id), _construction_dim(id)])
 		return key
 
 	# Extract the exact schematic position/class inputs rather than copying the
@@ -201,7 +201,7 @@ class NetworkMap extends Control:
 		for id in _visible_edges:
 			var edge: Dictionary = snapshot.edges[id]
 			key.append([id, edge.a, edge.b, edge.configured, edge.predicted, _active_edges.has(id),
-				not edge.connection.operation.is_empty(), edge.has("orbital_id"), edge.has("crosslink"), edge.get("band", "")])
+				str(edge.connection.operation.get("phase","")), edge.has("orbital_id"), edge.has("crosslink"), edge.get("band", "")])
 		for link in snapshot.uplinks:
 			if link.configured:
 				key.append([link.id, link.target, link.linked])
@@ -1153,7 +1153,7 @@ class NetworkMap extends Control:
 			var is_selected: bool = (selection_kind == "edge" and selection_id == id) or id in selected_path.get("edges", []) or id in preview_edges or id in bridge_edges
 			var eligible: bool = id in eligible_edges
 			var inspection_candidate: bool = _inspection_candidate(id)
-			var in_preview: bool = preview_edges.find(id) >= preview_prefix_count and id in preview_edges
+			var route_tag := _edge_route_tag(id)
 			var hovered := _hovering("edge", id)
 			var operating: bool = not edge.connection.operation.is_empty()
 			var ink := bright if is_selected else (warning if operating else (accent if active_edges.has(id) else (muted if edge.configured and edge.predicted else border)))
@@ -1163,12 +1163,8 @@ class NetworkMap extends Control:
 				ink = bright if edge.predicted else muted
 			if hovered:
 				ink = bright
-			if in_preview:
-				# Double-track overlay identifies an unsubmitted instruction,
-				# independently of the underlying observed connection style.
-				var normal := (b - a).normalized().orthogonal() * 2.5
-				_dash(a + normal, b + normal, bright, 1.2, 5.0)
-				_dash(a - normal, b - normal, bright, 1.2, 5.0)
+			# HF remains dashed and VHF solid for every route state. Do not
+			# add parallel dashed overlays that resemble another band.
 			if band == "HF":
 				_dash(a,b,ink,2.4 if active_edges.has(id) or is_selected else 1.2,7.0)
 			elif band == "VHF":
@@ -1180,13 +1176,21 @@ class NetworkMap extends Control:
 			var mid := (a + b) * 0.5
 			if (band.is_empty() and not edge.has("orbital_id") and not edge.has("crosslink")) or is_selected or eligible or operating:
 				var short_id: String = band if not band.is_empty() else (edge.a + "/" + edge.b if id.begins_with("SAT:") else id)
-				var caption: String = "%s [%d]" % [short_id, preview_edges.find(id) + 1 - preview_prefix_count] if in_preview else short_id
+				var phase: String = edge.connection.operation.get("phase","")
+				var caption: String = short_id if route_tag.is_empty() else "%s [%s]" % [short_id,route_tag]
+				if phase == "UNCERTAIN" and not marks.has(id):
+					caption += " [?]"
+				# Separate parallel band's labels along their own track. This
+				# never changes the actual offset geometry or pointer hit.
+				var parallel := "GROUND:%s:%s:%s" % ["VHF" if band=="HF" else "HF",edge.a,edge.b]
+				if band in ["HF","VHF"] and snapshot.edges.has(parallel):
+					mid = a.lerp(b,0.32 if band=="HF" else 0.68)
 				var label_width := maxf(34.0, float(caption.length()) * 7.0 + 8.0)
 				var label_rect := Rect2(mid - Vector2(label_width * 0.5, 9), Vector2(label_width, 18))
 				draw_rect(label_rect, fill)
-				if hovered:
-					draw_rect(label_rect, bright, false, 1.0)
-				_label(label_rect.position + Vector2(4, 13), caption, ink, 11)
+				if hovered or not route_tag.is_empty() or phase == "UNCERTAIN":
+					draw_rect(label_rect, warning if phase=="UNCERTAIN" else (bright if hovered or route_tag.begins_with("+") else muted), false, 1.0)
+				_label(label_rect.position + Vector2(4, 13), caption, warning if phase=="UNCERTAIN" else ink, 11)
 				_record_label("edge", id, label_rect)
 			if marks.has(id):
 				var mark: String = marks[id][0] if marks[id].size() == 1 else "%d OPS" % marks[id].size()
@@ -1212,20 +1216,20 @@ class NetworkMap extends Control:
 			var is_selected: bool = (selection_kind == "uplink" and selection_id == link.id) or selected_path.get("uplink", "") == link.id or preview_uplink == link.id or bridge_uses_current_uplink(inspected_bridge, link.id)
 			var hovered := _hovering("uplink", link.id)
 			var ink := bright if is_selected or hovered else (accent if link.linked else muted)
-			if preview_uplink == link.id:
-				var normal := (b - a).normalized().orthogonal() * 2.5
-				_dash(a + normal, b + normal, bright, 1.2, 5.0)
-				_dash(a - normal, b - normal, bright, 1.2, 5.0)
+			# Preserve native uplink link-state marks; the pinned access
+			# instruction is identified in its label, not a second track.
 			if link.linked:
 				draw_line(a,b,ink,3.0 if is_selected else 1.8,true)
 			else:
 				_dash(a,b,ink,1.4)
 			var mid := a.lerp(b, 0.30)
-			var label_rect := Rect2(mid - Vector2(24,9), Vector2(48,18))
+			var caption: String = link.id+" [PIN]" if preview_uplink==link.id else link.id
+			var label_width := maxf(48.0,float(caption.length())*7.0+8.0)
+			var label_rect := Rect2(mid - Vector2(label_width*0.5,9), Vector2(label_width,18))
 			draw_rect(label_rect,fill)
-			if hovered:
+			if hovered or preview_uplink==link.id:
 				draw_rect(label_rect, bright, false, 1.0)
-			_label(mid + Vector2(-21,4),link.id,ink,11)
+			_label(label_rect.position+Vector2(4,13),caption,ink,11)
 			_record_label("uplink", link.id, label_rect)
 		draw_set_transform(Vector2.ZERO)
 		if capture != null:
@@ -1235,6 +1239,21 @@ class NetworkMap extends Control:
 	# rule is preserved, including at the edges; only crossings or changed
 	# displayed states invalidate the drawing. A pan within the same set
 	# of visible installations changes just the layer transform.
+	# Route-state emphasis is independent of band and does not change hit
+	# geometry or hide known nodes. Keep warning observations readable.
+	func _construction_dim(id: String) -> bool:
+		if preview_nodes.is_empty() or id in preview_nodes or id in eligible_nodes or _hovering("node",id):
+			return false
+		return snapshot.nodes.get(id,{}).get("status","") not in ["NO REPLY","STALE","NO ROUTE"]
+
+	func _edge_route_tag(id: String) -> String:
+		var index := preview_edges.find(id)
+		if index >= 0:
+			return "PIN" if index < preview_prefix_count else "+%d" % (index+1-preview_prefix_count)
+		if id in eligible_edges:
+			return "ADD"
+		return ""
+
 	func _ground_signature() -> Array:
 		var key: Array = [palette_id]
 		if snapshot.is_empty():
@@ -1253,7 +1272,7 @@ class NetworkMap extends Control:
 				continue
 			key.append([id, node.definition.kind, ground_anchor(id), node.status, node.definition.get("dishes",0),
 				selection_kind == "node" and selection_id == id, _hovering("node", id),
-				not preview_nodes.is_empty() and preview_nodes[-1] == id, id in eligible_nodes, selection_id == id])
+				not preview_nodes.is_empty() and preview_nodes[-1] == id, id in eligible_nodes, selection_id == id, _construction_dim(id)])
 		return key
 
 	func _sync_ground_layer(transform_only: bool = false) -> void:
@@ -1326,6 +1345,8 @@ class NetworkMap extends Control:
 			var candidate: bool = id in eligible_nodes
 			var hovered := _hovering("node", id)
 			var ink := accent if node.status == "REACHABLE" else (warning if node.status == "NO REPLY" else muted)
+			if _construction_dim(id):
+				ink = ink.lerp(fill,0.42)
 			var sat := authored and _has_sat_icon(node.definition)
 			if authored:
 				_draw_authored_ground_icon(node.definition.kind, p, ink, fill, target, sat)
@@ -1346,7 +1367,7 @@ class NetworkMap extends Control:
 			if tail:
 				target.draw_arc(p, 29.0, 0, TAU, 40, bright, 1.5, true)
 			elif candidate:
-				_brackets(p, 29.0, muted, target)
+				_brackets(p, 29.0, bright, target)
 			if authored:
 				var label_height := _backed_ground_label(p, GROUND_LABEL_TOP, id, ink, fill, 13, target)
 				if node.status != "KNOWN" or selection_id == id:
@@ -1386,6 +1407,9 @@ class NetworkMap extends Control:
 			var hovered := _hovering("node", id)
 			var ink := accent if node.status == "REACHABLE" else (warning if node.status == "NO REPLY" else muted)
 			var selected_here: bool = selection_kind == "node" and selection_id == id
+			var subdued := _construction_dim(id)
+			if subdued:
+				ink = ink.lerp(fill,0.42)
 			var contact := _local_contact(id)
 			var heo: bool = node.definition.get("orbit_class", "") == "HEO"
 			var mark := Rect2(p - Vector2(8, 8), Vector2(16, 16))
@@ -1395,17 +1419,19 @@ class NetworkMap extends Control:
 				# reception or a verified end-to-end route.
 				var diamond := PackedVector2Array([p + Vector2(0, -8), p + Vector2(8, 0), p + Vector2(0, 8), p + Vector2(-8, 0)])
 				var contact_ink := bright if contact == "VISIBLE" else muted
+				if subdued:
+					contact_ink = contact_ink.lerp(fill,0.42)
 				_orbital_layer.draw_colored_polygon(diamond, contact_ink if contact == "VISIBLE" else fill)
 				diamond.append(diamond[0])
 				_orbital_layer.draw_polyline(diamond, contact_ink, 1.5, true)
 				if node.status == "REACHABLE":
-					_orbital_layer.draw_arc(p, 12.0, 0, TAU, 24, accent, 1.2, true)
+					_orbital_layer.draw_arc(p, 12.0, 0, TAU, 24, accent.lerp(fill,0.42) if subdued else accent, 1.2, true)
 			else:
 				if node.status == "REACHABLE":
-					_orbital_layer.draw_rect(mark.grow(3), accent, false, 1.5)
+					_orbital_layer.draw_rect(mark.grow(3), accent.lerp(fill,0.42) if subdued else accent, false, 1.5)
 				_orbital_layer.draw_rect(mark, ink if contact == "VISIBLE" else fill)
 				_orbital_layer.draw_rect(mark, ink, false, 1.2)
-			var state_ink := muted if heo else ink
+			var state_ink := muted.lerp(fill,0.42) if heo and subdued else (muted if heo else ink)
 			if contact == "APPROACH":
 				_orbital_layer.draw_polyline(PackedVector2Array([p + Vector2(-5, 1), p + Vector2(0, -4), p + Vector2(5, 1)]), state_ink, 1.4)
 			elif contact == "DEPARTED":
@@ -1417,9 +1443,9 @@ class NetworkMap extends Control:
 			if tail:
 				_orbital_layer.draw_arc(p, 18.0, 0, TAU, 28, bright, 1.5, true)
 			elif candidate:
-				_brackets(p, 18.0, muted, _orbital_layer)
+				_brackets(p, 18.0, bright, _orbital_layer)
 			if heo:
-				_label(p + Vector2(-22, 21), "H%s / %s" % [id.right(2), "VISIBLE" if contact == "VISIBLE" else ("AOS" if contact == "APPROACH" else "LOS" if contact == "DEPARTED" else "N/A")], bright if contact == "VISIBLE" else muted, 12, _orbital_layer)
+				_label(p + Vector2(-22, 21), "H%s / %s" % [id.right(2), "VISIBLE" if contact == "VISIBLE" else ("AOS" if contact == "APPROACH" else "LOS" if contact == "DEPARTED" else "N/A")], (bright if contact == "VISIBLE" else muted).lerp(fill,0.42 if subdued else 0.0), 12, _orbital_layer)
 			else:
 				_label(p + Vector2(-15, 21), id.right(3), ink, 12, _orbital_layer)
 		_orbital_layer.draw_set_transform(Vector2.ZERO)
@@ -1861,6 +1887,8 @@ var _field_register: VBoxContainer
 var _field_rows: Array = []
 var _inspection_context: Array = []
 var _record_heading: Label
+var _draft_diagram: Control
+var _draft_rows: Array = []
 var _inspector_scroll: ScrollContainer
 var _receipt_scroll: ScrollContainer
 var _route_receipt: Label
@@ -2112,6 +2140,14 @@ func _ready() -> void:
 		_field_rows.append([row,key,value])
 		row.hide()
 	_detail = _label(inspection, "", 11, "text")
+	_draft_diagram = Control.new()
+	_draft_diagram.name = "DraftRouteDiagram"
+	_draft_diagram.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_draft_diagram.clip_contents = true
+	_draft_diagram.draw.connect(_draw_draft_diagram)
+	_draft_diagram.resized.connect(_draft_diagram.queue_redraw)
+	inspection.add_child(_draft_diagram)
+	_draft_diagram.hide()
 	_preview_label = _label(inspection, "", 11, "text_bright")
 	_band_controls = HBoxContainer.new()
 	_band_controls.add_theme_constant_override("separation",2)
@@ -3133,7 +3169,6 @@ func _refresh_selection() -> void:
 		return
 	_access_options = _access_to(selected_id) if selection_kind == "node" and _selection.is_empty() else (_management_access() if selection_kind == "edge" and _selection.is_empty() else [])
 	var building: bool = not _selection.is_empty()
-	var overview: bool = not building and selection_kind == "node" and selected_id == "MERIDIAN"
 	_nodes_button.disabled = building
 	_mode_label.text = "BUILD" if building else "INSPECT"
 	_title.visible = true
@@ -3182,28 +3217,28 @@ func _refresh_selection() -> void:
 	var activity := PackedStringArray()
 	for tr in _snapshot.control_pending:
 		activity.append("%s %s / %s %d/%d B" % [tr.uplink,tr.edge,tr.phase,tr.bytes,tr.total])
-	_preview_label.text = "SELECT NODE / OPEN SERVICES / BUILD ROUTES" if _selection.is_empty() else "CONTROL ACCESS: %s\n%s\nSELECT DESTINATION FROM %s" % [_selection.binding.uplink, " > ".join(PackedStringArray(_selection.path.nodes)), _selection.path.nodes[-1]]
-	if _selection.is_empty() and selection_kind == "node" and selected_id != "MERIDIAN" and _access_options.is_empty():
-		_preview_label.text = "OPEN / NO CONFIRMED BUILD ACCESS" if _snapshot.nodes[selected_id].definition.forward else "OPEN / ENDPOINT — NO FORWARDING"
-	if building and not _selection.has("managed_edge"):
+	var draft_preview: Dictionary = {}
+	_preview_label.text = ""
+	if building:
 		var tail: String = _selection.path.nodes[-1]
-		if not _snapshot.nodes[tail].definition.forward:
-			_preview_label.text = "CONTROL ACCESS: %s\n%s\nENDPOINT REACHED / NO FORWARDING" % [_selection.binding.uplink, " > ".join(PackedStringArray(_selection.path.nodes))]
+		if _selection.has("managed_edge"):
+			_preview_label.text = "MANAGE SELECTED CONNECTION"
+		elif not _snapshot.nodes[tail].definition.forward:
+			_preview_label.text = "ENDPOINT REACHED / NO FORWARDING"
 		elif _map.eligible_nodes.is_empty():
-			_preview_label.text += "\nNO AVAILABLE ONWARD CONTACTS"
-	if _selection.has("managed_edge"):
-		_preview_label.text = "CONTROL ACCESS: %s\n%s\nTARGET: %s" % [_selection.binding.uplink, " > ".join(PackedStringArray(_selection.path.nodes)), _selection.managed_edge]
-	if not _selection.is_empty() and preview_provider.is_valid():
-		var preview: Dictionary = preview_provider.call(_selection.binding.uplink, _selection.path.nodes, _selection.path.edges)
-		if not preview.is_empty():
-			var path: Dictionary = preview.path
-			_preview_label.text += "\n%d B/s / %.1f s / WINDOW %s" % [path.rate, float(path.latency) * latency_unit, "PERSISTENT" if preview.remaining < 0 else "%d s" % preview.remaining]
-			for step in preview.steps:
-				_preview_label.text += "\n%s / %s%s" % [step.edge, step.state, "" if step.contact_available else " / NO CONTACT"]
-			if preview.native_busy:
-				_preview_label.text += "\nNATIVE TRANSFER BUSY"
-		elif not _selection.path.edges.is_empty():
-			_preview_label.text += "\nINVALID SELECTION"
+			_preview_label.text = "NO AVAILABLE ONWARD CONTACTS"
+		else:
+			_preview_label.text = "SELECT NEXT HOP FROM "+tail
+		if preview_provider.is_valid():
+			draft_preview = preview_provider.call(_selection.binding.uplink,_selection.path.nodes,_selection.path.edges)
+			if not draft_preview.is_empty():
+				var path: Dictionary = draft_preview.path
+				_preview_label.text += "\n%d B/s / %.1f s\nWINDOW %s" % [path.rate,float(path.latency)*latency_unit,_window_text(draft_preview.remaining)]
+				if draft_preview.native_busy:
+					_preview_label.text += "\nNATIVE TRANSFER BUSY"
+			elif not _selection.path.edges.is_empty():
+				_preview_label.text += "\nINVALID SELECTION"
+	_refresh_draft_diagram(draft_preview)
 	if not _selection.is_empty() and readiness_provider.is_valid():
 		var commands := command_slots()
 		for slot in [4, 5, 6]:
@@ -3243,7 +3278,9 @@ func _set_inspector(kind: String, title: String, status: String, role: String, h
 	_identity_kind.text = kind
 	_title.text = title
 	_identity_status.text = status
-	_identity_status.add_theme_color_override("font_color",Palettes.color(palette_id,role))
+	var status_ink := Palettes.color(palette_id,role)
+	if _identity_status.get_theme_color("font_color") != status_ink:
+		_identity_status.add_theme_color_override("font_color",status_ink)
 	_fields_heading.text = heading
 	_fields_heading.visible = not fields.is_empty()
 	_field_register.visible = not fields.is_empty()
@@ -3260,6 +3297,57 @@ func _set_inspector(kind: String, title: String, status: String, role: String, h
 	_record.visible = not record.is_empty()
 	_record_heading.visible = _record.visible
 
+# One retained native CanvasItem for the ordered draft. A square denotes
+# the pinned prefix; a hollow diamond and +N denote proposed instruction.
+# Band is explicit text, not a second meaning for the map's line pattern.
+func _refresh_draft_diagram(preview: Dictionary) -> void:
+	var rows: Array = []
+	if not _selection.is_empty():
+		var nodes: Array = _selection.path.nodes
+		var edges: Array = _selection.path.edges
+		var prefix: int = _selection.get("prefix_count",0)
+		var steps: Array = preview.get("steps",[])
+		rows.append(["MERIDIAN","","LOCAL",false])
+		rows.append([nodes[0],_selection.binding.uplink,"PINNED ACCESS",false])
+		for i in range(edges.size()):
+			var edge: Dictionary = _snapshot.edges.get(edges[i],{})
+			var proposed := i >= prefix
+			var state: String = "PROPOSED" if proposed else "PINNED"
+			if i < steps.size():
+				state = str(steps[i].state)
+				if not steps[i].contact_available:
+					state += " / NO CONTACT"
+			var tag := "+%d" % (i+1-prefix) if proposed else "PIN"
+			rows.append([nodes[i+1],str(edge.get("band","SAT")),tag+" / "+state,proposed])
+	_draft_diagram.visible = not rows.is_empty()
+	if rows != _draft_rows:
+		_draft_rows = rows
+		_draft_diagram.custom_minimum_size.y = rows.size()*29.0
+		_draft_diagram.queue_redraw()
+
+func _draw_draft_diagram() -> void:
+	var font: Font = _draft_diagram.get_theme_default_font()
+	var bright := Palettes.color(palette_id,"text_bright")
+	var muted := Palettes.color(palette_id,"muted")
+	var accent := Palettes.color(palette_id,"accent")
+	var border := Palettes.color(palette_id,"border")
+	for i in range(_draft_rows.size()):
+		var row: Array = _draft_rows[i]
+		var y := 10.0+29.0*i
+		var ink := accent if row[3] else bright
+		var p := Vector2(9,y)
+		if i>0:
+			_draft_diagram.draw_line(p-Vector2(0,25),p-Vector2(0,4),border,1.0)
+		if row[3]:
+			_draft_diagram.draw_polyline(PackedVector2Array([p+Vector2(0,-4),p+Vector2(4,0),p+Vector2(0,4),p+Vector2(-4,0),p+Vector2(0,-4)]),ink,1.3,true)
+		else:
+			_draft_diagram.draw_rect(Rect2(p-Vector2(3,3),Vector2(6,6)),ink)
+		_draft_diagram.draw_string(font,Vector2(20,y+4),str(row[0]),HORIZONTAL_ALIGNMENT_LEFT,-1,12,ink)
+		if not str(row[1]).is_empty():
+			var band_width := font.get_string_size(str(row[1]),HORIZONTAL_ALIGNMENT_LEFT,-1,10).x
+			_draft_diagram.draw_string(font,Vector2(_draft_diagram.size.x-4-band_width,y+4),str(row[1]),HORIZONTAL_ALIGNMENT_LEFT,-1,10,muted)
+		_draft_diagram.draw_string(font,Vector2(20,y+16),str(row[2]),HORIZONTAL_ALIGNMENT_LEFT,-1,10,muted)
+
 func _window_text(seconds: int) -> String:
 	return "PERSISTENT" if seconds < 0 else "%d s" % seconds
 
@@ -3268,7 +3356,8 @@ func _refresh_inspector(now: int, latency_unit: float) -> void:
 		var tail: String = _selection.path.nodes[-1]
 		var count: int = _selection.path.edges.size()-int(_selection.get("prefix_count",0))
 		var kind := "CONNECTION MANAGEMENT" if _selection.has("managed_edge") else "ROUTE CONSTRUCTION"
-		_set_inspector(kind,tail,"%d NEW HOPS" % count,"accent","// CONTROL ACCESS",[["UPLINK",_selection.binding.uplink]])
+		_set_inspector(kind,tail,"%d NEW HOPS" % count,"accent","// CONTROL PATH",[])
+		_fields_heading.visible = true
 		return
 	if selection_kind == "edge":
 		var edge: Dictionary = _snapshot.edges[selected_id]

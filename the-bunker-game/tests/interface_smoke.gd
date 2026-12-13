@@ -7640,6 +7640,8 @@ func _test_network_graphical_chain() -> void:
 		return
 	check(not page.command_slots().has(5) and not page.command_slots().has(6), "Unknown final edge has no disable/remove command")
 	check(page._preview_label.text.contains("B/s"), "Preview uses model capacity")
+	check(page._draft_rows.size()==4 and page._draft_rows[1][0]=="RLY-01" and not page._draft_rows[1][3] and page._draft_rows[-1][0]=="WX-01" and page._draft_rows[-1][3],"Draft diagram distinguishes pinned access and proposed destination")
+	check(page._map._edge_route_tag("T01")=="+1" and page._map._edge_route_tag("T03")=="+2","Map route tags identify proposed order independent of band")
 	check(page._preview_label.text.contains("ENDPOINT REACHED") and page._connection_rows.is_empty() and page._map.eligible_edges.is_empty(), "Nonforwarding weather endpoint shows summary without speculative links")
 	check(not page._map._edge_visible("S01", {}), "Weather endpoint does not expose unrelated satellite link")
 	page._map.selected.emit("node", "RLY-03")
@@ -7743,6 +7745,8 @@ func _test_authored_build_defaults() -> void:
 	page._band_buttons["AUTO"].pressed.emit()
 	page._map.selected.emit("node",destination)
 	check(page._selection.path.edges == [vhf_edge] and page._choices.is_empty(),"Authored destination defaults to VHF")
+	check(page._draft_rows[-1][1]=="VHF" and page._map._edge_route_tag(vhf_edge)=="+1","Draft diagram preserves explicit VHF identity and independent proposal index")
+	check(not page._map._construction_dim(destination) and page._map._construction_dim("LOG-02"),"Construction dims unrelated known installations without removing them")
 	var pinned: Dictionary = page._selection.duplicate(true)
 	page.refresh(state.network.readings(),page._predictions,page._earlier_predictions)
 	check(page._selection == pinned,"Refresh never reranks the held path")
@@ -7759,6 +7763,7 @@ func _test_authored_build_defaults() -> void:
 	event.pressed = false
 	map._gui_input(event)
 	check(page._selection.path.edges == [hf_edge],"Short click replaces unsubmitted VHF hop with HF")
+	check(page._draft_rows[-1][1]=="HF" and page._map._edge_route_tag(hf_edge)=="+1","Explicit track override retains proposal index and changes band only")
 	check(page._connection_rows.has(vhf_edge),"VHF override remains accessible")
 	if page._connection_rows.has(vhf_edge):
 		_comms_button(page._connection_rows[vhf_edge])

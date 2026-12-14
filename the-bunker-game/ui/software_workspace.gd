@@ -92,7 +92,7 @@ func _add_flat_command(button: Command, caption: String, action: Callable, prima
 			ink = "panel"
 		button.add_theme_stylebox_override(mode,P.style(_palette,ink,"border" if mode == "disabled" else ink))
 		var font_role := "muted" if mode == "disabled" else ("background" if primary else "text_bright")
-		var font_key := "font_color" if mode == "normal" else ("font_focus_color" if mode == "focus" else "font_"+mode+"_color")
+		var font_key: String = "font_color" if mode == "normal" else ("font_focus_color" if mode == "focus" else "font_"+mode+"_color")
 		button.add_theme_color_override(font_key,_color(font_role))
 	button.command_pressed.connect(action)
 	button.hide()

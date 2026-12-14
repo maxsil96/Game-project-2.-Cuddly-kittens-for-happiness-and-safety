@@ -11194,6 +11194,11 @@ func _test_weather_upload_interface() -> void:
 	await process_frame
 	var remote = app._remote_node
 	check(is_instance_valid(remote) and remote._upload_button.visible and not remote._upload_button.disabled,"Remote terminal offers exact eligible WXR action")
+	await process_frame
+	await process_frame
+	var usable := Rect2(app.shell.get_global_rect().position+Vector2(16,16),app.shell.size-Vector2(54,16+Shell.WORKSPACE_BOTTOM))
+	check(usable.encloses(remote.get_global_rect()),"Weather terminal stays inside actual shell workspace, not its potentially enlarged content container")
+	check(usable.encloses(remote._log_panel.get_global_rect()) and usable.encloses(remote._notice.get_global_rect()),"Weather exchange log and terminal notice stay above alert border before upload")
 	var before_remote := session.state.export_state()
 	var remote_dialog = remote._upload_dialog
 	_tap_button_signals(remote._upload_button)
@@ -11230,6 +11235,19 @@ func _test_weather_upload_interface() -> void:
 			break
 		session.advance(1.0)
 	check(installed_at>=0 and session.state.archive.contains(initial_id),"First five-second observation arrives via actual automatic routed receipt")
+	await process_frame
+	await process_frame
+	check(remote._upload_label.text.contains("RX ") and remote._upload_label.text.contains("ACK CONFIRMED"),"Geometry fixture includes full four-line installed WX status")
+	check(usable.encloses(remote.get_global_rect()) and usable.encloses(remote._log_panel.get_global_rect()) and usable.encloses(remote._notice.get_global_rect()),"Installed weather terminal, full log and notice fit actual shell workspace")
+	check(remote._workspace.get_global_rect().end.y<=remote._log_panel.get_global_rect().position.y and remote._log_panel.get_global_rect().end.y<=remote._notice.get_global_rect().position.y,"Service workspace, exchange log and notice do not overlap")
+	check(remote._sidebar_panel.get_global_rect().encloses(remote._sidebar_scroll.get_global_rect()),"Weather sidebar overflow is confined to its own viewport")
+	_tap_button_signals(remote._log_button)
+	await process_frame
+	check(remote.expanded_log and usable.encloses(remote._log_panel.get_global_rect()) and usable.encloses(remote._notice.get_global_rect()),"Expanded weather log stays within usable workspace")
+	_tap_button_signals(remote._log_button)
+	await process_frame
+	await process_frame
+	check(not remote.expanded_log and usable.encloses(remote._log_panel.get_global_rect()) and usable.encloses(remote._notice.get_global_rect()),"Collapsed weather log and notice remain visible")
 	app._dispatch(7)
 	check(app.page == "network" and app._network._snapshot.weather_uploads.get("WX-01",{}).get("caption") == "ACK CONFIRMED","NETWORK receives same local acknowledgment")
 	app.free()

@@ -4712,7 +4712,10 @@ func _test_weather_upload_recovery() -> void:
 		session.advance(1.0)
 		if not session.weather_upload_preview(target).is_empty():
 			break
-	check(state.network.remote_services.jobs.is_empty() and not state.network.remote_services.observations.get(target,{}).has("UPLOAD"),"Reverification alone grants no installation ACK")
+	var implicit_upload := false
+	for job in state.network.remote_services.jobs.values():
+		implicit_upload = implicit_upload or job.request.kind=="UPLOAD"
+	check(not implicit_upload and not state.network.remote_services.observations.get(target,{}).has("UPLOAD"),"Reverification alone grants no installation ACK or implicit upload; initial routine traffic may resume")
 	var retry := session.confirm_weather_upload(session.weather_upload_preview(target))
 	check(retry.accepted and retry.job_id != second.job_id,"Explicit retry after lost ACK uses normal validated admission")
 	if retry.accepted:

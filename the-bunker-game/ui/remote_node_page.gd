@@ -26,6 +26,8 @@ var _rx: Label
 var _status_tiles: HBoxContainer
 var _status_values: Dictionary = {}
 var _workspace: HBoxContainer
+var _sidebar_panel: PanelContainer
+var _sidebar_scroll: ScrollContainer
 var _log_panel: PanelContainer
 var _log_scroll: ScrollContainer
 var _log_button: CommandButton
@@ -159,15 +161,30 @@ func _ready() -> void:
 	workspace.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	workspace.add_theme_constant_override("separation", 6)
 	add_child(workspace)
-	var sidebar := _panel(workspace)
-	sidebar.get_parent().custom_minimum_size.x = 132
-	_label(sidebar, "// SERVICES", 12, "accent")
+	# The sidebar's dynamic WXR status must not impose its combined
+	# minimum height on the workspace, log, or shared MFD shell.
+	var sidebar_frame := _panel(workspace)
+	_sidebar_panel = sidebar_frame.get_parent() as PanelContainer
+	_sidebar_panel.custom_minimum_size.x = 132
+	_label(sidebar_frame, "// SERVICES", 12, "accent")
+	_sidebar_scroll = ScrollContainer.new()
+	_sidebar_scroll.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	_sidebar_scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
+	_sidebar_scroll.vertical_scroll_mode = ScrollContainer.SCROLL_MODE_AUTO
+	_sidebar_scroll.custom_minimum_size.y = 56
+	sidebar_frame.add_child(_sidebar_scroll)
+	var sidebar := VBoxContainer.new()
+	sidebar.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	sidebar.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	sidebar.add_theme_constant_override("separation", 3)
+	_sidebar_scroll.add_child(sidebar)
 	for name in ["OVERVIEW", "STATUS", "REPOSITORY"]:
 		var button := _button(sidebar, name, select_service.bind(name))
 		button.toggle_mode = true
 		button.alignment = HORIZONTAL_ALIGNMENT_LEFT
 		button.icon = _service_icon(name)
 		button.expand_icon = false
+		button.clip_text = true
 		button.add_theme_constant_override("icon_max_width", 14)
 		_service_buttons[name] = button
 	_service_stamp = _label(sidebar, "", 11, "muted")
@@ -176,7 +193,20 @@ func _ready() -> void:
 	_upload_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	_upload_label.hide()
 	_upload_button = _button(sidebar,"UPLOAD",_open_upload)
+	_upload_button.clip_text = true
 	_upload_button.hide()
+	# Retain the native scrollbar only on real overflow, palette-matched
+	# instead of the default gray control. No periodic layout polling.
+	var sidebar_bar := _sidebar_scroll.get_v_scroll_bar()
+	sidebar_bar.custom_minimum_size.x = 6
+	for state in ["scroll","scroll_focus","grabber","grabber_highlight","grabber_pressed"]:
+		var track: bool = state in ["scroll","scroll_focus"]
+		var style := Palettes.style(palette_id,"background" if track else ("border_bright" if state == "grabber" else "accent"),"border")
+		style.content_margin_left = 1
+		style.content_margin_right = 1
+		style.content_margin_top = 2
+		style.content_margin_bottom = 2
+		sidebar_bar.add_theme_stylebox_override(state,style)
 	var spacer := Control.new()
 	spacer.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	sidebar.add_child(spacer)
@@ -190,6 +220,7 @@ func _ready() -> void:
 	main.add_child(scroll)
 	var body := VBoxContainer.new()
 	body.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	body.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	body.add_theme_constant_override("separation", 3)
 	scroll.add_child(body)
 	_details = _label(body, "", 12)
@@ -209,7 +240,13 @@ func _ready() -> void:
 	_record_info = _label(body, "", 11, "muted")
 	_record_info.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	_record_info.hide()
-	_progress = _label(main, "", 11, "text_bright")
+	var detail_spacer := Control.new()
+	detail_spacer.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	body.add_child(detail_spacer)
+	# Multiple queued/active exchanges can also grow the transfer summary.
+	# Keep it in the already scrollable detail body rather than allowing
+	# a multi-line label to push the footer beyond the terminal.
+	_progress = _label(body, "", 11, "text_bright")
 	_progress.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	_bar = ProgressBar.new()
 	_bar.custom_minimum_size.y = 10

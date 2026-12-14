@@ -11,6 +11,7 @@ const SaveStore = preload("res://persistence/save_store.gd")
 const WeatherTrajectory = preload("res://simulation/environment/weather_trajectory.gd")
 const WeatherReport = preload("res://simulation/data/weather_routine_report.gd")
 const RegionalWeather = preload("res://simulation/environment/regional_weather.gd")
+const WeatherForecast = preload("res://simulation/environment/weather_forecast.gd")
 var failures := 0
 
 func check(condition: bool, message: String) -> void:
@@ -34,6 +35,7 @@ func _initialize() -> void:
 	_test_subsecond_shared_budget()
 	_test_repository_scope()
 	_test_regional_weather_owner()
+	_test_live_weather_observations()
 	_test_actual_weather_ground(parsed)
 	_test_mixed_and_orbital()
 	_test_ground_tree_scopes()
@@ -1104,3 +1106,100 @@ func _test_actual_weather_ground(manifest: Dictionary) -> void:
 					expected[source] = start+ceili(float(distance)/100000.0)
 			check(world.regional_weather.exposure_reading().exposed==expected,"Actual authored source exposure matches fixed-anchor geometry / %d / %d"%[direction,offset])
 		start += 13
+
+func _event_stages(world: Infrastructure, source: String) -> Array[String]:
+	var result: Array[String] = []
+	for report in world.weather_event_outbox().get(source,[]):
+		result.append(report.stage)
+	return result
+
+func _event_install(world: Infrastructure, source: String, now: int) -> bool:
+	var request := {"kind":"UPLOAD","target":source,"content":"software.wxr.v1","size":4096,"offset":0}
+	return world.remote_service_reply(request,now).get("accepted",false)
+
+func _test_live_weather_observations() -> void:
+	var manifest := _manifest({"WX-HIDDEN":_node("WEATHER",288.0,0,false),
+		"WX-MISS":_node("WEATHER",288.0,0,false),"WX-LATE":_node("WEATHER",288.0,0,false),
+		"WX-BARE":_node("WEATHER",288.0,0,false),"WX-UNVISITED":_node("WEATHER",2304.0,0,false)}, {}, {})
+	manifest.initial_known.nodes.erase("WX-HIDDEN")
+	var station := State.new(null,true,manifest)
+	var world := station.external_world
+	var start := station.scenario_seconds()
+	station.archive.provision_starting_library(start)
+	for source in ["WX-HIDDEN","WX-MISS","WX-UNVISITED"]:
+		check(_event_install(world,source,start),"Seed actual completed WXR installation "+source)
+	var map_before := station.network.map_readings()
+	var plan := {"id":world.regional_weather.next_event_id(),"type":"STORM","start":start+110,
+		"direction":1,"width":200000,"speed":10000,"intensity":500,
+		"hold":{"distance":250000,"seconds":10,"dissipate":true}}
+	check(station.admit_weather_event(plan),"Admit future event with current-second early observation")
+	check(_event_stages(world,"WX-HIDDEN")==["EARLY"] and _event_stages(world,"WX-MISS")==["EARLY"],"Installed operational sources observe immediate early boundary including undiscovered site")
+	check(world.weather_event_outbox().size()==2 and station.network.map_readings()==map_before,"Uninstalled/unvisited sites and local map receive no fabricated report")
+	check(world.set_receiver("WX-MISS",false),"Disable receiver before leading milestone")
+	station.advance(120.0)
+	check(_event_stages(world,"WX-HIDDEN")==["EARLY","LEADING"] and _event_stages(world,"WX-MISS")==["EARLY"],"Only actual operational source observes leading boundary")
+	check(_event_install(world,"WX-LATE",station.scenario_seconds()),"Install late service after leading opportunity")
+	check(_event_stages(world,"WX-LATE").is_empty(),"Late installation does not replay missed early/leading observations")
+	station.advance(1.0)
+	check(_event_stages(world,"WX-HIDDEN")==["EARLY","LEADING","TRAILING"] and _event_stages(world,"WX-LATE")==["TRAILING"],"Late service observes next actual distinct trailing opportunity")
+	check(_event_stages(world,"WX-MISS")==["EARLY"] and world.set_receiver("WX-MISS",true),"Unavailable source misses trailing opportunity and recovers without backfill")
+	var mid := station.export_state()
+	var copy := State.new(null,true,manifest)
+	var error := copy.restore_candidate(mid)
+	check(error.is_empty() and copy.export_state()==mid and copy.external_world.weather_event_outbox()==world.weather_event_outbox(),"Mid-event restore retains committed observations and skips consumed milestones: "+error)
+	var malformed := mid.duplicate(true)
+	if malformed.external_world.weather_event_reports.has("WX-HIDDEN"):
+		malformed.external_world.weather_event_reports["WX-HIDDEN"][0].report.fields["LOCAL STATUS"] = "FORGED"
+		check(State.new(null,true,manifest).restore_candidate(malformed)=="INVALID EXTERNAL WORLD","Reject forged committed observation")
+	station.advance(24.0)
+	check(world.regional_weather.exposure_reading().plan.is_empty(),"Final dissolution retires actual event")
+	check(_event_stages(world,"WX-HIDDEN")==["LEADING","TRAILING","CLEARANCE"] and _event_stages(world,"WX-MISS")==["EARLY","CLEARANCE"] and _event_stages(world,"WX-LATE")==["TRAILING","CLEARANCE"],"Final clearance observed before retirement; bounded latest three and missed stages remain missed")
+	var final_reports := world.weather_event_outbox()
+	var expected := WeatherForecast.observe(plan,start,"WX-HIDDEN",100000,300000,"CLEARANCE",start+145,true)
+	var hidden: Array = final_reports.get("WX-HIDDEN",[])
+	check(not hidden.is_empty() and hidden[-1]==expected and not hidden[-1].has("plan"),"Actual committed clearance matches exact deterministic payload, with no plan in report")
+	check(_event_stages(world,"WX-BARE").is_empty() and _event_stages(world,"WX-UNVISITED").is_empty(),"Uninstalled and unvisited sites never produce event observations")
+	if not hidden.is_empty():
+		hidden[-1].fields.clear()
+		check(world.weather_event_outbox()["WX-HIDDEN"][-1]==expected,"Outgoing event register returns detached committed values")
+	if error.is_empty():
+		for step in range(24):
+			copy.advance(1.0)
+		check(copy.export_state()==station.export_state(),"Partitioned restored milestone continuation matches bulk station advance")
+	var retired := station.export_state()
+	var retired_copy := State.new(null,true,manifest)
+	var retired_error := retired_copy.restore_candidate(retired)
+	check(retired_error.is_empty() and retired_copy.export_state()==retired,"Bounded issue provenance restores exact reports after event retirement: "+retired_error)
+	check(not station.archive.contains(expected.id),"Private event producer cannot inject local DATA receipt")
+	station.advance(35.0)
+	check(not world.weather_outbox().has("WX-HIDDEN") and world.weather_outbox().has("WX-UNVISITED"),"Post-clearance grace suppresses contradictory routine while unvisited source follows ordinary cadence")
+
+	# Existing routine transfer pins survive observation supersession. This
+	# isolates the remote owner boundary without inventing a network receipt.
+	var remote := Infrastructure.new(Catalogue.new(true),null,manifest)
+	check(_event_install(remote,"WX-HIDDEN",start),"Seed remote reporting capability")
+	var routine_due := start+WeatherReport.INTERVAL
+	remote.advance_weather_reports(routine_due)
+	var old: Dictionary = remote.weather_outbox().get("WX-HIDDEN",{})
+	check(not old.is_empty() and remote.pin_weather_attempt("WX-HIDDEN",old),"Pin existing immutable routine report")
+	var next := plan.duplicate(true)
+	next.id = remote.regional_weather.next_event_id()
+	next.start = routine_due+110
+	check(remote.admit_weather_event(next,routine_due),"Admit event with early warning while routine is pinned")
+	check(not remote.has_weather_reports() and remote.weather_attempt_matches("WX-HIDDEN",old.get("id","")) and _event_stages(remote,"WX-HIDDEN")==["EARLY"],"Observed event supersedes unsent routine without changing in-flight pin")
+	var pin_state := remote.export_state()
+	var pin_copy := Infrastructure.new(Catalogue.new(true),null,manifest)
+	check(pin_copy.restore_state(pin_state,routine_due,routine_due-start) and pin_copy.export_state()==pin_state,"Routine pin without routine outbox restores against superseding event evidence")
+	check(remote.finish_weather_attempt("WX-HIDDEN",old.get("id",""),true) and _event_stages(remote,"WX-HIDDEN")==["EARLY"],"Completing old routine cannot erase newer event reports")
+	for offset in [120,121,145]:
+		remote.advance_regional_weather(routine_due+offset)
+	check(_event_stages(remote,"WX-HIDDEN")==["LEADING","TRAILING","CLEARANCE"],"Remote exact observation sequence remains bounded")
+	remote.advance_weather_reports(start+360)
+	remote.advance_weather_reports(start+540)
+	check(not remote.has_weather_reports() and _event_stages(remote,"WX-HIDDEN").size()==3,"Clearance evidence survives routine deadlines inside validity grace")
+	check(remote.set_receiver("WX-HIDDEN",false),"Inoperative source at first eligible all-clear")
+	remote.advance_weather_reports(start+720)
+	check(not remote.has_weather_reports() and _event_stages(remote,"WX-HIDDEN").size()==3,"No purge without legitimate new operational routine")
+	check(remote.set_receiver("WX-HIDDEN",true),"Restore operational source")
+	remote.advance_weather_reports(start+900)
+	check(remote.weather_outbox().get("WX-HIDDEN",{})==WeatherReport.observation("WX-HIDDEN",start+900) and remote.weather_event_outbox().is_empty(),"Original cadence emits fresh all-clear and purges obsolete unsent event evidence")

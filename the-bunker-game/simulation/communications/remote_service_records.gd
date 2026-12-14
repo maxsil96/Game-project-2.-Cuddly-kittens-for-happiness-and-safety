@@ -1,7 +1,8 @@
 extends RefCounted
 ## Compact local service knowledge and transfer intent. The router alone
 ## dispatches and advances transport; this owner never searches routes.
-const KINDS := ["DISCOVER", "INDEX", "DOWNLOAD", "UPLOAD"]
+const KINDS := ["DISCOVER", "INDEX", "DOWNLOAD", "UPLOAD", "WEATHER"]
+const WeatherReport = preload("res://simulation/data/weather_routine_report.gd")
 const WeatherPackage = preload("res://simulation/data/weather_reporting_package.gd")
 const JOB_LIMIT := 8
 const FRAME_BYTES := 32
@@ -28,6 +29,8 @@ static func valid_request(request: Variant) -> bool:
 		return false
 	if request.kind == "UPLOAD":
 		return request.content == WeatherPackage.ID and request.size == WeatherPackage.BYTES and request.offset == 0
+	if request.kind == "WEATHER":
+		return request.size == WeatherReport.BYTES and request.offset == 0 and WeatherReport.issued_from_id(request.target,request.content) >= 0
 	if request.kind == "DOWNLOAD":
 		return not request.content.is_empty() and request.size > 0 and request.size <= 1000000000 and request.offset >= 0 and request.offset < request.size
 	return request.content.is_empty() and request.size == 0 and request.offset == 0
@@ -50,6 +53,11 @@ static func reply_for(request: Dictionary, now: int, scope: String = "legacy") -
 			# Actual compatibility, receiver and installation are validated by
 			# the world owner at delivery; this defines the canonical ACK.
 			data = {"package": WeatherPackage.ID}
+		"WEATHER":
+			var issued := WeatherReport.issued_from_id(request.target,request.content)
+			if issued > now:
+				return {}
+			data = WeatherReport.observation(request.target,issued)
 		"DOWNLOAD":
 			var descriptor := Authored.descriptor_for(request.target, request.content, scope)
 			accepted = not descriptor.is_empty() and request.size == descriptor.size
@@ -78,7 +86,7 @@ static func response_bytes(request: Dictionary, reply: Dictionary) -> int:
 			return 64 + 128 * reply.data.entries.size()
 		"UPLOAD":
 			return FRAME_BYTES
-		"DOWNLOAD":
+		"WEATHER", "DOWNLOAD":
 			return FRAME_BYTES + int(request.size) - int(request.offset)
 	return 0
 
@@ -91,6 +99,8 @@ static func estimated_response_bytes(request: Dictionary, partial: bool = false)
 			return 192
 		"UPLOAD":
 			return FRAME_BYTES
+		"WEATHER":
+			return FRAME_BYTES + WeatherReport.BYTES
 		"DOWNLOAD":
 			return FRAME_BYTES + (1 if partial else int(request.size) - int(request.offset))
 	return 0
@@ -103,6 +113,8 @@ func descriptor(target: String, content: String) -> Dictionary:
 	return {}
 
 func request_rejection(kind: String, target: String, content: String = "") -> String:
+	if kind == "WEATHER":
+		return "AUTOMATIC SERVICE ONLY"
 	if kind not in KINDS or target.is_empty() or target.length() > 160 or content.length() > 160 or (kind not in ["DOWNLOAD", "UPLOAD"] and not content.is_empty()):
 		return "UNKNOWN REQUEST"
 	if kind == "INDEX":
@@ -144,6 +156,19 @@ func enqueue(request: Dictionary, now: int) -> int:
 		"received": 0, "queued_at": now, "last_rx_at": -1, "receipt": {}}
 	return sequence
 
+# Private scheduler admission, not a local operator command. Only one
+# automatic attempt can occupy the shared bounded job register.
+func enqueue_weather(report: Dictionary, now: int) -> int:
+	var request := {"kind":"WEATHER","target":report.get("source",""),"content":report.get("id",""),"size":WeatherReport.BYTES,"offset":0}
+	if jobs.size() >= JOB_LIMIT or not valid_request(request) or report != WeatherReport.observation(request.target,WeatherReport.issued_from_id(request.target,request.content)) or report.issued_at > now:
+		return 0
+	for job in jobs.values():
+		if job.request.kind == "WEATHER":
+			return 0
+	sequence += 1
+	jobs[sequence] = {"request":request,"state":"ACTIVE","received":0,"queued_at":now,"last_rx_at":-1,"receipt":{}}
+	return sequence
+
 func resume_request(id: int) -> Dictionary:
 	var job: Dictionary = jobs.get(id, {})
 	if job.is_empty() or job.state != "INTERRUPTED" or job.request.kind != "DOWNLOAD":
@@ -181,14 +206,19 @@ func start(id: int) -> void:
 func receive_progress(id: int, reply: Dictionary, frame_received: int, now: int) -> void:
 	var job: Dictionary = jobs[id]
 	job.last_rx_at = now
-	if job.request.kind == "DOWNLOAD" and reply.accepted:
+	if job.request.kind in ["DOWNLOAD","WEATHER"] and reply.accepted:
 		job.received = int(job.request.offset) + maxi(0, frame_received - FRAME_BYTES)
 
 func finish(id: int, outcome: String, reply: Dictionary, now: int) -> String:
 	var job: Dictionary = jobs[id]
 	var request: Dictionary = job.request
 	if outcome == "REACHABLE" and reply.accepted:
-		if request.kind == "DOWNLOAD":
+		if request.kind == "WEATHER":
+			job.state = "RECEIVED"
+			job.receipt = reply.data.duplicate(true)
+			job.receipt["received_at"] = now
+			_completed[id] = true
+		elif request.kind == "DOWNLOAD":
 			job.state = "RECEIVED"
 			job.receipt = {"id": request.content, "source": request.target, "size": request.size,
 				"issued_at": reply.data.descriptor.issued_at, "received_at": now}
@@ -264,6 +294,7 @@ func restore_state(snapshot: Variant, now: int, historical: Dictionary, known: D
 		if records.has("INDEX") and not records.has("DISCOVER"):
 			return false
 	var seen := {}
+	var weather_seen := false
 	for id in snapshot.jobs:
 		var job: Variant = snapshot.jobs[id]
 		if not id is int or id <= 0 or id > snapshot.sequence or not job is Dictionary or job.size() != 6 or not valid_request(job.get("request")):
@@ -286,7 +317,12 @@ func restore_state(snapshot: Variant, now: int, historical: Dictionary, known: D
 			return false
 		if request.kind == "INDEX" and "REPOSITORY" not in records.get("DISCOVER", {}).get("data", {}).get("services", []):
 			return false
-		if request.kind == "DOWNLOAD":
+		if request.kind == "WEATHER":
+			var issued := WeatherReport.issued_from_id(request.target,request.content)
+			if weather_seen or historical[request.target].get("kind") != WeatherPackage.TARGET_KIND or job.state != "ACTIVE" or issued > job.queued_at or job.received < 0 or job.received >= request.size or (job.received > 0 and job.last_rx_at < 0):
+				return false
+			weather_seen = true
+		elif request.kind == "DOWNLOAD":
 			var matching := false
 			for entry in records.get("INDEX", {}).get("data", {}).get("entries", []):
 				if entry.id == request.content and entry.size == request.size:

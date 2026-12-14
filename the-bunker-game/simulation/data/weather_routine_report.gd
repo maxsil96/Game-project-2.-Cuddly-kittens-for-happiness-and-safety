@@ -47,3 +47,25 @@ static func valid_observation(value: Variant, source: String, installed_at: int,
 
 static func next_deadline(installed_at: int, now: int) -> int:
 	return now + INTERVAL - posmod(now - installed_at,INTERVAL)
+
+# Strict identity parser; this does not assert an observation was issued.
+static func issued_from_id(source: String, id: String) -> int:
+	var prefix := PREFIX + source + "/"
+	if source.is_empty() or not id.begins_with(prefix):
+		return -1
+	var suffix := id.substr(prefix.length())
+	if not suffix.is_valid_int():
+		return -1
+	var issued := suffix.to_int()
+	return issued if issued >= 0 and report_id(source,issued) == id else -1
+
+static func archive_content(report: Dictionary) -> Dictionary:
+	return {"title":report.source+" / ROUTINE WEATHER","category":"ENVIRONMENTAL",
+		"size":BYTES,"fields":report.fields.duplicate(true)}
+
+static func valid_receipt(receipt: Dictionary, now: int) -> bool:
+	if not receipt.get("source") is String or not receipt.get("issued_at") is int or receipt.issued_at < 0 or not receipt.get("received_at") is int or receipt.received_at < receipt.issued_at or receipt.received_at != now:
+		return false
+	var expected := observation(receipt.source,receipt.issued_at)
+	expected["received_at"] = now
+	return receipt == expected

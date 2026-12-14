@@ -40,6 +40,9 @@ var _weather_installations: Dictionary = {}
 # Latest undelivered routine per installed source. Schedule is derived from
 # immutable install anchors and station time; no per-node tick or route poll.
 var _weather_reports: Dictionary = {}
+# One bounded immutable remote payload pinned while the shared scheduler
+# owns its transfer. New observations may replace the outbox, not this pin.
+var _weather_attempt: Dictionary = {}
 var _weather_next_due := -1
 
 # Explicit fixture and compiled manifest are separate scenario inputs.
@@ -324,6 +327,9 @@ func status_payload(id: String, sequence: int, now: int) -> Dictionary:
 func remote_service_reply(request: Dictionary, now: int) -> Dictionary:
 	if not RemoteServices.valid_request(request) or not receiver_available(request.target):
 		return {}
+	if request.kind == "WEATHER":
+		if not weather_attempt_matches(request.target,request.content):
+			return {}
 	if request.kind == "UPLOAD":
 		if _definitions[request.target].kind != WeatherPackage.TARGET_KIND:
 			return {}
@@ -370,6 +376,26 @@ func weather_outbox() -> Dictionary:
 func has_weather_reports() -> bool:
 	return not _weather_reports.is_empty()
 
+func weather_attempt_active() -> bool:
+	return not _weather_attempt.is_empty()
+
+func weather_attempt_matches(source: String, id: String) -> bool:
+	return _weather_attempt.get("source","") == source and _weather_attempt.get("id","") == id
+
+func pin_weather_attempt(source: String, report: Dictionary) -> bool:
+	if weather_attempt_active() or not _weather_reports.has(source) or _weather_reports[source] != report:
+		return false
+	_weather_attempt = report.duplicate(true)
+	return true
+
+func finish_weather_attempt(source: String, id: String, delivered: bool) -> bool:
+	if not weather_attempt_matches(source,id):
+		return false
+	if delivered:
+		retire_weather_report(source,_weather_attempt)
+	_weather_attempt = {}
+	return true
+
 # Acknowledging an older in-flight observation must not remove a newer one.
 # Only the coordinator may retire a successfully delivered exact report.
 func retire_weather_report(source: String, report: Dictionary) -> bool:
@@ -409,10 +435,10 @@ func export_state() -> Dictionary:
 	return {"nodes": _nodes.duplicate(true), "edges": _edges.duplicate(true),
 		"relay_seconds": _relay_seconds, "uploads": _uploads.duplicate(true),
 		"connection_configuration": _configuration.export_records(), "weather_installations": _weather_installations.duplicate(true),
-		"weather_reports": _weather_reports.duplicate(true)}
+		"weather_reports": _weather_reports.duplicate(true), "weather_attempt": _weather_attempt.duplicate(true)}
 
 func restore_state(snapshot: Dictionary, scenario_seconds: int, playable_seconds: int) -> bool:
-	if playable_seconds < 0 or scenario_seconds < playable_seconds or snapshot.size() != 7 or not snapshot.get("weather_reports") is Dictionary or not snapshot.get("weather_installations") is Dictionary or not snapshot.get("connection_configuration") is Dictionary or not snapshot.get("nodes") is Dictionary or not snapshot.get("edges") is Dictionary or not snapshot.get("uploads") is Dictionary or not snapshot.get("relay_seconds") is int:
+	if playable_seconds < 0 or scenario_seconds < playable_seconds or snapshot.size() != 8 or not snapshot.get("weather_attempt") is Dictionary or not snapshot.get("weather_reports") is Dictionary or not snapshot.get("weather_installations") is Dictionary or not snapshot.get("connection_configuration") is Dictionary or not snapshot.get("nodes") is Dictionary or not snapshot.get("edges") is Dictionary or not snapshot.get("uploads") is Dictionary or not snapshot.get("relay_seconds") is int:
 		return false
 	if snapshot.relay_seconds < 0 or snapshot.relay_seconds > playable_seconds:
 		return false
@@ -450,6 +476,10 @@ func restore_state(snapshot: Dictionary, scenario_seconds: int, playable_seconds
 	for source in snapshot.weather_reports:
 		if not source is String or not snapshot.weather_installations.has(source) or not WeatherReport.valid_observation(snapshot.weather_reports[source],source,snapshot.weather_installations[source].installed_at,scenario_seconds):
 			return false
+	var attempt: Dictionary = snapshot.weather_attempt
+	if not attempt.is_empty():
+		if not attempt.get("source") is String or not snapshot.weather_reports.has(attempt.source) or not WeatherReport.valid_observation(attempt,attempt.source,snapshot.weather_installations[attempt.source].installed_at,scenario_seconds) or attempt.issued_at > snapshot.weather_reports[attempt.source].issued_at:
+			return false
 	var configuration := RemoteConfiguration.new({"nodes": _definitions, "edges": _edge_definitions})
 	if not configuration.restore_records(snapshot.connection_configuration, scenario_seconds):
 		return false
@@ -460,5 +490,6 @@ func restore_state(snapshot: Dictionary, scenario_seconds: int, playable_seconds
 	_uploads = uploads.duplicate(true)
 	_weather_installations = snapshot.weather_installations.duplicate(true)
 	_weather_reports = snapshot.weather_reports.duplicate(true)
+	_weather_attempt = attempt.duplicate(true)
 	_rebuild_weather_deadline(scenario_seconds)
 	return true

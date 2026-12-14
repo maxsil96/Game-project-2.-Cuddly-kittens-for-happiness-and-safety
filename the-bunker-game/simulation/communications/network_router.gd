@@ -2368,6 +2368,23 @@ func map_readings() -> Dictionary:
 		profiler.end_scope()
 	return result
 
+func _weather_upload_readings() -> Dictionary:
+	# Bounded journal and local receipts only; never inspect actual installation.
+	var result := {}
+	for event in _events:
+		if event.kind == "REMOTE" and event.action == "UPLOAD" and _directory.nodes.has(event.target):
+			result[event.target] = {"caption":"UNCONFIRMED / "+str(event.outcome)}
+	for job in remote_services.jobs.values():
+		if job.request.kind == "UPLOAD" and _directory.nodes.has(job.request.target):
+			result[job.request.target] = {"caption":str(job.state)}
+	for target in remote_services.observations:
+		if not _directory.nodes.has(target):
+			continue
+		var ack: Dictionary = remote_services.observations[target].get("UPLOAD",{})
+		if not ack.is_empty():
+			result[target] = {"caption":"ACK CONFIRMED","received_at":ack.received_at}
+	return result
+
 func remote_node_reading(id: String, expanded_log: bool = false) -> Dictionary:
 	if not known_remote_node(id):
 		return {}
@@ -2405,7 +2422,8 @@ func remote_node_reading(id: String, expanded_log: bool = false) -> Dictionary:
 		if not sample.nodes.is_empty() and sample.nodes[-1] == id:
 			traffic[sample.direction] += sample.bytes
 	var result := {"node": node, "observations": remote_services.observations.get(id, {}).duplicate(true),
-		"jobs": jobs, "events": events, "status_progress": status_progress, "traffic": traffic}
+		"jobs": jobs, "events": events, "status_progress": status_progress, "traffic": traffic,
+		"weather_upload": _weather_upload_readings().get(id,{})}
 	if profiler != null:
 		profiler.end_scope()
 	return result
@@ -2438,7 +2456,8 @@ func readings() -> Dictionary:
 		"pending": pending_exchange_readings(), "control_pending": connection_exchange_readings(), "chains": connection_chain_readings(), "bindings": _bindings.duplicate(true), "bridges": bridge_readings(), "now": _now, "queued_queries": _queries.duplicate(),
 		"query_notices": _query_notices.duplicate(true), "queued_verifies": _manual.duplicate(),
 		"events": _events.duplicate(true),
-		"edge_bytes_last_interval": _last_edge_bytes.duplicate(), "latency_unit_seconds": 1.0 / _transport_steps}
+		"edge_bytes_last_interval": _last_edge_bytes.duplicate(), "latency_unit_seconds": 1.0 / _transport_steps,
+		"weather_uploads": _weather_upload_readings()}
 	if _world.has_authored_manifest():
 		result["authored_layout"] = true
 		result["monitoring_posts"] = _world.known_monitoring_posts()

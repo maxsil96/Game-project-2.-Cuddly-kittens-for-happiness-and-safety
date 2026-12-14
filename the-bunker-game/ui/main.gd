@@ -1449,6 +1449,8 @@ func _cancel_active_drag() -> bool:
 		return true
 	if is_instance_valid(_network) and _network.cancel_drag():
 		return true
+	if is_instance_valid(_remote_node) and _remote_node.cancel_upload_preview():
+		return true
 	return false
 
 # Leaving an instrument cancels its pending interactions before detaching it.
@@ -3091,7 +3093,8 @@ func _refresh_remote_node() -> void:
 	for entry in snapshot.observations.get("INDEX", {}).get("data", {}).get("entries", []):
 		if station_session.state.archive.contains(entry.id):
 			possessed[entry.id] = true
-	_remote_node.refresh(snapshot, possessed)
+	var upload := station_session.weather_upload_preview(_remote_node.target) if snapshot.node.definition.kind == "WEATHER" else {}
+	_remote_node.refresh(snapshot, possessed, upload, station_session.state.archive.upload_ram(station_session.state.scenario_seconds()))
 	_update_remote_slots()
 	if capture != null:
 		capture.end_scope()
@@ -3106,6 +3109,8 @@ func _remote_pointer_command(command: Dictionary, source: RemoteNodePage) -> voi
 	var result: Dictionary
 	if command.action == "query":
 		result = station_session.network_command("query", command.target)
+	elif command.action == "confirm_upload":
+		result = station_session.confirm_weather_upload(command.preview)
 	else:
 		result = station_session.remote_command(command.action, command.target, command.content, command.job_id)
 	if source == _remote_node:

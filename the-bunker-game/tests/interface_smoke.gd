@@ -11166,10 +11166,32 @@ func _test_weather_upload_interface() -> void:
 	check(not dialog.visible and session.state.network.remote_services.jobs.is_empty(),"Changed RAM cancels held SEND without upload")
 	check(session.software_upload_command("stage","software.wxr.v1").accepted,"Restage reusable package")
 	session.advance(10.0)
-	_tap_button_signals(page._fixed_buttons["UPLOAD"])
-	_tap_button_signals(dialog._confirm)
+	# Open equivalent terminal workflow rather than dispatch a second model path.
+	app._open_remote_node("WX-01",page)
+	await process_frame
+	var remote = app._remote_node
+	check(is_instance_valid(remote) and remote._upload_button.visible and not remote._upload_button.disabled,"Remote terminal offers exact eligible WXR action")
+	var before_remote := session.state.export_state()
+	_tap_button_signals(remote._upload_button)
+	await process_frame
+	await process_frame
+	var remote_dialog = remote._upload_dialog
+	check(remote_dialog.visible and remote_dialog.preview == session.weather_upload_preview("WX-01"),"Remote confirmation uses exact shared preview")
+	check(remote.get_global_rect().encloses(remote_dialog._panel.get_global_rect()) and remote_dialog._panel.get_global_rect().encloses(remote_dialog._confirm.get_global_rect()),"Remote popup fits terminal with pinned SEND")
+	app._dispatch(7)
+	check(app.page == "remote_node" and not remote_dialog.visible and session.state.export_state() == before_remote,"Remote BACK cancels popup without changing station or page")
+	_tap_button_signals(remote._upload_button)
+	_tap_button_signals(remote_dialog._confirm)
 	var accepted := false
 	for job in session.state.network.remote_services.jobs.values():
 		accepted = accepted or job.request.kind=="UPLOAD" and job.request.target=="WX-01"
-	check(accepted and not dialog.visible,"SEND dispatches existing exact validated upload command")
+	check(accepted and not remote_dialog.visible,"Remote SEND dispatches existing exact validated upload command")
+	check(remote._progress.text.contains("UPLOAD") and remote._upload_button.disabled,"Active or queued upload is visible and cannot be duplicated")
+	for step in range(160):
+		session.advance(1.0)
+		if session.state.network.remote_services.observations.get("WX-01",{}).has("UPLOAD"):
+			break
+	check(remote._upload_label.text.contains("ACK CONFIRMED") and remote._upload_button.disabled,"Remote terminal displays received install ACK")
+	app._dispatch(7)
+	check(app.page == "network" and app._network._snapshot.weather_uploads.get("WX-01",{}).get("caption") == "ACK CONFIRMED","NETWORK receives same local acknowledgment")
 	app.free()

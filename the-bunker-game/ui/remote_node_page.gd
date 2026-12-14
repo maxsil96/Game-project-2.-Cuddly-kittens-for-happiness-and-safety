@@ -9,6 +9,8 @@ const Palettes = preload("res://ui/palettes.gd")
 const CommandButton = preload("res://ui/command_button.gd")
 const InstrumentDraw = preload("res://ui/instrumentation/instrument_draw.gd")
 const Capacity = preload("res://ui/instrumentation/route_capacity.gd")
+const UploadConfirmation = preload("res://ui/instrumentation/upload_confirmation.gd")
+const UploadStatus = preload("res://ui/instrumentation/upload_ram_status.gd")
 
 var palette_id: String
 var target: String
@@ -52,6 +54,11 @@ var _console: Label
 var _notice: Label
 var _buttons: Dictionary = {}
 var _commands: Dictionary = {}
+var _upload_button: CommandButton
+var _upload_label: Label
+var _upload_dialog: UploadConfirmation
+var _upload_preview: Dictionary = {}
+var _upload_ram: Array = ["EMPTY","","muted"]
 
 func _init(palette: String, node: String, context: Dictionary = {}) -> void:
 	palette_id = palette
@@ -165,6 +172,11 @@ func _ready() -> void:
 		_service_buttons[name] = button
 	_service_stamp = _label(sidebar, "", 11, "muted")
 	_service_stamp.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	_upload_label = _label(sidebar,"",10,"muted")
+	_upload_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	_upload_label.hide()
+	_upload_button = _button(sidebar,"UPLOAD",_open_upload)
+	_upload_button.hide()
 	var spacer := Control.new()
 	spacer.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	sidebar.add_child(spacer)
@@ -230,6 +242,14 @@ func _ready() -> void:
 	_console.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
 	_notice = _label(self, "LOCAL TERMINAL READY", 11, "muted")
 	_notice.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
+	# Late non-container host: modal geometry is independent of VBox minimums.
+	_upload_dialog = UploadConfirmation.new(palette_id)
+	_notice.add_child(_upload_dialog)
+	_upload_dialog.z_index = 10
+	_upload_dialog.confirmed.connect(_confirm_upload)
+	_upload_dialog.canceled.connect(cancel_upload_preview)
+	resized.connect(_schedule_upload_fit)
+	_notice.item_rect_changed.connect(_schedule_upload_fit)
 
 # Placeholder design identities, deliberately noncanonical presentation
 # metadata. They are never used by discovery, route or service admission.
@@ -252,7 +272,43 @@ func _service_icon(name: String) -> Texture2D:
 	image.load_svg_from_string(svg)
 	return ImageTexture.create_from_image(image)
 
+func _schedule_upload_fit() -> void:
+	_fit_upload.call_deferred()
+
+func _fit_upload() -> void:
+	if not is_instance_valid(_upload_dialog) or not _upload_dialog.visible:
+		return
+	_upload_dialog.position = -_notice.position
+	_upload_dialog.fit(size,Rect2(Vector2.ZERO,size))
+
+func _open_upload() -> void:
+	if _upload_preview.is_empty() or expanded_log or _upload_dialog.visible:
+		return
+	for button in _buttons.values():
+		button.cancel_command_press()
+	_upload_dialog.present(_upload_preview)
+	_fit_upload()
+	_sync()
+	selection_changed.emit()
+
+func cancel_upload_preview() -> bool:
+	if not is_instance_valid(_upload_dialog) or not _upload_dialog.visible:
+		return false
+	_upload_dialog.close()
+	_sync()
+	selection_changed.emit()
+	return true
+
+func _confirm_upload() -> void:
+	if not _upload_dialog.visible:
+		return
+	var held: Dictionary = _upload_dialog.preview.duplicate(true)
+	cancel_upload_preview()
+	command_requested.emit({"action":"confirm_upload","target":target,"preview":held})
+
 func toggle_log() -> void:
+	if _upload_dialog.visible:
+		return
 	expanded_log = not expanded_log
 	_workspace.visible = not expanded_log
 	_log_panel.size_flags_vertical = Control.SIZE_EXPAND_FILL if expanded_log else Control.SIZE_FILL
@@ -323,6 +379,8 @@ func _request_unloaded_service() -> void:
 		command_requested.emit(_command("query"))
 
 func select_service(name: String) -> void:
+	if _upload_dialog.visible:
+		return
 	if name != "OVERVIEW" and name not in _reported():
 		return
 	if name == service:
@@ -338,17 +396,25 @@ func select_service(name: String) -> void:
 	_request_unloaded_service()
 
 func select_content(id: String) -> void:
+	if _upload_dialog.visible:
+		return
 	if id not in _entry_ids:
 		return
 	selected_content = id
 	_sync()
 	selection_changed.emit()
 
-func refresh(snapshot: Dictionary, possessed: Dictionary) -> void:
-	if snapshot == _snapshot and possessed == _possessed:
+func refresh(snapshot: Dictionary, possessed: Dictionary, upload: Dictionary = {}, ram: Dictionary = {}) -> void:
+	var ram_fields := UploadStatus.fields(ram)
+	if snapshot == _snapshot and possessed == _possessed and upload == _upload_preview and ram_fields == _upload_ram:
 		return
 	_snapshot = snapshot
 	_possessed = possessed
+	_upload_preview = upload.duplicate(true)
+	_upload_ram = ram_fields
+	if _upload_dialog.visible and _upload_dialog.preview != _upload_preview:
+		cancel_upload_preview()
+		show_result({"accepted":false,"message":"UPLOAD PREVIEW CANCELED / PACKAGE OR ROUTE CHANGED"})
 	if service != "OVERVIEW" and service not in _reported():
 		service = "OVERVIEW"
 	_sync()
@@ -454,6 +520,16 @@ func _sync() -> void:
 	_heading.text = "// " + service
 	var entries: Array = observations.get("INDEX", {}).get("data", {}).get("entries", [])
 	_cache_summary.text = "LOCAL CACHE\n%d CACHE ENTRIES\n%d LOCAL RECORD(S)" % [observations.size(), _possessed.size()]
+	var weather := kind == "WEATHER"
+	var upload_status: Dictionary = _snapshot.get("weather_upload",{})
+	_upload_label.visible = weather
+	_upload_label.text = "UPLOAD RAM\n"+UploadStatus.caption(_upload_ram)+"\nWXR / "+str(upload_status.get("caption","NO ACK"))
+	if upload_status.has("received_at"):
+		_upload_label.text += "\nRX "+_stamp(upload_status.received_at)
+	_upload_label.add_theme_color_override("font_color",Palettes.color(palette_id,"accent" if upload_status.has("received_at") else "muted"))
+	_upload_button.visible = weather
+	_upload_button.disabled = _upload_preview.is_empty() or _upload_dialog.visible or expanded_log
+	_upload_button.set_command_binding([] if _upload_button.disabled else ["upload",_upload_preview])
 	_entries.visible = service == "REPOSITORY"
 	_record_info.hide()
 	if service == "REPOSITORY":
@@ -502,7 +578,7 @@ func _sync() -> void:
 		else:
 			lines.append("%s  %s  %s  %s" % [_stamp(event.time), event.action, event.outcome, event.uplink])
 	_console.text = "\n".join(lines) if not lines.is_empty() else "NO RETAINED EXCHANGES"
-	if expanded_log:
+	if expanded_log or _upload_dialog.visible:
 		_commands.clear()
 	for slot in _buttons:
 		var button: CommandButton = _buttons[slot]

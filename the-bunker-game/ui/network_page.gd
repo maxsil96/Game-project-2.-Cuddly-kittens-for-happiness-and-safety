@@ -3406,6 +3406,10 @@ func _exchange_entries() -> Dictionary:
 		if tr.phase=="WAIT REPLY":
 			detail += " / %.1f s" % tr.reply_wait_seconds
 		entries[key] = ["%s #%d" % [tr.kind,tr.sequence],"%s > %s" % [tr.uplink,tr.target],detail,"accent",float(tr.bytes)/tr.total if moving else -1.0]
+	for target in _snapshot.get("weather_uploads",{}):
+		var upload: Dictionary = _snapshot.weather_uploads[target]
+		if upload.get("caption") == "QUEUED":
+			entries["U/"+str(target)] = ["UPLOAD / WXR",str(target),"QUEUED","muted",-1.0]
 	for target in _snapshot.get("queued_queries",[]):
 		entries["Q/"+str(target)] = ["STATUS",str(target),"QUEUED","muted",-1.0]
 	for target in _snapshot.get("queued_verifies",[]):
@@ -3442,6 +3446,9 @@ func _refresh_activity() -> void:
 	var control: Array = _snapshot.control_pending
 	var pending: Array = _snapshot.pending
 	var queued: int = _snapshot.queued_queries.size()+_snapshot.get("queued_verifies",[]).size()
+	for upload in _snapshot.get("weather_uploads",{}).values():
+		if upload.get("caption") == "QUEUED":
+			queued += 1
 	var count: int = chains.size()+pending.size()+queued
 	for tr in control:
 		if not chains.has(tr.uplink):
@@ -3929,6 +3936,11 @@ func _refresh_inspector(now: int, latency_unit: float) -> void:
 		var detail := " > ".join(PackedStringArray(path.nodes)) if not path.is_empty() else ""
 		var age := "--" if node.verified_at < 0 else "%d s ago" % maxi(0,now-int(node.verified_at))
 		var record := "LAST VERIFIED %s" % age
+		if kind == "WEATHER":
+			var upload: Dictionary = _snapshot.get("weather_uploads",{}).get(selected_id,{})
+			record += "\nWXR / "+str(upload.get("caption","NO ACK"))
+			if upload.has("received_at"):
+				record += " / RX "+_stamp(upload.received_at)
 		if not node.report.is_empty():
 			record += "\nREPORT %s / %d s AGO\n%s\nISS %s / RX %s" % [node.equipment_observation.quality,maxi(0,now-int(node.report.received_at)),node.report.text,_stamp(node.report.issued_at),_stamp(node.report.received_at)]
 		else:
@@ -4044,7 +4056,7 @@ func command_slots() -> Dictionary:
 	if _snapshot.is_empty():
 		return slots
 	if is_instance_valid(_upload_dialog) and _upload_dialog.visible:
-		return {7:{"caption":"CANCEL UPLOAD","action":"cancel_upload"},11:{"caption":"SEND","action":"confirm_upload","preview":_upload_dialog.preview.duplicate(true)}}
+		return {7:{"caption":"CANCEL","action":"cancel_upload"},11:{"caption":"SEND","action":"confirm_upload","preview":_upload_dialog.preview.duplicate(true)}}
 	if not _choices.is_empty():
 		return {7: {"caption": "CANCEL", "action": "clear_choice", "choices": _choices.duplicate(true)}}
 	if selection_kind == "uplink":

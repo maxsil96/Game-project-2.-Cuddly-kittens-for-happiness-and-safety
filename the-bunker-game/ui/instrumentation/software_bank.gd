@@ -18,8 +18,8 @@ const EXTEND := 1.84
 const INSERT := 2.35
 const RELEASE := 2.69
 const RETURN := 2.91
-const LOWER := 3.35
-const HOME := 4.12
+const LOWER := 4.02
+const HOME := 5.12
 const IO_TIME := 1.20
 const READ_END := HOME + IO_TIME
 const DURATION := IO_TIME + HOME
@@ -86,13 +86,18 @@ func present_upload(item: int, station_elapsed: int, copy_seconds: int, cycle_se
 	if item < 0 or item >= packages.size() or station_elapsed >= cycle_seconds:
 		stop()
 		return
+	var continuing := _external_upload and moving == item and absi(station_elapsed-floori(_station_position)) <= 2
 	moving = item
 	bay_index = slots.find(item)
 	reading = true
 	_external_upload = true
 	_station_rate = float(rate)
-	_station_position = float(station_elapsed)
-	_station_limit = minf(float(cycle_seconds),_station_position+0.999)
+	# Ordinary whole-second updates must not skip the horizontal stroke.
+	# Follow the next authoritative interval from the existing visual pose;
+	# only a fresh entry or a genuine large clock jump seeks directly.
+	if not continuing:
+		_station_position = float(station_elapsed)
+	_station_limit = minf(float(cycle_seconds),float(station_elapsed)+0.999)
 	# Scale the shared read/return curve to the authoritative two boundaries.
 	elapsed = _upload_curve(_station_position,copy_seconds,cycle_seconds)
 	_copy_seconds = copy_seconds
@@ -120,7 +125,7 @@ func stop() -> void:
 
 func _process(delta: float) -> void:
 	if _external_upload:
-		var next := minf(_station_limit,_station_position+delta*_station_rate)
+		var next := minf(_station_limit,_station_position+delta*_station_rate*(1.15 if _station_limit-_station_position > 1.0 else 1.0))
 		if next != _station_position:
 			_station_position = next
 			elapsed = _upload_curve(next,_copy_seconds,_cycle_seconds)
@@ -298,6 +303,8 @@ static func pose(index: int, t: float) -> Dictionary:
 	var x := RETRACT
 	# Approach above the slot, lower onto the pull, then close. After
 	# insertion raise the open jaw clear before crossing any other bay.
+	# The shelf-side open-jaw stroke lasts almost one full second in
+	# either direction; vertical motion waits for horizontal retraction.
 	y -= 13.0*(1.0-smoothstep(GRAB-0.13,GRAB,t)+smoothstep(RETURN,RETURN+0.13,t))
 	x += (DRIVE.x-RETRACT)*(smoothstep(0.0,GRAB-0.13,t)-smoothstep(LIFT,TRAVEL,t))
 	x += (bay.x-RETRACT)*(smoothstep(EXTEND,INSERT,t)-smoothstep(RETURN+0.13,LOWER,t))

@@ -294,8 +294,6 @@ func _draw_archive_header() -> void:
 	var font: Font = get_theme_default_font()
 	_archive_header.draw_string(font, Vector2(0, 17), "DATA", HORIZONTAL_ALIGNMENT_LEFT, -1, 20, Palettes.color(palette_id, "text_bright"))
 	_archive_header.draw_string(font, Vector2(0, 32), "SOFTWARE MANAGEMENT" if workspace == "SOFTWARE" else "LOCAL ARCHIVE", HORIZONTAL_ALIGNMENT_LEFT, -1, 11, Palettes.color(palette_id, "muted"))
-	if workspace == "SOFTWARE":
-		_archive_header.draw_string(font, Vector2(365,23), _header_caption, HORIZONTAL_ALIGNMENT_RIGHT, _archive_header.size.x-377, 12, Palettes.color(palette_id,"text"))
 	_archive_header.draw_line(Vector2(0, HEADER_HEIGHT - 1), Vector2(_archive_header.size.x, HEADER_HEIGHT - 1), Palettes.color(palette_id, "border"))
 
 func _request_workspace(name: String) -> void:
@@ -322,6 +320,7 @@ func _ready() -> void:
 		_software.view_record.connect(open_requested.emit)
 		_software.changed.connect(slots_changed.emit)
 		add_child(_software)
+		_software.attach_header(_archive_header)
 		return
 	# Background GUI clicks outside the contents panel close the binder.
 	# Interactive controls keep their native input handling.
@@ -1048,8 +1047,6 @@ func refresh(records: Array[Dictionary], current_revision: int, viewer_record: D
 	revision = current_revision
 	if workspace == "SOFTWARE":
 		_software.publish(records)
-		_header_caption = "LOCAL PACKAGES  %02d    UNREAD  %02d" % [records.size(),records.filter(func(item: Dictionary) -> bool: return not item.read).size()]
-		_archive_header.queue_redraw()
 		return
 	_records = records
 	# Only the active reader receives the exact content payload. The index

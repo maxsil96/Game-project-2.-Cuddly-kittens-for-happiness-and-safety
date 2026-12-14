@@ -16,6 +16,12 @@ const P = preload("res://ui/palettes.gd")
 const TYPES := ["UPLOAD PACKAGE","STATION SOFTWARE","OPERATOR TOOL"]
 const EMPTY := ["No upload packages stored.","No station software stored.","No operator tools stored."]
 const BANK_SIZE := Vector2(360,424)
+const DISH = preload("res://assets/illustrations/comms_satellite.svg")
+const RACK = preload("res://assets/illustrations/comms_processor.svg")
+const RELAY = preload("res://assets/illustrations/network_relay.svg")
+const MESSAGE = preload("res://assets/illustrations/data_message.svg")
+const HF = preload("res://assets/illustrations/comms_hf.svg")
+const SERVICE = preload("res://assets/illustrations/logistics_service.svg")
 
 var bank := Bank.new()
 var _art := Cartridge.new()
@@ -52,6 +58,8 @@ var _last_clicked_id := ""
 var _ram: Dictionary = {}
 var _ram_rate := 1
 var _ram_button := Command.new()
+var _status_header: Control
+var _header_key: Array = []
 var _receipt_queue: Array[String] = []
 var _receipt_playing := ""
 
@@ -99,6 +107,16 @@ func _init(palette: String, previous: Dictionary) -> void:
 	_add_flat_command(_remove, "UNINSTALL", _review_remove, false)
 	_add_flat_command(_ram_button, "UPLOAD RAM / EMPTY", _jump_ram, false)
 	_ram_button.add_theme_font_size_override("font_size",11)
+	# The recessed header is painted underneath this native hit target.
+	for mode in ["normal","hover","pressed","disabled","focus"]:
+		var style := StyleBoxFlat.new()
+		style.bg_color = Color.TRANSPARENT
+		style.border_color = _color("accent")
+		if mode in ["hover","pressed"]:
+			style.set_border_width_all(1)
+		_ram_button.add_theme_stylebox_override(mode,style)
+	for role in ["font_color","font_hover_color","font_pressed_color","font_disabled_color","font_focus_color"]:
+		_ram_button.add_theme_color_override(role,Color.TRANSPARENT)
 	for i in 2:
 		var key_button := _hit(Rect2(),_choose_key.bind(i))
 		key_button.hide()
@@ -137,8 +155,8 @@ func _layout() -> void:
 	_cancel.size = Vector2(146,36)
 	_remove.position = Vector2(right-150,y)
 	_remove.size = Vector2(146,36)
-	_ram_button.position = Vector2(size.x-263,141)
-	_ram_button.size = Vector2(250,24)
+	if is_instance_valid(_status_header):
+		_layout_header()
 	for i in _keys.size():
 		var half := maxf(0,(size.x-394)/2.0)
 		_keys[i].position = Vector2(382+i*half,278)
@@ -147,6 +165,70 @@ func _layout() -> void:
 		_targets[i].position = Vector2(382,211+i*34)
 		_targets[i].size = Vector2(maxf(0,size.x-394),33)
 	queue_redraw()
+
+# Keep DATA's common native selectors in their existing positions.
+# The two recessed status fields occupy the remaining header width, not
+# the inspector. No duplicate RAM display is left in the content.
+func attach_header(header: Control) -> void:
+	_status_header = header
+	_ram_button.reparent(header,false)
+	header.draw.connect(_draw_status_header)
+	header.resized.connect(_layout_header)
+	_layout_header()
+	_sync_header()
+
+func _header_rects() -> Array[Rect2]:
+	var available := maxf(0,_status_header.size.x-369)
+	var status_width := floorf((available-6)*0.46)
+	return [Rect2(368,1,status_width,34),Rect2(374+status_width,1,available-status_width-6,34)]
+
+func _layout_header() -> void:
+	var rects := _header_rects()
+	_ram_button.position = rects[1].position
+	_ram_button.size = rects[1].size
+	_status_header.queue_redraw()
+
+func _header_counts() -> Array:
+	var drives := _firmware_rows.filter(func(row: Dictionary) -> bool: return row.installed).size()
+	var station_count: int = 0
+	var tool_count: int = 0
+	for item in _items:
+		if item.group == 1 and item.id != FIRMWARE_PACKAGE:
+			station_count += 1
+		elif item.group == 2:
+			tool_count += 1
+	return [drives,_firmware_rows.size(),0,station_count,1 if _decoder_installed() else 0,tool_count]
+
+func _sync_header() -> void:
+	if not is_instance_valid(_status_header):
+		return
+	var key := [_header_counts(),_ram_button.text,bool(_ram.get("staged",false))]
+	if key == _header_key:
+		return
+	_header_key = key
+	_status_header.queue_redraw()
+
+func _draw_status_header() -> void:
+	var rects := _header_rects()
+	for rect in rects:
+		Recess.draw_recess(_status_header,rect,_palette,2,true)
+	var font := P.technical_font()
+	var counts := _header_counts()
+	var labels := ["DRV","SYSTEMS","TOOLS"]
+	var first := rects[0]
+	var cell := (first.size.x-12)/3.0
+	for i in 3:
+		var x := first.position.x+6+i*cell
+		_status_header.draw_string(font,Vector2(x,22),labels[i],HORIZONTAL_ALIGNMENT_LEFT,cell-26,10,_color("muted"))
+		_status_header.draw_string(font,Vector2(x,22),"%d/%d" % [counts[2*i],counts[2*i+1]],HORIZONTAL_ALIGNMENT_RIGHT,cell-5,11,_color("text_bright"))
+		if i < 2:
+			_status_header.draw_line(Vector2(x+cell-2,9),Vector2(x+cell-2,27),_color("border"))
+	var ram := rects[1]
+	_status_header.draw_string(font,Vector2(ram.position.x+10,22),"UPLOAD RAM",HORIZONTAL_ALIGNMENT_LEFT,82,11,_color("muted"))
+	var name := "EMPTY"
+	if not _ram.is_empty():
+		name = "%s [%s] >" % [_ram.name,"STAGED" if _ram.staged else "LOAD"]
+	_status_header.draw_string(font,Vector2(ram.position.x+93,22),name,HORIZONTAL_ALIGNMENT_RIGHT,maxf(0,ram.size.x-103),11,_color("accent" if bool(_ram.get("staged",false)) else "text_bright"))
 
 func _hit(rect: Rect2, action: Callable) -> Command:
 	var button := Command.new()
@@ -584,6 +666,7 @@ func _sync() -> void:
 	_ram_button.text = "UPLOAD RAM / EMPTY" if _ram.is_empty() else "%s / %s" % [_ram.name,"STAGED" if _ram.staged else "COPYING"]
 	_ram_button.mouse_default_cursor_shape = CURSOR_ARROW if _ram_button.disabled else CURSOR_POINTING_HAND
 	_ram_button.set_command_binding(["ram_source",_ram_id()] if not _ram.is_empty() else [])
+	_sync_header()
 	_flash.mouse_default_cursor_shape = CURSOR_ARROW if _flash.disabled else CURSOR_POINTING_HAND
 	_flash.set_command_binding(primary_binding if not _flash.disabled else [])
 	_cancel.visible = confirming() or _decoder_open
@@ -616,20 +699,25 @@ func _draw() -> void:
 	var width := size.x-392
 	_art.paint(self,_palette,item,_category,_selected+1,Vector2(398,25))
 	draw_rect(Rect2(538,19,1,111),_color("border"))
-	_text(551,33,TYPES[_category]+"   /   REV "+item.rev,"accent",11)
+	var kind: String = "DRIVE FIRMWARE" if _is_firmware() else TYPES[_category]
+	_text(551,33,kind+" / REV "+item.rev,"accent",11,(size.x-570)*0.58)
+	_right_text(size.x-23,33,"SOURCE "+String(item.source),"muted",10,(size.x-570)*0.42)
 	_text(551,59,item.title,"text_bright",18,size.x-570)
 	_text(551,83,"Local controller firmware / existing POST verification." if _is_firmware() else item.effect,"text",12,size.x-570)
 	_text(551,102,"Hold dish and end connections before service." if _is_firmware() else item.note,"text",12,size.x-570)
 	_text(551,126,"CASSETTE  %02d / %s / %s" % [_selected+1,item.unit,"LOCAL SAMPLE" if item.sample else "LOCAL COPY"],"muted",11,size.x-570)
 	draw_rect(Rect2(380,141,width,24),_color("panel_alt"))
 	draw_rect(Rect2(380,164,width,1),_color("border"))
-	var heading := "PACKAGE MANIFEST"
+	var heading := "UPLOAD STAGING" if _is_upload() else "PACKAGE MANIFEST"
 	if _is_firmware():
 		heading = "CONFIRM FIRMWARE CHANGE" if confirming() else "COMPATIBLE TARGETS"
 	elif _is_decoder():
 		heading = "CONFIRM REMOVAL" if confirming() else ("OPERATOR TOOL / DECODER" if _decoder_open else "OPERATOR TOOL / LOCAL HOST")
 	_text(391,157,heading,"text_bright",11)
-	# The always-visible native RAM shortcut occupies the right band.
+	_right_text(size.x-24,157,"MERIDIAN / LOCAL" if _is_upload() or _is_firmware() or _is_decoder() else "RETAINED COPY","muted",11)
+	if _is_upload():
+		_draw_upload(item,width)
+		return
 	if _is_firmware():
 		_draw_firmware(item,width)
 		return
@@ -658,6 +746,55 @@ func _draw() -> void:
 	draw_rect(Rect2(380,size.y-54,width,1),_color("border"))
 	draw_rect(Rect2(380,size.y-48,width,36),_color("panel"))
 
+func _right_text(x: float, y: float, label: String, role := "text", pixels := 11, limit := -1.0) -> void:
+	var font := P.technical_font()
+	var measured := font.get_string_size(label,HORIZONTAL_ALIGNMENT_LEFT,limit,pixels).x
+	_text(x-measured,y,label,role,pixels,limit)
+
+func _icon(texture: Texture2D, rect: Rect2, role := "text") -> void:
+	draw_texture_rect(texture,rect,false,_color(role))
+
+func _flow_arrow(x: float, end: float, y: float, caption: String, active: bool) -> void:
+	var role := "accent" if active else "muted"
+	var font := P.technical_font()
+	_text(x+(end-x-font.get_string_size(caption,HORIZONTAL_ALIGNMENT_LEFT,-1,10).x)*0.5,y-10,caption,role,10)
+	draw_dashed_line(Vector2(x,y),Vector2(end,y),_color(role),1.5,120 if active else 5)
+	draw_polyline([Vector2(end-5,y-5),Vector2(end,y),Vector2(end-5,y+5)],_color(role),1.5)
+
+func _feedback_strip(message: String,width: float) -> void:
+	draw_rect(Rect2(382,size.y-89,width-4,1),_color("border"))
+	_text(392,size.y-68,message,"text_bright",11,width-24)
+	draw_rect(Rect2(380,size.y-54,width,1),_color("border"))
+	draw_rect(Rect2(380,size.y-48,width,36),_color("panel"))
+
+func _draw_upload(item: Dictionary,width: float) -> void:
+	var loaded := _ram_id() == selection() and bool(_ram.get("staged",false))
+	var busy := _ram_id() == selection() and bool(_ram.get("busy",false))
+	var start := 394.0
+	var usable := width-25
+	var mid := start+usable*0.49
+	var right := start+usable*0.87
+	var media_y := 205.0
+	_text(start,193,"LOCAL COPY","muted",11)
+	_text(mid-42,193,"UPLOAD RAM","muted",11)
+	_text(right-30,193,"HANDOFF","muted",11)
+	_art.paint(self,_palette,item,_category,_selected+1,Vector2(start,media_y),true)
+	_icon(RACK,Rect2(mid-39,media_y-8,78,78),"accent" if loaded else "text")
+	_icon(RELAY,Rect2(right-30,media_y+4,60,60),"text" if loaded else "muted")
+	_flow_arrow(start+80,mid-45,media_y+32,"LOADED" if loaded else ("READING" if busy else "STAGE"),loaded or busy)
+	_flow_arrow(mid+45,right-34,media_y+32,"READY" if loaded else "PENDING",loaded)
+	_text(start,293,String(item.code)+".PKG","text",12)
+	_text(mid-44,293,"[STAGED]" if loaded else ("[LOADING]" if busy else ("[OCCUPIED]" if not _ram.is_empty() else "[EMPTY]")),"accent" if loaded else "text",11)
+	_text(right-22,293,"COMMS","text",12)
+	var message := "Load a local copy into working memory for COMMS."
+	if loaded:
+		message = "Staged for COMMS. Returning cassette." if busy else "Staged for COMMS. No data sent."
+	elif busy:
+		message = "Loading into working memory."
+	elif not _ram.is_empty():
+		message = "Clear "+String(_ram.name)+" from upload RAM to load another package."
+	_feedback_strip(_feedback if not _feedback.is_empty() else message,width)
+
 func _draw_firmware(item: Dictionary, width: float) -> void:
 	if confirming():
 		_text(395,212,_target+"   /   BASELINE  >  REV "+String(item.rev),"text_bright",17,width-24)
@@ -665,9 +802,9 @@ func _draw_firmware(item: Dictionary, width: float) -> void:
 		_text(395,270,"The controller restarts and runs its powered POST.")
 		_text(395,292,"The original archive package remains unchanged.")
 	else:
-		var columns := [395.0,395.0+width*0.23,395.0+width*0.47,395.0+width*0.68]
+		var columns := [395.0,395.0+width*0.24,395.0+width*0.43,395.0+width*0.62,395.0+width*0.80]
 		for i in columns.size():
-			_text(columns[i],199,["UNIT","INSTALLED REV","PKG REV","CONTROLLER"][i],"muted",10)
+			_text(columns[i],199,["UNIT","POWER","UNIT REV","PKG REV","STATE"][i],"muted",10)
 		for i in _firmware_rows.size():
 			var row := _firmware_rows[i]
 			var y := 211+i*34
@@ -675,10 +812,12 @@ func _draw_firmware(item: Dictionary, width: float) -> void:
 				draw_rect(Rect2(382,y,width-2,33),_color("active_bg"))
 				draw_rect(Rect2(382,y,3,33),_color("accent"))
 			draw_rect(Rect2(382,y+33,width-2,1),_color("border"))
-			_text(columns[0],y+21,row.target,"text_bright",12)
-			_text(columns[1],y+21,String(item.rev) if row.installed else "BASELINE","accent" if row.installed else "text",12)
-			_text(columns[2],y+21,item.rev,"text",12)
-			_text(columns[3],y+21,row.operation_state,"accent" if row.ready else "text",11,maxf(0,size.x-columns[3]-18))
+			_icon(DISH,Rect2(columns[0],y+5,23,23))
+			_text(columns[0]+29,y+21,row.target,"text_bright",12)
+			_text(columns[1],y+21,row.power_state,"muted",11,width*0.18)
+			_text(columns[2],y+21,String(item.rev) if row.installed else "BASELINE","accent" if row.installed else "text",12)
+			_text(columns[3],y+21,item.rev,"text",12)
+			_text(columns[4],y+21,row.operation_state,"accent" if row.ready else "text",10,maxf(0,size.x-columns[4]-18))
 		_text(395,302,"LOCAL SERVICE   /   "+(_target if not _target.is_empty() else "SELECT TARGET"),"muted",11,width-24)
 	draw_rect(Rect2(382,size.y-89,width-4,1),_color("border"))
 	var message := _feedback
@@ -725,8 +864,23 @@ func _draw_decoder(item: Dictionary, width: float) -> void:
 		if message.is_empty():
 			message = "SELECT INPUT AND KEY" if not _decoder_can_process() else "READY TO DECODE / LOCAL SAMPLE"
 	else:
-		_field(395,198,"HOST","MERIDIAN / DATA",width-24)
-		_field(395,252,"INSTALLED REVISION",item.rev if _decoder_installed() else "NONE",width-24)
+		var start := 394.0
+		var usable := width-25
+		var mid := start+usable*0.49
+		var right := start+usable*0.87
+		var ready := _decoder_installed()
+		_text(start,193,"PACKAGE","muted",11)
+		_text(mid-28,193,"HOST","muted",11)
+		_text(right-36,193,"CAPABILITY","muted",11)
+		_art.paint(self,_palette,item,_category,_selected+1,Vector2(start,205),true)
+		_icon(RACK,Rect2(mid-39,197,78,78),"accent" if ready else "text")
+		_icon(MESSAGE,Rect2(right-30,209,60,60),"accent" if ready else "muted")
+		_flow_arrow(start+80,mid-45,237,"INSTALLED" if ready else "STORED",ready)
+		_flow_arrow(mid+45,right-34,237,"READY" if ready else "INACTIVE",ready)
+		_text(start,293,String(item.code)+"-"+String(item.rev)+".PKG","text",11)
+		_text(mid-26,293,"DATA","text",12)
+		_text(right-25,293,"ARCHIVE","text",12)
+		_text(start,318,"INSTALLED REV   "+(String(item.rev) if ready else "NONE"),"text",11)
 		if message.is_empty():
 			message = "DECODER READY" if _decoder_installed() else "PACKAGE STORED / INSTALL TO USE"
 	draw_rect(Rect2(382,size.y-89,width-4,1),_color("border"))

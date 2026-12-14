@@ -9696,6 +9696,7 @@ func _test_data_archive_layout() -> void:
 			var body := software._software
 			check(body.bank.palette == palette and workspace.encloses(body.get_global_rect()) and body.get_global_rect().encloses(body.bank.get_global_rect()) and body.get_global_rect().encloses(body._record.get_global_rect()),"Software bank and native command fit the reserved workspace")
 			check(body._items.size() == 1 and body.selection() == "sample.software.v1","Narrative descriptions do not create a cassette")
+			check(software._archive_header.get_global_rect().encloses(body._ram_button.get_global_rect()) and not software._workspace_buttons["SOFTWARE"].get_global_rect().intersects(body._ram_button.get_global_rect()),"Recessed RAM shortcut stays in DATA header, clear of native selectors")
 			shell.content.remove_child(software)
 			software.free()
 	shell.queue_free()
@@ -9944,6 +9945,10 @@ func _test_software_transfer() -> void:
 	check(body._flash.text == "STAGE UPLOAD" and body._ram_button.disabled,"Empty RAM has explicit stage action")
 	_tap_button_signals(body._flash)
 	check(body.bank.externally_driven() and body.bank.moving >= 0 and body._flash.disabled and not body._ram.staged,"Stage starts actual lift without lighting staged lamp")
+	body.bank._process(0.25)
+	var before_publish: float = body.bank.elapsed
+	body.bank.present_upload(body.bank.moving,1,6,10,1)
+	check(is_equal_approx(body.bank.elapsed,before_publish),"Whole-second publication preserves continuous lift pose")
 	var source_index: int = body.bank.moving
 	check(body._items[source_index].id == exact and body.bank.bay_index == 1,"Lift captures exact source slot")
 	_tap_button_signals(body._tabs[2])

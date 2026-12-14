@@ -1703,7 +1703,7 @@ func _schedule_remote() -> void:
 # ranking. A cheap gate limits offline attempts to every five seconds;
 # there is no scan of unrelated nodes or new route probing.
 func _schedule_weather() -> void:
-	if not _world.has_weather_reports() or _world.weather_attempt_active() or _now % WEATHER_DISPATCH_PERIOD != 0 or remote_services.jobs.size() >= RemoteServices.JOB_LIMIT - 1:
+	if not _world.has_weather_delivery() or _world.weather_attempt_active() or _now % WEATHER_DISPATCH_PERIOD != 0 or remote_services.jobs.size() >= RemoteServices.JOB_LIMIT - 1:
 		return
 	var free := false
 	for link in _uplinks:
@@ -1712,7 +1712,7 @@ func _schedule_weather() -> void:
 			break
 	if not free:
 		return
-	var outbox := _world.weather_outbox()
+	var outbox := _world.weather_delivery_candidates()
 	var sources := outbox.keys()
 	sources.sort_custom(func(a: String,b: String) -> bool:
 		return outbox[a].issued_at < outbox[b].issued_at if outbox[a].issued_at != outbox[b].issued_at else a < b)
@@ -1720,7 +1720,7 @@ func _schedule_weather() -> void:
 		if not _directory.nodes.has(source) or _directory.nodes[source].kind != WeatherPackage.TARGET_KIND:
 			continue
 		var report: Dictionary = outbox[source]
-		var request := {"kind":"WEATHER","target":source,"content":report.id,"size":WeatherReport.BYTES,"offset":0}
+		var request := {"kind":"WEATHER","target":source,"content":report.id,"size":report.size,"offset":0}
 		var path := _remote_best(request,true)
 		if path.is_empty():
 			continue
@@ -2756,10 +2756,12 @@ func _valid_saved_pending(uplink: Variant, transaction: Variant) -> bool:
 			return false
 		job = remote_services.jobs[transaction.job_id]
 		request = job.request
-		if job.state != "ACTIVE" or request.kind != transaction.kind or request.target != transaction.target or job.queued_at > transaction.started_at or not RemoteServices.valid_reply(request, transaction.get("report"), _now, _world.repository_scope()):
+		if job.state != "ACTIVE" or request.kind != transaction.kind or request.target != transaction.target or job.queued_at > transaction.started_at or not RemoteServices.valid_reply(request, transaction.get("report"), _now, _world.repository_scope(), _world.weather_attempt_payload() if request.kind == "WEATHER" else {}):
 			return false
-		if request.kind == "WEATHER" and not _world.weather_attempt_matches(request.target,request.content):
-			return false
+		if request.kind == "WEATHER":
+			var pin := _world.weather_attempt_payload()
+			if not _world.weather_attempt_matches(request.target,request.content) or pin.get("size")!=request.size or int(pin.get("issued_at",_now+1))>int(job.queued_at):
+				return false
 		if request.kind == "UPLOAD" and not transaction.report.is_empty():
 			var installed := _world.weather_installation(request.target)
 			if installed.is_empty() or installed.installed_at > transaction.report.issued_at:

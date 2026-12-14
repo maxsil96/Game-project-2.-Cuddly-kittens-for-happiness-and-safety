@@ -1938,7 +1938,9 @@ func _commit_remote_receipts() -> void:
 		var receipt: Dictionary = receipts[id]
 		var weather: bool = network.remote_services.jobs[id].request.kind == "WEATHER"
 		if weather:
-			if not external_world.weather_attempt_matches(receipt.source,receipt.id) or not archive.commit_weather_receipt(receipt,scenario_seconds()):
+			var payload := receipt.duplicate(true)
+			payload.erase("received_at")
+			if payload != external_world.weather_attempt_payload() or not archive.commit_weather_receipt(receipt,scenario_seconds()):
 				push_error("Invalid completed weather receipt: "+str(id))
 				continue
 			if not external_world.finish_weather_attempt(receipt.source,receipt.id,true):
@@ -2505,6 +2507,9 @@ func _valid_remote_archive_boundary() -> bool:
 		var report: Dictionary = weather_records[source]
 		var installed := external_world.weather_installation(source)
 		if installed.is_empty() or not WeatherReport.valid_observation(WeatherReport.observation(source,report.issued_at),source,installed.installed_at,scenario_seconds()) or (outbox.has(source) and outbox[source].issued_at <= report.issued_at):
+			return false
+	for report in archive.weather_event_payloads():
+		if not external_world.valid_received_event(report,scenario_seconds()):
 			return false
 	for id in Authored.DEFINITIONS:
 		if not archive.contains(id):

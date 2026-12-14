@@ -3,6 +3,8 @@ extends RefCounted
 const SoftwareExamples = preload("res://simulation/data/software_examples.gd")
 const WeatherPackage = preload("res://simulation/data/weather_reporting_package.gd")
 const WeatherReport = preload("res://simulation/data/weather_routine_report.gd")
+const WeatherForecast = preload("res://simulation/environment/weather_forecast.gd")
+const EVENT_HISTORY_LIMIT := 3
 const Decoder = preload("res://simulation/data/record_decoder.gd")
 const Examples = preload("res://simulation/data/archive_examples.gd")
 const Authored = preload("res://simulation/data/authored_documents.gd")
@@ -11,6 +13,8 @@ const CATEGORIES := ["ENVIRONMENTAL", "INFRASTRUCTURE", "SOFTWARE", "CORRESPONDE
 var _records: Dictionary = {}
 # Derived index of retained live routine observations; never a second owner.
 var _weather_latest: Dictionary = {}
+# Derived sorted IDs, at most three received event reports per source.
+var _weather_events: Dictionary = {}
 var _next_expiry := -1
 var _unread := 0
 var revision := 0
@@ -69,6 +73,11 @@ func _valid_record(id: Variant, record: Variant, now: int) -> bool:
 			return false
 		var expected := WeatherReport.observation(record.source,issued)
 		return record.valid_until == expected.valid_until and record.generated == WeatherReport.archive_content(expected)
+	if id.begins_with(WeatherForecast.PREFIX):
+		if not record.definition.is_empty() or record.sample or not record.routine or record.expires_at != -1 or not _valid_generated(record.generated):
+			return false
+		var event := _event_payload(id,record)
+		return WeatherForecast.valid_report(event,now) and record.generated == WeatherForecast.archive_content(event)
 	if record.routine != (record.expires_at != -1):
 		return false
 	if record.definition.is_empty():
@@ -123,6 +132,8 @@ func commit_remote_receipt(receipt: Dictionary, now: int) -> bool:
 	return receive_authored(receipt.id, receipt.source, receipt.issued_at, now)
 
 func commit_weather_receipt(receipt: Dictionary, now: int) -> bool:
+	if receipt.get("size")==WeatherForecast.BYTES:
+		return _commit_event_receipt(receipt,now)
 	if not WeatherReport.valid_receipt(receipt,now):
 		return false
 	var source: String = receipt.source
@@ -140,6 +151,45 @@ func commit_weather_receipt(receipt: Dictionary, now: int) -> bool:
 	_weather_latest[source] = id
 	return true
 
+static func _event_payload(id: String, record: Dictionary) -> Dictionary:
+	var fields: Dictionary = record.generated.get("fields",{})
+	return {"id":id,"source":record.source,"event":fields.get("EVENT",""),
+		"stage":fields.get("MILESTONE",""),"issued_at":record.issued_at,
+		"valid_until":record.valid_until,"size":record.generated.get("size",0),"fields":fields.duplicate(true)}
+
+func _commit_event_receipt(receipt: Dictionary, now: int) -> bool:
+	if not WeatherForecast.valid_receipt(receipt,now):
+		return false
+	var source: String = receipt.source
+	var id: String = receipt.id
+	var payload := receipt.duplicate(true)
+	payload.erase("received_at")
+	if _records.has(id):
+		return _event_payload(id,_records[id])==payload
+	var ids: Array = _weather_events.get(source,[])
+	if ids.size()>=EVENT_HISTORY_LIMIT and not WeatherForecast.earlier(_event_payload(ids[0],_records[ids[0]]),payload):
+		return true
+	var record := {"definition":"","generated":WeatherForecast.archive_content(payload),"source":source,
+		"issued_at":payload.issued_at,"received_at":now,"valid_until":payload.valid_until,"expires_at":-1,
+		"read":false,"sample":false,"routine":true}
+	if not _store(id,record,now):
+		return false
+	ids.append(id)
+	ids.sort_custom(func(a: String,b: String) -> bool:
+		return WeatherForecast.earlier(_event_payload(a,_records[a]),_event_payload(b,_records[b])))
+	while ids.size()>EVENT_HISTORY_LIMIT:
+		_records.erase(ids.pop_front())
+	_weather_events[source]=ids
+	return true
+
+# Detached payloads for station cross-owner validation; no private plan.
+func weather_event_payloads() -> Array[Dictionary]:
+	var result: Array[Dictionary] = []
+	for ids in _weather_events.values():
+		for id in ids:
+			result.append(_event_payload(id,_records[id]))
+	return result
+
 func weather_records() -> Dictionary:
 	var result := {}
 	for source in _weather_latest:
@@ -148,7 +198,7 @@ func weather_records() -> Dictionary:
 
 func receive_generated(id: String, content: Dictionary, source: String, issued: int, now: int,
 		valid_until: int, expires_at: int, sample: bool = false) -> bool:
-	if id.begins_with(WeatherReport.PREFIX):
+	if id.begins_with(WeatherReport.PREFIX) or id.begins_with(WeatherForecast.PREFIX):
 		return false
 	return _store(id, {"definition": "", "generated": content, "source": source, "issued_at": issued,
 		"received_at": now, "valid_until": valid_until, "expires_at": expires_at, "read": false,
@@ -370,6 +420,7 @@ func restore_state(snapshot: Dictionary, now: int) -> bool:
 		return false
 	var records: Dictionary = snapshot.records
 	var weather_latest := {}
+	var weather_events := {}
 	for id in records:
 		if not _valid_record(id, records[id], now):
 			return false
@@ -378,6 +429,16 @@ func restore_state(snapshot: Dictionary, now: int) -> bool:
 			if weather_latest.has(source):
 				return false
 			weather_latest[source] = id
+		elif id.begins_with(WeatherForecast.PREFIX):
+			var source: String = records[id].source
+			var ids: Array = weather_events.get(source,[])
+			ids.append(id)
+			if ids.size()>EVENT_HISTORY_LIMIT:
+				return false
+			weather_events[source]=ids
+	for ids in weather_events.values():
+		ids.sort_custom(func(a: String,b: String) -> bool:
+			return WeatherForecast.earlier(_event_payload(a,records[a]),_event_payload(b,records[b])))
 	var job: Dictionary = snapshot.upload_job
 	if not job.is_empty():
 		if job.size() != 2 or not job.get("id") is String or not job.get("started_at") is int or not records.has(job.id):
@@ -388,6 +449,7 @@ func restore_state(snapshot: Dictionary, now: int) -> bool:
 	# snapshot must not replace the live record set or invalidate its caches.
 	_records = records.duplicate(true)
 	_weather_latest = weather_latest
+	_weather_events = weather_events
 	_upload_job = job.duplicate()
 	_next_expiry = -1
 	_unread = 0

@@ -461,6 +461,8 @@ func _command_context(slot: int, action: String) -> Variant:
 	match action:
 		"data_back":
 			return _archive_page.position()
+		"data_cancel":
+			return _archive_page._software.confirmation_context()
 		"control":
 			return [_control_commands[slot], _electrical_controls.selected_id]
 		"distribution_command":
@@ -687,6 +689,9 @@ func _dispatch_side(slot: int) -> void:
 			_cancel_session()
 		"close_debug":
 			_close_debug_view()
+		"data_cancel":
+			if page == "data_software" and is_instance_valid(_archive_page):
+				_archive_page._software.cancel_confirmation()
 	shell.flash(slot)
 
 func _save_and_render() -> void:
@@ -887,6 +892,8 @@ func _render_page() -> void:
 		_archive_page.workspace_requested.connect(_switch_data_workspace.bind(_archive_page))
 		_archive_page.index_requested.connect(_open_data_index.bind(_archive_page))
 		_archive_page.slots_changed.connect(_update_data_slots)
+		if page == "data_software":
+			_archive_page._software.flash_requested.connect(_flash_data_firmware.bind(_archive_page))
 		_refresh_archive()
 		_update_data_slots()
 		_update_status()
@@ -1522,13 +1529,26 @@ func _open_alert_register(key: String = "") -> void:
 		_alert_register.select_key(key)
 
 func _refresh_archive() -> void:
-	if is_instance_valid(_archive_page) and _archive_page.revision != station_session.state.archive.revision:
-		var archive = station_session.state.archive
-		if _archive_page.workspace == "SOFTWARE":
+	if not is_instance_valid(_archive_page):
+		return
+	var archive = station_session.state.archive
+	if _archive_page.workspace == "SOFTWARE":
+		if _archive_page.revision != archive.revision:
 			_archive_page.refresh(archive.software_readings(), archive.revision)
-			return
+		# Two local controller readings, only while this workspace exists.
+		# No archive scan or redraw on unchanged equipment publications.
+		_archive_page._software.publish_firmware(station_session.state.software_firmware_reading(_archive_page._software.FIRMWARE_PACKAGE))
+		return
+	if _archive_page.revision != archive.revision:
 		var content: Dictionary = archive.record(_archive_page.viewer_id) if not _archive_page.viewer_id.is_empty() else {}
 		_archive_page.refresh(archive.index_readings(), archive.revision, content)
+
+func _flash_data_firmware(package: String, target: String, source: DataPage) -> void:
+	if page != "data_software" or source != _archive_page or package != source.software_selection:
+		return
+	var result := station_session.software_firmware_command(package,target)
+	source._software.set_firmware_feedback("" if result.accepted else String(result.message))
+	_refresh_archive()
 
 func _archive_media_allowed(id: String, title: String, source: DataPage) -> bool:
 	if page != "data_record" or source != _archive_page or source.viewer_id != id:
@@ -1545,10 +1565,18 @@ func _update_data_indicator() -> void:
 func _update_data_slots() -> void:
 	if page not in ["data", "data_record", "data_software"] or not is_instance_valid(_archive_page):
 		return
-	if _side_actions[7] == "data_back":
+	var confirming: bool = page == "data_software" and _archive_page._software.confirming()
+	var action := "data_cancel" if confirming else "data_back"
+	if _side_actions[7] == action:
 		_sync_softkey_bindings()
 		return
-	_set_back_slot("data_back")
+	if confirming:
+		var captions: Array[String] = ["", "", "", "", "", "", "", "", "", ""]
+		_side_actions = ["", "", "", "", "", "", "", "", "", ""]
+		_bind(captions,7,"CANCEL",action)
+		_configure_side_slots(captions)
+	else:
+		_set_back_slot(action)
 
 func _set_back_slot(action: String) -> void:
 	var captions: Array[String] = ["", "", "", "", "", "", "", "", "", ""]

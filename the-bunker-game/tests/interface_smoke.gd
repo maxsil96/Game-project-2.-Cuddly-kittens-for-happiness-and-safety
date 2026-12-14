@@ -9845,6 +9845,42 @@ func _test_software_bank() -> void:
 	check(app._archive_page.software_selection == exact and app._archive_page._software.bank.page == 1,"Returning from the reader restores the source cassette")
 	_right_click()
 	check(app.page == "data" and app._archive_page.library_id == exact,"Software BACK returns to the selected archive index")
+	app._archive_page._workspace_buttons["SOFTWARE"].pressed.emit()
+	body = app._archive_page._software
+	_tap_button_signals(body._tabs[1])
+	var firmware_slot: int = -1
+	for i in body.bank.slots.size():
+		if body._items[body.bank.slots[i]].id == "sample.bank.dsc.v1":
+			firmware_slot = i
+	check(firmware_slot >= 0,"DSC retained in station bank")
+	if firmware_slot >= 0:
+		_tap_button_signals(body._bays[firmware_slot])
+		check(body._flash.visible and body._flash.disabled and body._targets[1].visible,"Firmware requires explicit target selection")
+		_tap_button_signals(body._targets[1])
+		check(not body._flash.disabled,"Powered idle SAT-02 is eligible")
+		var before_flash: Dictionary = app.station_session.state.export_state()
+		_tap_button_signals(body._flash)
+		check(body.confirming() and app.shell.buttons[7].command == "CANCEL" and app.station_session.state.export_state() == before_flash,"FLASH opens exact confirmation without committing")
+		_right_click()
+		check(app.page == "data_software" and not body.confirming() and app.station_session.state.export_state() == before_flash,"Right-click cancels in place")
+		_tap_button_signals(body._flash)
+		body._flash.button_down.emit()
+		_tap_button_signals(body._tabs[2])
+		body._flash.button_up.emit()
+		body._flash.pressed.emit()
+		check(not body.confirming() and app.station_session.state.export_state() == before_flash,"Held confirmation cannot flash after category change")
+		_tap_button_signals(body._tabs[1])
+		_tap_button_signals(body._flash)
+		_tap_button_signals(body._flash)
+		var firmware_index: int = body.bank.slots[firmware_slot]
+		check(body.bank.levels[firmware_index] == 0.5 and body.bank.states[firmware_index] == "1/2 INSTALLED","Commit lights half the DSC lens immediately")
+		check(body._firmware_rows[1].operation_state == "INITIALIZING" and body._flash.disabled,"Live POST status and duplicate protection without archive revision")
+		app.station_session.advance(13.0)
+		check(body._firmware_rows[1].ready and body.bank.levels[firmware_index] == 0.5,"Owner publication updates readiness independently of the archive")
+		app._dispatch(0)
+		app._dispatch(5)
+		body = app._archive_page._software
+		check(body.selection() == "sample.bank.dsc.v1" and body.bank.levels[body.bank.slots[firmware_slot]] == 0.5 and not body.confirming(),"Firmware target context and actual lamp survive workspace switch")
 	app.queue_free()
 	await process_frame
 

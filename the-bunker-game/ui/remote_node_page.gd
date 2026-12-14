@@ -37,6 +37,17 @@ var _tx: Label
 var _rx: Label
 var _status_tiles: HBoxContainer
 var _status_values: Dictionary = {}
+var _status_register: VBoxContainer
+var _status_provenance: Label
+var _overview_role: Label
+var _overview_records: Label
+var _overview_route_heading: Label
+var _repository_heading: HBoxContainer
+var _repository_count: Label
+var _repository_detail: VBoxContainer
+var _repository_title: Label
+var _repository_state: Label
+var _entry_meta: Dictionary = {}
 var _workspace: PanelContainer
 var _columns: HBoxContainer
 var _sidebar_panel: PanelContainer
@@ -72,7 +83,13 @@ var _entry_ids: Array = []
 var _service_buttons: Dictionary = {}
 var _progress: Label
 var _bar: ProgressBar
-var _console: Label
+var _console: VBoxContainer
+var _journal_heading: HBoxContainer
+var _journal_empty: Label
+var _journal_rows: Array = []
+var _journal_events: Array = []
+var _journal_expanded := false
+var _progress_caption: Label
 var _notice: Label
 var _buttons: Dictionary = {}
 var _commands: Dictionary = {}
@@ -238,18 +255,24 @@ func _ready() -> void:
 	body.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	body.add_theme_constant_override("separation", 3)
 	scroll.add_child(body)
-	_details = _label(body, "", 12)
+	# Each page owns a distinct register; no generic repeated node prose.
+	_details = _label(body, "", 11,"muted")
 	_details.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	_build_installed_workspace(body)
 	_overview_register = VBoxContainer.new()
-	_overview_register.add_theme_constant_override("separation",3)
+	_overview_register.add_theme_constant_override("separation",5)
 	body.add_child(_overview_register)
+	var overview_metrics := HBoxContainer.new()
+	overview_metrics.add_theme_constant_override("separation",4)
+	_overview_register.add_child(overview_metrics)
+	_overview_role = _metric_cell(overview_metrics,"NODE ROLE")
+	_cache_summary = _metric_cell(overview_metrics,"CACHE ENTRIES")
+	_overview_records = _metric_cell(overview_metrics,"LOCAL RECORDS")
 	_service_stamp = _label(_overview_register,"",10,"muted")
 	_service_stamp.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	_cache_summary = _label(_overview_register,"",10,"muted")
-	_cache_summary.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	_overview_register.add_child(HSeparator.new())
-	_route = _label(_overview_register,"",11,"text")
+	_overview_route_heading = _section_label(_overview_register,"PREFERRED TRANSMISSION PATH")
+	_route = _label(_overview_register,"",11,"text_bright")
 	_route.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	_preferred_route = _label(_overview_register,"",10,"muted")
 	_preferred_route.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
@@ -257,21 +280,41 @@ func _ready() -> void:
 	_capacity_limit.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	_capacity_limit.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	_capacity_limit.hide()
+	_status_register = VBoxContainer.new()
+	_status_register.add_theme_constant_override("separation",5)
+	body.add_child(_status_register)
+	_status_provenance = _label(_status_register,"",10,"muted")
+	_status_provenance.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	_status_tiles = HBoxContainer.new()
-	_status_tiles.add_theme_constant_override("separation", 4)
-	body.add_child(_status_tiles)
+	_status_tiles.add_theme_constant_override("separation",4)
+	_status_register.add_child(_status_tiles)
 	for field in ["CONTACT", "SAT TERMINALS", "FORWARDING"]:
 		var tile := _panel(_status_tiles, true)
 		_label(tile, field, 10, "muted")
 		var value := _label(tile, "--", 12, "text_bright")
 		value.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 		_status_values[field] = value
+	_status_register.hide()
 	_status_tiles.hide()
+	_repository_heading = HBoxContainer.new()
+	body.add_child(_repository_heading)
+	_repository_count = _label(_repository_heading,"",10,"muted")
+	var table_heading := _label(_repository_heading,"STATE     SIZE",10,"muted")
+	table_heading.custom_minimum_size.x = 150
+	table_heading.size_flags_horizontal = Control.SIZE_SHRINK_END
+	table_heading.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
 	_entries = VBoxContainer.new()
+	_entries.add_theme_constant_override("separation",2)
 	body.add_child(_entries)
-	_record_info = _label(body, "", 11, "muted")
+	_repository_detail = _panel(body)
+	_section_label(_repository_detail,"SELECTED RECORD")
+	_repository_title = _label(_repository_detail,"",14,"text_bright")
+	_repository_title.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	_record_info = _label(_repository_detail, "", 10, "muted")
 	_record_info.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	_record_info.hide()
+	_repository_state = _label(_repository_detail,"",11,"text")
+	_repository_state.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	_repository_detail.get_parent().hide()
 	var detail_spacer := Control.new()
 	detail_spacer.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	body.add_child(detail_spacer)
@@ -280,6 +323,8 @@ func _ready() -> void:
 	# a multi-line label to push the footer beyond the terminal.
 	_progress = _label(body, "", 11, "text_bright")
 	_progress.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	_progress_caption = _label(main,"",9,"muted")
+	_progress_caption.hide()
 	_bar = ProgressBar.new()
 	_bar.custom_minimum_size.y = 10
 	_bar.show_percentage = false
@@ -308,8 +353,7 @@ func _ready() -> void:
 	_log_scroll.custom_minimum_size.y = 73
 	log.add_child(_log_scroll)
 	_style_scrollbar(_log_scroll)
-	_console = _label(_log_scroll, "", 11, "muted")
-	_console.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
+	_build_journal(_log_scroll)
 	_notice = _label(self, "LOCAL TERMINAL READY", 11, "muted")
 	_notice.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
 	# Late non-container host: modal geometry is independent of VBox minimums.
@@ -322,6 +366,87 @@ func _ready() -> void:
 	_notice.item_rect_changed.connect(_schedule_upload_fit)
 	if get_parent() is HBoxContainer:
 		get_parent().resized.connect(_schedule_upload_fit)
+
+func _metric_cell(parent: Control, heading: String) -> Label:
+	var tile := _panel(parent,true)
+	_label(tile,heading,9,"muted").text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
+	var value := _label(tile,"",15,"text_bright")
+	value.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
+	return value
+
+func _section_label(parent: Control, caption: String) -> Label:
+	var label := _label(parent,caption,10,"accent")
+	var style := Palettes.style(palette_id,"panel_alt","border")
+	style.content_margin_top = 1
+	style.content_margin_bottom = 1
+	style.content_margin_left = 4
+	style.content_margin_right = 4
+	label.add_theme_stylebox_override("normal",style)
+	return label
+
+# One bounded reusable journal, independent of the model ledger.
+# The collapsed snapshot has at most five events; expanded at most 24.
+func _journal_line(parent: Control, titles: Array) -> Array:
+	var row := HBoxContainer.new()
+	row.add_theme_constant_override("separation",4)
+	parent.add_child(row)
+	var cells: Array = []
+	for i in range(4):
+		var label := _label(row,str(titles[i]),10,"muted")
+		label.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
+		if i == 0:
+			label.custom_minimum_size.x = 91
+			label.size_flags_horizontal = Control.SIZE_SHRINK_BEGIN
+		elif i == 3:
+			label.custom_minimum_size.x = 60
+			label.size_flags_horizontal = Control.SIZE_SHRINK_END
+			label.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
+		cells.append(label)
+	return [row,cells]
+
+func _build_journal(parent: Control) -> void:
+	_console = VBoxContainer.new()
+	_console.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_console.add_theme_constant_override("separation",1)
+	parent.add_child(_console)
+	var heading := _journal_line(_console,["SCENARIO TIME","ACTION","OUTCOME","UPLINK"])
+	_journal_heading = heading[0]
+	_journal_heading.hide()
+	_journal_empty = _label(_console,"NO RETAINED EXCHANGES",10,"muted")
+	for i in range(24):
+		var register := VBoxContainer.new()
+		register.add_theme_constant_override("separation",0)
+		_console.add_child(register)
+		var entry := _journal_line(register,["","","",""])
+		var detail := _label(register,"",9,"muted")
+		detail.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+		_journal_rows.append([register,entry[1],detail])
+		register.hide()
+
+func _sync_journal() -> void:
+	var events: Array = _snapshot.events
+	if events == _journal_events and expanded_log == _journal_expanded:
+		return
+	_journal_events = events.duplicate(true)
+	_journal_expanded = expanded_log
+	_journal_heading.visible = not events.is_empty()
+	_journal_empty.visible = events.is_empty()
+	for i in range(_journal_rows.size()):
+		var entry: Array = _journal_rows[i]
+		var register: VBoxContainer = entry[0]
+		register.visible = i < events.size()
+		if not register.visible:
+			continue
+		var event: Dictionary = events[i]
+		var cells: Array = entry[1]
+		cells[0].text = _stamp(event.time)
+		cells[1].text = str(event.action)
+		cells[2].text = str(event.outcome)
+		cells[2].add_theme_color_override("font_color",Palettes.color(palette_id,"accent" if event.outcome in ["RECEIVED","COMPLETE"] else ("warning" if event.outcome in ["FAILED","REJECTED","TIMEOUT","UNCERTAIN"] else "text")))
+		cells[3].text = str(event.uplink) if not str(event.uplink).is_empty() else "--"
+		var detail: Label = entry[2]
+		detail.visible = expanded_log
+		detail.text = "#%06d / %s / REF %d%s" % [event.id,event.kind,event.reference," / "+event.edge if not event.edge.is_empty() else ""] if expanded_log else ""
 
 func _style_scrollbar(scroll: ScrollContainer) -> void:
 	var bar := scroll.get_v_scroll_bar()
@@ -406,8 +531,6 @@ func toggle_log() -> void:
 	_log_panel.size_flags_vertical = Control.SIZE_EXPAND_FILL if expanded_log else Control.SIZE_FILL
 	_log_button.text = "COLLAPSE" if expanded_log else "EXPAND"
 	_log_button.set_command_binding([target, "log", expanded_log])
-	_console.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART if expanded_log else TextServer.AUTOWRAP_OFF
-	_console.text_overrun_behavior = TextServer.OVERRUN_NO_TRIMMING if expanded_log else TextServer.OVERRUN_TRIM_ELLIPSIS
 	_log_scroll.scroll_vertical = 0
 	for button in _buttons.values():
 		button.cancel_command_press()
@@ -416,6 +539,7 @@ func toggle_log() -> void:
 	selection_changed.emit()
 
 func _sync_status_tiles(node: Dictionary) -> void:
+	_status_register.visible = service == "STATUS"
 	_status_tiles.visible = service == "STATUS"
 	var report: Dictionary = node.report
 	var quality: String = node.equipment_observation.quality
@@ -590,7 +714,7 @@ func select_service(name: String) -> void:
 	_request_unloaded_service()
 
 func select_content(id: String) -> void:
-	if _upload_dialog.visible:
+	if _upload_dialog.visible or expanded_log or service != "REPOSITORY":
 		return
 	if id not in _entry_ids:
 		return
@@ -624,22 +748,46 @@ func _sync_entries(entries: Array) -> void:
 			_entries.remove_child(child)
 			child.queue_free()
 		_entry_buttons.clear()
+		_entry_meta.clear()
 		_entry_ids = ids
 		for id in ids:
-			var button := _button(_entries, "", select_content.bind(id))
+			var row := HBoxContainer.new()
+			row.add_theme_constant_override("separation",4)
+			_entries.add_child(row)
+			var button := _button(row, "", select_content.bind(id))
 			button.alignment = HORIZONTAL_ALIGNMENT_LEFT
 			button.toggle_mode = true
+			button.clip_text = true
+			button.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+			button.custom_minimum_size.y = 23
 			button.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
-			button.set_command_binding([target, "REPOSITORY", id])
 			_entry_buttons[id] = button
+			var state := _label(row,"",10,"muted")
+			state.custom_minimum_size.x = 78
+			state.size_flags_horizontal = Control.SIZE_SHRINK_END
+			state.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
+			state.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
+			state.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+			var bytes := _label(row,"",10,"text")
+			bytes.custom_minimum_size.x = 68
+			bytes.size_flags_horizontal = Control.SIZE_SHRINK_END
+			bytes.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
+			bytes.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
+			bytes.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+			_entry_meta[id] = [state,bytes]
 	if selected_content not in ids:
 		selected_content = "" if ids.is_empty() else ids[0]
 	for entry in entries:
 		var button: CommandButton = _entry_buttons[entry.id]
 		var job := _job("DOWNLOAD", entry.id)
 		var status: String = "LOCAL" if _possessed.has(entry.id) else job.get("state", "REMOTE")
-		button.text = "%s  //  %s  /  %d B" % [entry.title, status, entry.size]
+		button.text = str(entry.title)
 		button.set_pressed_no_signal(entry.id == selected_content)
+		button.disabled = expanded_log or _upload_dialog.visible
+		button.set_command_binding([] if button.disabled else [target,"REPOSITORY",entry.id])
+		_entry_meta[entry.id][0].text = status
+		_entry_meta[entry.id][0].add_theme_color_override("font_color",Palettes.color(palette_id,"accent" if status=="LOCAL" else ("warning" if status=="INTERRUPTED" else "muted")))
+		_entry_meta[entry.id][1].text = "%d B" % entry.size
 
 # Orbital crosslinks and satellite-ground legs belong to SAT; native
 # identity is explicit. Legacy untyped terrestrial links remain unknown,
@@ -704,7 +852,8 @@ func _sync() -> void:
 	_route_metrics.text = "NO VERIFIED ROUTE" if route.is_empty() else "%s / %s / %.1f s" % ["ACTIVE" if active else "VERIFIED", route.uplink, route.get("latency_seconds", route.latency)]
 	_sync_capacity_summary(route)
 	_sync_capacity_limit(route)
-	_route.text = "PATH / NOT AVAILABLE" if route.is_empty() else ("%s PATH / MERIDIAN > " % ("ACTIVE" if active else "PREFERRED")) + " > ".join(PackedStringArray(route.nodes))
+	_overview_route_heading.text = "ACTIVE TRANSMISSION PATH" if active else "PREFERRED TRANSMISSION PATH"
+	_route.text = "NO VERIFIED PATH" if route.is_empty() else "MERIDIAN > " + " > ".join(PackedStringArray(route.nodes))
 	_preferred_route.visible = active and route != node.path
 	_preferred_route.text = "PREFERRED / NO VERIFIED ROUTE" if node.path.is_empty() else "PREFERRED / MERIDIAN > " + " > ".join(PackedStringArray(node.path.nodes))
 	_overview_register.visible = service == "OVERVIEW"
@@ -717,35 +866,45 @@ func _sync() -> void:
 	var register: Dictionary = observations.get("DISCOVER", {})
 	_service_stamp.text = "REGISTER / NOT LOADED" if register.is_empty() else "REGISTER / RX " + _stamp(register.received_at)
 	_heading.text = "// SERVICES / SOFTWARE INVENTORY" if service == "SERVICES" else "// " + service
-	_details.visible = service != "SERVICES"
+	_details.visible = service == "STATUS" or service == "REPOSITORY"
 	_sync_installed_workspace()
 	var entries: Array = observations.get("INDEX", {}).get("data", {}).get("entries", [])
-	_cache_summary.text = "%d CACHE ENTRIES / %d LOCAL RECORD(S)" % [observations.size(), _possessed.size()]
+	_cache_summary.text = str(observations.size())
+	_overview_records.text = str(_possessed.size())
 	_sync_upload(kind)
 	_entries.visible = service == "REPOSITORY"
-	_record_info.hide()
+	_repository_heading.visible = service == "REPOSITORY" and not entries.is_empty()
+	_repository_detail.get_parent().hide()
 	if service == "REPOSITORY":
 		_sync_entries(entries)
+		_repository_count.text = "%d RECORD(S)" % entries.size()
 		for entry in entries:
 			if entry.id != selected_content:
 				continue
-			_record_info.show()
-			_record_info.text = "ID // %s\n%s / %d B / ISSUED %s" % [entry.id, entry.get("category", "DOCUMENT"), entry.size, _stamp(entry.get("issued_at", -1))]
+			_repository_detail.get_parent().show()
+			_repository_title.text = str(entry.title)
+			_record_info.text = "%s / %d B\nID / %s\nISSUED / %s" % [entry.get("category","DOCUMENT"),entry.size,entry.id,_stamp(entry.get("issued_at",-1))]
+			var acquisition := _job("DOWNLOAD",entry.id)
+			_repository_state.text = "LOCAL COPY AVAILABLE" if _possessed.has(entry.id) else ("REMOTE RECORD" if acquisition.is_empty() else "%s / %d OF %d B RECEIVED" % [acquisition.state,acquisition.received,entry.size])
 			break
 	_sync_status_tiles(node)
 	_commands.clear()
 	if service == "OVERVIEW":
-		_details.text = "NODE ROLE / "+("FORWARDING" if node.definition.forward else "ENDPOINT")
+		_overview_role.text = "FORWARDING" if node.definition.forward else "ENDPOINT"
+		_details.text = ""
 		if _reachable() and _job("DISCOVER").is_empty():
 			_commands[2] = _command("discover")
 	elif service == "STATUS":
 		var report: Dictionary = node.report
-		_details.text = "STATUS NOT RECEIVED" if report.is_empty() else "%s / RECEIVED %s\n\n%s" % [node.equipment_observation.quality, _stamp(report.received_at), report.text]
+		_details.text = "STATUS NOT RECEIVED" if report.is_empty() else "%s / RECEIVED OBSERVATION" % node.equipment_observation.quality
+		_details.add_theme_color_override("font_color",Palettes.color(palette_id,"accent" if node.equipment_observation.quality=="CURRENT" else "muted"))
+		_status_provenance.text = "NO RECEIVED EVIDENCE" if report.is_empty() else "ISS %s   /   RX %s%s" % [_stamp(report.get("issued_at",-1)),_stamp(report.received_at),"   /   ACK #%06d" % report.sequence if report.has("sequence") else ""]
 		if node.can_query:
 			_commands[2] = _command("query")
 	elif service == "REPOSITORY":
 		var index: Dictionary = observations.get("INDEX", {})
-		_details.text = "DIRECTORY NOT LOADED" if index.is_empty() else "DIRECTORY RECEIVED %s  /  %d RECORD(S)\nSelect a record to acquire or open its local copy." % [_stamp(index.received_at), entries.size()]
+		_details.add_theme_color_override("font_color",Palettes.color(palette_id,"muted"))
+		_details.text = "DIRECTORY NOT LOADED" if index.is_empty() else ("DIRECTORY RX %s" % _stamp(index.received_at)) + (" / NO RECORDS" if entries.is_empty() else "")
 		if _reachable() and _job("INDEX").is_empty():
 			_commands[2] = _command("index")
 		var job := _job("DOWNLOAD", selected_content)
@@ -762,18 +921,8 @@ func _sync() -> void:
 	var pending := _job("DISCOVER") if service == "OVERVIEW" else (_job("INDEX") if service == "REPOSITORY" else {})
 	if not pending.is_empty():
 		_commands[5] = _command("cancel", "", pending.id)
-	if service == "SERVICES":
-		_progress.hide()
-		_bar.hide()
-	else:
-		_sync_progress()
-	var lines := PackedStringArray()
-	for event in _snapshot.events:
-		if expanded_log:
-			lines.append("#%06d  %s  %s / %s  %s  %s  REF %d%s" % [event.id, _stamp(event.time), event.kind, event.action, event.outcome, event.uplink, event.reference, " / " + event.edge if not event.edge.is_empty() else ""])
-		else:
-			lines.append("%s  %s  %s  %s" % [_stamp(event.time), event.action, event.outcome, event.uplink])
-	_console.text = "\n".join(lines) if not lines.is_empty() else "NO RETAINED EXCHANGES"
+	_sync_progress()
+	_sync_journal()
 	if expanded_log or _upload_dialog.visible:
 		_commands.clear()
 	for slot in _buttons:
@@ -837,37 +986,54 @@ func _sync_upload(kind: String) -> void:
 	_upload_button.set_command_binding([] if _upload_button.disabled else ["upload",_upload_preview])
 
 func _sync_progress() -> void:
+	# Select the relevant page's exchange. A document bar measures durable
+	# received payload; all other bars measure only the identified frame.
 	var lines := PackedStringArray()
 	var progress := -1.0
-	for job in _snapshot.jobs.values():
-		var request: Dictionary = job.request
-		if request.kind == "UPLOAD":
-			continue
-		var text: String = "%s / %s" % [request.kind, job.get("phase", job.state)]
+	var progress_name := ""
+	var focused: Dictionary = {}
+	if service == "OVERVIEW":
+		focused = _job("DISCOVER")
+	elif service == "REPOSITORY":
+		focused = _job("DOWNLOAD",selected_content)
+		if focused.is_empty():
+			focused = _job("INDEX")
+	if not focused.is_empty():
+		var request: Dictionary = focused.request
+		var phase: String = focused.get("phase",focused.state)
+		var line := "%s / %s" % [request.kind,phase]
+		if focused.state == "ACTIVE":
+			line += " / "+str(focused.path.uplink)
 		if request.kind == "DOWNLOAD":
-			text += " / %d / %d B" % [job.received, request.size]
-			if request.content == selected_content or progress < 0:
-				progress = float(job.received) / float(request.size)
-		if job.state == "ACTIVE":
-			var path: Dictionary = job.path
-			text += " / %s %d B/s" % [path.uplink, path.rate]
-			if request.kind != "DOWNLOAD" or job.phase == "TX":
-				text += " / FRAME %d/%d B" % [job.bytes, job.total]
-				if request.kind != "DOWNLOAD" and progress < 0 and job.phase in ["TX", "RX"]:
-					progress = float(job.bytes) / float(maxi(1, job.total))
-		if job.last_rx_at >= 0:
-			text += " / LAST RX " + _stamp(job.last_rx_at)
-		lines.append(text)
-	var status: Dictionary = _snapshot.status_progress
-	if not status.is_empty():
-		var status_line := "STATUS / " + str(status.phase)
-		if status.has("path"):
-			status_line += " / %s %d B/s / %d/%d B" % [status.path.uplink, status.path.rate, status.bytes, status.total]
-		lines.append(status_line)
-	_progress.text = "\n".join(lines) if not lines.is_empty() else "" 
+			# Acquisition state and payload count are already in SELECTED RECORD.
+			progress = float(focused.received)/float(maxi(1,request.size))
+			progress_name = "DOCUMENT PAYLOAD / %d OF %d B" % [focused.received,request.size]
+			if focused.state == "ACTIVE" and phase == "TX":
+				line += " / TX FRAME %d/%d B" % [focused.bytes,focused.total]
+		elif focused.state == "ACTIVE" and phase in ["TX","RX"]:
+			progress = float(focused.bytes)/float(maxi(1,focused.total))
+			progress_name = "%s %s FRAME / %d OF %d B" % [request.kind,phase,focused.bytes,focused.total]
+		if focused.last_rx_at >= 0:
+			line += " / LAST RX "+_stamp(focused.last_rx_at)
+		lines.append(line)
+	if service == "STATUS":
+		var status: Dictionary = _snapshot.status_progress
+		if not status.is_empty():
+			var line := "STATUS / "+str(status.phase)
+			if status.has("path"):
+				line += " / "+str(status.path.uplink)
+				if status.phase in ["TX","RX"]:
+					progress = float(status.bytes)/float(maxi(1,status.total))
+					progress_name = "STATUS %s FRAME / %d OF %d B" % [status.phase,status.bytes,status.total]
+			lines.append(line)
+	# Automatic weather exchanges remain visible in the journal and header;
+	# don't mistake their frames for selected document or service progress.
+	_progress.text = "\n".join(lines)
 	_progress.visible = not lines.is_empty()
+	_progress_caption.text = progress_name
+	_progress_caption.visible = progress >= 0
 	_bar.visible = progress >= 0
-	_bar.value = clampf(progress, 0, 1) * 100.0
+	_bar.value = clampf(progress,0,1)*100.0
 
 func caption(slot: int) -> String:
 	var action: String = _commands.get(slot, {}).get("action", "")

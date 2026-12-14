@@ -10240,7 +10240,7 @@ func _test_remote_node_interface() -> void:
 	await process_frame
 	check(is_instance_valid(app._remote_map) and app._remote_map.selection_id == "WX-01" and app._remote_map.mouse_filter == Control.MOUSE_FILTER_IGNORE, "Remote workspace keeps an actual read-only node map")
 	check(app._remote_map.get_global_rect().end.x <= app._remote_node.get_global_rect().position.x and app._remote_map.visible_extent().x < 960.0, "Left map remains visible alongside docked terminal")
-	check(app._remote_node._identity._kind == "WEATHER" and app._remote_node._cache_summary.text.contains("0 LOCAL"), "Known class insignia and truthful empty cache")
+	check(app._remote_node._identity._kind == "WEATHER" and app._remote_node._overview_records.text=="0", "Known class insignia and truthful empty cache")
 	check(app._remote_node._org_mark._kind == "PMO" and app._remote_node._organization.text.begins_with("DRAFT ID"), "Provisional organization mark is explicitly noncanonical")
 	check(app._remote_node._tx.text == "TX 0 B" and app._remote_node._rx.text == "RX 0 B", "Offline terminal does not fabricate byte activity")
 	check(not app._remote_node._capacity_limit.visible and app._remote_node._capacity_limit.text.is_empty(),"Offline terminal does not fabricate a limiting segment")
@@ -10385,13 +10385,14 @@ func _test_remote_node_interface() -> void:
 		var job: Dictionary = app._remote_node._job("DOWNLOAD", id)
 		if job.get("received", 0) > 0:
 			break
-	check(app._remote_node._bar.visible and app._remote_node._bar.value > 0 and not state.archive.contains(id), "Actual partial reception drives progress indicator")
+	check(app._remote_node._bar.visible and app._remote_node._bar.value > 0 and app._remote_node._progress_caption.text.begins_with("DOCUMENT PAYLOAD") and not state.archive.contains(id), "Actual partial reception drives explicitly scoped document progress")
+	check(app._remote_node._entry_meta[id][0].text=="ACTIVE" and app._remote_node._repository_state.text.contains("B RECEIVED"),"Repository shows selected acquisition state in aligned register")
 	_check_docked_map_projection(app, state)
 	var activity: Dictionary = state.network.remote_node_reading("WX-01").traffic
 	check(activity.rx > 0 and app._remote_node._rx.text == "RX %d B" % activity.rx, "RX annunciator reflects actual destination byte grants")
 	var log_before := state.export_state()
 	_comms_button(app._remote_node._log_button)
-	check(app._remote_node.expanded_log and app._remote_node._console.text.contains("REF ") and state.export_state() == log_before, "Expanded exchange console exposes retained references without traffic")
+	check(app._remote_node.expanded_log and app._remote_node._journal_rows[0][2].visible and app._remote_node._journal_rows[0][2].text.contains("REF ") and state.export_state() == log_before, "Expanded exchange console exposes retained references without traffic")
 	_comms_button(app._remote_node._log_button)
 	check(app._remote_node.caption(4) == "CANCEL" and state.export_state() == log_before, "Collapsing journal restores actual transfer commands")
 	# The same real active-transfer snapshot is laid out in each palette
@@ -10416,7 +10417,7 @@ func _test_remote_node_interface() -> void:
 		await process_frame
 		await process_frame
 		var workspace: Rect2 = layout_shell.content.get_global_rect()
-		check(workspace.encloses(instrument._bar.get_global_rect()) and workspace.encloses(instrument._console.get_global_rect()) and workspace.encloses(instrument._buttons[4].get_global_rect()), "Remote progress, console and cancel stay within base workspace: " + palette)
+		check(workspace.encloses(instrument._bar.get_global_rect()) and workspace.encloses(instrument._log_scroll.get_global_rect()) and workspace.encloses(instrument._buttons[4].get_global_rect()), "Remote progress, console and cancel stay within base workspace: " + palette)
 		check(workspace.encloses(instrument._route_metrics.get_global_rect()) and workspace.encloses(instrument._identity.get_global_rect()) and workspace.encloses(instrument._record_info.get_global_rect()), "Docked terminal readouts fit base resolution: " + palette)
 		check(not instrument._capacity_limit.is_visible_in_tree() and instrument._capacity_summary.text.begins_with("CAP"),"Repository retains compact header without repeated path diagnosis: " + palette)
 		check(instrument._workspace.get_global_rect().position.x == instrument._log_panel.get_global_rect().position.x and instrument._workspace.get_global_rect().end.x == instrument._log_panel.get_global_rect().end.x,"Detail and log share exact column edges: "+palette)
@@ -10444,7 +10445,7 @@ func _test_remote_node_interface() -> void:
 		instrument.select_service("OVERVIEW")
 		await process_frame
 		await process_frame
-		check(instrument._capacity_limit.is_visible_in_tree() and instrument._route.text.begins_with("ACTIVE PATH") and instrument._cache_summary.is_visible_in_tree(),"Overview owns route diagnosis and cache evidence: "+palette)
+		check(instrument._capacity_limit.is_visible_in_tree() and instrument._overview_route_heading.text=="ACTIVE TRANSMISSION PATH" and instrument._route.text.begins_with("MERIDIAN") and instrument._cache_summary.is_visible_in_tree(),"Overview owns route diagnosis and cache evidence: "+palette)
 		for extent in [Vector2(1366,768),Vector2(2560,1440),Vector2(1024,600)]:
 			layout_shell.size = extent
 			await process_frame
@@ -10464,6 +10465,8 @@ func _test_remote_node_interface() -> void:
 		status_fixture.node.equipment_observation = {"quality": "CURRENT", "report": status_fixture.node.report.duplicate(true)}
 		instrument.refresh(status_fixture, {})
 		check(instrument._status_values["SAT TERMINALS"].text == "0 / 1" and instrument._status_values["FORWARDING"].text == "DISABLED", "Status tiles display received equipment rather than installation defaults: " + palette)
+		check(instrument._status_provenance.text.contains("RX T+") and not instrument._details.text.contains("FIXTURE STATUS") and not instrument._bar.visible,"Status provenance and tiles replace duplicated raw report; unrelated download bar hidden: "+palette)
+		check(instrument._journal_rows.size()==24 and instrument._journal_heading.visible,"Bounded aligned journal row pool is retained: "+palette)
 		status_fixture = status_fixture.duplicate(true)
 		status_fixture.node.equipment_observation.quality = "STALE"
 		instrument.refresh(status_fixture, {})

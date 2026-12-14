@@ -107,6 +107,8 @@ def main():
                         draft["nodes"].append(dict(id=kind+"-01", kind=kind, name="", x=1100+i*200,
                             y=300, hf=True, vhf=True, sat_dishes=1, forwarding=kind=="GTE",
                             initially_known=kind!="MIL", online=kind!="MIL", notes=""))
+                    draft["posts"]=[dict(id="WX-01-P-01", parent="WX-01", name="Test post", x=1500, y=400, online=True, notes="")]
+                    draft["coverage_width"]=1200
                     server.DATA.write_text(json.dumps(draft), encoding="utf-8")
                     page.reload()
                     expect(page.locator("#startup")).to_be_hidden()
@@ -127,6 +129,54 @@ def main():
                         assert response.ok and response.headers["content-type"] == mime
                         assert response.body() == path.read_bytes()
                     assert page.request.get(url+"icons/not-approved.svg").status == 404
+                    # Clear is one local transaction, not a file write.
+                    before_clear = server.DATA.read_bytes()
+                    node_count, edge_count, post_count = (len(draft[k]) for k in ("nodes","edges","posts"))
+                    expect(page.locator("#map [data-group='posts']")).to_have_count(post_count)
+                    clear = page.locator("#clear-all")
+                    expect(clear).to_be_enabled()
+                    page.once("dialog", lambda dialog: dialog.dismiss())
+                    clear.click()
+                    expect(page.locator("#map [data-group='nodes']")).to_have_count(node_count)
+                    expect(page.locator("#map [data-group='edges']")).to_have_count(edge_count)
+                    expect(page.locator("#map [data-group='posts']")).to_have_count(post_count)
+                    expect(page.locator("#dirty")).to_have_text("Saved")
+                    assert server.DATA.read_bytes() == before_clear
+                    # Clear while a connection tool is armed; clear must also
+                    # invalidate its first endpoint and restore select mode.
+                    page.locator("#connect").click()
+                    page.locator("#map [data-id='MERIDIAN']").click()
+                    page.once("dialog", lambda dialog: dialog.accept())
+                    clear.click()
+                    expect(page.locator("#map [data-group='nodes']")).to_have_count(1)
+                    expect(page.locator("#map [data-id='MERIDIAN']")).to_have_count(1)
+                    expect(page.locator("#map [data-group='edges']")).to_have_count(0)
+                    expect(page.locator("#map [data-group='posts']")).to_have_count(0)
+                    expect(page.locator("#width")).to_have_value("1200")
+                    expect(page.locator("#hint")).to_contain_text("Click to select")
+                    expect(page.locator("#dirty")).to_have_text("Unsaved changes")
+                    expect(clear).to_be_disabled()
+                    assert server.DATA.read_bytes() == before_clear
+                    page.locator("#undo").click()
+                    expect(page.locator("#map [data-group='nodes']")).to_have_count(node_count)
+                    expect(page.locator("#map [data-group='edges']")).to_have_count(edge_count)
+                    expect(page.locator("#map [data-group='posts']")).to_have_count(post_count)
+                    expect(page.locator("#dirty")).to_have_text("Saved")
+                    page.locator("#redo").click()
+                    expect(page.locator("#map [data-group='nodes']")).to_have_count(1)
+                    expect(page.locator("#map [data-group='edges']")).to_have_count(0)
+                    expect(page.locator("#map [data-group='posts']")).to_have_count(0)
+                    page.locator("#validate").click()
+                    expect(page.locator("#status")).to_contain_text("Validation passed")
+                    page.locator("#save").click()
+                    expect(page.locator("#status")).to_contain_text("Saved tools/network_authoring/network.json")
+                    cleared = json.loads(server.DATA.read_text())
+                    assert cleared == dict(schema_version=2, coverage_width=1200,
+                        nodes=[next(n for n in draft["nodes"] if n["id"]=="MERIDIAN")], edges=[], posts=[])
+                    page.reload()
+                    expect(page.locator("#startup")).to_be_hidden()
+                    expect(page.locator("#map [data-group='nodes']")).to_have_count(1)
+                    expect(page.locator("#clear-all")).to_be_disabled()
                     assert not failures, failures
                     browser.close()
             finally:

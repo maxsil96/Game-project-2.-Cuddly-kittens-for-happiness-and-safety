@@ -71,7 +71,7 @@ function nextID(prefix){let i=1, ids=allIDs();while(ids.has(prefix+"-"+String(i)
 function showStatus(message,kind=""){ $("status").textContent=message;$("status").className=kind||"muted"; }
 function record(before){if(JSON.stringify(before)===JSON.stringify(d))return;history.push(before);if(history.length>100)history.shift();future=[];refreshButtons();}
 function change(fn){const before=clone(d);fn();record(before);render();}
-function refreshButtons(){if(!d)return;$("dirty").textContent=JSON.stringify(d)===saved?"Saved":"Unsaved changes";$("undo").disabled=busy||!history.length;$("redo").disabled=busy||!future.length;$("save").disabled=busy;$("validate").disabled=busy;}
+function refreshButtons(){if(!d)return;$("dirty").textContent=JSON.stringify(d)===saved?"Saved":"Unsaved changes";$("undo").disabled=busy||!history.length;$("redo").disabled=busy||!future.length;$("save").disabled=busy;$("validate").disabled=busy;$("clear-all").disabled=busy||!!drag||!(d.nodes.some(n=>n.id!=="MERIDIAN")||d.edges.length||d.posts.length);}
 function choose(group,id){selected={group,id};render();}
 function setTool(t){tool=t;first=null;render();}
 function point(event){const p=svg.createSVGPoint();p.x=event.clientX;p.y=event.clientY;const q=p.matrixTransform(svg.getScreenCTM().inverse());return {x:Math.round(q.x*10)/10,y:Math.round(q.y*10)/10};}
@@ -217,6 +217,15 @@ $("width").onchange=()=>{const v=Number($("width").value);if(v>=1&&v<=3840)chang
 function undo(){if(!history.length||busy||drag)return;future.push(clone(d));d=history.pop();tool="select";first=null;selected=null;render();}
 function redo(){if(!future.length||busy||drag)return;history.push(clone(d));d=future.pop();tool="select";first=null;selected=null;render();}
 $("undo").onclick=undo;$("redo").onclick=redo;
+$("clear-all").onclick=()=>{
+  if(!d||busy||drag)return;
+  const station=node("MERIDIAN"), installations=d.nodes.filter(n=>n.id!=="MERIDIAN").length;
+  if(!station||(!installations&&!d.edges.length&&!d.posts.length))return;
+  if(!confirm("Clear all "+installations+" remote installations, "+d.edges.length+" connections and "+d.posts.length+" monitoring posts? Meridian and coverage width will be kept. This is undoable and will not replace the saved draft until you click Save network."))return;
+  change(()=>{d.nodes=[station];d.edges=[];d.posts=[];selected=null;first=null;tool="select";$("filter").value="";});
+  focusItem(station);
+  showStatus("Draft cleared. Meridian retained. Undo to restore the previous layout, or Save network to keep the empty draft.","ok");
+};
 document.addEventListener("keydown",e=>{if(e.key==="Escape"){setTool("select");return;}if(e.target.matches("input,textarea,select")||!(e.ctrlKey||e.metaKey))return;if(e.key.toLowerCase()==="z"){e.preventDefault();e.shiftKey?redo():undo();}if(e.key.toLowerCase()==="y"){e.preventDefault();redo();}});
 window.addEventListener("beforeunload",e=>{if(d&&JSON.stringify(d)!==saved){e.preventDefault();e.returnValue="";}});
 async function request(save){

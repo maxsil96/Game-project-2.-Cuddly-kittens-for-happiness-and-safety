@@ -1622,6 +1622,21 @@ func _remote_best(request: Dictionary, free_only: bool) -> Dictionary:
 			best_rate = rate
 	return best
 
+# Detached preview of the same known-route admission/ranking used by
+# UPLOAD. This is a nominal preference, not a reservation or delivery.
+func weather_upload_preview(target: String) -> Dictionary:
+	if not _directory.nodes.has(target) or _directory.nodes[target].kind != WeatherPackage.TARGET_KIND:
+		return {}
+	var request := remote_services.prepare("UPLOAD",target,WeatherPackage.ID)
+	if request.is_empty():
+		return {}
+	var path := _remote_best(request,false)
+	if path.is_empty():
+		return {}
+	return {"target":target,"package":WeatherPackage.ID,"code":WeatherPackage.MANIFEST.code,
+		"rev":WeatherPackage.MANIFEST.rev,"name":WeatherPackage.definition().title,"size":WeatherPackage.BYTES,
+		"path":_terminal_path_reading(path),"seconds":float(_remote_duration(path,request))/_transport_steps}
+
 # No command knows remote capabilities beyond received observations.
 func request_remote(kind: String, target: String, content: String = "") -> Dictionary:
 	if not _directory.nodes.has(target):

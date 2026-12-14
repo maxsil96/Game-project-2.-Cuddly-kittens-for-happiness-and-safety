@@ -2035,8 +2035,12 @@ var _preview_label: Label
 # Slot aliases serve the existing dispatcher/tests. Actual pointer controls
 # have permanent command identities and never migrate with the softkeys.
 var _command_buttons: Dictionary = {}
-const FIXED_COMMANDS := ["OPEN","QUERY","TEST","UNDO","CONNECT","BUILD"]
-const CONTEXT_COMMANDS := ["MANAGE","DISCON","REMOVE","CANCEL OP","CANCEL"]
+const FIXED_COMMANDS := ["OPEN","QUERY","UPLOAD","UNDO","CONNECT","BUILD"]
+const CONTEXT_COMMANDS := ["TEST","MANAGE","DISCON","REMOVE","CANCEL OP","CANCEL"]
+const UploadConfirmation = preload("res://ui/instrumentation/upload_confirmation.gd")
+var upload_provider: Callable
+var _upload_preview: Dictionary = {}
+var _upload_dialog: UploadConfirmation
 var _fixed_buttons: Dictionary = {}
 var _pointer_slots: Dictionary = {}
 var _context_controls: HBoxContainer
@@ -2528,6 +2532,10 @@ func _ready() -> void:
 	_receipt_scope.hide()
 	_result = _label(receipt_content,"",11,"muted")
 	_result.hide()
+	_upload_dialog = UploadConfirmation.new(palette_id)
+	_workspace_frame.add_child(_upload_dialog)
+	_upload_dialog.confirmed.connect(func(): command_requested.emit(11))
+	_upload_dialog.canceled.connect(func(): cancel_upload_preview())
 	# Static faceplate redraws on actual geometry changes, not observations,
 	# pan, traffic or pointer hover. Child controls own their own draw lists.
 	for surface in [_topology,_pan_overview,_inspection_screen,_receipt_scroll]:
@@ -2640,6 +2648,8 @@ func _refresh_history() -> void:
 		card["event_id"] = event.id
 
 func cancel_drag() -> bool:
+	if cancel_upload_preview():
+		return true
 	var main_drag := _map.cancel_drag()
 	var overview_drag := _pan_overview.cancel_drag()
 	return main_drag or overview_drag
@@ -2782,6 +2792,8 @@ func _ids(kind: String) -> Array[String]:
 	return ids
 
 func select_item(kind: String, id: String, focus: bool = true) -> void:
+	if is_instance_valid(_upload_dialog) and _upload_dialog.visible:
+		return
 	if not _contains_id(kind,id):
 		return
 	# A held draft owns its inspection target. Map/row extensions update
@@ -3048,7 +3060,37 @@ func _choose_target(index: int) -> void:
 		selection_changed.emit()
 
 func has_preview() -> bool:
-	return not _selection.is_empty()
+	return not _selection.is_empty() or (is_instance_valid(_upload_dialog) and _upload_dialog.visible)
+
+func open_upload_preview(expected: Dictionary) -> void:
+	if expected.is_empty() or expected != _upload_preview or has_preview() or not _choices.is_empty():
+		return
+	_map.cancel_drag()
+	_pan_overview.cancel_drag()
+	_upload_dialog.present(expected)
+	_upload_dialog.fit(_workspace_frame.size,_map.get_rect())
+	_sync_command_buttons()
+	selection_changed.emit()
+
+func cancel_upload_preview() -> bool:
+	if not is_instance_valid(_upload_dialog) or not _upload_dialog.visible:
+		return false
+	_upload_dialog.close()
+	_sync_command_buttons()
+	selection_changed.emit()
+	return true
+
+func _refresh_upload_preview() -> void:
+	var next: Dictionary = {}
+	if upload_provider.is_valid() and selection_kind == "node" and selected_id != "MERIDIAN" and _selection.is_empty() and _choices.is_empty() and _upload_status[0] == "STAGED":
+		var node: Dictionary = _snapshot.nodes.get(selected_id,{})
+		if node.get("definition",{}).get("kind") == "WEATHER":
+			next = upload_provider.call(selected_id)
+	_upload_preview = next
+	# Never silently switch the payload or nominal route under a held SEND.
+	if _upload_dialog.visible and _upload_dialog.preview != next:
+		cancel_upload_preview()
+		show_result({"accepted":false,"message":"UPLOAD PREVIEW CANCELED / PACKAGE OR ROUTE CHANGED"})
 
 func _active_chain(id: String) -> Dictionary:
 	for chain in _snapshot.get("chains", []):
@@ -3612,6 +3654,8 @@ func _fit_workspace() -> void:
 		_fit_rect(_activity_header,Rect2(0,0,right_width,identity_height))
 		identity_height += 4.0
 	_fit_rect(_inspector_scroll,Rect2(0,identity_height,right_width,maxf(0.0,display_height-identity_height)))
+	if is_instance_valid(_upload_dialog):
+		_upload_dialog.fit(_workspace_frame.size,_map.get_rect())
 
 func _fascia_rect(control: Control) -> Rect2:
 	return get_global_transform().affine_inverse() * control.get_global_rect()
@@ -3674,6 +3718,7 @@ func _refresh_selection() -> void:
 			elif _replacement_for(edge_id):
 				_map.eligible_edges.append(edge_id)
 	_map.refresh(_snapshot,_predictions,selection_kind,selected_id,_earlier_predictions)
+	_refresh_upload_preview()
 	var commands := command_slots()
 	if capture != null:
 		capture.begin_scope("ui.network_register_refresh")
@@ -3998,6 +4043,8 @@ func command_slots() -> Dictionary:
 	var slots := {0: {"caption":"PREV","action":"prev"},1: {"caption":"NEXT","action":"next"},2: {"caption":"SELECT","action":"kind"}}
 	if _snapshot.is_empty():
 		return slots
+	if is_instance_valid(_upload_dialog) and _upload_dialog.visible:
+		return {7:{"caption":"CANCEL UPLOAD","action":"cancel_upload"},11:{"caption":"SEND","action":"confirm_upload","preview":_upload_dialog.preview.duplicate(true)}}
 	if not _choices.is_empty():
 		return {7: {"caption": "CANCEL", "action": "clear_choice", "choices": _choices.duplicate(true)}}
 	if selection_kind == "uplink":
@@ -4053,6 +4100,8 @@ func command_slots() -> Dictionary:
 			slots[5 if not _access_options.is_empty() else 3] = {"caption":"TEST","action":"verify","target":selected_id}
 		if node.can_query:
 			slots[4] = {"caption":"QUERY","action":"query","target":selected_id}
+		if not _upload_preview.is_empty():
+			slots[10] = {"caption":"UPLOAD","action":"open_upload","target":selected_id,"preview":_upload_preview.duplicate(true)}
 	return slots
 
 func show_result(result: Dictionary) -> void:

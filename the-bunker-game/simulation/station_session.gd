@@ -650,7 +650,22 @@ func network_command(action: String, target: String, _value: String = "") -> Dic
 	return {"accepted": accepted, "message": "%s / %s / %s" % [target, action.to_upper(),
 		"ACCEPTED" if accepted else "REJECTED: " + (reason if not reason.is_empty() else "STATE CHANGED")]}
 
-# Exact operator intent from the future remote instrument. Requests may
+# Presentation only. The session owns staged identity and actual admission.
+func weather_upload_preview(target: String) -> Dictionary:
+	if _config_paused:
+		return {}
+	var ram := state.archive.upload_ram(state.scenario_seconds())
+	if ram.get("id","") != WeatherPackage.ID or not ram.get("staged",false):
+		return {}
+	return state.network.weather_upload_preview(target)
+
+func confirm_weather_upload(preview: Dictionary) -> Dictionary:
+	var target: String = preview.get("target","")
+	if preview.is_empty() or preview != weather_upload_preview(target):
+		return {"accepted":false,"message":target+" / UPLOAD REJECTED: PACKAGE OR ROUTE CHANGED"}
+	return remote_command("upload",target,preview.package)
+
+# Exact operator intent from the remote instrument. Requests may
 # acquire only reported services/descriptors. Held resume/cancel actions
 # must still identify the same retained node, revision and job.
 func remote_command(action: String, target: String, content: String = "", job_id: int = 0) -> Dictionary:

@@ -8,7 +8,7 @@ signal log_changed
 const Palettes = preload("res://ui/palettes.gd")
 const CommandButton = preload("res://ui/command_button.gd")
 const InstrumentDraw = preload("res://ui/instrumentation/instrument_draw.gd")
-const ROUTE_MEDIA := ["SAT","HF","VHF"]
+const Capacity = preload("res://ui/instrumentation/route_capacity.gd")
 
 var palette_id: String
 var target: String
@@ -382,32 +382,9 @@ func _sync_entries(entries: Array) -> void:
 # Orbital crosslinks and satellite-ground legs belong to SAT; native
 # identity is explicit. Legacy untyped terrestrial links remain unknown,
 # rather than inventing a medium for a directory entry without one.
-func _segment_medium(segment: Dictionary) -> String:
-	var kind: String = segment.get("kind","")
-	if kind == "NATIVE":
-		var id: String = segment.get("id","")
-		for medium in ROUTE_MEDIA:
-			if id.begins_with(medium + "-"):
-				return medium
-	elif kind == "X-LINK":
-		return "SAT"
-	elif kind in ROUTE_MEDIA:
-		return kind
-	return ""
-
 func _sync_capacity_summary(route: Dictionary) -> void:
-	var detail: Dictionary = route.get("capacity_detail",{})
-	var states: Array = [0,0,0]
-	var rate: int = detail.get("rate",0)
-	if rate > 0:
-		for segment in detail.get("segments",[]):
-			var index: int = ROUTE_MEDIA.find(_segment_medium(segment))
-			if index >= 0:
-				states[index] = 1
-		for segment in detail.get("limiting",[]):
-			var index: int = ROUTE_MEDIA.find(_segment_medium(segment))
-			if index >= 0:
-				states[index] = 2
+	var states := Capacity.states(route)
+	var rate: int = route.get("capacity_detail",{}).get("rate",0)
 	_capacity_summary.text = "CAP %d B/s" % rate if rate > 0 else "CAP --"
 	_capacity_summary.add_theme_color_override("font_color",Palettes.color(palette_id,"text_bright" if rate > 0 else "muted"))
 	if states != _medium_states:
@@ -415,45 +392,19 @@ func _sync_capacity_summary(route: Dictionary) -> void:
 		_medium_lamps.queue_redraw()
 
 func _medium_lamp_plans() -> Array:
-	var plans: Array = []
-	var pitch := _medium_lamps.size.x / 3.0
-	for i in range(ROUTE_MEDIA.size()):
-		var state: int = _medium_states[i]
-		var rect := Rect2(float(i)*pitch,0,maxf(0.0,pitch-2.0),_medium_lamps.size.y)
-		var plan := InstrumentDraw.compact_annunciator_plan(rect,ROUTE_MEDIA[i],palette_id,"accent" if state == 2 else ("active_bg" if state == 1 else ""),10,false,false)
-		# Dim active lenses use a contrasting printed caption, while the
-		# limiting medium is fully backlit. No condition/fault glyph.
-		if state == 1:
-			plan.inks.ink = Palettes.color(palette_id,"text_bright")
-		plan.inks.on = false
-		plans.append(plan)
-	return plans
+	return Capacity.plans(_medium_lamps.size,_medium_states,palette_id)
 
 func _draw_medium_lamps() -> void:
 	if _medium_lamps.size.x < 72 or _medium_lamps.size.y < 12:
 		return
 	InstrumentDraw.draw_compact_annunciator_bank(_medium_lamps,_medium_lamp_plans(),true)
 
-# A nominal bottleneck is not an alarm. TX/RX above describe actual
-# grants (including idle and waiting phases), never inferred congestion.
 func _sync_capacity_limit(route: Dictionary) -> void:
-	var detail: Dictionary = route.get("capacity_detail",{})
-	var limits: Array = detail.get("limiting",[])
-	_capacity_limit.visible = not route.is_empty() and not limits.is_empty()
-	if not _capacity_limit.visible:
-		_capacity_limit.text = ""
-		return
-	var native_limit: bool = limits[0].kind == "NATIVE"
-	if native_limit:
-		_capacity_limit.text = "LIMIT // %s (NATIVE) / %d B/s" % [route.uplink,detail.uplink_rate]
-		if limits.size() > 1:
-			_capacity_limit.text += " + %d LINK(S)" % (limits.size()-1)
-	else:
-		var first: Dictionary = limits[0]
-		var fraction := 100.0*float(detail.rate)/float(detail.uplink_rate)
-		var ties := " + %d" % (limits.size()-1) if limits.size() > 1 else ""
-		_capacity_limit.text = "LIMIT // %s %s > %s%s / %s%% OF %s (%d B/s)" % [first.kind,first.from,first.to,ties,str(snappedf(fraction,0.01)),route.uplink,detail.uplink_rate]
-	_capacity_limit.add_theme_color_override("font_color",Palettes.color(palette_id,"muted" if native_limit else "text_bright"))
+	var line := Capacity.limit_text(route)
+	_capacity_limit.text = line
+	_capacity_limit.visible = not line.is_empty()
+	if _capacity_limit.visible:
+		_capacity_limit.add_theme_color_override("font_color",Palettes.color(palette_id,"muted" if route.capacity_detail.limiting[0].kind == "NATIVE" else "text_bright"))
 
 func _sync() -> void:
 	if _snapshot.is_empty():

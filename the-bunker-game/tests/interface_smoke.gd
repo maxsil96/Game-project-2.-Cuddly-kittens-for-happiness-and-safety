@@ -269,6 +269,7 @@ func _run() -> void:
 	await _test_network_graphical_chain()
 	await _test_authored_build_defaults()
 	await _test_remote_node_interface()
+	await _test_weather_upload_interface()
 	await _test_network_fault_activity()
 	await _test_comms_operator_interaction()
 	await _test_satellite_instrument_navigation()
@@ -11107,3 +11108,62 @@ func _test_authored_playable_map() -> void:
 
 	app.queue_free()
 	await process_frame
+
+
+# Actual native route, immutable staged package and held popup confirmation.
+func _test_weather_upload_interface() -> void:
+	var app = Scene.instantiate()
+	var session := Session.new(TimingFixture.new(false),true)
+	app.station_session = session
+	session.set_physics_process(false)
+	root.add_child(app)
+	await process_frame
+	app._dispatch(2)
+	app._dispatch(8)
+	var page = app._network
+	page.select_item("node","WX-01")
+	check(page._fixed_buttons["UPLOAD"].visible and page._fixed_buttons["UPLOAD"].disabled and not page.FIXED_COMMANDS.has("TEST"),"Fixed UPLOAD replaces TEST and is dark when empty")
+	check(session.software_upload_command("stage","software.wxr.v1").accepted,"UI fixture stages WXR")
+	session.advance(10.0)
+	check(page._fixed_buttons["UPLOAD"].disabled,"No verified route disables UPLOAD")
+	check(session.hf_command("rack","NET-01").accepted and session.hf_command("connect").accepted,"UI upload native HF")
+	session.advance(15.0)
+	var route := session.state.preview_network_chain("HF-01",["RLY-01","RLY-02","WX-01"],["T05","T03"])
+	check(session.network_chain_submit(route).accepted,"UI upload established path")
+	for step in range(100):
+		session.advance(1.0)
+		if not session.weather_upload_preview("WX-01").is_empty():
+			break
+	page.select_item("node","RLY-01")
+	check(page._fixed_buttons["UPLOAD"].disabled,"Incompatible selected class disables UPLOAD")
+	page.select_item("node","WX-01")
+	if page._fixed_buttons["UPLOAD"].disabled:
+		check(false,"Verified weather endpoint enables UPLOAD")
+		app.free()
+		return
+	var before := session.state.export_state()
+	_tap_button_signals(page._fixed_buttons["UPLOAD"])
+	await process_frame
+	await process_frame
+	var dialog = page._upload_dialog
+	check(dialog.visible and dialog.preview.target=="WX-01" and dialog.preview.package=="software.wxr.v1" and dialog._states==[0,2,0],"Popup shows exact target/package and same HF limiter")
+	check(dialog._payload.text.contains("4096 B") and dialog._rate.text.contains("B/s"),"Popup shows actual simulated size and nominal capacity")
+	check(dialog._panel.get_global_rect().get_center().distance_to(page._map.get_global_rect().get_center()) < 2.0,"Popup centered within map")
+	check(session.state.export_state()==before,"Preview makes no transport or archive change")
+	_tap_button_signals(dialog._cancel)
+	check(not dialog.visible and session.state.export_state()==before,"Cancel makes no transfer")
+	_tap_button_signals(page._fixed_buttons["UPLOAD"])
+	dialog._confirm.button_down.emit()
+	check(session.software_upload_command("clear","software.wxr.v1").accepted,"Clear exact RAM during held confirmation")
+	dialog._confirm.button_up.emit()
+	dialog._confirm.pressed.emit()
+	check(not dialog.visible and session.state.network.remote_services.jobs.is_empty(),"Changed RAM cancels held SEND without upload")
+	check(session.software_upload_command("stage","software.wxr.v1").accepted,"Restage reusable package")
+	session.advance(10.0)
+	_tap_button_signals(page._fixed_buttons["UPLOAD"])
+	_tap_button_signals(dialog._confirm)
+	var accepted := false
+	for job in session.state.network.remote_services.jobs.values():
+		accepted = accepted or job.request.kind=="UPLOAD" and job.request.target=="WX-01"
+	check(accepted and not dialog.visible,"SEND dispatches existing exact validated upload command")
+	app.free()

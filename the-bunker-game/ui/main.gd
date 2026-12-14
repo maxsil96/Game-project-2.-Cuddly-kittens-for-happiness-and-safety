@@ -1017,6 +1017,7 @@ func _render_page() -> void:
 		_network.preview_provider = station_session.state.preview_network_chain
 		_network.readiness_provider = station_session.state.network_chain_rejection
 		_network.access_provider = station_session.state.network_construction_access
+		_network.upload_provider = station_session.weather_upload_preview
 		_network.command_requested.connect(_dispatch_network_pointer.bind(_network))
 		_network.open_requested.connect(_open_remote_node.bind(_network))
 		_refresh_overview()
@@ -1431,8 +1432,8 @@ func _refresh_overview() -> void:
 		var earlier: Array[Dictionary] = contacts.timing_predictions(now - 60)
 		if capture != null:
 			capture.end_scope()
-		_network.refresh(reading, current, earlier)
 		_network.publish_upload_ram(station_session.state.archive.upload_ram(now))
+		_network.refresh(reading, current, earlier)
 		_network.refresh_traffic(station_session.state.network.route_traffic(), station_session.state.communications_traffic())
 		_update_network_slots()
 		if capture != null:
@@ -3011,6 +3012,14 @@ func _dispatch_network(slot: int) -> void:
 			if result.accepted:
 				_network.selection_action("submitted")
 			_network.show_result(result)
+		"open_upload":
+			_network.open_upload_preview(command.preview)
+		"cancel_upload":
+			_network.cancel_upload_preview()
+		"confirm_upload":
+			var preview: Dictionary = command.preview.duplicate(true)
+			_network.cancel_upload_preview()
+			_network.show_result(station_session.confirm_weather_upload(preview))
 		"cancel_chain":
 			_network.show_result(station_session.network_chain_cancel(command.target, command.id))
 		"bridge_disable", "bridge_remove":

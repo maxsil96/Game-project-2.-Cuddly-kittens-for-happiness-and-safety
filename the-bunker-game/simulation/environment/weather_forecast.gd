@@ -94,7 +94,7 @@ static func observe(plan: Dictionary, admitted_at: int, source: String, x: int, 
 	var local := Trajectory.exposure(plan,x)
 	var target := Trajectory.exposure(plan,meridian_x)
 	var distance := absi(x-meridian_x)
-	var key := plan.id+"|"+source+"|"+stage
+	var key: String = str(plan.id)+"|"+source+"|"+stage
 	var fields := {"EVENT":plan.id,"EVENT TYPE":plan.type,"MILESTONE":stage,
 		"DIRECTION":"LOW TO HIGH" if plan.direction==1 else "HIGH TO LOW",
 		"MERIDIAN CONFIDENCE":_confidence(index,distance,quality)}

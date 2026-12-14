@@ -8647,7 +8647,7 @@ func _test_long_range_overview() -> void:
 	await process_frame
 	check(app.page == "network" and app._network._ids("uplink") == ["SAT-LR"], "NETWORK lists the configured shared uplink once")
 	app._network.select_item("uplink", "SAT-LR")
-	check(app._network._detail.text.contains("PAIRED SAT-01/02") and app._network._title.text.contains("HEO-001"), "Shared link inspection")
+	check(app._network._detail.text.contains("PAIRED SAT-01/02") and app._network._title.text=="SAT-LR" and app._network._route_summary.visible and app._network._route_summary.text=="PEER / HEO-001", "Shared link inspection separates logical uplink identity, actual peer and paired equipment")
 	check(app._network.command_slots()[3].action == "start", "Start explicit shared uplink selection")
 	var before_preview: Dictionary = state.network.export_state()
 	app._network.select_item("uplink", "SAT-LR")

@@ -4043,6 +4043,19 @@ func _test_starting_library() -> void:
 	session.set_config_paused(true)
 	check(session.load_archive_narrative_preview() == 18 and session.load_archive_narrative_preview() == 0 and state.archive.record("narrative.entertainment.01.v1").read and not state.archive.record("narrative.entertainment.01.v1").sample, "Debug preview adds remaining narrative only and preserves initial possession")
 	check(state.archive.index_readings().size() == 28 and state.archive.unread_count() == 21 and state.network.export_state() == network_before, "Preview and starting library coexist without duplicate records")
+	check(state.archive.software_readings().is_empty(),"Starting records and a narrative description grant no packages")
+	session.set_config_paused(false)
+	check(session.load_software_samples() == 0,"Software preview requires paused configuration")
+	session.set_config_paused(true)
+	check(session.load_software_samples() == 18 and session.load_software_samples() == 0,"Software samples are explicit and idempotent")
+	var packages := state.archive.software_readings()
+	var bank_snapshot := state.export_state()
+	check(packages.size() == 18 and state.network.export_state() == network_before,"Software samples grant no network evidence")
+	check(restored.restore_candidate(bank_snapshot).is_empty() and restored.archive.software_readings() == packages and restored.export_state() == bank_snapshot,"Versioned local packages survive detached restore")
+	packages[0].code = "CHANGED"
+	check(state.archive.software_readings()[0].code != "CHANGED","Package index is detached from the owner")
+	var imitation := {"title":"Copy","category":"SOFTWARE","size":1,"fields":{"group":0}}
+	check(not fresh.archive.receive_generated("sample.bank.rcb.v1",imitation,"TEST",now,now,-1,-1) and fresh.archive.receive_generated("other",imitation,"TEST",now,now,-1,-1) and fresh.archive.software_readings().is_empty(),"A generated SOFTWARE record cannot impersonate a manifest")
 	session.free()
 
 func _test_local_data_archive() -> void:

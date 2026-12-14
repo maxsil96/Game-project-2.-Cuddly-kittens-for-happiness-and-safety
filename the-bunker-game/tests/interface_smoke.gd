@@ -226,6 +226,7 @@ func _run() -> void:
 	await _test_save_load_interface()
 	await _test_main_layout()
 	await _test_data_archive_interface()
+	await _test_software_bank()
 	await _test_data_narrative_preview()
 	await _test_data_presentation_retention()
 	await _test_archive_media_playback()
@@ -9685,6 +9686,17 @@ func _test_data_archive_layout() -> void:
 			_check_data_fixed_geometry(reader, shell, fixed_geometry, "Collapsed media reader")
 			shell.content.remove_child(reader)
 			reader.free()
+			var software := DataAlignmentPage.new(palette,{},"",true)
+			software.size_flags_vertical = Control.SIZE_EXPAND_FILL
+			shell.content.add_child(software)
+			software.refresh(state.archive.software_readings(),state.archive.revision)
+			await process_frame
+			await process_frame
+			var body := software._software
+			check(body.bank.palette == palette and workspace.encloses(body.get_global_rect()) and body.get_global_rect().encloses(body.bank.get_global_rect()) and body.get_global_rect().encloses(body._record.get_global_rect()),"Software bank and native command fit the reserved workspace")
+			check(body._items.size() == 1 and body.selection() == "sample.software.v1","Narrative descriptions do not create a cassette")
+			shell.content.remove_child(software)
+			software.free()
 	shell.queue_free()
 	await process_frame
 
@@ -9796,6 +9808,46 @@ func _test_data_narrative_preview() -> void:
 	app.queue_free()
 	await process_frame
 
+func _test_software_bank() -> void:
+	var app = Scene.instantiate()
+	app.station_session = Session.new(TimingFixture.new())
+	app.station_session.set_physics_process(false)
+	root.add_child(app)
+	await process_frame
+	app._dispatch(6)
+	app._open_debug_view()
+	app._configuration_action("test_software")
+	await process_frame
+	await process_frame
+	var body = app._archive_page._software
+	var archive = app.station_session.state.archive
+	check(app.page == "data_software" and body.bank.counts == [12,4,2] and body.bank.slots.size() == 10,"Explicit package samples open the populated bank")
+	var before: Dictionary = app.station_session.state.export_state()
+	var held: Button = body._record
+	held.button_down.emit()
+	_tap_button_signals(body._arrows[1])
+	held.button_up.emit()
+	held.pressed.emit()
+	check(app.page == "data_software" and body.bank.slots.size() == 2 and not body._bays[2].visible and body._arrows[1].disabled,"A held read cannot follow a new page or target a vacant slot")
+	_tap_button_signals(body._bays[1])
+	var exact: String = body.selection()
+	_tap_button_signals(body._tabs[2])
+	check(body.bank.category == 2 and body._record.visible and not body._arrows[0].visible,"Single-page tool collection has no paging commands")
+	app._dispatch(0)
+	app._dispatch(5)
+	body = app._archive_page._software
+	check(body.bank.category == 2,"Tool selection survives a subsystem switch")
+	_tap_button_signals(body._tabs[0])
+	check(body.selection() == exact and body.bank.page == 1 and app.station_session.state.export_state() == before,"Browsing and returning to a category preserve exact selection without a read")
+	_tap_button_signals(body._record)
+	check(app.page == "data_record" and app._archive_page.viewer_id == exact and archive.record(exact).read and archive.unread_count() == 17,"VIEW RECORD uses the existing archive read transition")
+	app._archive_page._workspace_buttons["SOFTWARE"].pressed.emit()
+	check(app._archive_page.software_selection == exact and app._archive_page._software.bank.page == 1,"Returning from the reader restores the source cassette")
+	_right_click()
+	check(app.page == "data" and app._archive_page.library_id == exact,"Software BACK returns to the selected archive index")
+	app.queue_free()
+	await process_frame
+
 func _test_data_archive_interface() -> void:
 	var app = Scene.instantiate()
 	app.station_session = Session.new(TimingFixture.new())
@@ -9814,7 +9866,7 @@ func _test_data_archive_interface() -> void:
 	app._archive_page._workspace_buttons["SOFTWARE"].pressed.emit()
 	await process_frame
 	await process_frame
-	check(app.page == "data_software" and app._archive_page.get_child_count() == 1 and app._archive_page.software_selection.is_empty(), "No fabricated installed entries or placeholder body")
+	check(app.page == "data_software" and app._archive_page._software.bank.slots.is_empty() and app._archive_page.software_selection.is_empty() and not app._archive_page._software._record.visible, "Empty software bank has no invented packages or actionable record")
 	var actual_header: Rect2 = app._archive_page._archive_header.get_global_rect()
 	var actual_archive: Rect2 = app._archive_page._workspace_buttons["ARCHIVE"].get_global_rect()
 	var actual_software: Rect2 = app._archive_page._workspace_buttons["SOFTWARE"].get_global_rect()
@@ -9841,10 +9893,10 @@ func _test_data_archive_interface() -> void:
 	check(app.page == "data_record" and app._archive_page._viewer_body.text.contains("EXAMPLE CORRESPONDENCE") and app.shell.buttons[5].detail == "UNREAD 4", "Exact integrated reader")
 	check(app._archive_page._categories.size() == 6 and app._archive_page._rows.is_empty() and app.station_session.state.network.export_state() == before.network, "Reader retains shelf, no hidden browser, and reads offline")
 	app._archive_page._workspace_buttons["SOFTWARE"].pressed.emit()
-	check(app.page == "data_software" and app._archive_page.get_child_count() == 1 and app._archive_page._workspace_buttons["SOFTWARE"].button_pressed and not app._archive_page._workspace_buttons["ARCHIVE"].button_pressed and app._archive_page.command_slots().is_empty(), "Software remains header-only even with developer package sample")
+	check(app.page == "data_software" and app._archive_page.software_selection == "sample.software.v1" and app._archive_page._workspace_buttons["SOFTWARE"].button_pressed and not app._archive_page._workspace_buttons["ARCHIVE"].button_pressed and app._archive_page.command_slots().is_empty(), "Software identifies the retained sample without exposing installation")
 	app._dispatch(0)
 	app._dispatch(5)
-	check(app.page == "data_software" and app._archive_page.get_child_count() == 1, "Blank software workspace resumes")
+	check(app.page == "data_software" and app._archive_page.software_selection == "sample.software.v1", "Software workspace resumes exact package")
 	app._archive_page._workspace_buttons["ARCHIVE"].pressed.emit()
 	check(app.page == "data_record" and app._archive_page.viewer_id == "sample.correspondence.v1", "Archive resumes reader")
 	_right_click()

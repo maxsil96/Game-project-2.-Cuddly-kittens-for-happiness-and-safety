@@ -1,5 +1,6 @@
 extends RefCounted
 ## Local committed information only; no simulated transport or host filesystem.
+const SoftwareExamples = preload("res://simulation/data/software_examples.gd")
 const Examples = preload("res://simulation/data/archive_examples.gd")
 const Authored = preload("res://simulation/data/authored_documents.gd")
 const Narrative = preload("res://simulation/data/authored_narrative.gd")
@@ -56,12 +57,14 @@ func _valid_record(id: Variant, record: Variant, now: int) -> bool:
 		return false
 	if record.definition.is_empty():
 		# Reserve canonical authored identities for their actual revision.
-		return not Authored.DEFINITIONS.has(id) and not Narrative.DEFINITIONS.has(id) and not Narrative.MANUAL_TITLES.has(id) and _valid_generated(record.generated)
+		return SoftwareExamples.find_id(id) < 0 and not Authored.DEFINITIONS.has(id) and not Narrative.DEFINITIONS.has(id) and not Narrative.MANUAL_TITLES.has(id) and _valid_generated(record.generated)
 	if id != record.definition or record.routine or not record.generated.is_empty():
 		return false
 	if record.sample:
 		if Narrative.DEFINITIONS.has(id):
 			return record.source == Narrative.PREVIEW_SOURCE and record.issued_at == record.received_at and record.valid_until == -1 and record.expires_at == -1
+		if SoftwareExamples.find_id(id) >= 0:
+			return record.source == SoftwareExamples.SOURCE and record.issued_at == record.received_at and record.valid_until == -1
 		return Examples.AUTHORED.has(id)
 	# Pre-existing local possession, distinct from remote receipts and samples.
 	if Narrative.is_starting_id(id):
@@ -209,6 +212,9 @@ func provision_starting_library(now: int) -> int:
 func _sample_definition(id: String) -> Dictionary:
 	if Narrative.DEFINITIONS.has(id):
 		return Narrative.DEFINITIONS[id]
+	var index := SoftwareExamples.find_id(id)
+	if index >= 0:
+		return SoftwareExamples.definition(index)
 	return Examples.AUTHORED.get(id, {})
 
 # Explicit developer preview of authored content whose world placement has
@@ -217,6 +223,38 @@ func load_narrative_preview(now: int) -> int:
 	var added := 0
 	for id in Narrative.DEFINITIONS:
 		if receive_authored(id, Narrative.PREVIEW_SOURCE, now, now, true):
+			added += 1
+	return added
+
+# Only locally held authored packages with an explicit manifest occupy a
+# cassette. A matching category, title or narrative description is insufficient.
+func software_manifest(id: String) -> Dictionary:
+	var record: Dictionary = _records.get(id,{})
+	if record.get("definition","") != id or id.is_empty():
+		return {}
+	if record.sample:
+		return SoftwareExamples.manifest(id)
+	return Authored.definition(id).get("software",{}).duplicate(true)
+
+func software_readings() -> Array[Dictionary]:
+	var result: Array[Dictionary] = []
+	for id in _records:
+		var package := software_manifest(id)
+		if package.is_empty():
+			continue
+		var record: Dictionary = _records[id]
+		var content := _authored_content(record)
+		package.merge({"id":id,"title":content.title,"size":content.size,"read":record.read,
+			"source":record.source,"sample":record.sample,"received_at":record.received_at})
+		result.append(package)
+	result.sort_custom(func(a: Dictionary,b: Dictionary) -> bool:
+		return a.received_at < b.received_at if a.received_at != b.received_at else a.id < b.id)
+	return result
+
+func load_software_samples(now: int) -> int:
+	var added := 0
+	for data in SoftwareExamples.DATA:
+		if receive_authored(data.id,SoftwareExamples.SOURCE,now,now,true):
 			added += 1
 	return added
 

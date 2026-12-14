@@ -3,7 +3,7 @@ extends VBoxContainer
 const P = preload("res://ui/palettes.gd")
 const Cap = preload("res://ui/instrumentation/compact_instrument_button.gd")
 const Recess = preload("res://ui/instrumentation/recessed_screen.gd")
-const Bank = preload("res://workshops/software_bank.gd")
+const Bank = preload("res://ui/instrumentation/software_bank.gd")
 const SIZE := Vector2(970, 468)
 const RELAY = preload("res://assets/illustrations/network_relay.svg")
 const MERIDIAN = preload("res://assets/illustrations/network_meridian.svg")
@@ -13,56 +13,12 @@ const HF = preload("res://assets/illustrations/comms_hf.svg")
 const SERVICE = preload("res://assets/illustrations/logistics_service.svg")
 const RACK = preload("res://assets/illustrations/comms_processor.svg")
 
-enum Item { CHANNEL, SERVO, RADIO, DISPATCH, DECODER, SIGNAL, WEATHER, ROUTE, LOGGER, TRACK,
-	BEACON, ROSTER, LOGGER_WX, SYNC, SCHEDULE, HOUSE, RECORDS, WIND }
+const Examples = preload("res://simulation/data/software_examples.gd")
+const Item = Examples.Item
+const Group = Examples.Group
+const DATA = Examples.DATA
+const SHELVES = Examples.SHELVES
 enum View { INSPECT, RECORD, CONFIRM, TOOL, FILES, KEYS }
-enum Group { UPLOAD, STATION, TOOL }
-# Stable IDs double as cassette numbers. Pages and filtered rows map back
-# to them, so selection, the lift and upload memory never follow a row number.
-const DATA := [
-	{ "title":"Relay channel bank", "short_name":"Relay channels", "code":"RCB", "rev":"3.2", "source":"RLY-04",
-	  "effect":"Enables military HF channels on R-series relays.", "note":"Station addresses must be acquired separately.", "unit":"R-SERIES RELAY" },
-	{ "title":"Dish servo control", "short_name":"Dish servo", "code":"DSC", "rev":"2.1", "source":"LOG-01",
-	  "effect":"Updates tracking on SAT-series drives.", "note":"The drive must be idle during service.", "unit":"DISH DRIVE" },
-	{ "title":"HF transceiver control", "short_name":"HF control", "code":"HFC", "rev":"1.8", "source":"RLY-01",
-	  "effect":"Restores tuning and link control for HF-01.", "note":"The antenna requires a separate power supply.", "unit":"HF-01" },
-	{ "title":"Service dispatch", "short_name":"Dispatch", "code":"SVC", "rev":"4.0", "source":"LOG-01",
-	  "effect":"Restores inspection and repair drone dispatch.", "note":"The service center must be powered.", "unit":"SERVICE" },
-	{ "title":"Record decoder", "short_name":"Decoder", "code":"DEC", "rev":"2.7", "source":"RES-01",
-	  "effect":"Decodes sealed messages using a local key.", "note":"The original stays in ARCHIVE.", "unit":"DATA" },
-	{ "title":"Signal analysis", "short_name":"Signal analysis", "code":"SIG", "rev":"1.3", "source":"OBS-01",
-	  "effect":"Compares recorded signals for repeated patterns.", "note":"Requires a retained signal recording.", "unit":"DATA" },
-	{ "title":"Weather station telemetry", "short_name":"WX telemetry", "code":"WXT", "rev":"1.4", "source":"WX-01",
-	  "effect":"Adds pressure reports to weather stations.", "note":"Requires a compatible remote sensor.", "unit":"WEATHER STATION" },
-	{ "title":"Relay forwarding service", "short_name":"Forwarding", "code":"FWD", "rev":"2.3", "source":"RLY-01",
-	  "effect":"Restores forwarding on compatible relays.", "note":"The remote radio must be operational.", "unit":"R-SERIES RELAY" },
-	{ "title":"Observation recorder", "short_name":"Recorder", "code":"OBS", "rev":"1.5", "source":"OBS-01",
-	  "effect":"Enables remote observation logging.", "note":"Requires a compatible observatory.", "unit":"OBSERVATORY" },
-	{ "title":"Satellite acquisition", "short_name":"Acquisition", "code":"ACQ", "rev":"2.0", "source":"RLY-04",
-	  "effect":"Restores satellite acquisition controls.", "note":"Requires a working dish drive.", "unit":"SAT-01" },
-	{ "title":"Timing beacon", "short_name":"Timing beacon", "code":"TIM", "rev":"1.2", "source":"RLY-03",
-	  "effect":"Provides time marks for remote instruments.", "note":"Requires a relay clock.", "unit":"RELAY" },
-	{ "title":"Contact directory", "short_name":"Directory", "code":"DIR", "rev":"4.1", "source":"GTE-01",
-	  "effect":"Updates the remote station directory.", "note":"Retains locally entered call signs.", "unit":"GATEWAY" },
-	{ "title":"Weather recorder", "short_name":"Weather log", "code":"WXL", "rev":"2.1", "source":"WX-01",
-	  "effect":"Records daily pressure and wind measurements.", "note":"Requires a remote logger.", "unit":"WEATHER STATION" },
-	{ "title":"Clock synchronization", "short_name":"Clock sync", "code":"SYN", "rev":"1.7", "source":"RLY-04",
-	  "effect":"Aligns remote logs to station time.", "note":"Requires a timing beacon.", "unit":"OBSERVATORY" },
-	{ "title":"Observation schedule", "short_name":"Survey schedule", "code":"SCH", "rev":"1.1", "source":"OBS-01",
-	  "effect":"Updates the winter observation schedule.", "note":"Existing observations are retained.", "unit":"OBSERVATORY" },
-	{ "title":"Housekeeping reports", "short_name":"Status reports", "code":"HSK", "rev":"2.4", "source":"RES-01",
-	  "effect":"Adds routine equipment status reports.", "note":"Requires a compatible service terminal.", "unit":"RESEARCH STATION" },
-	{ "title":"Archive index", "short_name":"Archive index", "code":"IDX", "rev":"2.0", "source":"RES-01",
-	  "effect":"Indexes local survey records at remote sites.", "note":"Existing records are retained.", "unit":"RESEARCH STATION" },
-	{ "title":"Anemometer control", "short_name":"Wind control", "code":"WND", "rev":"1.6", "source":"WX-01",
-	  "effect":"Enables remote wind instrument calibration.", "note":"Requires a compatible weather mast.", "unit":"WEATHER STATION" }
-]
-const SHELVES := [
-	[Item.CHANNEL, Item.WEATHER, Item.ROUTE, Item.LOGGER, Item.BEACON, Item.ROSTER,
-	 Item.LOGGER_WX, Item.SYNC, Item.SCHEDULE, Item.HOUSE, Item.RECORDS, Item.WIND],
-	[Item.SERVO, Item.RADIO, Item.DISPATCH, Item.TRACK],
-	[Item.DECODER, Item.SIGNAL]
-]
 const FILTERS := ["ALL", "UPLOADS", "STATION", "TOOLS"]
 const FILES := ["South traverse / 12", "Weather log / 07"]
 const KEYS := ["Winter rotation", "Survey section"]
@@ -501,52 +457,12 @@ func _icon(texture: Texture2D, rect: Rect2, role := "text") -> void:
 func _band(title: String, value: String) -> void:
 	_section(185,title,value)
 
-# Enlarged cartridge face. The notched shell, ribbed pull and connector
-# stay palette-driven, with live package identity printed inside the label.
+var _art := preload("res://ui/instrumentation/software_cartridge.gd").new()
+
 func _cartridge(small_at := Vector2.ZERO) -> void:
 	var small := small_at != Vector2.ZERO
-	if small:
-		sample.draw_set_transform(small_at-Vector2(398,69)*0.6,0.0,Vector2(0.6,0.6))
-	var data: Dictionary = DATA[selected]
-	var edge := _ink("text" if small else "accent")
-	_box(Rect2(398,77,119,82),"panel_alt")
-	_box(Rect2(398,77,8,8),"background")
-	_box(Rect2(510,148,8,12),"background")
-	sample.draw_polyline([Vector2(398,85),Vector2(406,77),Vector2(517,77),Vector2(517,150),
-		Vector2(508,159),Vector2(398,159),Vector2(398,85)],edge,2)
-	_box(Rect2(426,69,64,9),"border_bright")
-	_box(Rect2(429,71,58,5),"background")
-	for x in range(433,485,5):
-		_box(Rect2(x,72,2,3),"border_bright")
-	for x in [409,505]:
-		_box(Rect2(x,73,3,7),"accent")
-		_box(Rect2(x-2,81,7,2),"border")
-	_box(Rect2(405,87,105,38),"border_bright")
-	_box(Rect2(406,88,103,36),"background")
-	_box(Rect2(410,92,3,28),"accent")
-	if small:
-		for i in 3:
-			_box(Rect2(421,95+i*8,67-13*i,3),"text")
-	else:
-		_text(418,104,"%s-%s" % [data.code,data.rev.replace(".","")],"text_bright",13)
-		_text(418,118,["UPLINK","SYSTEM","UTILITY"][_group(selected)],"text",10)
-		for i in 8:
-			_box(Rect2(471+i*4,94,2 if (selected+1) & (1 << i) else 1,16),"text")
-		_text(482,120,"%02d" % (selected+1),"muted",9)
-	for x in [408,506]:
-		sample.draw_circle(Vector2(x,144),3,edge,false,1)
-		_box(Rect2(x-2,144,4,1),"border_bright")
-		for y in range(130,138,3):
-			_box(Rect2(x-3,y,7,1),"border")
-	_box(Rect2(419,131,76,21),"background")
-	_box(Rect2(420,132,74,1),"border_bright")
-	for i in 12:
-		var x := 423+i*6
-		_box(Rect2(x,136,3,12 if i % 4 else 9),"border_bright")
-		_box(Rect2(x,136,3,2),"accent")
-	_box(Rect2(420,154,74,2),"border")
-	if small:
-		sample.draw_set_transform(Vector2.ZERO,0.0,Vector2.ONE)
+	_art.paint(sample,palette_id,DATA[selected],_group(selected),selected+1,
+		small_at if small else Vector2(398,69),small)
 
 func _paint() -> void:
 	_box(Rect2(Vector2.ZERO,SIZE),"background")

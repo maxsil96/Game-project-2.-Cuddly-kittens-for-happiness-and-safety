@@ -56,7 +56,7 @@ var _warehouse_route_memory: Dictionary = {}
 var _data_position: Dictionary = {}
 var _data_view_id := ""
 var _data_archive_view_id := ""
-var _data_software_selection := ""
+var _data_software_position: Dictionary = {}
 var _balance_header: Control
 var _balance_snapshot: Dictionary = {}
 var _balance_axes: Array = []
@@ -527,13 +527,13 @@ func _remember_workspace() -> void:
 		position["target"] = _remote_node.target
 	if is_instance_valid(_archive_page):
 		if _archive_page.workspace == "SOFTWARE":
-			_data_software_selection = _archive_page.software_selection
+			_data_software_position = _archive_page.position()
 		else:
 			_data_position = _archive_page.position()
 			_data_archive_view_id = _archive_page.viewer_id
 		position["archive"] = _data_position.duplicate(true)
 		position["record"] = _data_archive_view_id
-		position["software"] = _data_software_selection
+		position["software"] = _data_software_position
 	_workspaces[_subsystem_for(_rendered_page)] = position
 
 func _switch_subsystem(destination: String) -> void:
@@ -554,7 +554,7 @@ func _switch_subsystem(destination: String) -> void:
 	match instrument:
 		"data", "data_record", "data_software":
 			_data_position = position.get("archive", _data_position)
-			_data_software_selection = position.get("software", _data_software_selection)
+			_data_software_position = position.get("software", _data_software_position)
 			_data_view_id = position.get("record", "")
 			if instrument == "data_record" and not station_session.state.archive.contains(_data_view_id):
 				instrument = "data"
@@ -874,7 +874,7 @@ func _render_page() -> void:
 			_refresh_logistics_traffic()
 		_bind(captions, 7, "BACK", PARENTS[page])
 	elif page in ["data", "data_record", "data_software"]:
-		_archive_page = DataPage.new(preferences.palette, _data_position, _data_view_id if page == "data_record" else "", page == "data_software", _data_software_selection)
+		_archive_page = DataPage.new(preferences.palette, _data_position, _data_view_id if page == "data_record" else "", page == "data_software", _data_software_position)
 		_archive_page.shared_resources = _presentation_resources
 		_archive_page.media_record_allowed = _archive_media_allowed.bind(_archive_page)
 		_archive_page.size_flags_vertical = Control.SIZE_EXPAND_FILL
@@ -1524,6 +1524,9 @@ func _open_alert_register(key: String = "") -> void:
 func _refresh_archive() -> void:
 	if is_instance_valid(_archive_page) and _archive_page.revision != station_session.state.archive.revision:
 		var archive = station_session.state.archive
+		if _archive_page.workspace == "SOFTWARE":
+			_archive_page.refresh(archive.software_readings(), archive.revision)
+			return
 		var content: Dictionary = archive.record(_archive_page.viewer_id) if not _archive_page.viewer_id.is_empty() else {}
 		_archive_page.refresh(archive.index_readings(), archive.revision, content)
 
@@ -1571,6 +1574,10 @@ func _open_data_index(source: DataPage) -> void:
 		_render()
 
 func _open_data_record(id: String, source: DataPage) -> void:
+	if page == "data_software" and source == _archive_page:
+		if id == source.software_selection and not station_session.state.archive.software_manifest(id).is_empty():
+			_open_local_record(id)
+		return
 	if page not in ["data", "data_record"] or source != _archive_page:
 		return
 	if page == "data_record":
@@ -1972,7 +1979,7 @@ func _configuration_setting(kind: String, value: Variant) -> void:
 				_render()
 
 func _configuration_action(action: String) -> void:
-	if _debug_view_open and action not in ["close_debug", "profiler", "graphics_isolation", "logistics_benchmark", "logistics_isolation", "logistics_timing", "test_data", "test_data_narrative", "test_logistics_mixed", "test_logistics_fleet_loss", "test_warehouse", "test_warehouse_loop", "test_warehouse_recovery", "test_warehouse_escalation", "test_warehouse_reroute", "test_warehouse_cutoff", "test_warehouse_dual_recovery", "test_reclamation", "test_reclamation_recovery", "test_reclamation_telemetry", "test_material_fulfillment", "test_handler_material_recovery", "test_handler_depot_recovery", "end_logistics_test", "test_weld_tie"]:
+	if _debug_view_open and action not in ["close_debug", "profiler", "graphics_isolation", "logistics_benchmark", "logistics_isolation", "logistics_timing", "test_data", "test_data_narrative", "test_software", "test_logistics_mixed", "test_logistics_fleet_loss", "test_warehouse", "test_warehouse_loop", "test_warehouse_recovery", "test_warehouse_escalation", "test_warehouse_reroute", "test_warehouse_cutoff", "test_warehouse_dual_recovery", "test_reclamation", "test_reclamation_recovery", "test_reclamation_telemetry", "test_material_fulfillment", "test_handler_material_recovery", "test_handler_depot_recovery", "end_logistics_test", "test_weld_tie"]:
 		return
 	match action:
 		"debug":
@@ -1991,16 +1998,18 @@ func _configuration_action(action: String) -> void:
 			_start_graphics_isolation(false, false, true)
 		"logistics_timing":
 			_start_graphics_isolation(false, true, false, true)
-		"test_data", "test_data_narrative":
+		"test_data", "test_data_narrative", "test_software":
 			if page == "settings" and _debug_view_open:
 				if action == "test_data":
 					station_session.load_archive_samples()
+				elif action == "test_software":
+					station_session.load_software_samples()
 				else:
 					station_session.load_archive_narrative_preview()
 				_data_position = {}
 				_data_archive_view_id = ""
-				_data_software_selection = ""
-				page = "data"
+				_data_software_position = {}
+				page = "data_software" if action == "test_software" else "data"
 				_render()
 		"test_logistics_mixed", "test_logistics_fleet_loss":
 			if page == "settings" and _debug_view_open and not _profiler_open:
@@ -2527,7 +2536,7 @@ func _reset_loaded_workspaces() -> void:
 	_data_position.clear()
 	_data_view_id = ""
 	_data_archive_view_id = ""
-	_data_software_selection = ""
+	_data_software_position = {}
 	_workspaces.clear()
 	_resume_context.clear()
 	_rendered_page = ""
@@ -3047,7 +3056,10 @@ func _remote_pointer_command(command: Dictionary, source: RemoteNodePage) -> voi
 func _remote_view_local(id: String, source: RemoteNodePage) -> void:
 	if page != "remote_node" or source != _remote_node or not station_session.state.archive.contains(id):
 		return
-	# Explicit cross-subsystem jump; DATA retains its own fixed BACK parent.
+	_open_local_record(id)
+
+func _open_local_record(id: String) -> void:
+	# Explicit jump from a remote node or a cassette. DATA retains its fixed BACK parent.
 	var record: Dictionary = station_session.state.archive.record(id)
 	_data_position["category"] = record.category
 	_data_position["pane"] = "library"

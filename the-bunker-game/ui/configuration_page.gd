@@ -182,6 +182,7 @@ func _build_debug() -> void:
 	_action(actions, "PROFILER", "profiler")
 	_action(actions, "DATA SAMPLES", "test_data")
 	_action(actions, "DATA NARRATIVE", "test_data_narrative")
+	_action(actions, "SOFTWARE SAMPLES", "test_software")
 	_label("DATA previews add labelled local records; may persist in saves. No remote receipt.", 12, "muted")
 	_action(actions, "BACK TO CONFIG", "close_debug")
 

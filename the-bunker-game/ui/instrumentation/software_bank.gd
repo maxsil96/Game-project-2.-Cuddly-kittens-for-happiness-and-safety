@@ -1,5 +1,5 @@
 extends Control
-## Workshop elevation. Every shelf mouth and the drive share the same pickup
+## Shared DATA cassette bank. Every shelf mouth and the drive share the same pickup
 ## geometry. Changing pages never rebinds the cassette in the moving jaw.
 signal staged(item: int)
 signal parked
@@ -152,7 +152,7 @@ func _header() -> void:
 		_text(button.position.x+17,56,">" if next else "<","accent" if enabled else "border",15)
 
 func _draw() -> void:
-	if states.is_empty():
+	if counts.is_empty():
 		return
 	draw_rect(Rect2(Vector2.ZERO,size),Recess.fascia_ink(palette))
 	_header()

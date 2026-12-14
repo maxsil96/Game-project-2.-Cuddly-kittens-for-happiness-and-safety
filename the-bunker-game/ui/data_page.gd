@@ -4,6 +4,7 @@ signal slots_changed
 signal open_requested(id: String)
 signal workspace_requested(workspace: String)
 signal index_requested
+const SoftwareWorkspace = preload("res://ui/software_workspace.gd")
 const Palettes = preload("res://ui/palettes.gd")
 const CommandButton = preload("res://ui/command_button.gd")
 const ArchiveArt = preload("res://ui/instrumentation/archive_art.gd")
@@ -83,7 +84,11 @@ var _last_clicked_id := ""
 var selected_id := ""
 var viewer_id := ""
 var workspace := "ARCHIVE"
-var software_selection := ""
+var _software: SoftwareWorkspace
+var _software_position: Dictionary
+var software_selection: String:
+	get:
+		return _software.selection() if is_instance_valid(_software) else ""
 var _workspace_buttons: Dictionary = {}
 var _index_button: CommandButton
 var reader_expanded := false
@@ -166,7 +171,7 @@ var _compact_acquisition := {"attempts":0, "last":{}}
 var _compact_refresh_pending := false
 var _compact_capture: Array = []
 
-func _init(palette: String, position: Dictionary = {}, view_id: String = "", software: bool = false, _software_id: String = "") -> void:
+func _init(palette: String, position: Dictionary = {}, view_id: String = "", software: bool = false, software_position: Dictionary = {}) -> void:
 	palette_id = palette
 	category = position.get("category", "")
 	if category not in FILTERS:
@@ -178,6 +183,7 @@ func _init(palette: String, position: Dictionary = {}, view_id: String = "", sof
 	library_page = maxi(0, int(position.get("library_page", 0)))
 	newest_first = position.get("newest_first", true)
 	workspace = "SOFTWARE" if software else "ARCHIVE"
+	_software_position = software_position
 	viewer_id = view_id if not software else ""
 	_initial_scroll = int(position.get("scroll", 0))
 	_initial_browser_scroll = int(position.get("browser_scroll", 0))
@@ -288,6 +294,8 @@ func _draw_archive_header() -> void:
 	var font: Font = get_theme_default_font()
 	_archive_header.draw_string(font, Vector2(0, 17), "DATA", HORIZONTAL_ALIGNMENT_LEFT, -1, 20, Palettes.color(palette_id, "text_bright"))
 	_archive_header.draw_string(font, Vector2(0, 32), "SOFTWARE MANAGEMENT" if workspace == "SOFTWARE" else "LOCAL ARCHIVE", HORIZONTAL_ALIGNMENT_LEFT, -1, 11, Palettes.color(palette_id, "muted"))
+	if workspace == "SOFTWARE":
+		_archive_header.draw_string(font, Vector2(365,23), _header_caption, HORIZONTAL_ALIGNMENT_RIGHT, _archive_header.size.x-377, 12, Palettes.color(palette_id,"text"))
 	_archive_header.draw_line(Vector2(0, HEADER_HEIGHT - 1), Vector2(_archive_header.size.x, HEADER_HEIGHT - 1), Palettes.color(palette_id, "border"))
 
 func _request_workspace(name: String) -> void:
@@ -310,8 +318,10 @@ func _ready() -> void:
 	add_theme_constant_override("separation", SECTION_GAP)
 	_build_header()
 	if workspace == "SOFTWARE":
-		# Owner-requested header-only placeholder. No installed examples,
-		# archive controls, or simulated software state.
+		_software = SoftwareWorkspace.new(palette_id,_software_position)
+		_software.view_record.connect(open_requested.emit)
+		_software.changed.connect(slots_changed.emit)
+		add_child(_software)
 		return
 	# Background GUI clicks outside the contents panel close the binder.
 	# Interactive controls keep their native input handling.
@@ -1037,6 +1047,9 @@ func refresh(records: Array[Dictionary], current_revision: int, viewer_record: D
 		return
 	revision = current_revision
 	if workspace == "SOFTWARE":
+		_software.publish(records)
+		_header_caption = "LOCAL PACKAGES  %02d    UNREAD  %02d" % [records.size(),records.filter(func(item: Dictionary) -> bool: return not item.read).size()]
+		_archive_header.queue_redraw()
 		return
 	_records = records
 	# Only the active reader receives the exact content payload. The index
@@ -1084,7 +1097,7 @@ func _index_publication() -> void:
 
 func position() -> Dictionary:
 	if workspace == "SOFTWARE":
-		return {"software_selection": software_selection}
+		return _software.snapshot()
 	return {"category": category, "pane": active_pane, "generated_id": generated_id,
 		"library_id": library_id, "generated_page": generated_page, "library_page": library_page,
 		"newest_first": newest_first, "expanded": reader_expanded,

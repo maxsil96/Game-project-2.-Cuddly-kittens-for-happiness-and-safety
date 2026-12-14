@@ -103,6 +103,14 @@ func load_archive_narrative_preview() -> int:
 		_publish_readings()
 	return added
 
+func load_software_samples() -> int:
+	if not _config_paused:
+		return 0
+	var added := state.archive.load_software_samples(state.scenario_seconds())
+	if added > 0:
+		_publish_readings()
+	return added
+
 func load_archive_samples() -> int:
 	if not _config_paused:
 		return 0

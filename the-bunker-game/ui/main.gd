@@ -1390,6 +1390,7 @@ func _refresh_overview() -> void:
 		var vhf: Dictionary = station_session.state.vhf_link.readings() if station_session.state.vhf_link != null else {}
 		_communications.refresh(devices, supply, hf, now, satellite, vhf)
 		if _communications is CommunicationsOverview:
+			(_communications as CommunicationsOverview).publish_upload_ram(station_session.state.archive.upload_ram(now))
 			(_communications as CommunicationsOverview).refresh_network(station_session.state.network.comms_exchange_readings())
 			(_communications as CommunicationsOverview).refresh_live(station_session.state.communications_traffic(), active_alerts)
 			if is_instance_valid(_comms_bake):
@@ -1431,6 +1432,7 @@ func _refresh_overview() -> void:
 		if capture != null:
 			capture.end_scope()
 		_network.refresh(reading, current, earlier)
+		_network.publish_upload_ram(station_session.state.archive.upload_ram(now))
 		_network.refresh_traffic(station_session.state.network.route_traffic(), station_session.state.communications_traffic())
 		_update_network_slots()
 		if capture != null:

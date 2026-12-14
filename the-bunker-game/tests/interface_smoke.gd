@@ -9983,8 +9983,19 @@ func _test_software_transfer() -> void:
 	check(body.bank.externally_driven() and body.bank.bay_index == -1 and body._ram_button.text.contains("COPYING"),"Changing category never animates another cassette")
 	_tap_button_signals(body._ram_button)
 	check(body.selection() == exact and body.bank.page == 1 and body.bank.bay_index == 1,"RAM shortcut jumps to exact source and page")
-	app._dispatch(0)
-	app.station_session.advance(6.0)
+	# Live COMMS/NETWORK observe the same archive copy, including while
+	# the DATA workspace is absent. Staging is not a network command.
+	app._dispatch(2)
+	check(app.page == "communications" and app._communications._upload_status[0] == "COPYING","COMMS reports actual copying, not staged")
+	var copying: Array = app._communications._upload_status.duplicate()
+	app.station_session.advance(1.0)
+	check(app._communications._upload_status == copying,"Elapsed-only copy publication leaves COMMS status unchanged")
+	app._dispatch(8)
+	check(app.page == "network" and app._network._upload_ram_label.text.contains("COPYING"),"NETWORK shows copying from the same owner")
+	app.station_session.advance(5.0)
+	check(app._network._upload_status[0] == "STAGED" and app._network._upload_status[1] == copying[1],"NETWORK shows completed copy during cassette return")
+	app._dispatch(2)
+	check(app._communications._upload_status[0] == "STAGED" and app._communications._upload_status[1] == copying[1],"Reentered COMMS shows exact staged identity")
 	app._dispatch(5)
 	body = app._archive_page._software
 	check(body._ram.staged and body._ram.busy and body.bank.levels[body.bank.slots[1]] == 1.0 and body.bank.externally_driven(),"Offscreen copy completes and return resumes at actual phase")
@@ -10003,6 +10014,12 @@ func _test_software_transfer() -> void:
 	_tap_button_signals(body._flash)
 	_tap_button_signals(body._flash)
 	check(body._ram.is_empty() and archive.export_state() == before and body.bank.levels[body.bank.slots[1]] == 0.0,"Clear removes only RAM; archive unchanged")
+	app._dispatch(2)
+	check(app._communications._upload_status[0] == "EMPTY","Cleared RAM returns COMMS to empty")
+	app._dispatch(8)
+	check(app._network._upload_ram_label.text == "UPLOAD RAM / EMPTY","Cleared RAM returns NETWORK to empty")
+	app._dispatch(5)
+	body = app._archive_page._software
 	# Trusted receipt fixture is deliberately not a commissioned live route.
 	var now: int = app.station_session.state.scenario_seconds()
 	var receipt := {"id":"fixture.software.receipt.v1","source":"WX-01","size":32000,"issued_at":0,"received_at":now}

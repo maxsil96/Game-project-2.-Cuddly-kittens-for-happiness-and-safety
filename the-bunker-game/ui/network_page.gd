@@ -2075,7 +2075,10 @@ var _draft_rows: Array = []
 var _inspector_scroll: ScrollContainer
 var _receipt_scroll: ScrollContainer
 var _route_receipt: Label
+const UploadStatus = preload("res://ui/instrumentation/upload_ram_status.gd")
 var _mode_label: Label
+var _upload_ram_label: Label
+var _upload_status: Array = ["EMPTY", "", "muted"]
 var _annunciators: Control
 var _annunciator_key: Array = []
 var _lamp_traffic_interval := -2
@@ -2234,9 +2237,13 @@ func _ready() -> void:
 	var name_label := _label(nameplate,"NETWORK",14,"background")
 	name_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	name_label.autowrap_mode = TextServer.AUTOWRAP_OFF
-	var heading := _label(navigation,"REGIONAL TOPOLOGY",12,"text_bright")
-	heading.autowrap_mode = TextServer.AUTOWRAP_OFF
-	heading.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
+	# Use the existing expanding subtitle lane; no new control displaces
+	# the fixed map navigation or grows the header on narrow targets.
+	_upload_ram_label = _label(navigation,"UPLOAD RAM / EMPTY",11,"muted")
+	_upload_ram_label.autowrap_mode = TextServer.AUTOWRAP_OFF
+	_upload_ram_label.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
+	_upload_ram_label.clip_text = true
+	_upload_ram_label.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	_mode_label = _label(navigation,"INSPECT",11,"muted")
 	_mode_label.autowrap_mode = TextServer.AUTOWRAP_OFF
 	_mode_label.size_flags_horizontal = Control.SIZE_SHRINK_END
@@ -2636,6 +2643,15 @@ func cancel_drag() -> bool:
 	var main_drag := _map.cancel_drag()
 	var overview_drag := _pan_overview.cancel_drag()
 	return main_drag or overview_drag
+
+func publish_upload_ram(ram: Dictionary) -> void:
+	var next := UploadStatus.fields(ram)
+	if _upload_status == next:
+		return
+	_upload_status = next
+	if is_instance_valid(_upload_ram_label):
+		_upload_ram_label.text = "UPLOAD RAM / " + UploadStatus.caption(next)
+		_upload_ram_label.add_theme_color_override("font_color",Palettes.color(palette_id,next[2]))
 
 func refresh(snapshot: Dictionary, predictions: Array[Dictionary], earlier: Array[Dictionary] = []) -> void:
 	_snapshot = snapshot

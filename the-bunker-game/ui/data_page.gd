@@ -77,6 +77,7 @@ var _facility_row_meta: Dictionary = {}
 var _generated_projection: Array[Dictionary] = []
 var _generated_projection_indices: Dictionary = {}
 var _generated_projection_version := 0
+var _weather_clock := -1
 var _generated_open: CommandButton
 var _generated_prev: CommandButton
 var _generated_next: CommandButton
@@ -1617,14 +1618,81 @@ func _ensure_library_selection_visible(id: String) -> void:
 		if row.get_meta("record_id", "") == id:
 			_browser_scroll.ensure_control_visible(row.get_parent())
 
+# Canonical received records only: no private event state or cancellation.
+static func _is_weather_record(record: Dictionary) -> bool:
+	var id: String = record.get("id","")
+	return id.begins_with("weather.routine/") or id.begins_with("weather.event-report/")
+
+func _weather_validity(record: Dictionary) -> String:
+	if _weather_clock < 0:
+		return "REPORT VALIDITY UNKNOWN"
+	return "REPORT STALE" if _weather_clock >= int(record.valid_until) else "REPORT VALID"
+
+func publish_weather_clock(now: int) -> void:
+	if now == _weather_clock:
+		return
+	_weather_clock = now
+	if not viewer_id.is_empty() and not _viewer_record.is_empty() and _is_weather_record(_viewer_record):
+		_set_label_text(_reader_status,_weather_validity(_viewer_record))
+
+func _weather_metadata(record: Dictionary) -> String:
+	return "%s / %s / %d SIMULATED B\nISSUED %s   RECEIVED %s\nVALID UNTIL %s" % [
+		record.category,record.source,record.size,_stamp(record.issued_at),
+		_stamp(record.received_at),_stamp(record.valid_until)]
+
+func _append_weather_range(lines: Array[String], fields: Dictionary, label: String) -> void:
+	if not fields.has(label+" ESTIMATE"):
+		return
+	lines.append(label+" WINDOW")
+	for part in ["EARLIEST","ESTIMATE","LATEST"]:
+		if fields.has(label+" "+part):
+			lines.append("  %s  %s" % [part,_stamp(int(fields[label+" "+part]))])
+
+func _weather_body(record: Dictionary) -> String:
+	var fields: Dictionary = record.fields
+	var lines: Array[String] = []
+	if String(record.id).begins_with("weather.event-report/"):
+		var event: String = fields.get("EVENT","")
+		lines.append("EVENT E%s / %s" % [event.get_slice("/",1),fields.get("EVENT TYPE","—")])
+		var stage: String = fields.get("MILESTONE","")
+		var stages := {"EARLY":"EARLY WARNING","LEADING":"LEADING EDGE","TRAILING":"TRAILING EDGE","CLEARANCE":"CLEARANCE"}
+		lines.append("OBSERVATION: "+String(stages.get(stage,stage)))
+		lines.append("DIRECTION: "+String(fields.get("DIRECTION","—")))
+		lines.append("")
+		lines.append("LOCAL OBSERVATION / "+String(record.source))
+		lines.append(String(fields.get("LOCAL STATUS","—")))
+		for field in ["LOCAL ARRIVAL OBSERVED AT","LOCAL CLEARANCE OBSERVED AT"]:
+			if fields.has(field):
+				lines.append("%s: %s" % [field.trim_prefix("LOCAL "),_stamp(int(fields[field]))])
+		_append_weather_range(lines,fields,"LOCAL ARRIVAL")
+		_append_weather_range(lines,fields,"LOCAL CLEARANCE")
+		lines.append("")
+		lines.append("MERIDIAN FORECAST")
+		lines.append(String(fields.get("MERIDIAN STATUS","—")))
+		_append_weather_range(lines,fields,"MERIDIAN ARRIVAL")
+		_append_weather_range(lines,fields,"MERIDIAN CLEARANCE")
+		lines.append("CONFIDENCE: "+String(fields.get("MERIDIAN CONFIDENCE","—")))
+	else:
+		lines.append("LOCAL OBSERVATION / "+String(record.source))
+		for field in ["TEMPERATURE C","PRESSURE hPa","WIND m/s","WIND FROM DEG"]:
+			if fields.has(field):
+				lines.append("%s: %s" % [field,fields[field]])
+		lines.append("")
+		lines.append("STATION FORECAST")
+		lines.append(String(fields.get("FORECAST","—")))
+	lines.append("")
+	lines.append("Report validity applies to the observation at issue time. Current regional conditions are not independently verified.")
+	return "\n".join(PackedStringArray(lines))
+
 func _metadata_text(record: Dictionary) -> String:
 	return "%s / %s / %d SIMULATED B%s\nISSUED %s   RECEIVED %s%s" % [
 		record.category, record.source, record.size, " / DEVELOPMENT SAMPLE" if record.sample else "",
 		_stamp(record.issued_at), _stamp(record.received_at),
 		"   VALID UNTIL " + _stamp(record.valid_until) + " / EXPIRES " + _stamp(record.expires_at) if record.routine else ""]
 
-# Reader order comes from the same authoritative detached index and current
-# binder sort as the browser, never a title-keyed or separate reader list.
+# Reader order follows the visible grouped projection or current binder sort.
+# For an open collapsed history, include that facility's retained rows in
+# navigation without changing the register or viewer.
 func _sync_reader_origin() -> void:
 	if viewer_id.is_empty() or not _records_by_id.has(viewer_id):
 		return
@@ -1643,7 +1711,23 @@ func _reader_collection() -> Array[Dictionary]:
 	var record: Dictionary = _records_by_id.get(viewer_id, {})
 	if record.is_empty():
 		return []
-	return _library if record.authored else _generated
+	if record.authored:
+		return _library
+	if _generated_projection_indices.has(viewer_id) or not _facility_heads.has(viewer_id):
+		return _generated_projection
+	var collection: Array[Dictionary] = _generated_projection.duplicate()
+	var head_index: int = _generated_projection_indices.get(_facility_heads[viewer_id],-1)
+	if head_index >= 0:
+		var group: Array = _facility_records[record.source]
+		for i in range(1,group.size()):
+			collection.insert(head_index+i,group[i])
+	return collection
+
+func _reader_index(collection: Array[Dictionary]) -> int:
+	for i in range(collection.size()):
+		if collection[i].id == viewer_id:
+			return i
+	return -1
 
 func _reader_adjacent(direction: int) -> String:
 	if direction not in [-1, 1]:
@@ -1652,16 +1736,16 @@ func _reader_adjacent(direction: int) -> String:
 	if record.is_empty():
 		return ""
 	var collection := _reader_collection()
-	var index := _record_index("library" if record.authored else "generated", viewer_id)
+	var index := _reader_index(collection)
 	var target := index + direction
 	return collection[target].id if index >= 0 and target >= 0 and target < collection.size() else ""
 
 func _sync_reader_navigation() -> void:
 	if not is_instance_valid(_reader_prev):
 		return
-	var record: Dictionary = _records_by_id.get(viewer_id, {})
-	var index := -1 if record.is_empty() else _record_index("library" if record.authored else "generated", viewer_id)
-	_set_label_text(_reader_position, "— / —" if index < 0 else "%02d / %02d" % [index + 1, _reader_collection().size()])
+	var collection := _reader_collection()
+	var index := _reader_index(collection)
+	_set_label_text(_reader_position, "— / —" if index < 0 else "%02d / %02d" % [index + 1, collection.size()])
 	for direction in [-1, 1]:
 		var button := _reader_prev if direction == -1 else _reader_next
 		var target := _reader_adjacent(direction)
@@ -1746,8 +1830,12 @@ func _sync_viewer() -> void:
 		var mail := _is_authored_mail(record)
 		var media: bool = authored and record.category == "MEDIA"
 		var package: bool = authored and record.category == "SOFTWARE"
+		var weather := _is_weather_record(record)
 		var reader_title := "Automated report / GENERATED"
 		var status := "LOCAL OBSERVATION / GENERATED RECORD"
+		if weather:
+			reader_title = "Weather report / ENVIRONMENTAL"
+			status = _weather_validity(record)
 		if authored:
 			match record.category:
 				"CORRESPONDENCE":
@@ -1778,7 +1866,7 @@ func _sync_viewer() -> void:
 		var sender: String = record.fields.sender if mail and record.fields.get("sender") is String else ""
 		_viewer_sender.visible = not sender.is_empty()
 		_set_label_text(_viewer_sender, "SENDER: " + sender if not sender.is_empty() else "")
-		_set_label_text(_viewer_meta, _metadata_text(record) if not mail else ("DEVELOPMENT PREVIEW / " if record.sample else "") + "RECEIVED " + _stamp(record.received_at))
+		_set_label_text(_viewer_meta, _weather_metadata(record) if weather else (_metadata_text(record) if not mail else ("DEVELOPMENT PREVIEW / " if record.sample else "") + "RECEIVED " + _stamp(record.received_at)))
 		var attachment: String = record.fields.attachment if mail and record.fields.get("attachment") is String else ""
 		_viewer_footer.visible = not attachment.is_empty()
 		if _viewer_attachment.text != attachment:
@@ -1788,13 +1876,15 @@ func _sync_viewer() -> void:
 		_set_label_text(_viewer_attachment_status, "NOT RETAINED LOCALLY" if target.is_empty() and not attachment.is_empty() else "")
 		# Use public record data only. Private authoring metadata never enters
 		# the visible reader, and archived packages do not claim installed state.
-		var body_key: Array = ["body", record.body] if not record.body.is_empty() else ["fields", mail, record.category, record.sample, record.size, record.fields.keys(), record.fields.values()]
+		var body_key: Array = ["body", record.body] if not record.body.is_empty() else ["fields", mail, weather, record.category, record.sample, record.size, record.fields.keys(), record.fields.values()]
 		if body_key != _viewer_content_key:
 			_viewer_content_key = body_key
 			if not record.body.is_empty():
 				_set_label_text(_viewer_body, record.body)
 			elif media:
 				_set_label_text(_viewer_body, "")
+			elif weather:
+				_set_label_text(_viewer_body, _weather_body(record))
 			else:
 				var lines := PackedStringArray()
 				for field in record.fields:

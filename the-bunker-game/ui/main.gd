@@ -1553,6 +1553,7 @@ func _refresh_archive() -> void:
 	if _archive_page.revision != archive.revision:
 		var content: Dictionary = archive.record(_archive_page.viewer_id) if not _archive_page.viewer_id.is_empty() else {}
 		_archive_page.refresh(archive.index_readings(), archive.revision, content)
+	_archive_page.publish_weather_clock(station_session.state.scenario_seconds())
 
 func _command_data_upload(action: String, id: String, source: DataPage) -> void:
 	if page != "data_software" or source != _archive_page or id != source.software_selection:

@@ -11260,7 +11260,7 @@ func _test_generated_facility_grouping() -> void:
 	var newest_id := "weather.event-report/weather.event/2/WX-02/LEADING"
 	var other_id := "weather.event-report/weather.event/2/WX-03/EARLY"
 	var records: Array[Dictionary] = [
-		_facility_fixture("WX-02",old_id,"EARLY WEATHER",100,500),
+		_facility_fixture("WX-02",old_id,"EARLY WEATHER",100,450),
 		_facility_fixture("WX-02","routine.02","ROUTINE WEATHER",60,200),
 		_facility_fixture("WX-03",other_id,"EARLY WEATHER",250,260),
 		_facility_fixture("WX-02",newest_id,"LEADING WEATHER",300,310)]
@@ -11291,12 +11291,25 @@ func _test_generated_facility_grouping() -> void:
 	shell.content.add_child(reader)
 	var payload := records[0].duplicate(true)
 	payload["body"]=""
-	payload["fields"]={"EVENT":"weather.event/1"}
+	payload["fields"]={"EVENT":"weather.event/1","EVENT TYPE":"STORM","MILESTONE":"EARLY","DIRECTION":"LOW TO HIGH",
+		"LOCAL STATUS":"APPROACHING EVENT FORECAST","LOCAL ARRIVAL EARLIEST":110,"LOCAL ARRIVAL ESTIMATE":140,"LOCAL ARRIVAL LATEST":180,
+		"MERIDIAN STATUS":"POSSIBLE APPROACHING EXPOSURE","MERIDIAN ARRIVAL EARLIEST":200,"MERIDIAN ARRIVAL ESTIMATE":250,
+		"MERIDIAN ARRIVAL LATEST":320,"MERIDIAN CONFIDENCE":"LOW"}
 	reader.refresh(records,1,payload)
 	await process_frame
 	check(reader.viewer_id==old_id and _facility_ids(reader)==[newest_id,old_id,"routine.02",other_id],"Reconstructed reader retains exact historical selection and expansion")
+	check(reader._reader_adjacent(-1)==newest_id and reader._reader_adjacent(1)=="routine.02" and reader._reader_position.text=="02 / 04","Reader navigation follows grouped visible report order")
+	check(reader._viewer_body.text.contains("EVENT E1 / STORM") and reader._viewer_body.text.contains("MERIDIAN FORECAST") and reader._viewer_body.text.contains("ESTIMATE  T+000:04:10"),"Weather reader formats received event and forecast timestamps")
+	check(reader._viewer_meta.text.contains("VALID UNTIL T+000:07:40") and not reader._viewer_meta.text.contains("EXPIRES"),"Weather report validity is distinct from archive retention")
+	var body_before := reader._viewer_body.text
+	reader.publish_weather_clock(459)
+	check(reader._reader_status.text=="REPORT VALID","Weather reader validity follows station clock")
+	reader.publish_weather_clock(460)
+	check(reader._reader_status.text=="REPORT STALE" and reader._viewer_body.text==body_before and reader.viewer_id==old_id,"Validity boundary updates status without replacing historical evidence")
 	_comms_click(reader._generated_arrows[0].get_global_rect().get_center())
 	check(_facility_ids(reader)==[newest_id,other_id] and reader.viewer_id==old_id,"Collapsing history does not silently substitute latest report in open reader")
+	check(reader._reader_adjacent(-1)==newest_id and reader._reader_adjacent(1)=="routine.02","Collapsed open history retains exact adjacent facility records")
+	check(not reader._expanded_facilities.has("WX-02"),"Reader adjacency alone never expands collapsed group")
 	# Held arrow must not operate a different head or membership after
 	# an archive publication, even if the source remains identical.
 	reader._generated_arrows[0].button_down.emit()

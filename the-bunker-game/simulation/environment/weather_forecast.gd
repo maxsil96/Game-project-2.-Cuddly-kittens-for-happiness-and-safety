@@ -128,3 +128,92 @@ static func observe(plan: Dictionary, admitted_at: int, source: String, x: int, 
 	return {"id":report_id(plan.id,source,stage),"source":source,"event":plan.id,
 		"stage":stage,"issued_at":now,"valid_until":now+VALID_SECONDS,"size":BYTES,
 		"fields":fields}
+
+# Public payload validation deliberately does not require the hidden plan.
+# The remote owner separately verifies exact issue provenance at restore.
+static func event_number(event: String) -> int:
+	if not event.begins_with("weather.event/"):
+		return -1
+	var number := event.get_slice("/",1).to_int()
+	return number if number > 0 and number <= Trajectory.MAX_TIME and event == "weather.event/%d" % number else -1
+
+static func identity_valid(source: String, id: String) -> bool:
+	if source.is_empty() or source.contains("/") or id.get_slice_count("/") != 5 or not id.begins_with(PREFIX):
+		return false
+	var event := id.get_slice("/",1)+"/"+id.get_slice("/",2)
+	var stage := id.get_slice("/",4)
+	return event_number(event)>0 and stage in STAGES and id == report_id(event,source,stage)
+
+static func _range_valid(fields: Dictionary, label: String, issued: int) -> bool:
+	var a: Variant = fields.get(label+" EARLIEST")
+	var b: Variant = fields.get(label+" ESTIMATE")
+	var c: Variant = fields.get(label+" LATEST")
+	return a is int and b is int and c is int and a >= issued and b > issued and a <= b and b <= c and c <= Trajectory.MAX_TIME and a < c
+
+static func valid_report(value: Variant, now: int) -> bool:
+	if not value is Dictionary or value.size()!=8:
+		return false
+	for key in ["id","source","event","stage"]:
+		if not value.get(key) is String:
+			return false
+	if not identity_valid(value.source,value.id) or value.id != report_id(value.event,value.source,value.stage) or event_number(value.event)<1 or value.stage not in STAGES or value.size!=BYTES:
+		return false
+	if not value.get("issued_at") is int or value.issued_at<0 or value.issued_at>now or value.issued_at>Trajectory.MAX_TIME or not value.get("valid_until") is int or value.valid_until!=value.issued_at+VALID_SECONDS or not value.get("fields") is Dictionary:
+		return false
+	var fields: Dictionary = value.fields
+	if fields.get("EVENT")!=value.event or fields.get("MILESTONE")!=value.stage or fields.get("DIRECTION") not in ["LOW TO HIGH","HIGH TO LOW"] or fields.get("MERIDIAN CONFIDENCE") not in ["LOW","MODERATE","HIGH"] or not fields.get("EVENT TYPE") is String or fields["EVENT TYPE"].strip_edges().is_empty() or fields["EVENT TYPE"].length()>128:
+		return false
+	var ranges: Array[String] = []
+	var expected_count := 7
+	match value.stage:
+		"EARLY":
+			if fields.get("LOCAL STATUS")!="APPROACHING EVENT FORECAST":
+				return false
+			ranges.append("LOCAL ARRIVAL")
+		"LEADING":
+			if fields.get("LOCAL STATUS")!="EXPOSURE OBSERVED" or fields.get("LOCAL ARRIVAL OBSERVED AT")!=value.issued_at:
+				return false
+			expected_count+=1
+			ranges.append("LOCAL CLEARANCE")
+		"TRAILING":
+			if fields.get("LOCAL STATUS")!="CLEARANCE APPROACHING":
+				return false
+			ranges.append("LOCAL CLEARANCE")
+		"CLEARANCE":
+			if fields.get("LOCAL STATUS")!="LOCAL CLEARANCE OBSERVED" or fields.get("LOCAL CLEARANCE OBSERVED AT")!=value.issued_at:
+				return false
+			expected_count+=1
+	match fields.get("MERIDIAN STATUS"):
+		"POSSIBLE APPROACHING EXPOSURE":
+			ranges.append("MERIDIAN ARRIVAL")
+			if value.stage!="EARLY":
+				ranges.append("MERIDIAN CLEARANCE")
+		"EXPOSURE MAY BE IN PROGRESS":
+			ranges.append("MERIDIAN CLEARANCE")
+		"EXPOSURE NOT ESTABLISHED","CLEARANCE MAY HAVE OCCURRED":
+			pass
+		_:
+			return false
+	for label in ranges:
+		if not _range_valid(fields,label,value.issued_at):
+			return false
+	return fields.size()==expected_count+3*ranges.size()
+
+static func valid_receipt(receipt: Dictionary, now: int) -> bool:
+	if not receipt.get("received_at") is int or receipt.received_at!=now or not receipt.get("issued_at") is int or receipt.issued_at>now:
+		return false
+	var report := receipt.duplicate()
+	report.erase("received_at")
+	return valid_report(report,now)
+
+static func archive_content(report: Dictionary) -> Dictionary:
+	return {"title":"%s / %s WEATHER" % [report.source,report.stage],"category":"ENVIRONMENTAL",
+		"size":BYTES,"fields":report.fields.duplicate(true)}
+
+# Ordering is by issue, then event identity and stage (not receipt order).
+static func earlier(a: Dictionary,b: Dictionary) -> bool:
+	if a.issued_at!=b.issued_at:
+		return a.issued_at<b.issued_at
+	var an := event_number(a.event)
+	var bn := event_number(b.event)
+	return an<bn if an!=bn else STAGES.find(a.stage)<STAGES.find(b.stage)

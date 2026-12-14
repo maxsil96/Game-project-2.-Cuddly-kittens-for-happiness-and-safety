@@ -3,6 +3,7 @@ extends RefCounted
 ## dispatches and advances transport; this owner never searches routes.
 const KINDS := ["DISCOVER", "INDEX", "DOWNLOAD", "UPLOAD", "WEATHER"]
 const WeatherReport = preload("res://simulation/data/weather_routine_report.gd")
+const WeatherForecast = preload("res://simulation/environment/weather_forecast.gd")
 const WeatherPackage = preload("res://simulation/data/weather_reporting_package.gd")
 const JOB_LIMIT := 8
 const FRAME_BYTES := 32
@@ -30,13 +31,13 @@ static func valid_request(request: Variant) -> bool:
 	if request.kind == "UPLOAD":
 		return request.content == WeatherPackage.ID and request.size == WeatherPackage.BYTES and request.offset == 0
 	if request.kind == "WEATHER":
-		return request.size == WeatherReport.BYTES and request.offset == 0 and WeatherReport.issued_from_id(request.target,request.content) >= 0
+		return request.offset == 0 and ((request.size == WeatherReport.BYTES and WeatherReport.issued_from_id(request.target,request.content) >= 0) or (request.size == WeatherForecast.BYTES and WeatherForecast.identity_valid(request.target,request.content)))
 	if request.kind == "DOWNLOAD":
 		return not request.content.is_empty() and request.size > 0 and request.size <= 1000000000 and request.offset >= 0 and request.offset < request.size
 	return request.content.is_empty() and request.size == 0 and request.offset == 0
 
 # Called at actual remote request delivery, never during local admission.
-static func reply_for(request: Dictionary, now: int, scope: String = "legacy") -> Dictionary:
+static func reply_for(request: Dictionary, now: int, scope: String = "legacy", pinned: Dictionary = {}) -> Dictionary:
 	if not valid_request(request):
 		return {}
 	var data := {}
@@ -54,10 +55,17 @@ static func reply_for(request: Dictionary, now: int, scope: String = "legacy") -
 			# the world owner at delivery; this defines the canonical ACK.
 			data = {"package": WeatherPackage.ID}
 		"WEATHER":
-			var issued := WeatherReport.issued_from_id(request.target,request.content)
-			if issued > now:
+			if not pinned.is_empty():
+				if pinned.get("id")!=request.content or pinned.get("source")!=request.target or pinned.get("size")!=request.size or not valid_weather_payload(pinned,now):
+					return {}
+				data = pinned.duplicate(true)
+			elif request.size == WeatherReport.BYTES:
+				var issued := WeatherReport.issued_from_id(request.target,request.content)
+				if issued > now:
+					return {}
+				data = WeatherReport.observation(request.target,issued)
+			else:
 				return {}
-			data = WeatherReport.observation(request.target,issued)
 		"DOWNLOAD":
 			var descriptor := Authored.descriptor_for(request.target, request.content, scope)
 			accepted = not descriptor.is_empty() and request.size == descriptor.size
@@ -66,12 +74,12 @@ static func reply_for(request: Dictionary, now: int, scope: String = "legacy") -
 	return {"target": request.target, "kind": request.kind, "issued_at": now,
 		"accepted": accepted, "data": data}
 
-static func valid_reply(request: Dictionary, reply: Variant, now: int, scope: String = "legacy") -> bool:
+static func valid_reply(request: Dictionary, reply: Variant, now: int, scope: String = "legacy", pinned: Dictionary = {}) -> bool:
 	if not reply is Dictionary:
 		return false
 	if reply.is_empty():
 		return true
-	return reply.get("issued_at") is int and reply.issued_at >= 0 and reply.issued_at <= now and reply == reply_for(request, reply.issued_at, scope)
+	return reply.get("issued_at") is int and reply.issued_at >= 0 and reply.issued_at <= now and reply == reply_for(request, reply.issued_at, scope, pinned)
 
 static func request_bytes(request: Dictionary) -> int:
 	return FRAME_BYTES + request.content.to_utf8_buffer().size() + (int(request.size) if request.kind == "UPLOAD" else 0)
@@ -100,7 +108,7 @@ static func estimated_response_bytes(request: Dictionary, partial: bool = false)
 		"UPLOAD":
 			return FRAME_BYTES
 		"WEATHER":
-			return FRAME_BYTES + WeatherReport.BYTES
+			return FRAME_BYTES + int(request.size)
 		"DOWNLOAD":
 			return FRAME_BYTES + (1 if partial else int(request.size) - int(request.offset))
 	return 0
@@ -158,10 +166,17 @@ func enqueue(request: Dictionary, now: int) -> int:
 
 # Private scheduler admission, not a local operator command. Only one
 # automatic attempt can occupy the shared bounded job register.
+static func valid_weather_payload(report: Dictionary, now: int) -> bool:
+	if report.get("size")==WeatherForecast.BYTES:
+		return WeatherForecast.valid_report(report,now)
+	if not report.get("source") is String or not report.get("issued_at") is int or report.issued_at<0 or report.issued_at>now:
+		return false
+	return report==WeatherReport.observation(report.source,report.issued_at)
+
 func enqueue_weather(report: Dictionary, now: int) -> int:
-	var request := {"kind":"WEATHER","target":report.get("source",""),"content":report.get("id",""),"size":WeatherReport.BYTES,"offset":0}
+	var request := {"kind":"WEATHER","target":report.get("source",""),"content":report.get("id",""),"size":report.get("size",0),"offset":0}
 	# Background admission never consumes the last operator queue slot.
-	if jobs.size() >= JOB_LIMIT - 1 or not valid_request(request) or report != WeatherReport.observation(request.target,WeatherReport.issued_from_id(request.target,request.content)) or report.issued_at > now:
+	if jobs.size() >= JOB_LIMIT - 1 or not valid_request(request) or not valid_weather_payload(report,now):
 		return 0
 	for job in jobs.values():
 		if job.request.kind == "WEATHER":
@@ -320,7 +335,7 @@ func restore_state(snapshot: Variant, now: int, historical: Dictionary, known: D
 			return false
 		if request.kind == "WEATHER":
 			var issued := WeatherReport.issued_from_id(request.target,request.content)
-			if weather_seen or historical[request.target].get("kind") != WeatherPackage.TARGET_KIND or job.state != "ACTIVE" or issued > job.queued_at or job.received < 0 or job.received >= request.size or (job.received > 0 and job.last_rx_at < 0):
+			if weather_seen or historical[request.target].get("kind") != WeatherPackage.TARGET_KIND or job.state != "ACTIVE" or (request.size == WeatherReport.BYTES and issued > job.queued_at) or job.received < 0 or job.received >= request.size or (job.received > 0 and job.last_rx_at < 0):
 				return false
 			weather_seen = true
 		elif request.kind == "DOWNLOAD":

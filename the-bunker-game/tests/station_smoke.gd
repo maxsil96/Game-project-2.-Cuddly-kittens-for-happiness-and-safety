@@ -5014,8 +5014,7 @@ func _test_event_weather_delivery(session: Session,target: String) -> void:
 	var now := state.scenario_seconds()
 	var plan := {"id":world.regional_weather.next_event_id(),"type":"STORM","start":now+38,
 		"direction":1,"width":200000,"speed":10000,"intensity":500,"hold":{}}
-	# Use a narrower strip so the actual legacy source at x=.82 is
-	# visited before the region end. The first early opportunity is now.
+	# The actual legacy source at x=.82 has its early opportunity now.
 	check(state.admit_weather_event(plan),"Admit event on installed real route fixture")
 	var early: Dictionary = model.observe(plan,now,target,820000,300000,"EARLY",now,true)
 	check(not early.is_empty() and world.weather_event_outbox().get(target,[]).size()==1,"Actual early event issue while disconnected")
@@ -5035,7 +5034,7 @@ func _test_event_weather_delivery(session: Session,target: String) -> void:
 				break
 		if not partial.is_empty():
 			break
-	check(not partial.is_empty() and partial.get("request",{}).get("content")==reports[0].id and not state.archive.contains(reports[0].id),"Actual 512-byte event frame is partial and not yet a DATA record")
+	check(not partial.is_empty() and partial.get("request",{}).get("content")=="" and not state.archive.contains(reports[0].id),"Actual 512-byte event frame is partial and not yet a DATA record")
 	if partial.is_empty():
 		return
 	check(world.weather_attempt_payload()==reports[0],"Remote frame carries exact issued event payload")
@@ -5080,7 +5079,7 @@ func _test_event_weather_delivery(session: Session,target: String) -> void:
 	check(delivered_error.is_empty() and delivered_copy.export_state()==delivered,"Delivered event flags and local history restore together: "+delivered_error)
 	var forged := delivered.duplicate(true)
 	forged.external_world.weather_event_reports[target][0].delivered=false
-	check(State.new(TimingFixture.new(false)).restore_candidate(forged)=="INVALID REMOTE ARCHIVE BOUNDARY","Reject locally received event marked pending remotely")
+	check(State.new(TimingFixture.new(false)).restore_candidate(forged)=="INCONSISTENT REMOTE ARCHIVE RECEIPT","Reject locally received event marked pending remotely")
 	# A later legitimate routine resumes automatic reporting without
 	# deleting local event history, even after its validity expires.
 	var horizon: int = reports[-1].valid_until

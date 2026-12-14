@@ -2437,7 +2437,7 @@ func remote_node_reading(id: String, expanded_log: bool = false) -> Dictionary:
 	for job_id in remote_services.jobs:
 		var job: Dictionary = remote_services.jobs[job_id]
 		if job.request.target == id:
-			jobs[job_id] = job.duplicate(true)
+			jobs[job_id] = RemoteServices.public_job(job)
 	for uplink in _pending:
 		var tr: Dictionary = _pending[uplink]
 		if tr.target != id or not tr.has("job_id"):

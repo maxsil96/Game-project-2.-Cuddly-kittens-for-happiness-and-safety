@@ -270,6 +270,14 @@ func retire_receipt(id: int, receipt: Dictionary) -> bool:
 	jobs.erase(id)
 	return true
 
+# In-flight event stage/identity is not received meteorological evidence.
+# Keep byte progress and service identity; publish payload only via DATA.
+static func public_job(job: Dictionary) -> Dictionary:
+	var result := job.duplicate(true)
+	if result.request.kind=="WEATHER" and result.request.size==WeatherForecast.BYTES:
+		result.request.content=""
+	return result
+
 func readings(known: Dictionary) -> Dictionary:
 	var result := {"observations": {}, "jobs": {}}
 	for target in observations:
@@ -277,7 +285,7 @@ func readings(known: Dictionary) -> Dictionary:
 			result.observations[target] = observations[target].duplicate(true)
 	for id in jobs:
 		if known.has(jobs[id].request.target):
-			result.jobs[id] = jobs[id].duplicate(true)
+			result.jobs[id] = public_job(jobs[id])
 	return result
 
 func export_state() -> Dictionary:

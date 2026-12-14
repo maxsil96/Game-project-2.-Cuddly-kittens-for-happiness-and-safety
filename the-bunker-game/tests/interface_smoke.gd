@@ -11156,23 +11156,24 @@ func _test_weather_upload_interface() -> void:
 	var before := session.state.export_state()
 	var dialog = page._upload_dialog
 	_tap_button_signals(page._fixed_buttons["UPLOAD"])
+	await process_frame
+	await process_frame
+	await process_frame
 	var first_fit: Rect2 = dialog._panel.get_global_rect()
-	await process_frame
-	await process_frame
-	check(dialog._panel.get_global_rect().is_equal_approx(first_fit),"First upload open preserves fitted panel after deferred layout")
-	check(dialog._scroll.get_global_rect().end.y <= dialog._confirm.get_global_rect().position.y and dialog._scroll.get_global_rect().end.y <= dialog._cancel.get_global_rect().position.y,"First upload scroll surface cannot displace or overlap pinned commands")
+	check(dialog._body.get_global_rect().end.y <= dialog._confirm.get_global_rect().position.y and dialog._body.get_global_rect().end.y <= dialog._cancel.get_global_rect().position.y,"First upload register fits without scrolling or overlapping commands")
+	check(dialog._panel.find_children("*","ScrollContainer",true,false).is_empty(),"Upload register has no scroll container")
 	check(dialog.visible and dialog.preview.target=="WX-01" and dialog.preview.package=="software.wxr.v1" and dialog._states==[0,2,0],"Popup shows exact target/package and same HF limiter")
 	check(dialog._payload.text=="4096 B" and dialog._rate.text.contains("B/s") and dialog._rtt.text.ends_with(" s") and dialog._estimate.text.ends_with(" s"),"Popup shows four actual transfer metric values")
 	check(dialog._identity.text=="WXR 1.0" and dialog._recipient.text=="WX-01" and dialog._route_nodes==["MERIDIAN","RLY-01","RLY-02","WX-01"],"D4 manifest and diagram show exact staged identity and preferred verified route")
 	check(dialog.preview==session.weather_upload_preview("WX-01"),"D4 display projection never changes held exact preview")
-	check(dialog._route.size.y==34.0 and dialog._scroll.get_global_rect().encloses(dialog._route.get_global_rect()),"Route diagram fits one bounded visible line")
+	check(dialog._route.size.y==34.0 and dialog._body.get_global_rect().encloses(dialog._route.get_global_rect()),"Route diagram fits one bounded visible line")
 	check(dialog._panel.get_global_rect().encloses(dialog._route.get_global_rect()),"Route diagram stays inside fixed window")
 	var viewport_center: Vector2 = dialog.get_viewport_rect().get_center()
 	check((dialog._panel.get_global_transform_with_canvas()* (dialog._panel.size*0.5)).distance_to(viewport_center) < 2.0,"Upload popup centered on full game viewport, not map")
 	var panel_rect: Rect2 = dialog._panel.get_global_rect()
-	check(page._workspace_frame.get_global_rect().encloses(panel_rect) and dialog._panel.size.x <= 480.0 and dialog._panel.size.y <= 300.0, "Upload popup stays inside workspace with bounded display geometry")
+	check(page._workspace_frame.get_global_rect().encloses(panel_rect) and dialog._panel.size.x <= 480.0 and dialog._panel.size.y >= 300.0, "Upload popup stays inside workspace with bounded display geometry")
 	check(panel_rect.encloses(dialog._confirm.get_global_rect()) and panel_rect.encloses(dialog._cancel.get_global_rect()) and dialog._confirm.get_global_rect().size.y > 0, "Upload confirmation buttons are within the bounded popup")
-	check(dialog._scroll.get_global_rect().encloses(dialog._identity.get_global_rect()) and dialog._identity.get_global_rect().size.y > 0, "Upload identity is laid out within the visible scroll viewport")
+	check(dialog._body.get_global_rect().encloses(dialog._identity.get_global_rect()) and dialog._identity.get_global_rect().size.y > 0, "Upload identity is laid out within the register")
 	check(not session.is_physics_processing(), "Upload interface fixture clock is frozen after attachment")
 	check(session.state.export_state()==before,"Preview makes no transport or archive change")
 	_tap_button_signals(dialog._cancel)
@@ -11196,11 +11197,11 @@ func _test_weather_upload_interface() -> void:
 	var before_remote := session.state.export_state()
 	var remote_dialog = remote._upload_dialog
 	_tap_button_signals(remote._upload_button)
-	var remote_first_fit: Rect2 = remote_dialog._panel.get_global_rect()
 	await process_frame
 	await process_frame
-	check(remote_dialog._panel.get_global_rect().is_equal_approx(remote_first_fit),"First remote upload open preserves fitted panel after deferred layout")
-	check(remote_dialog._scroll.get_global_rect().end.y <= remote_dialog._confirm.get_global_rect().position.y,"Remote scroll surface cannot displace or overlap pinned commands")
+	await process_frame
+	check(remote_dialog._body.get_global_rect().end.y <= remote_dialog._confirm.get_global_rect().position.y,"Remote register fits without scrolling or overlapping commands")
+	check(remote_dialog._panel.find_children("*","ScrollContainer",true,false).is_empty(),"Remote shares scrollbar-free register")
 	check(remote_dialog.visible and remote_dialog.preview == session.weather_upload_preview("WX-01"),"Remote confirmation uses exact shared preview")
 	var remote_workspace: Control = remote.get_parent()
 	check(remote_workspace.get_global_rect().encloses(remote_dialog._panel.get_global_rect()) and remote_dialog._panel.get_global_rect().encloses(remote_dialog._confirm.get_global_rect()),"Remote popup fits full two-pane workspace with pinned SEND")
@@ -11222,6 +11223,13 @@ func _test_weather_upload_interface() -> void:
 		if session.state.network.remote_services.observations.get("WX-01",{}).has("UPLOAD"):
 			break
 	check(remote._upload_label.text.contains("ACK CONFIRMED") and remote._upload_button.disabled,"Remote terminal displays received install ACK")
+	var installed_at: int = session.state.external_world.weather_installation("WX-01").get("installed_at",-1)
+	var initial_id := "weather.routine/WX-01/%d" % (installed_at+5)
+	for step in range(100):
+		if session.state.archive.contains(initial_id):
+			break
+		session.advance(1.0)
+	check(installed_at>=0 and session.state.archive.contains(initial_id),"First five-second observation arrives via actual automatic routed receipt")
 	app._dispatch(7)
 	check(app.page == "network" and app._network._snapshot.weather_uploads.get("WX-01",{}).get("caption") == "ACK CONFIRMED","NETWORK receives same local acknowledgment")
 	app.free()

@@ -378,7 +378,7 @@ func remote_service_reply(request: Dictionary, now: int) -> Dictionary:
 		# returns the same committed capability without restarting it.
 		if not _weather_installations.has(request.target):
 			_weather_installations[request.target] = {"package": WeatherPackage.ID, "installed_at": now}
-			var due := now + WeatherReport.INTERVAL
+			var due := WeatherReport.next_deadline(now,now)
 			if _weather_next_due < 0 or due < _weather_next_due:
 				_weather_next_due = due
 	return RemoteServices.reply_for(request, now, repository_scope())
@@ -481,7 +481,7 @@ func advance_weather_reports(now: int) -> void:
 	_weather_next_due = -1
 	for source in sources:
 		var installed: int = _weather_installations[source].installed_at
-		if now >= installed + WeatherReport.INTERVAL and posmod(now-installed,WeatherReport.INTERVAL) == 0:
+		if WeatherReport.is_due(installed,now):
 			# Provisional actual remote operational prerequisite. Local route,
 			# ACK knowledge and Meridian radio/power state are irrelevant.
 			# Only actual operational cadence can issue a new all-clear.

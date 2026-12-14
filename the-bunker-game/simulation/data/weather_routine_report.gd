@@ -3,6 +3,7 @@ extends RefCounted
 ## truth enters this definition. Pure integer sample anchors make retry/restore
 ## independent of call order and rendering.
 const INTERVAL := 180
+const INITIAL_DELAY := 5
 const VALID_SECONDS := 360
 const BYTES := 256
 const PREFIX := "weather.routine/"
@@ -41,11 +42,19 @@ static func valid_observation(value: Variant, source: String, installed_at: int,
 	if not value is Dictionary or not value.get("issued_at") is int:
 		return false
 	var issued: int = value.issued_at
-	if issued < installed_at + INTERVAL or issued > now or posmod(issued - installed_at,INTERVAL) != 0:
+	if issued > now or not is_due(installed_at,issued):
 		return false
 	return value == observation(source,issued)
 
+# One initial opportunity, then the original installation-anchored cadence.
+# Existing saved regular observations remain valid; no new persisted timer.
+static func is_due(installed_at: int, now: int) -> bool:
+	var elapsed := now-installed_at
+	return elapsed == INITIAL_DELAY or (elapsed >= INTERVAL and posmod(elapsed,INTERVAL) == 0)
+
 static func next_deadline(installed_at: int, now: int) -> int:
+	if now < installed_at+INITIAL_DELAY:
+		return installed_at+INITIAL_DELAY
 	return now + INTERVAL - posmod(now - installed_at,INTERVAL)
 
 # Strict identity parser; this does not assert an observation was issued.

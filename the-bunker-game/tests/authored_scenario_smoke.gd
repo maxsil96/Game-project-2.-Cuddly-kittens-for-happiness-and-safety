@@ -1075,7 +1075,7 @@ func _test_regional_weather_owner() -> void:
 	var observing := Infrastructure.new(Catalogue.new(true),null,manifest)
 	var request := {"kind":"UPLOAD","target":"WX-HIDDEN","content":"software.wxr.v1","size":4096,"offset":0}
 	check(observing.remote_service_reply(request,start).get("accepted",false),"Fixture seeds actual reporting installation")
-	var due := start+WeatherReport.INTERVAL
+	var due := start+WeatherReport.INITIAL_DELAY
 	var active := {"id":observing.regional_weather.next_event_id(),"type":"STORM","start":due-5,
 		"direction":1,"width":200000,"speed":100000,"intensity":500,
 		"hold":{"distance":500000,"seconds":10,"dissipate":true}}
@@ -1083,9 +1083,9 @@ func _test_regional_weather_owner() -> void:
 	observing.regional_weather.advance_to(due)
 	observing.advance_weather_reports(due)
 	check(observing.regional_weather.is_exposed("WX-HIDDEN") and not observing.has_weather_reports(),"Exposure at report deadline suppresses contradictory fresh routine all-clear")
-	observing.regional_weather.advance_to(due+WeatherReport.INTERVAL)
-	observing.advance_weather_reports(due+WeatherReport.INTERVAL)
-	check(observing.weather_outbox().get("WX-HIDDEN",{})==WeatherReport.observation("WX-HIDDEN",due+WeatherReport.INTERVAL),"Clearance resumes original routine cadence without retroactive report")
+	observing.regional_weather.advance_to(start+WeatherReport.INTERVAL)
+	observing.advance_weather_reports(start+WeatherReport.INTERVAL)
+	check(observing.weather_outbox().get("WX-HIDDEN",{})==WeatherReport.observation("WX-HIDDEN",start+WeatherReport.INTERVAL),"Clearance resumes original routine cadence without retroactive report")
 
 
 # Run against both the compiled draft and committed scenario CI inputs.

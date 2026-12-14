@@ -11,7 +11,8 @@ const MAX_INTERMEDIATE_NODES := 6
 var palette_id: String
 var preview: Dictionary = {}
 var _panel: Panel
-var _scroll: ScrollContainer
+var _body: VBoxContainer
+var _fit_pending := false
 var _identity: Label
 var _recipient: Label
 var _name: Label
@@ -146,8 +147,8 @@ func _ready() -> void:
 	_panel.clip_contents = true
 	_panel.add_theme_stylebox_override("panel",_flat_style("background","border_bright"))
 	add_child(_panel)
-	# D4 is a software window. Fixed non-container frame geometry preserves
-	# the first-open correction; only the inner register can scroll.
+	# Non-container outer frame prevents deferred label minimums from
+	# moving the footer. The complete compact register fits without scrolling.
 	var header := PanelContainer.new()
 	header.add_theme_stylebox_override("panel",_flat_style("panel_alt","border"))
 	_panel.add_child(header)
@@ -172,23 +173,10 @@ func _ready() -> void:
 	ready.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
 	ready.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
 
-	_scroll = ScrollContainer.new()
-	_scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
-	_scroll.vertical_scroll_mode = ScrollContainer.SCROLL_MODE_RESERVE
-	_scroll.add_theme_constant_override("scrollbar_h_separation",3)
-	_panel.add_child(_scroll)
-	_scroll.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
-	_scroll.offset_left = 10
-	_scroll.offset_right = -5
-	_scroll.offset_top = 34
-	_scroll.offset_bottom = -34
-	var bar := _scroll.get_v_scroll_bar()
-	bar.custom_minimum_size.x = 8
-	for state in ["scroll","scroll_focus","grabber","grabber_highlight","grabber_pressed"]:
-		var track: bool = state in ["scroll","scroll_focus"]
-		var fill := "background" if track else ("border_bright" if state == "grabber" else "accent")
-		bar.add_theme_stylebox_override(state,_flat_style(fill,"border"))
-	var body := _stack(_scroll,5)
+	_body = _stack(_panel,5)
+	_body.position = Vector2(10,34)
+	_body.minimum_size_changed.connect(_schedule_content_fit)
+	var body := _body
 	var manifest := HBoxContainer.new()
 	manifest.add_theme_constant_override("separation",4)
 	body.add_child(manifest)
@@ -286,7 +274,7 @@ func present(value: Dictionary) -> void:
 	_confirm.set_command_binding(["upload",preview])
 	_cancel.set_command_binding(["cancel_upload",preview.target,preview.package])
 	show()
-	_scroll.set_deferred("scroll_vertical",0)
+	_schedule_content_fit()
 
 func close() -> void:
 	_confirm.cancel_command_press()
@@ -295,6 +283,17 @@ func close() -> void:
 	_cancel.set_command_binding([])
 	preview.clear()
 	hide()
+
+func _schedule_content_fit() -> void:
+	if _fit_pending or not visible:
+		return
+	_fit_pending = true
+	_refit_content.call_deferred()
+
+func _refit_content() -> void:
+	_fit_pending = false
+	if visible:
+		fit(size)
 
 func fit(workspace: Vector2) -> void:
 	size = workspace
@@ -306,11 +305,21 @@ func fit(workspace: Vector2) -> void:
 	var center := get_global_transform_with_canvas().affine_inverse() * get_viewport_rect().get_center()
 	center = center.clamp(Vector2.ZERO,workspace)
 	var half_room := center.min(workspace-center)-Vector2.ONE*EDGE_CLEARANCE
-	var extent := DESIGN_EXTENT.min((half_room*2.0).max(Vector2.ZERO))
-	# An exceptionally small or offset host still gets a bounded panel.
-	if extent.x < 160.0 or extent.y < 120.0:
-		extent = DESIGN_EXTENT.min((workspace-Vector2.ONE*EDGE_CLEARANCE*2.0).max(Vector2.ZERO))
-		center = workspace*0.5
-	# Never measure wrapped label heights at the old (possibly zero) width.
+	var available := (workspace-Vector2.ONE*EDGE_CLEARANCE*2.0).max(Vector2.ZERO)
+	var symmetric := (half_room*2.0).max(Vector2.ZERO)
+	var width := minf(DESIGN_EXTENT.x,available.x)
+	# Set the body width before measuring; deferred minimum changes trigger
+	# a coalesced refit. Only real content/layout changes request another fit.
+	_body.size.x = maxf(0.0,width-20.0)
+	var body_height := _body.get_combined_minimum_size().y
+	_body.size.y = body_height
+	var height := minf(maxf(DESIGN_EXTENT.y,body_height+68.0),available.y)
+	var extent := Vector2(width,height)
+	# Prefer exact viewport centering. If content exceeds symmetric room,
+	# use remaining workspace before clipping or covering MFD commands.
+	if extent.x > symmetric.x or extent.y > symmetric.y:
+		var low := extent*0.5+Vector2.ONE*EDGE_CLEARANCE
+		var high := workspace-low
+		center = center.clamp(low,high.max(low))
 	_panel.size = extent
 	_panel.position = center-extent*0.5

@@ -4752,7 +4752,7 @@ func _test_weather_routine_producer() -> void:
 		return
 	for step in range(160):
 		session.advance(1.0)
-		if not state.network.remote_services.jobs.has(upload.job_id):
+		if not state.external_world.weather_installation(target).is_empty():
 			break
 	var installation := state.external_world.weather_installation(target)
 	check(not installation.is_empty() and not state.external_world.has_weather_reports(),"Installation starts cadence without immediate fabricated observation")
@@ -4760,12 +4760,19 @@ func _test_weather_routine_producer() -> void:
 		session.free()
 		return
 	check(session.hf_command("disconnect").accepted,"Routine production independent of local connectivity")
-	var first_due: int = installation.installed_at + report_model.INTERVAL
+	var first_due: int = installation.installed_at + report_model.INITIAL_DELAY
+	var before_due := state.export_state()
+	var pending_copy := State.new(TimingFixture.new(false))
+	var pending_error := pending_copy.restore_candidate(before_due)
+	check(pending_error.is_empty(),"Initial report deadline reconstructs before issue: "+pending_error)
 	session.advance(float(first_due-state.scenario_seconds()-1))
 	check(not state.external_world.has_weather_reports(),"No premature report before exact scheduled boundary")
 	session.advance(1.0)
 	var first: Dictionary = state.external_world.weather_outbox().get(target,{})
-	check(first == report_model.observation(target,first_due),"First observation uses immutable deterministic source and issue identity")
+	check(first == report_model.observation(target,first_due),"First observation issued exactly five seconds after actual installation")
+	if pending_error.is_empty():
+		pending_copy.advance(5.0)
+		check(pending_copy.export_state()==state.export_state(),"Restore before initial deadline reproduces first observation exactly")
 	check(not state.archive.contains(first.get("id","")),"Producer cannot inject DATA receipt")
 	var before := state.export_state()
 	var detached := state.external_world.weather_outbox()
@@ -4778,10 +4785,11 @@ func _test_weather_routine_producer() -> void:
 	if malformed.external_world.weather_reports.has(target):
 		malformed.external_world.weather_reports[target].fields["TEMPERATURE C"] = 999.0
 		check(State.new(TimingFixture.new(false)).restore_candidate(malformed) == "INVALID EXTERNAL WORLD","Reject forged deterministic observation")
-	var second_due: int = first_due + report_model.INTERVAL
-	session.advance(float(report_model.INTERVAL))
+	var second_due: int = installation.installed_at + report_model.INTERVAL
+	var until_second: int = second_due-first_due
+	session.advance(float(until_second))
 	if error.is_empty():
-		for step in range(report_model.INTERVAL):
+		for step in range(until_second):
 			restored.advance(1.0)
 		check(restored.export_state() == state.export_state(),"Bulk and partitioned restored cadence agree")
 	var second: Dictionary = state.external_world.weather_outbox().get(target,{})
@@ -4898,11 +4906,20 @@ func _test_weather_multi_source_contention() -> void:
 	check(crowded.enqueue_weather(model.observation("WX-01",due),due)==0,"Background job cannot consume final operator slot")
 	check(crowded.enqueue(crowded.prepare("DISCOVER","LAST-OP"),due)>0,"Final slot remains available to operator")
 
-	# Warm real path evidence immediately before the first report. The
-	# automatic verifier may already occupy the native slot: do not require
-	# an idle post-dispatch reading or disable ordinary verification.
+	# Deliberately miss the initial opportunity at both sources to retain
+	# the simultaneous periodic-contention workload. No recovery backfill.
+	for source in ["WX-02","WX-01"]:
+		check(world.set_receiver(source,false),"Suspend source for initial opportunity")
+	for step in range(model.INITIAL_DELAY):
+		now += 1
+		world.advance_weather_reports(now)
+		router.advance_interval(now,links)
+	check(not world.has_weather_reports(),"Unavailable installation misses initial five-second opportunity")
+	for source in ["WX-02","WX-01"]:
+		check(world.set_receiver(source,true),"Recover source before periodic deadline")
+	# Warm real path evidence before the first periodic report.
 	var ready := false
-	for step in range(179):
+	for step in range(179-model.INITIAL_DELAY):
 		now += 1
 		world.advance_weather_reports(now)
 		router.advance_interval(now,links)

@@ -399,6 +399,8 @@ func admit_weather_event(plan: Dictionary, now: int) -> bool:
 func advance_regional_weather(now: int) -> void:
 	if regional_weather.has_due(now):
 		regional_weather.advance_to(now,_commit_event_observation)
+	if regional_weather.generation_due(now):
+		regional_weather.advance_generation(now,_commit_event_observation)
 
 func _commit_event_observation(plan: Dictionary, admitted_at: int, source: String, x: int, meridian_x: int, stage: String, now: int) -> void:
 	if not _weather_installations.has(source) or int(_weather_installations[source].installed_at) > now or not receiver_available(source):

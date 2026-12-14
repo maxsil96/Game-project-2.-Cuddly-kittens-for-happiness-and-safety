@@ -27,6 +27,10 @@ func _init(scenario_fixture: RefCounted = null, starting_library: bool = false, 
 	# candidates remain unseeded. Loading replaces the archive exactly.
 	if starting_library:
 		state.archive.provision_starting_library(state.scenario_seconds())
+		# Fresh commissioned gameplay only. Raw station/test composition
+		# remains scripted; restore adopts the saved generation anchor.
+		if not _save_manifest.is_empty():
+			state.external_world.regional_weather.enable_generation(state.scenario_seconds())
 
 func _physics_process(delta: float) -> void:
 	advance_realtime(delta)

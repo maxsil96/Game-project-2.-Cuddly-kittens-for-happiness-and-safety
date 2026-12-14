@@ -183,6 +183,18 @@ class ForwardingReviewFixture extends RefCounted:
 			_edge(result, pair[0], pair[1])
 		return result
 
+# Minimal continuous ground topology for application scheduler contention.
+# No production route/catalogue or physical weather effects are changed.
+class WeatherContentionFixture extends RefCounted:
+	func augment_directory(directory: Dictionary) -> Dictionary:
+		var nodes := {"RLY-01":directory.nodes["RLY-01"].duplicate(true),
+			"WX-01":directory.nodes["WX-01"].duplicate(true),
+			"WX-02":directory.nodes["WX-01"].duplicate(true)}
+		nodes["WX-02"].position = Vector2(0.1,0.4)
+		var edges := {"WX-A":{"a":"RLY-01","b":"WX-01","rate":96,"latency":1,"windows":[]},
+			"WX-B":{"a":"RLY-01","b":"WX-02","rate":96,"latency":1,"windows":[]}}
+		return {"nodes":nodes,"edges":edges}
+
 func _initialize() -> void:
 	call_deferred("_run")
 
@@ -278,6 +290,7 @@ func _run() -> void:
 	_test_weather_upload()
 	_test_weather_upload_recovery()
 	_test_weather_routine_producer()
+	_test_weather_multi_source_contention()
 	_test_shared_route_capacity()
 	_test_route_scheduling()
 	_test_routed_reply_timing()
@@ -4852,3 +4865,120 @@ func _test_weather_routine_producer() -> void:
 	var complete_error := complete_copy.restore_candidate(complete)
 	check(complete_error.is_empty() and complete_copy.export_state() == complete,"Retained stale routine restores exactly: "+complete_error)
 	session.free()
+
+
+# Isolate the actual shared transport scheduler with two reporting sites.
+# Only installation/configuration completion boundaries are seeded; every
+# verification, manual exchange and weather transfer uses real byte timing.
+func _test_weather_multi_source_contention() -> void:
+	var model = preload("res://simulation/data/weather_routine_report.gd")
+	var archive = preload("res://simulation/data/data_archive.gd").new()
+	var fixture := WeatherContentionFixture.new()
+	var world := Infrastructure.new(null,fixture)
+	var router := NetworkRouter.new(world,null,fixture)
+	var start := 259200
+	var now := start
+	var links: Array[Dictionary] = [_fixture_link("HF-01","RLY-01",96)]
+	router.refresh_local(now,links)
+	_fixture_bindings(router,links)
+	_seed_network_edges(router,world,["WX-A","WX-B"],now)
+	for source in ["WX-02","WX-01"]:
+		var request := {"kind":"UPLOAD","target":source,"content":"software.wxr.v1","size":4096,"offset":0}
+		check(world.remote_service_reply(request,start).get("accepted",false),"Seed actual installed weather owner for "+source)
+	# Exercise the ledger admission guard independently of physical routes.
+	var crowded := RemoteServices.new()
+	for i in range(RemoteServices.JOB_LIMIT-1):
+		check(crowded.enqueue(crowded.prepare("DISCOVER","OP-%d"%i),now)>0,"Fill operator queue fixture")
+	var due := start + 180
+	check(crowded.enqueue_weather(model.observation("WX-01",due),due)==0,"Background job cannot consume final operator slot")
+	check(crowded.enqueue(crowded.prepare("DISCOVER","LAST-OP"),due)>0,"Final slot remains available to operator")
+
+	# Warm real path evidence. Find a free interval near the first report so
+	# a manual job can be deliberately queued on a busy processor.
+	var ready := false
+	for step in range(175):
+		now += 1
+		world.advance_weather_reports(now)
+		router.advance_interval(now,links)
+		if now >= start+145 and router.pending_exchange_readings().is_empty() and router.readings().nodes["WX-01"].status=="REACHABLE" and router.readings().nodes["WX-02"].status=="REACHABLE":
+			ready = true
+			break
+	check(ready,"Both weather paths are verified with a free native slot")
+	if not ready:
+		return
+	links[0].busy = true
+	router.refresh_local(now,links)
+	var manual := router.request_remote("DISCOVER","WX-02")
+	check(manual.id>0 and router.remote_services.jobs.get(manual.id,{}).get("state")=="QUEUED","Operator application intent waits for busy native processor")
+	if manual.id<=0:
+		return
+	while now < due:
+		now += 1
+		world.advance_weather_reports(now)
+		if now == due:
+			links[0].busy = false
+		router.advance_interval(now,links)
+	check(world.weather_outbox().size()==2,"Both sources issue at the same deadline")
+	check(router.remote_services.jobs.get(manual.id,{}).get("state")=="ACTIVE" and not world.weather_attempt_active(),"Manual queued job claims newly free slot before simultaneous weather work")
+
+	# Wait for the first background dispatch. Equal issue timestamps must
+	# choose stable source identity, independent of reverse installation order.
+	var first_job: Dictionary = {}
+	for step in range(70):
+		now += 1
+		world.advance_weather_reports(now)
+		router.advance_interval(now,links)
+		for job in router.remote_services.jobs.values():
+			if job.request.kind=="WEATHER":
+				first_job = job.duplicate(true)
+				break
+		if not first_job.is_empty():
+			break
+	var first: Dictionary = model.observation("WX-01",due)
+	check(first_job.get("request",{}).get("content")==first.id and world.weather_attempt_matches("WX-01",first.id),"Equal issue order is stable; manual completes before background dispatch")
+	if first_job.is_empty():
+		return
+
+	# Hold the actual local processor busy across the next observation
+	# boundary. The old exchange stays immutable while both outboxes update.
+	links[0].busy = true
+	var next_due := due+180
+	while now < next_due:
+		now += 1
+		world.advance_weather_reports(now)
+		router.advance_interval(now,links)
+		check(router.remote_services.completed_receipts().is_empty(),"Busy processor cannot manufacture a receipt")
+	var newer: Dictionary = model.observation("WX-01",next_due)
+	var other: Dictionary = model.observation("WX-02",next_due)
+	check(world.weather_outbox().get("WX-01",{})==newer and world.weather_outbox().get("WX-02",{})==other and world.weather_attempt_matches("WX-01",first.id),"New observations supersede only the two outboxes, not the old pinned transfer")
+	links[0].busy = false
+	var received: Array[String] = []
+	for step in range(160):
+		now += 1
+		world.advance_weather_reports(now)
+		router.advance_interval(now,links)
+		var traffic := router.interval_bytes()
+		var native: Dictionary = traffic.get("HF-01",{})
+		check(int(native.get("tx",0))+int(native.get("rx",0))<=96,"Weather/manual exchanges share native byte grant")
+		var edge_bytes: Dictionary = router.readings().edge_bytes_last_interval
+		check(int(edge_bytes.get("WX-A",0))<=96 and int(edge_bytes.get("WX-B",0))<=96,"Weather exchanges respect physical edge grants")
+		var active_count := 0
+		for job in router.remote_services.jobs.values():
+			if job.request.kind=="WEATHER":
+				active_count += 1
+		check(active_count<=1,"Only one automatic report occupies the shared job ledger")
+		var receipts := router.remote_services.completed_receipts()
+		for id in receipts:
+			var receipt: Dictionary = receipts[id]
+			check(archive.commit_weather_receipt(receipt,now),"Actual complete automatic receipt enters archive")
+			check(world.finish_weather_attempt(receipt.source,receipt.id,true),"Retire exact pinned observation")
+			check(router.remote_services.retire_receipt(id,receipt),"Retire exact completed shared job")
+			received.append(receipt.id)
+			if received.size()==1:
+				check(receipt.id==first.id and receipt.fields==first.fields and world.weather_outbox().get("WX-01",{})==newer,"Old in-flight receipt arrives unchanged without erasing its replacement")
+		if received.size()>=3:
+			break
+	check(received==[first.id,newer.id,other.id],"Both sources receive bounded deterministic service without duplicate or superseded backlog")
+	var retained: Dictionary = archive.weather_records()
+	check(retained.size()==2 and retained.get("WX-01",{}).get("id")==newer.id and retained.get("WX-02",{}).get("id")==other.id,"DATA independently retains latest received observation per source")
+	check(archive.unread_count()==0 and not world.has_weather_reports() and not world.weather_attempt_active(),"Multi-source completion retires remote work without unread inflation")

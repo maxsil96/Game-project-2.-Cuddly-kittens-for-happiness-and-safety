@@ -160,7 +160,8 @@ func enqueue(request: Dictionary, now: int) -> int:
 # automatic attempt can occupy the shared bounded job register.
 func enqueue_weather(report: Dictionary, now: int) -> int:
 	var request := {"kind":"WEATHER","target":report.get("source",""),"content":report.get("id",""),"size":WeatherReport.BYTES,"offset":0}
-	if jobs.size() >= JOB_LIMIT or not valid_request(request) or report != WeatherReport.observation(request.target,WeatherReport.issued_from_id(request.target,request.content)) or report.issued_at > now:
+	# Background admission never consumes the last operator queue slot.
+	if jobs.size() >= JOB_LIMIT - 1 or not valid_request(request) or report != WeatherReport.observation(request.target,WeatherReport.issued_from_id(request.target,request.content)) or report.issued_at > now:
 		return 0
 	for job in jobs.values():
 		if job.request.kind == "WEATHER":

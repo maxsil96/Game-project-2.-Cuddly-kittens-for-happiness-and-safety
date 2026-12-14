@@ -1703,7 +1703,7 @@ func _schedule_remote() -> void:
 # ranking. A cheap gate limits offline attempts to every five seconds;
 # there is no scan of unrelated nodes or new route probing.
 func _schedule_weather() -> void:
-	if not _world.has_weather_reports() or _world.weather_attempt_active() or _now % WEATHER_DISPATCH_PERIOD != 0 or remote_services.jobs.size() >= RemoteServices.JOB_LIMIT:
+	if not _world.has_weather_reports() or _world.weather_attempt_active() or _now % WEATHER_DISPATCH_PERIOD != 0 or remote_services.jobs.size() >= RemoteServices.JOB_LIMIT - 1:
 		return
 	var free := false
 	for link in _uplinks:

@@ -67,6 +67,16 @@ var _pane_keys: Dictionary = {}
 var _library_scroll_context: Array = []
 var _category_unread: Dictionary = {}
 var _generated_rows: Array[Button] = []
+var _generated_arrows: Array[CommandButton] = []
+# Presentation only: one newest routine report per source, with an
+# independently expandable history. Reader/receipt ownership is unchanged.
+var _expanded_facilities: Dictionary = {}
+var _facility_records: Dictionary = {}
+var _facility_heads: Dictionary = {}
+var _facility_row_meta: Dictionary = {}
+var _generated_projection: Array[Dictionary] = []
+var _generated_projection_indices: Dictionary = {}
+var _generated_projection_version := 0
 var _generated_open: CommandButton
 var _generated_prev: CommandButton
 var _generated_next: CommandButton
@@ -180,6 +190,9 @@ func _init(palette: String, position: Dictionary = {}, view_id: String = "", sof
 	generated_id = position.get("generated_id", "")
 	library_id = position.get("library_id", "")
 	generated_page = maxi(0, int(position.get("generated_page", 0)))
+	for source in position.get("expanded_facilities", []):
+		if source is String and not source.is_empty():
+			_expanded_facilities[source] = true
 	library_page = maxi(0, int(position.get("library_page", 0)))
 	newest_first = position.get("newest_first", true)
 	workspace = "SOFTWARE" if software else "ARCHIVE"
@@ -354,6 +367,22 @@ func _build_archive() -> void:
 		_style_record_surface(row)
 		row.draw.connect(_draw_generated_row.bind(row))
 		_generated_rows.append(row)
+		# Independent native child hit surface; no extra layout row or
+		# replacement of the retained record button. STOP consumes the tap.
+		var arrow := CommandButton.new()
+		arrow.focus_mode = Control.FOCUS_NONE
+		arrow.mouse_filter = Control.MOUSE_FILTER_STOP
+		row.add_child(arrow)
+		arrow.set_anchors_and_offsets_preset(Control.PRESET_RIGHT_WIDE)
+		arrow.offset_left = -27
+		arrow.offset_right = -2
+		arrow.offset_top = 2
+		arrow.offset_bottom = -2
+		_style_record_surface(arrow)
+		arrow.draw.connect(_draw_facility_arrow.bind(arrow))
+		arrow.command_pressed.connect(_toggle_facility_history.bind(arrow))
+		arrow.hide()
+		_generated_arrows.append(arrow)
 	var generated_actions := HBoxContainer.new()
 	generated_actions.mouse_filter = Control.MOUSE_FILTER_PASS
 	left.add_child(generated_actions)
@@ -586,13 +615,40 @@ func _draw_file_face(button: Button) -> void:
 	if not button.disabled:
 		_draw_record_surface(button)
 
+func _draw_facility_arrow(arrow: Button) -> void:
+	var color := Palettes.color(palette_id,"accent" if arrow.is_hovered() or arrow.is_pressed() else "text")
+	if arrow.is_hovered() or arrow.is_pressed():
+		arrow.draw_rect(Rect2(Vector2.ZERO,arrow.size),Palettes.color(palette_id,"active_bg"))
+	arrow.draw_line(Vector2(0,5),Vector2(0,arrow.size.y-5),Palettes.color(palette_id,"border"))
+	var center := arrow.size*0.5
+	if bool(arrow.get_meta("expanded",false)):
+		arrow.draw_polyline(PackedVector2Array([center+Vector2(-5,-2),center+Vector2(0,3),center+Vector2(5,-2)]),color,1.5,true)
+	else:
+		arrow.draw_polyline(PackedVector2Array([center+Vector2(-2,-5),center+Vector2(3,0),center+Vector2(-2,5)]),color,1.5,true)
+
 func _generated_display(record: Dictionary) -> Dictionary:
 	if record.is_empty():
 		return {}
 	var issued: bool = int(record.issued_at) >= 0
-	return {"title": record.title, "unread": not record.routine and not record.read,
+	var result := {"title": record.title, "unread": not record.routine and not record.read,
 		"issued": issued, "stamp": _stamp(record.issued_at if issued else record.received_at),
 		"detail": "%s / %s%s" % [record.source, record.category, " / SAMPLE" if record.sample else ""]}
+	var group: Dictionary = _facility_row_meta.get(record.id,{})
+	if not group.is_empty():
+		var caption: String = record.title
+		var prefix: String = record.source + " / "
+		if caption.begins_with(prefix):
+			caption=caption.substr(prefix.length())
+		# The event identity is already received evidence in this exact
+		# record ID. Make successive storms distinguishable in the index.
+		if record.id.begins_with("weather.event-report/weather.event/"):
+			caption += " / E" + record.id.get_slice("/",2)
+		result["facility"]=record.source
+		result["history"]=group.history
+		result["arrow"]=not group.history and int(group.count)>1
+		result["title"]=caption
+		result["detail"]=caption if not group.history else record.category
+	return result
 
 func _draw_generated_row(button: Button) -> void:
 	var record: Dictionary = button.get_meta("generated_display", {})
@@ -605,6 +661,20 @@ func _draw_generated_row(button: Button) -> void:
 	if unread and not selected:
 		button.draw_rect(Rect2(3, 7, 4, 4), Palettes.color(palette_id, "accent"))
 	var y := (button.size.y - 31) * 0.5
+	if record.has("facility"):
+		var history: bool = record.history
+		var end_x := button.size.x - (29.0 if record.arrow else 0.0)
+		var left := 23.0 if history else 10.0
+		if history:
+			var branch_color := Palettes.color(palette_id,"border_bright")
+			button.draw_line(Vector2(12,0),Vector2(12,y+11),branch_color)
+			button.draw_line(Vector2(12,y+11),Vector2(19,y+11),branch_color)
+		var title: String = record.title if history else record.facility
+		button.draw_string(font,Vector2(left,y+13),title,HORIZONTAL_ALIGNMENT_LEFT,maxf(0,end_x-left-80),REGISTER_TITLE_FONT_SIZE if history else 15,Palettes.color(palette_id,"text_bright" if not history or selected else "text"))
+		button.draw_string(font,Vector2(end_x-79,y+13),record.stamp,HORIZONTAL_ALIGNMENT_RIGHT,76,REGISTER_DETAIL_FONT_SIZE,Palettes.color(palette_id,"text"))
+		button.draw_string(font,Vector2(left,y+27),record.detail,HORIZONTAL_ALIGNMENT_LEFT,maxf(0,end_x-left-56),REGISTER_DETAIL_FONT_SIZE,Palettes.color(palette_id,"muted"))
+		button.draw_string(font,Vector2(end_x-54,y+27),"ISSUED" if record.issued else "RECEIVED",HORIZONTAL_ALIGNMENT_RIGHT,51,REGISTER_DETAIL_FONT_SIZE,Palettes.color(palette_id,"muted"))
+		return
 	var issued: bool = record.issued
 	var stamp: String = record.stamp
 	button.draw_string(font, Vector2(10, y + 13), record.title, HORIZONTAL_ALIGNMENT_LEFT, maxf(0, button.size.x - 91), REGISTER_TITLE_FONT_SIZE, Palettes.color(palette_id, "text_bright" if unread or selected else "text"))
@@ -1086,18 +1156,97 @@ func _index_publication() -> void:
 		_generated = generated
 		_generated_version += 1
 		_generated_indices = _build_indices(_generated)
+		_rebuild_generated_projection()
 	for name in FILTERS:
 		if not _groups.has(name) or groups[name] != _groups[name]:
 			_groups[name] = groups[name]
 			_group_versions[name] = int(_group_versions.get(name, 0)) + 1
 	_header_caption = "TOTAL %02d   UNREAD %02d" % [_records.size(), _unread_total]
 
+static func _report_time(record: Dictionary) -> int:
+	return int(record.issued_at) if int(record.issued_at)>=0 else int(record.received_at)
+
+static func _report_newer(a: Dictionary,b: Dictionary) -> bool:
+	var at := _report_time(a)
+	var bt := _report_time(b)
+	if at!=bt:
+		return at>bt
+	if a.received_at!=b.received_at:
+		return a.received_at>b.received_at
+	return a.id<b.id
+
+func _rebuild_generated_projection() -> void:
+	_facility_records.clear()
+	_facility_heads.clear()
+	_facility_row_meta.clear()
+	var heads: Array[Dictionary] = []
+	for record in _generated:
+		# Group automated (routine) live reports only. Explicit local
+		# samples and manually acquired durable reports remain independent.
+		if not record.routine or record.sample or String(record.source).is_empty():
+			heads.append(record)
+			continue
+		var group: Array = _facility_records.get(record.source,[])
+		group.append(record)
+		_facility_records[record.source]=group
+	for source in _facility_records:
+		var group: Array = _facility_records[source]
+		group.sort_custom(_report_newer)
+		var head: Dictionary = group[0]
+		heads.append(head)
+		for i in range(group.size()):
+			var report: Dictionary = group[i]
+			_facility_heads[report.id]=head.id
+			_facility_row_meta[report.id]={"history":i>0,"count":group.size()}
+	# Preserve the original received ordering for standalone documents;
+	# facility headings are ordered by the issue time of their latest report.
+	heads.sort_custom(func(a: Dictionary,b: Dictionary) -> bool:
+		var at: int = _report_time(a) if _facility_heads.has(a.id) else int(a.received_at)
+		var bt: int = _report_time(b) if _facility_heads.has(b.id) else int(b.received_at)
+		return at>bt if at!=bt else (a.received_at>b.received_at if a.received_at!=b.received_at else a.id<b.id))
+	for source in _expanded_facilities.keys():
+		if not _facility_records.has(source) or _facility_records[source].size()<2:
+			_expanded_facilities.erase(source)
+	_generated_projection=[]
+	for head in heads:
+		_generated_projection.append(head)
+		if _facility_heads.has(head.id) and _expanded_facilities.has(head.source):
+			var group: Array = _facility_records[head.source]
+			for i in range(1,group.size()):
+				_generated_projection.append(group[i])
+	_generated_projection_indices=_build_indices(_generated_projection)
+	_generated_projection_version+=1
+
+func _toggle_facility_history(arrow: CommandButton) -> void:
+	var source: String = arrow.get_meta("facility","")
+	if source.is_empty() or not _facility_records.has(source) or _facility_records[source].size()<2:
+		return
+	var group: Array = _facility_records[source]
+	var head: Dictionary = group[0]
+	# Anchor the clicked heading in the fixed seven-row page. Reader
+	# identity and its read state do not change on expand/collapse.
+	if _expanded_facilities.has(source):
+		_expanded_facilities.erase(source)
+	else:
+		_expanded_facilities[source]=true
+	_rebuild_generated_projection()
+	generated_page=floori(int(_generated_projection_indices.get(head.id,0))/float(ROWS))
+	_reset_double_click()
+	_sync_register(false)
+
+func _reveal_generated_record(id: String) -> void:
+	if not _facility_heads.has(id) or _generated_projection_indices.has(id):
+		return
+	var source: String = _records_by_id[id].source
+	_expanded_facilities[source]=true
+	_rebuild_generated_projection()
+
 func position() -> Dictionary:
 	if workspace == "SOFTWARE":
 		return _software.snapshot()
 	return {"category": category, "pane": active_pane, "generated_id": generated_id,
 		"library_id": library_id, "generated_page": generated_page, "library_page": library_page,
-		"newest_first": newest_first, "expanded": reader_expanded,
+		"newest_first": newest_first, "expanded": reader_expanded, "expanded_facilities": _expanded_facilities.keys(),
 		"browser_scroll": _browser_scroll.scroll_vertical if is_instance_valid(_browser_scroll) else _initial_browser_scroll,
 		"scroll": _viewer_scroll.scroll_vertical if is_instance_valid(_viewer_scroll) else 0}
 
@@ -1304,19 +1453,19 @@ func _sync_categories() -> void:
 		if labels[1].get_theme_color("font_color") != color:
 			labels[1].add_theme_color_override("font_color", color)
 
-func _sync_register() -> void:
+func _sync_register(follow_selection: bool = true) -> void:
 	_sync_reader_origin()
 	_sync_header_counts()
 	_sync_categories()
 	_sync_visible()
-	generated_page = _sync_pane("generated", _generated, _generated_rows, generated_page, _generated_prev, _generated_next, _generated_open)
-	_set_label_text(_generated_summary, "%02d GENERATED REPORTS" % _generated.size())
-	_set_label_text(_generated_page_label, "%02d / %02d" % [generated_page + 1, maxi(1, ceili(float(_generated.size()) / ROWS))])
+	generated_page = _sync_pane("generated", _generated_projection, _generated_rows, generated_page, _generated_prev, _generated_next, _generated_open,follow_selection)
+	_set_label_text(_generated_summary, "%02d FACILITIES / %02d REPORTS" % [_facility_records.size(),_generated.size()] if not _facility_records.is_empty() else "%02d GENERATED REPORTS" % _generated.size())
+	_set_label_text(_generated_page_label, "%02d / %02d" % [generated_page + 1, maxi(1, ceili(float(_generated_projection.size()) / ROWS))])
 	if not viewer_id.is_empty():
 		# Keep shelf and register live; the lower pane is the reader.
-		_visible = _generated if active_pane == "generated" else _library
+		_visible = _generated_projection if active_pane == "generated" else _library
 		selected_id = generated_id if active_pane == "generated" else library_id
-		_index = _record_index(active_pane, selected_id)
+		_index = int(_generated_projection_indices.get(selected_id,-1)) if active_pane=="generated" else _record_index(active_pane,selected_id)
 		if active_pane == "library" and _index >= 0:
 			library_page = floori(_index / float(LIBRARY_ROWS))
 		_sync_reader_navigation()
@@ -1341,27 +1490,31 @@ func _sync_register() -> void:
 	var page_text := "PAGE %02d / %02d" % [library_page + 1, maxi(1, ceili(float(_library.size()) / LIBRARY_ROWS))]
 	_set_label_text(_browser_status, page_text if entry.is_empty() else "SELECTED / %s / %s    %s" % [entry.category, _state_text(entry), page_text])
 	_set_label_text(_metadata, "Select a record to inspect." if entry.is_empty() else entry.title)
-	_visible = _generated if active_pane == "generated" else _library
+	_visible = _generated_projection if active_pane == "generated" else _library
 	selected_id = generated_id if active_pane == "generated" else library_id
-	_index = _record_index(active_pane, selected_id)
+	_index = int(_generated_projection_indices.get(selected_id,-1)) if active_pane=="generated" else _record_index(active_pane,selected_id)
 	slots_changed.emit()
 
 func _sync_pane(pane: String, records: Array[Dictionary], rows: Array[Button], page_number: int,
-		prev: CommandButton, next: CommandButton, open: CommandButton) -> int:
+		prev: CommandButton, next: CommandButton, open: CommandButton, follow_selection: bool = true) -> int:
 	var id := generated_id if pane == "generated" else library_id
-	var at := _record_index(pane, id)
+	var at := int(_generated_projection_indices.get(id,-1)) if pane=="generated" else _record_index(pane,id)
 	var capacity := rows.size()
 	if at < 0:
-		id = ""
+		# A collapsed historical selection remains the exact open record;
+		# do not substitute its facility's latest report in the reader.
+		if not (pane=="generated" and _records_by_id.has(id)):
+			id = ""
 	else:
-		# Keep exact selected record visible if a newer receipt changes its page.
-		page_number = floori(at / float(capacity))
+		# Keep exact selected record visible on publication or navigation.
+		if follow_selection:
+			page_number = floori(at / float(capacity))
 	if pane == "generated":
 		generated_id = id
 	else:
 		library_id = id
 	page_number = clampi(page_number, 0, maxi(0, ceili(records.size() / float(capacity)) - 1))
-	var key: Array = [_generated_version if pane == "generated" else _library_version,
+	var key: Array = [_generated_projection_version if pane == "generated" else _library_version,
 		page_number, id, pane == active_pane, viewer_id]
 	if _pane_keys.get(pane, []) == key:
 		return page_number
@@ -1426,6 +1579,20 @@ func _sync_pane(pane: String, records: Array[Dictionary], rows: Array[Button], p
 			# Retain the actual displayed projection, not unrelated record
 			# fields (routine read-state, expiry, validity or simulated size).
 			var display := _generated_display(record)
+			var arrow := _generated_arrows[i]
+			var show_arrow: bool = display.get("arrow",false)
+			var source: String = record.get("source","") if show_arrow else ""
+			var expanded: bool = _expanded_facilities.has(source)
+			arrow.visible = show_arrow
+			arrow.disabled = not show_arrow
+			arrow.set_meta("facility",source)
+			arrow.set_meta("expanded",expanded)
+			var members: Array = []
+			if show_arrow:
+				for member in _facility_records[source]:
+					members.append(member.id)
+			arrow.set_command_binding(["facility_history",source,target,expanded,members] if show_arrow else [])
+			arrow.queue_redraw()
 			if row.get_meta("generated_display", {}) != display:
 				row.set_meta("generated_display", display)
 				row.queue_redraw()
@@ -1523,6 +1690,7 @@ func show_reader_record(id: String, payload: Dictionary) -> void:
 		return
 	var previous_page := library_page
 	viewer_id = id
+	_reveal_generated_record(id)
 	_viewer_record = payload
 	_viewer_content_key = []
 	_initial_scroll = 0
@@ -1695,6 +1863,8 @@ func select_record(id: String) -> void:
 		var at := _record_index("generated", id)
 		if at < 0:
 			return
+		_reveal_generated_record(id)
+		at = int(_generated_projection_indices.get(id,-1))
 		active_pane = "generated"
 		generated_id = id
 		generated_page = floori(at / float(ROWS))

@@ -10454,6 +10454,48 @@ func _test_remote_node_interface() -> void:
 			var usable_bounds := Rect2(layout_shell.get_global_rect().position+Vector2(16,16),layout_shell.size-Vector2(54,16+Shell.WORKSPACE_BOTTOM))
 			check(usable_bounds.encloses(instrument.get_global_rect()) and usable_bounds.encloses(instrument._upload_panel.get_global_rect()) and usable_bounds.encloses(instrument._log_panel.get_global_rect()) and usable_bounds.encloses(instrument._notice.get_global_rect()),"Revised terminal fits actual shell at %s / %s" % [extent,palette])
 			check(is_equal_approx(instrument._upload_panel.get_global_rect().end.y,instrument._log_panel.get_global_rect().end.y),"Upload and exchange log retain bottom alignment at %s / %s" % [extent,palette])
+		# Exercise the exact journal cells, not merely the enclosing scroll
+		# rectangle. Five collapsed events must fit without overlapping the
+		# scrollbar; a full expanded journal must retain the same gutter.
+		var journal_fixture: Dictionary = fixture_snapshot.duplicate(true)
+		var sample_event: Dictionary = journal_fixture.events[0].duplicate(true)
+		journal_fixture.events = []
+		for i in range(5):
+			var event: Dictionary = sample_event.duplicate(true)
+			event.time = 72*3600+18*60+i
+			event.action = "DISCONNECT"
+			event.outcome = "INSUFFICIENT WINDOW"
+			event.uplink = "SAT-LR"
+			journal_fixture.events.append(event)
+		instrument.refresh(journal_fixture,{})
+		await process_frame
+		await process_frame
+		var journal_view: Rect2 = instrument._log_scroll.get_global_rect()
+		var journal_bar: VScrollBar = instrument._log_scroll.get_v_scroll_bar()
+		var journal_right: float = minf(journal_view.end.x-4.0,journal_bar.get_global_rect().position.x-2.0) if journal_bar.visible else journal_view.end.x-4.0
+		for cell in instrument._journal_heading.get_children():
+			check(journal_view.encloses(cell.get_global_rect()) and cell.get_global_rect().end.x<=journal_right,"Compact journal heading fits clear of scrollbar: "+palette)
+		for i in range(5):
+			for cell in instrument._journal_rows[i][1]:
+				check(journal_view.encloses(cell.get_global_rect()) and cell.get_global_rect().end.x<=journal_right,"All five compact journal rows fit clear of scrollbar: "+palette)
+		instrument.toggle_log()
+		journal_fixture = journal_fixture.duplicate(true)
+		for i in range(19):
+			journal_fixture.events.append(sample_event.duplicate(true))
+		instrument.refresh(journal_fixture,{})
+		await process_frame
+		await process_frame
+		journal_view = instrument._log_scroll.get_global_rect()
+		journal_right = minf(journal_view.end.x-4.0,journal_bar.get_global_rect().position.x-2.0) if journal_bar.visible else journal_view.end.x-4.0
+		check(journal_bar.visible,"Expanded full journal exercises scrollbar clearance: "+palette)
+		for entry in instrument._journal_rows:
+			for cell in entry[1]:
+				check(cell.get_global_rect().position.x>=journal_view.position.x and cell.get_global_rect().end.x<=journal_right,"Expanded journal cells stay horizontally within viewport: "+palette)
+			check(entry[2].get_global_rect().end.x<=journal_right,"Expanded reference detail stays clear of scrollbar: "+palette)
+		instrument.toggle_log()
+		instrument.refresh(fixture_snapshot,{})
+		await process_frame
+		await process_frame
 		# Detached presentation fixture: a STATUS report may be absent,
 		# current or stale independently of the connection and directory.
 		var status_fixture: Dictionary = fixture_snapshot.duplicate(true)

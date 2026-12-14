@@ -356,7 +356,8 @@ func _ready() -> void:
 	_log_scroll = ScrollContainer.new()
 	_log_scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
 	_log_scroll.size_flags_vertical = Control.SIZE_EXPAND_FILL
-	_log_scroll.custom_minimum_size.y = 73
+	_log_scroll.custom_minimum_size.y = 80
+	_log_scroll.clip_contents = true
 	log.add_child(_log_scroll)
 	_style_scrollbar(_log_scroll)
 	_build_journal(_log_scroll)
@@ -394,28 +395,33 @@ func _section_label(parent: Control, caption: String) -> Label:
 # The collapsed snapshot has at most five events; expanded at most 24.
 func _journal_line(parent: Control, titles: Array) -> Array:
 	var row := HBoxContainer.new()
-	row.add_theme_constant_override("separation",4)
+	row.add_theme_constant_override("separation",5)
 	parent.add_child(row)
 	var cells: Array = []
+	# Compact left-aligned columns share the same widths in every row.
+	# Long outcome captions retain room without pushing LINK to the rim.
+	var widths := [84,86,128,56]
 	for i in range(4):
-		var label := _label(row,str(titles[i]),10,"muted")
+		var label := _label(row,str(titles[i]),9,"muted")
 		label.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
-		if i == 0:
-			label.custom_minimum_size.x = 91
-			label.size_flags_horizontal = Control.SIZE_SHRINK_BEGIN
-		elif i == 3:
-			label.custom_minimum_size.x = 60
-			label.size_flags_horizontal = Control.SIZE_SHRINK_END
-			label.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
+		label.custom_minimum_size.x = widths[i]
+		label.size_flags_horizontal = Control.SIZE_SHRINK_BEGIN
 		cells.append(label)
 	return [row,cells]
 
 func _build_journal(parent: Control) -> void:
+	# Explicit internal gutter keeps journal text clear of the native
+	# vertical scrollbar even when it appears after a layout change.
+	var inset := MarginContainer.new()
+	inset.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	inset.add_theme_constant_override("margin_left",2)
+	inset.add_theme_constant_override("margin_right",12)
+	parent.add_child(inset)
 	_console = VBoxContainer.new()
 	_console.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	_console.add_theme_constant_override("separation",1)
-	parent.add_child(_console)
-	var heading := _journal_line(_console,["SCENARIO TIME","ACTION","OUTCOME","UPLINK"])
+	_console.add_theme_constant_override("separation",0)
+	inset.add_child(_console)
+	var heading := _journal_line(_console,["TIME","ACTION","STATE","LINK"])
 	_journal_heading = heading[0]
 	_journal_heading.hide()
 	_journal_empty = _label(_console,"NO RETAINED EXCHANGES",10,"muted")

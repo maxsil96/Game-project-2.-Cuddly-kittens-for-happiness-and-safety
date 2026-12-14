@@ -32,6 +32,7 @@ class NetworkMap extends Control:
 	const GROUND_LABEL_TOP := 31.0
 	const GROUND_ICONS := {
 		"RELAY": [preload("res://assets/illustrations/network_relay.svg"), preload("res://assets/illustrations/network_relay_backing.svg")],
+		"REPOSITORY": [preload("res://assets/illustrations/network_repository.svg"), preload("res://assets/illustrations/network_repository_backing.svg")],
 		"GATEWAY": [preload("res://assets/illustrations/network_gateway.svg"), preload("res://assets/illustrations/network_gateway_backing.svg")],
 		"WEATHER": [preload("res://assets/illustrations/network_weather.svg"), preload("res://assets/illustrations/network_weather_backing.svg")],
 		"OBSERVATORY": [preload("res://assets/illustrations/network_observatory.svg"), preload("res://assets/illustrations/network_observatory_backing.svg")],
@@ -46,7 +47,7 @@ class NetworkMap extends Control:
 	# asset authority and fallback; source rectangles use the same 3x pixels.
 	const GROUND_MASK_ATLAS = preload("res://assets/illustrations/network_ground_masks.svg")
 	const GROUND_MASK_SIZE := Vector2(792,600)
-	const GROUND_MASK_ORDER := ["MERIDIAN","RELAY","GATEWAY","WEATHER","OBSERVATORY","RESEARCH","LOGISTICS","CONTROL","MILITARY","SAT"]
+	const GROUND_MASK_ORDER := ["MERIDIAN","RELAY","GATEWAY","WEATHER","OBSERVATORY","RESEARCH","LOGISTICS","CONTROL","MILITARY","REPOSITORY","SAT"]
 
 	const CANVAS := Vector2(960, 563)
 	const PANORAMA := Vector2(3840, 563)
@@ -786,6 +787,8 @@ class NetworkMap extends Control:
 			return Rect2()
 		if kind == "SAT":
 			return Rect2(Vector2(70 if backing else 2,134)*3.0,Vector2(192,192))
+		if kind == "REPOSITORY":
+			return Rect2(Vector2(182 if backing else 138,134)*3.0,Vector2(120,120))
 		var tile := pair*2+int(backing)
 		return Rect2(Vector2(2+(tile%6)*44,2+floori(float(tile)/6.0)*44)*3.0,Vector2(120,120))
 

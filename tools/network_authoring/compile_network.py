@@ -71,7 +71,7 @@ def compile_network(draft, registry):
         if ident == "MERIDIAN":
             continue
         nodes[ident] = {
-            "kind": {"RLY":"RELAY", "GTE":"GATEWAY", "WX":"WEATHER", "OBS":"OBSERVATORY", "RES":"RESEARCH", "LOG":"LOGISTICS", "CTL":"CONTROL", "MIL":"MILITARY"}[node["kind"]],
+            "kind": {"RLY":"RELAY", "DAT":"REPOSITORY", "GTE":"GATEWAY", "WX":"WEATHER", "OBS":"OBSERVATORY", "RES":"RESEARCH", "LOG":"LOGISTICS", "CTL":"CONTROL", "MIL":"MILITARY"}[node["kind"]],
             "designation": node["name"] or ident,
             "anchor": [node["x"], node["y"]],
             "hf": node["hf"], "vhf": node["vhf"], "dishes": node["sat_dishes"],

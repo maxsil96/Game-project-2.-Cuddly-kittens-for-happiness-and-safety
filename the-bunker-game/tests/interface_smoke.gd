@@ -10674,7 +10674,7 @@ func _test_authored_playable_map() -> void:
 	var map = app._network._map
 	var snapshot: Dictionary = map.snapshot
 	check(snapshot.get("authored_layout", false), "Authored map presentation selected")
-	var icon_classes := ["RELAY", "GATEWAY", "WEATHER", "OBSERVATORY", "RESEARCH", "LOGISTICS", "CONTROL", "MILITARY"]
+	var icon_classes := ["RELAY", "GATEWAY", "WEATHER", "OBSERVATORY", "RESEARCH", "LOGISTICS", "CONTROL", "MILITARY", "REPOSITORY"]
 	check(NetworkPage.NetworkMap.GROUND_ICONS.size() == icon_classes.size(), "Approved ground icon class inventory")
 	for kind in icon_classes:
 		var pair: Array = NetworkPage.NetworkMap.GROUND_ICONS.get(kind, [])

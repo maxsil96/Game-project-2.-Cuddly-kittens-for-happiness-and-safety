@@ -153,10 +153,10 @@ def main():
                     # colors independently of the placement/drag/save test.
                     draft = json.loads(server.DATA.read_text())
                     families = {"GTE":"gateway", "WX":"weather", "OBS":"observatory",
-                                "RES":"research", "LOG":"logistics", "CTL":"control", "MIL":"military"}
+                                "RES":"research", "LOG":"logistics", "CTL":"control", "MIL":"military", "DAT":"repository"}
                     for i, (kind, stem) in enumerate(families.items()):
                         draft["nodes"].append(dict(id=kind+"-01", kind=kind, name="", x=1100+i*200,
-                            y=300, hf=True, vhf=True, sat_dishes=1, forwarding=kind=="GTE",
+                            y=300, hf=True, vhf=True, sat_dishes=1, forwarding=kind in ("GTE","DAT"),
                             initially_known=kind!="MIL", online=kind!="MIL", notes=""))
                     draft["posts"]=[dict(id="WX-01-P-01", parent="WX-01", name="Test post", x=1500, y=400, online=True, notes="")]
                     draft["coverage_width"]=1200
@@ -228,6 +228,30 @@ def main():
                     expect(page.locator("#startup")).to_be_hidden()
                     expect(page.locator("#map [data-group='nodes']")).to_have_count(1)
                     expect(page.locator("#clear-all")).to_be_disabled()
+                    # Create a fresh repository through the authoring tool.
+                    page.locator("#fit").click()
+                    page.locator("#kind").select_option("DAT")
+                    page.locator("#add").click()
+                    page.locator("#map").click(position={"x":60,"y":115})
+                    repo_glyph = page.locator("#map [data-id='DAT-01']")
+                    expect(repo_glyph.locator("image")).to_have_count(2)
+                    expect(repo_glyph.locator("image").nth(1)).to_have_attribute("href","/icons/repository.svg")
+                    expect(page.get_by_label("HF",exact=True)).to_be_checked()
+                    expect(page.get_by_label("VHF",exact=True)).to_be_checked()
+                    expect(page.get_by_label("Forwarding",exact=True)).to_be_checked()
+                    dishes = page.get_by_label("SAT dishes",exact=True)
+                    expect(dishes).to_have_value("0")
+                    expect(dishes).to_be_enabled()
+                    dishes.fill("2")
+                    dishes.press("Tab")
+                    expect(repo_glyph.locator("image")).to_have_count(4)
+                    expect(repo_glyph.locator("image").nth(3)).to_have_attribute("href","/icons/sat_modifier.svg")
+                    page.get_by_label("Forwarding",exact=True).uncheck()
+                    expect(page.get_by_label("Forwarding",exact=True)).not_to_be_checked()
+                    page.locator("#save").click()
+                    expect(page.locator("#status")).to_contain_text("Saved tools/network_authoring/network.json")
+                    repository = next(n for n in json.loads(server.DATA.read_text())["nodes"] if n["id"]=="DAT-01")
+                    assert repository["kind"]=="DAT" and repository["sat_dishes"]==2 and not repository["forwarding"]
                     assert not failures, failures
                     browser.close()
             finally:

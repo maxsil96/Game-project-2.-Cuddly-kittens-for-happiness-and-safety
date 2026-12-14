@@ -86,6 +86,20 @@ class CompilerTests(unittest.TestCase):
         self.assertEqual(result["schema_version"],2)
         self.assertEqual(result["actual"]["nodes"]["RLY-01"]["anchor"],[20,550])
         self.assertEqual(result["initial_known"]["nodes"]["RLY-02"]["anchor"],[3800,140])
+    def test_data_repository(self):
+        self.d["nodes"][1].update(kind="DAT",sat_dishes=2)
+        self.d["nodes"][2].update(kind="DAT",sat_dishes=0,forwarding=False)
+        result,_=compile_network(self.d,self.r)
+        for directory in ("actual","initial_known"):
+            records=result[directory]["nodes"]
+            self.assertEqual(records["RLY-01"]["kind"],"REPOSITORY")
+            self.assertEqual(records["RLY-01"]["dishes"],2)
+            self.assertTrue(records["RLY-01"]["forward"])
+            self.assertEqual(records["RLY-02"]["kind"],"REPOSITORY")
+            self.assertEqual(records["RLY-02"]["dishes"],0)
+            self.assertFalse(records["RLY-02"]["forward"])
+        self.assertTrue(result["actual"]["local_links"])
+        self.assertTrue(result["actual"]["edges"])
     def test_direction_and_order(self):
         before,_=compile_network(self.d,self.r)
         self.assertEqual(before["coverage_width"], 960)

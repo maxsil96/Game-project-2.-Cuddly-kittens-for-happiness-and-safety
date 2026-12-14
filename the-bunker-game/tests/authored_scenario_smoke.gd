@@ -281,7 +281,9 @@ func _test_subsecond_shared_budget() -> void:
 	var shared := "GROUND:HF:RLY-A:RLY-B"
 	var edge_c := "GROUND:HF:RES-C:RLY-B"
 	var edge_d := "GROUND:HF:RES-D:RLY-B"
-	var manifest := _manifest({"RLY-A": _node("RELAY", 1344.0,0), "RLY-B": _node("RELAY", 1380.0,0),
+	# Exercise the new repository category on a real intermediate hop,
+	# with the same shared bidirectional budget as a plain relay.
+	var manifest := _manifest({"RLY-A": _node("RELAY", 1344.0,0), "RLY-B": _node("REPOSITORY", 1380.0,0),
 		"RES-C": _node("RESEARCH", 1420.0,0,false), "RES-D": _node("RESEARCH", 1460.0,0,false)},
 		{shared: _edge("RLY-A","RLY-B","HF"), edge_c: _edge("RLY-B","RES-C","HF"), edge_d: _edge("RLY-B","RES-D","HF")},
 		{"GROUND:HF:MERIDIAN:RLY-A":{"target":"RLY-A","band":"HF","rate":128,"latency":1},

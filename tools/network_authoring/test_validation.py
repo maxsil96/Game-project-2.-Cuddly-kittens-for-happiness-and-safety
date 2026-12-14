@@ -37,6 +37,14 @@ class ValidationTests(unittest.TestCase):
         self.d["nodes"].pop()
         self.d["nodes"][1]["sat_dishes"]=1
         self.assertTrue(validate(self.d)[0])
+    def test_data_repository(self):
+        self.add("DAT-01","DAT",sat_dishes=0)
+        self.add("DAT-02","DAT",sat_dishes=2,forwarding=False)
+        self.assertFalse(validate(self.d)[0])
+        self.d["nodes"][2]["sat_dishes"]=16
+        self.assertFalse(validate(self.d)[0])
+        self.d["nodes"][2]["sat_dishes"]=17
+        self.assertTrue(validate(self.d)[0])
     def test_fixed(self):
         self.d["nodes"][0]["x"]=0
         self.assertTrue(validate(self.d)[0])

@@ -1,11 +1,11 @@
 (()=>{
 "use strict";
 const $=id=>document.getElementById(id), NS="http://www.w3.org/2000/svg";
-const types={RLY:"Radio relay",GTE:"Gateway",WX:"Weather centre",OBS:"Scientific monitoring centre",RES:"Research station",LOG:"Logistics facility",CTL:"Control centre",MIL:"Military installation"};
-const defaults={RLY:[true,true,0,true],GTE:[true,true,1,true],WX:[false,true,0,false],OBS:[false,true,0,false],RES:[true,true,1,false],LOG:[true,true,0,false],CTL:[true,true,1,true],MIL:[true,true,1,false]};
+const types={RLY:"Radio relay",DAT:"Data repository",GTE:"Gateway",WX:"Weather centre",OBS:"Scientific monitoring centre",RES:"Research station",LOG:"Logistics facility",CTL:"Control centre",MIL:"Military installation"};
+const defaults={RLY:[true,true,0,true],DAT:[true,true,0,true],GTE:[true,true,1,true],WX:[false,true,0,false],OBS:[false,true,0,false],RES:[true,true,1,false],LOG:[true,true,0,false],CTL:[true,true,1,true],MIL:[true,true,1,false]};
 // Same standalone SVG masks, dimensions, anchors and SAT paint order as
 // the authored NetworkMap. The game atlas is an import optimization only.
-const iconStems={MERIDIAN:"meridian",RLY:"relay",GTE:"gateway",WX:"weather",OBS:"observatory",RES:"research",LOG:"logistics",CTL:"control",MIL:"military"};
+const iconStems={MERIDIAN:"meridian",RLY:"relay",DAT:"repository",GTE:"gateway",WX:"weather",OBS:"observatory",RES:"research",LOG:"logistics",CTL:"control",MIL:"military"};
 const iconURL=(stem,backing=false)=>"/icons/"+stem+(backing?"_backing":"")+".svg";
 const iconColors={station:"#f4f4ef",known:"#e3d6af",hidden:"#bc9dda",backing:"#182127"};
 const GROUND_ICON_SIZE=32, MERIDIAN_ICON_SIZE=44, SAT_SCALE=GROUND_ICON_SIZE/40, SAT_ROTATION=-6.99981130;
@@ -141,7 +141,7 @@ function props(){
     field(p,"Name",v.name,"text",x=>update("name",x));
     field(p,"Map X",v.x,"number",x=>update("x",x),{min:0,max:3840,step:.1,disabled:fixed});field(p,"Map Y",v.y,"number",x=>update("y",x),{min:GROUND_TOP,max:GROUND_BOTTOM,step:.1,disabled:fixed});
     if(group==="nodes"){
-      field(p,"Category",v.kind,"select",x=>change(()=>{if(!["WX","OBS"].includes(x)&&d.posts.some(m=>m.parent===v.id)){showStatus("Remove or reassign monitoring posts before changing category","error");return;}v.kind=x;if(x==="RLY")v.sat_dishes=0;if(x==="GTE")v.sat_dishes=Math.max(1,v.sat_dishes);if(["RLY","GTE"].includes(x))v.forwarding=true;}),{options:fixed?{MERIDIAN:"Meridian"}:types,disabled:fixed});
+      field(p,"Category",v.kind,"select",x=>change(()=>{if(!["WX","OBS"].includes(x)&&d.posts.some(m=>m.parent===v.id)){showStatus("Remove or reassign monitoring posts before changing category","error");return;}v.kind=x;if(x==="RLY")v.sat_dishes=0;if(x==="GTE")v.sat_dishes=Math.max(1,v.sat_dishes);if(["RLY","GTE","DAT"].includes(x))v.forwarding=true;}),{options:fixed?{MERIDIAN:"Meridian"}:types,disabled:fixed});
       for(const band of ["hf","vhf"])field(p,band.toUpperCase(),v[band],"checkbox",x=>update(band,x),{disabled:fixed});
       field(p,"SAT dishes",v.sat_dishes,"number",x=>update("sat_dishes",x),{min:v.kind==="GTE"?1:0,max:16,step:1,disabled:fixed||v.kind==="RLY"});
       field(p,"Forwarding",v.forwarding,"checkbox",x=>update("forwarding",x),{disabled:fixed||["RLY","GTE"].includes(v.kind)});

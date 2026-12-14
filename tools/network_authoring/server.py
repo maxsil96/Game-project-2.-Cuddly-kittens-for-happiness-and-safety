@@ -16,12 +16,12 @@ DATA = HERE / "network.json"
 ART = ROOT / "the-bunker-game/assets/illustrations"
 # Only the installed monochrome masks are served, never arbitrary repo files.
 ICON_STEMS = ("meridian", "relay", "gateway", "weather", "observatory",
-              "research", "logistics", "control", "military", "sat_modifier")
+              "research", "logistics", "control", "military", "repository", "sat_modifier")
 ICON_ROUTES = {
     f"/icons/{stem}{suffix}.svg": (ART / f"network_{stem}{suffix}.svg", "image/svg+xml")
     for stem in ICON_STEMS for suffix in ("", "_backing")
 }
-KINDS = {"MERIDIAN", "RLY", "GTE", "WX", "OBS", "RES", "LOG", "CTL", "MIL"}
+KINDS = {"MERIDIAN", "RLY", "GTE", "WX", "OBS", "RES", "LOG", "CTL", "MIL", "DAT"}
 ID = re.compile(r"[A-Z][A-Z0-9_-]{0,63}\Z")
 MAX_BYTES = 2_000_000
 TOKEN = secrets.token_urlsafe(24)

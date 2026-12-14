@@ -103,6 +103,7 @@ func _initialize() -> void:
 	check(pass_count == 798 and excluded == 20 and east_count > 0 and west_count > 0 and shortest >= 60, "Calibrated baseline sweep counts")
 	print("LEO strip study: %d passes (%d east / %d west), %d–%d s local duration, %d projected windows across eight sample positions" % [pass_count, east_count, west_count, shortest, longest, site_windows])
 	_test_authored_edges(catalogue)
+	_test_repository_sites(catalogue)
 	print("LEO strip smoke: %d failure(s)" % failures)
 	quit(0 if failures == 0 else 1)
 
@@ -175,3 +176,36 @@ func _test_authored_edges(catalogue: Catalogue) -> void:
 	check(not router.map_readings().leo_coverage.has("LEO-001"), "Withdrawn known satellite loses footprint immediately")
 	router.replace_known_catalogue(Catalogue.new(),sweep_now)
 	check(router.readings().leo_coverage.get("LEO-001",[]) == expected, "Reintroduced known satellite restores prediction")
+
+# A repository is an ordinary forwarding facility, not a bespoke satellite
+# class. Only installed dishes create ordinary orbital compatibility.
+func _test_repository_sites(catalogue: Catalogue) -> void:
+	var equipped := {"kind":"REPOSITORY","designation":"Test repository","anchor":[3800,500],
+		"hf":true,"vhf":true,"dishes":2,"forward":true}
+	var terrestrial := equipped.duplicate(true)
+	terrestrial.anchor = [100,550]
+	terrestrial.dishes = 0
+	var actual_nodes := {"DAT-01":equipped.duplicate(true),"DAT-02":terrestrial.duplicate(true)}
+	for id in actual_nodes:
+		actual_nodes[id]["online"] = true
+	var manifest := {"schema_version":2,"coverage_width":960,
+		"actual":{"nodes":actual_nodes,"edges":{},"local_links":{},"posts":{}},
+		"initial_known":{"nodes":{"DAT-01":equipped,"DAT-02":terrestrial},"edges":{},"local_links":{}}}
+	var world := Infrastructure.new(catalogue,null,manifest)
+	var directory := world.directory()
+	check(directory.nodes["DAT-01"].kind=="REPOSITORY" and directory.nodes["DAT-01"].forward,"Repository directory preserves category and forwarding")
+	check(directory.nodes["DAT-02"].dishes==0 and directory.nodes["DAT-02"].forward,"Dishless repository remains a forwarding site")
+	var count := 0
+	for id in directory.edges:
+		if id.begins_with("SAT:") and id.ends_with(":DAT-01"):
+			count += 1
+			check(id.begins_with("SAT:LEO-"),"Equipped repository has ordinary LEO compatibility")
+		check(not (id.begins_with("SAT:") and id.ends_with(":DAT-02")),"Dishless repository has no orbital edges")
+	check(count==20,"Repository with installed dishes has all ordinary LEO edges")
+	var windows: Array = directory.edges["SAT:LEO-001:DAT-01"].projected_windows
+	var aos := int(windows[0][0])-Catalogue.Baseline.SCENARIO_PHASE_OFFSET
+	check(world.edge_available("SAT:LEO-001:DAT-01",aos),"Repository uses actual projected contact window")
+	check(world.set_dishes("DAT-01",0) and not world.edge_available("SAT:LEO-001:DAT-01",aos),"Actual dish loss gates repository orbital delivery")
+	var discover := {"target":"DAT-01","kind":"DISCOVER","content":"","size":0,"offset":0}
+	var reply := world.remote_service_reply(discover,259200)
+	check(reply.get("data",{}).get("services",[])==["STATUS"],"Uncommissioned repository category does not fabricate content or service discovery")

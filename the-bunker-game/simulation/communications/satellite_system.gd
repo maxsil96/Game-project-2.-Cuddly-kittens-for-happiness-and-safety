@@ -170,6 +170,20 @@ func replace_known_catalogue(candidate) -> void:
 			_clear_observation(unit)
 			_refresh_motion(unit)
 
+# No firmware changes while the terminal is reserved by tracking or a data
+# session. Coupled mode must be left explicitly before servicing either drive.
+func drive_firmware_blocker(id: String) -> String:
+	var unit := _find(id)
+	if unit.is_empty():
+		return "INCOMPATIBLE TARGET"
+	if long_range_active():
+		return "EXIT LONG RANGE MODE"
+	if unit.track_requested:
+		return "HOLD DISH FIRST"
+	if _data[id].active() or _data[id].transferring():
+		return "END DATA SESSION FIRST"
+	return ""
+
 func set_tracking(id: String, enabled: bool) -> bool:
 	var unit := _find(id)
 	if unit.is_empty() or _active_target(unit).is_empty() or _active_tracking(unit) == enabled:

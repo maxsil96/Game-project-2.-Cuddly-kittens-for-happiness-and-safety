@@ -1496,6 +1496,38 @@ func cancel_repair_material_for_scenario() -> bool:
 	return material_order.request_cancel(warehouse)
 
 # Commands re-solve without integrating time. Publish a coherent current supply.
+# Only the explicit DSC demonstration currently has a modeled local operation.
+# Do not infer support from a title, category or workshop description.
+func software_firmware_blocker(package: String, target: String) -> String:
+	if package != Communications.DRIVE_FIRMWARE_PACKAGE or archive.software_manifest(package).is_empty():
+		return "NO SUPPORTED LOCAL PACKAGE"
+	var reason := satellites.drive_firmware_blocker(target)
+	if not reason.is_empty():
+		return reason
+	if network.has_connection_intent(target):
+		return "RELEASE NETWORK CONNECTION FIRST"
+	return communications.drive_firmware_blocker(target, package)
+
+func software_firmware_reading(package: String) -> Array[Dictionary]:
+	var result: Array[Dictionary] = []
+	if package != Communications.DRIVE_FIRMWARE_PACKAGE or archive.software_manifest(package).is_empty():
+		return result
+	for target in Satellites.IDS:
+		var equipment := communications.equipment_reading(target)
+		var reason := software_firmware_blocker(package, target)
+		result.append({"target": target, "installed": communications.drive_firmware_package(target) == package,
+			"ready": communications.is_ready(target), "operation_state": equipment.operation_state,
+			"power_state": equipment.power_state, "blocker": reason})
+	return result
+
+func flash_software_firmware(package: String, target: String) -> bool:
+	if not software_firmware_blocker(package, target).is_empty():
+		return false
+	if not communications.flash_drive_firmware(target, package):
+		return false
+	refresh_communications_power()
+	return true
+
 func refresh_communications_power() -> void:
 	if profiler != null:
 		profiler.begin_scope("station.reconcile")
@@ -2113,6 +2145,10 @@ func restore_candidate(snapshot: Dictionary) -> String:
 		return "INCONSISTENT DOCK SCRAP SOURCE CLAIMS"
 	if not communications.restore_state(snapshot.communications, elapsed_seconds()):
 		return "INVALID COMMUNICATIONS ELECTRONICS"
+	for target in Satellites.IDS:
+		var package := communications.drive_firmware_package(target)
+		if not package.is_empty() and archive.software_manifest(package).is_empty():
+			return "MISSING INSTALLED FIRMWARE SOURCE"
 	if not external_world.restore_state(snapshot.external_world, now, elapsed_seconds()):
 		return "INVALID EXTERNAL WORLD"
 	if not hf_link.restore_state(snapshot.hf_link, now):

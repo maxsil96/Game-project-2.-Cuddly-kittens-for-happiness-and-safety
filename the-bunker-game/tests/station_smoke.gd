@@ -215,6 +215,7 @@ func _run() -> void:
 	_test_local_data_archive()
 	_test_narrative_preview()
 	_test_starting_library()
+	_test_software_firmware()
 	_test_session_time_control()
 	_test_simulation_profiler()
 	_test_conditional_solver_trajectory()
@@ -4056,6 +4057,43 @@ func _test_starting_library() -> void:
 	check(state.archive.software_readings()[0].code != "CHANGED","Package index is detached from the owner")
 	var imitation := {"title":"Copy","category":"SOFTWARE","size":1,"fields":{"group":0}}
 	check(not fresh.archive.receive_generated("sample.bank.rcb.v1",imitation,"TEST",now,now,-1,-1) and fresh.archive.receive_generated("other",imitation,"TEST",now,now,-1,-1) and fresh.archive.software_readings().is_empty(),"A generated SOFTWARE record cannot impersonate a manifest")
+	session.free()
+
+func _test_software_firmware() -> void:
+	var session := Session.new(TimingFixture.new())
+	var state := session.state
+	var package := Communications.DRIVE_FIRMWARE_PACKAGE
+	var initial := state.export_state()
+	check(not session.software_firmware_command(package, "SAT-02").accepted and state.export_state() == initial, "Firmware requires exact local possession")
+	session.set_config_paused(true)
+	check(session.load_software_samples() == 18, "Provision explicit firmware fixture")
+	check(not session.software_firmware_command(package, "SAT-02").accepted, "No firmware operation while CONFIG paused")
+	session.set_config_paused(false)
+	var before := state.export_state()
+	check(not session.software_firmware_command("sample.bank.hfc.v1", "SAT-02").accepted and not session.software_firmware_command(package, "HF-01").accepted and state.export_state() == before, "Reject unsupported package and incompatible hardware atomically")
+	check(session.satellite_command("target", "SAT-02", "ORB-01").accepted and session.satellite_command("track", "SAT-02").accepted, "Configure tracking before firmware attempt")
+	check(not session.software_firmware_command(package, "SAT-02").accepted, "Tracking blocks firmware")
+	check(session.satellite_command("hold", "SAT-02").accepted, "Hold dish for service")
+	check(session.software_firmware_command(package, "SAT-02").accepted, "Commit compatible retained firmware and start actual POST")
+	var rows := state.software_firmware_reading(package)
+	check(rows.size() == 2 and not rows[0].installed and rows[1].installed and not rows[1].ready and rows[1].operation_state == "INITIALIZING", "Independent drive revision and real restart readiness")
+	check(not session.software_firmware_command(package, "SAT-02").accepted and state.archive.contains(package) and not state.archive.record(package).read, "Duplicate flash rejected; original cassette untouched")
+	var pending := state.export_state()
+	var restored := State.new(TimingFixture.new())
+	check(restored.restore_candidate(pending).is_empty() and restored.export_state() == pending, "Restore exact installed firmware during POST")
+	var forged := pending.duplicate(true)
+	forged.communications.units["HF-01"].drive_firmware_package = package
+	check(not State.new(TimingFixture.new()).restore_candidate(forged).is_empty(), "Reject incompatible saved firmware")
+	forged = pending.duplicate(true)
+	forged.archive = initial.archive
+	check(not State.new(TimingFixture.new()).restore_candidate(forged).is_empty(), "Reject installed image without its retained source")
+	session.advance(13.0)
+	restored.advance(13.0)
+	check(state.export_state() == restored.export_state() and state.communications.is_ready("SAT-02"), "Restored restart completes identically on station clock")
+	check(session.communications_command("stop", "SAT-02").accepted, "Power down installed controller")
+	rows = state.software_firmware_reading(package)
+	check(rows[1].installed and not rows[1].ready and rows[1].power_state == "OFF", "Installed firmware remains distinct from operational power")
+	check(not session.software_firmware_command(package, "SAT-02").accepted, "Unpowered duplicate flash rejected")
 	session.free()
 
 func _test_local_data_archive() -> void:

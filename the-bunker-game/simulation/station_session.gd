@@ -83,6 +83,18 @@ func open_archive_record(id: String) -> bool:
 		_publish_readings()
 	return true
 
+# The UI supplies the exact retained package and target, never a slot index.
+func software_firmware_command(package: String, target: String) -> Dictionary:
+	if _config_paused:
+		return {"accepted": false, "message": "STATION PAUSED"}
+	var reason := state.software_firmware_blocker(package, target)
+	if not reason.is_empty():
+		return {"accepted": false, "message": reason}
+	if not state.flash_software_firmware(package, target):
+		return {"accepted": false, "message": "FIRMWARE COMMAND REJECTED"}
+	_publish_readings()
+	return {"accepted": true, "message": "IMAGE COMMITTED / CONTROLLER POST STARTED"}
+
 # Explicit paused developer fault injection. Mutates the current test/live
 # station deliberately; it never creates received physical evidence.
 func debug_weld_tie() -> bool:

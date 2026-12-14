@@ -11,6 +11,8 @@ const EQUIPMENT := [
 ]
 const Alerts = preload("res://simulation/station_alerts.gd")
 const EPS := 0.0000001
+# Exact versioned demonstration package; not a starting unlock or generic registry.
+const DRIVE_FIRMWARE_PACKAGE := "sample.bank.dsc.v1"
 # Provisional durations, in whole simulation seconds. Local electronics only.
 const COMMON_TESTS := [
 	{"id": "controller", "label": "CONTROLLER SELF TEST", "seconds": 2, "critical": true},
@@ -46,6 +48,8 @@ func _init() -> void:
 		unit["sequence_elapsed"] = 0
 		unit["sequence_total"] = 0
 		unit["tests_current"] = true
+		# Empty denotes the existing baseline firmware, not a missing controller.
+		unit["drive_firmware_package"] = ""
 		unit["tests"] = []
 		unit["component_health"] = {}
 		var specs: Array = COMMON_TESTS + KIND_TESTS[unit.kind]
@@ -98,6 +102,33 @@ func request_post(id: String) -> bool:
 		return false
 	_begin_post(unit)
 	return true
+
+# Station validates possession and idle/session boundaries before calling.
+# Commit the image atomically, then reuse the existing powered POST sequence.
+# Power loss during POST does not undo the committed image.
+func drive_firmware_blocker(id: String, package: String) -> String:
+	var unit := _find(id)
+	if unit.is_empty() or unit.kind != "satellite" or package != DRIVE_FIRMWARE_PACKAGE:
+		return "INCOMPATIBLE TARGET"
+	if unit.drive_firmware_package == package:
+		return "REVISION ALREADY INSTALLED"
+	if unit.power_state != "POWERED" or not unit.run_requested:
+		return "CONTROLLER POWER REQUIRED"
+	if unit.operation_state not in ["READY", "DEGRADED", "FAULT"]:
+		return "CONTROLLER BUSY"
+	return ""
+
+func flash_drive_firmware(id: String, package: String) -> bool:
+	if not drive_firmware_blocker(id, package).is_empty():
+		return false
+	var unit := _find(id)
+	unit.drive_firmware_package = package
+	_begin_post(unit)
+	return true
+
+func drive_firmware_package(id: String) -> String:
+	var unit := _find(id)
+	return String(unit.get("drive_firmware_package", ""))
 
 func set_auto_restart(id: String, enabled: bool) -> bool:
 	var unit := _find(id)
@@ -275,7 +306,7 @@ func alert_conditions() -> Array[Dictionary]:
 # hidden component condition independently: a fault need not yet be detected.
 const SAVE_FIELDS := ["power_requested", "delivered_kw", "power_state", "powered_seconds",
 	"last_interval_kw", "last_interval_powered", "run_requested", "auto_restart",
-	"operation_state", "test_index", "test_elapsed", "sequence_elapsed", "tests_current"]
+	"operation_state", "test_index", "test_elapsed", "sequence_elapsed", "tests_current", "drive_firmware_package"]
 
 func export_state() -> Dictionary:
 	var units := {}
@@ -345,6 +376,8 @@ func _restore_units(units: Dictionary, playable_seconds: int) -> bool:
 	return true
 
 func _valid_saved_unit(unit: Dictionary, playable_seconds: int) -> bool:
+	if not unit.drive_firmware_package.is_empty() and (unit.kind != "satellite" or unit.drive_firmware_package != DRIVE_FIRMWARE_PACKAGE):
+		return false
 	if unit.delivered_kw < 0.0 or unit.delivered_kw > unit.rated_kw + EPS or unit.last_interval_kw < 0.0 or unit.last_interval_kw > unit.rated_kw + EPS:
 		return false
 	if unit.powered_seconds < 0 or unit.powered_seconds > playable_seconds:

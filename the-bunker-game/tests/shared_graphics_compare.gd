@@ -115,6 +115,10 @@ var _network_pan_min := INF
 var _network_pan_max := -INF
 var _network_traffic_frames := 0
 var _network_max_glyphs := 0
+const SOFTWARE_SOURCE := "sample.bank.rcb.v1"
+var _software_active_frames := 0
+var _software_cycles := 0
+var _software_start: Dictionary = {}
 
 # Reverse both page and mode order on the second pass to reduce systematic
 # warmup/order bias. Every case starts with the same branch-local snapshot.
@@ -130,6 +134,10 @@ static func case_plan() -> Array[Dictionary]:
 # The ordinary historical workload remains unchanged when no tier is requested.
 static func shared_case_plan(tier: String) -> Array[Dictionary]:
 	var result: Array[Dictionary] = []
+	if tier == "software":
+		for row in [["idle",1,1],["stage",1,1],["stage",5,1],["idle",1,2]]:
+			result.append({"page":"data_software","workload":row[0],"frozen":false,"rate":row[1],"repeat":row[2]})
+		return result
 	if tier in ["network","networkquick","networkprofile"]:
 		if tier == "networkprofile":
 			var full := network_case_plan()
@@ -259,7 +267,7 @@ static func comms_combined_case_plan() -> Array[Dictionary]:
 	return result
 
 func _warmup_duration_us() -> int:
-	return 1000000 if _shared_tier in ["quick", "standard", "data", "comms", "network", "networkquick", "networkprofile"] else WARMUP_US
+	return 1000000 if _shared_tier in ["quick", "standard", "data", "comms", "network", "networkquick", "networkprofile","software"] else WARMUP_US
 
 # Raw transform observations, not a claim of raster equivalence. Retain
 # physical projection inputs for the generator feasibility experiment.
@@ -290,6 +298,8 @@ static func trace_case_plan() -> Array[Dictionary]:
 	return [{"page":"communications","frozen":true,"viewport_timing":false,"repeat":1}]
 
 func _sample_duration_us() -> int:
+	if _shared_tier == "software":
+		return 8000000
 	if _shared_tier == "networkprofile":
 		return 10000000
 	if _shared_tier == "comms":
@@ -315,7 +325,7 @@ func _ready() -> void:
 	for arg in OS.get_cmdline_user_args():
 		if arg.begins_with("--shared-tier="):
 			_shared_tier = arg.get_slice("=", 1)
-			if _shared_tier not in ["quick", "standard", "full", "data", "comms", "network", "networkquick", "networkprofile"] or diagnostic_mode != 0:
+			if _shared_tier not in ["quick", "standard", "full", "data", "comms", "network", "networkquick", "networkprofile","software"] or diagnostic_mode != 0:
 				push_error("Invalid shared-shell benchmark tier or incompatible diagnostic scene")
 				get_tree().quit(2)
 				return
@@ -379,7 +389,7 @@ func _ready() -> void:
 	# Do not save preference overrides; retain user's resolution, palette
 	# and normal FPS overlay. Uncap both builds by the same mechanism.
 	app.preferences.vsync_enabled = false
-	if _shared_tier in ["network","networkquick","networkprofile"]:
+	if _shared_tier in ["network","networkquick","networkprofile","software"]:
 		get_viewport().gui_disable_input = true
 	if data_bake_compare or sat_compact_compare or comms_static_compare:
 		app.preferences.show_fps = false
@@ -420,6 +430,10 @@ func _ready() -> void:
 		environment.fixture["network_edges"] = NETWORK_EDGES.duplicate()
 		environment["entry_note"] = "Synchronous page render/setup, next process callback; neither measures first present. Fixture preparation excluded."
 		environment["omission_note"] = "One visual category omitted; no simulation change. Differences are not additive. Traffic is finite; observed active frames recorded."
+	if _shared_tier == "software":
+		environment.fixture["scenario"] = "18 retained software samples and two sealed decoder records; actual outgoing staging commands"
+		environment.fixture["software_source"] = SOFTWARE_SOURCE
+		environment.fixture["software_packages"] = 18
 	if _shared_tier == "data":
 		environment.fixture["scenario"] = "DATA samples + narrative preview + seven detached generated reports"
 		environment.fixture["archive_records"] = DATA_RECORD_COUNT
@@ -577,6 +591,9 @@ func prepare_case(spec: Dictionary, timing: Callable = Callable()) -> String:
 		timing.call("reset_workspaces",phase)
 		phase = Time.get_ticks_usec()
 	var destination: String = spec.page
+	if _shared_tier == "software":
+		if candidate.archive.load_software_samples(candidate.scenario_seconds()) != 20:
+			return "SOFTWARE fixture provisioning mismatch"
 	if _shared_tier == "comms":
 		if candidate.vhf_link == null or not candidate.network.known_remote_node("RLY-01"):
 			return "COMMS fixture requires authored radios and known RLY-01"
@@ -610,6 +627,14 @@ func prepare_case(spec: Dictionary, timing: Callable = Callable()) -> String:
 		timing.call("configure_context",phase)
 		phase = Time.get_ticks_usec()
 	app._render()
+	if _shared_tier == "software":
+		var body = app._archive_page._software
+		body._remembered[0] = SOFTWARE_SOURCE
+		body._select_group(0)
+		if body.selection() != SOFTWARE_SOURCE or body.bank.slots.size() != 10 or body._items.size() != 18:
+			return "SOFTWARE full-page fixture mismatch"
+		_software_cycles = 0
+		_software_active_frames = 0
 	if _shared_tier in ["network","networkquick","networkprofile"]:
 		var network_problem := _prepare_network_view(spec)
 		if not network_problem.is_empty():
@@ -1076,6 +1101,25 @@ func _release_sat_static() -> void:
 		_sat_static_replay.queue_free()
 		_sat_static_replay = null
 
+func _software_context() -> Dictionary:
+	var body = app._archive_page._software
+	var ram: Dictionary = app.station_session.state.archive.upload_ram(app.station_session.state.scenario_seconds())
+	return {"selection":body.selection(),"slots":body.bank.slots.size(),"packages":body._items.size(),
+		"ram_id":ram.get("id",""),"busy":ram.get("busy",false),"staged":ram.get("staged",false),
+		"elapsed":ram.get("elapsed",0)}
+
+func _software_step() -> bool:
+	var ram: Dictionary = app.station_session.state.archive.upload_ram(app.station_session.state.scenario_seconds())
+	if not ram.is_empty() and not ram.busy:
+		if not app.station_session.software_upload_command("clear",SOFTWARE_SOURCE).accepted:
+			return false
+		ram = {}
+	if ram.is_empty():
+		if not app.station_session.software_upload_command("stage",SOFTWARE_SOURCE).accepted:
+			return false
+		_software_cycles += 1
+	return true
+
 func _start_case() -> void:
 	if diagnostic_mode != 0:
 		_set_viewport_timing(false)
@@ -1187,6 +1231,11 @@ func _process(_delta: float) -> void:
 	if now < _warmup_until:
 		return
 	if _sample_start < 0:
+		if _shared_tier == "software":
+			if _cases[index].workload == "stage" and not _software_step():
+				_finish("SOFTWARE stage command rejected")
+				return
+			_software_start = _software_context()
 		if _shared_tier in ["network","networkquick","networkprofile"]:
 			_network_start = _network_context()
 			if not _network_context_matches(_cases[index],_network_start):
@@ -1230,6 +1279,12 @@ func _process(_delta: float) -> void:
 		_sample_start = Time.get_ticks_usec()
 		_last_us = _sample_start
 		return
+	if _shared_tier == "software" and _cases[index].workload == "stage":
+		if not _software_step():
+			_finish("SOFTWARE cycle command rejected")
+			return
+		if app._archive_page._software.bank.moving >= 0:
+			_software_active_frames += 1
 	var gap := now - _last_us
 	if gap <= 0:
 		return
@@ -1283,6 +1338,14 @@ func _process(_delta: float) -> void:
 		if not _network_context_matches(row,context) or (row.workload=="pan" and row.pan_span<=0):
 			environment["failed_network_context"] = context
 			_finish("NETWORK case context mismatch at end")
+			return
+	if _shared_tier == "software":
+		row["software_start"] = _software_start
+		row["software_end"] = _software_context()
+		row["active_frames"] = _software_active_frames
+		row["cycles"] = _software_cycles
+		if row.software_end.selection != SOFTWARE_SOURCE or row.software_end.slots != 10 or row.software_end.packages != 18 or (row.workload == "stage" and (row.cycles < 1 or row.active_frames < row.frames * 0.9)) or (row.workload == "idle" and not String(row.software_end.ram_id).is_empty()):
+			_finish("SOFTWARE workload mismatch")
 			return
 	if _shared_tier == "comms":
 		if not _comms_case_matches(row.page):

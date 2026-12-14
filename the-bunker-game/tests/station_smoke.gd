@@ -4710,7 +4710,7 @@ func _test_weather_upload_recovery() -> void:
 
 
 # Actual install through the ordinary station command followed by offline
-# authoritative advancement. No report is made locally available in 2A.
+# authoritative advancement and real routed automatic receipt.
 func _test_weather_routine_producer() -> void:
 	var session := Session.new(TimingFixture.new(false),true)
 	var state := session.state
@@ -4779,4 +4779,76 @@ func _test_weather_routine_producer() -> void:
 	session.advance(1.0)
 	var fourth: Dictionary = state.external_world.weather_outbox().get(target,{})
 	check(fourth == report_model.observation(target,second_due+2*report_model.INTERVAL),"Operational recovery resumes at next original cadence boundary")
+	if fourth.is_empty():
+		session.free()
+		return
+	var unread := state.archive.unread_count()
+	check(session.hf_command("connect").accepted,"Routine transport reconnects retained HF route")
+	var partial: Dictionary = {}
+	for step in range(120):
+		session.advance(1.0)
+		for job in state.network.remote_node_reading(target).jobs.values():
+			if job.request.kind == "WEATHER" and job.get("phase") == "RX" and job.received > 0 and job.received < job.request.size:
+				partial = job
+				break
+		if not partial.is_empty():
+			break
+	check(not partial.is_empty() and partial.get("request",{}).get("content") == fourth.id and not state.archive.contains(fourth.id),"Real partial inbound frame cannot enter DATA")
+	if partial.is_empty():
+		session.free()
+		return
+	check(state.external_world.weather_attempt_matches(target,fourth.id),"Exact remote observation is pinned during delivery")
+	var flight := state.export_state()
+	var flight_copy := State.new(TimingFixture.new(false))
+	var flight_error := flight_copy.restore_candidate(flight)
+	check(flight_error.is_empty() and flight_copy.export_state() == flight,"Partial weather frame and immutable pin restore exactly: "+flight_error)
+	var bad_pin := flight.duplicate(true)
+	bad_pin.external_world.weather_attempt.clear()
+	check(State.new(TimingFixture.new(false)).restore_candidate(bad_pin) == "INVALID NETWORK STATE","Reject active report without remote pin")
+	check(session.hf_command("disconnect").accepted,"Interrupt actual inbound weather delivery")
+	check(not state.external_world.weather_attempt_active() and state.external_world.weather_outbox().get(target,{}) == fourth and not state.archive.contains(fourth.id),"Interrupted receipt releases pin, preserves report and never creates DATA")
+	if flight_error.is_empty():
+		for step in range(40):
+			flight_copy.advance(1.0)
+			if flight_copy.archive.contains(fourth.id):
+				break
+		check(flight_copy.archive.contains(fourth.id) and not flight_copy.external_world.has_weather_reports(),"Restored inbound transfer completes exact receipt")
+	check(session.hf_command("connect").accepted,"Reconnect for automatic report retry")
+	for step in range(120):
+		session.advance(1.0)
+		if state.archive.contains(fourth.id):
+			break
+	var local := state.archive.record(fourth.id)
+	check(not local.is_empty() and local.get("fields") == fourth.fields and local.get("issued_at") == fourth.issued_at and local.get("received_at",-1) > fourth.issued_at,"Automatic retry delivers exact original observation with independent receipt time")
+	check(not state.external_world.has_weather_reports() and not state.external_world.weather_attempt_active() and not state.network.remote_services.has_completed_receipts(),"Successful receipt atomically retires matching remote outbox and job")
+	check(state.archive.unread_count() == unread and local.get("routine",false) and local.get("category") == "ENVIRONMENTAL" and not state.archive.contains(first.id),"Routine receipt belongs to generated ENVIRONMENTAL register without durable unread growth")
+	if local.is_empty():
+		session.free()
+		return
+	check(session.open_archive_record(fourth.id),"Delivered report can be read through existing archive")
+	var read_snapshot := state.archive.export_state()
+	var duplicate := fourth.duplicate(true)
+	duplicate["received_at"] = state.scenario_seconds()
+	check(state.archive.commit_weather_receipt(duplicate,state.scenario_seconds()) and state.archive.export_state() == read_snapshot,"Duplicate receipt cannot reset read status")
+	var older := second.duplicate(true)
+	older["received_at"] = state.scenario_seconds()
+	check(state.archive.commit_weather_receipt(older,state.scenario_seconds()) and state.archive.export_state() == read_snapshot,"Delayed older receipt cannot replace newer observation")
+	var fifth: Dictionary = report_model.observation(target,fourth.issued_at+report_model.INTERVAL)
+	for step in range(240):
+		session.advance(1.0)
+		if state.archive.contains(fifth.id):
+			break
+	check(state.archive.contains(fifth.id) and not state.archive.contains(fourth.id) and state.archive.weather_records().size() == 1,"Connected automatic delivery replaces older routine with latest received observation")
+	check(state.archive.unread_count() == unread,"Repeated routine delivery leaves durable unread count unchanged")
+	check(session.hf_command("disconnect").accepted,"Retain local weather observation offline")
+	check(state.external_world.set_receiver(target,false),"Suspend new observation production")
+	var expiry := int(fifth.valid_until)
+	if state.scenario_seconds() <= expiry:
+		session.advance(float(expiry-state.scenario_seconds()+1))
+	var stale := state.archive.record(fifth.id)
+	check(not stale.is_empty() and stale.valid_until < state.scenario_seconds() and stale.expires_at == -1,"Stale latest routine remains readable but is no longer valid")
+	var complete := state.export_state()
+	var complete_copy := State.new(TimingFixture.new(false))
+	var complete_error := complete_copy.restore_candidate(complete)
+	check(complete_error.is_empty() and complete_copy.export_state() == complete,"Retained stale routine restores exactly: "+complete_error)
 	session.free()

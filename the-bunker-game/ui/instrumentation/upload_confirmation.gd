@@ -4,6 +4,9 @@ signal confirmed
 signal canceled
 const Palettes = preload("res://ui/palettes.gd")
 const Draw = preload("res://ui/instrumentation/instrument_draw.gd")
+const Recess = preload("res://ui/instrumentation/recessed_screen.gd")
+const DESIGN_EXTENT := Vector2(400,320)
+const EDGE_CLEARANCE := 8.0
 const Capacity = preload("res://ui/instrumentation/route_capacity.gd")
 const CommandButton = preload("res://ui/command_button.gd")
 var palette_id: String
@@ -36,26 +39,45 @@ func _label(parent: Control, text: String, pixels: int, role: String) -> Label:
 	parent.add_child(label)
 	return label
 
+func _heading(parent: Control, caption: String) -> Label:
+	var label := _label(parent,caption,10,"text_bright")
+	var style := Palettes.style(palette_id,"panel_alt","border")
+	style.set_border_width_all(0)
+	style.border_width_bottom = 1
+	style.content_margin_left = 5
+	style.content_margin_right = 5
+	style.content_margin_top = 2
+	style.content_margin_bottom = 2
+	label.add_theme_stylebox_override("normal",style)
+	return label
+
 func _button(parent: Control, text: String, primary: bool) -> CommandButton:
 	var button := CommandButton.new()
 	button.text = text
-	button.custom_minimum_size.y = 25
+	button.focus_mode = Control.FOCUS_NONE
+	button.mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
+	button.custom_minimum_size = Vector2(70,34)
 	button.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	button.add_theme_font_size_override("font_size",12)
-	button.add_theme_stylebox_override("normal",Palettes.style(palette_id,"accent" if primary else "panel_alt","border_bright"))
-	button.add_theme_stylebox_override("hover",Palettes.style(palette_id,"active_bg","accent"))
-	button.add_theme_stylebox_override("pressed",Palettes.style(palette_id,"active_bg","text_bright"))
-	button.add_theme_color_override("font_color",Palettes.color(palette_id,"background" if primary else "text_bright"))
+	for state in ["normal","hover","pressed","hover_pressed","disabled","focus"]:
+		button.add_theme_stylebox_override(state,StyleBoxEmpty.new())
+	for role in ["font_color","font_hover_color","font_pressed_color","font_hover_pressed_color","font_disabled_color","font_focus_color"]:
+		button.add_theme_color_override(role,Color.TRANSPARENT)
 	parent.add_child(button)
+	button.draw.connect(func():
+		Draw.draw_compact_button(button,Rect2(Vector2.ZERO,button.size),text,palette_id,Palettes.technical_font(),12,button.get_draw_mode(),"",primary,primary))
+	button.resized.connect(button.queue_redraw)
 	return button
 
 func _ready() -> void:
 	_panel = PanelContainer.new()
 	_panel.mouse_filter = Control.MOUSE_FILTER_STOP
 	_panel.clip_contents = true
-	var style := Palettes.style(palette_id,"background","border_bright")
-	style.content_margin_left = 12
-	style.content_margin_right = 12
+	var style := Palettes.style(palette_id,"panel","border_bright")
+	style.bg_color = Recess.fascia_ink(palette_id)
+	style.border_width_bottom = 2
+	style.content_margin_left = 9
+	style.content_margin_right = 9
 	style.content_margin_top = 8
 	style.content_margin_bottom = 8
 	_panel.add_theme_stylebox_override("panel",style)
@@ -63,28 +85,58 @@ func _ready() -> void:
 	# A fixed, bounded viewport breaks the wrapped-label minimum-size feedback
 	# loop. Long route text scrolls, while both command caps stay pinned.
 	var frame := VBoxContainer.new()
-	frame.add_theme_constant_override("separation",4)
+	frame.add_theme_constant_override("separation",5)
 	_panel.add_child(frame)
+	var header := HBoxContainer.new()
+	frame.add_child(header)
+	_label(header,"SOFTWARE TRANSFER",15,"text_bright")
+	var mode := _label(header,"UPLOAD / CONFIRM",10,"accent")
+	mode.size_flags_horizontal = Control.SIZE_SHRINK_END
+	mode.autowrap_mode = TextServer.AUTOWRAP_OFF
+	mode.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+	# Reuse the accepted COMMS recess; scrolling is confined to its
+	# electronic display while the physical header and command caps stay fixed.
+	var recess := PanelContainer.new()
+	recess.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	var inset := StyleBoxEmpty.new()
+	inset.content_margin_left = 10
+	inset.content_margin_right = 5
+	inset.content_margin_top = 5
+	inset.content_margin_bottom = 5
+	recess.add_theme_stylebox_override("panel",inset)
+	frame.add_child(recess)
+	recess.draw.connect(func(): Recess.draw_recess(recess,Rect2(Vector2.ZERO,recess.size),palette_id,3.0,true))
+	recess.resized.connect(recess.queue_redraw)
 	_scroll = ScrollContainer.new()
 	_scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
-	_scroll.vertical_scroll_mode = ScrollContainer.SCROLL_MODE_AUTO
+	_scroll.vertical_scroll_mode = ScrollContainer.SCROLL_MODE_RESERVE
 	_scroll.size_flags_vertical = Control.SIZE_EXPAND_FILL
-	frame.add_child(_scroll)
+	_scroll.add_theme_constant_override("scrollbar_h_separation",3)
+	recess.add_child(_scroll)
+	var bar := _scroll.get_v_scroll_bar()
+	bar.custom_minimum_size.x = 8
+	for state in ["scroll","scroll_focus","grabber","grabber_highlight","grabber_pressed"]:
+		var track: bool = state in ["scroll","scroll_focus"]
+		var fill := "background" if track else ("border_bright" if state == "grabber" else "accent")
+		var scroll_style := Palettes.style(palette_id,fill,"border")
+		scroll_style.content_margin_left = 2
+		scroll_style.content_margin_right = 2
+		bar.add_theme_stylebox_override(state,scroll_style)
 	var body := VBoxContainer.new()
 	body.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	body.add_theme_constant_override("separation",4)
 	_scroll.add_child(body)
-	_label(body,"// CONFIRM SOFTWARE UPLOAD",12,"accent")
+	_heading(body,"01 / STAGED PAYLOAD")
 	_identity = _label(body,"",16,"text_bright")
 	_payload = _label(body,"",12,"text")
-	body.add_child(HSeparator.new())
-	_label(body,"// PREFERRED VERIFIED ROUTE",10,"muted")
+	_heading(body,"02 / PREFERRED VERIFIED ROUTE")
 	_route = _label(body,"",11,"text")
+	_heading(body,"03 / TRANSFER CAPACITY")
 	var capacity := HBoxContainer.new()
 	body.add_child(capacity)
-	_rate = _label(capacity,"",14,"text_bright")
+	_rate = _label(capacity,"",15,"text_bright")
 	_lamps = Control.new()
-	_lamps.custom_minimum_size = Vector2(126,20)
+	_lamps.custom_minimum_size = Vector2(138,22)
 	_lamps.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	capacity.add_child(_lamps)
 	_lamps.draw.connect(func(): Draw.draw_compact_annunciator_bank(_lamps,Capacity.plans(_lamps.size,_states,palette_id),true))
@@ -103,7 +155,7 @@ func _ready() -> void:
 
 func present(value: Dictionary) -> void:
 	preview = value.duplicate(true)
-	_identity.text = "%s  >  %s" % [value.code+" "+value.rev,value.target]
+	_identity.text = "%s   >   %s" % [value.code+" "+value.rev,value.target]
 	_payload.text = "%s\nPAYLOAD %d B / REUSABLE SOURCE" % [value.name,value.size]
 	_route.text = value.path.uplink+" / MERIDIAN > "+" > ".join(PackedStringArray(value.path.nodes))
 	_rate.text = "CAP %d B/s" % value.path.rate
@@ -124,13 +176,21 @@ func close() -> void:
 	preview.clear()
 	hide()
 
-func fit(workspace: Vector2, map_rect: Rect2) -> void:
+func fit(workspace: Vector2) -> void:
 	size = workspace
 	if not visible:
 		return
+	# Transform the actual logical viewport center into the overlay's local
+	# coordinates. The map and terminal may have different parent offsets.
+	# Fit symmetrically within the modal host; keep the MFD rail uncovered.
+	var center := get_global_transform_with_canvas().affine_inverse() * get_viewport_rect().get_center()
+	center = center.clamp(Vector2.ZERO,workspace)
+	var half_room := center.min(workspace-center)-Vector2.ONE*EDGE_CLEARANCE
+	var extent := DESIGN_EXTENT.min((half_room*2.0).max(Vector2.ZERO))
+	# An exceptionally small or offset host still gets a bounded panel.
+	if extent.x < 160.0 or extent.y < 120.0:
+		extent = DESIGN_EXTENT.min((workspace-Vector2.ONE*EDGE_CLEARANCE*2.0).max(Vector2.ZERO))
+		center = workspace*0.5
 	# Never measure wrapped label heights at the old (possibly zero) width.
-	# A scrolling body can settle asynchronously without growing the panel.
-	var extent := Vector2(minf(350.0,maxf(0.0,map_rect.size.x-16.0)),
-		minf(280.0,maxf(0.0,map_rect.size.y-16.0)))
 	_panel.size = extent
-	_panel.position = map_rect.get_center()-extent*0.5
+	_panel.position = center-extent*0.5

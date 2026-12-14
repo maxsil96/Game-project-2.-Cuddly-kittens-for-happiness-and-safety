@@ -279,7 +279,7 @@ func _fit_upload() -> void:
 	if not is_instance_valid(_upload_dialog) or not _upload_dialog.visible:
 		return
 	_upload_dialog.position = -_notice.position
-	_upload_dialog.fit(size,Rect2(Vector2.ZERO,size))
+	_upload_dialog.fit(size)
 
 func _open_upload() -> void:
 	if _upload_preview.is_empty() or expanded_log or _upload_dialog.visible:

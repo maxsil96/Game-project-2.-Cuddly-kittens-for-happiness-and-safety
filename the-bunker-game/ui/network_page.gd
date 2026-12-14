@@ -3068,7 +3068,7 @@ func open_upload_preview(expected: Dictionary) -> void:
 	_map.cancel_drag()
 	_pan_overview.cancel_drag()
 	_upload_dialog.present(expected)
-	_upload_dialog.fit(_workspace_frame.size,_map.get_rect())
+	_upload_dialog.fit(_workspace_frame.size)
 	_sync_command_buttons()
 	selection_changed.emit()
 
@@ -3662,7 +3662,7 @@ func _fit_workspace() -> void:
 		identity_height += 4.0
 	_fit_rect(_inspector_scroll,Rect2(0,identity_height,right_width,maxf(0.0,display_height-identity_height)))
 	if is_instance_valid(_upload_dialog):
-		_upload_dialog.fit(_workspace_frame.size,_map.get_rect())
+		_upload_dialog.fit(_workspace_frame.size)
 
 func _fascia_rect(control: Control) -> Rect2:
 	return get_global_transform().affine_inverse() * control.get_global_rect()

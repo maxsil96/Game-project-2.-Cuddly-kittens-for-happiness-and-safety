@@ -11151,9 +11151,10 @@ func _test_weather_upload_interface() -> void:
 	var dialog = page._upload_dialog
 	check(dialog.visible and dialog.preview.target=="WX-01" and dialog.preview.package=="software.wxr.v1" and dialog._states==[0,2,0],"Popup shows exact target/package and same HF limiter")
 	check(dialog._payload.text.contains("4096 B") and dialog._rate.text.contains("B/s"),"Popup shows actual simulated size and nominal capacity")
-	check(dialog._panel.get_global_rect().get_center().distance_to(page._map.get_global_rect().get_center()) < 2.0,"Popup centered within map")
+	var viewport_center: Vector2 = dialog.get_viewport_rect().get_center()
+	check((dialog._panel.get_global_transform_with_canvas()* (dialog._panel.size*0.5)).distance_to(viewport_center) < 2.0,"Upload popup centered on full game viewport, not map")
 	var panel_rect: Rect2 = dialog._panel.get_global_rect()
-	check(page._map.get_global_rect().encloses(panel_rect) and panel_rect.size.y <= page._map.get_global_rect().size.y, "Upload popup is bounded by the map, not wrapped label minimum size")
+	check(page._workspace_frame.get_global_rect().encloses(panel_rect) and dialog._panel.size.x <= 400.0 and dialog._panel.size.y <= 320.0, "Upload popup stays inside workspace with bounded display geometry")
 	check(panel_rect.encloses(dialog._confirm.get_global_rect()) and panel_rect.encloses(dialog._cancel.get_global_rect()) and dialog._confirm.get_global_rect().size.y > 0, "Upload confirmation buttons are within the bounded popup")
 	check(dialog._scroll.get_global_rect().encloses(dialog._identity.get_global_rect()) and dialog._identity.get_global_rect().size.y > 0, "Upload identity is laid out within the visible scroll viewport")
 	check(not session.is_physics_processing(), "Upload interface fixture clock is frozen after attachment")
@@ -11180,6 +11181,7 @@ func _test_weather_upload_interface() -> void:
 	var remote_dialog = remote._upload_dialog
 	check(remote_dialog.visible and remote_dialog.preview == session.weather_upload_preview("WX-01"),"Remote confirmation uses exact shared preview")
 	check(remote.get_global_rect().encloses(remote_dialog._panel.get_global_rect()) and remote_dialog._panel.get_global_rect().encloses(remote_dialog._confirm.get_global_rect()),"Remote popup fits terminal with pinned SEND")
+	check((remote_dialog._panel.get_global_transform_with_canvas()*(remote_dialog._panel.size*0.5)).distance_to(remote_dialog.get_viewport_rect().get_center()) < 2.0,"Remote confirmation shares full viewport centering")
 	app._dispatch(7)
 	check(app.page == "remote_node" and not remote_dialog.visible and session.state.export_state() == before_remote,"Remote BACK cancels popup without changing station or page")
 	_tap_button_signals(remote._upload_button)

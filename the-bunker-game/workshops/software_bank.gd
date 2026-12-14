@@ -32,6 +32,7 @@ var page := 0
 var counts: Array[int] = []
 var packages: Array
 var states: Array[String]
+var levels: Array[float]
 var moving := -1
 var bay_index := -1
 var reading := false
@@ -50,7 +51,7 @@ static func tab(index: int) -> Rect2:
 static func arrow(next: bool) -> Rect2:
 	return Rect2(310 if next else 209,38,43,27)
 
-func configure(id: String, item: int, visible_items: Array[int], group: int, position_index: int, totals: Array[int], catalogue: Array, status: Array[String]) -> void:
+func configure(id: String, item: int, visible_items: Array[int], group: int, position_index: int, totals: Array[int], catalogue: Array, status: Array[String], lamps: Array[float]) -> void:
 	palette = id
 	selected = item
 	slots = visible_items
@@ -59,6 +60,7 @@ func configure(id: String, item: int, visible_items: Array[int], group: int, pos
 	counts = totals
 	packages = catalogue
 	states = status
+	levels = lamps
 	queue_redraw()
 
 func _ready() -> void:
@@ -105,6 +107,20 @@ func _rect(x: float, y: float, w: float, h: float, role: String) -> void:
 func _text(x: float, y: float, label: String, role := "text", fs := 11) -> void:
 	draw_string(P.technical_font(),Vector2(x,y),label,HORIZONTAL_ALIGNMENT_LEFT,-1,fs,_c(role))
 
+# The inset lens is distinct from the selection edge. A split lens shows
+# the fraction of drive targets that already have the package revision.
+func _lamp(x: float, y: float, level: float) -> void:
+	_rect(x-2,y-2,22,10,"background")
+	_rect(x-1,y+8,20,1,"border_bright")
+	_rect(x,y,18,6,"border")
+	_rect(x+1,y+1,16,4,"panel")
+	if level > 0.0:
+		var width := roundf(18*level)
+		_rect(x,y,width,6,"accent")
+		_rect(x+1,y+1,width-2,2,"text_bright")
+		if level < 1:
+			_rect(x+width,y,1,6,"background")
+
 func _header() -> void:
 	for i in CATEGORIES.size():
 		var rect := tab(i)
@@ -117,6 +133,17 @@ func _header() -> void:
 			_rect(x,34,rect.size.x,2,"accent")
 	_text(10,56,"CASSETTE BANK","text_bright",12)
 	var total := ceili(counts[category]/float(PAGE_SIZE))
+	var lit := 0
+	for item in slots:
+		if levels[item] > 0.0:
+			lit += 1
+	# Match the bay lenses on this page. The RAM shortcut still names
+	# the staged package when it is on another page or in another category.
+	var x := 118 if total > 1 else 260
+	_lamp(x,49,1.0 if lit > 0 else 0.0)
+	_text(x+26,56,"STAGED" if category == 0 else "INSTALLED","text" if lit > 0 else "muted",11)
+	if total <= 1:
+		return
 	_text(265,56,"%d / %d" % [page+1,total],"text",11)
 	for next in [false,true]:
 		var button := arrow(next)
@@ -133,6 +160,10 @@ func _draw() -> void:
 	for x in [321,339]:
 		_rect(x,71,4,341,"border")
 		_rect(x,71,1,341,"border_bright")
+		_rect(x+3,71,1,341,"panel_alt")
+		for y in [75,407]:
+			_rect(x-3,y-2,10,5,"border_bright")
+			_rect(x-1,y-1,6,3,"background")
 	for y in range(75,410,8):
 		_rect(328,y,7 if y % 32 == 11 else 4,1,"border")
 	for n in PAGE_SIZE:
@@ -160,16 +191,19 @@ func _bay(n: int) -> void:
 	var data: Dictionary = packages[i]
 	_text(x+10,y+18,data.short_name,"text_bright" if active else "text",12)
 	var status := states[i]
-	if i == moving and _position_time() < RELEASE:
-		status = "RETURNING" if reading and elapsed >= READ_END else ("READING" if reading else "LOADING")
-	# Upload eligibility is already conveyed by the category. Show only exceptions.
+	var transfer := i == moving and _position_time() < RELEASE
+	if transfer and levels[i] == 0.0:
+		status = "READING" if reading else "LOADING"
 	if status == "AVAILABLE":
 		_text(x+10,y+33,"REV "+data.rev,"muted",10)
 	else:
-		_text(x+10,y+33,status,"muted" if status in ["STORED","CURRENT"] else "accent",10)
-	for dx in [11,121]:
-		for tooth in 4:
-			_rect(x+dx+tooth*4,y+41,2,5,"border")
+		_text(x+10,y+33,status,"muted" if status == "STORED" else "accent",10)
+	_lamp(x+115,y+25,levels[i])
+	for dx in [11,119]:
+		for tooth in range(0,16,4):
+			_rect(x+dx+tooth,y+41,2,5,"border")
+	if transfer:
+		edge = "accent"
 	_throat(mouth(n),edge)
 	if i != moving:
 		_cassette(mouth(n),0.0,edge)
@@ -178,6 +212,8 @@ func _throat(center: Vector2, edge: String) -> void:
 	_rect(center.x-31,center.y-5,62,10,"background")
 	_rect(center.x-31,center.y+5,62,1,edge)
 	_rect(center.x-25,center.y-2,50,4,"panel")
+	for dx in [-30,28]:
+		_rect(center.x+dx,center.y-4,2,8,edge)
 
 func _drive() -> void:
 	Recess.draw_recess(self,Rect2(5,350,300,69),palette,3,true)
@@ -189,7 +225,7 @@ func _drive() -> void:
 		if reading:
 			phase = "FETCH" if elapsed < HOME else ("READ" if elapsed < READ_END else "RETURN")
 			progress = clampf((elapsed-HOME)/IO_TIME,0.0,1.0)
-			caption = "%s  >  RAM" % data.code
+			caption = "%s  >  RAM" % data.code if elapsed < READ_END else "%s  >  BANK" % data.code
 		else:
 			phase = "WRITE" if elapsed < IO_TIME else ("SORT" if _position_time() < RELEASE else "RETURN")
 			progress = minf(elapsed/IO_TIME,1.0)
@@ -200,9 +236,10 @@ func _drive() -> void:
 		_rect(14+i*8,400,6,5,"accent" if i < progress*20 else "border")
 	_rect(184,360,112,49,"panel_alt")
 	_rect(185,361,110,1,"border_bright")
-	_text(207,375,"READ / WRITE","muted",10)
+	_text(192,375,"R / W","muted",10)
 	_throat(DRIVE,"border_bright")
-	_rect(228,401,24,3,"accent" if phase in ["WRITE","READ"] else "border")
+	_rect(224,402,32,2,"border")
+	_rect(227,370,23,3,"accent" if phase in ["WRITE","READ"] else "border")
 	if moving >= 0 and not _visible_job() and phase in ["WRITE","READ"]:
 		_cassette(DRIVE,0.0,"accent")
 
@@ -216,8 +253,11 @@ static func pose(index: int, t: float) -> Dictionary:
 	var bay := mouth(index)
 	var y := lerpf(DRIVE.y,bay.y,smoothstep(TRAVEL,EXTEND,t)-smoothstep(LOWER,HOME,t))
 	var x := RETRACT
-	x += (DRIVE.x-RETRACT)*(smoothstep(0.0,GRAB,t)-smoothstep(LIFT,TRAVEL,t))
-	x += (bay.x-RETRACT)*(smoothstep(EXTEND,INSERT,t)-smoothstep(RETURN,LOWER,t))
+	# Approach above the slot, lower onto the pull, then close. After
+	# insertion raise the open jaw clear before crossing any other bay.
+	y -= 13.0*(1.0-smoothstep(GRAB-0.13,GRAB,t)+smoothstep(RETURN,RETURN+0.13,t))
+	x += (DRIVE.x-RETRACT)*(smoothstep(0.0,GRAB-0.13,t)-smoothstep(LIFT,TRAVEL,t))
+	x += (bay.x-RETRACT)*(smoothstep(EXTEND,INSERT,t)-smoothstep(RETURN+0.13,LOWER,t))
 	var grip := smoothstep(GRAB,GRAB+0.12,t)-smoothstep(RELEASE,RETURN,t)
 	var depth := smoothstep(GRAB+0.12,LIFT,t)-smoothstep(INSERT,RELEASE,t)
 	var tip := Vector2(x,y).round()
@@ -232,12 +272,16 @@ func _cassette(center: Vector2, depth: float, edge: String) -> void:
 		_rect(x-22,y-3,44,extension+6,"background")
 		_rect(x-20,y-2,40,extension+4,"border")
 		_rect(x-16,y-1,32,extension,"panel_alt")
+		for dx in [-14,12]:
+			_rect(x+dx,y-1,2,extension,"border_bright")
 	_rect(x-22,y+extension-3,44,6,"background")
 	_rect(x-20,y+extension-2,40,4,edge)
-	_rect(x-11,y+extension-1,22,2,"panel")
+	_rect(x-13,y+extension-1,26,2,"background")
+	for dx in range(-10,12,4):
+		_rect(x+dx,y+extension-1,2,2,edge)
 
 func _carriage() -> void:
-	var tip := Vector2(RETRACT,DRIVE.y)
+	var tip := Vector2(RETRACT,DRIVE.y-13)
 	var grip := 0.0
 	if _visible_job():
 		var motion := pose(bay_index,_position_time())
@@ -246,25 +290,47 @@ func _carriage() -> void:
 		_cassette(motion.media,motion.depth,"accent")
 		tip.y += roundf(8*motion.depth)
 	var y := tip.y
-	# Telescoping beam and a two-finger clamp around the exposed pull.
+	# Nested box sections run from the lift to the gripper. The hub
+	# overlaps the last sleeve. Fingers travel with the exposed pull.
 	var gap := 27-roundf(6*grip)
 	var clamp_ink := "accent" if grip > 0.5 else "border_bright"
-	_rect(tip.x+gap,y-3,RAIL-tip.x-gap,6,"background")
-	_rect(tip.x+gap,y-2,RAIL-tip.x-gap,4,"border_bright")
-	_rect(tip.x+gap,y-1,RAIL-tip.x-gap,2,"panel_alt")
-	_rect(tip.x-gap-2,y-9,2*gap+4,3,"background")
-	_rect(tip.x-gap,y-8,2*gap,2,"border_bright")
+	var end := tip.x+gap
+	for stage in 3:
+		var x := roundf(lerpf(end,RAIL,float(stage)/3))
+		var h := 3+stage
+		_rect(x,y-h,RAIL-x,h*2,"background")
+		_rect(x,y-h+1,RAIL-x,h*2-2,"border")
+		_rect(x,y-h+1,RAIL-x,1,"border_bright")
+		_rect(x,y-1,RAIL-x,2,"panel_alt")
+		_rect(x,y-h,3,h*2,"border_bright")
+	_rect(tip.x-gap-2,y-10,2*gap+4,4,"background")
+	_rect(tip.x-gap,y-9,2*gap,2,"border_bright")
+	_rect(tip.x-10,y-11,20,6,"background")
+	_rect(tip.x-8,y-10,16,4,"border")
+	_rect(tip.x-5,y-9,10,2,clamp_ink)
 	for side in [-1,1]:
 		var finger: float = tip.x+side*gap
-		_rect(finger-2,y-9,4,14,"background")
-		_rect(finger-1,y-8,2,12,clamp_ink)
+		_rect(finger-2,y-10,4,15,"background")
+		_rect(finger-1,y-9,2,13,clamp_ink)
 		_rect(finger-1 if side < 0 else finger-3,y+3,5,2,clamp_ink)
-	_rect(317,y-16,31,32,"background")
-	_rect(319,y-14,27,28,"active_bg")
-	_rect(319,y-14,27,1,"border_bright")
-	for dx in [-9,9]:
-		for dy in [-10,10]:
-			draw_circle(Vector2(RAIL+dx,y+dy),2,_c("border_bright"))
-	draw_circle(Vector2(RAIL,y),8,_c("background"))
-	draw_circle(Vector2(RAIL,y),6,_c("border_bright"),false,1.5)
-	_rect(328,y-2,8,4,"accent" if moving >= 0 else "border")
+		_rect(finger-2,y-9,4,3,"border_bright")
+		_rect(finger-1,y-8,2,1,"background")
+	_hub(y,grip > 0.5)
+
+func _hub(y: float, closed: bool) -> void:
+	for x in [319,337]:
+		_rect(x,y-19,9,38,"background")
+		_rect(x+1,y-18,7,36,"border")
+		_rect(x+2,y-17,1,34,"border_bright")
+	_rect(316,y-15,33,30,"background")
+	_rect(317,y-14,31,28,"border_bright")
+	_rect(318,y-12,29,25,"panel_alt")
+	for dx in [-11,11]:
+		for dy in [-9,9]:
+			_rect(RAIL+dx-1,y+dy-1,3,3,"border_bright")
+	draw_circle(Vector2(RAIL,y),9,_c("background"))
+	draw_circle(Vector2(RAIL,y),7,_c("border_bright"),false,1.5)
+	var axis := Vector2.from_angle((y-DRIVE.y)/9.0)*5
+	draw_line(Vector2(RAIL,y)-axis,Vector2(RAIL,y)+axis,_c("border_bright"),2)
+	draw_circle(Vector2(RAIL,y),2,_c("accent" if closed else "muted"))
+	_rect(327,y+10,10,2,"accent" if closed else "border")

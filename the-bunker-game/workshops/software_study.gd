@@ -9,14 +9,13 @@ const RELAY = preload("res://assets/illustrations/network_relay.svg")
 const MERIDIAN = preload("res://assets/illustrations/network_meridian.svg")
 const DISH = preload("res://assets/illustrations/comms_satellite.svg")
 const MESSAGE = preload("res://assets/illustrations/data_message.svg")
-const PACKAGE = preload("res://assets/illustrations/data_package.svg")
 const HF = preload("res://assets/illustrations/comms_hf.svg")
 const SERVICE = preload("res://assets/illustrations/logistics_service.svg")
 const RACK = preload("res://assets/illustrations/comms_processor.svg")
 
 enum Item { CHANNEL, SERVO, RADIO, DISPATCH, DECODER, SIGNAL, WEATHER, ROUTE, LOGGER, TRACK,
 	BEACON, ROSTER, LOGGER_WX, SYNC, SCHEDULE, HOUSE, RECORDS, WIND }
-enum View { INSPECT, RECORD, CONFIRM, TOOL, FILES, KEYS, INSTALLED }
+enum View { INSPECT, RECORD, CONFIRM, TOOL, FILES, KEYS }
 enum Group { UPLOAD, STATION, TOOL }
 # Stable IDs double as cassette numbers. Pages and filtered rows map back
 # to them, so selection, the lift and upload memory never follow a row number.
@@ -78,6 +77,8 @@ var staged := -1
 var remembered: Array[int] = [Item.CHANNEL, Item.SERVO, Item.DECODER]
 var register_page := 0
 var selected: int = Item.CHANNEL
+var last_click := -1
+var double_open := -1
 var view := View.INSPECT
 var filter_index := 0
 var target := 0
@@ -147,6 +148,7 @@ func set_palette(id: String) -> void:
 	_refresh()
 
 func _compare(use_bank: bool) -> void:
+	last_click = -1
 	mechanical = use_bank
 	_refresh()
 
@@ -162,6 +164,7 @@ func _staged(item: int) -> void:
 	_refresh()
 
 func _reset() -> void:
+	last_click = -1
 	bank.stop()
 	staged = -1
 	selected = Item.CHANNEL
@@ -185,15 +188,23 @@ func _group(item: int) -> int:
 			return row
 	return -1
 
+# Selection never lights a bay. A multi-drive package can be partially installed.
+func _lamp_level(item: int) -> float:
+	if item == Item.SERVO:
+		return float(revisions.count(DATA[item].rev)) / DRIVES.size()
+	return 1.0 if item == staged or item in installed else 0.0
+
 func _status(item: int) -> String:
 	if _group(item) == Group.UPLOAD:
 		if staged == item:
 			return "STAGED"
 		return "READING" if bank.reading and bank.moving == item else "AVAILABLE"
 	if item == Item.SERVO:
-		return "LOCAL FLASH" if revisions.any(func(v: String) -> bool: return v != DATA[item].rev) else "CURRENT"
+		return "%d/%d CURRENT" % [revisions.count(DATA[item].rev),DRIVES.size()]
 	if item not in installed:
 		return "STORED"
+	if item == Item.RADIO:
+		return "INSTALLED / OFF"
 	return "READY" if _group(item) == Group.TOOL else "INSTALLED"
 
 func _reveal(item: int) -> void:
@@ -220,7 +231,16 @@ func _input(event: InputEvent) -> void:
 			_command("back")
 			get_viewport().set_input_as_handled()
 
+# Use the same release as ordinary selection. A double-click cannot install,
+# flash or stage a package, or launch a tool at a reused screen position.
+func _bay_input(event: InputEvent, item: int) -> void:
+	if event is InputEventMouseButton and event.pressed and event.button_index == MOUSE_BUTTON_LEFT:
+		double_open = item if event.double_click and last_click == item else -1
+
 func _command(action: String, index: int = -1) -> void:
+	var launch := action == "select" and double_open == index and last_click == index
+	double_open = -1
+	last_click = index if action == "select" else -1
 	receipt = ""
 	match action:
 		"filter":
@@ -235,16 +255,10 @@ func _command(action: String, index: int = -1) -> void:
 			var offset := (bank.page + (1 if index else -1))*Bank.PAGE_SIZE
 			if offset >= 0 and offset < items.size():
 				_pick(items[offset])
-		"select", "select_system":
+		"select":
 			_pick(index)
-		"overview":
-			view = View.INSPECT if view == View.INSTALLED else View.INSTALLED
-		"drive":
-			target = index
-			_pick(Item.SERVO)
-		"launch":
-			_pick(index)
-			view = View.TOOL
+			if launch and index in installed and _group(index) == Group.TOOL:
+				view = View.TOOL
 		"memory", "memory_link":
 			if staged >= 0:
 				_pick(staged)
@@ -268,6 +282,8 @@ func _command(action: String, index: int = -1) -> void:
 		"back":
 			view = View.TOOL if view in [View.FILES, View.KEYS] else View.INSPECT
 		"install":
+			if selected in installed or selected == Item.SERVO or _group(selected) == Group.UPLOAD:
+				return
 			installed.append(selected)
 			receipt = "Installed on Meridian. " + ("HF-01 still needs power." if selected == Item.RADIO else "Package retained.")
 		"review":
@@ -283,7 +299,8 @@ func _command(action: String, index: int = -1) -> void:
 				installed.erase(selected)
 				receipt = "Uninstalled from Meridian. Archive package retained."
 		"open":
-			view = View.TOOL
+			if selected in installed and _group(selected) == Group.TOOL:
+				view = View.TOOL
 		"files":
 			view = View.FILES
 		"keys":
@@ -332,11 +349,13 @@ func _button(action: String, rect: Rect2, label: String = "", index: int = -1, e
 	var id := action if index < 0 else "%s_%d" % [action,index]
 	var button: Button = controls.get(id)
 	if button == null:
-		button = Cap.new() if action in ["archive","software","overview"] else Button.new()
+		button = Cap.new() if action in ["archive","software"] else Button.new()
 		button.focus_mode = Control.FOCUS_NONE
 		button.add_theme_font_size_override("font_size", 12)
 		button.add_theme_font_override("font",P.technical_font())
 		button.pressed.connect(_command.bind(action, index))
+		if action == "select":
+			button.gui_input.connect(_bay_input.bind(index))
 		if label.is_empty():
 			button.flat = true
 			for mode in ["normal", "disabled", "hover", "pressed", "focus"]:
@@ -381,11 +400,11 @@ func _refresh() -> void:
 		button.hide()
 	_button("archive", Rect2(154,1,94,34), "ARCHIVE", -1, true, view == View.RECORD)
 	_button("software", Rect2(254,1,94,34), "SOFTWARE", -1, true, view != View.RECORD)
-	_button("overview", Rect2(370,1,128,34), "INSTALLED", -1, true, view == View.INSTALLED)
 	if staged >= 0 or bank.reading:
-		_button("memory",Rect2(682,1,287,34))
+		_button("memory",Rect2(650,1,319,34))
 	if mechanical:
 		var states: Array[String] = []
+		var levels: Array[float] = []
 		var counts: Array[int] = []
 		var slots: Array[int] = []
 		var category := _group(selected)
@@ -394,15 +413,17 @@ func _refresh() -> void:
 		var start := page*Bank.PAGE_SIZE
 		for i in DATA.size():
 			states.append(_status(i))
+			levels.append(_lamp_level(i))
 		for i in SHELVES.size():
 			counts.append(SHELVES[i].size())
 			_bank_hit("category",Bank.tab(i),i)
 		for index in range(start,mini(start+Bank.PAGE_SIZE,items.size())):
 			slots.append(items[index])
 			_bank_hit("select",Bank.slot(index-start),items[index])
-		_bank_hit("bank_page",Bank.arrow(false),0,page > 0)
-		_bank_hit("bank_page",Bank.arrow(true),1,start+Bank.PAGE_SIZE < items.size())
-		bank.configure(palette_id,selected,slots,category,page,counts,DATA,states)
+		if items.size() > Bank.PAGE_SIZE:
+			_bank_hit("bank_page",Bank.arrow(false),0,page > 0)
+			_bank_hit("bank_page",Bank.arrow(true),1,start+Bank.PAGE_SIZE < items.size())
+		bank.configure(palette_id,selected,slots,category,page,counts,DATA,states,levels)
 	else:
 		for i in FILTERS.size():
 			_button("filter", Rect2(9+86*i,74,85,31), "", i)
@@ -427,8 +448,6 @@ func _sync_inspector() -> void:
 	match view:
 		View.RECORD:
 			pass
-		View.INSTALLED:
-			_overview_controls()
 		View.CONFIRM:
 			_button("commit", left, "CONFIRM FLASH" if selected == Item.SERVO else "CONFIRM REMOVE", -1, true, true)
 		View.FILES, View.KEYS:
@@ -446,8 +465,8 @@ func _sync_inspector() -> void:
 			if _group(selected) == Group.UPLOAD:
 				if staged == selected:
 					_button("clear",right,"CLEAR STAGE",-1,bank.moving < 0)
-				elif staged >= 0:
-					_button("memory_link",right,"VIEW STAGED")
+				elif staged >= 0 or (bank.reading and selected != bank.moving):
+					_button("memory_link",right,"VIEW STAGED" if staged >= 0 else "VIEW LOADING")
 				else:
 					_button("stage",right,"STAGE UPLOAD",-1,bank.moving < 0,true)
 			elif selected == Item.SERVO:
@@ -482,35 +501,85 @@ func _icon(texture: Texture2D, rect: Rect2, role := "text") -> void:
 func _band(title: String, value: String) -> void:
 	_section(185,title,value)
 
+# Enlarged cartridge face. The notched shell, ribbed pull and connector
+# stay palette-driven, with live package identity printed inside the label.
+func _cartridge(small_at := Vector2.ZERO) -> void:
+	var small := small_at != Vector2.ZERO
+	if small:
+		sample.draw_set_transform(small_at-Vector2(398,69)*0.6,0.0,Vector2(0.6,0.6))
+	var data: Dictionary = DATA[selected]
+	var edge := _ink("text" if small else "accent")
+	_box(Rect2(398,77,119,82),"panel_alt")
+	_box(Rect2(398,77,8,8),"background")
+	_box(Rect2(510,148,8,12),"background")
+	sample.draw_polyline([Vector2(398,85),Vector2(406,77),Vector2(517,77),Vector2(517,150),
+		Vector2(508,159),Vector2(398,159),Vector2(398,85)],edge,2)
+	_box(Rect2(426,69,64,9),"border_bright")
+	_box(Rect2(429,71,58,5),"background")
+	for x in range(433,485,5):
+		_box(Rect2(x,72,2,3),"border_bright")
+	for x in [409,505]:
+		_box(Rect2(x,73,3,7),"accent")
+		_box(Rect2(x-2,81,7,2),"border")
+	_box(Rect2(405,87,105,38),"border_bright")
+	_box(Rect2(406,88,103,36),"background")
+	_box(Rect2(410,92,3,28),"accent")
+	if small:
+		for i in 3:
+			_box(Rect2(421,95+i*8,67-13*i,3),"text")
+	else:
+		_text(418,104,"%s-%s" % [data.code,data.rev.replace(".","")],"text_bright",13)
+		_text(418,118,["UPLINK","SYSTEM","UTILITY"][_group(selected)],"text",10)
+		for i in 8:
+			_box(Rect2(471+i*4,94,2 if (selected+1) & (1 << i) else 1,16),"text")
+		_text(482,120,"%02d" % (selected+1),"muted",9)
+	for x in [408,506]:
+		sample.draw_circle(Vector2(x,144),3,edge,false,1)
+		_box(Rect2(x-2,144,4,1),"border_bright")
+		for y in range(130,138,3):
+			_box(Rect2(x-3,y,7,1),"border")
+	_box(Rect2(419,131,76,21),"background")
+	_box(Rect2(420,132,74,1),"border_bright")
+	for i in 12:
+		var x := 423+i*6
+		_box(Rect2(x,136,3,12 if i % 4 else 9),"border_bright")
+		_box(Rect2(x,136,3,2),"accent")
+	_box(Rect2(420,154,74,2),"border")
+	if small:
+		sample.draw_set_transform(Vector2.ZERO,0.0,Vector2.ONE)
+
 func _paint() -> void:
 	_box(Rect2(Vector2.ZERO,SIZE),"background")
 	_text(0,17,"DATA","text_bright",20)
 	_text(0,32,"LOCAL ARCHIVE" if view == View.RECORD else "SOFTWARE MANAGEMENT","muted",11)
 	_box(Rect2(0,37,970,1),"border")
-	Recess.draw_recess(sample,Rect2(683,1,286,34),palette_id,2,true)
+	Recess.draw_recess(sample,Rect2(368,1,276,34),palette_id,2,true)
+	var totals := [revisions.count(DATA[Item.SERVO].rev),_systems().size(),_tools().size()]
+	var limits := [DRIVES.size(),SHELVES[Group.STATION].size()-1,SHELVES[Group.TOOL].size()]
+	for i in 3:
+		var x: int = [379,453,558][i]
+		_text(x,22,["DRV","SYSTEMS","TOOLS"][i],"muted",11)
+		_text([430,535,630][i],22,"%d/%d" % [totals[i],limits[i]],"text_bright",12,true)
+		if i < 2:
+			_box(Rect2([441,546][i],10,1,16),"border")
+	Recess.draw_recess(sample,Rect2(650,1,319,34),palette_id,2,true)
 	var ram := "EMPTY"
 	if staged >= 0:
-		ram = "%s  %s  [STAGED]" % [DATA[staged].code,DATA[staged].rev]
+		ram = DATA[staged].short_name+"  [STAGED]  >"
 	elif bank.reading:
-		ram = DATA[bank.moving].code+"  [LOADING]"
-	_text(694,23,"UPLOAD RAM","muted",11)
-	_text(958,23,ram,"accent" if staged >= 0 else "text",12,true)
-	_text(512,23,"SYSTEMS %02d   TOOLS %02d" % [_systems().size(),_tools().size()],"text",11)
+		ram = DATA[bank.moving].short_name+"  [LOAD]  >"
+	_text(661,22,"UPLOAD RAM","muted",11)
+	_text(957,22,ram,"accent" if staged >= 0 else "text",12,true)
 	if not mechanical:
 		_register()
 	sample.draw_rect(Rect2(368,44,602,424),Recess.fascia_ink(palette_id))
 	Recess.draw_recess(sample,Rect2(373,49,592,414),palette_id,3,true)
 	_box(Rect2(380,414,578,1),"border")
 	_box(Rect2(380,420,578,36),"panel")
-	if view == View.INSTALLED:
-		_overview()
-		return
 	_box(Rect2(538,63,1,111),"border")
-	_icon(PACKAGE,Rect2(391,64,133,103),"accent")
-	_box(Rect2(418,92,61,26),"background")
-	_text(419,104,DATA[selected].code+"-"+DATA[selected].rev.replace(".",""),"text_bright",12)
-	_text(419,116,["TX","SYS","TOOL"][_group(selected)],"accent",10)
-	_text(551,77,["UPLOAD PACKAGE","STATION SOFTWARE","OPERATOR TOOL"][_group(selected)] + "   /   REV " + DATA[selected].rev,"accent",11)
+	_cartridge()
+	var kind: String = ["UPLOAD PACKAGE","STATION SOFTWARE","OPERATOR TOOL"][_group(selected)]
+	_text(551,77,("DRIVE FIRMWARE" if selected == Item.SERVO else kind) + "   /   REV " + DATA[selected].rev,"accent",11)
 	_text(947,77,"SOURCE  "+DATA[selected].source,"muted",11,true)
 	_text(551,103,DATA[selected].title,"text_bright",18)
 	_text(551,127,DATA[selected].effect)
@@ -595,54 +664,11 @@ func _systems() -> Array:
 func _tools() -> Array:
 	return SHELVES[Group.TOOL].filter(func(i: int) -> bool: return i in installed)
 
-func _overview_controls() -> void:
-	for i in DRIVES.size():
-		_button("drive",Rect2(383,111+32*i,570,31),"",i)
-	var systems := _systems()
-	for i in systems.size():
-		_button("select_system",Rect2(383,203+32*i,570,31),"",systems[i])
-	var tools := _tools()
-	for i in tools.size():
-		_button("select_system",Rect2(383,328+38*i,460,37),"",tools[i])
-		_button("launch",Rect2(846,329+38*i,107,35),"OPEN  >",tools[i])
-
 func _section(y: int, title: String, value: String) -> void:
 	_box(Rect2(380,y,578,24),"panel_alt")
 	_box(Rect2(380,y+23,578,1),"border")
 	_text(390,y+16,title,"text_bright",11)
 	_text(948,y+16,value,"text",11,true)
-
-func _overview_row(y: int, unit: String, title: String, revision: String, state: String) -> void:
-	_text(392,y+20,unit,"text",12)
-	_text(497,y+20,title,"text_bright",12)
-	_text(754,y+20,revision,"text",12)
-	_text(945,y+20,state,"accent" if state != "[NO POWER]" else "muted",11,true)
-	_box(Rect2(383,y+31,570,1),"border")
-
-func _overview() -> void:
-	_text(390,76,"MERIDIAN  /  INSTALLED","text_bright",16)
-	_text(946,75,"UNIT    /    COMPONENT    /    REVISION","muted",10,true)
-	_section(85,"EQUIPMENT FIRMWARE","%02d DRIVES" % DRIVES.size())
-	for i in DRIVES.size():
-		_overview_row(111+i*32,DRIVES[i],DATA[Item.SERVO].title,revisions[i],"[UPDATE]" if revisions[i] != DATA[Item.SERVO].rev else "[CURRENT]")
-	var systems := _systems()
-	_section(177,"STATION SYSTEMS","%02d INSTALLED" % systems.size())
-	if systems.is_empty():
-		_text(394,225,"No station control packages installed.","muted")
-	for i in systems.size():
-		var item: int = systems[i]
-		var data: Dictionary = DATA[item]
-		_overview_row(203+i*32,data.unit,data.title,data.rev,"[NO POWER]" if item == Item.RADIO else "[ACTIVE]")
-	var tools := _tools()
-	_section(302,"TOOLS / UTILITIES","%02d READY" % tools.size())
-	if tools.is_empty():
-		_text(394,353,"No tools installed. Select a cassette to install one.","muted")
-	for i in tools.size():
-		var data: Dictionary = DATA[tools[i]]
-		_text(392,351+i*38,"[READY]","accent",11)
-		_text(497,351+i*38,data.title,"text_bright",12)
-		_text(754,351+i*38,data.rev)
-	_text(552,443,"Select a component to inspect its package.","muted",11)
 
 func _upload() -> void:
 	_band("UPLOAD STAGING","MERIDIAN")
@@ -651,7 +677,7 @@ func _upload() -> void:
 	_text(399,237,"LOCAL COPY","muted",11)
 	_text(617,237,"UPLOAD RAM","muted",11)
 	_text(848,237,"HANDOFF","muted",11)
-	_icon(PACKAGE,Rect2(394,249,80,62))
+	_cartridge(Vector2(398,249))
 	_arrow(480,"LOADED" if loaded else ("READING" if busy else "STAGE"),loaded or busy)
 	_icon(RACK,Rect2(604,238,93,93),"accent" if loaded else "text")
 	_arrow(712,"READY" if loaded else "PENDING",loaded)
@@ -662,9 +688,9 @@ func _upload() -> void:
 	_text(860,339,"COMMS")
 	var message := "Load a local copy into working memory for COMMS."
 	if loaded:
-		message = "Staged. Select a destination in COMMS to transmit."
+		message = "Staged for COMMS. Returning cassette." if bank.reading else "Staged for COMMS. No data sent."
 	elif staged >= 0:
-		message = "Clear the staged package before loading another."
+		message = "Clear "+DATA[staged].short_name+" from upload RAM to load another package."
 	elif bank.moving >= 0:
 		message = "Loading into working memory." if busy else "Drive busy. You can continue browsing."
 	_feedback(message)
@@ -700,7 +726,7 @@ func _local() -> void:
 	_text(396,231,"PACKAGE","muted",10)
 	_text(629,231,"HOST" if tool else "TARGET","muted",10)
 	_text(847,231,"CAPABILITY","muted",10)
-	_icon(PACKAGE,Rect2(390,241,80,62))
+	_cartridge(Vector2(394,245))
 	if selected == Item.DISPATCH:
 		_icon(SERVICE,Rect2(598,248,112,58))
 	elif selected == Item.TRACK:
@@ -723,7 +749,7 @@ func _local() -> void:
 	_box(Rect2(382,345,572,1),"border")
 	_text(392,367,"INSTALLED REV   "+(DATA[selected].rev if present else "NONE"))
 	_text(945,367,"[POWERED]" if powered else "[UNPOWERED]","text",12,true)
-	var message := "Open the installed tool." if tool else "Station control software installed."
+	var message := "Open the tool here or double-click its cassette." if tool else "Station control software installed."
 	if not present:
 		message = "Package stored. Install on Meridian to enable this capability."
 	if not powered:

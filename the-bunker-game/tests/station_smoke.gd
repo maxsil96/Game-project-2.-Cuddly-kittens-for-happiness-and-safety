@@ -4893,17 +4893,18 @@ func _test_weather_multi_source_contention() -> void:
 	check(crowded.enqueue_weather(model.observation("WX-01",due),due)==0,"Background job cannot consume final operator slot")
 	check(crowded.enqueue(crowded.prepare("DISCOVER","LAST-OP"),due)>0,"Final slot remains available to operator")
 
-	# Warm real path evidence. Find a free interval near the first report so
-	# a manual job can be deliberately queued on a busy processor.
+	# Warm real path evidence immediately before the first report. The
+	# automatic verifier may already occupy the native slot: do not require
+	# an idle post-dispatch reading or disable ordinary verification.
 	var ready := false
-	for step in range(175):
+	for step in range(179):
 		now += 1
 		world.advance_weather_reports(now)
 		router.advance_interval(now,links)
-		if now >= start+145 and router.pending_exchange_readings().is_empty() and router.readings().nodes["WX-01"].status=="REACHABLE" and router.readings().nodes["WX-02"].status=="REACHABLE":
+		if now >= due-10 and router.readings().nodes["WX-01"].status=="REACHABLE" and router.readings().nodes["WX-02"].status=="REACHABLE":
 			ready = true
 			break
-	check(ready,"Both weather paths are verified with a free native slot")
+	check(ready,"Both weather paths verified before deadline: "+str(router.readings().nodes)+" / "+str(router.pending_exchange_readings()))
 	if not ready:
 		return
 	links[0].busy = true
@@ -4919,7 +4920,21 @@ func _test_weather_multi_source_contention() -> void:
 			links[0].busy = false
 		router.advance_interval(now,links)
 	check(world.weather_outbox().size()==2,"Both sources issue at the same deadline")
-	check(router.remote_services.jobs.get(manual.id,{}).get("state")=="ACTIVE" and not world.weather_attempt_active(),"Manual queued job claims newly free slot before simultaneous weather work")
+	# Let any already-running VERIFY drain after unblocking the processor.
+	# Observe the actual next application dispatch rather than requiring it
+	# at the precise second of report issue.
+	var manual_started := false
+	for step in range(20):
+		check(not world.weather_attempt_active(),"Background weather cannot precede waiting operator job")
+		if router.remote_services.jobs.get(manual.id,{}).get("state")=="ACTIVE":
+			manual_started = true
+			break
+		now += 1
+		world.advance_weather_reports(now)
+		router.advance_interval(now,links)
+	check(manual_started,"Manual queued job claims next available slot before simultaneous weather work")
+	if not manual_started:
+		return
 
 	# Wait for the first background dispatch. Equal issue timestamps must
 	# choose stable source identity, independent of reverse installation order.

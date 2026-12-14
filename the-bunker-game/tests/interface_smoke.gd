@@ -11145,10 +11145,13 @@ func _test_weather_upload_interface() -> void:
 		app.free()
 		return
 	var before := session.state.export_state()
-	_tap_button_signals(page._fixed_buttons["UPLOAD"])
-	await process_frame
-	await process_frame
 	var dialog = page._upload_dialog
+	_tap_button_signals(page._fixed_buttons["UPLOAD"])
+	var first_fit: Rect2 = dialog._panel.get_global_rect()
+	await process_frame
+	await process_frame
+	check(dialog._panel.get_global_rect().is_equal_approx(first_fit),"First upload open preserves fitted panel after deferred layout")
+	check(dialog._scroll.get_global_rect().end.y <= dialog._confirm.get_global_rect().position.y and dialog._scroll.get_global_rect().end.y <= dialog._cancel.get_global_rect().position.y,"First upload scroll surface cannot displace or overlap pinned commands")
 	check(dialog.visible and dialog.preview.target=="WX-01" and dialog.preview.package=="software.wxr.v1" and dialog._states==[0,2,0],"Popup shows exact target/package and same HF limiter")
 	check(dialog._payload.text.contains("4096 B") and dialog._rate.text.contains("B/s"),"Popup shows actual simulated size and nominal capacity")
 	var viewport_center: Vector2 = dialog.get_viewport_rect().get_center()
@@ -11162,6 +11165,9 @@ func _test_weather_upload_interface() -> void:
 	_tap_button_signals(dialog._cancel)
 	check(not dialog.visible and session.state.export_state()==before,"Cancel makes no transfer")
 	_tap_button_signals(page._fixed_buttons["UPLOAD"])
+	await process_frame
+	await process_frame
+	check(dialog._panel.get_global_rect().is_equal_approx(first_fit),"Reopened upload uses the same fitted panel as first opening")
 	dialog._confirm.button_down.emit()
 	check(session.software_upload_command("clear","software.wxr.v1").accepted,"Clear exact RAM during held confirmation")
 	dialog._confirm.button_up.emit()
@@ -11175,15 +11181,20 @@ func _test_weather_upload_interface() -> void:
 	var remote = app._remote_node
 	check(is_instance_valid(remote) and remote._upload_button.visible and not remote._upload_button.disabled,"Remote terminal offers exact eligible WXR action")
 	var before_remote := session.state.export_state()
-	_tap_button_signals(remote._upload_button)
-	await process_frame
-	await process_frame
 	var remote_dialog = remote._upload_dialog
+	_tap_button_signals(remote._upload_button)
+	var remote_first_fit: Rect2 = remote_dialog._panel.get_global_rect()
+	await process_frame
+	await process_frame
+	check(remote_dialog._panel.get_global_rect().is_equal_approx(remote_first_fit),"First remote upload open preserves fitted panel after deferred layout")
+	check(remote_dialog._scroll.get_global_rect().end.y <= remote_dialog._confirm.get_global_rect().position.y,"Remote scroll surface cannot displace or overlap pinned commands")
 	check(remote_dialog.visible and remote_dialog.preview == session.weather_upload_preview("WX-01"),"Remote confirmation uses exact shared preview")
 	var remote_workspace: Control = remote.get_parent()
 	check(remote_workspace.get_global_rect().encloses(remote_dialog._panel.get_global_rect()) and remote_dialog._panel.get_global_rect().encloses(remote_dialog._confirm.get_global_rect()),"Remote popup fits full two-pane workspace with pinned SEND")
 	check(remote_dialog.get_global_rect().encloses(app._remote_map.get_global_rect()),"Remote modal blocks the contextual map as well as terminal")
-	check((remote_dialog._panel.get_global_transform_with_canvas()*(remote_dialog._panel.size*0.5)).distance_to(remote_dialog.get_viewport_rect().get_center()) < 2.0,"Remote confirmation shares full viewport centering")
+	var remote_center: Vector2 = remote_dialog._panel.get_global_transform_with_canvas()*(remote_dialog._panel.size*0.5)
+	var expected_center: Vector2 = remote_dialog.get_viewport_rect().get_center()
+	check(remote_center.distance_to(expected_center) < 2.0,"Remote confirmation shares full viewport centering: actual %s expected %s host %s panel %s" % [remote_center,expected_center,remote_dialog.get_global_rect(),remote_dialog._panel.get_global_rect()])
 	app._dispatch(7)
 	check(app.page == "remote_node" and not remote_dialog.visible and session.state.export_state() == before_remote,"Remote BACK cancels popup without changing station or page")
 	_tap_button_signals(remote._upload_button)

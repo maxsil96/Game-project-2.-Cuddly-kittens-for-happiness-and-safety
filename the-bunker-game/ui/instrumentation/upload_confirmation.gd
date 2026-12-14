@@ -11,7 +11,7 @@ const Capacity = preload("res://ui/instrumentation/route_capacity.gd")
 const CommandButton = preload("res://ui/command_button.gd")
 var palette_id: String
 var preview: Dictionary = {}
-var _panel: PanelContainer
+var _panel: Panel
 var _scroll: ScrollContainer
 var _identity: Label
 var _payload: Label
@@ -70,25 +70,24 @@ func _button(parent: Control, text: String, primary: bool) -> CommandButton:
 	return button
 
 func _ready() -> void:
-	_panel = PanelContainer.new()
+	_panel = Panel.new()
 	_panel.mouse_filter = Control.MOUSE_FILTER_STOP
 	_panel.clip_contents = true
 	var style := Palettes.style(palette_id,"panel","border_bright")
 	style.bg_color = Recess.fascia_ink(palette_id)
 	style.border_width_bottom = 2
-	style.content_margin_left = 9
-	style.content_margin_right = 9
-	style.content_margin_top = 8
-	style.content_margin_bottom = 8
 	_panel.add_theme_stylebox_override("panel",style)
 	add_child(_panel)
-	# A fixed, bounded viewport breaks the wrapped-label minimum-size feedback
-	# loop. Long route text scrolls, while both command caps stay pinned.
-	var frame := VBoxContainer.new()
-	frame.add_theme_constant_override("separation",5)
-	_panel.add_child(frame)
+	# Panel (not PanelContainer) owns the fitted outer rectangle. Deferred
+	# minimum-size changes from initially hidden/wrapped labels must never
+	# resize it or push SEND/CANCEL below the workspace on first opening.
 	var header := HBoxContainer.new()
-	frame.add_child(header)
+	_panel.add_child(header)
+	header.set_anchors_and_offsets_preset(Control.PRESET_TOP_WIDE)
+	header.offset_left = 9
+	header.offset_right = -9
+	header.offset_top = 8
+	header.offset_bottom = 30
 	_label(header,"SOFTWARE TRANSFER",15,"text_bright")
 	var mode := _label(header,"UPLOAD / CONFIRM",10,"accent")
 	mode.size_flags_horizontal = Control.SIZE_SHRINK_END
@@ -96,15 +95,14 @@ func _ready() -> void:
 	mode.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
 	# Reuse the accepted COMMS recess; scrolling is confined to its
 	# electronic display while the physical header and command caps stay fixed.
-	var recess := PanelContainer.new()
-	recess.size_flags_vertical = Control.SIZE_EXPAND_FILL
-	var inset := StyleBoxEmpty.new()
-	inset.content_margin_left = 10
-	inset.content_margin_right = 5
-	inset.content_margin_top = 5
-	inset.content_margin_bottom = 5
-	recess.add_theme_stylebox_override("panel",inset)
-	frame.add_child(recess)
+	var recess := Control.new()
+	recess.clip_contents = true
+	_panel.add_child(recess)
+	recess.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	recess.offset_left = 9
+	recess.offset_right = -9
+	recess.offset_top = 35
+	recess.offset_bottom = -47
 	recess.draw.connect(func(): Recess.draw_recess(recess,Rect2(Vector2.ZERO,recess.size),palette_id,3.0,true))
 	recess.resized.connect(recess.queue_redraw)
 	_scroll = ScrollContainer.new()
@@ -113,6 +111,11 @@ func _ready() -> void:
 	_scroll.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	_scroll.add_theme_constant_override("scrollbar_h_separation",3)
 	recess.add_child(_scroll)
+	_scroll.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	_scroll.offset_left = 10
+	_scroll.offset_right = -5
+	_scroll.offset_top = 5
+	_scroll.offset_bottom = -5
 	var bar := _scroll.get_v_scroll_bar()
 	bar.custom_minimum_size.x = 8
 	for state in ["scroll","scroll_focus","grabber","grabber_highlight","grabber_pressed"]:
@@ -146,7 +149,12 @@ func _ready() -> void:
 	_label(body,"Nominal estimate; contention may queue or reroute. Installation confirmed on receipt of remote ACK.",10,"muted")
 	var actions := HBoxContainer.new()
 	actions.add_theme_constant_override("separation",6)
-	frame.add_child(actions)
+	_panel.add_child(actions)
+	actions.set_anchors_and_offsets_preset(Control.PRESET_BOTTOM_WIDE)
+	actions.offset_left = 9
+	actions.offset_right = -9
+	actions.offset_top = -42
+	actions.offset_bottom = -8
 	_cancel = _button(actions,"CANCEL",false)
 	_confirm = _button(actions,"SEND",true)
 	_cancel.command_pressed.connect(func(): canceled.emit())

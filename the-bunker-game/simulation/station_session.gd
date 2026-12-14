@@ -128,6 +128,21 @@ func software_upload_command(action: String, id: String) -> Dictionary:
 
 # Explicit paused developer fault injection. Mutates the current test/live
 # station deliberately; it never creates received physical evidence.
+func debug_weather_actions() -> Dictionary:
+	var allowed := _config_paused and state.profiler==null and _logistics_debug_preset.is_empty()
+	var active := state.external_world.regional_weather.has_plan()
+	return {"trigger":allowed and not active,"cancel":allowed and active}
+
+func debug_weather(action: String) -> bool:
+	if action not in ["trigger","cancel"] or not debug_weather_actions().get(action,false):
+		return false
+	var world := state.external_world
+	var now := state.scenario_seconds()
+	var accepted := world.trigger_weather_for_debug(now) if action=="trigger" else world.cancel_weather_for_debug(now)
+	if accepted:
+		_publish_readings()
+	return accepted
+
 func debug_weld_tie() -> bool:
 	if not _config_paused or state.profiler != null:
 		return false

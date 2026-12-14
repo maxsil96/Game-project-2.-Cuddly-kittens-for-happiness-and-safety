@@ -56,6 +56,20 @@ func advance_generation(now: int, observer: Callable = Callable()) -> void:
 		_generation_due=-1
 		push_error("Invalid autonomous weather plan")
 
+func has_plan() -> bool:
+	return not _plan.is_empty()
+
+# Developer-only retirement: do not replay or manufacture observations.
+# Caller records the cancellation in retained issue provenance first.
+func cancel(now: int) -> bool:
+	if not has_plan() or now<_admitted_at or now>=_end:
+		return false
+	_retire()
+	if _generation_anchor>=0:
+		_generation_anchor=now
+		_generation_due=Generator.admission_at(_sequence,now)
+	return true
+
 func next_event_id() -> String:
 	return "weather.event/%d" % (_sequence + 1)
 

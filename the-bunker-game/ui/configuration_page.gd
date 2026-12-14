@@ -23,8 +23,9 @@ var _baked_status: Dictionary
 var _baked_toggle: CommandButton
 var _logistics_activity_preview: bool
 var _logistics_debug_preset: String
+var _weather_debug: Dictionary
 
-func _init(palette: String, resolution_index: int, keyboard_compatibility: bool, time_rate: int, confirming_quit: bool = false, session_view: Dictionary = {}, vsync_enabled: bool = true, fps_limit: int = Preferences.DEFAULT_FPS_LIMIT, show_fps: bool = false, debug_open: bool = false, logistics_activity_preview: bool = false, logistics_debug_preset: String = "", graphics_uncapped: bool = false, baked_status: Dictionary = {}) -> void:
+func _init(palette: String, resolution_index: int, keyboard_compatibility: bool, time_rate: int, confirming_quit: bool = false, session_view: Dictionary = {}, vsync_enabled: bool = true, fps_limit: int = Preferences.DEFAULT_FPS_LIMIT, show_fps: bool = false, debug_open: bool = false, logistics_activity_preview: bool = false, logistics_debug_preset: String = "", graphics_uncapped: bool = false, baked_status: Dictionary = {}, weather_debug: Dictionary = {}) -> void:
 	palette_id = palette
 	_resolution_index = resolution_index
 	_keyboard_compatibility = keyboard_compatibility
@@ -37,6 +38,7 @@ func _init(palette: String, resolution_index: int, keyboard_compatibility: bool,
 	_debug_open = debug_open
 	_graphics_uncapped = graphics_uncapped
 	_baked_status = baked_status.duplicate(true)
+	_weather_debug = weather_debug.duplicate(true)
 	_logistics_activity_preview = logistics_activity_preview
 	_logistics_debug_preset = logistics_debug_preset
 
@@ -125,7 +127,7 @@ func _build_configuration() -> void:
 func _build_debug() -> void:
 	add_theme_constant_override("separation", 6)
 	_label("DEVELOPER / DEBUG", 25, "text_bright")
-	_label("SIMULATION PAUSED // Explicit developer actions.", 14, "accent")
+	_label("SIMULATION PAUSED // Weather and weld affect current station.", 14, "accent")
 	# Replace the rendering heading with a compact live control; avoid a
 	# new full-height row in the constrained 1024×600 debug workspace.
 	var renderer_row := _row("RENDERING")
@@ -173,7 +175,9 @@ func _build_debug() -> void:
 	_action(plant_row, "MAT. TRANSFER", "test_material_fulfillment")
 	_action(plant_row, "HANDLER PARTS", "test_handler_material_recovery")
 	_action(plant_row, "DEPOT PARTS", "test_handler_depot_recovery")
-	_label("Weld mutates current station. Logistics fault presets are isolated tests.", 12, "muted")
+	var weather_row := _row("WEATHER TEST")
+	_action(weather_row, "TRIGGER WEATHER", "trigger_weather", _weather_debug.get("trigger",false))
+	_action(weather_row, "CANCEL WEATHER", "cancel_weather", _weather_debug.get("cancel",false))
 	var spacer := Control.new()
 	spacer.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	add_child(spacer)

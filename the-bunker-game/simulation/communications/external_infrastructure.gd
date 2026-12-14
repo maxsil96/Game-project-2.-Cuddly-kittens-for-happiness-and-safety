@@ -396,6 +396,30 @@ func has_weather_installations() -> bool:
 func admit_weather_event(plan: Dictionary, now: int) -> bool:
 	return regional_weather.admit(plan,now,_commit_event_observation)
 
+# Debug commands operate on the actual owner and its normal observation
+# path. A faster full traversal makes every installed source testable.
+func trigger_weather_for_debug(now: int) -> bool:
+	if regional_weather.has_plan():
+		return false
+	var plan := {"id":regional_weather.next_event_id(),"type":"STORM","start":now+120,
+		"direction":1 if posmod(int(regional_weather.export_state().sequence),2)==0 else -1,
+		"width":250000,"speed":2500,"intensity":500,"hold":{}}
+	return admit_weather_event(plan,now)
+
+func cancel_weather_for_debug(now: int) -> bool:
+	var plan: Dictionary = regional_weather.exposure_reading().plan
+	if plan.is_empty() or not regional_weather.cancel(now):
+		return false
+	# Bounded issue provenance records actual early retirement. Payloads,
+	# delivery flags, pinned frames and local receipts are not modified.
+	for entries in _weather_event_reports.values():
+		for entry in entries:
+			if entry.report.event==plan.id:
+				entry["cancelled_at"]=now
+	if _weather_attempt.get("event","")==plan.id and not _weather_attempt_issue.is_empty():
+		_weather_attempt_issue["cancelled_at"]=now
+	return true
+
 func advance_regional_weather(now: int) -> void:
 	if regional_weather.has_due(now):
 		regional_weather.advance_to(now,_commit_event_observation)
@@ -414,7 +438,7 @@ func _commit_event_observation(plan: Dictionary, admitted_at: int, source: Strin
 	for entry in entries:
 		if entry.report.id == report.id:
 			return
-	entries.append({"report":report,"plan":plan.duplicate(true),"admitted_at":admitted_at,"delivered":false})
+	entries.append({"report":report,"plan":plan.duplicate(true),"admitted_at":admitted_at,"delivered":false,"cancelled_at":-1})
 	while entries.size() > EVENT_REPORT_LIMIT:
 		entries.pop_front()
 	_weather_event_reports[source] = entries
@@ -511,7 +535,7 @@ func pin_weather_attempt(source: String, report: Dictionary) -> bool:
 	for entry in _weather_event_reports.get(source,[]):
 		if not entry.delivered and entry.report == report:
 			_weather_attempt = report.duplicate(true)
-			_weather_attempt_issue = {"plan":entry.plan.duplicate(true),"admitted_at":entry.admitted_at}
+			_weather_attempt_issue = {"plan":entry.plan.duplicate(true),"admitted_at":entry.admitted_at,"cancelled_at":entry.cancelled_at}
 			return true
 	return false
 
@@ -655,7 +679,7 @@ func _valid_event_register(snapshot: Dictionary, now: int, scenario_start: int) 
 	var region: Dictionary = snapshot.regional_weather
 	var plans := {}
 	if not region.plan.is_empty():
-		plans[region.plan.id] = {"plan":region.plan,"admitted_at":region.admitted_at}
+		plans[region.plan.id] = {"plan":region.plan,"admitted_at":region.admitted_at,"cancelled_at":-1}
 	for source in snapshot.weather_event_reports:
 		if not source is String or not snapshot.weather_installations.has(source) or not coordinates.has(source) or snapshot.weather_reports.has(source):
 			return false
@@ -666,7 +690,7 @@ func _valid_event_register(snapshot: Dictionary, now: int, scenario_start: int) 
 		var previous_sequence := -1
 		var previous_stage := -1
 		for entry in entries:
-			if not entry is Dictionary or entry.size() != 4 or not entry.get("delivered") is bool or not entry.get("report") is Dictionary or not entry.get("plan") is Dictionary or not entry.get("admitted_at") is int:
+			if not entry is Dictionary or entry.size() != 5 or not entry.get("cancelled_at") is int or not entry.get("delivered") is bool or not entry.get("report") is Dictionary or not entry.get("plan") is Dictionary or not entry.get("admitted_at") is int:
 				return false
 			var report: Dictionary = entry.report
 			var plan: Dictionary = entry.plan
@@ -678,17 +702,18 @@ func _valid_event_register(snapshot: Dictionary, now: int, scenario_start: int) 
 			var admitted: int = entry.admitted_at
 			if admitted < scenario_start or admitted > now or admitted > int(plan.start):
 				return false
-			var provenance := {"plan":plan,"admitted_at":admitted}
+			var cancelled: int = entry.cancelled_at
+			var provenance := {"plan":plan,"admitted_at":admitted,"cancelled_at":cancelled}
 			if plans.has(plan.id) and plans[plan.id] != provenance:
 				return false
 			plans[plan.id] = provenance
-			if region.plan.get("id","") != plan.id and WeatherTrajectory.end_at(plan) > now:
+			if not _valid_issue_retirement(plan,admitted,cancelled,region,now):
 				return false
 			if not report.get("issued_at") is int or not report.get("stage") is String:
 				return false
 			var issued: int = report.issued_at
 			var stage := WeatherForecast.STAGES.find(report.stage)
-			if issued < int(snapshot.weather_installations[source].installed_at) or issued > now or issued < previous_time or sequence < previous_sequence or (sequence == previous_sequence and stage <= previous_stage):
+			if issued < int(snapshot.weather_installations[source].installed_at) or issued > now or (cancelled>=0 and issued>cancelled) or issued < previous_time or sequence < previous_sequence or (sequence == previous_sequence and stage <= previous_stage):
 				return false
 			var expected := WeatherForecast.observe(plan,admitted,source,coordinates[source],coordinates["MERIDIAN"],report.stage,issued,true)
 			if expected.is_empty() or report != expected:
@@ -702,7 +727,7 @@ func _valid_event_register(snapshot: Dictionary, now: int, scenario_start: int) 
 	if issue.is_empty():
 		return true
 	var pin: Dictionary = snapshot.weather_attempt
-	if issue.size()!=2 or not issue.get("plan") is Dictionary or not issue.get("admitted_at") is int or not WeatherForecast.valid_report(pin,now) or not snapshot.weather_installations.has(pin.source):
+	if issue.size()!=3 or not issue.get("cancelled_at") is int or not issue.get("plan") is Dictionary or not issue.get("admitted_at") is int or not WeatherForecast.valid_report(pin,now) or not snapshot.weather_installations.has(pin.source):
 		return false
 	var source: String = pin.source
 	var plan: Dictionary = issue.plan
@@ -711,19 +736,24 @@ func _valid_event_register(snapshot: Dictionary, now: int, scenario_start: int) 
 		return false
 	if plans.has(plan.id) and plans[plan.id]!=issue:
 		return false
-	if region.plan.get("id","")!=plan.id and WeatherTrajectory.end_at(plan)>now:
+	if not _valid_issue_retirement(plan,admitted,issue.cancelled_at,region,now) or (issue.cancelled_at>=0 and pin.issued_at>issue.cancelled_at):
 		return false
 	if WeatherForecast.observe(plan,admitted,source,coordinates[source],coordinates["MERIDIAN"],pin.stage,pin.issued_at,true)!=pin:
 		return false
 	var retained: Array = snapshot.weather_event_reports.get(source,[])
 	for entry in retained:
 		if entry.report.id==pin.id:
-			return not entry.delivered and entry.report==pin and entry.plan==plan and entry.admitted_at==admitted
+			return not entry.delivered and entry.report==pin and entry.plan==plan and entry.admitted_at==admitted and entry.cancelled_at==issue.cancelled_at
 	# Pin may have been evicted by newer observations or purged by a
 	# legitimate subsequent routine. Never require the old payload in queue.
 	if not retained.is_empty():
 		return WeatherForecast.earlier(pin,retained[0].report)
 	return snapshot.weather_reports.has(source) and int(snapshot.weather_reports[source].issued_at)>int(pin.issued_at)
+
+func _valid_issue_retirement(plan: Dictionary, admitted: int, cancelled: int, region: Dictionary, now: int) -> bool:
+	if cancelled == -1:
+		return region.plan.get("id","")==plan.id or WeatherTrajectory.end_at(plan)<=now
+	return cancelled>=admitted and cancelled<=now and cancelled<WeatherTrajectory.end_at(plan) and region.plan.get("id","")!=plan.id
 
 func valid_received_event(report: Dictionary, now: int) -> bool:
 	if not WeatherForecast.valid_report(report,now) or not _weather_installations.has(report.source) or int(_weather_installations[report.source].installed_at)>int(report.issued_at):

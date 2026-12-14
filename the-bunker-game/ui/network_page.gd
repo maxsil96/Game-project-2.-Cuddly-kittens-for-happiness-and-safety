@@ -2070,8 +2070,22 @@ var _identity: PanelContainer
 var _identity_kind: Label
 var _identity_status: Label
 var _fields_heading: Label
-var _field_register: VBoxContainer
+var _field_register: GridContainer
 var _field_rows: Array = []
+var _contact_heading: Label
+var _contact_register: HBoxContainer
+var _contact_countdown: Label
+var _contact_state: Label
+var _route_summary: Label
+var _service_heading: Label
+var _service_summary: Label
+var _observation_toggle: Button
+var _observation_summary: Label
+var _observation_expanded := false
+var _observation_available := false
+var _path_toggle: Button
+var _path_expanded := false
+var _full_path := ""
 var _inspection_context: Array = []
 var _record_heading: Label
 var _draft_diagram: Control
@@ -2363,16 +2377,25 @@ func _ready() -> void:
 	var identity_style := _software_style("active_bg","border")
 	identity_style.content_margin_left = 5
 	identity_style.content_margin_right = 5
-	identity_style.content_margin_top = 3
-	identity_style.content_margin_bottom = 3
+	identity_style.content_margin_top = 1
+	identity_style.content_margin_bottom = 1
 	_identity.add_theme_stylebox_override("panel",identity_style)
 	_inspection_screen.add_child(_identity)
 	var identity_stack := VBoxContainer.new()
 	identity_stack.add_theme_constant_override("separation",1)
 	_identity.add_child(identity_stack)
-	_identity_kind = _label(identity_stack,"",10,"muted")
-	_title = _label(identity_stack,"",15,"text_bright")
-	_identity_status = _label(identity_stack,"",11,"accent")
+	var identity_line := HBoxContainer.new()
+	identity_line.add_theme_constant_override("separation",3)
+	identity_stack.add_child(identity_line)
+	_title = _label(identity_line,"",13,"text_bright")
+	_title.size_flags_stretch_ratio = 1.2
+	_identity_kind = _label(identity_line,"",9,"muted")
+	_identity_kind.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
+	_identity_kind.autowrap_mode = TextServer.AUTOWRAP_OFF
+	_identity_kind.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
+	_identity_status = _label(identity_stack,"",10,"accent")
+	_identity_status.autowrap_mode = TextServer.AUTOWRAP_OFF
+	_identity_status.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
 	_inspector_scroll = ScrollContainer.new()
 	var scroll := _inspector_scroll
 	scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
@@ -2387,24 +2410,45 @@ func _ready() -> void:
 	_choice = VBoxContainer.new()
 	_choice.hide()
 	inspection.add_child(_choice)
+	_contact_heading = _section_heading(inspection,"ORBITAL CONTACT")
+	_contact_heading.hide()
+	_contact_register = HBoxContainer.new()
+	_contact_register.add_theme_constant_override("separation",4)
+	inspection.add_child(_contact_register)
+	_contact_countdown = _label(_contact_register,"",16,"text_bright")
+	_contact_state = _label(_contact_register,"",9,"muted")
+	_contact_state.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
+	_contact_register.hide()
 	_fields_heading = _section_heading(inspection,"")
-	_field_register = VBoxContainer.new()
-	_field_register.add_theme_constant_override("separation",2)
+	_route_summary = _label(inspection,"",10,"text_bright")
+	_route_summary.hide()
+	_field_register = GridContainer.new()
+	_field_register.columns = 2
+	_field_register.add_theme_constant_override("h_separation",6)
+	_field_register.add_theme_constant_override("v_separation",4)
 	inspection.add_child(_field_register)
-	# Bounded reusable native rows; only displayed strings and visibility
-	# change with publications. No per-reading control/style allocation.
+	# Bounded reusable two-column register cells. Text and visibility only;
+	# no resource creation or new simulation queries on publication.
 	for i in range(12):
-		var row := HBoxContainer.new()
-		row.add_theme_constant_override("separation",4)
-		_field_register.add_child(row)
-		var key := _label(row,"",10,"muted")
-		key.custom_minimum_size.x = 65
-		key.size_flags_horizontal = Control.SIZE_SHRINK_BEGIN
-		var value := _label(row,"",11,"text_bright")
-		value.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
-		_field_rows.append([row,key,value])
-		row.hide()
-	_detail = _label(inspection, "", 11, "text")
+		var cell := VBoxContainer.new()
+		cell.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		cell.add_theme_constant_override("separation",0)
+		_field_register.add_child(cell)
+		var key := _label(cell,"",9,"muted")
+		var value := _label(cell,"",13,"text_bright")
+		_field_rows.append([cell,key,value])
+		cell.hide()
+	_detail = _label(inspection, "", 10, "text")
+	_path_toggle = Button.new()
+	_path_toggle.alignment = HORIZONTAL_ALIGNMENT_LEFT
+	_configure_register_tab(_path_toggle)
+	_path_toggle.pressed.connect(_toggle_path)
+	inspection.add_child(_path_toggle)
+	_path_toggle.hide()
+	_service_heading = _section_heading(inspection,"")
+	_service_summary = _label(inspection,"",10,"text")
+	_service_heading.hide()
+	_service_summary.hide()
 	_draft_diagram = Control.new()
 	_draft_diagram.name = "DraftRouteDiagram"
 	_draft_diagram.mouse_filter = Control.MOUSE_FILTER_IGNORE
@@ -2443,7 +2487,16 @@ func _ready() -> void:
 	_connection_register.add_theme_constant_override("separation", 2)
 	inspection.add_child(_connection_register)
 	_record_heading = _section_heading(inspection,"// OBSERVATION")
-	_record = _label(inspection,"",11,"muted")
+	_record_heading.hide()
+	_observation_toggle = Button.new()
+	_observation_toggle.alignment = HORIZONTAL_ALIGNMENT_LEFT
+	_configure_register_tab(_observation_toggle)
+	_observation_toggle.pressed.connect(_toggle_observation)
+	inspection.add_child(_observation_toggle)
+	_observation_toggle.hide()
+	_observation_summary = _label(inspection,"",10,"muted")
+	_observation_summary.hide()
+	_record = _label(inspection,"",10,"muted")
 	_activity_view = VBoxContainer.new()
 	_activity_view.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	content.add_child(_activity_view)
@@ -2468,6 +2521,7 @@ func _ready() -> void:
 	_history_button.pressed.connect(func(): _show_history(true))
 	activity_tabs.add_child(_history_button)
 	_activity_summary = _label(_activity_header,"NO CURRENT OPERATIONS",10,"muted")
+	_activity_summary.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	_live_view = VBoxContainer.new()
 	_live_view.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	_activity_view.add_child(_live_view)
@@ -2559,7 +2613,9 @@ func _ready() -> void:
 	_fit_workspace()
 	_show_history(false)
 	_show_activity(false)
-	for label in [_title, _detail, _record, _preview_label]:
+	_title.autowrap_mode = TextServer.AUTOWRAP_OFF
+	_title.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
+	for label in [_detail, _record, _preview_label]:
 		label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 		label.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 		label.custom_minimum_size.x = 0
@@ -3298,7 +3354,18 @@ func _new_activity_card(parent: Control, clickable: bool = false) -> Dictionary:
 	var content := VBoxContainer.new()
 	content.add_theme_constant_override("separation",1)
 	panel.add_child(content)
-	var title: Label = _label(content,"",10,"muted")
+	# Clickable operation heading doubles as the existing inspect command.
+	# Noninteractive exchanges/history keep native labels.
+	var title: Control
+	if clickable:
+		var button := CommandButton.new()
+		button.alignment = HORIZONTAL_ALIGNMENT_LEFT
+		_configure_software_button(button)
+		button.custom_minimum_size.y = 17
+		content.add_child(button)
+		title = button
+	else:
+		title = _label(content,"",10,"muted")
 	var identity := _label(content,"",11,"text_bright")
 	var status := _label(content,"",10,"text")
 	var meter := ProgressBar.new()
@@ -3311,11 +3378,7 @@ func _new_activity_card(parent: Control, clickable: bool = false) -> Dictionary:
 	meter.hide()
 	var card := {"panel":panel,"title":title,"identity":identity,"status":status,"meter":meter}
 	if clickable:
-		var button := CommandButton.new()
-		button.alignment = HORIZONTAL_ALIGNMENT_LEFT
-		_configure_software_button(button)
-		content.add_child(button)
-		card["button"] = button
+		card["button"] = title
 	return card
 
 func _outcome_role(outcome: String) -> String:
@@ -3382,7 +3445,7 @@ func _refresh_operations() -> void:
 		var fraction := float(chain.next_index)/steps if outcome=="ACTIVE" and steps>0 else -1.0
 		_update_activity_card(card,"%s #%d" % [_action_caption(chain.desired),chain.id],"%s > %s" % [uplink,target],status,_outcome_role(outcome),fraction)
 		var row: CommandButton = card.button
-		row.text = "INSPECT "+str(uplink)
+		row.text = "%s #%d >" % [_action_caption(chain.desired),chain.id]
 		row.disabled = not _selection.is_empty() or not _contains_id("uplink",uplink)
 		row.set_command_binding([] if row.disabled else [uplink,chain.id])
 	_operation_empty.visible = entries.is_empty()
@@ -3461,7 +3524,7 @@ func _refresh_activity() -> void:
 	if _history_view.visible:
 		_refresh_history()
 	else:
-		_activity_summary.text = "%d CHAINS / %d EXCHANGES\n%d QUEUED" % [chains.size(),control.size()+pending.size(),queued]
+		_activity_summary.text = "CHAIN %d  /  EXCH %d\nQUEUED %d" % [chains.size(),control.size()+pending.size(),queued]
 		_refresh_operations()
 		_refresh_exchanges()
 
@@ -3571,8 +3634,6 @@ func _refresh_route_receipt() -> void:
 	elif not matching.is_empty():
 		_route_receipt.text = "%s > %s\n%s / %s %d/%d" % [matching.binding.uplink,matching.path.nodes[-1],_action_caption(matching.desired),matching.status,matching.next_index,matching.path.edges.size()]
 		role = _outcome_role(matching.status)
-	elif selection_kind=="node" and _snapshot.nodes.has(target):
-		_route_receipt.text = "%s / %s" % [target,_snapshot.nodes[target].status]
 	else:
 		_route_receipt.text = "NO SELECTED CHAIN"
 	var ink := Palettes.color(palette_id,role)
@@ -3709,6 +3770,8 @@ func _refresh_selection() -> void:
 	var context: Array = [selection_kind,selected_id,building]
 	if _inspection_context != context:
 		_inspection_context = context
+		_observation_expanded = false
+		_path_expanded = false
 		_inspector_scroll.scroll_vertical = 0
 	_map.preview_edges = [] if _selection.is_empty() else _selection.path.edges.duplicate()
 	_map.preview_nodes = [] if _selection.is_empty() else _selection.path.nodes.duplicate()
@@ -3772,8 +3835,6 @@ func _refresh_inspection_presentation(commands: Dictionary) -> void:
 		if preview_provider.is_valid():
 			draft_preview = preview_provider.call(_selection.binding.uplink,_selection.path.nodes,_selection.path.edges)
 			if not draft_preview.is_empty():
-				var path: Dictionary = draft_preview.path
-				preview_text += "\n%d B/s / %.1f s\nWINDOW %s" % [path.rate,float(path.latency)*latency_unit,_window_text(draft_preview.remaining)]
 				if draft_preview.native_busy:
 					preview_text += "\nNATIVE TRANSFER BUSY"
 			elif not _selection.path.edges.is_empty():
@@ -3788,7 +3849,7 @@ func _refresh_inspection_presentation(commands: Dictionary) -> void:
 			preview_text += "\n%s / %s" % [command.caption, "READY TO SUBMIT" if reason.is_empty() else reason]
 	if _preview_label.text != preview_text:
 		_preview_label.text = preview_text
-	_refresh_inspector(now,latency_unit)
+	_refresh_inspector(now,latency_unit,draft_preview)
 
 # The identity band and compact field register share the same software
 # recess. Status text identifies the observed condition, never a hidden
@@ -3801,8 +3862,18 @@ func _set_inspector(kind: String, title: String, status: String, role: String, h
 	if _identity_status.get_theme_color("font_color") != status_ink:
 		_identity_status.add_theme_color_override("font_color",status_ink)
 	_fields_heading.text = heading
-	_fields_heading.visible = not fields.is_empty()
+	_fields_heading.visible = not heading.is_empty()
 	_field_register.visible = not fields.is_empty()
+	_contact_heading.hide()
+	_contact_register.hide()
+	_route_summary.hide()
+	_service_heading.hide()
+	_service_summary.hide()
+	_path_toggle.hide()
+	_full_path = ""
+	_observation_toggle.hide()
+	_observation_summary.hide()
+	_observation_available = false
 	for i in range(_field_rows.size()):
 		var row: Array = _field_rows[i]
 		var shown := i < fields.size()
@@ -3810,11 +3881,72 @@ func _set_inspector(kind: String, title: String, status: String, role: String, h
 		if shown:
 			row[1].text = fields[i][0]
 			row[2].text = fields[i][1]
+			row[2].add_theme_font_size_override("font_size",15 if fields[i][0] in ["CAPACITY","LATENCY","HOP LATENCY","HOP LAT."] else 11)
 	_detail.text = detail
 	_detail.visible = not detail.is_empty()
 	_record.text = record
 	_record.visible = not record.is_empty()
 	_record_heading.visible = _record.visible
+
+func _show_route_summary(caption: String) -> void:
+	_route_summary.text = caption
+	_route_summary.visible = not caption.is_empty()
+
+func _show_service_summary(heading: String, caption: String) -> void:
+	_service_heading.text = heading
+	_service_summary.text = caption
+	_service_heading.show()
+	_service_summary.show()
+
+func _toggle_observation() -> void:
+	if not _observation_available:
+		return
+	_observation_expanded = not _observation_expanded
+	_sync_observation_visibility()
+
+func _sync_observation_visibility() -> void:
+	_observation_toggle.text = ("[-]" if _observation_expanded else "[+]")+" STATUS OBSERVATION"
+	_observation_toggle.visible = _observation_available
+	_record.visible = _observation_available and _observation_expanded
+	_record_heading.hide()
+
+func _toggle_path() -> void:
+	_path_expanded = not _path_expanded
+	_sync_path_visibility()
+
+func _sync_path_visibility() -> void:
+	_path_toggle.text = ("[-]" if _path_expanded else "[+]")+" FULL ROUTE"
+	_detail.text = _full_path
+	_detail.visible = _path_expanded
+
+func _show_path(path: Dictionary) -> void:
+	if path.is_empty():
+		return
+	var nodes := PackedStringArray(["MERIDIAN"])
+	nodes.append_array(PackedStringArray(path.nodes))
+	_full_path = " > ".join(nodes)
+	if nodes.size() > 5:
+		_path_toggle.show()
+		_sync_path_visibility()
+	else:
+		_detail.text = _full_path
+		_detail.show()
+
+func _countdown(seconds: int) -> String:
+	return "%02d:%02d" % [maxi(0,seconds)/60,maxi(0,seconds)%60]
+
+func _show_orbital_contact(id: String, node: Dictionary) -> void:
+	_contact_heading.show()
+	_contact_register.show()
+	_contact_countdown.text = "NO PRED"
+	_contact_state.text = "UNKNOWN"
+	for contact in _predictions:
+		if not contact.is_empty() and contact.id == id:
+			_contact_countdown.text = ("LOS " if contact.visible else "AOS ")+_countdown(contact.seconds_remaining if contact.visible else contact.seconds_to_start)
+			_contact_state.text = "VISIBLE" if contact.visible else "NOT VISIBLE"
+			break
+	if _snapshot.get("authored_layout",false) and node.definition.get("orbit_class","") == "LEO":
+		_contact_state.text += "\n"+("IN REGION" if _snapshot.get("leo_coverage",{}).has(id) else "OUTSIDE REGION")
 
 # One retained native CanvasItem for the ordered draft. A square denotes
 # the pinned prefix; a hollow diamond and +N denote proposed instruction.
@@ -3841,7 +3973,7 @@ func _refresh_draft_diagram(preview: Dictionary) -> void:
 	_draft_diagram.visible = not rows.is_empty()
 	if rows != _draft_rows:
 		_draft_rows = rows
-		_draft_diagram.custom_minimum_size.y = rows.size()*29.0
+		_draft_diagram.custom_minimum_size.y = rows.size()*24.0
 		_draft_diagram.queue_redraw()
 
 func _draw_draft_diagram() -> void:
@@ -3852,54 +3984,66 @@ func _draw_draft_diagram() -> void:
 	var border := Palettes.color(palette_id,"border")
 	for i in range(_draft_rows.size()):
 		var row: Array = _draft_rows[i]
-		var y := 10.0+29.0*i
+		var y := 8.0+24.0*i
 		var ink := accent if row[3] else bright
 		var p := Vector2(9,y)
 		if i>0:
-			_draft_diagram.draw_line(p-Vector2(0,25),p-Vector2(0,4),border,1.0)
+			_draft_diagram.draw_line(p-Vector2(0,20),p-Vector2(0,4),border,1.0)
 		if row[3]:
 			_draft_diagram.draw_polyline(PackedVector2Array([p+Vector2(0,-4),p+Vector2(4,0),p+Vector2(0,4),p+Vector2(-4,0),p+Vector2(0,-4)]),ink,1.3,true)
 		else:
 			_draft_diagram.draw_rect(Rect2(p-Vector2(3,3),Vector2(6,6)),ink)
-		_draft_diagram.draw_string(font,Vector2(20,y+4),str(row[0]),HORIZONTAL_ALIGNMENT_LEFT,-1,12,ink)
+		_draft_diagram.draw_string(font,Vector2(20,y+3),str(row[0]),HORIZONTAL_ALIGNMENT_LEFT,-1,11,ink)
 		if not str(row[1]).is_empty():
 			var band_width := font.get_string_size(str(row[1]),HORIZONTAL_ALIGNMENT_LEFT,-1,10).x
 			_draft_diagram.draw_string(font,Vector2(_draft_diagram.size.x-4-band_width,y+4),str(row[1]),HORIZONTAL_ALIGNMENT_LEFT,-1,10,muted)
-		_draft_diagram.draw_string(font,Vector2(20,y+16),str(row[2]),HORIZONTAL_ALIGNMENT_LEFT,-1,10,muted)
+		_draft_diagram.draw_string(font,Vector2(20,y+14),str(row[2]),HORIZONTAL_ALIGNMENT_LEFT,-1,9,muted)
 
 func _window_text(seconds: int) -> String:
 	return "PERSISTENT" if seconds < 0 else "%d s" % seconds
 
-func _refresh_inspector(now: int, latency_unit: float) -> void:
+func _refresh_inspector(now: int, latency_unit: float, draft_preview: Dictionary = {}) -> void:
 	if not _selection.is_empty():
 		var tail: String = _selection.path.nodes[-1]
 		var count: int = _selection.path.edges.size()-int(_selection.get("prefix_count",0))
-		var kind := "CONNECTION MANAGEMENT" if _selection.has("managed_edge") else "ROUTE CONSTRUCTION"
-		_set_inspector(kind,tail,"%d NEW HOPS" % count,"accent","// CONTROL PATH",[])
-		_fields_heading.visible = true
+		var managed: bool = _selection.has("managed_edge")
+		var fields: Array = []
+		if not draft_preview.is_empty():
+			var path: Dictionary = draft_preview.path
+			fields = [["CAPACITY","%d B/s" % path.rate],["LATENCY","%.1f s" % (float(path.latency)*latency_unit)],["WINDOW",_window_text(draft_preview.remaining)]]
+		_set_inspector("MANAGE" if managed else "BUILD",tail,"%d NEW HOPS / DRAFT" % count,"accent","// CONTROL PATH",fields)
+		var summary := "PREVIEW / "+str(_selection.binding.uplink)
+		if managed:
+			var edge: Dictionary = _snapshot.edges[_selection.managed_edge]
+			summary = "%s <> %s / %s" % [edge.a,edge.b,edge.get("band","SAT")]
+			var configuration: Dictionary = edge.connection.configuration
+			summary += "\nOBSERVED / "+str(configuration.get("observed","UNKNOWN"))
+		_show_route_summary(summary)
 		return
 	if selection_kind == "edge":
 		var edge: Dictionary = _snapshot.edges[selected_id]
 		var record: Dictionary = edge.connection.configuration
 		var operation: Dictionary = edge.connection.operation
-		var fields: Array = [["BAND",str(edge.get("band",selected_id))],["CAPACITY","%d B/s" % edge.rate],["HOP LATENCY","%.1f s" % (float(edge.latency)*latency_unit)],["CONTACT","PREDICTED" if edge.predicted else "OUTSIDE WINDOW"],["WINDOW",_window_text(edge.remaining) if edge.predicted else "--"],["OBSERVED",str(record.get("observed","UNKNOWN"))],["INTENT",str(record.get("desired","--"))]]
+		var fields: Array = [["CAPACITY","%d B/s" % edge.rate],["HOP LATENCY","%.1f s" % (float(edge.latency)*latency_unit)],["CONTACT","PREDICTED" if edge.predicted else "OUTSIDE WINDOW"],["WINDOW",_window_text(edge.remaining) if edge.predicted else "--"],["DESIRED",str(record.get("desired","--"))],["OBSERVED",str(record.get("observed","UNKNOWN"))]]
+		_set_inspector(str(edge.get("band","LINK")),"CONNECTION","CONFIG. CONFIRMED" if edge.configured else "NOT CONFIRMED","accent" if edge.configured else "muted","// CONNECTION RECORD",fields)
+		_show_route_summary("%s <> %s" % [edge.a,edge.b])
 		if not operation.is_empty():
-			fields.append(["OPERATION",str(operation.phase)])
-		_set_inspector("CONNECTION", "%s ↔ %s" % [edge.a,edge.b], "CONFIGURATION CONFIRMED" if edge.configured else "NOT CONFIRMED","accent" if edge.configured else "muted","// CONNECTION RECORD",fields)
+			_show_service_summary("// OPERATION",str(operation.phase))
 	elif selection_kind == "bridge":
 		var bridge: Dictionary = _snapshot.bridges[selected_id]
-		var hops := PackedStringArray([bridge.binding.target])
+		var hops := PackedStringArray(["MERIDIAN",bridge.binding.target])
 		for hop in bridge.orbital_hops:
-			hops.append("%s > %s" % [hop[1],hop[2]])
-		_set_inspector("LOCAL BRIDGE",bridge.binding.uplink,str(bridge.activation),"accent","// RETAINED PATH",[["TARGET",bridge.binding.target]]," / ".join(hops),"LOCAL DISCONNECT/REMOVE RETAINS SHARED REMOTE CONNECTIONS")
+			hops.append(str(hop[2]))
+		_set_inspector("LOCAL BRIDGE",bridge.binding.uplink,str(bridge.activation),"accent","// RETAINED PATH",[]," > ".join(hops),"LOCAL DISCONNECT/REMOVE RETAINS SHARED REMOTE CONNECTIONS")
 	elif selection_kind == "uplink":
 		for link in _snapshot.uplinks:
 			if link.id == selected_id:
-				var fields: Array = [["TARGET",str(link.target)],["CAPACITY","%d B/s" % link.rate],["TRANSFER","ACTIVE" if link.busy else "IDLE"]]
+				var fields: Array = [["CAPACITY","%d B/s" % link.rate],["TRANSFER","ACTIVE" if link.busy else "IDLE"]]
 				var detail := ""
 				if link.id == "SAT-LR":
 					detail = "PAIRED SAT-01/02 / HOP %.1f s" % (float(link.get("latency",2))*latency_unit)
-				_set_inspector("LOCAL UPLINK","%s / %s" % [link.id,link.target],str(link.state),"accent" if link.linked else "muted","// LOCAL SESSION",fields,detail)
+				_set_inspector("LOCAL UPLINK",str(link.id),str(link.state),"accent" if link.linked else "muted","// LOCAL SESSION",fields,detail)
+				_show_route_summary("PEER / "+str(link.target))
 				break
 	elif selected_id == "MERIDIAN":
 		var fields: Array = []
@@ -3908,45 +4052,37 @@ func _refresh_inspector(now: int, latency_unit: float) -> void:
 			fields.append([str(link.id),str(link.state)])
 			if link.linked:
 				linked += 1
-		_set_inspector("LOCAL STATION","MERIDIAN","%d LINKED UPLINKS" % linked,"accent" if linked>0 else "muted","// LOCAL UPLINKS",fields,"" if not fields.is_empty() else "NO LOCAL UPLINK READINGS")
+		_set_inspector("LOCAL", "MERIDIAN","%d LINKED UPLINKS" % linked,"accent" if linked>0 else "muted","// LOCAL UPLINKS",fields,"" if not fields.is_empty() else "NO LOCAL UPLINK READINGS")
 	else:
 		var node: Dictionary = _snapshot.nodes[selected_id]
 		var path: Dictionary = node.path if node.status == "REACHABLE" else node.candidate
 		var kind: String = str(node.definition.get("orbit_class",node.definition.kind))
-		var orbital: bool = node.definition.has("orbital_id")
 		var fields: Array = []
-		if orbital:
-			var prediction_found := false
-			for contact in _predictions:
-				if not contact.is_empty() and contact.id == selected_id:
-					fields.append(["PRED LOS" if contact.visible else "PRED AOS","%d s" % (contact.seconds_remaining if contact.visible else contact.seconds_to_start)])
-					prediction_found = true
-					break
-			if not prediction_found:
-				fields.append(["PREDICTION","NO PRED"])
-			if _snapshot.get("authored_layout",false) and node.definition.get("orbit_class","") == "LEO":
-				fields.append(["COVERAGE","IN REGION" if _snapshot.get("leo_coverage",{}).has(selected_id) else "OUTSIDE REGION"])
-		fields.append(["ROUTE","VERIFIED" if node.status == "REACHABLE" else ("CANDIDATE" if not path.is_empty() else "NONE")])
-		fields.append(["UPLINK",str(path.get("uplink","--"))])
-		fields.append(["CAPACITY","%d B/s" % path.rate if not path.is_empty() else "--"])
-		fields.append(["LATENCY","%.1f s" % (float(path.latency)*latency_unit) if not path.is_empty() else "--"])
-		fields.append(["WINDOW",_window_text(node.remaining) if not path.is_empty() else "--"])
-		fields.append(["FORWARD","YES" if node.definition.forward else "NO"])
-		fields.append(["BUILD ACCESS","AVAILABLE" if not _access_options.is_empty() else "UNAVAILABLE"])
-		var detail := " > ".join(PackedStringArray(path.nodes)) if not path.is_empty() else ""
-		var age := "--" if node.verified_at < 0 else "%d s ago" % maxi(0,now-int(node.verified_at))
-		var record := "LAST VERIFIED %s" % age
+		var age := "--" if node.verified_at < 0 else "%d s AGO" % maxi(0,now-int(node.verified_at))
+		if not path.is_empty():
+			fields = [["CAPACITY","%d B/s" % path.rate],["LATENCY","%.1f s" % (float(path.latency)*latency_unit)],["WINDOW",_window_text(node.remaining)],["LAST VERIFIED",age]]
+		var role := "accent" if node.status == "REACHABLE" else ("warning" if node.status in ["STALE","NO REPLY","NO ROUTE"] else "muted")
+		var record := "NO STATUS REPORT RECEIVED"
+		if not node.report.is_empty():
+			record = "%s\nISS %s\nRX %s" % [node.report.text,_stamp(node.report.issued_at),_stamp(node.report.received_at)]
+		_set_inspector(kind,selected_id,str(node.status),role,"// ROUTE / ACCESS",fields,"",record)
+		if node.definition.has("orbital_id"):
+			_show_orbital_contact(selected_id,node)
+		_show_route_summary(("VERIFIED" if node.status=="REACHABLE" else "CANDIDATE")+" / "+str(path.uplink) if not path.is_empty() else "NO VERIFIED PATH\nNO ROUTE CANDIDATE")
+		_show_path(path)
+		var service_text := "FORWARDING" if node.definition.forward else "ENDPOINT"
 		if kind == "WEATHER":
 			var upload: Dictionary = _snapshot.get("weather_uploads",{}).get(selected_id,{})
-			record += "\nWXR / "+str(upload.get("caption","NO ACK"))
+			service_text += "\nWXR / "+str(upload.get("caption","NO ACK"))
 			if upload.has("received_at"):
-				record += " / RX "+_stamp(upload.received_at)
-		if not node.report.is_empty():
-			record += "\nREPORT %s / %d s AGO\n%s\nISS %s / RX %s" % [node.equipment_observation.quality,maxi(0,now-int(node.report.received_at)),node.report.text,_stamp(node.report.issued_at),_stamp(node.report.received_at)]
-		else:
-			record += "\nNO STATUS REPORT RECEIVED"
-		var role := "accent" if node.status == "REACHABLE" else ("warning" if node.status in ["STALE","NO REPLY","NO ROUTE"] else "muted")
-		_set_inspector(kind,selected_id,str(node.status),role,"// ROUTE / ACCESS",fields,detail,record)
+				service_text += "\nRX "+_stamp(upload.received_at)
+		elif node.definition.forward and _access_options.is_empty():
+			service_text += "\nNO CONFIRMED BUILD ACCESS"
+		_show_service_summary("// NODE CAPABILITY",service_text)
+		_observation_available = not node.report.is_empty()
+		_observation_summary.text = "%s / RX %d s AGO" % [node.equipment_observation.quality,maxi(0,now-int(node.report.received_at))] if _observation_available else "STATUS / NOT RECEIVED"
+		_observation_summary.show()
+		_sync_observation_visibility()
 
 # The provisional schematic supports an explicit ordered selection from
 # a chosen local uplink. It never picks another satellite automatically.

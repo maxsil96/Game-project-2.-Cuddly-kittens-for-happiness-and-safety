@@ -214,6 +214,12 @@ func _ready() -> void:
 		button.add_theme_font_size_override("font_size",11)
 		button.add_theme_constant_override("icon_max_width", 14)
 		_service_buttons[name] = button
+	# Keep the upload register compact but dock its bottom edge to the
+	# same column boundary as the exchange log, including expanded mode.
+	var upload_spacer := Control.new()
+	upload_spacer.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	upload_spacer.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	left.add_child(upload_spacer)
 	var upload := _panel(left)
 	_upload_panel = upload.get_parent() as PanelContainer
 	_label(upload,"// UPLOAD RAM",11,"accent")

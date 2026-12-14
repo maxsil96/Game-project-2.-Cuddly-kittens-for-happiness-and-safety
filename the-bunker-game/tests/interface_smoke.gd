@@ -10422,6 +10422,7 @@ func _test_remote_node_interface() -> void:
 		check(not instrument._capacity_limit.is_visible_in_tree() and instrument._capacity_summary.text.begins_with("CAP"),"Repository retains compact header without repeated path diagnosis: " + palette)
 		check(instrument._workspace.get_global_rect().position.x == instrument._log_panel.get_global_rect().position.x and instrument._workspace.get_global_rect().end.x == instrument._log_panel.get_global_rect().end.x,"Detail and log share exact column edges: "+palette)
 		check(instrument._sidebar_panel.find_children("*","ScrollContainer",true,false).is_empty() and instrument._sidebar_panel.get_global_rect().end.y<=instrument._upload_panel.get_global_rect().position.y,"Navigation-only register sits above independent upload panel: "+palette)
+		check(is_equal_approx(instrument._upload_panel.get_global_rect().end.y,instrument._log_panel.get_global_rect().end.y),"Upload and exchange log share bottom border: "+palette)
 		check(workspace.encloses(instrument._capacity_summary.get_global_rect()) and workspace.encloses(instrument._medium_lamps.get_global_rect()) and instrument._title.get_global_rect().end.x <= instrument._capacity_summary.get_global_rect().position.x and instrument._medium_lamps.get_global_rect().end.x <= instrument._connection.get_global_rect().position.x,"Capacity summary and lamps fit between identity and connection state: " + palette)
 		# Detached mixed-path presentation fixture, not a new route or transfer.
 		var mixed: Dictionary = fixture_snapshot.duplicate(true)
@@ -10452,6 +10453,7 @@ func _test_remote_node_interface() -> void:
 			await process_frame
 			var usable_bounds := Rect2(layout_shell.get_global_rect().position+Vector2(16,16),layout_shell.size-Vector2(54,16+Shell.WORKSPACE_BOTTOM))
 			check(usable_bounds.encloses(instrument.get_global_rect()) and usable_bounds.encloses(instrument._upload_panel.get_global_rect()) and usable_bounds.encloses(instrument._log_panel.get_global_rect()) and usable_bounds.encloses(instrument._notice.get_global_rect()),"Revised terminal fits actual shell at %s / %s" % [extent,palette])
+			check(is_equal_approx(instrument._upload_panel.get_global_rect().end.y,instrument._log_panel.get_global_rect().end.y),"Upload and exchange log retain bottom alignment at %s / %s" % [extent,palette])
 		# Detached presentation fixture: a STATUS report may be absent,
 		# current or stale independently of the connection and directory.
 		var status_fixture: Dictionary = fixture_snapshot.duplicate(true)
@@ -11303,10 +11305,12 @@ func _test_weather_upload_interface() -> void:
 	_tap_button_signals(remote._log_button)
 	await process_frame
 	check(remote.expanded_log and usable.encloses(remote._log_panel.get_global_rect()) and usable.encloses(remote._notice.get_global_rect()) and remote._upload_button.disabled and remote._service_buttons["OVERVIEW"].disabled,"Expanded weather log stays bounded and read-only")
+	check(is_equal_approx(remote._upload_panel.get_global_rect().end.y,remote._log_panel.get_global_rect().end.y),"Installed WX upload remains bottom-aligned beside expanded log")
 	_tap_button_signals(remote._log_button)
 	await process_frame
 	await process_frame
 	check(not remote.expanded_log and usable.encloses(remote._log_panel.get_global_rect()) and usable.encloses(remote._notice.get_global_rect()),"Collapsed weather log and notice remain visible")
+	check(is_equal_approx(remote._upload_panel.get_global_rect().end.y,remote._log_panel.get_global_rect().end.y),"Installed WX upload remains bottom-aligned after log collapse")
 	app._dispatch(7)
 	check(app.page == "network" and app._network._snapshot.weather_uploads.get("WX-01",{}).get("caption") == "ACK CONFIRMED","NETWORK receives same local acknowledgment")
 	app.free()

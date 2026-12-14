@@ -31,6 +31,7 @@ const Session = preload("res://simulation/station_session.gd")
 const SaveStore = preload("res://persistence/save_store.gd")
 const Diagram = preload("res://ui/station_link_diagram.gd")
 const NetworkPage = preload("res://ui/network_page.gd")
+const UploadConfirmation = preload("res://ui/instrumentation/upload_confirmation.gd")
 const Profiler = preload("res://simulation/debug/simulation_profiler.gd")
 const ProfileWorkloads = preload("res://simulation/debug/profile_workloads.gd")
 const SharedGraphicsCompare = preload("res://tests/shared_graphics_compare.gd")
@@ -230,6 +231,7 @@ func _run() -> void:
 	await _test_software_transfer()
 	await _test_data_narrative_preview()
 	await _test_data_presentation_retention()
+	await _test_generated_facility_grouping()
 	await _test_archive_media_playback()
 	await _test_data_scroll_retention()
 	await _test_data_archive_layout()
@@ -262,6 +264,7 @@ func _run() -> void:
 	await _test_electrical_pointer_access()
 	await _test_electrical_maintenance()
 	await _test_weld_tie_debug()
+	await _test_weather_debug()
 	await _test_maintenance_resize()
 	await _test_comms_live_indications()
 	await _test_comms_ordered_regions()
@@ -269,6 +272,7 @@ func _run() -> void:
 	await _test_network_graphical_chain()
 	await _test_authored_build_defaults()
 	await _test_remote_node_interface()
+	await _test_weather_upload_interface()
 	await _test_network_fault_activity()
 	await _test_comms_operator_interaction()
 	await _test_satellite_instrument_navigation()
@@ -6795,6 +6799,7 @@ func _check_network_shell_fit(shell: Shell, network: NetworkPage, viewport_size:
 	if network._identity.visible:
 		check(network._inspection_screen.get_global_rect().grow(0.1).encloses(network._identity.get_global_rect()) and network._identity.get_global_rect().end.y<=network._inspector_scroll.get_global_rect().position.y,prefix+"pinned identity clear of scrolling content")
 		check(network._title.text=="MERIDIAN" and network._fields_heading.text=="// LOCAL UPLINKS",prefix+"Meridian displays local uplink register")
+		check(network._identity.size.y<=34.0 and network._field_register.columns==2,prefix+"Compact two-line identity and paired register")
 	else:
 		check(network._activity_header.visible and network._inspection_screen.get_global_rect().grow(0.1).encloses(network._activity_header.get_global_rect()) and network._activity_header.get_global_rect().end.y<=network._inspector_scroll.get_global_rect().position.y,prefix+"activity navigation pinned above scrolling records")
 	check(shell.content.get_global_rect().position.is_equal_approx(Vector2(16,16)) and shell.content.get_global_rect().end.is_equal_approx(viewport_size-Vector2(38,116)),prefix+"shared shell unchanged")
@@ -7702,11 +7707,13 @@ func _test_network_graphical_chain() -> void:
 	check(page.selected_id == "RLY-01" and page._link_rows.has("U/HF-01") and not page._link_rows.has("N/RLY-01"), "Node inspection exposes only contextual access")
 	check(not page.has_preview() and page.command_slots().get(3, {}).get("caption") == "BUILD", "Accessible node offers BUILD without starting preview")
 	check(page._title.text=="RLY-01" and page._identity_status.text==page._snapshot.nodes["RLY-01"].status and page._fields_heading.text=="// ROUTE / ACCESS","Node identity and route fields use detached readings")
+	check(page._service_summary.visible and page._observation_summary.visible and not page._record.visible,"Compact node capability and collapsed observation summary")
+	check(page._field_register.columns==2,"Route readouts use paired metric cells")
 	check(page._map._edge_visible("T01", {}) and not page._map._edge_visible("T03", {}), "Selected relay previews only its own predicted connections before BUILD")
 	check(state.network.export_state() == before, "Inspection contact overlay makes no network changes")
 	_comms_button(page._command_buttons[3])
 	check(page.has_preview() and page._map.eligible_nodes.has("RLY-02"), "Explicit node BUILD exposes compatible next destination")
-	check(not page._link_register.visible and page._title.visible and page._identity_kind.text == "ROUTE CONSTRUCTION" and page._preview_label.visible, "BUILD uses contextual preview rather than cumulative inspection registers")
+	check(not page._link_register.visible and page._title.visible and page._identity_kind.text == "BUILD" and page._preview_label.visible, "BUILD uses contextual preview rather than cumulative inspection registers")
 	var held_access: Dictionary = page._selection.duplicate(true)
 	check(not page.command_slots().has(0) and not page.command_slots().has(1),"Draft suppresses unrelated physical inspection cycling")
 	page.cycle_selection(1)
@@ -7741,7 +7748,7 @@ func _test_network_graphical_chain() -> void:
 		app.free()
 		return
 	check(not page.command_slots().has(5) and not page.command_slots().has(6), "Unknown final edge has no disable/remove command")
-	check(page._preview_label.text.contains("B/s"), "Preview uses model capacity")
+	check(page._field_rows[0][1].text=="CAPACITY" and page._field_rows[0][2].text.contains("B/s"), "Preview register uses model capacity")
 	check(page._draft_rows.size()==4 and page._draft_rows[1][0]=="RLY-01" and not page._draft_rows[1][3] and page._draft_rows[-1][0]=="WX-01" and page._draft_rows[-1][3],"Draft diagram distinguishes pinned access and proposed destination")
 	check(page._map.preview_edges == ["T01","T03"],"Map retains ordered preview without connection captions")
 	check(page._preview_label.text.contains("ENDPOINT REACHED") and page._connection_rows.is_empty() and page._map.eligible_edges.is_empty(), "Nonforwarding weather endpoint shows summary without speculative links")
@@ -8046,7 +8053,7 @@ func _test_network_fault_activity() -> void:
 	check(page._live_view.visible and not page._history_view.visible and state.network.readings().events == journal, "Return to live activity without changing journal")
 	page._map.selected.emit("node", "RLY-01")
 	check(page._inspection_view.visible and page._connection_rows["T01"].text.contains("UNCERTAIN"), "Node-local connection register retains observed unresolved operation")
-	check(page._receipt_scope.text==receipt and page._route_receipt.text.contains("RLY-01"),"Latest command receipt retains original scope after selection changes")
+	check(page._receipt_scope.text==receipt and page._route_receipt.text=="NO SELECTED CHAIN","Latest command receipt retains original scope without duplicating unrelated selected node")
 	page._nodes_button.pressed.emit()
 	check(page._link_rows.has("N/RLY-02") and page._link_rows["N/RLY-02"].text.contains("OP UNCERTAIN"), "Active overview identifies unresolved edge operation without asserting node failure")
 	app.free()
@@ -8640,7 +8647,7 @@ func _test_long_range_overview() -> void:
 	await process_frame
 	check(app.page == "network" and app._network._ids("uplink") == ["SAT-LR"], "NETWORK lists the configured shared uplink once")
 	app._network.select_item("uplink", "SAT-LR")
-	check(app._network._detail.text.contains("PAIRED SAT-01/02") and app._network._title.text.contains("HEO-001"), "Shared link inspection")
+	check(app._network._detail.text.contains("PAIRED SAT-01/02") and app._network._title.text=="SAT-LR" and app._network._route_summary.visible and app._network._route_summary.text=="PEER / HEO-001", "Shared link inspection separates logical uplink identity, actual peer and paired equipment")
 	check(app._network.command_slots()[3].action == "start", "Start explicit shared uplink selection")
 	var before_preview: Dictionary = state.network.export_state()
 	app._network.select_item("uplink", "SAT-LR")
@@ -9944,7 +9951,10 @@ func _test_software_bank() -> void:
 
 func _test_software_transfer() -> void:
 	var app = Scene.instantiate()
-	app.station_session = Session.new(TimingFixture.new())
+	# Exercise the commissioned four-radio instrument, not the legacy
+	# timing fixture whose CATALOGUE control belongs to the body.
+	var manifest: Dictionary = JSON.parse_string(FileAccess.get_file_as_string("res://simulation/communications/authored_network.json"))
+	app.station_session = Session.new(null, false, manifest)
 	app.station_session.set_physics_process(false)
 	root.add_child(app)
 	await process_frame
@@ -9983,8 +9993,33 @@ func _test_software_transfer() -> void:
 	check(body.bank.externally_driven() and body.bank.bay_index == -1 and body._ram_button.text.contains("COPYING"),"Changing category never animates another cassette")
 	_tap_button_signals(body._ram_button)
 	check(body.selection() == exact and body.bank.page == 1 and body.bank.bay_index == 1,"RAM shortcut jumps to exact source and page")
-	app._dispatch(0)
-	app.station_session.advance(6.0)
+	# Live COMMS/NETWORK observe the same archive copy, including while
+	# the DATA workspace is absent. Staging is not a network command.
+	app._dispatch(2)
+	check(app.page == "communications" and app._communications._upload_status[0] == "COPYING","COMMS reports actual copying, not staged")
+	# The CATALOGUE cap is a separate native control, not unused header
+	# space. Validate actual local geometry and the shared cell plan.
+	await process_frame
+	await process_frame
+	var comms = app._communications
+	var header_width: float = comms._header_canvas.size.x
+	var header_cells: Array[Rect2] = comms._context_header_cells(maxf(0.0,header_width-comms.CANVAS.x))
+	var catalogue_rect: Rect2 = comms._controls["catalogue/open"].get_rect()
+	check(header_cells.size() == 5 and header_cells[3].size.x == 146.0 and header_cells[3].end.x == header_cells[4].position.x,"UPLOAD RAM occupies its own field between EXCHANGES and DEL / DEMAND")
+	check(comms.authored_radios and comms._controls["catalogue/open"].get_parent() == comms._header_canvas,"Software transfer regression exercises the authored COMMS header")
+	check(header_cells[4].end.x+5.0 <= catalogue_rect.position.x and not header_cells[3].intersects(catalogue_rect),"COMMS header register clears the actual CATALOGUE cap: cells %s / cap %s" % [str(header_cells),str(catalogue_rect)])
+	for logical_width in [960.0,1067.0,1440.0]:
+		var cells: Array[Rect2] = comms._context_header_cells(logical_width-comms.CANVAS.x)
+		check(is_equal_approx(cells[4].end.x,logical_width-121.0) and cells[3].end.x == cells[4].position.x,"COMMS upload field and catalogue reserve remain disjoint at width %s" % logical_width)
+	var copying: Array = app._communications._upload_status.duplicate()
+	app.station_session.advance(1.0)
+	check(app._communications._upload_status == copying,"Elapsed-only copy publication leaves COMMS status unchanged")
+	app._dispatch(8)
+	check(app.page == "network" and app._network._upload_ram_label.text.contains("COPYING"),"NETWORK shows copying from the same owner")
+	app.station_session.advance(5.0)
+	check(app._network._upload_status[0] == "STAGED" and app._network._upload_status[1] == copying[1],"NETWORK shows completed copy during cassette return")
+	app._dispatch(2)
+	check(app._communications._upload_status[0] == "STAGED" and app._communications._upload_status[1] == copying[1],"Reentered COMMS shows exact staged identity")
 	app._dispatch(5)
 	body = app._archive_page._software
 	check(body._ram.staged and body._ram.busy and body.bank.levels[body.bank.slots[1]] == 1.0 and body.bank.externally_driven(),"Offscreen copy completes and return resumes at actual phase")
@@ -10003,6 +10038,12 @@ func _test_software_transfer() -> void:
 	_tap_button_signals(body._flash)
 	_tap_button_signals(body._flash)
 	check(body._ram.is_empty() and archive.export_state() == before and body.bank.levels[body.bank.slots[1]] == 0.0,"Clear removes only RAM; archive unchanged")
+	app._dispatch(2)
+	check(app._communications._upload_status[0] == "EMPTY","Cleared RAM returns COMMS to empty")
+	app._dispatch(8)
+	check(app._network._upload_ram_label.text == "UPLOAD RAM / EMPTY","Cleared RAM returns NETWORK to empty")
+	app._dispatch(5)
+	body = app._archive_page._software
 	# Trusted receipt fixture is deliberately not a commissioned live route.
 	var now: int = app.station_session.state.scenario_seconds()
 	var receipt := {"id":"fixture.software.receipt.v1","source":"WX-01","size":32000,"issued_at":0,"received_at":now}
@@ -10170,6 +10211,10 @@ func _test_remote_node_interface() -> void:
 		app.free()
 		return
 	check(state.export_state() == before and not app._remote_node._service_buttons["REPOSITORY"].visible, "Uncontacted offline node creates no request or undiscovered service")
+	_comms_button(app._remote_node._service_buttons["SERVICES"])
+	check(app._remote_node.service=="SERVICES" and app._remote_node._installed_empty.visible and not app._remote_node._installed_button.visible and app._remote_node.command_slots().is_empty(),"Uncontacted offline SERVICES is a local empty inventory, not remote discovery")
+	check(state.export_state()==before,"Offline SERVICES navigation cannot mutate station or request traffic")
+	_comms_button(app._remote_node._service_buttons["OVERVIEW"])
 	app._refresh_overview()
 	var expected_contacts := {}
 	for contact in state.satellites.contacts.timing_predictions(state.scenario_seconds()):
@@ -10195,7 +10240,7 @@ func _test_remote_node_interface() -> void:
 	await process_frame
 	check(is_instance_valid(app._remote_map) and app._remote_map.selection_id == "WX-01" and app._remote_map.mouse_filter == Control.MOUSE_FILTER_IGNORE, "Remote workspace keeps an actual read-only node map")
 	check(app._remote_map.get_global_rect().end.x <= app._remote_node.get_global_rect().position.x and app._remote_map.visible_extent().x < 960.0, "Left map remains visible alongside docked terminal")
-	check(app._remote_node._identity._kind == "WEATHER" and app._remote_node._cache_summary.text.contains("0 LOCAL"), "Known class insignia and truthful empty cache")
+	check(app._remote_node._identity._kind == "WEATHER" and app._remote_node._overview_records.text=="0", "Known class insignia and truthful empty cache")
 	check(app._remote_node._org_mark._kind == "PMO" and app._remote_node._organization.text.begins_with("DRAFT ID"), "Provisional organization mark is explicitly noncanonical")
 	check(app._remote_node._tx.text == "TX 0 B" and app._remote_node._rx.text == "RX 0 B", "Offline terminal does not fabricate byte activity")
 	check(not app._remote_node._capacity_limit.visible and app._remote_node._capacity_limit.text.is_empty(),"Offline terminal does not fabricate a limiting segment")
@@ -10340,13 +10385,14 @@ func _test_remote_node_interface() -> void:
 		var job: Dictionary = app._remote_node._job("DOWNLOAD", id)
 		if job.get("received", 0) > 0:
 			break
-	check(app._remote_node._bar.visible and app._remote_node._bar.value > 0 and not state.archive.contains(id), "Actual partial reception drives progress indicator")
+	check(app._remote_node._bar.visible and app._remote_node._bar.value > 0 and app._remote_node._progress_caption.text.begins_with("DOCUMENT PAYLOAD") and not state.archive.contains(id), "Actual partial reception drives explicitly scoped document progress")
+	check(app._remote_node._entry_meta[id][0].text=="ACTIVE" and app._remote_node._repository_state.text.contains("B RECEIVED"),"Repository shows selected acquisition state in aligned register")
 	_check_docked_map_projection(app, state)
 	var activity: Dictionary = state.network.remote_node_reading("WX-01").traffic
 	check(activity.rx > 0 and app._remote_node._rx.text == "RX %d B" % activity.rx, "RX annunciator reflects actual destination byte grants")
 	var log_before := state.export_state()
 	_comms_button(app._remote_node._log_button)
-	check(app._remote_node.expanded_log and app._remote_node._console.text.contains("REF ") and state.export_state() == log_before, "Expanded exchange console exposes retained references without traffic")
+	check(app._remote_node.expanded_log and app._remote_node._journal_rows[0][2].visible and app._remote_node._journal_rows[0][2].text.contains("REF ") and state.export_state() == log_before, "Expanded exchange console exposes retained references without traffic")
 	_comms_button(app._remote_node._log_button)
 	check(app._remote_node.caption(4) == "CANCEL" and state.export_state() == log_before, "Collapsing journal restores actual transfer commands")
 	# The same real active-transfer snapshot is laid out in each palette
@@ -10371,9 +10417,12 @@ func _test_remote_node_interface() -> void:
 		await process_frame
 		await process_frame
 		var workspace: Rect2 = layout_shell.content.get_global_rect()
-		check(workspace.encloses(instrument._bar.get_global_rect()) and workspace.encloses(instrument._console.get_global_rect()) and workspace.encloses(instrument._buttons[4].get_global_rect()), "Remote progress, console and cancel stay within base workspace: " + palette)
+		check(workspace.encloses(instrument._bar.get_global_rect()) and workspace.encloses(instrument._log_scroll.get_global_rect()) and workspace.encloses(instrument._buttons[4].get_global_rect()), "Remote progress, console and cancel stay within base workspace: " + palette)
 		check(workspace.encloses(instrument._route_metrics.get_global_rect()) and workspace.encloses(instrument._identity.get_global_rect()) and workspace.encloses(instrument._record_info.get_global_rect()), "Docked terminal readouts fit base resolution: " + palette)
-		check(instrument._capacity_limit.visible and workspace.encloses(instrument._capacity_limit.get_global_rect()) and instrument._route_metrics.text.contains("CAP"),"Active route diagnosis fits base workspace: " + palette)
+		check(not instrument._capacity_limit.is_visible_in_tree() and instrument._capacity_summary.text.begins_with("CAP"),"Repository retains compact header without repeated path diagnosis: " + palette)
+		check(instrument._workspace.get_global_rect().position.x == instrument._log_panel.get_global_rect().position.x and instrument._workspace.get_global_rect().end.x == instrument._log_panel.get_global_rect().end.x,"Detail and log share exact column edges: "+palette)
+		check(instrument._sidebar_panel.find_children("*","ScrollContainer",true,false).is_empty() and instrument._sidebar_panel.get_global_rect().end.y<=instrument._upload_panel.get_global_rect().position.y,"Navigation-only register sits above independent upload panel: "+palette)
+		check(is_equal_approx(instrument._upload_panel.get_global_rect().end.y,instrument._log_panel.get_global_rect().end.y),"Upload and exchange log share bottom border: "+palette)
 		check(workspace.encloses(instrument._capacity_summary.get_global_rect()) and workspace.encloses(instrument._medium_lamps.get_global_rect()) and instrument._title.get_global_rect().end.x <= instrument._capacity_summary.get_global_rect().position.x and instrument._medium_lamps.get_global_rect().end.x <= instrument._connection.get_global_rect().position.x,"Capacity summary and lamps fit between identity and connection state: " + palette)
 		# Detached mixed-path presentation fixture, not a new route or transfer.
 		var mixed: Dictionary = fixture_snapshot.duplicate(true)
@@ -10383,7 +10432,7 @@ func _test_remote_node_interface() -> void:
 				job.path.rate = 128
 				job.path.uplink = "VHF-01"
 		instrument.refresh(mixed,{})
-		check(instrument._capacity_limit.text.contains("HF RLY-01 > RLY-02") and instrument._capacity_limit.text.contains("6.25% OF VHF-01 (2048 B/s)") and instrument._route_metrics.text.contains("CAP 128 B/s"),"Active path limiting hop and capacity, not alternate verified route: " + palette)
+		check(instrument._capacity_limit.text.contains("HF RLY-01 > RLY-02") and instrument._capacity_limit.text.contains("6.25% OF VHF-01 (2048 B/s)") and instrument._capacity_summary.text=="CAP 128 B/s" and instrument._route_metrics.text.begins_with("ACTIVE"),"Active path limiting hop and capacity, not alternate verified route: " + palette)
 		check(instrument._capacity_summary.text == "CAP 128 B/s" and instrument._medium_states == [0,2,1],"Mixed route highlights HF limiter and dim VHF: " + palette)
 		var lamp_plans: Array = instrument._medium_lamp_plans()
 		check(lamp_plans[1].inks.face == Palettes.color(palette,"accent") and lamp_plans[2].inks.face == Palettes.color(palette,"active_bg") and lamp_plans[0].inks.face == Palettes.color(palette,"panel_alt"),"Three distinct palette-native lens levels: " + palette)
@@ -10394,6 +10443,59 @@ func _test_remote_node_interface() -> void:
 		instrument._sync_capacity_summary({"capacity_detail":{"rate":2048,"segments":[{"kind":"NATIVE","id":"VHF-01"}],"limiting":[{"kind":"NATIVE","id":"VHF-01"}]}})
 		check(instrument._medium_states == [0,0,2],"Direct VHF route highlights native medium: " + palette)
 		instrument.refresh(fixture_snapshot,{})
+		instrument.select_service("OVERVIEW")
+		await process_frame
+		await process_frame
+		check(instrument._capacity_limit.is_visible_in_tree() and instrument._overview_route_heading.text=="ACTIVE TRANSMISSION PATH" and instrument._route.text.begins_with("MERIDIAN") and instrument._cache_summary.is_visible_in_tree(),"Overview owns route diagnosis and cache evidence: "+palette)
+		for extent in [Vector2(1366,768),Vector2(2560,1440),Vector2(1024,600)]:
+			layout_shell.size = extent
+			await process_frame
+			await process_frame
+			var usable_bounds := Rect2(layout_shell.get_global_rect().position+Vector2(16,16),layout_shell.size-Vector2(54,16+Shell.WORKSPACE_BOTTOM))
+			check(usable_bounds.encloses(instrument.get_global_rect()) and usable_bounds.encloses(instrument._upload_panel.get_global_rect()) and usable_bounds.encloses(instrument._log_panel.get_global_rect()) and usable_bounds.encloses(instrument._notice.get_global_rect()),"Revised terminal fits actual shell at %s / %s" % [extent,palette])
+			check(is_equal_approx(instrument._upload_panel.get_global_rect().end.y,instrument._log_panel.get_global_rect().end.y),"Upload and exchange log retain bottom alignment at %s / %s" % [extent,palette])
+		# Exercise the exact journal cells, not merely the enclosing scroll
+		# rectangle. Five collapsed events must fit without overlapping the
+		# scrollbar; a full expanded journal must retain the same gutter.
+		var journal_fixture: Dictionary = fixture_snapshot.duplicate(true)
+		var sample_event: Dictionary = journal_fixture.events[0].duplicate(true)
+		journal_fixture.events = []
+		for i in range(5):
+			var event: Dictionary = sample_event.duplicate(true)
+			event.time = 72*3600+18*60+i
+			event.action = "DISCONNECT"
+			event.outcome = "INSUFFICIENT WINDOW"
+			event.uplink = "SAT-LR"
+			journal_fixture.events.append(event)
+		instrument.refresh(journal_fixture,{})
+		await process_frame
+		await process_frame
+		var journal_view: Rect2 = instrument._log_scroll.get_global_rect()
+		var journal_bar: VScrollBar = instrument._log_scroll.get_v_scroll_bar()
+		var journal_right: float = minf(journal_view.end.x-4.0,journal_bar.get_global_rect().position.x-2.0) if journal_bar.visible else journal_view.end.x-4.0
+		for cell in instrument._journal_heading.get_children():
+			check(journal_view.encloses(cell.get_global_rect()) and cell.get_global_rect().end.x<=journal_right,"Compact journal heading fits clear of scrollbar: "+palette)
+		for i in range(5):
+			for cell in instrument._journal_rows[i][1]:
+				check(journal_view.encloses(cell.get_global_rect()) and cell.get_global_rect().end.x<=journal_right,"All five compact journal rows fit clear of scrollbar: "+palette)
+		instrument.toggle_log()
+		journal_fixture = journal_fixture.duplicate(true)
+		for i in range(19):
+			journal_fixture.events.append(sample_event.duplicate(true))
+		instrument.refresh(journal_fixture,{})
+		await process_frame
+		await process_frame
+		journal_view = instrument._log_scroll.get_global_rect()
+		journal_right = minf(journal_view.end.x-4.0,journal_bar.get_global_rect().position.x-2.0) if journal_bar.visible else journal_view.end.x-4.0
+		check(journal_bar.visible,"Expanded full journal exercises scrollbar clearance: "+palette)
+		for entry in instrument._journal_rows:
+			for cell in entry[1]:
+				check(cell.get_global_rect().position.x>=journal_view.position.x and cell.get_global_rect().end.x<=journal_right,"Expanded journal cells stay horizontally within viewport: "+palette)
+			check(entry[2].get_global_rect().end.x<=journal_right,"Expanded reference detail stays clear of scrollbar: "+palette)
+		instrument.toggle_log()
+		instrument.refresh(fixture_snapshot,{})
+		await process_frame
+		await process_frame
 		# Detached presentation fixture: a STATUS report may be absent,
 		# current or stale independently of the connection and directory.
 		var status_fixture: Dictionary = fixture_snapshot.duplicate(true)
@@ -10407,6 +10509,8 @@ func _test_remote_node_interface() -> void:
 		status_fixture.node.equipment_observation = {"quality": "CURRENT", "report": status_fixture.node.report.duplicate(true)}
 		instrument.refresh(status_fixture, {})
 		check(instrument._status_values["SAT TERMINALS"].text == "0 / 1" and instrument._status_values["FORWARDING"].text == "DISABLED", "Status tiles display received equipment rather than installation defaults: " + palette)
+		check(instrument._status_provenance.text.contains("RX T+") and not instrument._details.text.contains("FIXTURE STATUS") and not instrument._bar.visible,"Status provenance and tiles replace duplicated raw report; unrelated download bar hidden: "+palette)
+		check(instrument._journal_rows.size()==24 and instrument._journal_heading.visible,"Bounded aligned journal row pool is retained: "+palette)
 		status_fixture = status_fixture.duplicate(true)
 		status_fixture.node.equipment_observation.quality = "STALE"
 		instrument.refresh(status_fixture, {})
@@ -11072,4 +11176,328 @@ func _test_authored_playable_map() -> void:
 	DirAccess.remove_absolute(ProjectSettings.globalize_path(directory))
 
 	app.queue_free()
+	await process_frame
+
+
+# Actual native route, immutable staged package and held popup confirmation.
+func _test_weather_upload_interface() -> void:
+	# Presentation-only projections of hypothetical paths. Endpoints do not
+	# count toward the six-intermediate limit, and the input remains exact.
+	var long_path: Array = ["RLY-01","RLY-02","LEO-010","RLY-04","RLY-05","RLY-06","RLY-07","RLY-08","WX-01"]
+	var original_path := long_path.duplicate()
+	check(UploadConfirmation.route_display_nodes(["WX-01"],"WX-01")==["MERIDIAN","WX-01"],"Direct upload route preserves both endpoints")
+	check(UploadConfirmation.route_display_nodes(["RLY-01","RLY-02","RLY-03","RLY-04","RLY-05","RLY-06","WX-01"],"WX-01")==["MERIDIAN","RLY-01","RLY-02","RLY-03","RLY-04","RLY-05","RLY-06","WX-01"],"Six intermediate nodes remain visible without overflow")
+	check(UploadConfirmation.route_display_nodes(["RLY-01","RLY-02","RLY-03","RLY-04","RLY-05","RLY-06","RLY-07","WX-01"],"WX-01")==["MERIDIAN","RLY-01","RLY-02","RLY-03","...","RLY-05","RLY-06","RLY-07","WX-01"],"Seven intermediates collapse to first three, omission marker and last three")
+	check(UploadConfirmation.route_display_nodes(long_path,"WX-01")==["MERIDIAN","RLY-01","RLY-02","LEO-010","...","RLY-06","RLY-07","RLY-08","WX-01"] and long_path==original_path,"Long mixed route is bounded without modifying source nodes")
+	var app = Scene.instantiate()
+	var session := Session.new(TimingFixture.new(false),true)
+	app.station_session = session
+	root.add_child(app)
+	# Godot enables callback processing on entry; freeze the attached owner.
+	session.set_physics_process(false)
+	await process_frame
+	app._dispatch(2)
+	app._dispatch(8)
+	var page = app._network
+	page.select_item("node","WX-01")
+	check(page._fixed_buttons["UPLOAD"].visible and page._fixed_buttons["UPLOAD"].disabled and not page.FIXED_COMMANDS.has("TEST"),"Fixed UPLOAD replaces TEST and is dark when empty")
+	check(session.software_upload_command("stage","software.wxr.v1").accepted,"UI fixture stages WXR")
+	session.advance(10.0)
+	check(page._fixed_buttons["UPLOAD"].disabled,"No verified route disables UPLOAD")
+	check(session.hf_command("rack","NET-01").accepted and session.hf_command("connect").accepted,"UI upload native HF")
+	session.advance(15.0)
+	var route := session.state.preview_network_chain("HF-01",["RLY-01","RLY-02","WX-01"],["T05","T03"])
+	check(session.network_chain_submit(route).accepted,"UI upload established path")
+	for step in range(100):
+		session.advance(1.0)
+		if not session.weather_upload_preview("WX-01").is_empty():
+			break
+	page.select_item("node","RLY-01")
+	check(page._fixed_buttons["UPLOAD"].disabled,"Incompatible selected class disables UPLOAD")
+	page.select_item("node","WX-01")
+	if page._fixed_buttons["UPLOAD"].disabled:
+		check(false,"Verified weather endpoint enables UPLOAD")
+		app.free()
+		return
+	var before := session.state.export_state()
+	var dialog = page._upload_dialog
+	_tap_button_signals(page._fixed_buttons["UPLOAD"])
+	await process_frame
+	await process_frame
+	await process_frame
+	var first_fit: Rect2 = dialog._panel.get_global_rect()
+	check(dialog._body.get_global_rect().end.y <= dialog._confirm.get_global_rect().position.y and dialog._body.get_global_rect().end.y <= dialog._cancel.get_global_rect().position.y,"First upload register fits without scrolling or overlapping commands")
+	check(dialog._panel.find_children("*","ScrollContainer",true,false).is_empty(),"Upload register has no scroll container")
+	check(dialog.visible and dialog.preview.target=="WX-01" and dialog.preview.package=="software.wxr.v1" and dialog._states==[0,2,0],"Popup shows exact target/package and same HF limiter")
+	check(dialog._payload.text=="4096 B" and dialog._rate.text.contains("B/s") and dialog._rtt.text.ends_with(" s") and dialog._estimate.text.ends_with(" s"),"Popup shows four actual transfer metric values")
+	check(dialog._identity.text=="WXR 1.0" and dialog._recipient.text=="WX-01" and dialog._route_nodes==["MERIDIAN","RLY-01","RLY-02","WX-01"],"D4 manifest and diagram show exact staged identity and preferred verified route")
+	check(dialog.preview==session.weather_upload_preview("WX-01"),"D4 display projection never changes held exact preview")
+	check(dialog._route.size.y==34.0 and dialog._body.get_global_rect().encloses(dialog._route.get_global_rect()),"Route diagram fits one bounded visible line")
+	check(dialog._panel.get_global_rect().encloses(dialog._route.get_global_rect()),"Route diagram stays inside fixed window")
+	var viewport_center: Vector2 = dialog.get_viewport_rect().get_center()
+	check((dialog._panel.get_global_transform_with_canvas()* (dialog._panel.size*0.5)).distance_to(viewport_center) < 2.0,"Upload popup centered on full game viewport, not map")
+	var panel_rect: Rect2 = dialog._panel.get_global_rect()
+	check(page._workspace_frame.get_global_rect().encloses(panel_rect) and dialog._panel.size.x <= 480.0 and dialog._panel.size.y >= 300.0, "Upload popup stays inside workspace with bounded display geometry")
+	check(panel_rect.encloses(dialog._confirm.get_global_rect()) and panel_rect.encloses(dialog._cancel.get_global_rect()) and dialog._confirm.get_global_rect().size.y > 0, "Upload confirmation buttons are within the bounded popup")
+	check(dialog._body.get_global_rect().encloses(dialog._identity.get_global_rect()) and dialog._identity.get_global_rect().size.y > 0, "Upload identity is laid out within the register")
+	check(not session.is_physics_processing(), "Upload interface fixture clock is frozen after attachment")
+	check(session.state.export_state()==before,"Preview makes no transport or archive change")
+	_tap_button_signals(dialog._cancel)
+	check(not dialog.visible and session.state.export_state()==before,"Cancel makes no transfer")
+	_tap_button_signals(page._fixed_buttons["UPLOAD"])
+	await process_frame
+	await process_frame
+	check(dialog._panel.get_global_rect().is_equal_approx(first_fit),"Reopened upload uses the same fitted panel as first opening")
+	dialog._confirm.button_down.emit()
+	check(session.software_upload_command("clear","software.wxr.v1").accepted,"Clear exact RAM during held confirmation")
+	dialog._confirm.button_up.emit()
+	dialog._confirm.pressed.emit()
+	check(not dialog.visible and session.state.network.remote_services.jobs.is_empty(),"Changed RAM cancels held SEND without upload")
+	check(session.software_upload_command("stage","software.wxr.v1").accepted,"Restage reusable package")
+	session.advance(10.0)
+	# Open equivalent terminal workflow rather than dispatch a second model path.
+	app._open_remote_node("WX-01",page)
+	await process_frame
+	var remote = app._remote_node
+	check(is_instance_valid(remote) and remote._upload_button.visible and not remote._upload_button.disabled,"Remote terminal offers exact eligible WXR action")
+	await process_frame
+	await process_frame
+	var usable := Rect2(app.shell.get_global_rect().position+Vector2(16,16),app.shell.size-Vector2(54,16+Shell.WORKSPACE_BOTTOM))
+	check(usable.encloses(remote.get_global_rect()),"Weather terminal stays inside actual shell workspace, not its potentially enlarged content container")
+	check(usable.encloses(remote._log_panel.get_global_rect()) and usable.encloses(remote._notice.get_global_rect()),"Weather exchange log and terminal notice stay above alert border before upload")
+	var before_remote := session.state.export_state()
+	var remote_dialog = remote._upload_dialog
+	_tap_button_signals(remote._upload_button)
+	await process_frame
+	await process_frame
+	await process_frame
+	check(remote_dialog._body.get_global_rect().end.y <= remote_dialog._confirm.get_global_rect().position.y,"Remote register fits without scrolling or overlapping commands")
+	check(remote_dialog._panel.find_children("*","ScrollContainer",true,false).is_empty(),"Remote shares scrollbar-free register")
+	check(remote_dialog.visible and remote_dialog.preview == session.weather_upload_preview("WX-01"),"Remote confirmation uses exact shared preview")
+	var remote_workspace: Control = remote.get_parent()
+	check(remote_workspace.get_global_rect().encloses(remote_dialog._panel.get_global_rect()) and remote_dialog._panel.get_global_rect().encloses(remote_dialog._confirm.get_global_rect()),"Remote popup fits full two-pane workspace with pinned SEND")
+	check(remote_dialog.get_global_rect().encloses(app._remote_map.get_global_rect()),"Remote modal blocks the contextual map as well as terminal")
+	var remote_center: Vector2 = remote_dialog._panel.get_global_transform_with_canvas()*(remote_dialog._panel.size*0.5)
+	var expected_center: Vector2 = remote_dialog.get_viewport_rect().get_center()
+	check(remote_center.distance_to(expected_center) < 2.0,"Remote confirmation shares full viewport centering: actual %s expected %s host %s panel %s" % [remote_center,expected_center,remote_dialog.get_global_rect(),remote_dialog._panel.get_global_rect()])
+	app._dispatch(7)
+	check(app.page == "remote_node" and not remote_dialog.visible and session.state.export_state() == before_remote,"Remote BACK cancels popup without changing station or page")
+	_tap_button_signals(remote._upload_button)
+	_tap_button_signals(remote_dialog._confirm)
+	var accepted := false
+	for job in session.state.network.remote_services.jobs.values():
+		accepted = accepted or job.request.kind=="UPLOAD" and job.request.target=="WX-01"
+	check(accepted and not remote_dialog.visible,"Remote SEND dispatches existing exact validated upload command")
+	var upload_in_flight := session.state.export_state()
+	_tap_button_signals(remote._service_buttons["SERVICES"])
+	check(remote.service=="SERVICES" and remote._installed_empty.visible and not remote._installed_detail.visible and remote.command_slots().is_empty(),"Queued upload cannot manufacture installed software in local inventory")
+	check(session.state.export_state()==upload_in_flight,"Opening SERVICES during upload has no transport side effect")
+	_tap_button_signals(remote._service_buttons["OVERVIEW"])
+	check(remote._upload_frame.visible and remote._upload_frame.text.begins_with("UPLOAD / ") and not remote._progress.text.contains("UPLOAD") and remote._upload_button.disabled,"Active or queued upload belongs to dedicated register and cannot be duplicated")
+	for step in range(160):
+		session.advance(1.0)
+		if session.state.network.remote_services.observations.get("WX-01",{}).has("UPLOAD"):
+			break
+	check(remote._upload_label.text.contains("ACK CONFIRMED") and remote._upload_button.disabled,"Remote terminal displays received install ACK")
+	var installed_at: int = session.state.external_world.weather_installation("WX-01").get("installed_at",-1)
+	var initial_id := "weather.routine/WX-01/%d" % (installed_at+5)
+	for step in range(100):
+		if session.state.archive.contains(initial_id):
+			break
+		session.advance(1.0)
+	check(installed_at>=0 and session.state.archive.contains(initial_id),"First five-second observation arrives via actual automatic routed receipt")
+	await process_frame
+	await process_frame
+	check(remote._upload_label.text.contains("RX ") and remote._upload_label.text.contains("ACK CONFIRMED"),"Geometry fixture includes actual received installation ACK and timestamp")
+	var readiness_fixture: Dictionary = session.state.network.remote_node_reading("WX-01")
+	var original_readiness := readiness_fixture.duplicate(true)
+	readiness_fixture.weather_upload = {"caption":"UNCONFIRMED / NO REPLY"}
+	readiness_fixture.weather_upload_rejection = "REMOTE JOB QUEUE FULL"
+	var readiness_ram := {"id":"software.wxr.v1","code":"WXR","rev":"1.0","staged":true}
+	remote.refresh(readiness_fixture,{}, {},readiness_ram)
+	check(remote._upload_label.text.contains("REMOTE JOB QUEUE FULL") and remote._upload_label.text.contains("NO REPLY") and remote._upload_button.disabled,"Upload rejection is distinct from previous outcome")
+	readiness_fixture = readiness_fixture.duplicate(true)
+	readiness_fixture.weather_upload_rejection = ""
+	remote.refresh(readiness_fixture,{}, {},readiness_ram)
+	check(remote._upload_label.text.contains("NO VERIFIED ROUTE / WINDOW"),"Empty viable route preview explains route/window rejection")
+	remote.refresh(original_readiness,{}, {},session.state.archive.upload_ram(session.state.scenario_seconds()))
+	var service_before := session.state.export_state()
+	_tap_button_signals(remote._service_buttons["SERVICES"])
+	await process_frame
+	await process_frame
+	var ack: Dictionary = session.state.network.remote_services.observations["WX-01"]["UPLOAD"]
+	check(remote.service=="SERVICES" and remote._installed_detail.visible and remote._installed_button.visible and remote.selected_package=="software.wxr.v1","Real installation ACK populates selected WXR inventory")
+	check(remote._installed_title.text=="WXR 1.0" and remote._installed_ack.text.ends_with(remote._stamp(ack.received_at)) and remote._installed_package_id.text==ack.data.package,"Inventory uses canonical package identity and exact ACK receipt timestamp")
+	check(remote.command_slots().is_empty() and not remote._bar.visible and session.state.export_state()==service_before,"Read-only SERVICES exposes no request slots or unrelated transfer bar")
+	check(usable.encloses(remote._installed_workspace.get_global_rect()) and usable.encloses(remote._upload_panel.get_global_rect()),"Installed software workspace and upload register fit shell")
+	# Detached evidence fixture: a caption alone must never establish an
+	# installed package, even when it resembles a confirmed receipt.
+	var actual_snapshot: Dictionary = remote._snapshot.duplicate(true)
+	var missing_ack := actual_snapshot.duplicate(true)
+	missing_ack.observations.erase("UPLOAD")
+	missing_ack.weather_upload = {"caption":"ACK CONFIRMED","received_at":ack.received_at}
+	remote.refresh(missing_ack,remote._possessed,remote._upload_preview,{"id":"software.wxr.v1","code":"WXR","rev":"1.0","staged":true})
+	check(remote._installed_empty.visible and not remote._installed_detail.visible and remote.selected_package.is_empty(),"Caption without canonical ACK cannot populate inventory")
+	var offline_snapshot := actual_snapshot.duplicate(true)
+	offline_snapshot.node.status = "KNOWN"
+	offline_snapshot.node.path = {}
+	offline_snapshot.jobs = {}
+	offline_snapshot.status_progress = {}
+	remote.refresh(offline_snapshot,remote._possessed,{},{"id":"software.wxr.v1","code":"WXR","rev":"1.0","staged":true})
+	check(remote._installed_detail.visible and remote._connection.text.contains("OFFLINE") and remote.command_slots().is_empty(),"Received installed software remains visible offline")
+	remote.initial_discovery()
+	check(session.state.export_state()==service_before,"Offline inventory and explicit restored page issue no request")
+	app._refresh_overview()
+	_tap_button_signals(remote._service_buttons["OVERVIEW"])
+	await process_frame
+	await process_frame
+	check(usable.encloses(remote.get_global_rect()) and usable.encloses(remote._log_panel.get_global_rect()) and usable.encloses(remote._notice.get_global_rect()),"Installed weather terminal, full log and notice fit actual shell workspace")
+	check(remote._workspace.get_global_rect().end.y<=remote._log_panel.get_global_rect().position.y and remote._log_panel.get_global_rect().end.y<=remote._notice.get_global_rect().position.y,"Service workspace, exchange log and notice do not overlap")
+	check(remote._sidebar_panel.find_children("*","ScrollContainer",true,false).is_empty() and remote._sidebar_panel.get_global_rect().end.y<=remote._upload_panel.get_global_rect().position.y,"Navigation is scroll-free and separate from upload")
+	check(remote._workspace.get_global_rect().position.x==remote._log_panel.get_global_rect().position.x and remote._workspace.get_global_rect().end.x==remote._log_panel.get_global_rect().end.x,"Weather detail and log align on both edges")
+	check(usable.encloses(remote._upload_panel.get_global_rect()) and remote._upload_panel.get_global_rect().encloses(remote._upload_button.get_global_rect()),"Installed upload register and fixed action remain in shell")
+	_tap_button_signals(remote._log_button)
+	await process_frame
+	check(remote.expanded_log and usable.encloses(remote._log_panel.get_global_rect()) and usable.encloses(remote._notice.get_global_rect()) and remote._upload_button.disabled and remote._service_buttons["OVERVIEW"].disabled,"Expanded weather log stays bounded and read-only")
+	check(is_equal_approx(remote._upload_panel.get_global_rect().end.y,remote._log_panel.get_global_rect().end.y),"Installed WX upload remains bottom-aligned beside expanded log")
+	_tap_button_signals(remote._log_button)
+	await process_frame
+	await process_frame
+	check(not remote.expanded_log and usable.encloses(remote._log_panel.get_global_rect()) and usable.encloses(remote._notice.get_global_rect()),"Collapsed weather log and notice remain visible")
+	check(is_equal_approx(remote._upload_panel.get_global_rect().end.y,remote._log_panel.get_global_rect().end.y),"Installed WX upload remains bottom-aligned after log collapse")
+	app._dispatch(7)
+	check(app.page == "network" and app._network._snapshot.weather_uploads.get("WX-01",{}).get("caption") == "ACK CONFIRMED","NETWORK receives same local acknowledgment")
+	app.free()
+
+func _test_weather_debug() -> void:
+	var app = Scene.instantiate()
+	app.station_session = Session.new(TimingFixture.new())
+	root.add_child(app)
+	app.station_session.set_physics_process(false)
+	await process_frame
+	var session: Session = app.station_session
+	var weather = session.state.external_world.regional_weather
+	var start := session.state.scenario_seconds()
+	var before := session.state.export_state()
+	check(not session.debug_weather("trigger") and not session.debug_weather("cancel") and session.state.export_state()==before,"Weather debug commands reject outside paused boundary")
+	app._dispatch(6)
+	app._open_debug_view()
+	check(session.is_config_paused() and session.debug_weather_actions()=={"trigger":true,"cancel":false},"Idle DEBUG enables trigger only")
+	check(_press_config_button(app,"TRIGGER WEATHER"),"Weather trigger is an actual DEBUG button")
+	await process_frame
+	var plan: Dictionary = weather.exposure_reading().plan
+	check(not plan.is_empty() and plan.start==start+120 and session.state.scenario_seconds()==start,"Trigger admits test traversal at paused clock")
+	check(app.page=="settings" and app._debug_view_open and session.debug_weather_actions()=={"trigger":false,"cancel":true},"Active DEBUG enables cancel only")
+	var active := session.state.export_state()
+	check(not session.debug_weather("trigger") and session.state.export_state()==active,"Duplicate trigger cannot replace active plan")
+	for child in app.shell.content.find_children("*","Button",true,false):
+		if child.text=="TRIGGER WEATHER":
+			check(child.disabled,"Trigger visibly disabled during event")
+		elif child.text=="CANCEL WEATHER":
+			check(not child.disabled,"Cancel visibly enabled during event")
+	check(_press_config_button(app,"CANCEL WEATHER"),"Weather cancel is an actual DEBUG button")
+	await process_frame
+	check(weather.exposure_reading()=={"plan":{},"exposed":{},"next_due":-1} and session.debug_weather_actions()=={"trigger":true,"cancel":false},"Cancel removes future event and re-enables trigger")
+	check(session.state.scenario_seconds()==start and not session.debug_weather("cancel"),"Cancel does not advance paused simulation or accept duplicate")
+	var cancelled := session.state.export_state()
+	var restored := State.new(TimingFixture.new())
+	check(restored.restore_candidate(cancelled).is_empty() and restored.export_state()==cancelled,"Cancelled debug plan restores exact idle state")
+	check(_press_config_button(app,"TRIGGER WEATHER") and weather.exposure_reading().plan.id=="weather.event/2","Repeat debug trigger receives new event identity")
+	app.queue_free()
+	await process_frame
+
+# Detached actual-index-shaped reports, intentionally received out of issue
+# order. Exercise only presentation, never fabricate a station receipt.
+func _facility_fixture(source: String, id: String, caption: String, issue: int, received: int) -> Dictionary:
+	return {"id":id,"title":source+" / "+caption,"category":"ENVIRONMENTAL",
+		"source":source,"issued_at":issue,"received_at":received,"valid_until":issue+360,
+		"expires_at":-1,"authored":false,"definition":"","size":512,
+		"routine":true,"sample":false,"read":false}
+
+func _facility_ids(view: DataAlignmentPage) -> Array[String]:
+	var result: Array[String] = []
+	for record in view._generated_projection:
+		result.append(record.id)
+	return result
+
+func _test_generated_facility_grouping() -> void:
+	var shell := Shell.new()
+	root.add_child(shell)
+	shell.size=Vector2(1024,600)
+	var view := DataAlignmentPage.new("amber")
+	shell.content.add_child(view)
+	await process_frame
+	var old_id := "weather.event-report/weather.event/1/WX-02/EARLY"
+	var newest_id := "weather.event-report/weather.event/2/WX-02/LEADING"
+	var other_id := "weather.event-report/weather.event/2/WX-03/EARLY"
+	var records: Array[Dictionary] = [
+		_facility_fixture("WX-02",old_id,"EARLY WEATHER",100,450),
+		_facility_fixture("WX-02","routine.02","ROUTINE WEATHER",60,200),
+		_facility_fixture("WX-03",other_id,"EARLY WEATHER",250,260),
+		_facility_fixture("WX-02",newest_id,"LEADING WEATHER",300,310)]
+	var original := records.duplicate(true)
+	var opened: Array[String] = []
+	view.open_requested.connect(func(id: String) -> void: opened.append(id))
+	view.refresh(records,1)
+	await process_frame
+	check(view._generated.size()==4 and _facility_ids(view)==[newest_id,other_id],"Collapsed register displays one newest-issued report per facility even after a delayed older receipt")
+	check(view._generated_summary.text=="02 FACILITIES / 04 REPORTS","Register counts facilities and all retained reports separately")
+	var head: Dictionary = view._generated_rows[0].get_meta("generated_display",{})
+	check(head.get("facility")=="WX-02" and head.get("detail")=="LEADING WEATHER / E2","Prominent source identity and received event identity on latest report")
+	var arrow := view._generated_arrows[0]
+	check(arrow.visible and not arrow.disabled and not view._generated_arrows[1].visible and view._generated_rows[0].get_global_rect().encloses(arrow.get_global_rect()),"Only facility with history has a bounded independent arrow")
+	var initial_geometry := _data_fixed_geometry(view,shell)
+	_comms_click(arrow.get_global_rect().get_center())
+	await process_frame
+	check(_facility_ids(view)==[newest_id,old_id,"routine.02",other_id] and opened.is_empty(),"Pointer arrow expands descending issue history without opening or reading")
+	_check_data_fixed_geometry(view,shell,initial_geometry,"Facility expansion retains bounded archive geometry")
+	_comms_click(view._generated_rows[1].get_global_rect().get_center())
+	check(opened==[old_id],"Indented history report opens exact older identity on a single click")
+	check(records==original,"Grouping and pointer navigation never mutate detached record contents")
+	var position := view.position()
+	check(position.expanded_facilities.has("WX-02"),"Facility expansion survives workspace reconstruction")
+	var reader := DataAlignmentPage.new("amber",position,old_id)
+	shell.content.remove_child(view)
+	view.free()
+	shell.content.add_child(reader)
+	var payload := records[0].duplicate(true)
+	payload["body"]=""
+	payload["fields"]={"EVENT":"weather.event/1","EVENT TYPE":"STORM","MILESTONE":"EARLY","DIRECTION":"LOW TO HIGH",
+		"LOCAL STATUS":"APPROACHING EVENT FORECAST","LOCAL ARRIVAL EARLIEST":110,"LOCAL ARRIVAL ESTIMATE":140,"LOCAL ARRIVAL LATEST":180,
+		"MERIDIAN STATUS":"POSSIBLE APPROACHING EXPOSURE","MERIDIAN ARRIVAL EARLIEST":200,"MERIDIAN ARRIVAL ESTIMATE":250,
+		"MERIDIAN ARRIVAL LATEST":320,"MERIDIAN CONFIDENCE":"LOW"}
+	reader.refresh(records,1,payload)
+	await process_frame
+	check(reader.viewer_id==old_id and _facility_ids(reader)==[newest_id,old_id,"routine.02",other_id],"Reconstructed reader retains exact historical selection and expansion")
+	check(reader._reader_adjacent(-1)==newest_id and reader._reader_adjacent(1)=="routine.02" and reader._reader_position.text=="02 / 04","Reader navigation follows grouped visible report order")
+	check(reader._viewer_body.text.contains("EVENT E1 / STORM") and reader._viewer_body.text.contains("MERIDIAN FORECAST") and reader._viewer_body.text.contains("ESTIMATE  T+000:04:10"),"Weather reader formats received event and forecast timestamps")
+	check(reader._viewer_meta.text.contains("VALID UNTIL T+000:07:40") and not reader._viewer_meta.text.contains("EXPIRES"),"Weather report validity is distinct from archive retention")
+	var body_before := reader._viewer_body.text
+	reader.publish_weather_clock(459)
+	check(reader._reader_status.text=="REPORT VALID","Weather reader validity follows station clock")
+	reader.publish_weather_clock(460)
+	check(reader._reader_status.text=="REPORT STALE" and reader._viewer_body.text==body_before and reader.viewer_id==old_id,"Validity boundary updates status without replacing historical evidence")
+	_comms_click(reader._generated_arrows[0].get_global_rect().get_center())
+	check(_facility_ids(reader)==[newest_id,other_id] and reader.viewer_id==old_id,"Collapsing history does not silently substitute latest report in open reader")
+	check(reader._reader_adjacent(-1)==newest_id and reader._reader_adjacent(1)=="routine.02","Collapsed open history retains exact adjacent facility records")
+	check(not reader._expanded_facilities.has("WX-02"),"Reader adjacency alone never expands collapsed group")
+	# Held arrow must not operate a different head or membership after
+	# an archive publication, even if the source remains identical.
+	reader._generated_arrows[0].button_down.emit()
+	var revised: Array[Dictionary] = records.duplicate(true)
+	var next_id := "weather.event-report/weather.event/2/WX-02/CLEARANCE"
+	revised.append(_facility_fixture("WX-02",next_id,"CLEARANCE WEATHER",400,510))
+	reader.refresh(revised,2,payload)
+	reader._generated_arrows[0].button_up.emit()
+	reader._generated_arrows[0].pressed.emit()
+	check(_facility_ids(reader)==[next_id,other_id] and reader.viewer_id==old_id,"New receipt replaces heading but held arrow cannot expand a changed binding")
+	_tap_button_signals(reader._generated_arrows[0])
+	check(_facility_ids(reader)==[next_id,newest_id,old_id,"routine.02",other_id],"Newer issue enters head while all retained history stays reachable")
+	var expanded: Array[Dictionary] = revised.duplicate(true)
+	for i in range(8):
+		var source := "WX-X%02d"%i
+		expanded.append(_facility_fixture(source,"fixture.group.%d"%i,"ROUTINE WEATHER",20-i,20-i))
+	reader.refresh(expanded,3,payload)
+	check(not reader._generated_next.disabled and reader._generated_projection.size()==13,"Expanded report rows participate in existing bounded pagination")
+	shell.queue_free()
 	await process_frame

@@ -11,7 +11,7 @@ metadata/logical = Vector2(1067, 600)
 metadata/palette = "spacecraft_blue"
 metadata/sources = {
 "res://project.godot": "f982c4b6bed107e39c9f8d9c5b68e576e763e50cd091b8f903cac0f307c11a18",
-"res://ui/data_page.gd": "1639388a179a90d0899bab2149a97a3f02694f5e492cc13be967dfb9a3fc1555",
+"res://ui/data_page.gd": "66e71940c79ff4d1c55af98a269eaccaa67a9a197a5d6056266537dc2fe0dd8b",
 "res://ui/instrumentation/archive_art.gd": "670a092a01e1a60db8216de7421c1b0e8fdfcafd5fc1675a1574fc331f3ba47a",
 "res://ui/instrumentation/archive_cartridge_button.gd": "ff96471d39c0efddaa5c5dddef23595df788c76ec7b03418a8b822f296ec39ab",
 "res://ui/instrumentation/data_bake_identity.gd": "ce74e7abd0724fbb3d2b879894e0366c0904829f4f0571673c0b0529e0e98ecc",

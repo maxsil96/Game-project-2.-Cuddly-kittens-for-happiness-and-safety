@@ -4,6 +4,7 @@ signal readings_changed
 signal config_pause_changed(paused: bool)
 const StationState = preload("res://simulation/station_state.gd")
 const SaveStore = preload("res://persistence/save_store.gd")
+const WeatherPackage = preload("res://simulation/data/weather_reporting_package.gd")
 const Logistics = preload("res://simulation/logistics/logistics_system.gd")
 const Warehouse = preload("res://simulation/logistics/warehouse_system.gd")
 const Reclamation = preload("res://simulation/logistics/reclamation_system.gd")
@@ -26,6 +27,10 @@ func _init(scenario_fixture: RefCounted = null, starting_library: bool = false, 
 	# candidates remain unseeded. Loading replaces the archive exactly.
 	if starting_library:
 		state.archive.provision_starting_library(state.scenario_seconds())
+		# Fresh commissioned gameplay only. Raw station/test composition
+		# remains scripted; restore adopts the saved generation anchor.
+		if not _save_manifest.is_empty():
+			state.external_world.regional_weather.enable_generation(state.scenario_seconds())
 
 func _physics_process(delta: float) -> void:
 	advance_realtime(delta)
@@ -123,6 +128,21 @@ func software_upload_command(action: String, id: String) -> Dictionary:
 
 # Explicit paused developer fault injection. Mutates the current test/live
 # station deliberately; it never creates received physical evidence.
+func debug_weather_actions() -> Dictionary:
+	var allowed := _config_paused and state.profiler==null and _logistics_debug_preset.is_empty()
+	var active := state.external_world.regional_weather.has_plan()
+	return {"trigger":allowed and not active,"cancel":allowed and active}
+
+func debug_weather(action: String) -> bool:
+	if action not in ["trigger","cancel"] or not debug_weather_actions().get(action,false):
+		return false
+	var world := state.external_world
+	var now := state.scenario_seconds()
+	var accepted := world.trigger_weather_for_debug(now) if action=="trigger" else world.cancel_weather_for_debug(now)
+	if accepted:
+		_publish_readings()
+	return accepted
+
 func debug_weld_tie() -> bool:
 	if not _config_paused or state.profiler != null:
 		return false
@@ -649,7 +669,22 @@ func network_command(action: String, target: String, _value: String = "") -> Dic
 	return {"accepted": accepted, "message": "%s / %s / %s" % [target, action.to_upper(),
 		"ACCEPTED" if accepted else "REJECTED: " + (reason if not reason.is_empty() else "STATE CHANGED")]}
 
-# Exact operator intent from the future remote instrument. Requests may
+# Presentation only. The session owns staged identity and actual admission.
+func weather_upload_preview(target: String) -> Dictionary:
+	if _config_paused:
+		return {}
+	var ram := state.archive.upload_ram(state.scenario_seconds())
+	if ram.get("id","") != WeatherPackage.ID or not ram.get("staged",false):
+		return {}
+	return state.network.weather_upload_preview(target)
+
+func confirm_weather_upload(preview: Dictionary) -> Dictionary:
+	var target: String = preview.get("target","")
+	if preview.is_empty() or preview != weather_upload_preview(target):
+		return {"accepted":false,"message":target+" / UPLOAD REJECTED: PACKAGE OR ROUTE CHANGED"}
+	return remote_command("upload",target,preview.package)
+
+# Exact operator intent from the remote instrument. Requests may
 # acquire only reported services/descriptors. Held resume/cancel actions
 # must still identify the same retained node, revision and job.
 func remote_command(action: String, target: String, content: String = "", job_id: int = 0) -> Dictionary:
@@ -657,6 +692,16 @@ func remote_command(action: String, target: String, content: String = "", job_id
 	var id := 0
 	var reason := "INVALID REMOTE COMMAND"
 	match action:
+		"upload":
+			var ram := state.archive.upload_ram(state.scenario_seconds())
+			reason = "NO MATCHING STAGED PACKAGE"
+			if _config_paused:
+				reason = "STATION PAUSED"
+			elif job_id == 0 and content == WeatherPackage.ID and ram.get("id","") == content and ram.get("staged",false):
+				var request := state.network.request_remote("UPLOAD", target, content)
+				id = request.id
+				reason = request.reason
+				accepted = id > 0
 		"discover", "index", "download":
 			if job_id == 0:
 				if action == "download" and state.archive.contains(content):

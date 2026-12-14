@@ -28,6 +28,8 @@ const DataSession = preload("res://simulation/communications/satellite_data_sess
 const SatelliteContacts = preload("res://simulation/communications/satellite_contacts.gd")
 const NetworkRouter = preload("res://simulation/communications/network_router.gd")
 const RemoteServices = preload("res://simulation/communications/remote_service_records.gd")
+const WeatherTrajectoryChecks = preload("res://tests/weather_trajectory_checks.gd")
+const WeatherForecastChecks = preload("res://tests/weather_forecast_checks.gd")
 const ConnectionRecords = preload("res://simulation/communications/network_connection_records.gd")
 const RemoteConfiguration = preload("res://simulation/communications/network_remote_configuration.gd")
 const LocalConfiguration = preload("res://simulation/communications/network_local_configuration.gd")
@@ -183,6 +185,18 @@ class ForwardingReviewFixture extends RefCounted:
 			_edge(result, pair[0], pair[1])
 		return result
 
+# Minimal continuous ground topology for application scheduler contention.
+# No production route/catalogue or physical weather effects are changed.
+class WeatherContentionFixture extends RefCounted:
+	func augment_directory(directory: Dictionary) -> Dictionary:
+		var nodes := {"RLY-01":directory.nodes["RLY-01"].duplicate(true),
+			"WX-01":directory.nodes["WX-01"].duplicate(true),
+			"WX-02":directory.nodes["WX-01"].duplicate(true)}
+		nodes["WX-02"].position = Vector2(0.1,0.4)
+		var edges := {"WX-A":{"a":"RLY-01","b":"WX-01","rate":96,"latency":1,"windows":[]},
+			"WX-B":{"a":"RLY-01","b":"WX-02","rate":96,"latency":1,"windows":[]}}
+		return {"nodes":nodes,"edges":edges}
+
 func _initialize() -> void:
 	call_deferred("_run")
 
@@ -275,6 +289,12 @@ func _run() -> void:
 	_test_remote_service_transport()
 	_test_remote_service_queue()
 	_test_remote_archive_acquisition()
+	_test_weather_upload()
+	_test_weather_upload_recovery()
+	_test_weather_routine_producer()
+	_test_weather_multi_source_contention()
+	WeatherTrajectoryChecks.run(check)
+	WeatherForecastChecks.run(check)
 	_test_shared_route_capacity()
 	_test_route_scheduling()
 	_test_routed_reply_timing()
@@ -4016,14 +4036,14 @@ func _test_starting_library() -> void:
 	var state := session.state
 	var now := state.scenario_seconds()
 	var network_before := state.network.export_state()
-	var counts := {"DOCUMENTS": 0, "CORRESPONDENCE": 0, "MEDIA": 0}
+	var counts := {"DOCUMENTS": 0, "CORRESPONDENCE": 0, "MEDIA": 0, "SOFTWARE": 0}
 	var starting_ids: Array[String] = []
 	for entry in state.archive.index_readings():
 		counts[entry.category] += 1
 		starting_ids.append(entry.id)
 		check(entry.authored and not entry.sample and not entry.routine and entry.source == "INITIAL LIBRARY" and entry.issued_at == now and entry.received_at == now and entry.expires_at == -1 and not entry.has("metadata"), "Starting library uses durable local initial possession")
-		check(entry.read == (entry.category == "DOCUMENTS"), "Starting manuals read, entertainment unread")
-	check(counts == {"DOCUMENTS": 6, "CORRESPONDENCE": 2, "MEDIA": 2} and state.archive.unread_count() == 4, "Starting library has six manuals, two messages and two media")
+		check(entry.read == (entry.category in ["DOCUMENTS", "SOFTWARE"]), "Starting manuals read, entertainment unread")
+	check(counts == {"DOCUMENTS": 6, "CORRESPONDENCE": 2, "MEDIA": 2, "SOFTWARE": 1} and state.archive.unread_count() == 4, "Starting library has six manuals, two messages and two media")
 	for subsystem in ["main", "electrical", "comms", "logistics", "data", "config"]:
 		var id := "manual.%s.v1" % subsystem
 		check(starting_ids.has(id) and state.archive.record(id).body == "CONTENTS PENDING AUTHORING.", "Manual title-only placeholder " + subsystem)
@@ -4045,15 +4065,15 @@ func _test_starting_library() -> void:
 	check(not fresh.archive.receive_generated("manual.main.v1", {"title": "Invalid", "category": "DOCUMENTS", "size": 1, "fields": {"test": 1}}, "TEST", now, now, -1, -1), "Manual identity cannot be claimed by generated records")
 	session.set_config_paused(true)
 	check(session.load_archive_narrative_preview() == 18 and session.load_archive_narrative_preview() == 0 and state.archive.record("narrative.entertainment.01.v1").read and not state.archive.record("narrative.entertainment.01.v1").sample, "Debug preview adds remaining narrative only and preserves initial possession")
-	check(state.archive.index_readings().size() == 28 and state.archive.unread_count() == 21 and state.network.export_state() == network_before, "Preview and starting library coexist without duplicate records")
-	check(state.archive.software_readings().is_empty(),"Starting records and a narrative description grant no packages")
+	check(state.archive.index_readings().size() == 29 and state.archive.unread_count() == 21 and state.network.export_state() == network_before, "Preview and starting library coexist without duplicate records")
+	check(state.archive.software_readings().size() == 1 and state.archive.software_manifest("software.wxr.v1").code == "WXR" and state.archive.upload_ram(now).is_empty(),"Only canonical WXR starts possessed; no RAM copy or narrative capability")
 	session.set_config_paused(false)
 	check(session.load_software_samples() == 0,"Software preview requires paused configuration")
 	session.set_config_paused(true)
 	check(session.load_software_samples() == 20 and session.load_software_samples() == 0,"Software samples are explicit and idempotent")
 	var packages := state.archive.software_readings()
 	var bank_snapshot := state.export_state()
-	check(packages.size() == 18 and state.network.export_state() == network_before,"Software samples grant no network evidence")
+	check(packages.size() == 19 and state.network.export_state() == network_before,"Software samples grant no network evidence")
 	check(restored.restore_candidate(bank_snapshot).is_empty() and restored.archive.software_readings() == packages and restored.export_state() == bank_snapshot,"Versioned local packages survive detached restore")
 	packages[0].code = "CHANGED"
 	check(state.archive.software_readings()[0].code != "CHANGED","Package index is detached from the owner")
@@ -4550,3 +4570,548 @@ func _test_remote_archive_acquisition() -> void:
 	session.set_config_paused(true)
 	check(session.load_archive_samples() == 6 and state.archive.record(document_id).read and state.archive.readings().size() == 7, "Developer samples do not overwrite or duplicate canonical content")
 	session.free()
+
+
+# Actual established legacy timing route, independent of authored-map
+# placement. The same application transport is used by commissioned play.
+func _test_weather_upload() -> void:
+	var session := Session.new(TimingFixture.new(false), true)
+	var state := session.state
+	var package := "software.wxr.v1"
+	check(state.archive.contains(package) and state.archive.upload_ram(state.scenario_seconds()).is_empty() and not state.external_world.has_weather_installations(),"WXR starts as local possession only")
+	check(not session.remote_command("upload","WX-01",package).accepted,"Unstaged upload rejected")
+	check(session.software_upload_command("stage",package).accepted,"Stage canonical WXR")
+	check(not session.remote_command("upload","WX-01",package).accepted,"Incomplete copy rejected")
+	session.advance(10.0)
+	check(not session.remote_command("upload","WX-01",package).accepted,"Staged package still requires established route")
+	check(not session.remote_command("upload","RLY-01",package).accepted,"Non-weather target rejected")
+	check(session.hf_command("rack","NET-01").accepted and session.hf_command("connect").accepted,"WXR fixture native HF")
+	session.advance(15.0)
+	var preview := state.preview_network_chain("HF-01",["RLY-01","RLY-02","WX-01"],["T05","T03"])
+	check(session.network_chain_submit(preview).accepted,"WXR fixture explicit route")
+	for step in range(100):
+		session.advance(1.0)
+		if state.network.readings().nodes["WX-01"].status == "REACHABLE":
+			break
+	var admitted := session.remote_command("upload","WX-01",package)
+	check(admitted.accepted,"WXR upload uses real route admission: "+admitted.message)
+	if not admitted.accepted:
+		session.free()
+		return
+	session.advance(3.0)
+	check(state.external_world.weather_installation("WX-01").is_empty(),"Partial transmitted bytes cannot install WXR")
+	var saved := state.export_state()
+	var restored := State.new(TimingFixture.new(false))
+	check(restored.restore_candidate(saved).is_empty() and restored.export_state() == saved,"WXR pending transport restores exactly")
+	check(session.software_upload_command("clear",package).accepted,"Accepted attempt retains immutable identity independent of RAM")
+	for step in range(160):
+		session.advance(1.0)
+		if not state.network.remote_services.jobs.has(admitted.job_id):
+			break
+	var installed := state.external_world.weather_installation("WX-01")
+	var ack: Dictionary = state.network.remote_services.observations.get("WX-01",{}).get("UPLOAD",{})
+	check(installed.get("package") == package and ack.get("data",{}).get("package") == package,"Complete delivery installs remotely and actual reply acknowledges")
+	check(state.archive.contains(package) and state.archive.upload_ram(state.scenario_seconds()).is_empty(),"Upload preserves original and does not invent staged RAM")
+	saved = state.export_state()
+	# Restore candidates are single-use fresh owners, never live stations.
+	var completed_candidate := State.new(TimingFixture.new(false))
+	var restore_error := completed_candidate.restore_candidate(saved)
+	check(restore_error.is_empty() and completed_candidate.export_state() == saved,"Installed service and received ACK persist: " + restore_error)
+	var invalid := saved.duplicate(true)
+	invalid.external_world.weather_installations.clear()
+	var invalid_candidate := State.new(TimingFixture.new(false))
+	check(invalid_candidate.restore_candidate(invalid) == "INVALID NETWORK STATE","Saved acknowledgment without actual installation rejected by cross-owner validation")
+	check(session.software_upload_command("stage",package).accepted,"Reusable original can be staged again")
+	session.advance(10.0)
+	check(not session.remote_command("upload","WX-01",package).accepted and state.external_world.weather_installation("WX-01") == installed,"Acknowledged exact revision rejects redundant install")
+	session.free()
+
+
+# Real station route, real local disconnect and hidden remote path fault.
+# Neither the installation record nor the transport ledger is injected.
+func _test_weather_upload_recovery() -> void:
+	var session := Session.new(TimingFixture.new(false), true)
+	var state := session.state
+	var package := "software.wxr.v1"
+	var target := "WX-01"
+	check(session.software_upload_command("stage",package).accepted,"Recovery stages canonical WXR")
+	session.advance(10.0)
+	check(session.hf_command("rack","NET-01").accepted and session.hf_command("connect").accepted,"Recovery establishes native HF")
+	session.advance(15.0)
+	var chain := state.preview_network_chain("HF-01",["RLY-01","RLY-02",target],["T05","T03"])
+	check(session.network_chain_submit(chain).accepted,"Recovery explicitly builds weather route")
+	for step in range(100):
+		session.advance(1.0)
+		if not session.weather_upload_preview(target).is_empty():
+			break
+	var first := session.remote_command("upload",target,package)
+	check(first.accepted,"Recovery admits first upload")
+	if not first.accepted:
+		session.free()
+		return
+	var partial: Dictionary = {}
+	for step in range(20):
+		session.advance(1.0)
+		partial = state.network.remote_node_reading(target).jobs.get(first.job_id,{})
+		if partial.get("phase") == "TX" and partial.get("bytes",0) > 0:
+			break
+	check(partial.get("phase") == "TX" and partial.get("bytes",0) > 0 and partial.bytes < partial.total,"Actual partial outbound frame precedes interruption")
+	check(session.hf_command("disconnect").accepted,"Interrupt WXR by real HF disconnect")
+	check(not state.network.remote_services.jobs.has(first.job_id) and state.external_world.weather_installation(target).is_empty(),"Interrupted outbound attempt retires without installation")
+	check(state.network.remote_services.observations.get(target,{}).get("UPLOAD",{}).is_empty(),"Interrupted outbound attempt supplies no ACK")
+	check(session.weather_upload_preview(target).is_empty() and not session.remote_command("upload",target,package).accepted,"Offline retry rejected")
+	check(state.archive.contains(package) and state.archive.upload_ram(state.scenario_seconds()).get("staged",false),"Interrupted attempt preserves reusable package and RAM")
+	check(session.hf_command("connect").accepted,"Recovery reconnects native HF")
+	for step in range(100):
+		session.advance(1.0)
+		if not session.weather_upload_preview(target).is_empty():
+			break
+	check(state.network.remote_services.jobs.is_empty(),"Reconnection does not silently retry upload")
+	var second := session.remote_command("upload",target,package)
+	check(second.accepted and second.job_id != first.job_id,"Explicit retry admits a new immutable attempt")
+	if not second.accepted:
+		session.free()
+		return
+	# Legacy fixture has whole-second transport intervals, allowing the actual
+	# remote commit boundary to be observed before any return ACK is received.
+	var installed: Dictionary = {}
+	for step in range(160):
+		session.advance(1.0)
+		installed = state.external_world.weather_installation(target)
+		if not installed.is_empty():
+			break
+	check(installed.get("package") == package and state.network.remote_services.jobs.has(second.job_id) and not state.network.remote_services.observations.get(target,{}).has("UPLOAD"),"Complete outbound delivery commits before ACK")
+	if installed.is_empty() or not state.network.remote_services.jobs.has(second.job_id):
+		session.free()
+		return
+	var committed_snapshot: Dictionary = bytes_to_var(var_to_bytes(state.export_state()))
+	var committed_copy := State.new(TimingFixture.new(false))
+	var committed_error := committed_copy.restore_candidate(committed_snapshot)
+	check(committed_error.is_empty() and committed_copy.export_state() == committed_snapshot,"In-flight post-commit/pre-ACK restore: "+committed_error)
+	var malformed := committed_snapshot.duplicate(true)
+	malformed.external_world.weather_installations.clear()
+	var malformed_candidate := State.new(TimingFixture.new(false))
+	check(malformed_candidate.restore_candidate(malformed) == "INVALID NETWORK STATE","Reject in-flight ACK without corresponding remote commit")
+	# Only the remote physical path is changed. The operator does not learn
+	# about that change until the real return-frame timeout.
+	check(state.external_world.set_edge_enabled("T03",false),"Fail actual remote edge after committed delivery")
+	for step in range(40):
+		session.advance(1.0)
+		if not state.network.remote_services.jobs.has(second.job_id):
+			break
+	var lost: Dictionary = state.network.remote_node_reading(target).get("weather_upload",{})
+	check(not state.network.remote_services.jobs.has(second.job_id) and lost.get("caption") == "UNCONFIRMED / NO REPLY","Lost ACK retires attempt with observed timeout, not confirmed installation")
+	check(state.external_world.weather_installation(target) == installed and not state.network.remote_services.observations.get(target,{}).has("UPLOAD"),"Lost ACK neither rolls back installation nor fabricates local evidence")
+	check(state.network.readings().weather_uploads.get(target,{}) == lost,"NETWORK and unified terminal agree on uncertainty")
+	check(state.network._weather_upload_readings(target)=={target:lost} and state.network._weather_upload_readings("RLY-01").is_empty(),"Focused upload status excludes unrelated targets")
+	check(state.network.remote_node_reading(target).get("weather_upload_rejection","")=="","Lost ACK does not itself block explicit retry")
+	var lost_snapshot: Dictionary = bytes_to_var(var_to_bytes(state.export_state()))
+	var lost_copy := State.new(TimingFixture.new(false))
+	var lost_error := lost_copy.restore_candidate(lost_snapshot)
+	check(lost_error.is_empty() and lost_copy.export_state() == lost_snapshot,"Unacknowledged installation survives save/restore: "+lost_error)
+	check(state.external_world.set_edge_enabled("T03",true),"Restore actual remote edge")
+	for step in range(180):
+		session.advance(1.0)
+		if not session.weather_upload_preview(target).is_empty():
+			break
+	var implicit_upload := false
+	for job in state.network.remote_services.jobs.values():
+		implicit_upload = implicit_upload or job.request.kind=="UPLOAD"
+	check(not implicit_upload and not state.network.remote_services.observations.get(target,{}).has("UPLOAD"),"Reverification alone grants no installation ACK or implicit upload; initial routine traffic may resume")
+	var retry := session.confirm_weather_upload(session.weather_upload_preview(target))
+	check(retry.accepted and retry.job_id != second.job_id,"Explicit retry after lost ACK uses normal validated admission")
+	if retry.accepted:
+		for step in range(160):
+			session.advance(1.0)
+			if not state.network.remote_services.jobs.has(retry.job_id):
+				break
+	var ack: Dictionary = state.network.remote_services.observations.get(target,{}).get("UPLOAD",{})
+	check(ack.get("data",{}).get("package") == package and state.external_world.weather_installation(target) == installed,"Retry receives ACK without reinstalling or changing original timestamp")
+	check(state.network.remote_node_reading(target).get("weather_upload",{}).get("caption") == "ACK CONFIRMED" and session.weather_upload_preview(target).is_empty(),"Received ACK disables redundant upload")
+	check(state.network.remote_node_reading(target).weather_upload_rejection=="INSTALLATION ALREADY ACKNOWLEDGED","Focused preflight reports actual received ACK rejection")
+	check(state.network.remote_node_reading("RLY-01").weather_upload_rejection=="INCOMPATIBLE NODE CLASS","Focused preflight distinguishes incompatible node class")
+	session.free()
+
+
+# Actual install through the ordinary station command followed by offline
+# authoritative advancement and real routed automatic receipt.
+func _test_weather_routine_producer() -> void:
+	var session := Session.new(TimingFixture.new(false),true)
+	var state := session.state
+	var target := "WX-01"
+	var package := "software.wxr.v1"
+	var report_model = preload("res://simulation/data/weather_routine_report.gd")
+	check(not state.external_world.has_weather_reports(),"No routine observations before WXR installation")
+	check(session.software_upload_command("stage",package).accepted,"Routine fixture stages WXR")
+	session.advance(10.0)
+	check(session.hf_command("rack","NET-01").accepted and session.hf_command("connect").accepted,"Routine fixture establishes HF")
+	session.advance(15.0)
+	var chain := state.preview_network_chain("HF-01",["RLY-01","RLY-02",target],["T05","T03"])
+	check(session.network_chain_submit(chain).accepted,"Routine fixture explicitly builds route")
+	for step in range(100):
+		session.advance(1.0)
+		if not session.weather_upload_preview(target).is_empty():
+			break
+	var upload := session.confirm_weather_upload(session.weather_upload_preview(target))
+	check(upload.accepted,"Routine fixture actual upload accepted")
+	if not upload.accepted:
+		session.free()
+		return
+	for step in range(160):
+		session.advance(1.0)
+		if not state.external_world.weather_installation(target).is_empty():
+			break
+	var installation := state.external_world.weather_installation(target)
+	check(not installation.is_empty() and not state.external_world.has_weather_reports(),"Installation starts cadence without immediate fabricated observation")
+	if installation.is_empty():
+		session.free()
+		return
+	check(session.hf_command("disconnect").accepted,"Routine production independent of local connectivity")
+	var first_due: int = installation.installed_at + report_model.INITIAL_DELAY
+	var before_due := state.export_state()
+	var pending_copy := State.new(TimingFixture.new(false))
+	var pending_error := pending_copy.restore_candidate(before_due)
+	check(pending_error.is_empty(),"Initial report deadline reconstructs before issue: "+pending_error)
+	session.advance(float(first_due-state.scenario_seconds()-1))
+	check(not state.external_world.has_weather_reports(),"No premature report before exact scheduled boundary")
+	session.advance(1.0)
+	var first: Dictionary = state.external_world.weather_outbox().get(target,{})
+	check(first == report_model.observation(target,first_due),"First observation issued exactly five seconds after actual installation")
+	if pending_error.is_empty():
+		pending_copy.advance(5.0)
+		check(pending_copy.export_state()==state.export_state(),"Restore before initial deadline reproduces first observation exactly")
+	check(not state.archive.contains(first.get("id","")),"Producer cannot inject DATA receipt")
+	var before := state.export_state()
+	var detached := state.external_world.weather_outbox()
+	detached.clear()
+	check(state.export_state() == before,"Outbox read is detached and pure")
+	var restored := State.new(TimingFixture.new(false))
+	var error := restored.restore_candidate(before)
+	check(error.is_empty() and restored.export_state() == before,"Pending routine observation restores exactly: "+error)
+	var malformed := before.duplicate(true)
+	if malformed.external_world.weather_reports.has(target):
+		malformed.external_world.weather_reports[target].fields["TEMPERATURE C"] = 999.0
+		check(State.new(TimingFixture.new(false)).restore_candidate(malformed) == "INVALID EXTERNAL WORLD","Reject forged deterministic observation")
+	var second_due: int = installation.installed_at + report_model.INTERVAL
+	var until_second: int = second_due-first_due
+	session.advance(float(until_second))
+	if error.is_empty():
+		for step in range(until_second):
+			restored.advance(1.0)
+		check(restored.export_state() == state.export_state(),"Bulk and partitioned restored cadence agree")
+	var second: Dictionary = state.external_world.weather_outbox().get(target,{})
+	check(state.external_world.weather_outbox().size() == 1 and second == report_model.observation(target,second_due),"New observation supersedes offline routine without backlog")
+	check(not state.external_world.retire_weather_report(target,first) and state.external_world.weather_outbox().get(target,{}) == second,"Old delivery cannot retire newer outbox entry")
+	check(state.external_world.set_receiver(target,false),"Disable actual reporting prerequisite")
+	session.advance(float(report_model.INTERVAL))
+	check(state.external_world.weather_outbox().get(target,{}) == second,"Inoperative station retains last report without inventing fresh evidence")
+	check(state.external_world.set_receiver(target,true),"Restore actual reporting prerequisite")
+	session.advance(float(report_model.INTERVAL-1))
+	check(state.external_world.weather_outbox().get(target,{}) == second,"Recovery alone does not fabricate fresh report")
+	session.advance(1.0)
+	var fourth: Dictionary = state.external_world.weather_outbox().get(target,{})
+	check(fourth == report_model.observation(target,second_due+2*report_model.INTERVAL),"Operational recovery resumes at next original cadence boundary")
+	if fourth.is_empty():
+		session.free()
+		return
+	var unread := state.archive.unread_count()
+	check(session.hf_command("connect").accepted,"Routine transport reconnects retained HF route")
+	var partial: Dictionary = {}
+	for step in range(120):
+		session.advance(1.0)
+		for job in state.network.remote_node_reading(target).jobs.values():
+			if job.request.kind == "WEATHER" and job.get("phase") == "RX" and job.received > 0 and job.received < job.request.size:
+				partial = job
+				break
+		if not partial.is_empty():
+			break
+	check(not partial.is_empty() and partial.get("request",{}).get("content") == fourth.id and not state.archive.contains(fourth.id),"Real partial inbound frame cannot enter DATA")
+	if partial.is_empty():
+		session.free()
+		return
+	check(state.external_world.weather_attempt_matches(target,fourth.id),"Exact remote observation is pinned during delivery")
+	var flight := state.export_state()
+	var flight_copy := State.new(TimingFixture.new(false))
+	var flight_error := flight_copy.restore_candidate(flight)
+	check(flight_error.is_empty() and flight_copy.export_state() == flight,"Partial weather frame and immutable pin restore exactly: "+flight_error)
+	var bad_pin := flight.duplicate(true)
+	bad_pin.external_world.weather_attempt.clear()
+	check(State.new(TimingFixture.new(false)).restore_candidate(bad_pin) == "INVALID NETWORK STATE","Reject active report without remote pin")
+	check(session.hf_command("disconnect").accepted,"Interrupt actual inbound weather delivery")
+	check(not state.external_world.weather_attempt_active() and state.external_world.weather_outbox().get(target,{}) == fourth and not state.archive.contains(fourth.id),"Interrupted receipt releases pin, preserves report and never creates DATA")
+	if flight_error.is_empty():
+		for step in range(40):
+			flight_copy.advance(1.0)
+			if flight_copy.archive.contains(fourth.id):
+				break
+		check(flight_copy.archive.contains(fourth.id) and not flight_copy.external_world.has_weather_reports(),"Restored inbound transfer completes exact receipt")
+	check(session.hf_command("connect").accepted,"Reconnect for automatic report retry")
+	for step in range(120):
+		session.advance(1.0)
+		if state.archive.contains(fourth.id):
+			break
+	var local := state.archive.record(fourth.id)
+	check(not local.is_empty() and local.get("fields") == fourth.fields and local.get("issued_at") == fourth.issued_at and local.get("received_at",-1) > fourth.issued_at,"Automatic retry delivers exact original observation with independent receipt time")
+	check(not state.external_world.has_weather_reports() and not state.external_world.weather_attempt_active() and not state.network.remote_services.has_completed_receipts(),"Successful receipt atomically retires matching remote outbox and job")
+	check(state.archive.unread_count() == unread and local.get("routine",false) and local.get("category") == "ENVIRONMENTAL" and not state.archive.contains(first.id),"Routine receipt belongs to generated ENVIRONMENTAL register without durable unread growth")
+	if local.is_empty():
+		session.free()
+		return
+	check(session.open_archive_record(fourth.id),"Delivered report can be read through existing archive")
+	var read_snapshot := state.archive.export_state()
+	var duplicate := fourth.duplicate(true)
+	duplicate["received_at"] = state.scenario_seconds()
+	check(state.archive.commit_weather_receipt(duplicate,state.scenario_seconds()) and state.archive.export_state() == read_snapshot,"Duplicate receipt cannot reset read status")
+	var older := second.duplicate(true)
+	older["received_at"] = state.scenario_seconds()
+	check(state.archive.commit_weather_receipt(older,state.scenario_seconds()) and state.archive.export_state() == read_snapshot,"Delayed older receipt cannot replace newer observation")
+	var fifth: Dictionary = report_model.observation(target,fourth.issued_at+report_model.INTERVAL)
+	for step in range(240):
+		session.advance(1.0)
+		if state.archive.contains(fifth.id):
+			break
+	check(state.archive.contains(fifth.id) and not state.archive.contains(fourth.id) and state.archive.weather_records().size() == 1,"Connected automatic delivery replaces older routine with latest received observation")
+	check(state.archive.unread_count() == unread,"Repeated routine delivery leaves durable unread count unchanged")
+	check(session.hf_command("disconnect").accepted,"Retain local weather observation offline")
+	check(state.external_world.set_receiver(target,false),"Suspend new observation production")
+	var expiry := int(fifth.valid_until)
+	if state.scenario_seconds() <= expiry:
+		session.advance(float(expiry-state.scenario_seconds()+1))
+	var stale := state.archive.record(fifth.id)
+	check(not stale.is_empty() and stale.valid_until < state.scenario_seconds() and stale.expires_at == -1,"Stale latest routine remains readable but is no longer valid")
+	var complete := state.export_state()
+	var complete_copy := State.new(TimingFixture.new(false))
+	var complete_error := complete_copy.restore_candidate(complete)
+	check(complete_error.is_empty() and complete_copy.export_state() == complete,"Retained stale routine restores exactly: "+complete_error)
+	_test_event_weather_delivery(session,target)
+	session.free()
+
+
+# Isolate the actual shared transport scheduler with two reporting sites.
+# Only installation/configuration completion boundaries are seeded; every
+# verification, manual exchange and weather transfer uses real byte timing.
+func _test_weather_multi_source_contention() -> void:
+	var model = preload("res://simulation/data/weather_routine_report.gd")
+	var archive = preload("res://simulation/data/data_archive.gd").new()
+	var fixture := WeatherContentionFixture.new()
+	var world := Infrastructure.new(null,fixture)
+	var router := NetworkRouter.new(world,null,fixture)
+	var start := 259200
+	var now := start
+	var links: Array[Dictionary] = [_fixture_link("HF-01","RLY-01",96)]
+	router.refresh_local(now,links)
+	_fixture_bindings(router,links)
+	_seed_network_edges(router,world,["WX-A","WX-B"],now)
+	for source in ["WX-02","WX-01"]:
+		var request := {"kind":"UPLOAD","target":source,"content":"software.wxr.v1","size":4096,"offset":0}
+		check(world.remote_service_reply(request,start).get("accepted",false),"Seed actual installed weather owner for "+source)
+	# Exercise the ledger admission guard independently of physical routes.
+	var crowded := RemoteServices.new()
+	for i in range(RemoteServices.JOB_LIMIT-1):
+		check(crowded.enqueue(crowded.prepare("DISCOVER","OP-%d"%i),now)>0,"Fill operator queue fixture")
+	var due := start + 180
+	check(crowded.enqueue_weather(model.observation("WX-01",due),due)==0,"Background job cannot consume final operator slot")
+	check(crowded.enqueue(crowded.prepare("DISCOVER","LAST-OP"),due)>0,"Final slot remains available to operator")
+
+	# Deliberately miss the initial opportunity at both sources to retain
+	# the simultaneous periodic-contention workload. No recovery backfill.
+	for source in ["WX-02","WX-01"]:
+		check(world.set_receiver(source,false),"Suspend source for initial opportunity")
+	for step in range(model.INITIAL_DELAY):
+		now += 1
+		world.advance_weather_reports(now)
+		router.advance_interval(now,links)
+	check(not world.has_weather_reports(),"Unavailable installation misses initial five-second opportunity")
+	for source in ["WX-02","WX-01"]:
+		check(world.set_receiver(source,true),"Recover source before periodic deadline")
+	# Warm real path evidence before the first periodic report.
+	var ready := false
+	for step in range(179-model.INITIAL_DELAY):
+		now += 1
+		world.advance_weather_reports(now)
+		router.advance_interval(now,links)
+		if now >= due-10 and router.readings().nodes["WX-01"].status=="REACHABLE" and router.readings().nodes["WX-02"].status=="REACHABLE":
+			ready = true
+			break
+	check(ready,"Both weather paths verified before deadline: "+str(router.readings().nodes)+" / "+str(router.pending_exchange_readings()))
+	if not ready:
+		return
+	links[0].busy = true
+	router.refresh_local(now,links)
+	var manual := router.request_remote("DISCOVER","WX-02")
+	check(manual.id>0 and router.remote_services.jobs.get(manual.id,{}).get("state")=="QUEUED","Operator application intent waits for busy native processor")
+	if manual.id<=0:
+		return
+	while now < due:
+		now += 1
+		world.advance_weather_reports(now)
+		if now == due:
+			links[0].busy = false
+		router.advance_interval(now,links)
+	check(world.weather_outbox().size()==2,"Both sources issue at the same deadline")
+	# Let any already-running VERIFY drain after unblocking the processor.
+	# Observe the actual next application dispatch rather than requiring it
+	# at the precise second of report issue.
+	var manual_started := false
+	for step in range(20):
+		check(not world.weather_attempt_active(),"Background weather cannot precede waiting operator job")
+		if router.remote_services.jobs.get(manual.id,{}).get("state")=="ACTIVE":
+			manual_started = true
+			break
+		now += 1
+		world.advance_weather_reports(now)
+		router.advance_interval(now,links)
+	check(manual_started,"Manual queued job claims next available slot before simultaneous weather work")
+	if not manual_started:
+		return
+
+	# Wait for the first background dispatch. Equal issue timestamps must
+	# choose stable source identity, independent of reverse installation order.
+	var first_job: Dictionary = {}
+	for step in range(70):
+		now += 1
+		world.advance_weather_reports(now)
+		router.advance_interval(now,links)
+		for job in router.remote_services.jobs.values():
+			if job.request.kind=="WEATHER":
+				first_job = job.duplicate(true)
+				break
+		if not first_job.is_empty():
+			break
+	var first: Dictionary = model.observation("WX-01",due)
+	check(first_job.get("request",{}).get("content")==first.id and world.weather_attempt_matches("WX-01",first.id),"Equal issue order is stable; manual completes before background dispatch")
+	if first_job.is_empty():
+		return
+
+	# Hold the actual local processor busy across the next observation
+	# boundary. The old exchange stays immutable while both outboxes update.
+	links[0].busy = true
+	var next_due := due+180
+	while now < next_due:
+		now += 1
+		world.advance_weather_reports(now)
+		router.advance_interval(now,links)
+		check(router.remote_services.completed_receipts().is_empty(),"Busy processor cannot manufacture a receipt")
+	var newer: Dictionary = model.observation("WX-01",next_due)
+	var other: Dictionary = model.observation("WX-02",next_due)
+	check(world.weather_outbox().get("WX-01",{})==newer and world.weather_outbox().get("WX-02",{})==other and world.weather_attempt_matches("WX-01",first.id),"New observations supersede only the two outboxes, not the old pinned transfer")
+	links[0].busy = false
+	var received: Array[String] = []
+	for step in range(160):
+		now += 1
+		world.advance_weather_reports(now)
+		router.advance_interval(now,links)
+		var traffic := router.interval_bytes()
+		var native: Dictionary = traffic.get("HF-01",{})
+		check(int(native.get("tx",0))+int(native.get("rx",0))<=96,"Weather/manual exchanges share native byte grant")
+		var edge_bytes: Dictionary = router.readings().edge_bytes_last_interval
+		check(int(edge_bytes.get("WX-A",0))<=96 and int(edge_bytes.get("WX-B",0))<=96,"Weather exchanges respect physical edge grants")
+		var active_count := 0
+		for job in router.remote_services.jobs.values():
+			if job.request.kind=="WEATHER":
+				active_count += 1
+		check(active_count<=1,"Only one automatic report occupies the shared job ledger")
+		var receipts := router.remote_services.completed_receipts()
+		for id in receipts:
+			var receipt: Dictionary = receipts[id]
+			check(archive.commit_weather_receipt(receipt,now),"Actual complete automatic receipt enters archive")
+			check(world.finish_weather_attempt(receipt.source,receipt.id,true),"Retire exact pinned observation")
+			check(router.remote_services.retire_receipt(id,receipt),"Retire exact completed shared job")
+			received.append(receipt.id)
+			if received.size()==1:
+				check(receipt.id==first.id and receipt.fields==first.fields and world.weather_outbox().get("WX-01",{})==newer,"Old in-flight receipt arrives unchanged without erasing its replacement")
+		if received.size()>=3:
+			break
+	check(received==[first.id,newer.id,other.id],"Both sources receive bounded deterministic service without duplicate or superseded backlog")
+	var retained: Dictionary = archive.weather_records()
+	check(retained.size()==2 and retained.get("WX-01",{}).get("id")==newer.id and retained.get("WX-02",{}).get("id")==other.id,"DATA independently retains latest received observation per source")
+	check(archive.unread_count()==0 and not world.has_weather_reports() and not world.weather_attempt_active(),"Multi-source completion retires remote work without unread inflation")
+
+# Continue the real native-route routine fixture, using its installed
+# WXR and retained configuration. All event payloads are issued by the
+# station clock, and all archive records use actual shared transport.
+func _test_event_weather_delivery(session: Session,target: String) -> void:
+	var model = preload("res://simulation/environment/weather_forecast.gd")
+	var state := session.state
+	var world := state.external_world
+	check(world.set_receiver(target,true),"Event delivery source recovers")
+	var now := state.scenario_seconds()
+	var plan := {"id":world.regional_weather.next_event_id(),"type":"STORM","start":now+38,
+		"direction":1,"width":200000,"speed":10000,"intensity":500,"hold":{}}
+	# The actual legacy source at x=.82 has its early opportunity now.
+	check(state.admit_weather_event(plan),"Admit event on installed real route fixture")
+	var early: Dictionary = model.observe(plan,now,target,820000,300000,"EARLY",now,true)
+	check(not early.is_empty() and world.weather_event_outbox().get(target,[]).size()==1,"Actual early event issue while disconnected")
+	session.advance(160.0)
+	var reports: Array = world.weather_event_outbox().get(target,[])
+	check(reports.size()==3 and reports[0].stage=="LEADING" and reports[-1].stage=="CLEARANCE" and world.regional_weather.exposure_reading().plan.is_empty(),"Offline event register retains only latest three after retirement")
+	if reports.size()!=3:
+		return
+	var unread := state.archive.unread_count()
+	check(not state.archive.contains(reports[0].id) and session.hf_command("connect").accepted,"Event delivery uses retained verified native path")
+	var partial: Dictionary = {}
+	for step in range(120):
+		session.advance(1.0)
+		for job in state.network.remote_node_reading(target).jobs.values():
+			if job.request.kind=="WEATHER" and job.request.size==model.BYTES and job.get("phase")=="RX" and job.received>0 and job.received<job.request.size:
+				partial=job
+				break
+		if not partial.is_empty():
+			break
+	check(not partial.is_empty() and partial.get("request",{}).get("content")=="" and not state.archive.contains(reports[0].id),"Actual 512-byte event frame is partial and not yet a DATA record")
+	if partial.is_empty():
+		return
+	check(world.weather_attempt_payload()==reports[0],"Remote frame carries exact issued event payload")
+	var flight := state.export_state()
+	var clone := State.new(TimingFixture.new(false))
+	var error := clone.restore_candidate(flight)
+	check(error.is_empty() and clone.export_state()==flight,"Partial event transport restores exact pin and reply after actual event retirement: "+error)
+	var malformed := flight.duplicate(true)
+	malformed.external_world.weather_attempt.fields["LOCAL STATUS"]="FORGED"
+	check(State.new(TimingFixture.new(false)).restore_candidate(malformed)=="INVALID EXTERNAL WORLD","Reject forged event pin")
+	check(session.hf_command("disconnect").accepted,"Interrupt actual event RX")
+	check(not world.weather_attempt_active() and world.weather_delivery_candidates().get(target,{})==reports[0] and not state.archive.contains(reports[0].id),"Interrupted event receipt releases pin without losing report or creating DATA")
+	if error.is_empty():
+		for step in range(50):
+			clone.advance(1.0)
+			if clone.archive.contains(reports[0].id):
+				break
+		check(clone.archive.contains(reports[0].id),"Restored exact event frame completes real local receipt")
+	check(session.hf_command("connect").accepted,"Reconnect for automatic event retry")
+	for step in range(180):
+		session.advance(1.0)
+		if state.archive.weather_event_payloads().size()==3:
+			break
+	var local := state.archive.weather_event_payloads()
+	check(local==reports,"All three event payloads received in issue order without mutation")
+	if local.size()!=3:
+		return
+	check(not world.has_weather_delivery() and not world.weather_attempt_active() and world.weather_event_outbox().get(target,[])==reports,"Delivered evidence remains private source knowledge but is not pending retransmission")
+	check(state.archive.unread_count()==unread and not state.archive.contains(early.id),"Bounded event history excludes superseded early observation and durable unread")
+	var first: Dictionary = reports[0]
+	check(session.open_archive_record(first.id),"Delivered event opens in existing DATA structured reader")
+	var read := state.archive.export_state()
+	var duplicate := first.duplicate(true)
+	duplicate["received_at"]=state.scenario_seconds()
+	check(state.archive.commit_weather_receipt(duplicate,state.scenario_seconds()) and state.archive.export_state()==read,"Duplicate event receipt preserves read state")
+	var delayed := early.duplicate(true)
+	delayed["received_at"]=state.scenario_seconds()
+	check(state.archive.commit_weather_receipt(delayed,state.scenario_seconds()) and state.archive.export_state()==read,"Older delayed event does not evict newer bounded history")
+	var delivered := state.export_state()
+	var delivered_copy := State.new(TimingFixture.new(false))
+	var delivered_error := delivered_copy.restore_candidate(delivered)
+	check(delivered_error.is_empty() and delivered_copy.export_state()==delivered,"Delivered event flags and local history restore together: "+delivered_error)
+	var forged := delivered.duplicate(true)
+	forged.external_world.weather_event_reports[target][0].delivered=false
+	check(State.new(TimingFixture.new(false)).restore_candidate(forged)=="INCONSISTENT REMOTE ARCHIVE RECEIPT","Reject locally received event marked pending remotely")
+	# A later legitimate routine resumes automatic reporting without
+	# deleting local event history, even after its validity expires.
+	var horizon: int = reports[-1].valid_until
+	if state.scenario_seconds()<=horizon:
+		session.advance(float(horizon-state.scenario_seconds()+1))
+	for step in range(240):
+		session.advance(1.0)
+		if world.weather_event_outbox().is_empty() and not world.has_weather_delivery():
+			break
+	check(world.weather_event_outbox().is_empty() and state.archive.weather_event_payloads()==reports,"Subsequent routine purges obsolete remote event entries but preserves local stale history")
+	check(state.archive.unread_count()==unread,"Routine recovery and event history leave durable unread unchanged")

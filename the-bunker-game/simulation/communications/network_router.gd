@@ -22,6 +22,9 @@ const Sweep = preload("res://simulation/communications/leo_strip_projection.gd")
 const LocalConfiguration = preload("res://simulation/communications/network_local_configuration.gd")
 const ConnectionRecords = preload("res://simulation/communications/network_connection_records.gd")
 const RemoteServices = preload("res://simulation/communications/remote_service_records.gd")
+const WeatherPackage = preload("res://simulation/data/weather_reporting_package.gd")
+const WeatherReport = preload("res://simulation/data/weather_routine_report.gd")
+const WEATHER_DISPATCH_PERIOD := 5
 const Profiler = preload("res://simulation/debug/simulation_profiler.gd")
 var profiler: Profiler
 var remote_services: RemoteServices
@@ -1621,11 +1624,32 @@ func _remote_best(request: Dictionary, free_only: bool) -> Dictionary:
 			best_rate = rate
 	return best
 
+# Detached preview of the same known-route admission/ranking used by
+# UPLOAD. This is a nominal preference, not a reservation or delivery.
+func weather_upload_preview(target: String) -> Dictionary:
+	if not _remote_request_rejection("UPLOAD",target,WeatherPackage.ID).is_empty():
+		return {}
+	var request := remote_services.prepare("UPLOAD",target,WeatherPackage.ID)
+	if request.is_empty():
+		return {}
+	var path := _remote_best(request,false)
+	if path.is_empty():
+		return {}
+	return {"target":target,"package":WeatherPackage.ID,"code":WeatherPackage.MANIFEST.code,
+		"rev":WeatherPackage.MANIFEST.rev,"name":WeatherPackage.definition().title,"size":WeatherPackage.BYTES,
+		"path":_terminal_path_reading(path),"seconds":float(_remote_duration(path,request))/_transport_steps}
+
+# Shared local preflight; never read actual remote installation state.
+func _remote_request_rejection(kind: String, target: String, content: String) -> String:
+	if not _directory.nodes.has(target):
+		return "UNKNOWN NODE"
+	if kind == "UPLOAD" and _directory.nodes[target].kind != WeatherPackage.TARGET_KIND:
+		return "INCOMPATIBLE NODE CLASS"
+	return remote_services.request_rejection(kind,target,content)
+
 # No command knows remote capabilities beyond received observations.
 func request_remote(kind: String, target: String, content: String = "") -> Dictionary:
-	if not _directory.nodes.has(target):
-		return {"id": 0, "reason": "UNKNOWN NODE"}
-	var reason := remote_services.request_rejection(kind, target, content)
+	var reason := _remote_request_rejection(kind,target,content)
 	if not reason.is_empty():
 		return {"id": 0, "reason": reason}
 	var request := remote_services.prepare(kind, target, content)
@@ -1678,6 +1702,40 @@ func _schedule_remote() -> void:
 			continue
 		remote_services.start(id)
 		_begin(request.target, path, request.kind, true, id)
+
+# Background work shares the exact application transport and free-path
+# ranking. A cheap gate limits offline attempts to every five seconds;
+# there is no scan of unrelated nodes or new route probing.
+func _schedule_weather() -> void:
+	if not _world.has_weather_delivery() or _world.weather_attempt_active() or _now % WEATHER_DISPATCH_PERIOD != 0 or remote_services.jobs.size() >= RemoteServices.JOB_LIMIT - 1:
+		return
+	var free := false
+	for link in _uplinks:
+		if link.linked and int(link.rate) > 0 and not link.busy and not _pending.has(link.id) and not _control.has(link.id) and not _chain_active(link.id):
+			free = true
+			break
+	if not free:
+		return
+	var outbox := _world.weather_delivery_candidates()
+	var sources := outbox.keys()
+	sources.sort_custom(func(a: String,b: String) -> bool:
+		return outbox[a].issued_at < outbox[b].issued_at if outbox[a].issued_at != outbox[b].issued_at else a < b)
+	for source in sources:
+		if not _directory.nodes.has(source) or _directory.nodes[source].kind != WeatherPackage.TARGET_KIND:
+			continue
+		var report: Dictionary = outbox[source]
+		var request := {"kind":"WEATHER","target":source,"content":report.id,"size":report.size,"offset":0}
+		var path := _remote_best(request,true)
+		if path.is_empty():
+			continue
+		if not _world.pin_weather_attempt(source,report):
+			return
+		var id := remote_services.enqueue_weather(report,_now)
+		if id <= 0:
+			_world.finish_weather_attempt(source,report.id,false)
+			return
+		_begin(source,path,"WEATHER",false,id)
+		return
 
 # Add live transport fields to a detached job row, never to the retained
 # service ledger. Both the aggregate and selected-node projections agree.
@@ -1746,7 +1804,11 @@ func _finish(uplink: String, outcome: String) -> void:
 		# Only the attempted path failed. Never diagnose its intermediate hop.
 		evidence.retry_at = _now + VERIFY_PERIOD
 	if transaction.has("job_id"):
+		var request: Dictionary = remote_services.jobs[transaction.job_id].request
 		var result := remote_services.finish(transaction.job_id, outcome, transaction.report, _now)
+		if transaction.kind == "WEATHER" and result != "RECEIVED":
+			if not _world.finish_weather_attempt(transaction.target,request.content,false):
+				push_error("Missing pinned weather attempt")
 		_event("REMOTE", transaction.kind, result, uplink, transaction.target, "", transaction.job_id)
 	elif transaction.operator:
 		_event(transaction.kind, transaction.kind, "ACKNOWLEDGED" if outcome == "REACHABLE" else outcome, uplink, transaction.target, "", transaction.sequence)
@@ -2115,6 +2177,7 @@ func advance_interval(now: int, links: Array[Dictionary]) -> void:
 	if profiler != null:
 		profiler.begin_scope("network.schedule_remote")
 	_schedule_remote()
+	_schedule_weather()
 	if profiler != null:
 		profiler.end_scope()
 		profiler.begin_scope("network.schedule_auto")
@@ -2350,6 +2413,25 @@ func map_readings() -> Dictionary:
 		profiler.end_scope()
 	return result
 
+func _weather_upload_readings(only_target: String = "") -> Dictionary:
+	# Bounded journal and local receipts only; never inspect actual installation.
+	# A focused terminal projects only its target, not every retained ACK.
+	var result := {}
+	for event in _events:
+		if (only_target.is_empty() or event.target==only_target) and event.kind == "REMOTE" and event.action == "UPLOAD" and _directory.nodes.has(event.target):
+			result[event.target] = {"caption":"UNCONFIRMED / "+str(event.outcome)}
+	for job in remote_services.jobs.values():
+		if (only_target.is_empty() or job.request.target==only_target) and job.request.kind == "UPLOAD" and _directory.nodes.has(job.request.target):
+			result[job.request.target] = {"caption":str(job.state)}
+	var targets: Array = remote_services.observations.keys() if only_target.is_empty() else [only_target]
+	for target in targets:
+		if not _directory.nodes.has(target):
+			continue
+		var ack: Dictionary = remote_services.observations.get(target,{}).get("UPLOAD",{})
+		if not ack.is_empty():
+			result[target] = {"caption":"ACK CONFIRMED","received_at":ack.received_at}
+	return result
+
 func remote_node_reading(id: String, expanded_log: bool = false) -> Dictionary:
 	if not known_remote_node(id):
 		return {}
@@ -2361,7 +2443,7 @@ func remote_node_reading(id: String, expanded_log: bool = false) -> Dictionary:
 	for job_id in remote_services.jobs:
 		var job: Dictionary = remote_services.jobs[job_id]
 		if job.request.target == id:
-			jobs[job_id] = job.duplicate(true)
+			jobs[job_id] = RemoteServices.public_job(job)
 	for uplink in _pending:
 		var tr: Dictionary = _pending[uplink]
 		if tr.target != id or not tr.has("job_id"):
@@ -2387,7 +2469,9 @@ func remote_node_reading(id: String, expanded_log: bool = false) -> Dictionary:
 		if not sample.nodes.is_empty() and sample.nodes[-1] == id:
 			traffic[sample.direction] += sample.bytes
 	var result := {"node": node, "observations": remote_services.observations.get(id, {}).duplicate(true),
-		"jobs": jobs, "events": events, "status_progress": status_progress, "traffic": traffic}
+		"jobs": jobs, "events": events, "status_progress": status_progress, "traffic": traffic,
+		"weather_upload": _weather_upload_readings(id).get(id,{}),
+		"weather_upload_rejection": _remote_request_rejection("UPLOAD",id,WeatherPackage.ID)}
 	if profiler != null:
 		profiler.end_scope()
 	return result
@@ -2420,7 +2504,8 @@ func readings() -> Dictionary:
 		"pending": pending_exchange_readings(), "control_pending": connection_exchange_readings(), "chains": connection_chain_readings(), "bindings": _bindings.duplicate(true), "bridges": bridge_readings(), "now": _now, "queued_queries": _queries.duplicate(),
 		"query_notices": _query_notices.duplicate(true), "queued_verifies": _manual.duplicate(),
 		"events": _events.duplicate(true),
-		"edge_bytes_last_interval": _last_edge_bytes.duplicate(), "latency_unit_seconds": 1.0 / _transport_steps}
+		"edge_bytes_last_interval": _last_edge_bytes.duplicate(), "latency_unit_seconds": 1.0 / _transport_steps,
+		"weather_uploads": _weather_upload_readings()}
 	if _world.has_authored_manifest():
 		result["authored_layout"] = true
 		result["monitoring_posts"] = _world.known_monitoring_posts()
@@ -2478,6 +2563,14 @@ func restore_state(snapshot: Dictionary, now: int, links: Array[Dictionary], bin
 	candidate._bindings = bindings.duplicate(true)
 	if not candidate.remote_services.restore_state(snapshot.get("remote_services"), now, historical.nodes, candidate._directory.nodes):
 		return false
+	# Received installation ACKs must correspond to the actual committed
+	# remote owner, but an unacknowledged installation is also legitimate.
+	for target in candidate.remote_services.observations:
+		var ack: Dictionary = candidate.remote_services.observations[target].get("UPLOAD", {})
+		if not ack.is_empty():
+			var installed := _world.weather_installation(target)
+			if installed.is_empty() or installed.installed_at > ack.issued_at:
+				return false
 	if not candidate._valid_saved_state() or not candidate._valid_saved_control(bindings) or not candidate._valid_saved_chains(bindings):
 		return false
 	configuration = candidate.configuration
@@ -2652,7 +2745,9 @@ func _valid_saved_pending(uplink: Variant, transaction: Variant) -> bool:
 		return false
 	if transaction.get("kind") not in (["VERIFY", "STATUS"] + RemoteServices.KINDS) or transaction.get("phase") not in ["TX", "TRANSIT", "WAIT REPLY", "RX"]:
 		return false
-	if (transaction.kind == "STATUS" or is_remote) and not transaction.operator:
+	if (transaction.kind == "STATUS" or (is_remote and transaction.kind != "WEATHER")) and not transaction.operator:
+		return false
+	if transaction.kind == "WEATHER" and transaction.operator:
 		return false
 	for field in ["sequence", "bytes", "total", "started_at", "transit_ticks", "reply_wait_ticks"]:
 		if not transaction.get(field) is int or transaction[field] < 0:
@@ -2668,8 +2763,16 @@ func _valid_saved_pending(uplink: Variant, transaction: Variant) -> bool:
 			return false
 		job = remote_services.jobs[transaction.job_id]
 		request = job.request
-		if job.state != "ACTIVE" or request.kind != transaction.kind or request.target != transaction.target or job.queued_at > transaction.started_at or not RemoteServices.valid_reply(request, transaction.get("report"), _now, _world.repository_scope()):
+		if job.state != "ACTIVE" or request.kind != transaction.kind or request.target != transaction.target or job.queued_at > transaction.started_at or not RemoteServices.valid_reply(request, transaction.get("report"), _now, _world.repository_scope(), _world.weather_attempt_payload() if request.kind == "WEATHER" else {}):
 			return false
+		if request.kind == "WEATHER":
+			var pin := _world.weather_attempt_payload()
+			if not _world.weather_attempt_matches(request.target,request.content) or pin.get("size")!=request.size or int(pin.get("issued_at",_now+1))>int(job.queued_at):
+				return false
+		if request.kind == "UPLOAD" and not transaction.report.is_empty():
+			var installed := _world.weather_installation(request.target)
+			if installed.is_empty() or installed.installed_at > transaction.report.issued_at:
+				return false
 	elif not _valid_saved_report(transaction.get("report"), transaction.target, false, _directory.nodes):
 		return false
 	var evidence := _evidence(transaction.target, transaction.path)
@@ -2694,9 +2797,9 @@ func _valid_saved_pending(uplink: Variant, transaction: Variant) -> bool:
 			# return transit completes before the first eligible RX interval.
 			if report.is_empty() or transaction.bytes <= 0 or job.last_rx_at != _tick_second(int(transaction.last_rx_tick)):
 				return false
-			if request.kind == "DOWNLOAD" and report.accepted:
+			if request.kind in ["DOWNLOAD","WEATHER"] and report.accepted:
 				received += maxi(0, int(transaction.bytes) - RemoteServices.FRAME_BYTES)
-				if transaction.bytes >= RemoteServices.FRAME_BYTES and (evidence.outcome != "REACHABLE" or evidence.verified_at < _tick_second(int(transaction.turn_tick) + latency + 1) or evidence.verified_at > job.last_rx_at):
+				if request.kind == "DOWNLOAD" and transaction.bytes >= RemoteServices.FRAME_BYTES and (evidence.outcome != "REACHABLE" or evidence.verified_at < _tick_second(int(transaction.turn_tick) + latency + 1) or evidence.verified_at > job.last_rx_at):
 					return false
 		elif job.last_rx_at != -1:
 			return false
@@ -2937,9 +3040,14 @@ func _valid_saved_state() -> bool:
 			if status_targets.has(transaction.target) or transaction.target in _queries:
 				return false
 			status_targets[transaction.target] = true
+	var weather_active := false
 	for id in remote_services.jobs:
 		if (remote_services.jobs[id].state == "ACTIVE") != active_jobs.has(id):
 			return false
+		if remote_services.jobs[id].request.kind == "WEATHER":
+			weather_active = true
+	if weather_active != _world.weather_attempt_active():
+		return false
 	# Last-interval counts may predate a zero-time catalogue or mode change.
 	for edge in _last_edge_bytes:
 		if not historical.edges.has(edge) or not _last_edge_bytes[edge] is int or _last_edge_bytes[edge] < 0 or _last_edge_bytes[edge] > historical.edges[edge].rate:

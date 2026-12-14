@@ -14,6 +14,7 @@ const RecessPaint = preload("res://ui/instrumentation/recessed_screen.gd")
 const StaticBake = preload("res://ui/instrumentation/comms_static_profile.gd")
 const PanelPalette = preload("res://ui/palettes.gd")
 const Typography = preload("res://ui/instrumentation/instrument_typography.gd")
+const UploadStatus = preload("res://ui/instrumentation/upload_ram_status.gd")
 const Profiler = preload("res://simulation/debug/simulation_profiler.gd")
 const PresentationResources = preload("res://ui/presentation_resources.gd")
 var shared_resources: PresentationResources
@@ -93,6 +94,7 @@ var _equipment_canvases: Dictionary = {}
 var _equipment_order: Array[String] = []
 var _body_keys: Dictionary = {}
 var _header_key: Array = []
+var _upload_status: Array = ["EMPTY", "", "muted"]
 var _header_power: Array = ["--", "--", false]
 var _header_readouts: Dictionary = {}
 var _reading_faces: Dictionary = {}
@@ -2317,6 +2319,16 @@ func _header_right(pos: Vector2, value: String, font_size: int, role: String) ->
 
 # One exact rendered-value signature supplies the draw callback. No redraw
 # for unchanged countdowns/counts, even on repeated command publications.
+# The overview displays the local copy, independently of antenna or rack
+# selection. Elapsed-only publications do not invalidate its header.
+func publish_upload_ram(ram: Dictionary) -> void:
+	var next := UploadStatus.fields(ram)
+	if _upload_status == next:
+		return
+	_upload_status = next
+	if authored_radios and is_instance_valid(_header_canvas):
+		_invalidate_header_if_changed()
+
 func _header_values() -> Array:
 	var ready := 0
 	var linked := 0
@@ -2355,6 +2367,7 @@ func _header_values() -> Array:
 	values.append("%02d" % _active_exchanges)
 	values.append_array(_header_power)
 	values.append(maxf(0.0, _header_canvas.size.x - CANVAS.x))
+	values.append(_upload_status)
 	return values
 
 func _selected_contact_summary() -> String:
@@ -2553,19 +2566,36 @@ func _draw_header() -> void:
 	if capture != null:
 		capture.end_scope()
 
+# The 649-unit register ends six units before the fixed CATALOGUE
+# cap at every chrome width. Reuse the former station-condition lane.
+func _context_header_cells(shift: float) -> Array[Rect2]:
+	var cells: Array[Rect2] = []
+	var x := 190.0+shift
+	for width in [127.0,175.0,76.0,146.0,125.0]:
+		cells.append(Rect2(x,1,width,34))
+		x += width
+	return cells
+
 func _draw_context_header(values: Array, shift: float) -> void:
-	var ready: String = values[0]
 	var linked: String = values[1]
 	var free: String = values[2]
-	var captions := ["STATION CONDITION","SESSION / NET","SELECTED CONTACT / PRED","EXCHANGES","DEL / DEMAND"]
-	var readings := [ready,linked.replace(" LINKED"," LINK")+" / "+free,values[3],values[5],values[6]]
-	var widths := [146.0,127.0,175.0,76.0,125.0]
-	var x := 190.0+shift
+	var status: Array = values[10]
+	var captions := ["SESSION / NET","SELECTED CONTACT / PRED","EXCHANGES","UPLOAD RAM","DEL / DEMAND"]
+	var readings := [linked.replace(" LINKED"," LINK")+" / "+free,values[3],values[5],UploadStatus.caption(status),values[6]]
+	var cells := _context_header_cells(shift)
 	for i in range(captions.size()):
-		var width: float = widths[i]
+		var cell: Rect2 = cells[i]
+		var x := cell.position.x
+		var width := cell.size.x
 		_header_canvas.draw_line(Vector2(x,1),Vector2(x,35),_ink("border"))
 		_header_text(Vector2(x+5,12),captions[i],9,"muted")
-		if i == 4:
+		if i == 3:
+			var lens := Rect2(cell.end.x-15,4,8,8)
+			_header_canvas.draw_rect(lens,_ink("border"))
+			_header_canvas.draw_rect(lens.grow(-1),_ink("accent" if status[0] == "STAGED" else "background"))
+			RecessPaint.draw_recess(_header_canvas,Rect2(x+5,16,width-10,18),palette_id,1.0)
+			_header_readout(15,Vector2(x+9,28),readings[i],10,status[2],width-18,HORIZONTAL_ALIGNMENT_LEFT)
+		elif i == 4:
 			var retained := _header_display(6,readings[i],_header_value_role(6,readings[i],bool(values[8])),width-10.0)
 			var at := Vector2(x+5,16)
 			if not retained.display.is_empty():
@@ -2574,9 +2604,8 @@ func _draw_context_header(values: Array, shift: float) -> void:
 				RecessPaint.draw_recess(_header_canvas,window,palette_id,1.0)
 			_draw_header_display(6,at,readings[i],_header_value_role(6,readings[i],bool(values[8])),width-10.0,false)
 		else:
-			var role := "warning" if i == 0 and not ready.begins_with("%d/%d" % [_devices.size(),_devices.size()]) else ("muted" if readings[i] in ["--","NO SELECTION","NO TARGET"] else "text_bright")
+			var role := "muted" if readings[i] in ["--","NO SELECTION","NO TARGET"] else "text_bright"
 			_header_readout(10+i,Vector2(x+5,28),readings[i],11,role,width-10.0,HORIZONTAL_ALIGNMENT_LEFT)
-		x += width
 	_header_canvas.draw_line(Vector2(0,37),Vector2(CANVAS.x+shift,37),_ink("border"))
 
 # The container and all drawing children ignore input; native controls and

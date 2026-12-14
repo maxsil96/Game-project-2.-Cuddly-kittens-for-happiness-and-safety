@@ -21,6 +21,8 @@ const Alerts = preload("res://simulation/station_alerts.gd")
 const Archive = preload("res://simulation/data/data_archive.gd")
 const Decoder = preload("res://simulation/data/record_decoder.gd")
 const Authored = preload("res://simulation/data/authored_documents.gd")
+const WeatherPackage = preload("res://simulation/data/weather_reporting_package.gd")
+const WeatherReport = preload("res://simulation/data/weather_routine_report.gd")
 const Electrical = preload("res://simulation/electrical/electrical_system.gd")
 const ElectricalDiagnostics = preload("res://simulation/electrical/electrical_diagnostics.gd")
 const Communications = preload("res://simulation/communications/communications_system.gd")
@@ -1766,6 +1768,10 @@ func _sample_electrical_history() -> void:
 	if profiler != null:
 		profiler.end_scope()
 
+func admit_weather_event(plan: Dictionary) -> bool:
+	# Scenario/developer model boundary, not a local operator command.
+	return external_world.admit_weather_event(plan,scenario_seconds())
+
 func advance(seconds: float) -> void:
 	if is_finite(seconds) and seconds > 0.0:
 		_elapsed += seconds
@@ -1810,6 +1816,9 @@ func advance(seconds: float) -> void:
 			if profiler != null:
 				profiler.begin_scope("external.advance")
 			external_world.advance_interval()
+			# Exposure boundaries precede observations at the same second.
+			external_world.advance_regional_weather(scenario_seconds() + 1)
+			external_world.advance_weather_reports(scenario_seconds() + 1)
 			if profiler != null:
 				profiler.end_scope()
 			if profiler != null:
@@ -1927,7 +1936,17 @@ func _commit_remote_receipts() -> void:
 	var receipts := network.remote_services.completed_receipts()
 	for id in receipts:
 		var receipt: Dictionary = receipts[id]
-		if not archive.commit_remote_receipt(receipt, scenario_seconds()):
+		var weather: bool = network.remote_services.jobs[id].request.kind == "WEATHER"
+		if weather:
+			var payload := receipt.duplicate(true)
+			payload.erase("received_at")
+			if payload != external_world.weather_attempt_payload() or not archive.commit_weather_receipt(receipt,scenario_seconds()):
+				push_error("Invalid completed weather receipt: "+str(id))
+				continue
+			if not external_world.finish_weather_attempt(receipt.source,receipt.id,true):
+				push_error("Missing weather receipt pin")
+				continue
+		elif not archive.commit_remote_receipt(receipt, scenario_seconds()):
 			push_error("Invalid completed remote receipt: " + str(id))
 			continue
 		if not network.remote_services.retire_receipt(id, receipt):
@@ -2473,9 +2492,28 @@ func _valid_remote_archive_boundary() -> bool:
 	var services := network.remote_services
 	if services.has_completed_receipts():
 		return false
+	if external_world.has_weather_installations() and not archive.contains(WeatherPackage.ID):
+		return false
 	for job in services.jobs.values():
+		# The accepted attempt retains the immutable package identity even if
+		# the operator clears RAM later; durable source possession must remain.
+		if job.request.kind == "UPLOAD" and not archive.contains(WeatherPackage.ID):
+			return false
 		if job.request.kind == "DOWNLOAD" and archive.contains(job.request.content):
 			return false
+	var outbox := external_world.weather_outbox()
+	var weather_records := archive.weather_records()
+	for source in weather_records:
+		var report: Dictionary = weather_records[source]
+		var installed := external_world.weather_installation(source)
+		if installed.is_empty() or not WeatherReport.valid_observation(WeatherReport.observation(source,report.issued_at),source,installed.installed_at,scenario_seconds()) or (outbox.has(source) and outbox[source].issued_at <= report.issued_at):
+			return false
+	var event_payloads := archive.weather_event_payloads()
+	for report in event_payloads:
+		if not external_world.valid_received_event(report,scenario_seconds()):
+			return false
+	if not external_world.valid_event_delivery_history(event_payloads):
+		return false
 	for id in Authored.DEFINITIONS:
 		if not archive.contains(id):
 			continue

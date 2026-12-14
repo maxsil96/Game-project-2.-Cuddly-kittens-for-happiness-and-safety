@@ -921,7 +921,7 @@ func _render_page() -> void:
 		var configuration := ConfigurationPage.new(preferences.palette, preferences.resolution_index,
 			preferences.keyboard_compatibility, station_session.time_rate(), _quit_confirmation, _session_view_data(),
 			preferences.vsync_enabled, preferences.fps_limit, preferences.show_fps,
-			_debug_view_open, _logistics_activity_preview, station_session.logistics_debug_preset(), _graphics_uncapped, _baked_rendering_status())
+			_debug_view_open, _logistics_activity_preview, station_session.logistics_debug_preset(), _graphics_uncapped, _baked_rendering_status(), station_session.debug_weather_actions())
 		configuration.setting_requested.connect(_configuration_setting)
 		configuration.action_requested.connect(_configuration_action)
 		shell.content.add_child(configuration)
@@ -1017,6 +1017,7 @@ func _render_page() -> void:
 		_network.preview_provider = station_session.state.preview_network_chain
 		_network.readiness_provider = station_session.state.network_chain_rejection
 		_network.access_provider = station_session.state.network_construction_access
+		_network.upload_provider = station_session.weather_upload_preview
 		_network.command_requested.connect(_dispatch_network_pointer.bind(_network))
 		_network.open_requested.connect(_open_remote_node.bind(_network))
 		_refresh_overview()
@@ -1390,6 +1391,7 @@ func _refresh_overview() -> void:
 		var vhf: Dictionary = station_session.state.vhf_link.readings() if station_session.state.vhf_link != null else {}
 		_communications.refresh(devices, supply, hf, now, satellite, vhf)
 		if _communications is CommunicationsOverview:
+			(_communications as CommunicationsOverview).publish_upload_ram(station_session.state.archive.upload_ram(now))
 			(_communications as CommunicationsOverview).refresh_network(station_session.state.network.comms_exchange_readings())
 			(_communications as CommunicationsOverview).refresh_live(station_session.state.communications_traffic(), active_alerts)
 			if is_instance_valid(_comms_bake):
@@ -1430,6 +1432,7 @@ func _refresh_overview() -> void:
 		var earlier: Array[Dictionary] = contacts.timing_predictions(now - 60)
 		if capture != null:
 			capture.end_scope()
+		_network.publish_upload_ram(station_session.state.archive.upload_ram(now))
 		_network.refresh(reading, current, earlier)
 		_network.refresh_traffic(station_session.state.network.route_traffic(), station_session.state.communications_traffic())
 		_update_network_slots()
@@ -1445,6 +1448,8 @@ func _cancel_active_drag() -> bool:
 	if is_instance_valid(_power_management) and _power_management.cancel_preview():
 		return true
 	if is_instance_valid(_network) and _network.cancel_drag():
+		return true
+	if is_instance_valid(_remote_node) and _remote_node.cancel_upload_preview():
 		return true
 	return false
 
@@ -1548,6 +1553,7 @@ func _refresh_archive() -> void:
 	if _archive_page.revision != archive.revision:
 		var content: Dictionary = archive.record(_archive_page.viewer_id) if not _archive_page.viewer_id.is_empty() else {}
 		_archive_page.refresh(archive.index_readings(), archive.revision, content)
+	_archive_page.publish_weather_clock(station_session.state.scenario_seconds())
 
 func _command_data_upload(action: String, id: String, source: DataPage) -> void:
 	if page != "data_software" or source != _archive_page or id != source.software_selection:
@@ -2027,7 +2033,7 @@ func _configuration_setting(kind: String, value: Variant) -> void:
 				_render()
 
 func _configuration_action(action: String) -> void:
-	if _debug_view_open and action not in ["close_debug", "profiler", "graphics_isolation", "logistics_benchmark", "logistics_isolation", "logistics_timing", "test_data", "test_data_narrative", "test_software", "test_logistics_mixed", "test_logistics_fleet_loss", "test_warehouse", "test_warehouse_loop", "test_warehouse_recovery", "test_warehouse_escalation", "test_warehouse_reroute", "test_warehouse_cutoff", "test_warehouse_dual_recovery", "test_reclamation", "test_reclamation_recovery", "test_reclamation_telemetry", "test_material_fulfillment", "test_handler_material_recovery", "test_handler_depot_recovery", "end_logistics_test", "test_weld_tie"]:
+	if _debug_view_open and action not in ["close_debug", "profiler", "graphics_isolation", "logistics_benchmark", "logistics_isolation", "logistics_timing", "test_data", "test_data_narrative", "test_software", "test_logistics_mixed", "test_logistics_fleet_loss", "test_warehouse", "test_warehouse_loop", "test_warehouse_recovery", "test_warehouse_escalation", "test_warehouse_reroute", "test_warehouse_cutoff", "test_warehouse_dual_recovery", "test_reclamation", "test_reclamation_recovery", "test_reclamation_telemetry", "test_material_fulfillment", "test_handler_material_recovery", "test_handler_depot_recovery", "end_logistics_test", "test_weld_tie", "trigger_weather", "cancel_weather"]:
 		return
 	match action:
 		"debug":
@@ -2092,6 +2098,9 @@ func _configuration_action(action: String) -> void:
 		"end_logistics_test":
 			if page == "settings" and _debug_view_open and not _profiler_open and station_session.end_logistics_debug():
 				_reset_loaded_workspaces()
+				_render()
+		"trigger_weather", "cancel_weather":
+			if page == "settings" and _debug_view_open and not _profiler_open and station_session.debug_weather("trigger" if action=="trigger_weather" else "cancel"):
 				_render()
 		"test_weld_tie":
 			if page == "settings" and _debug_view_open and not _profiler_open and station_session.debug_weld_tie():
@@ -3009,6 +3018,14 @@ func _dispatch_network(slot: int) -> void:
 			if result.accepted:
 				_network.selection_action("submitted")
 			_network.show_result(result)
+		"open_upload":
+			_network.open_upload_preview(command.preview)
+		"cancel_upload":
+			_network.cancel_upload_preview()
+		"confirm_upload":
+			var preview: Dictionary = command.preview.duplicate(true)
+			_network.cancel_upload_preview()
+			_network.show_result(station_session.confirm_weather_upload(preview))
 		"cancel_chain":
 			_network.show_result(station_session.network_chain_cancel(command.target, command.id))
 		"bridge_disable", "bridge_remove":
@@ -3080,7 +3097,8 @@ func _refresh_remote_node() -> void:
 	for entry in snapshot.observations.get("INDEX", {}).get("data", {}).get("entries", []):
 		if station_session.state.archive.contains(entry.id):
 			possessed[entry.id] = true
-	_remote_node.refresh(snapshot, possessed)
+	var upload := station_session.weather_upload_preview(_remote_node.target) if snapshot.node.definition.kind == "WEATHER" else {}
+	_remote_node.refresh(snapshot, possessed, upload, station_session.state.archive.upload_ram(station_session.state.scenario_seconds()))
 	_update_remote_slots()
 	if capture != null:
 		capture.end_scope()
@@ -3095,6 +3113,8 @@ func _remote_pointer_command(command: Dictionary, source: RemoteNodePage) -> voi
 	var result: Dictionary
 	if command.action == "query":
 		result = station_session.network_command("query", command.target)
+	elif command.action == "confirm_upload":
+		result = station_session.confirm_weather_upload(command.preview)
 	else:
 		result = station_session.remote_command(command.action, command.target, command.content, command.job_id)
 	if source == _remote_node:

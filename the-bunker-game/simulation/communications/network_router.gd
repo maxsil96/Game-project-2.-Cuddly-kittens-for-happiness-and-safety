@@ -1627,7 +1627,7 @@ func _remote_best(request: Dictionary, free_only: bool) -> Dictionary:
 # Detached preview of the same known-route admission/ranking used by
 # UPLOAD. This is a nominal preference, not a reservation or delivery.
 func weather_upload_preview(target: String) -> Dictionary:
-	if not _directory.nodes.has(target) or _directory.nodes[target].kind != WeatherPackage.TARGET_KIND:
+	if not _remote_request_rejection("UPLOAD",target,WeatherPackage.ID).is_empty():
 		return {}
 	var request := remote_services.prepare("UPLOAD",target,WeatherPackage.ID)
 	if request.is_empty():
@@ -1639,13 +1639,17 @@ func weather_upload_preview(target: String) -> Dictionary:
 		"rev":WeatherPackage.MANIFEST.rev,"name":WeatherPackage.definition().title,"size":WeatherPackage.BYTES,
 		"path":_terminal_path_reading(path),"seconds":float(_remote_duration(path,request))/_transport_steps}
 
+# Shared local preflight; never read actual remote installation state.
+func _remote_request_rejection(kind: String, target: String, content: String) -> String:
+	if not _directory.nodes.has(target):
+		return "UNKNOWN NODE"
+	if kind == "UPLOAD" and _directory.nodes[target].kind != WeatherPackage.TARGET_KIND:
+		return "INCOMPATIBLE NODE CLASS"
+	return remote_services.request_rejection(kind,target,content)
+
 # No command knows remote capabilities beyond received observations.
 func request_remote(kind: String, target: String, content: String = "") -> Dictionary:
-	if not _directory.nodes.has(target):
-		return {"id": 0, "reason": "UNKNOWN NODE"}
-	if kind == "UPLOAD" and _directory.nodes[target].kind != WeatherPackage.TARGET_KIND:
-		return {"id": 0, "reason": "INCOMPATIBLE NODE CLASS"}
-	var reason := remote_services.request_rejection(kind, target, content)
+	var reason := _remote_request_rejection(kind,target,content)
 	if not reason.is_empty():
 		return {"id": 0, "reason": reason}
 	var request := remote_services.prepare(kind, target, content)
@@ -2409,19 +2413,21 @@ func map_readings() -> Dictionary:
 		profiler.end_scope()
 	return result
 
-func _weather_upload_readings() -> Dictionary:
+func _weather_upload_readings(only_target: String = "") -> Dictionary:
 	# Bounded journal and local receipts only; never inspect actual installation.
+	# A focused terminal projects only its target, not every retained ACK.
 	var result := {}
 	for event in _events:
-		if event.kind == "REMOTE" and event.action == "UPLOAD" and _directory.nodes.has(event.target):
+		if (only_target.is_empty() or event.target==only_target) and event.kind == "REMOTE" and event.action == "UPLOAD" and _directory.nodes.has(event.target):
 			result[event.target] = {"caption":"UNCONFIRMED / "+str(event.outcome)}
 	for job in remote_services.jobs.values():
-		if job.request.kind == "UPLOAD" and _directory.nodes.has(job.request.target):
+		if (only_target.is_empty() or job.request.target==only_target) and job.request.kind == "UPLOAD" and _directory.nodes.has(job.request.target):
 			result[job.request.target] = {"caption":str(job.state)}
-	for target in remote_services.observations:
+	var targets: Array = remote_services.observations.keys() if only_target.is_empty() else [only_target]
+	for target in targets:
 		if not _directory.nodes.has(target):
 			continue
-		var ack: Dictionary = remote_services.observations[target].get("UPLOAD",{})
+		var ack: Dictionary = remote_services.observations.get(target,{}).get("UPLOAD",{})
 		if not ack.is_empty():
 			result[target] = {"caption":"ACK CONFIRMED","received_at":ack.received_at}
 	return result
@@ -2464,7 +2470,8 @@ func remote_node_reading(id: String, expanded_log: bool = false) -> Dictionary:
 			traffic[sample.direction] += sample.bytes
 	var result := {"node": node, "observations": remote_services.observations.get(id, {}).duplicate(true),
 		"jobs": jobs, "events": events, "status_progress": status_progress, "traffic": traffic,
-		"weather_upload": _weather_upload_readings().get(id,{})}
+		"weather_upload": _weather_upload_readings(id).get(id,{}),
+		"weather_upload_rejection": _remote_request_rejection("UPLOAD",id,WeatherPackage.ID)}
 	if profiler != null:
 		profiler.end_scope()
 	return result

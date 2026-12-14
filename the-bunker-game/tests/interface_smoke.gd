@@ -11309,6 +11309,18 @@ func _test_weather_upload_interface() -> void:
 	await process_frame
 	await process_frame
 	check(remote._upload_label.text.contains("RX ") and remote._upload_label.text.contains("ACK CONFIRMED"),"Geometry fixture includes actual received installation ACK and timestamp")
+	var readiness_fixture: Dictionary = session.state.network.remote_node_reading("WX-01")
+	var original_readiness := readiness_fixture.duplicate(true)
+	readiness_fixture.weather_upload = {"caption":"UNCONFIRMED / NO REPLY"}
+	readiness_fixture.weather_upload_rejection = "REMOTE JOB QUEUE FULL"
+	var readiness_ram := {"id":"software.wxr.v1","code":"WXR","rev":"1.0","staged":true}
+	remote.refresh(readiness_fixture,{}, {},readiness_ram)
+	check(remote._upload_label.text.contains("REMOTE JOB QUEUE FULL") and remote._upload_label.text.contains("NO REPLY") and remote._upload_button.disabled,"Upload rejection is distinct from previous outcome")
+	readiness_fixture = readiness_fixture.duplicate(true)
+	readiness_fixture.weather_upload_rejection = ""
+	remote.refresh(readiness_fixture,{}, {},readiness_ram)
+	check(remote._upload_label.text.contains("NO VERIFIED ROUTE / WINDOW"),"Empty viable route preview explains route/window rejection")
+	remote.refresh(original_readiness,{}, {},session.state.archive.upload_ram(session.state.scenario_seconds()))
 	var service_before := session.state.export_state()
 	_tap_button_signals(remote._service_buttons["SERVICES"])
 	await process_frame

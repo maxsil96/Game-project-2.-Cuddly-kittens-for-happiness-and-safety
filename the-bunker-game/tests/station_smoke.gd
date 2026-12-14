@@ -4703,6 +4703,8 @@ func _test_weather_upload_recovery() -> void:
 	check(not state.network.remote_services.jobs.has(second.job_id) and lost.get("caption") == "UNCONFIRMED / NO REPLY","Lost ACK retires attempt with observed timeout, not confirmed installation")
 	check(state.external_world.weather_installation(target) == installed and not state.network.remote_services.observations.get(target,{}).has("UPLOAD"),"Lost ACK neither rolls back installation nor fabricates local evidence")
 	check(state.network.readings().weather_uploads.get(target,{}) == lost,"NETWORK and unified terminal agree on uncertainty")
+	check(state.network._weather_upload_readings(target)=={target:lost} and state.network._weather_upload_readings("RLY-01").is_empty(),"Focused upload status excludes unrelated targets")
+	check(state.network.remote_node_reading(target).get("weather_upload_rejection","")=="","Lost ACK does not itself block explicit retry")
 	var lost_snapshot: Dictionary = bytes_to_var(var_to_bytes(state.export_state()))
 	var lost_copy := State.new(TimingFixture.new(false))
 	var lost_error := lost_copy.restore_candidate(lost_snapshot)
@@ -4726,6 +4728,8 @@ func _test_weather_upload_recovery() -> void:
 	var ack: Dictionary = state.network.remote_services.observations.get(target,{}).get("UPLOAD",{})
 	check(ack.get("data",{}).get("package") == package and state.external_world.weather_installation(target) == installed,"Retry receives ACK without reinstalling or changing original timestamp")
 	check(state.network.remote_node_reading(target).get("weather_upload",{}).get("caption") == "ACK CONFIRMED" and session.weather_upload_preview(target).is_empty(),"Received ACK disables redundant upload")
+	check(state.network.remote_node_reading(target).weather_upload_rejection=="INSTALLATION ALREADY ACKNOWLEDGED","Focused preflight reports actual received ACK rejection")
+	check(state.network.remote_node_reading("RLY-01").weather_upload_rejection=="INCOMPATIBLE NODE CLASS","Focused preflight distinguishes incompatible node class")
 	session.free()
 
 

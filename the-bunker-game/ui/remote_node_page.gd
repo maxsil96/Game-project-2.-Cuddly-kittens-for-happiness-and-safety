@@ -967,10 +967,12 @@ func _sync_upload(kind: String) -> void:
 		readiness = "UNSUPPORTED PACKAGE"
 	elif not _upload_preview.is_empty():
 		readiness = "READY"
-	elif not _reachable():
-		readiness = "NO VERIFIED ROUTE"
-	elif caption.is_empty() and job.is_empty():
-		readiness = "NOT READY"
+	elif job.is_empty() and not status.has("received_at"):
+		# Preflight comes from the same local admission rules as SEND.
+		# Empty preflight plus empty staged preview means no viable route/window.
+		readiness = _snapshot.get("weather_upload_rejection","")
+		if readiness.is_empty():
+			readiness = "NO VERIFIED ROUTE / WINDOW"
 	var lines := PackedStringArray()
 	if not readiness.is_empty():
 		lines.append(readiness)

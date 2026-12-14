@@ -76,6 +76,18 @@ static func _put_range(fields: Dictionary, label: String, target: int, now: int,
 	fields[label+" ESTIMATE"] = estimate
 	fields[label+" LATEST"] = last
 
+# Correct only inverted central estimates, retaining the original uncertainty
+# windows. Both contain their actual future boundaries, so a positive-duration
+# pair exists within them even when the independently sampled estimates cross.
+static func _order_meridian_estimates(fields: Dictionary) -> void:
+	var arrival: int = fields["MERIDIAN ARRIVAL ESTIMATE"]
+	var clearance: int = fields["MERIDIAN CLEARANCE ESTIMATE"]
+	if arrival < clearance:
+		return
+	arrival = mini(arrival,int(fields["MERIDIAN CLEARANCE LATEST"])-1)
+	fields["MERIDIAN ARRIVAL ESTIMATE"] = arrival
+	fields["MERIDIAN CLEARANCE ESTIMATE"] = maxi(clearance,arrival+1)
+
 static func report_id(event: String, source: String, stage: String) -> String:
 	return PREFIX + event + "/" + source + "/" + stage
 
@@ -125,6 +137,7 @@ static func observe(plan: Dictionary, admitted_at: int, source: String, x: int, 
 		_put_range(fields,"MERIDIAN ARRIVAL",target.arrival,now,_radius(index,distance,plan.speed,quality,false),key+"|target-arrival")
 		if stage != "EARLY":
 			_put_range(fields,"MERIDIAN CLEARANCE",target.clearance,now,_radius(index,distance,plan.speed,quality,true),key+"|target-clearance")
+			_order_meridian_estimates(fields)
 	return {"id":report_id(plan.id,source,stage),"source":source,"event":plan.id,
 		"stage":stage,"issued_at":now,"valid_until":now+VALID_SECONDS,"size":BYTES,
 		"fields":fields}
@@ -197,6 +210,8 @@ static func valid_report(value: Variant, now: int) -> bool:
 	for label in ranges:
 		if not _range_valid(fields,label,value.issued_at):
 			return false
+	if "MERIDIAN ARRIVAL" in ranges and "MERIDIAN CLEARANCE" in ranges and int(fields["MERIDIAN ARRIVAL ESTIMATE"])>=int(fields["MERIDIAN CLEARANCE ESTIMATE"]):
+		return false
 	return fields.size()==expected_count+3*ranges.size()
 
 static func valid_receipt(receipt: Dictionary, now: int) -> bool:

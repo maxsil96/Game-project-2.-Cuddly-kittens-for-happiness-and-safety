@@ -95,6 +95,16 @@ func software_firmware_command(package: String, target: String) -> Dictionary:
 	_publish_readings()
 	return {"accepted": true, "message": "IMAGE COMMITTED / CONTROLLER POST STARTED"}
 
+# The installed local operator utility executes synchronously on validated
+# immutable sample inputs. No modeled power consumer or extra clock.
+func software_decoder_command(action: String, id: String = "", key: String = "") -> Dictionary:
+	if _config_paused:
+		return {"accepted": false, "message": "STATION PAUSED"}
+	var result := state.decoder.command(action,id,key,state.archive)
+	if result.accepted:
+		_publish_readings()
+	return result
+
 # Explicit paused developer fault injection. Mutates the current test/live
 # station deliberately; it never creates received physical evidence.
 func debug_weld_tie() -> bool:

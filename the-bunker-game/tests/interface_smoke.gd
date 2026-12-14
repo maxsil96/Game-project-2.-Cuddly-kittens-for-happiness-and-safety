@@ -9840,7 +9840,7 @@ func _test_software_bank() -> void:
 	_tap_button_signals(body._tabs[0])
 	check(body.selection() == exact and body.bank.page == 1 and app.station_session.state.export_state() == before,"Browsing and returning to a category preserve exact selection without a read")
 	_tap_button_signals(body._record)
-	check(app.page == "data_record" and app._archive_page.viewer_id == exact and archive.record(exact).read and archive.unread_count() == 17,"VIEW RECORD uses the existing archive read transition")
+	check(app.page == "data_record" and app._archive_page.viewer_id == exact and archive.record(exact).read and archive.unread_count() == 19,"VIEW RECORD uses the existing archive read transition")
 	app._archive_page._workspace_buttons["SOFTWARE"].pressed.emit()
 	check(app._archive_page.software_selection == exact and app._archive_page._software.bank.page == 1,"Returning from the reader restores the source cassette")
 	_right_click()

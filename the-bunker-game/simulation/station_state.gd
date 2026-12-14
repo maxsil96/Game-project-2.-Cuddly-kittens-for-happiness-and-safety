@@ -19,6 +19,7 @@ func set_profiler(capture: Profiler) -> void:
 
 const Alerts = preload("res://simulation/station_alerts.gd")
 const Archive = preload("res://simulation/data/data_archive.gd")
+const Decoder = preload("res://simulation/data/record_decoder.gd")
 const Authored = preload("res://simulation/data/authored_documents.gd")
 const Electrical = preload("res://simulation/electrical/electrical_system.gd")
 const ElectricalDiagnostics = preload("res://simulation/electrical/electrical_diagnostics.gd")
@@ -38,6 +39,7 @@ const OrbitCatalogue = preload("res://simulation/communications/orbital_catalogu
 
 var alerts := Alerts.new()
 var archive := Archive.new()
+var decoder := Decoder.new()
 # Explicit source collectors owned by station composition; no global registry.
 var _alert_sources: Dictionary = {}
 var electrical := Electrical.new()
@@ -2005,7 +2007,7 @@ const AUTHORED_SAVE_PREFIX := "meridian-authored-v1:"
 func save_scenario_id() -> String:
 	return AUTHORED_SAVE_PREFIX + _authored_scenario_digest if vhf_link != null else SAVE_SCENARIO_ID
 const SAVE_OWNER_KEYS := ["catalogue", "environment", "electrical", "electrical_diagnostics",
-	"communications", "external_world", "hf_link", "satellites", "network", "alerts", "archive", "logistics", "warehouse", "reclamation", "reclamation_transfer", "reclamation_return", "material_order", "emergency_material", "return_material", "material_assignments", "repair_jobs", "recovered_contact", "dock_scrap", "delivery_scrap", "rcl_investigation"]
+	"communications", "external_world", "hf_link", "satellites", "network", "alerts", "archive", "decoder", "logistics", "warehouse", "reclamation", "reclamation_transfer", "reclamation_return", "material_order", "emergency_material", "return_material", "material_assignments", "repair_jobs", "recovered_contact", "dock_scrap", "delivery_scrap", "rcl_investigation"]
 
 func _export_material_assignments() -> Dictionary:
 	var result := {}
@@ -2024,7 +2026,7 @@ func export_state() -> Dictionary:
 		"electrical": electrical.export_state(), "electrical_diagnostics": electrical_diagnostics.export_state(),
 		"communications": communications.export_state(), "external_world": external_world.export_state(),
 		"hf_link": hf_link.export_state(), "satellites": satellites.export_state(),
-		"network": network.export_state(), "alerts": alerts.export_state(), "archive": archive.export_state(),
+		"network": network.export_state(), "alerts": alerts.export_state(), "archive": archive.export_state(), "decoder": decoder.export_state(),
 		"logistics": logistics.export_state(), "warehouse": warehouse.export_state(),
 		"reclamation": reclamation.export_state(), "reclamation_transfer": _reclamation_transfer.duplicate(),
 		"reclamation_return": _reclamation_return.duplicate(true), "material_order": material_order.export_state(), "emergency_material": emergency_material.export_state(), "return_material": return_material.export_state(), "material_assignments": _export_material_assignments(), "repair_jobs": repair_jobs.export_state(),
@@ -2088,6 +2090,8 @@ func restore_candidate(snapshot: Dictionary) -> String:
 	var now := scenario_seconds()
 	if not archive.restore_state(snapshot.archive, now):
 		return "INVALID LOCAL DATA ARCHIVE"
+	if not decoder.restore_state(snapshot.decoder, archive):
+		return "INVALID RECORD DECODER STATE"
 	if not environment.restore_state(snapshot.environment):
 		return "INVALID ENVIRONMENT"
 	if not electrical.restore_state(snapshot.electrical):

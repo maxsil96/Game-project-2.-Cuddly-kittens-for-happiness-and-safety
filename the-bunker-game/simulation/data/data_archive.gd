@@ -1,6 +1,7 @@
 extends RefCounted
 ## Local committed information only; no simulated transport or host filesystem.
 const SoftwareExamples = preload("res://simulation/data/software_examples.gd")
+const Decoder = preload("res://simulation/data/record_decoder.gd")
 const Examples = preload("res://simulation/data/archive_examples.gd")
 const Authored = preload("res://simulation/data/authored_documents.gd")
 const Narrative = preload("res://simulation/data/authored_narrative.gd")
@@ -57,10 +58,12 @@ func _valid_record(id: Variant, record: Variant, now: int) -> bool:
 		return false
 	if record.definition.is_empty():
 		# Reserve canonical authored identities for their actual revision.
-		return SoftwareExamples.find_id(id) < 0 and not Authored.DEFINITIONS.has(id) and not Narrative.DEFINITIONS.has(id) and not Narrative.MANUAL_TITLES.has(id) and _valid_generated(record.generated)
+		return SoftwareExamples.find_id(id) < 0 and not Decoder.INPUTS.has(id) and not Authored.DEFINITIONS.has(id) and not Narrative.DEFINITIONS.has(id) and not Narrative.MANUAL_TITLES.has(id) and _valid_generated(record.generated)
 	if id != record.definition or record.routine or not record.generated.is_empty():
 		return false
 	if record.sample:
+		if Decoder.INPUTS.has(id):
+			return record.source == Decoder.SOURCE and record.issued_at == record.received_at and record.valid_until == -1
 		if Narrative.DEFINITIONS.has(id):
 			return record.source == Narrative.PREVIEW_SOURCE and record.issued_at == record.received_at and record.valid_until == -1 and record.expires_at == -1
 		if SoftwareExamples.find_id(id) >= 0:
@@ -210,6 +213,8 @@ func provision_starting_library(now: int) -> int:
 	return ids.size()
 
 func _sample_definition(id: String) -> Dictionary:
+	if Decoder.INPUTS.has(id):
+		return Decoder.definition(id)
 	if Narrative.DEFINITIONS.has(id):
 		return Narrative.DEFINITIONS[id]
 	var index := SoftwareExamples.find_id(id)
@@ -255,6 +260,9 @@ func load_software_samples(now: int) -> int:
 	var added := 0
 	for data in SoftwareExamples.DATA:
 		if receive_authored(data.id,SoftwareExamples.SOURCE,now,now,true):
+			added += 1
+	for id in Decoder.INPUTS:
+		if receive_authored(id,Decoder.SOURCE,now,now,true):
 			added += 1
 	return added
 

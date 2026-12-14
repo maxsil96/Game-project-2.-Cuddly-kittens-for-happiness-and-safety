@@ -64,6 +64,7 @@ var _ram_rate := 1
 var _ram_button := Command.new()
 var _status_header: Control
 var _header_key: Array = []
+var _header_layout_key: Array = []
 var _receipt_queue: Array[String] = []
 var _receipt_playing := ""
 
@@ -195,6 +196,9 @@ func _header_rects() -> Array[Rect2]:
 
 func _layout_header() -> void:
 	var rects := _header_rects()
+	if rects == _header_layout_key:
+		return
+	_header_layout_key.assign(rects)
 	_ram_button.position = rects[1].position
 	_ram_button.size = rects[1].size
 	_status_header.queue_redraw()
@@ -317,9 +321,18 @@ func publish_firmware(rows: Array[Dictionary]) -> void:
 func publish_upload(reading: Dictionary, rate: int) -> void:
 	if reading == _ram and rate == _ram_rate:
 		return
+	var previous := _ram.duplicate()
+	var next := reading.duplicate()
+	previous.erase("elapsed")
+	next.erase("elapsed")
 	_ram = reading
 	_ram_rate = rate
-	_sync()
+	# Only the lift consumes elapsed/rate. Discrete owner transitions still
+	# update lamps, inspector, native command identities and header.
+	if previous == next:
+		_sync_lift(bank.slots)
+	else:
+		_sync()
 
 func _is_upload() -> bool:
 	return _selected >= 0 and _items[_selected].group == 0

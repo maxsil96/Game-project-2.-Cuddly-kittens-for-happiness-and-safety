@@ -43,6 +43,31 @@ var _external_upload := false
 var _station_position := 0.0
 var _station_limit := 0.0
 var _station_rate := 1.0
+# Ordered retained native surfaces. All share the bank's local coordinates;
+# only the moving parts use translations. No texture/render-target cache.
+var _bays_layer := Node2D.new()
+var _drive_layer := Node2D.new()
+var _media_layer := Node2D.new()
+var _arm_layer := Node2D.new()
+var _hub_layer := Node2D.new()
+var _canvas: CanvasItem
+var _static_key: Array = []
+var _bay_key: Array = []
+var _bay_activity: Array = []
+var _drive_key: Array = []
+var _media_key: Array = []
+var _arm_key: Array = []
+var _hub_key: Array = []
+var _drive_phase := "STANDBY"
+var _drive_caption := "AUTOMATIC"
+var _drive_segments := 0
+var _drive_media := false
+var _media_depth := 0.0
+var _arm_x := RETRACT
+var _arm_gap := 27.0
+var _arm_closed := false
+var _hub_y := DRIVE.y-13
+var _draw_revisions := {"static":0,"bays":0,"drive":0,"media":0,"arm":0,"hub":0}
 
 static func slot(index: int) -> Rect2:
 	return Rect2(7 + 150*(index % 2), 68 + 56*floori(index / 2.0), 145, 53)
@@ -67,10 +92,84 @@ func configure(id: String, item: int, visible_items: Array[int], group: int, pos
 	packages = catalogue
 	states = status
 	levels = lamps
-	queue_redraw()
+	_refresh_layers(true)
 
 func _ready() -> void:
+	for entry in [[_bays_layer,_draw_bays],[_drive_layer,_draw_drive_telemetry],[_media_layer,_draw_moving_media],[_arm_layer,_draw_arm],[_hub_layer,_draw_hub]]:
+		var layer: Node2D = entry[0]
+		add_child(layer)
+		layer.draw.connect(entry[1])
+	resized.connect(func() -> void: _refresh_layers(true))
 	set_process(false)
+	_refresh_layers(true)
+
+func _invalidate(layer: CanvasItem, name: String) -> void:
+	_draw_revisions[name] += 1
+	layer.queue_redraw()
+
+func _refresh_layers(catalogue_changed: bool = false) -> void:
+	if not is_node_ready() or counts.is_empty():
+		return
+	var fixed := [palette,size]
+	if fixed != _static_key:
+		_static_key = fixed
+		_invalidate(self,"static")
+	var visible := _visible_job()
+	var activity := [moving if visible else -1,reading if visible else false,visible and _position_time() < RELEASE]
+	if catalogue_changed or activity != _bay_activity:
+		_bay_activity = activity
+		# Compare the actual visible bay fields, not mutable input-array
+		# identities. Off-page inventory changes do not replace this list.
+		var next_bays: Array = [palette,category,page,counts.duplicate(),activity]
+		for item in slots:
+			next_bays.append([item,item == selected,packages[item].short_name,packages[item].rev,states[item],levels[item]])
+		if next_bays != _bay_key:
+			_bay_key = next_bays
+			_invalidate(_bays_layer,"bays")
+	var drive := _drive_reading()
+	if drive != _drive_key:
+		_drive_key = drive
+		_drive_phase = drive[1]
+		_drive_caption = drive[2]
+		_drive_segments = drive[3]
+		_drive_media = drive[4]
+		_invalidate(_drive_layer,"drive")
+	# Preserve the original rounded pose and exact painter order. Translate
+	# retained media/jaw/hub vertically rather than rebuilding on travel.
+	var tip := Vector2(RETRACT,DRIVE.y-13)
+	var grip := 0.0
+	var depth := 0.0
+	var media := Vector2.ZERO
+	if visible:
+		var motion := pose(bay_index,_position_time())
+		tip = motion.tip
+		grip = motion.grip
+		depth = motion.depth
+		media = motion.media
+		tip.y += roundf(8*depth)
+	_media_layer.visible = visible
+	if visible:
+		_media_layer.position = media
+		var next_media := [palette,roundf(8*depth)]
+		if next_media != _media_key:
+			_media_key = next_media
+			_media_depth = depth
+			_invalidate(_media_layer,"media")
+	var next_arm := [palette,tip.x,27-roundf(6*grip),grip > 0.5]
+	_arm_layer.position = Vector2(0,tip.y)
+	if next_arm != _arm_key:
+		_arm_key = next_arm
+		_arm_x = tip.x
+		_arm_gap = next_arm[2]
+		_arm_closed = next_arm[3]
+		_invalidate(_arm_layer,"arm")
+	_hub_layer.position = Vector2(0,tip.y)
+	# The original hub's indicator angle depends on y; preserve it exactly.
+	var next_hub := [palette,tip.y,grip > 0.5]
+	if next_hub != _hub_key:
+		_hub_key = next_hub
+		_hub_y = tip.y
+		_invalidate(_hub_layer,"hub")
 
 func play(item: int, to_ram: bool) -> void:
 	if moving >= 0 or not slots.has(item):
@@ -80,7 +179,7 @@ func play(item: int, to_ram: bool) -> void:
 	reading = to_ram
 	elapsed = 0.0
 	set_process(true)
-	queue_redraw()
+	_refresh_layers()
 
 func present_upload(item: int, station_elapsed: int, copy_seconds: int, cycle_seconds: int, rate: int) -> void:
 	if item < 0 or item >= packages.size() or station_elapsed >= cycle_seconds:
@@ -103,7 +202,7 @@ func present_upload(item: int, station_elapsed: int, copy_seconds: int, cycle_se
 	_copy_seconds = copy_seconds
 	_cycle_seconds = cycle_seconds
 	set_process(true)
-	queue_redraw()
+	_refresh_layers()
 
 var _copy_seconds := 6
 var _cycle_seconds := 10
@@ -121,7 +220,7 @@ func stop() -> void:
 	moving = -1
 	reading = false
 	set_process(false)
-	queue_redraw()
+	_refresh_layers()
 
 func _process(delta: float) -> void:
 	if _external_upload:
@@ -129,7 +228,7 @@ func _process(delta: float) -> void:
 		if next != _station_position:
 			_station_position = next
 			elapsed = _upload_curve(next,_copy_seconds,_cycle_seconds)
-			queue_redraw()
+			_refresh_layers()
 		return
 	var previous := elapsed
 	elapsed += delta
@@ -139,7 +238,7 @@ func _process(delta: float) -> void:
 		stop()
 		parked.emit()
 	else:
-		queue_redraw()
+		_refresh_layers()
 
 func _position_time() -> float:
 	if reading:
@@ -150,10 +249,10 @@ func _c(role: String) -> Color:
 	return P.color(palette,role)
 
 func _rect(x: float, y: float, w: float, h: float, role: String) -> void:
-	draw_rect(Rect2(x,y,w,h),_c(role))
+	_canvas.draw_rect(Rect2(x,y,w,h),_c(role))
 
 func _text(x: float, y: float, label: String, role := "text", fs := 11) -> void:
-	draw_string(P.technical_font(),Vector2(x,y),label,HORIZONTAL_ALIGNMENT_LEFT,-1,fs,_c(role))
+	_canvas.draw_string(P.technical_font(),Vector2(x,y),label,HORIZONTAL_ALIGNMENT_LEFT,-1,fs,_c(role))
 
 # The inset lens is distinct from the selection edge. A split lens shows
 # the fraction of drive targets that already have the package revision.
@@ -174,7 +273,7 @@ func _header() -> void:
 		var rect := tab(i)
 		var x := rect.position.x
 		var active := i == category
-		draw_rect(rect,_c("active_bg" if active else "background"))
+		_canvas.draw_rect(rect,_c("active_bg" if active else "background"))
 		_text(x+10,25,CATEGORIES[i],"text_bright" if active else "text",12)
 		_text(x+89,25,"%02d" % counts[i],"accent" if active else "muted",11)
 		if active:
@@ -196,14 +295,14 @@ func _header() -> void:
 	for next in [false,true]:
 		var button := arrow(next)
 		var enabled := page+1 < total if next else page > 0
-		draw_rect(button,_c("panel_alt" if enabled else "panel"))
+		_canvas.draw_rect(button,_c("panel_alt" if enabled else "panel"))
 		_text(button.position.x+17,56,">" if next else "<","accent" if enabled else "border",15)
 
 func _draw() -> void:
 	if counts.is_empty():
 		return
+	_canvas = self
 	draw_rect(Rect2(Vector2.ZERO,size),Recess.fascia_ink(palette))
-	_header()
 	Recess.draw_recess(self,Rect2(308,66,47,353),palette,3,true)
 	for x in [321,339]:
 		_rect(x,71,4,341,"border")
@@ -214,24 +313,29 @@ func _draw() -> void:
 			_rect(x-1,y-1,6,3,"background")
 	for y in range(75,410,8):
 		_rect(328,y,7 if y % 32 == 11 else 4,1,"border")
+	_draw_drive_housing()
+
+func _draw_bays() -> void:
+	if counts.is_empty():
+		return
+	_canvas = _bays_layer
+	_header()
 	for n in PAGE_SIZE:
 		_bay(n)
-	_drive()
-	_carriage()
 
 func _bay(n: int) -> void:
 	var face := slot(n)
 	var x := face.position.x
 	var y := face.position.y
-	draw_rect(face,_c("background"))
+	_canvas.draw_rect(face,_c("background"))
 	if n >= slots.size():
-		draw_rect(face.grow(-2),_c("panel"))
+		_canvas.draw_rect(face.grow(-2),_c("panel"))
 		_rect(x+49,y+42,46,3,"background")
 		return
 	var i := slots[n]
 	var active := i == selected
 	var edge := "accent" if active else "border"
-	draw_rect(face.grow(-2),_c("active_bg" if active else "panel_alt"))
+	_canvas.draw_rect(face.grow(-2),_c("active_bg" if active else "panel_alt"))
 	_rect(x+3,y+2,139,1,"accent" if active else "border_bright")
 	_rect(x+3,y+50,139,1,"border")
 	if active:
@@ -263,8 +367,7 @@ func _throat(center: Vector2, edge: String) -> void:
 	for dx in [-30,28]:
 		_rect(center.x+dx,center.y-4,2,8,edge)
 
-func _drive() -> void:
-	Recess.draw_recess(self,Rect2(5,350,300,69),palette,3,true)
+func _drive_reading() -> Array:
 	var phase := "STANDBY"
 	var caption := "AUTOMATIC"
 	var progress := 0.0
@@ -278,17 +381,26 @@ func _drive() -> void:
 			phase = "WRITE" if elapsed < IO_TIME else ("SORT" if _position_time() < RELEASE else "RETURN")
 			progress = minf(elapsed/IO_TIME,1.0)
 			caption = "%s  >  %s" % [data.source,data.code]
-	_text(14,370,"DRIVE  /  "+phase,"text_bright",11)
-	_text(14,389,caption,"text",11)
-	for i in 20:
-		_rect(14+i*8,400,6,5,"accent" if i < progress*20 else "border")
+	return [palette,phase,caption,ceili(progress*20),moving >= 0 and not _visible_job() and phase in ["WRITE","READ"]]
+
+func _draw_drive_housing() -> void:
+	Recess.draw_recess(self,Rect2(5,350,300,69),palette,3,true)
 	_rect(184,360,112,49,"panel_alt")
 	_rect(185,361,110,1,"border_bright")
 	_text(192,375,"R / W","muted",10)
 	_throat(DRIVE,"border_bright")
 	_rect(224,402,32,2,"border")
-	_rect(227,370,23,3,"accent" if phase in ["WRITE","READ"] else "border")
-	if moving >= 0 and not _visible_job() and phase in ["WRITE","READ"]:
+
+func _draw_drive_telemetry() -> void:
+	if counts.is_empty():
+		return
+	_canvas = _drive_layer
+	_text(14,370,"DRIVE  /  "+_drive_phase,"text_bright",11)
+	_text(14,389,_drive_caption,"text",11)
+	for i in 20:
+		_rect(14+i*8,400,6,5,"accent" if i < _drive_segments else "border")
+	_rect(227,370,23,3,"accent" if _drive_phase in ["WRITE","READ"] else "border")
+	if _drive_media:
 		_cassette(DRIVE,0.0,"accent")
 
 func _visible_job() -> bool:
@@ -330,20 +442,22 @@ func _cassette(center: Vector2, depth: float, edge: String) -> void:
 	for dx in range(-10,12,4):
 		_rect(x+dx,y+extension-1,2,2,edge)
 
-func _carriage() -> void:
-	var tip := Vector2(RETRACT,DRIVE.y-13)
-	var grip := 0.0
-	if _visible_job():
-		var motion := pose(bay_index,_position_time())
-		tip = motion.tip
-		grip = motion.grip
-		_cassette(motion.media,motion.depth,"accent")
-		tip.y += roundf(8*motion.depth)
-	var y := tip.y
+func _draw_moving_media() -> void:
+	if counts.is_empty():
+		return
+	_canvas = _media_layer
+	_cassette(Vector2.ZERO,_media_depth,"accent")
+
+func _draw_arm() -> void:
+	if counts.is_empty():
+		return
+	_canvas = _arm_layer
+	var tip := Vector2(_arm_x,0)
+	var y := 0.0
 	# Nested box sections run from the lift to the gripper. The hub
 	# overlaps the last sleeve. Fingers travel with the exposed pull.
-	var gap := 27-roundf(6*grip)
-	var clamp_ink := "accent" if grip > 0.5 else "border_bright"
+	var gap := _arm_gap
+	var clamp_ink := "accent" if _arm_closed else "border_bright"
 	var end := tip.x+gap
 	for stage in 3:
 		var x := roundf(lerpf(end,RAIL,float(stage)/3))
@@ -365,9 +479,13 @@ func _carriage() -> void:
 		_rect(finger-1 if side < 0 else finger-3,y+3,5,2,clamp_ink)
 		_rect(finger-2,y-9,4,3,"border_bright")
 		_rect(finger-1,y-8,2,1,"background")
-	_hub(y,grip > 0.5)
 
-func _hub(y: float, closed: bool) -> void:
+func _draw_hub() -> void:
+	if counts.is_empty():
+		return
+	_canvas = _hub_layer
+	var y := 0.0
+	var closed := _arm_closed
 	for x in [319,337]:
 		_rect(x,y-19,9,38,"background")
 		_rect(x+1,y-18,7,36,"border")
@@ -378,9 +496,9 @@ func _hub(y: float, closed: bool) -> void:
 	for dx in [-11,11]:
 		for dy in [-9,9]:
 			_rect(RAIL+dx-1,y+dy-1,3,3,"border_bright")
-	draw_circle(Vector2(RAIL,y),9,_c("background"))
-	draw_circle(Vector2(RAIL,y),7,_c("border_bright"),false,1.5)
-	var axis := Vector2.from_angle((y-DRIVE.y)/9.0)*5
-	draw_line(Vector2(RAIL,y)-axis,Vector2(RAIL,y)+axis,_c("border_bright"),2)
-	draw_circle(Vector2(RAIL,y),2,_c("accent" if closed else "muted"))
+	_canvas.draw_circle(Vector2(RAIL,y),9,_c("background"))
+	_canvas.draw_circle(Vector2(RAIL,y),7,_c("border_bright"),false,1.5)
+	var axis := Vector2.from_angle((_hub_y-DRIVE.y)/9.0)*5
+	_canvas.draw_line(Vector2(RAIL,y)-axis,Vector2(RAIL,y)+axis,_c("border_bright"),2)
+	_canvas.draw_circle(Vector2(RAIL,y),2,_c("accent" if closed else "muted"))
 	_rect(327,y+10,10,2,"accent" if closed else "border")

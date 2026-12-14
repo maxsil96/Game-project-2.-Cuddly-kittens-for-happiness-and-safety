@@ -9966,6 +9966,17 @@ func _test_software_transfer() -> void:
 	var before_publish: float = body.bank.elapsed
 	body.bank.present_upload(body.bank.moving,1,6,10,1)
 	check(is_equal_approx(body.bank.elapsed,before_publish),"Whole-second publication preserves continuous lift pose")
+	var generations: Dictionary = body.bank._draw_revisions.duplicate()
+	var header_key: Array = body._header_layout_key.duplicate()
+	var presentation_changes := [0]
+	body.changed.connect(func() -> void: presentation_changes[0] += 1)
+	var update: Dictionary = body._ram.duplicate()
+	update.elapsed = 1
+	body.publish_upload(update,1)
+	check(presentation_changes[0] == 0 and body._header_layout_key == header_key,"Elapsed-only publication does not rebuild inspector or header")
+	for frame in 5:
+		body.bank._process(0.02)
+	check(body.bank._draw_revisions.static == generations.static and body.bank._draw_revisions.bays == generations.bays,"Motion-only frames retain rail and all bays")
 	var source_index: int = body.bank.moving
 	check(body._items[source_index].id == exact and body.bank.bay_index == 1,"Lift captures exact source slot")
 	_tap_button_signals(body._tabs[2])

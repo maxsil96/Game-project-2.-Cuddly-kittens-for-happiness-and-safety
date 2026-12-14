@@ -9881,6 +9881,35 @@ func _test_software_bank() -> void:
 		app._dispatch(5)
 		body = app._archive_page._software
 		check(body.selection() == "sample.bank.dsc.v1" and body.bank.levels[body.bank.slots[firmware_slot]] == 0.5 and not body.confirming(),"Firmware target context and actual lamp survive workspace switch")
+	_tap_button_signals(body._tabs[2])
+	var decoder_slot: int = -1
+	for i in body.bank.slots.size():
+		if body._items[body.bank.slots[i]].id == "sample.bank.dec.v1":
+			decoder_slot = i
+	check(decoder_slot >= 0,"Decoder cassette present")
+	if decoder_slot >= 0:
+		_tap_button_signals(body._bays[decoder_slot])
+		check(body._flash.text == "INSTALL" and not body._flash.disabled,"Stored tool supports explicit installation")
+		_tap_button_signals(body._flash)
+		check(body._flash.text == "OPEN TOOL" and body.bank.levels[body.bank.slots[decoder_slot]] == 1.0,"Installed decoder lamp reflects owner")
+		_tap_button_signals(body._flash)
+		check(body._decoder_open and body._flash.disabled and body._targets[0].visible and body._keys[1].visible,"Tool requires explicit input and key")
+		_tap_button_signals(body._targets[0])
+		_tap_button_signals(body._keys[1])
+		_tap_button_signals(body._flash)
+		check(not body._decoder.inputs[0].decoded and body._feedback.contains("REJECTED"),"Wrong key leaves record sealed")
+		_tap_button_signals(body._keys[0])
+		_tap_button_signals(body._flash)
+		check(body._decoder.inputs[0].decoded and body._flash.disabled,"Successful decode exposes actual output")
+		_right_click()
+		check(app.page == "data_software" and not body._decoder_open,"BACK returns from tool to software inspector")
+		_tap_button_signals(body._remove)
+		check(body.confirming() and body._flash.text == "CONFIRM REMOVE","Removal requires review")
+		_right_click()
+		check(body._decoder.installed and not body.confirming(),"Cancel preserves installed tool")
+		_tap_button_signals(body._remove)
+		_tap_button_signals(body._flash)
+		check(not body._decoder.installed and body._decoder.inputs[0].decoded and body.bank.levels[body.bank.slots[decoder_slot]] == 0.0,"Removal extinguishes lamp without deleting result")
 	app.queue_free()
 	await process_frame
 

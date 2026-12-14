@@ -894,6 +894,7 @@ func _render_page() -> void:
 		_archive_page.slots_changed.connect(_update_data_slots)
 		if page == "data_software":
 			_archive_page._software.flash_requested.connect(_flash_data_firmware.bind(_archive_page))
+			_archive_page._software.decoder_requested.connect(_command_data_decoder.bind(_archive_page))
 		_refresh_archive()
 		_update_data_slots()
 		_update_status()
@@ -1503,6 +1504,8 @@ func _service_recovery_command(action: String, target: String, confirmed: bool, 
 	source.command_feedback(station_session.logistics_command(action, target, confirmed))
 
 func _navigate_parent() -> void:
+	if page == "data_software" and is_instance_valid(_archive_page) and _archive_page._software.close_tool():
+		return
 	if page == "data" and is_instance_valid(_archive_page) and _archive_page.close_binder():
 		return
 	if page == "distribution" and not _distribution_target.is_empty():
@@ -1538,10 +1541,18 @@ func _refresh_archive() -> void:
 		# Two local controller readings, only while this workspace exists.
 		# No archive scan or redraw on unchanged equipment publications.
 		_archive_page._software.publish_firmware(station_session.state.software_firmware_reading(_archive_page._software.FIRMWARE_PACKAGE))
+		_archive_page._software.publish_decoder(station_session.state.decoder.readings(archive))
 		return
 	if _archive_page.revision != archive.revision:
 		var content: Dictionary = archive.record(_archive_page.viewer_id) if not _archive_page.viewer_id.is_empty() else {}
 		_archive_page.refresh(archive.index_readings(), archive.revision, content)
+
+func _command_data_decoder(action: String, input: String, key: String, source: DataPage) -> void:
+	if page != "data_software" or source != _archive_page or source.software_selection != source._software.DECODER_PACKAGE:
+		return
+	var result := station_session.software_decoder_command(action,input,key)
+	source._software.set_firmware_feedback(String(result.message))
+	_refresh_archive()
 
 func _flash_data_firmware(package: String, target: String, source: DataPage) -> void:
 	if page != "data_software" or source != _archive_page or package != source.software_selection:

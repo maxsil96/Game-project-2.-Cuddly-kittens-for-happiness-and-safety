@@ -83,6 +83,44 @@ func open_archive_record(id: String) -> bool:
 		_publish_readings()
 	return true
 
+# The UI supplies the exact retained package and target, never a slot index.
+func software_firmware_command(package: String, target: String) -> Dictionary:
+	if _config_paused:
+		return {"accepted": false, "message": "STATION PAUSED"}
+	var reason := state.software_firmware_blocker(package, target)
+	if not reason.is_empty():
+		return {"accepted": false, "message": reason}
+	if not state.flash_software_firmware(package, target):
+		return {"accepted": false, "message": "FIRMWARE COMMAND REJECTED"}
+	_publish_readings()
+	return {"accepted": true, "message": "IMAGE COMMITTED / CONTROLLER POST STARTED"}
+
+# The installed local operator utility executes synchronously on validated
+# immutable sample inputs. No modeled power consumer or extra clock.
+func software_decoder_command(action: String, id: String = "", key: String = "") -> Dictionary:
+	if _config_paused:
+		return {"accepted": false, "message": "STATION PAUSED"}
+	var result := state.decoder.command(action,id,key,state.archive)
+	if result.accepted:
+		_publish_readings()
+	return result
+
+# The exact archive source is the command identity. Neither command
+# changes transport, possession, unread state, or installed capabilities.
+func software_upload_command(action: String, id: String) -> Dictionary:
+	if _config_paused:
+		return {"accepted": false, "message": "STATION PAUSED"}
+	var accepted := false
+	var now := state.scenario_seconds()
+	match action:
+		"stage":
+			accepted = state.archive.stage_upload(id,now)
+		"clear":
+			accepted = state.archive.clear_upload(id,now)
+	if accepted:
+		_publish_readings()
+	return {"accepted": accepted, "message": ("COPY CYCLE COMMITTED" if action == "stage" else "UPLOAD RAM CLEARED") if accepted else "UPLOAD RAM COMMAND REJECTED"}
+
 # Explicit paused developer fault injection. Mutates the current test/live
 # station deliberately; it never creates received physical evidence.
 func debug_weld_tie() -> bool:
@@ -99,6 +137,14 @@ func load_archive_narrative_preview() -> int:
 	if not _config_paused:
 		return 0
 	var added := state.archive.load_narrative_preview(state.scenario_seconds())
+	if added > 0:
+		_publish_readings()
+	return added
+
+func load_software_samples() -> int:
+	if not _config_paused:
+		return 0
+	var added := state.archive.load_software_samples(state.scenario_seconds())
 	if added > 0:
 		_publish_readings()
 	return added

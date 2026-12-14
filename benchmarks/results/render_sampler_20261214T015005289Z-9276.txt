@@ -1,0 +1,17 @@
+﻿Windows render comparison / complete=True / shared tier=Software / backend status=not_requested / thread status=not_requested
+Baseline 597d3ac650521d5d7808495a004485090319b83f
+Candidate d4f6c3125e805f2b9f9d105dd9d28e17b2203da1
+GPU counter source: none
+baseline SOFTWARE idle 1x repeat=1: 70,09 FPS / p50 14,02 ms / p95 15,76 ms / p99 22,47 ms / draws 221,0 / active frames 0 / cycles 0
+baseline SOFTWARE stage 1x repeat=1: 41,84 FPS / p50 22,30 ms / p95 34,50 ms / p99 42,71 ms / draws 221,0 / active frames 335 / cycles 1
+baseline SOFTWARE stage 5x repeat=1: 39,59 FPS / p50 21,93 ms / p95 43,19 ms / p99 44,42 ms / draws 221,0 / active frames 317 / cycles 5
+baseline SOFTWARE idle 1x repeat=2: 62,34 FPS / p50 15,55 ms / p95 18,70 ms / p99 26,56 ms / draws 221,0 / active frames 0 / cycles 0
+candidate SOFTWARE idle 1x repeat=1: 67,74 FPS / p50 14,40 ms / p95 16,60 ms / p99 22,82 ms / draws 222,0 / active frames 0 / cycles 0
+candidate SOFTWARE stage 1x repeat=1: 56,82 FPS / p50 16,14 ms / p95 21,76 ms / p99 29,37 ms / draws 222,0 / active frames 455 / cycles 1
+candidate SOFTWARE stage 5x repeat=1: 52,51 FPS / p50 18,74 ms / p95 29,90 ms / p99 38,93 ms / draws 222,0 / active frames 421 / cycles 5
+candidate SOFTWARE idle 1x repeat=2: 62,95 FPS / p50 15,69 ms / p95 17,20 ms / p99 26,01 ms / draws 222,0 / active frames 0 / cycles 0
+Matched case changes (candidate minus baseline, descriptive only):
+data_software 1x frozen=False repeat=1: FPS -2,35, p50 +0,38 ms, draws +1,0
+data_software 1x frozen=False repeat=1: FPS +14,98, p50 -6,16 ms, draws +1,0
+data_software 5x frozen=False repeat=1: FPS +12,92, p50 -3,19 ms, draws +1,0
+data_software 1x frozen=False repeat=2: FPS +0,62, p50 +0,14 ms, draws +1,0

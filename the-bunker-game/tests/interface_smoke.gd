@@ -226,6 +226,8 @@ func _run() -> void:
 	await _test_save_load_interface()
 	await _test_main_layout()
 	await _test_data_archive_interface()
+	await _test_software_bank()
+	await _test_software_transfer()
 	await _test_data_narrative_preview()
 	await _test_data_presentation_retention()
 	await _test_archive_media_playback()
@@ -9685,6 +9687,18 @@ func _test_data_archive_layout() -> void:
 			_check_data_fixed_geometry(reader, shell, fixed_geometry, "Collapsed media reader")
 			shell.content.remove_child(reader)
 			reader.free()
+			var software := DataAlignmentPage.new(palette,{},"",true)
+			software.size_flags_vertical = Control.SIZE_EXPAND_FILL
+			shell.content.add_child(software)
+			software.refresh(state.archive.software_readings(),state.archive.revision)
+			await process_frame
+			await process_frame
+			var body := software._software
+			check(body.bank.palette == palette and workspace.encloses(body.get_global_rect()) and body.get_global_rect().encloses(body.bank.get_global_rect()) and body.get_global_rect().encloses(body._record.get_global_rect()),"Software bank and native command fit the reserved workspace")
+			check(body._items.size() == 1 and body.selection() == "sample.software.v1","Narrative descriptions do not create a cassette")
+			check(software._archive_header.get_global_rect().encloses(body._ram_button.get_global_rect()) and not software._workspace_buttons["SOFTWARE"].get_global_rect().intersects(body._ram_button.get_global_rect()),"Recessed RAM shortcut stays in DATA header, clear of native selectors")
+			shell.content.remove_child(software)
+			software.free()
 	shell.queue_free()
 	await process_frame
 
@@ -9796,6 +9810,213 @@ func _test_data_narrative_preview() -> void:
 	app.queue_free()
 	await process_frame
 
+func _test_software_bank() -> void:
+	var app = Scene.instantiate()
+	app.station_session = Session.new(TimingFixture.new())
+	app.station_session.set_physics_process(false)
+	root.add_child(app)
+	await process_frame
+	app._dispatch(6)
+	app._open_debug_view()
+	app._configuration_action("test_software")
+	await process_frame
+	await process_frame
+	var body = app._archive_page._software
+	var archive = app.station_session.state.archive
+	check(app.page == "data_software" and body.bank.counts == [12,4,2] and body.bank.slots.size() == 10,"Explicit package samples open the populated bank")
+	var before: Dictionary = app.station_session.state.export_state()
+	var held: Button = body._record
+	held.button_down.emit()
+	_tap_button_signals(body._arrows[1])
+	held.button_up.emit()
+	held.pressed.emit()
+	check(app.page == "data_software" and body.bank.slots.size() == 2 and not body._bays[2].visible and body._arrows[1].disabled,"A held read cannot follow a new page or target a vacant slot")
+	_tap_button_signals(body._bays[1])
+	var exact: String = body.selection()
+	_tap_button_signals(body._tabs[2])
+	check(body.bank.category == 2 and body._record.visible and not body._arrows[0].visible,"Single-page tool collection has no paging commands")
+	app._dispatch(0)
+	app._dispatch(5)
+	body = app._archive_page._software
+	check(body.bank.category == 2,"Tool selection survives a subsystem switch")
+	_tap_button_signals(body._tabs[0])
+	check(body.selection() == exact and body.bank.page == 1 and app.station_session.state.export_state() == before,"Browsing and returning to a category preserve exact selection without a read")
+	_tap_button_signals(body._record)
+	check(app.page == "data_record" and app._archive_page.viewer_id == exact and archive.record(exact).read and archive.unread_count() == 19,"VIEW RECORD uses the existing archive read transition")
+	app._archive_page._workspace_buttons["SOFTWARE"].pressed.emit()
+	check(app._archive_page.software_selection == exact and app._archive_page._software.bank.page == 1,"Returning from the reader restores the source cassette")
+	_right_click()
+	check(app.page == "data" and app._archive_page.library_id == exact,"Software BACK returns to the selected archive index")
+	app._archive_page._workspace_buttons["SOFTWARE"].pressed.emit()
+	body = app._archive_page._software
+	_tap_button_signals(body._tabs[1])
+	var firmware_slot: int = -1
+	for i in body.bank.slots.size():
+		if body._items[body.bank.slots[i]].id == "sample.bank.dsc.v1":
+			firmware_slot = i
+	check(firmware_slot >= 0,"DSC retained in station bank")
+	if firmware_slot >= 0:
+		_tap_button_signals(body._bays[firmware_slot])
+		check(body._flash.visible and body._flash.disabled and body._targets[1].visible,"Firmware requires explicit target selection")
+		_tap_button_signals(body._targets[1])
+		check(not body._flash.disabled,"Powered idle SAT-02 is eligible")
+		var before_flash: Dictionary = app.station_session.state.export_state()
+		_tap_button_signals(body._flash)
+		check(body.confirming() and app.shell.buttons[7].command == "CANCEL" and app.station_session.state.export_state() == before_flash,"FLASH opens exact confirmation without committing")
+		_right_click()
+		check(app.page == "data_software" and not body.confirming() and app.station_session.state.export_state() == before_flash,"Right-click cancels in place")
+		_tap_button_signals(body._flash)
+		body._flash.button_down.emit()
+		_tap_button_signals(body._tabs[2])
+		body._flash.button_up.emit()
+		body._flash.pressed.emit()
+		check(not body.confirming() and app.station_session.state.export_state() == before_flash,"Held confirmation cannot flash after category change")
+		_tap_button_signals(body._tabs[1])
+		_tap_button_signals(body._flash)
+		_tap_button_signals(body._flash)
+		var firmware_index: int = body.bank.slots[firmware_slot]
+		check(body.bank.levels[firmware_index] == 0.5 and body.bank.states[firmware_index] == "1/2 INSTALLED","Commit lights half the DSC lens immediately")
+		check(body._firmware_rows[1].operation_state == "INITIALIZING" and body._flash.disabled,"Live POST status and duplicate protection without archive revision")
+		app.station_session.advance(13.0)
+		check(body._firmware_rows[1].ready and body.bank.levels[firmware_index] == 0.5,"Owner publication updates readiness independently of the archive")
+		app._dispatch(0)
+		app._dispatch(5)
+		body = app._archive_page._software
+		check(body.selection() == "sample.bank.dsc.v1" and body.bank.levels[body.bank.slots[firmware_slot]] == 0.5 and not body.confirming(),"Firmware target context and actual lamp survive workspace switch")
+	_tap_button_signals(body._tabs[2])
+	var decoder_slot: int = -1
+	for i in body.bank.slots.size():
+		if body._items[body.bank.slots[i]].id == "sample.bank.dec.v1":
+			decoder_slot = i
+	check(decoder_slot >= 0,"Decoder cassette present")
+	if decoder_slot >= 0:
+		_tap_button_signals(body._bays[decoder_slot])
+		check(body._flash.text == "INSTALL" and not body._flash.disabled,"Stored tool supports explicit installation")
+		await process_frame
+		await process_frame
+		var bay_center: Vector2 = body._bays[decoder_slot].get_global_rect().get_center()
+		_comms_click(bay_center)
+		_comms_click(bay_center,true)
+		check(not body._decoder_open and not body._decoder.installed,"Double-click never installs a stored tool")
+		_tap_button_signals(body._flash)
+		check(body._flash.text == "OPEN TOOL" and body.bank.levels[body.bank.slots[decoder_slot]] == 1.0,"Installed decoder lamp reflects owner")
+		_comms_click(bay_center)
+		_comms_click(bay_center,true)
+		check(body._decoder_open,"Double-click launches an installed decoder")
+		_right_click()
+		_tap_button_signals(body._flash)
+		check(body._decoder_open and body._flash.disabled and body._select_input.visible and body._select_key.visible and not body._targets[0].visible,"Tool requires explicit input and key through dedicated selectors")
+		var before_selection: Dictionary = archive.export_state()
+		_tap_button_signals(body._select_input)
+		check(body._decoder_picker == "input" and not body._flash.visible and body._targets[0].visible and app.shell.buttons[7].command == "CANCEL","Input selector replaces tool workspace and binds CANCEL")
+		_right_click()
+		check(body._decoder_open and body._decoder_picker.is_empty() and body._input_id.is_empty() and archive.export_state() == before_selection,"Cancelling picker preserves previous selection and source")
+		_tap_button_signals(body._select_input)
+		_tap_button_signals(body._targets[0])
+		check(body._decoder_picker.is_empty() and body._input_id == "sample.decoder.traverse.v1" and body._flash.disabled,"Choosing record returns to tool without implicit key")
+		_tap_button_signals(body._select_key)
+		_tap_button_signals(body._keys[1])
+		check(body._decoder_picker.is_empty() and not body._flash.disabled,"Key selection returns to processing view")
+		_tap_button_signals(body._flash)
+		check(not body._decoder.inputs[0].decoded and body._feedback.contains("REJECTED"),"Wrong key leaves record sealed")
+		_tap_button_signals(body._select_key)
+		_right_click()
+		check(body._key_id == "survey" and body._decoder_open,"Cancel preserves selected key")
+		_tap_button_signals(body._select_key)
+		_tap_button_signals(body._keys[0])
+		_tap_button_signals(body._flash)
+		check(body._decoder.inputs[0].decoded and body._flash.disabled,"Successful decode exposes actual output")
+		app._dispatch(0)
+		app._dispatch(5)
+		body = app._archive_page._software
+		check(body._decoder_open and body._decoder_picker.is_empty() and body._input_id == "sample.decoder.traverse.v1" and body._key_id == "winter","Utility restores valid committed presentation context after subsystem switch")
+		_right_click()
+		check(app.page == "data_software" and not body._decoder_open,"BACK returns from tool to software inspector")
+		_tap_button_signals(body._remove)
+		check(body.confirming() and body._flash.text == "CONFIRM REMOVE","Removal requires review")
+		_right_click()
+		check(body._decoder.installed and not body.confirming(),"Cancel preserves installed tool")
+		_tap_button_signals(body._remove)
+		_tap_button_signals(body._flash)
+		check(not body._decoder.installed and body._decoder.inputs[0].decoded and body.bank.levels[body.bank.slots[decoder_slot]] == 0.0,"Removal extinguishes lamp without deleting result")
+	app.queue_free()
+	await process_frame
+
+func _test_software_transfer() -> void:
+	var app = Scene.instantiate()
+	app.station_session = Session.new(TimingFixture.new())
+	app.station_session.set_physics_process(false)
+	root.add_child(app)
+	await process_frame
+	app._dispatch(6)
+	app._open_debug_view()
+	app._configuration_action("test_software")
+	await process_frame
+	await process_frame
+	var body = app._archive_page._software
+	var archive = app.station_session.state.archive
+	var before: Dictionary = archive.export_state()
+	_tap_button_signals(body._arrows[1])
+	_tap_button_signals(body._bays[1])
+	var exact: String = body.selection()
+	check(body._flash.text == "STAGE UPLOAD" and body._ram_button.disabled,"Empty RAM has explicit stage action")
+	_tap_button_signals(body._flash)
+	check(body.bank.externally_driven() and body.bank.moving >= 0 and body._flash.disabled and not body._ram.staged,"Stage starts actual lift without lighting staged lamp")
+	body.bank._process(0.25)
+	var before_publish: float = body.bank.elapsed
+	body.bank.present_upload(body.bank.moving,1,6,10,1)
+	check(is_equal_approx(body.bank.elapsed,before_publish),"Whole-second publication preserves continuous lift pose")
+	var generations: Dictionary = body.bank._draw_revisions.duplicate()
+	var header_key: Array = body._header_layout_key.duplicate()
+	var presentation_changes := [0]
+	body.changed.connect(func() -> void: presentation_changes[0] += 1)
+	var update: Dictionary = body._ram.duplicate()
+	update.elapsed = 1
+	body.publish_upload(update,1)
+	check(presentation_changes[0] == 0 and body._header_layout_key == header_key,"Elapsed-only publication does not rebuild inspector or header")
+	for frame in 5:
+		body.bank._process(0.02)
+	check(body.bank._draw_revisions.static == generations.static and body.bank._draw_revisions.bays == generations.bays,"Motion-only frames retain rail and all bays")
+	var source_index: int = body.bank.moving
+	check(body._items[source_index].id == exact and body.bank.bay_index == 1,"Lift captures exact source slot")
+	_tap_button_signals(body._tabs[2])
+	check(body.bank.externally_driven() and body.bank.bay_index == -1 and body._ram_button.text.contains("COPYING"),"Changing category never animates another cassette")
+	_tap_button_signals(body._ram_button)
+	check(body.selection() == exact and body.bank.page == 1 and body.bank.bay_index == 1,"RAM shortcut jumps to exact source and page")
+	app._dispatch(0)
+	app.station_session.advance(6.0)
+	app._dispatch(5)
+	body = app._archive_page._software
+	check(body._ram.staged and body._ram.busy and body.bank.levels[body.bank.slots[1]] == 1.0 and body.bank.externally_driven(),"Offscreen copy completes and return resumes at actual phase")
+	app.station_session.advance(4.0)
+	check(not body._ram.busy and body.bank.moving == -1 and body._flash.text == "CLEAR STAGE","Parked lift exposes clear")
+	_tap_button_signals(body._tabs[1])
+	check(body._ram_button.text.contains("STAGED"),"Named RAM visible across categories")
+	_tap_button_signals(body._ram_button)
+	check(body.selection() == exact and body.bank.page == 1,"Staged source jump restores exact page")
+	var held: Button = body._flash
+	held.button_down.emit()
+	_tap_button_signals(body._arrows[0])
+	held.button_up.emit()
+	held.pressed.emit()
+	check(body._ram.id == exact and body._flash.text == "VIEW STAGED","Held clear cannot follow a new page")
+	_tap_button_signals(body._flash)
+	_tap_button_signals(body._flash)
+	check(body._ram.is_empty() and archive.export_state() == before and body.bank.levels[body.bank.slots[1]] == 0.0,"Clear removes only RAM; archive unchanged")
+	# Trusted receipt fixture is deliberately not a commissioned live route.
+	var now: int = app.station_session.state.scenario_seconds()
+	var receipt := {"id":"fixture.software.receipt.v1","source":"WX-01","size":32000,"issued_at":0,"received_at":now}
+	check(archive.commit_remote_receipt(receipt,now),"Commit scoped incoming software fixture")
+	app._refresh_archive()
+	check(body.bank.moving >= 0 and not body.bank.reading and body._items[body.bank.moving].id == receipt.id,"New committed visible package animates from drive to bank")
+	var received: Dictionary = archive.export_state()
+	check(archive.commit_remote_receipt(receipt,now),"Duplicate receipt accepted idempotently")
+	app._refresh_archive()
+	body.bank._process(body.bank.DURATION+0.1)
+	check(body.bank.moving == -1 and archive.export_state() == received and body._receipt_queue.is_empty(),"Arrival animation completes without changing possession or replaying duplicates")
+	app.queue_free()
+	await process_frame
+
 func _test_data_archive_interface() -> void:
 	var app = Scene.instantiate()
 	app.station_session = Session.new(TimingFixture.new())
@@ -9814,7 +10035,7 @@ func _test_data_archive_interface() -> void:
 	app._archive_page._workspace_buttons["SOFTWARE"].pressed.emit()
 	await process_frame
 	await process_frame
-	check(app.page == "data_software" and app._archive_page.get_child_count() == 1 and app._archive_page.software_selection.is_empty(), "No fabricated installed entries or placeholder body")
+	check(app.page == "data_software" and app._archive_page._software.bank.slots.is_empty() and app._archive_page.software_selection.is_empty() and not app._archive_page._software._record.visible, "Empty software bank has no invented packages or actionable record")
 	var actual_header: Rect2 = app._archive_page._archive_header.get_global_rect()
 	var actual_archive: Rect2 = app._archive_page._workspace_buttons["ARCHIVE"].get_global_rect()
 	var actual_software: Rect2 = app._archive_page._workspace_buttons["SOFTWARE"].get_global_rect()
@@ -9841,10 +10062,10 @@ func _test_data_archive_interface() -> void:
 	check(app.page == "data_record" and app._archive_page._viewer_body.text.contains("EXAMPLE CORRESPONDENCE") and app.shell.buttons[5].detail == "UNREAD 4", "Exact integrated reader")
 	check(app._archive_page._categories.size() == 6 and app._archive_page._rows.is_empty() and app.station_session.state.network.export_state() == before.network, "Reader retains shelf, no hidden browser, and reads offline")
 	app._archive_page._workspace_buttons["SOFTWARE"].pressed.emit()
-	check(app.page == "data_software" and app._archive_page.get_child_count() == 1 and app._archive_page._workspace_buttons["SOFTWARE"].button_pressed and not app._archive_page._workspace_buttons["ARCHIVE"].button_pressed and app._archive_page.command_slots().is_empty(), "Software remains header-only even with developer package sample")
+	check(app.page == "data_software" and app._archive_page.software_selection == "sample.software.v1" and app._archive_page._workspace_buttons["SOFTWARE"].button_pressed and not app._archive_page._workspace_buttons["ARCHIVE"].button_pressed and app._archive_page.command_slots().is_empty(), "Software identifies the retained sample without exposing installation")
 	app._dispatch(0)
 	app._dispatch(5)
-	check(app.page == "data_software" and app._archive_page.get_child_count() == 1, "Blank software workspace resumes")
+	check(app.page == "data_software" and app._archive_page.software_selection == "sample.software.v1", "Software workspace resumes exact package")
 	app._archive_page._workspace_buttons["ARCHIVE"].pressed.emit()
 	check(app.page == "data_record" and app._archive_page.viewer_id == "sample.correspondence.v1", "Archive resumes reader")
 	_right_click()

@@ -313,12 +313,12 @@ static func run(tree: SceneTree, check: Callable) -> void:
 	var tabs := {}
 	for node in workshop.find_children("*", "Button", true, false):
 		var control := node as Button
-		if control.text in ["COMPONENTS", "MFD + PANELS", "REGISTERS", "WAREHOUSE", "LOGISTICS", "ELECTRICAL", "MOTION", "SHELL"]:
+		if control.text in ["COMPONENTS", "MFD + PANELS", "REGISTERS", "WAREHOUSE", "LOGISTICS", "ELECTRICAL", "MOTION", "SHELL", "SOFTWARE"]:
 			# The toolbar and register group selectors are native text buttons.
 			if control.get_script() == null:
 				tabs[control.text] = control
-	check.call(tabs.size() == 8, "Workshop tab and register group controls exist")
-	if tabs.size() == 8:
+	check.call(tabs.size() == 9, "Workshop tab and register group controls exist")
+	if tabs.size() == 9:
 		for id in P.IDS:
 			workshop._apply_palette(id)
 			for tab in ["COMPONENTS", "MFD + PANELS", "REGISTERS"]:
@@ -330,9 +330,110 @@ static func run(tree: SceneTree, check: Callable) -> void:
 			check.call(workshop.latch.palette_id == id and workshop.mfd_keys[0].palette_id == id and workshop.register_samples[0].palette_id == id and workshop.compact_specimens[0].palette_id == id and workshop.compact_matrix.palette_id == id, "Shared specimens follow palette " + id)
 		await _check_motion_workshop(tree, check, workshop, tabs)
 		await _check_shell_workshop(tree, check, workshop, tabs)
+		await _check_software_workshop(tree, check, workshop, tabs)
 	workshop.free()
 	await tree.process_frame
 	await _check_live_shell(tree, check)
+
+static func _check_software_workshop(tree: SceneTree, check: Callable, workshop, tabs: Dictionary) -> void:
+	tabs["SOFTWARE"].pressed.emit()
+	await tree.process_frame
+	await tree.process_frame
+	var study = workshop.software_study
+	var buttons: Dictionary = study.controls
+	var bank = study.bank
+	check.call(study.is_visible_in_tree() and study.mechanical and study.sample.size == Vector2(970,468), "Software opens on B at DATA workspace size")
+	check.call(buttons.stage.visible and not bank.is_processing(), "Selecting a package starts no transfer")
+	check.call(buttons.stage.get_script() == null and buttons.software is CompactCap, "Display commands are flat while the header retains hardware keys")
+	check.call(bank.slots.size() == 10 and not buttons.has("select_1"), "A full bank shows five pairs from one category")
+	for n in bank.PAGE_SIZE:
+		var contact: Dictionary = bank.pose(n,bank.INSERT)
+		var seated: Dictionary = bank.pose(n,bank.RELEASE)
+		check.call(contact.tip == bank.mouth(n) and contact.media == contact.tip and contact.grip == 1.0 and contact.depth == 1.0, "Closed jaws align with bay %d" % n)
+		check.call(seated.tip == contact.tip and seated.media == contact.tip and seated.depth == 0.0 and seated.grip == 1.0, "Bay %d seats before release" % n)
+		var approach_a: Dictionary = bank.pose(n,lerpf(bank.RETURN+0.13,bank.LOWER,0.75))
+		var approach_b: Dictionary = bank.pose(n,lerpf(bank.RETURN+0.13,bank.LOWER,0.25))
+		check.call(approach_a.tip.y == approach_b.tip.y and approach_a.tip.x > approach_b.tip.x and approach_a.tip.x < bank.RETRACT and approach_b.tip.x > bank.mouth(n).x, "Bay %d reverse approach extends continuously at aligned height" % n)
+	check.call(not buttons.has("overview") and bank.levels[0] == 0.0, "Selection alone leaves the upload lens dark")
+	buttons.stage.pressed.emit()
+	check.call(bank.levels[0] == 0.0 and bank.moving == 0, "Fetching is distinct from staging")
+	buttons.bank_page_1.pressed.emit()
+	check.call(bank.slots.size() == 2 and bank.slots[0] == 16 and not buttons.select_0.visible, "Second page hides first-page hits")
+	buttons.category_1.pressed.emit()
+	check.call(study.staged == -1 and bank.moving == 0 and bank.slots[0] == 1, "Browsing a different category cannot redirect or complete the read")
+	buttons.category_0.pressed.emit()
+	check.call(study.selected == 16 and bank.page == 1, "Returning to uploads restores the selected package and page")
+	bank._process(bank.READ_END)
+	check.call(study.staged == 0 and bank.is_processing() and bank.levels[0] == 1.0 and bank.levels[16] == 0.0, "Working copy is ready before the cassette returns")
+	bank._process(bank.DURATION)
+	buttons.memory.pressed.emit()
+	check.call(not bank.is_processing() and study.selected == 0 and bank.slots[0] == 0 and bank.page == 0, "RAM shortcut reveals the staged package in its original bay")
+	buttons.select_6.pressed.emit()
+	check.call(buttons.memory_link.visible and not buttons.stage.visible, "Staging does not silently replace another package")
+	buttons.memory_link.pressed.emit()
+	buttons.clear.pressed.emit()
+	check.call(study.staged == -1 and study._status(0) == "AVAILABLE" and bank.levels[0] == 0.0, "Clearing RAM keeps the archive copy")
+	buttons.category_1.pressed.emit()
+	check.call(study.selected == 1 and bank.levels[1] == 0.5 and bank.levels[2] == 0.0 and bank.levels[3] == 1.0, "Drive coverage, stored software and installations are distinct")
+	buttons.target_0.pressed.emit()
+	buttons.review.pressed.emit()
+	buttons.commit.pressed.emit()
+	check.call(buttons.review.disabled and study.revisions[0] == "2.1" and bank.levels[1] == 1.0, "Flashing the remaining drive completes the firmware lamp")
+	buttons.select_2.pressed.emit()
+	buttons.install.pressed.emit()
+	check.call(bank.levels[2] == 1.0 and study._status(2).contains("OFF"), "Unpowered hardware keeps its installation lamp")
+	study.replay.pressed.emit()
+	buttons.category_2.pressed.emit()
+	check.call(bank.levels[4] == 1.0 and bank.levels[5] == 0.0 and buttons.open.visible, "Only installed tools are ready")
+	buttons.open.pressed.emit()
+	check.call(buttons.decode.visible, "The explicit tool command opens the decoder")
+	buttons.back.pressed.emit()
+	var double_click := InputEventMouseButton.new()
+	double_click.button_index = MOUSE_BUTTON_LEFT
+	double_click.pressed = true
+	double_click.double_click = true
+	buttons.select_5.pressed.emit()
+	buttons.select_5.gui_input.emit(double_click)
+	buttons.select_5.pressed.emit()
+	check.call(buttons.install.visible, "A double-click on a stored tool does not install it")
+	buttons.select_4.pressed.emit()
+	buttons.select_4.gui_input.emit(double_click)
+	buttons.select_4.pressed.emit()
+	check.call(buttons.decode.visible and bank.moving == 2 and not bank.reading and study._status(4) == "READY", "Launching a tool does not redirect the automatic writer")
+	buttons.keys.pressed.emit()
+	buttons.choose_1.pressed.emit()
+	buttons.decode.pressed.emit()
+	check.call(not study.decoded[0], "Incorrect sample key leaves the original sealed")
+	buttons.keys.pressed.emit()
+	buttons.choose_0.pressed.emit()
+	buttons.decode.pressed.emit()
+	study.variants[0].pressed.emit()
+	await tree.process_frame
+	check.call(study.decoded[0] and not bank.is_processing() and study.staged == -1, "Register preserves results and ends a download replay without staging")
+	buttons.back.pressed.emit()
+	buttons.review.pressed.emit()
+	buttons.commit.pressed.emit()
+	check.call(study._status(4) == "STORED" and buttons.install.visible, "Uninstall retains the package")
+	study.variants[1].pressed.emit()
+	check.call(bank.levels[4] == 0.0 and buttons.install.visible, "Removing a tool extinguishes its lamp across layouts")
+	study.variants[0].pressed.emit()
+	buttons.page_1.pressed.emit()
+	buttons.select_8.pressed.emit()
+	study.variants[1].pressed.emit()
+	check.call(bank.slots[3] == 8 and study.selected == 8, "Register and bank share package identity")
+	study._reset()
+	for id in P.IDS:
+		workshop._apply_palette(id)
+		for variant in study.variants:
+			variant.pressed.emit()
+			await tree.process_frame
+			check.call(bank.palette == id or not study.mechanical, "Bank follows palette " + id)
+			for button in buttons.values():
+				if button.visible:
+					check.call(Rect2(Vector2.ZERO,study.sample.size).encloses(button.get_rect()), "Software control fits workspace " + button.text)
+	study.replay.pressed.emit()
+	tabs["COMPONENTS"].pressed.emit()
+	check.call(not bank.is_processing(), "Hidden software workshop stops its replay")
 
 # The live shell and workshop must use the same accepted painter.
 # Existing interface smoke tests separately check layout and real input.

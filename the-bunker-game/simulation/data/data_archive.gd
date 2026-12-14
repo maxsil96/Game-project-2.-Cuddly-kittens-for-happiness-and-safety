@@ -1,5 +1,7 @@
 extends RefCounted
 ## Local committed information only; no simulated transport or host filesystem.
+const SoftwareExamples = preload("res://simulation/data/software_examples.gd")
+const Decoder = preload("res://simulation/data/record_decoder.gd")
 const Examples = preload("res://simulation/data/archive_examples.gd")
 const Authored = preload("res://simulation/data/authored_documents.gd")
 const Narrative = preload("res://simulation/data/authored_narrative.gd")
@@ -8,6 +10,11 @@ var _records: Dictionary = {}
 var _next_expiry := -1
 var _unread := 0
 var revision := 0
+# A single committed local read/return cycle. The immutable source ID
+# represents the byte-for-byte RAM copy; the archive remains the original.
+const UPLOAD_COPY_SECONDS := 6
+const UPLOAD_CYCLE_SECONDS := 10
+var _upload_job: Dictionary = {}
 
 func unread_count() -> int:
 	return _unread
@@ -56,12 +63,16 @@ func _valid_record(id: Variant, record: Variant, now: int) -> bool:
 		return false
 	if record.definition.is_empty():
 		# Reserve canonical authored identities for their actual revision.
-		return not Authored.DEFINITIONS.has(id) and not Narrative.DEFINITIONS.has(id) and not Narrative.MANUAL_TITLES.has(id) and _valid_generated(record.generated)
+		return SoftwareExamples.find_id(id) < 0 and not Decoder.INPUTS.has(id) and not Authored.DEFINITIONS.has(id) and not Narrative.DEFINITIONS.has(id) and not Narrative.MANUAL_TITLES.has(id) and _valid_generated(record.generated)
 	if id != record.definition or record.routine or not record.generated.is_empty():
 		return false
 	if record.sample:
+		if Decoder.INPUTS.has(id):
+			return record.source == Decoder.SOURCE and record.issued_at == record.received_at and record.valid_until == -1
 		if Narrative.DEFINITIONS.has(id):
 			return record.source == Narrative.PREVIEW_SOURCE and record.issued_at == record.received_at and record.valid_until == -1 and record.expires_at == -1
+		if SoftwareExamples.find_id(id) >= 0:
+			return record.source == SoftwareExamples.SOURCE and record.issued_at == record.received_at and record.valid_until == -1
 		return Examples.AUTHORED.has(id)
 	# Pre-existing local possession, distinct from remote receipts and samples.
 	if Narrative.is_starting_id(id):
@@ -207,8 +218,13 @@ func provision_starting_library(now: int) -> int:
 	return ids.size()
 
 func _sample_definition(id: String) -> Dictionary:
+	if Decoder.INPUTS.has(id):
+		return Decoder.definition(id)
 	if Narrative.DEFINITIONS.has(id):
 		return Narrative.DEFINITIONS[id]
+	var index := SoftwareExamples.find_id(id)
+	if index >= 0:
+		return SoftwareExamples.definition(index)
 	return Examples.AUTHORED.get(id, {})
 
 # Explicit developer preview of authored content whose world placement has
@@ -217,6 +233,73 @@ func load_narrative_preview(now: int) -> int:
 	var added := 0
 	for id in Narrative.DEFINITIONS:
 		if receive_authored(id, Narrative.PREVIEW_SOURCE, now, now, true):
+			added += 1
+	return added
+
+# Only locally held authored packages with an explicit manifest occupy a
+# cassette. A matching category, title or narrative description is insufficient.
+func software_manifest(id: String) -> Dictionary:
+	return _manifest_for_record(id,_records.get(id,{}))
+
+func _manifest_for_record(id: String, record: Dictionary) -> Dictionary:
+	if record.get("definition","") != id or id.is_empty():
+		return {}
+	if record.sample:
+		return SoftwareExamples.manifest(id)
+	return Authored.definition(id).get("software",{}).duplicate(true)
+
+# Absolute station time defines this deterministic local cycle; no UI
+# callback, additional clock, simulated transport, or idle scan is needed.
+func upload_ram(now: int) -> Dictionary:
+	if _upload_job.is_empty():
+		return {}
+	var id: String = _upload_job.id
+	var manifest := software_manifest(id)
+	var elapsed := clampi(now-int(_upload_job.started_at),0,UPLOAD_CYCLE_SECONDS)
+	return {"id": id, "name": manifest.short_name, "code": manifest.code,
+		"rev": manifest.rev, "elapsed": elapsed, "duration": UPLOAD_CYCLE_SECONDS,
+		"copy_seconds": UPLOAD_COPY_SECONDS, "staged": elapsed >= UPLOAD_COPY_SECONDS,
+		"busy": elapsed < UPLOAD_CYCLE_SECONDS}
+
+func stage_upload(id: String, now: int) -> bool:
+	if not _upload_job.is_empty():
+		return false
+	var manifest := software_manifest(id)
+	if manifest.get("group",-1) != SoftwareExamples.Group.UPLOAD:
+		return false
+	if now < int(_records[id].received_at):
+		return false
+	_upload_job = {"id": id, "started_at": now}
+	return true
+
+func clear_upload(id: String, now: int) -> bool:
+	if _upload_job.get("id","") != id or id.is_empty() or now-int(_upload_job.started_at) < UPLOAD_CYCLE_SECONDS:
+		return false
+	_upload_job.clear()
+	return true
+
+func software_readings() -> Array[Dictionary]:
+	var result: Array[Dictionary] = []
+	for id in _records:
+		var package := software_manifest(id)
+		if package.is_empty():
+			continue
+		var record: Dictionary = _records[id]
+		var content := _authored_content(record)
+		package.merge({"id":id,"title":content.title,"size":content.size,"read":record.read,
+			"source":record.source,"sample":record.sample,"received_at":record.received_at})
+		result.append(package)
+	result.sort_custom(func(a: Dictionary,b: Dictionary) -> bool:
+		return a.received_at < b.received_at if a.received_at != b.received_at else a.id < b.id)
+	return result
+
+func load_software_samples(now: int) -> int:
+	var added := 0
+	for data in SoftwareExamples.DATA:
+		if receive_authored(data.id,SoftwareExamples.SOURCE,now,now,true):
+			added += 1
+	for id in Decoder.INPUTS:
+		if receive_authored(id,Decoder.SOURCE,now,now,true):
 			added += 1
 	return added
 
@@ -240,16 +323,25 @@ func load_samples(now: int) -> int:
 	return added
 
 func export_state() -> Dictionary:
-	return {"records": _records.duplicate(true)}
+	return {"records": _records.duplicate(true), "upload_job": _upload_job.duplicate()}
 
 func restore_state(snapshot: Dictionary, now: int) -> bool:
-	if snapshot.size() != 1 or not snapshot.get("records") is Dictionary:
+	if snapshot.size() != 2 or not snapshot.get("records") is Dictionary or not snapshot.get("upload_job") is Dictionary:
 		return false
 	var records: Dictionary = snapshot.records
 	for id in records:
 		if not _valid_record(id, records[id], now):
 			return false
+	var job: Dictionary = snapshot.upload_job
+	if not job.is_empty():
+		if job.size() != 2 or not job.get("id") is String or not job.get("started_at") is int or not records.has(job.id):
+			return false
+		if _manifest_for_record(job.id,records[job.id]).get("group",-1) != SoftwareExamples.Group.UPLOAD or job.started_at < records[job.id].received_at or job.started_at > now:
+			return false
+	# Commit only after validating the complete candidate. A rejected RAM
+	# snapshot must not replace the live record set or invalidate its caches.
 	_records = records.duplicate(true)
+	_upload_job = job.duplicate()
 	_next_expiry = -1
 	_unread = 0
 	for id in _records:

@@ -434,3 +434,17 @@ Matched `00ce929` → `ba37e43`, reports `2685708`: [runner](render_sampler_2026
 | ACTIVITY | 42.89→47.11 | 89.79→78.48 |
 
 Frozen reconstructed draws 313→259, primitives ~11537→11087; frozen pan primitives ~10731→9551. Ground-mark omission draws unchanged at 188 and FPS 56.95→56.30, while full controls improve; supports real retained rendering savings, not proof of no drift. Most synchronous preparation times slightly higher (first reconstructed frozen 131.07→139.50 ms; BUILD lower 216.61→208.10 ms). Traffic 5× advanced/published 25→26 seconds and visible traffic frame counts vary; pan distances ~1930–1940 logical units and endpoint positions differ slightly. Other non-pan start/end observations matched. Do not claim identical per-frame workload or measured cross-device gains. Pair in-process wall time 352.80 s, excluding external setup/import/cleanup. Retain A–D2 as a set; no further performance campaign, NETWORK-specific baking deferred. Actual rendered target fidelity and final source review separate from performance acceptance.
+
+## SOFTWARE native animation retention (PR #94)
+
+[Paired bundle JSON](render_sampler_20261214T015005289Z-9276.json) / [TXT](render_sampler_20261214T015005289Z-9276.txt); raw per-revision [baseline JSON](profile_2026-12-14T01-52-46_13532_55236668.json) / [TXT](profile_2026-12-14T01-52-46_13532_55236668.txt), [candidate JSON](profile_2026-12-14T01-53-41_2392_54523403.json) / [TXT](profile_2026-12-14T01-53-41_2392_54523403.txt). Complete paired `-SharedTier Software`, same fixture hashes, same laptop N4200/HD505 ANGLE, Godot 4.7.2, fullscreen 1366×768 (1067×600 logical), amber, overlay on, no cap/VSync. Baseline `597d3ac`, candidate `d4f6c31`. JSON fixture and paired report are authoritative (generic individual TXT preamble still describes the historical default timing, not this tier).
+
+| Workload | Mean FPS before → after | p50 ms | p95 ms | p99 ms |
+| --- | ---: | ---: | ---: | ---: |
+| Idle 1× first | 70.09→67.74 | 14.02→14.40 | 15.76→16.60 | 22.47→22.82 |
+| Stage 1× | 41.84→56.82 | 22.30→16.14 | 34.50→21.76 | 42.71→29.37 |
+| Stage 5× | 39.59→52.51 | 21.93→18.74 | 43.19→29.90 | 44.42→38.93 |
+| Idle 1× repeat | 62.34→62.95 | 15.55→15.69 | 18.70→17.20 | 26.56→26.01 |
+
+All eight cases passed context validation, 12/12 shell skins baked at start/end, same 18 packages/ten visible slots, exact sample.bank.rcb.v1, 1 s warmup / 8 s measurement. Stage 1× 8 seconds/8 publications, 1 cycle started, 335/335→455/455 active frames; stage 5× 40 seconds/48 publications, 5 cycles started (four completed), 317/317→421/421 active frames. Idle 8/8, RAM empty. Canvas draws 221→222, mean primitives ~4186 idle / ~4163 staging 1× / ~4162 staging 5×, effectively unchanged. No GPU or scoped CPU attribution. The large active improvement outweighs idle drift; retain native invalidation/translation changes, no additional baking campaign indicated. Primary ARM64 and desktop performance, actual rendered parity and incoming animation timing unmeasured.
+

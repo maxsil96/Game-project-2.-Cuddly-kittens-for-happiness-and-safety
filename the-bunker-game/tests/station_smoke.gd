@@ -4868,6 +4868,7 @@ func _test_weather_routine_producer() -> void:
 	var complete_copy := State.new(TimingFixture.new(false))
 	var complete_error := complete_copy.restore_candidate(complete)
 	check(complete_error.is_empty() and complete_copy.export_state() == complete,"Retained stale routine restores exactly: "+complete_error)
+	_test_event_weather_delivery(session,target)
 	session.free()
 
 
@@ -5001,3 +5002,93 @@ func _test_weather_multi_source_contention() -> void:
 	var retained: Dictionary = archive.weather_records()
 	check(retained.size()==2 and retained.get("WX-01",{}).get("id")==newer.id and retained.get("WX-02",{}).get("id")==other.id,"DATA independently retains latest received observation per source")
 	check(archive.unread_count()==0 and not world.has_weather_reports() and not world.weather_attempt_active(),"Multi-source completion retires remote work without unread inflation")
+
+# Continue the real native-route routine fixture, using its installed
+# WXR and retained configuration. All event payloads are issued by the
+# station clock, and all archive records use actual shared transport.
+func _test_event_weather_delivery(session: Session,target: String) -> void:
+	var model = preload("res://simulation/environment/weather_forecast.gd")
+	var state := session.state
+	var world := state.external_world
+	check(world.set_receiver(target,true),"Event delivery source recovers")
+	var now := state.scenario_seconds()
+	var plan := {"id":world.regional_weather.next_event_id(),"type":"STORM","start":now+38,
+		"direction":1,"width":200000,"speed":10000,"intensity":500,"hold":{}}
+	# Use a narrower strip so the actual legacy source at x=.82 is
+	# visited before the region end. The first early opportunity is now.
+	check(state.admit_weather_event(plan),"Admit event on installed real route fixture")
+	var early: Dictionary = model.observe(plan,now,target,820000,300000,"EARLY",now,true)
+	check(not early.is_empty() and world.weather_event_outbox().get(target,[]).size()==1,"Actual early event issue while disconnected")
+	session.advance(160.0)
+	var reports: Array = world.weather_event_outbox().get(target,[])
+	check(reports.size()==3 and reports[0].stage=="LEADING" and reports[-1].stage=="CLEARANCE" and world.regional_weather.exposure_reading().plan.is_empty(),"Offline event register retains only latest three after retirement")
+	if reports.size()!=3:
+		return
+	var unread := state.archive.unread_count()
+	check(not state.archive.contains(reports[0].id) and session.hf_command("connect").accepted,"Event delivery uses retained verified native path")
+	var partial: Dictionary = {}
+	for step in range(120):
+		session.advance(1.0)
+		for job in state.network.remote_node_reading(target).jobs.values():
+			if job.request.kind=="WEATHER" and job.request.size==model.BYTES and job.get("phase")=="RX" and job.received>0 and job.received<job.request.size:
+				partial=job
+				break
+		if not partial.is_empty():
+			break
+	check(not partial.is_empty() and partial.get("request",{}).get("content")==reports[0].id and not state.archive.contains(reports[0].id),"Actual 512-byte event frame is partial and not yet a DATA record")
+	if partial.is_empty():
+		return
+	check(world.weather_attempt_payload()==reports[0],"Remote frame carries exact issued event payload")
+	var flight := state.export_state()
+	var clone := State.new(TimingFixture.new(false))
+	var error := clone.restore_candidate(flight)
+	check(error.is_empty() and clone.export_state()==flight,"Partial event transport restores exact pin and reply after actual event retirement: "+error)
+	var malformed := flight.duplicate(true)
+	malformed.external_world.weather_attempt.fields["LOCAL STATUS"]="FORGED"
+	check(State.new(TimingFixture.new(false)).restore_candidate(malformed)=="INVALID EXTERNAL WORLD","Reject forged event pin")
+	check(session.hf_command("disconnect").accepted,"Interrupt actual event RX")
+	check(not world.weather_attempt_active() and world.weather_delivery_candidates().get(target,{})==reports[0] and not state.archive.contains(reports[0].id),"Interrupted event receipt releases pin without losing report or creating DATA")
+	if error.is_empty():
+		for step in range(50):
+			clone.advance(1.0)
+			if clone.archive.contains(reports[0].id):
+				break
+		check(clone.archive.contains(reports[0].id),"Restored exact event frame completes real local receipt")
+	check(session.hf_command("connect").accepted,"Reconnect for automatic event retry")
+	for step in range(180):
+		session.advance(1.0)
+		if state.archive.weather_event_payloads().size()==3:
+			break
+	var local := state.archive.weather_event_payloads()
+	check(local==reports,"All three event payloads received in issue order without mutation")
+	if local.size()!=3:
+		return
+	check(not world.has_weather_delivery() and not world.weather_attempt_active() and world.weather_event_outbox().get(target,[])==reports,"Delivered evidence remains private source knowledge but is not pending retransmission")
+	check(state.archive.unread_count()==unread and not state.archive.contains(early.id),"Bounded event history excludes superseded early observation and durable unread")
+	var first: Dictionary = reports[0]
+	check(session.open_archive_record(first.id),"Delivered event opens in existing DATA structured reader")
+	var read := state.archive.export_state()
+	var duplicate := first.duplicate(true)
+	duplicate["received_at"]=state.scenario_seconds()
+	check(state.archive.commit_weather_receipt(duplicate,state.scenario_seconds()) and state.archive.export_state()==read,"Duplicate event receipt preserves read state")
+	var delayed := early.duplicate(true)
+	delayed["received_at"]=state.scenario_seconds()
+	check(state.archive.commit_weather_receipt(delayed,state.scenario_seconds()) and state.archive.export_state()==read,"Older delayed event does not evict newer bounded history")
+	var delivered := state.export_state()
+	var delivered_copy := State.new(TimingFixture.new(false))
+	var delivered_error := delivered_copy.restore_candidate(delivered)
+	check(delivered_error.is_empty() and delivered_copy.export_state()==delivered,"Delivered event flags and local history restore together: "+delivered_error)
+	var forged := delivered.duplicate(true)
+	forged.external_world.weather_event_reports[target][0].delivered=false
+	check(State.new(TimingFixture.new(false)).restore_candidate(forged)=="INVALID REMOTE ARCHIVE BOUNDARY","Reject locally received event marked pending remotely")
+	# A later legitimate routine resumes automatic reporting without
+	# deleting local event history, even after its validity expires.
+	var horizon: int = reports[-1].valid_until
+	if state.scenario_seconds()<=horizon:
+		session.advance(float(horizon-state.scenario_seconds()+1))
+	for step in range(240):
+		session.advance(1.0)
+		if world.weather_event_outbox().is_empty() and not world.has_weather_delivery():
+			break
+	check(world.weather_event_outbox().is_empty() and state.archive.weather_event_payloads()==reports,"Subsequent routine purges obsolete remote event entries but preserves local stale history")
+	check(state.archive.unread_count()==unread,"Routine recovery and event history leave durable unread unchanged")

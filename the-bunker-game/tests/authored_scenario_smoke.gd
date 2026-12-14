@@ -36,6 +36,7 @@ func _initialize() -> void:
 	_test_repository_scope()
 	_test_regional_weather_owner()
 	_test_live_weather_observations()
+	_test_evicted_event_pin()
 	_test_actual_weather_ground(parsed)
 	_test_mixed_and_orbital()
 	_test_ground_tree_scopes()
@@ -1203,3 +1204,27 @@ func _test_live_weather_observations() -> void:
 	check(remote.set_receiver("WX-HIDDEN",true),"Restore operational source")
 	remote.advance_weather_reports(start+900)
 	check(remote.weather_outbox().get("WX-HIDDEN",{})==WeatherReport.observation("WX-HIDDEN",start+900) and remote.weather_event_outbox().is_empty(),"Original cadence emits fresh all-clear and purges obsolete unsent event evidence")
+
+# A background event pin can outlive its three-entry source register.
+# This focused owner test supplements real interrupted RX coverage.
+func _test_evicted_event_pin() -> void:
+	var manifest := _manifest({"WX-01":_node("WEATHER",288.0,0,false)}, {}, {})
+	var world := Infrastructure.new(Catalogue.new(true),null,manifest)
+	var start := 259200
+	check(_event_install(world,"WX-01",start),"Install source for evicted pin fixture")
+	var plan := {"id":world.regional_weather.next_event_id(),"type":"STORM","start":start+110,
+		"direction":1,"width":200000,"speed":10000,"intensity":500,
+		"hold":{"distance":250000,"seconds":10,"dissipate":true}}
+	check(world.admit_weather_event(plan,start),"Issue early event for pin fixture")
+	var early: Dictionary = world.weather_delivery_candidates().get("WX-01",{})
+	check(not early.is_empty() and world.pin_weather_attempt("WX-01",early),"Pin original early event")
+	for offset in [120,121,145]:
+		world.advance_regional_weather(start+offset)
+	check(_event_stages(world,"WX-01")==["LEADING","TRAILING","CLEARANCE"] and world.weather_attempt_payload()==early,"New milestones evict queued early report without changing pin")
+	var snapshot := world.export_state()
+	var copy := Infrastructure.new(Catalogue.new(true),null,manifest)
+	check(copy.restore_state(snapshot,start+145,145) and copy.export_state()==snapshot,"Evicted event pin restores with bounded original provenance")
+	var request := {"kind":"WEATHER","target":"WX-01","content":early.get("id",""),"size":512,"offset":0}
+	var reply := world.remote_service_reply(request,start+145)
+	check(reply.get("data",{})==early,"Actual response uses committed pin rather than retired trajectory")
+	check(world.finish_weather_attempt("WX-01",early.get("id",""),true) and _event_stages(world,"WX-01")==["LEADING","TRAILING","CLEARANCE"] and world.has_weather_delivery(),"Completion of evicted pin cannot remove newer pending entries")

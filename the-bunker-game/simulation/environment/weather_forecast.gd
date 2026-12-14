@@ -156,7 +156,7 @@ static func valid_report(value: Variant, now: int) -> bool:
 	for key in ["id","source","event","stage"]:
 		if not value.get(key) is String:
 			return false
-	if not identity_valid(value.source,value.id) or value.id != report_id(value.event,value.source,value.stage) or event_number(value.event)<1 or value.stage not in STAGES or value.size!=BYTES:
+	if not identity_valid(value.source,value.id) or value.id != report_id(value.event,value.source,value.stage) or event_number(value.event)<1 or value.stage not in STAGES or not value.get("size") is int or value.size!=BYTES:
 		return false
 	if not value.get("issued_at") is int or value.issued_at<0 or value.issued_at>now or value.issued_at>Trajectory.MAX_TIME or not value.get("valid_until") is int or value.valid_until!=value.issued_at+VALID_SECONDS or not value.get("fields") is Dictionary:
 		return false

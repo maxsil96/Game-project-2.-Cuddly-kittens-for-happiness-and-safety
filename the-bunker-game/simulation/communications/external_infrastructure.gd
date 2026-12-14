@@ -726,9 +726,33 @@ func _valid_event_register(snapshot: Dictionary, now: int, scenario_start: int) 
 func valid_received_event(report: Dictionary, now: int) -> bool:
 	if not WeatherForecast.valid_report(report,now) or not _weather_installations.has(report.source) or int(_weather_installations[report.source].installed_at)>int(report.issued_at):
 		return false
-	if WeatherForecast.event_number(report.event)>=WeatherForecast.event_number(regional_weather.next_event_id()):
+	if WeatherForecast.event_number(report.event)>int(regional_weather.export_state().sequence) or weather_attempt_matches(report.source,report.id):
 		return false
 	for entry in _weather_event_reports.get(report.source,[]):
 		if entry.report.id==report.id:
 			return entry.delivered and entry.report==report
+	return true
+
+# Validate retained delivered flags against local history. A delivered
+# entry can be absent locally only when three strictly newer receipts
+# have displaced it. The two owners never need unbounded receipt history.
+func valid_event_delivery_history(local: Array[Dictionary]) -> bool:
+	var by_source := {}
+	for report in local:
+		if not by_source.has(report.source):
+			by_source[report.source]=[]
+		by_source[report.source].append(report)
+	for source in _weather_event_reports:
+		for entry in _weather_event_reports[source]:
+			if not entry.delivered:
+				continue
+			var matched := false
+			var newer := 0
+			for report in by_source.get(source,[]):
+				if report==entry.report:
+					matched=true
+				elif WeatherForecast.earlier(entry.report,report):
+					newer+=1
+			if not matched and newer<EVENT_REPORT_LIMIT:
+				return false
 	return true

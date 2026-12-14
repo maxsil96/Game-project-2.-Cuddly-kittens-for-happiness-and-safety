@@ -2508,9 +2508,12 @@ func _valid_remote_archive_boundary() -> bool:
 		var installed := external_world.weather_installation(source)
 		if installed.is_empty() or not WeatherReport.valid_observation(WeatherReport.observation(source,report.issued_at),source,installed.installed_at,scenario_seconds()) or (outbox.has(source) and outbox[source].issued_at <= report.issued_at):
 			return false
-	for report in archive.weather_event_payloads():
+	var event_payloads := archive.weather_event_payloads()
+	for report in event_payloads:
 		if not external_world.valid_received_event(report,scenario_seconds()):
 			return false
+	if not external_world.valid_event_delivery_history(event_payloads):
+		return false
 	for id in Authored.DEFINITIONS:
 		if not archive.contains(id):
 			continue

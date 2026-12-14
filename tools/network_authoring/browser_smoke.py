@@ -58,12 +58,16 @@ def main():
                     page.mouse.down()
                     page.mouse.move(px-90,py-40,steps=6)
                     page.mouse.up()
-                    assert page.evaluate("""() => {
+                    # Six intermediate moves deliberately produce fractional
+                    # vertical pointer coordinates. Native scroll rounding
+                    # must not accumulate error across the gesture.
+                    movement = page.evaluate("""() => {
                         const s=document.getElementById('scroll'), r=window.panRefs;
-                        return s.scrollLeft===r.x+90 && s.scrollTop===r.y+40 &&
-                            r.terrain===document.querySelector('#map image[href="/terrain.svg"]') &&
-                            r.station===document.querySelector('#map [data-id="MERIDIAN"]');
+                        return {dx:s.scrollLeft-r.x,dy:s.scrollTop-r.y,
+                            terrainRetained:r.terrain===document.querySelector('#map image[href="/terrain.svg"]'),
+                            stationRetained:r.station===document.querySelector('#map [data-id="MERIDIAN"]')};
                     }""")
+                    assert movement == dict(dx=90,dy=40,terrainRetained=True,stationRetained=True), movement
                     expect(page.locator("#dirty")).to_have_text("Saved")
                     expect(page.locator("#undo")).to_be_disabled()
                     # Middle-drag while placement is armed cannot create an

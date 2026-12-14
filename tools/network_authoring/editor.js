@@ -166,7 +166,7 @@ function render(){
 // Workspace navigation is independent of draft/history and never redraws
 // the SVG. Screen-space deltas match the native scroll viewport at every zoom.
 function beginPan(e,deselect){
-  pan={pointer:e.pointerId,button:e.button,deselect,moved:false,x:e.clientX,y:e.clientY,lastX:e.clientX,lastY:e.clientY};
+  pan={pointer:e.pointerId,button:e.button,deselect,moved:false,x:e.clientX,y:e.clientY,lastX:Math.round(e.clientX),lastY:Math.round(e.clientY)};
   svg.setPointerCapture(e.pointerId);
   svg.classList.add("panning");
   e.preventDefault();
@@ -175,10 +175,14 @@ function movePan(e){
   if(!pan||pan.pointer!==e.pointerId)return;
   if(!pan.moved&&Math.hypot(e.clientX-pan.x,e.clientY-pan.y)<4)return;
   pan.moved=true;
-  viewport.scrollLeft-=e.clientX-pan.lastX;
-  viewport.scrollTop-=e.clientY-pan.lastY;
+  // Native scroll positions may round to whole CSS pixels. Round absolute
+  // pointer coordinates before differencing, not each fractional delta,
+  // so repeated subpixel events cannot accumulate a rounding error.
+  const x=Math.round(e.clientX),y=Math.round(e.clientY);
+  viewport.scrollLeft-=x-pan.lastX;
+  viewport.scrollTop-=y-pan.lastY;
   // Incremental deltas avoid dead travel when reversing at a scroll limit.
-  pan.lastX=e.clientX;pan.lastY=e.clientY;
+  pan.lastX=x;pan.lastY=y;
 }
 function endPan(e,cancel=false){
   if(!pan||pan.pointer!==e.pointerId)return false;

@@ -51,6 +51,10 @@ Consult [COMMUNICATIONS_SYSTEM.md](COMMUNICATIONS_SYSTEM.md) when developing com
 
 Consult [DATA_SYSTEM.md](DATA_SYSTEM.md) when developing local content, virtual files, information acquisition/processing or the DATA instrument. Distinguish agreed design from implemented behavior; follow the existing simulation and ownership contracts.
 
+## Weather and environmental events
+
+Consult [WEATHER_SYSTEM.md](WEATHER_SYSTEM.md) when developing regional weather, meteorological observations/forecasts, environmental event scheduling or their consequences. The document owns the agreed deterministic travel/hold/dissipation design and distinguishes actual exposure from received forecasts. Follow the existing station coordinator and the COMMS/DATA ownership links; do not infer unapproved physical effects or expose hidden event truth.
+
 ## Logistics and resource philosophy
 
 Consult [LOGISTICS_SYSTEM.md](LOGISTICS_SYSTEM.md) for the station-wide replenishable-resource policy, [warehouse](LOGISTICS_SYSTEM.md#warehouse-equipment-and-operational-composition), [reclamation](LOGISTICS_SYSTEM.md#reclamation-simulation-contract), [fleet and servicing](LOGISTICS_SYSTEM.md#shared-servicing-integration), [material custody and recovery](LOGISTICS_SYSTEM.md#material-dependent-servicing-implementation), and [operator instruments](LOGISTICS_SYSTEM.md#operator-instruments-and-development-scope). Preserve equipment-owned condition/coverage and actual work, shared fleet and owner-specific stock/capacity, received evidence, coherent interval power and reciprocal restore validation. Extend real equipment integration incrementally; don't revive the single-order model or add speculative schedulers, inventory systems or recovery guarantees. Follow the [material servicing acceptance](LOGISTICS_SYSTEM.md#material-servicing-acceptance) and [deferred decisions](LOGISTICS_SYSTEM.md#deferred-decisions) rather than historical implementation stages.

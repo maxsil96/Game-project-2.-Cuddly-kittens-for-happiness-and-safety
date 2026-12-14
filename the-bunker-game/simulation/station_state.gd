@@ -22,6 +22,7 @@ const Archive = preload("res://simulation/data/data_archive.gd")
 const Decoder = preload("res://simulation/data/record_decoder.gd")
 const Authored = preload("res://simulation/data/authored_documents.gd")
 const WeatherPackage = preload("res://simulation/data/weather_reporting_package.gd")
+const WeatherReport = preload("res://simulation/data/weather_routine_report.gd")
 const Electrical = preload("res://simulation/electrical/electrical_system.gd")
 const ElectricalDiagnostics = preload("res://simulation/electrical/electrical_diagnostics.gd")
 const Communications = preload("res://simulation/communications/communications_system.gd")
@@ -1929,7 +1930,15 @@ func _commit_remote_receipts() -> void:
 	var receipts := network.remote_services.completed_receipts()
 	for id in receipts:
 		var receipt: Dictionary = receipts[id]
-		if not archive.commit_remote_receipt(receipt, scenario_seconds()):
+		var weather: bool = network.remote_services.jobs[id].request.kind == "WEATHER"
+		if weather:
+			if not external_world.weather_attempt_matches(receipt.source,receipt.id) or not archive.commit_weather_receipt(receipt,scenario_seconds()):
+				push_error("Invalid completed weather receipt: "+str(id))
+				continue
+			if not external_world.finish_weather_attempt(receipt.source,receipt.id,true):
+				push_error("Missing weather receipt pin")
+				continue
+		elif not archive.commit_remote_receipt(receipt, scenario_seconds()):
 			push_error("Invalid completed remote receipt: " + str(id))
 			continue
 		if not network.remote_services.retire_receipt(id, receipt):
@@ -2483,6 +2492,13 @@ func _valid_remote_archive_boundary() -> bool:
 		if job.request.kind == "UPLOAD" and not archive.contains(WeatherPackage.ID):
 			return false
 		if job.request.kind == "DOWNLOAD" and archive.contains(job.request.content):
+			return false
+	var outbox := external_world.weather_outbox()
+	var weather_records := archive.weather_records()
+	for source in weather_records:
+		var report: Dictionary = weather_records[source]
+		var installed := external_world.weather_installation(source)
+		if installed.is_empty() or not WeatherReport.valid_observation(WeatherReport.observation(source,report.issued_at),source,installed.installed_at,scenario_seconds()) or (outbox.has(source) and outbox[source].issued_at <= report.issued_at):
 			return false
 	for id in Authored.DEFINITIONS:
 		if not archive.contains(id):

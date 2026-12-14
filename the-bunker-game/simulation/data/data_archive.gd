@@ -2,12 +2,15 @@ extends RefCounted
 ## Local committed information only; no simulated transport or host filesystem.
 const SoftwareExamples = preload("res://simulation/data/software_examples.gd")
 const WeatherPackage = preload("res://simulation/data/weather_reporting_package.gd")
+const WeatherReport = preload("res://simulation/data/weather_routine_report.gd")
 const Decoder = preload("res://simulation/data/record_decoder.gd")
 const Examples = preload("res://simulation/data/archive_examples.gd")
 const Authored = preload("res://simulation/data/authored_documents.gd")
 const Narrative = preload("res://simulation/data/authored_narrative.gd")
 const CATEGORIES := ["ENVIRONMENTAL", "INFRASTRUCTURE", "SOFTWARE", "CORRESPONDENCE", "DOCUMENTS"]
 var _records: Dictionary = {}
+# Derived index of retained live routine observations; never a second owner.
+var _weather_latest: Dictionary = {}
 var _next_expiry := -1
 var _unread := 0
 var revision := 0
@@ -60,6 +63,12 @@ func _valid_record(id: Variant, record: Variant, now: int) -> bool:
 		return false
 	if not record.get("definition") is String or not record.get("generated") is Dictionary or not record.get("routine") is bool:
 		return false
+	if id.begins_with(WeatherReport.PREFIX):
+		var issued := WeatherReport.issued_from_id(record.source,id)
+		if issued < 0 or issued != record.issued_at or not record.definition.is_empty() or record.sample or not record.routine or record.expires_at != -1:
+			return false
+		var expected := WeatherReport.observation(record.source,issued)
+		return record.valid_until == expected.valid_until and record.generated == WeatherReport.archive_content(expected)
 	if record.routine != (record.expires_at != -1):
 		return false
 	if record.definition.is_empty():
@@ -113,8 +122,34 @@ func commit_remote_receipt(receipt: Dictionary, now: int) -> bool:
 		return existing.definition == receipt.id and not existing.sample and existing.source == receipt.source and existing.issued_at == receipt.issued_at and existing.received_at <= now
 	return receive_authored(receipt.id, receipt.source, receipt.issued_at, now)
 
+func commit_weather_receipt(receipt: Dictionary, now: int) -> bool:
+	if not WeatherReport.valid_receipt(receipt,now):
+		return false
+	var source: String = receipt.source
+	var id: String = receipt.id
+	var previous: String = _weather_latest.get(source,"")
+	if not previous.is_empty() and _records[previous].issued_at >= receipt.issued_at:
+		return true
+	var record := {"definition":"","generated":WeatherReport.archive_content(receipt),"source":source,
+		"issued_at":receipt.issued_at,"received_at":now,"valid_until":receipt.valid_until,"expires_at":-1,
+		"read":false,"sample":false,"routine":true}
+	if not _store(id,record,now):
+		return false
+	if not previous.is_empty():
+		_records.erase(previous)
+	_weather_latest[source] = id
+	return true
+
+func weather_records() -> Dictionary:
+	var result := {}
+	for source in _weather_latest:
+		result[source] = record(_weather_latest[source])
+	return result
+
 func receive_generated(id: String, content: Dictionary, source: String, issued: int, now: int,
 		valid_until: int, expires_at: int, sample: bool = false) -> bool:
+	if id.begins_with(WeatherReport.PREFIX):
+		return false
 	return _store(id, {"definition": "", "generated": content, "source": source, "issued_at": issued,
 		"received_at": now, "valid_until": valid_until, "expires_at": expires_at, "read": false,
 		"sample": sample, "routine": expires_at != -1}, now)
@@ -334,9 +369,15 @@ func restore_state(snapshot: Dictionary, now: int) -> bool:
 	if snapshot.size() != 2 or not snapshot.get("records") is Dictionary or not snapshot.get("upload_job") is Dictionary:
 		return false
 	var records: Dictionary = snapshot.records
+	var weather_latest := {}
 	for id in records:
 		if not _valid_record(id, records[id], now):
 			return false
+		if id.begins_with(WeatherReport.PREFIX):
+			var source: String = records[id].source
+			if weather_latest.has(source):
+				return false
+			weather_latest[source] = id
 	var job: Dictionary = snapshot.upload_job
 	if not job.is_empty():
 		if job.size() != 2 or not job.get("id") is String or not job.get("started_at") is int or not records.has(job.id):
@@ -346,6 +387,7 @@ func restore_state(snapshot: Dictionary, now: int) -> bool:
 	# Commit only after validating the complete candidate. A rejected RAM
 	# snapshot must not replace the live record set or invalidate its caches.
 	_records = records.duplicate(true)
+	_weather_latest = weather_latest
 	_upload_job = job.duplicate()
 	_next_expiry = -1
 	_unread = 0

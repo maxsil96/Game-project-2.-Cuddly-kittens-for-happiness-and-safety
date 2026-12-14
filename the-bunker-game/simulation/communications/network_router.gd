@@ -23,6 +23,8 @@ const LocalConfiguration = preload("res://simulation/communications/network_loca
 const ConnectionRecords = preload("res://simulation/communications/network_connection_records.gd")
 const RemoteServices = preload("res://simulation/communications/remote_service_records.gd")
 const WeatherPackage = preload("res://simulation/data/weather_reporting_package.gd")
+const WeatherReport = preload("res://simulation/data/weather_routine_report.gd")
+const WEATHER_DISPATCH_PERIOD := 5
 const Profiler = preload("res://simulation/debug/simulation_profiler.gd")
 var profiler: Profiler
 var remote_services: RemoteServices
@@ -1697,6 +1699,40 @@ func _schedule_remote() -> void:
 		remote_services.start(id)
 		_begin(request.target, path, request.kind, true, id)
 
+# Background work shares the exact application transport and free-path
+# ranking. A cheap gate limits offline attempts to every five seconds;
+# there is no scan of unrelated nodes or new route probing.
+func _schedule_weather() -> void:
+	if not _world.has_weather_reports() or _world.weather_attempt_active() or _now % WEATHER_DISPATCH_PERIOD != 0 or remote_services.jobs.size() >= RemoteServices.JOB_LIMIT:
+		return
+	var free := false
+	for link in _uplinks:
+		if link.linked and int(link.rate) > 0 and not link.busy and not _pending.has(link.id) and not _control.has(link.id) and not _chain_active(link.id):
+			free = true
+			break
+	if not free:
+		return
+	var outbox := _world.weather_outbox()
+	var sources := outbox.keys()
+	sources.sort_custom(func(a: String,b: String) -> bool:
+		return outbox[a].issued_at < outbox[b].issued_at if outbox[a].issued_at != outbox[b].issued_at else a < b)
+	for source in sources:
+		if not _directory.nodes.has(source) or _directory.nodes[source].kind != WeatherPackage.TARGET_KIND:
+			continue
+		var report: Dictionary = outbox[source]
+		var request := {"kind":"WEATHER","target":source,"content":report.id,"size":WeatherReport.BYTES,"offset":0}
+		var path := _remote_best(request,true)
+		if path.is_empty():
+			continue
+		if not _world.pin_weather_attempt(source,report):
+			return
+		var id := remote_services.enqueue_weather(report,_now)
+		if id <= 0:
+			_world.finish_weather_attempt(source,report.id,false)
+			return
+		_begin(source,path,"WEATHER",false,id)
+		return
+
 # Add live transport fields to a detached job row, never to the retained
 # service ledger. Both the aggregate and selected-node projections agree.
 func _add_job_transport_reading(job: Dictionary, transaction: Dictionary) -> void:
@@ -1764,7 +1800,11 @@ func _finish(uplink: String, outcome: String) -> void:
 		# Only the attempted path failed. Never diagnose its intermediate hop.
 		evidence.retry_at = _now + VERIFY_PERIOD
 	if transaction.has("job_id"):
+		var request: Dictionary = remote_services.jobs[transaction.job_id].request
 		var result := remote_services.finish(transaction.job_id, outcome, transaction.report, _now)
+		if transaction.kind == "WEATHER" and result != "RECEIVED":
+			if not _world.finish_weather_attempt(transaction.target,request.content,false):
+				push_error("Missing pinned weather attempt")
 		_event("REMOTE", transaction.kind, result, uplink, transaction.target, "", transaction.job_id)
 	elif transaction.operator:
 		_event(transaction.kind, transaction.kind, "ACKNOWLEDGED" if outcome == "REACHABLE" else outcome, uplink, transaction.target, "", transaction.sequence)
@@ -2133,6 +2173,7 @@ func advance_interval(now: int, links: Array[Dictionary]) -> void:
 	if profiler != null:
 		profiler.begin_scope("network.schedule_remote")
 	_schedule_remote()
+	_schedule_weather()
 	if profiler != null:
 		profiler.end_scope()
 		profiler.begin_scope("network.schedule_auto")
@@ -2697,7 +2738,9 @@ func _valid_saved_pending(uplink: Variant, transaction: Variant) -> bool:
 		return false
 	if transaction.get("kind") not in (["VERIFY", "STATUS"] + RemoteServices.KINDS) or transaction.get("phase") not in ["TX", "TRANSIT", "WAIT REPLY", "RX"]:
 		return false
-	if (transaction.kind == "STATUS" or is_remote) and not transaction.operator:
+	if (transaction.kind == "STATUS" or (is_remote and transaction.kind != "WEATHER")) and not transaction.operator:
+		return false
+	if transaction.kind == "WEATHER" and transaction.operator:
 		return false
 	for field in ["sequence", "bytes", "total", "started_at", "transit_ticks", "reply_wait_ticks"]:
 		if not transaction.get(field) is int or transaction[field] < 0:
@@ -2714,6 +2757,8 @@ func _valid_saved_pending(uplink: Variant, transaction: Variant) -> bool:
 		job = remote_services.jobs[transaction.job_id]
 		request = job.request
 		if job.state != "ACTIVE" or request.kind != transaction.kind or request.target != transaction.target or job.queued_at > transaction.started_at or not RemoteServices.valid_reply(request, transaction.get("report"), _now, _world.repository_scope()):
+			return false
+		if request.kind == "WEATHER" and not _world.weather_attempt_matches(request.target,request.content):
 			return false
 		if request.kind == "UPLOAD" and not transaction.report.is_empty():
 			var installed := _world.weather_installation(request.target)
@@ -2743,9 +2788,9 @@ func _valid_saved_pending(uplink: Variant, transaction: Variant) -> bool:
 			# return transit completes before the first eligible RX interval.
 			if report.is_empty() or transaction.bytes <= 0 or job.last_rx_at != _tick_second(int(transaction.last_rx_tick)):
 				return false
-			if request.kind == "DOWNLOAD" and report.accepted:
+			if request.kind in ["DOWNLOAD","WEATHER"] and report.accepted:
 				received += maxi(0, int(transaction.bytes) - RemoteServices.FRAME_BYTES)
-				if transaction.bytes >= RemoteServices.FRAME_BYTES and (evidence.outcome != "REACHABLE" or evidence.verified_at < _tick_second(int(transaction.turn_tick) + latency + 1) or evidence.verified_at > job.last_rx_at):
+				if request.kind == "DOWNLOAD" and transaction.bytes >= RemoteServices.FRAME_BYTES and (evidence.outcome != "REACHABLE" or evidence.verified_at < _tick_second(int(transaction.turn_tick) + latency + 1) or evidence.verified_at > job.last_rx_at):
 					return false
 		elif job.last_rx_at != -1:
 			return false
@@ -2986,9 +3031,14 @@ func _valid_saved_state() -> bool:
 			if status_targets.has(transaction.target) or transaction.target in _queries:
 				return false
 			status_targets[transaction.target] = true
+	var weather_active := false
 	for id in remote_services.jobs:
 		if (remote_services.jobs[id].state == "ACTIVE") != active_jobs.has(id):
 			return false
+		if remote_services.jobs[id].request.kind == "WEATHER":
+			weather_active = true
+	if weather_active != _world.weather_attempt_active():
+		return false
 	# Last-interval counts may predate a zero-time catalogue or mode change.
 	for edge in _last_edge_bytes:
 		if not historical.edges.has(edge) or not _last_edge_bytes[edge] is int or _last_edge_bytes[edge] < 0 or _last_edge_bytes[edge] > historical.edges[edge].rate:

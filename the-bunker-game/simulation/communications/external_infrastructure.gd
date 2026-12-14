@@ -26,6 +26,8 @@ const WeatherPackage = preload("res://simulation/data/weather_reporting_package.
 const WeatherReport = preload("res://simulation/data/weather_routine_report.gd")
 const RegionalWeather = preload("res://simulation/environment/regional_weather.gd")
 const WeatherTrajectory = preload("res://simulation/environment/weather_trajectory.gd")
+const WeatherForecast = preload("res://simulation/environment/weather_forecast.gd")
+const EVENT_REPORT_LIMIT := 3
 var regional_weather: RegionalWeather
 var _configuration: RemoteConfiguration
 var orbital_catalogue: Catalogue
@@ -43,6 +45,10 @@ var _weather_installations: Dictionary = {}
 # Latest undelivered routine per installed source. Schedule is derived from
 # immutable install anchors and station time; no per-node tick or route poll.
 var _weather_reports: Dictionary = {}
+# Bounded private issue evidence: at most three event entries per source.
+# Retain the report plus its original plan/admission solely for detached
+# validation; never put the plan in a transport payload or known reading.
+var _weather_event_reports: Dictionary = {}
 # One bounded immutable remote payload pinned while the shared scheduler
 # owns its transfer. New observations may replace the outbox, not this pin.
 var _weather_attempt: Dictionary = {}
@@ -59,7 +65,7 @@ func _init(catalogue: Catalogue = null, scenario_fixture: RefCounted = null, aut
 	var definitions := directory_for(orbital_catalogue, scenario_fixture, _authored_manifest, false)
 	_definitions = definitions.nodes
 	_edge_definitions = definitions.edges
-	regional_weather = RegionalWeather.new(_weather_coordinates())
+	regional_weather = RegionalWeather.new(_weather_coordinates(),_weather_sources())
 	_configuration = RemoteConfiguration.new(definitions)
 	for id in _definitions:
 		_nodes[id] = {"online": true, "beacon": true, "receiver": true,
@@ -99,6 +105,14 @@ func _weather_coordinates() -> Dictionary:
 			var position: Vector2 = definition.position
 			fraction = position.x
 		result[source] = roundi(clampf(fraction,0.0,1.0)*WeatherTrajectory.REGION_SPAN)
+	return result
+
+func _weather_sources() -> Array[String]:
+	var result: Array[String] = []
+	for source in _definitions:
+		if _definitions[source].kind == WeatherPackage.TARGET_KIND:
+			result.append(source)
+	result.sort()
 	return result
 
 # Initial scenario topology from the supplied catalogue, independent of world
@@ -373,6 +387,59 @@ func weather_installation(target: String) -> Dictionary:
 func has_weather_installations() -> bool:
 	return not _weather_installations.is_empty()
 
+# The station is the only normal clock/admission authority. Do not retain
+# a callable to the parent in the child owner; no reference cycle.
+func admit_weather_event(plan: Dictionary, now: int) -> bool:
+	return regional_weather.admit(plan,now,_commit_event_observation)
+
+func advance_regional_weather(now: int) -> void:
+	if regional_weather.has_due(now):
+		regional_weather.advance_to(now,_commit_event_observation)
+
+func _commit_event_observation(plan: Dictionary, admitted_at: int, source: String, x: int, meridian_x: int, stage: String, now: int) -> void:
+	if not _weather_installations.has(source) or int(_weather_installations[source].installed_at) > now or not receiver_available(source):
+		return
+	var report := WeatherForecast.observe(plan,admitted_at,source,x,meridian_x,stage,now,true)
+	if report.is_empty():
+		return
+	var entries: Array = _weather_event_reports.get(source,[])
+	if not entries.is_empty() and int(entries[-1].report.issued_at) > now:
+		return
+	for entry in entries:
+		if entry.report.id == report.id:
+			return
+	entries.append({"report":report,"plan":plan.duplicate(true),"admitted_at":admitted_at})
+	while entries.size() > EVENT_REPORT_LIMIT:
+		entries.pop_front()
+	_weather_event_reports[source] = entries
+	# A fresh observation supersedes any queued routine. An already
+	# pinned routine transfer remains immutable and may complete.
+	_weather_reports.erase(source)
+
+# Private outgoing register only; routine-only WEATHER transport cannot
+# access these entries yet. Issue provenance never leaves this owner.
+func weather_event_outbox() -> Dictionary:
+	var result := {}
+	for source in _weather_event_reports:
+		var reports: Array[Dictionary] = []
+		for entry in _weather_event_reports[source]:
+			reports.append(entry.report.duplicate(true))
+		result[source] = reports
+	return result
+
+func _event_knowledge_relevant(source: String, now: int) -> bool:
+	var entries: Array = _weather_event_reports.get(source,[])
+	if entries.is_empty():
+		return false
+	var latest: Dictionary = entries[-1].report
+	var until: int = latest.valid_until
+	# A locally cleared upstream station may still forecast Meridian
+	# exposure. Keep that evidence until validity and reported forecast
+	# horizons have passed, not until hidden regional truth changes.
+	for label in ["LOCAL ARRIVAL LATEST","LOCAL CLEARANCE LATEST","MERIDIAN ARRIVAL LATEST","MERIDIAN CLEARANCE LATEST"]:
+		until = maxi(until,int(latest.fields.get(label,-1)))
+	return now <= until
+
 # Called once at each authorized station interval before transport. No
 # observation is created on installation, restore, query or reconnection.
 func advance_weather_reports(now: int) -> void:
@@ -386,10 +453,11 @@ func advance_weather_reports(now: int) -> void:
 		if now >= installed + WeatherReport.INTERVAL and posmod(now-installed,WeatherReport.INTERVAL) == 0:
 			# Provisional actual remote operational prerequisite. Local route,
 			# ACK knowledge and Meridian radio/power state are irrelevant.
-			# During actual exposure do not issue a contradictory routine
-			# all-clear. Forecast-aware suppression is a later milestone.
-			if receiver_available(source) and not regional_weather.is_exposed(source):
+			# Only actual operational cadence can issue a new all-clear.
+			# Preserve event evidence through its latest relevant horizon.
+			if receiver_available(source) and not regional_weather.is_exposed(source) and not _event_knowledge_relevant(source,now):
 				_weather_reports[source] = WeatherReport.observation(source,now)
+				_weather_event_reports.erase(source)
 		var due := WeatherReport.next_deadline(installed,now)
 		if _weather_next_due < 0 or due < _weather_next_due:
 			_weather_next_due = due
@@ -461,10 +529,10 @@ func export_state() -> Dictionary:
 		"relay_seconds": _relay_seconds, "uploads": _uploads.duplicate(true),
 		"connection_configuration": _configuration.export_records(), "weather_installations": _weather_installations.duplicate(true),
 		"weather_reports": _weather_reports.duplicate(true), "weather_attempt": _weather_attempt.duplicate(true),
-		"regional_weather": regional_weather.export_state()}
+		"regional_weather": regional_weather.export_state(), "weather_event_reports": _weather_event_reports.duplicate(true)}
 
 func restore_state(snapshot: Dictionary, scenario_seconds: int, playable_seconds: int) -> bool:
-	if playable_seconds < 0 or scenario_seconds < playable_seconds or snapshot.size() != 9 or not snapshot.get("regional_weather") is Dictionary or not snapshot.get("weather_attempt") is Dictionary or not snapshot.get("weather_reports") is Dictionary or not snapshot.get("weather_installations") is Dictionary or not snapshot.get("connection_configuration") is Dictionary or not snapshot.get("nodes") is Dictionary or not snapshot.get("edges") is Dictionary or not snapshot.get("uploads") is Dictionary or not snapshot.get("relay_seconds") is int:
+	if playable_seconds < 0 or scenario_seconds < playable_seconds or snapshot.size() != 10 or not snapshot.get("weather_event_reports") is Dictionary or not snapshot.get("regional_weather") is Dictionary or not snapshot.get("weather_attempt") is Dictionary or not snapshot.get("weather_reports") is Dictionary or not snapshot.get("weather_installations") is Dictionary or not snapshot.get("connection_configuration") is Dictionary or not snapshot.get("nodes") is Dictionary or not snapshot.get("edges") is Dictionary or not snapshot.get("uploads") is Dictionary or not snapshot.get("relay_seconds") is int:
 		return false
 	if snapshot.relay_seconds < 0 or snapshot.relay_seconds > playable_seconds:
 		return false
@@ -504,13 +572,20 @@ func restore_state(snapshot: Dictionary, scenario_seconds: int, playable_seconds
 			return false
 	var attempt: Dictionary = snapshot.weather_attempt
 	if not attempt.is_empty():
-		if not attempt.get("source") is String or not snapshot.weather_reports.has(attempt.source) or not WeatherReport.valid_observation(attempt,attempt.source,snapshot.weather_installations[attempt.source].installed_at,scenario_seconds) or attempt.issued_at > snapshot.weather_reports[attempt.source].issued_at:
+		if not attempt.get("source") is String or not snapshot.weather_installations.has(attempt.source) or not WeatherReport.valid_observation(attempt,attempt.source,snapshot.weather_installations[attempt.source].installed_at,scenario_seconds):
+			return false
+		if snapshot.weather_reports.has(attempt.source):
+			if attempt.issued_at > snapshot.weather_reports[attempt.source].issued_at:
+				return false
+		elif not snapshot.weather_event_reports.has(attempt.source):
 			return false
 	var configuration := RemoteConfiguration.new({"nodes": _definitions, "edges": _edge_definitions})
 	if not configuration.restore_records(snapshot.connection_configuration, scenario_seconds):
 		return false
-	var weather_candidate := RegionalWeather.new(_weather_coordinates())
+	var weather_candidate := RegionalWeather.new(_weather_coordinates(),_weather_sources())
 	if not weather_candidate.restore_state(snapshot.regional_weather,scenario_seconds,scenario_seconds-playable_seconds):
+		return false
+	if not _valid_event_register(snapshot,scenario_seconds,scenario_seconds-playable_seconds):
 		return false
 	regional_weather = weather_candidate
 	_configuration = configuration
@@ -520,6 +595,59 @@ func restore_state(snapshot: Dictionary, scenario_seconds: int, playable_seconds
 	_uploads = uploads.duplicate(true)
 	_weather_installations = snapshot.weather_installations.duplicate(true)
 	_weather_reports = snapshot.weather_reports.duplicate(true)
+	_weather_event_reports = snapshot.weather_event_reports.duplicate(true)
 	_weather_attempt = attempt.duplicate(true)
 	_rebuild_weather_deadline(scenario_seconds)
+	return true
+
+# Exact bounded provenance validation after the actual plan retires. This
+# is a detached load operation, never a tick or a transport regeneration.
+func _valid_event_register(snapshot: Dictionary, now: int, scenario_start: int) -> bool:
+	var coordinates := _weather_coordinates()
+	var region: Dictionary = snapshot.regional_weather
+	var plans := {}
+	if not region.plan.is_empty():
+		plans[region.plan.id] = {"plan":region.plan,"admitted_at":region.admitted_at}
+	for source in snapshot.weather_event_reports:
+		if not source is String or not snapshot.weather_installations.has(source) or not coordinates.has(source) or snapshot.weather_reports.has(source):
+			return false
+		var entries: Variant = snapshot.weather_event_reports[source]
+		if not entries is Array or entries.is_empty() or entries.size() > EVENT_REPORT_LIMIT:
+			return false
+		var previous_time := -1
+		var previous_sequence := -1
+		var previous_stage := -1
+		for entry in entries:
+			if not entry is Dictionary or entry.size() != 3 or not entry.get("report") is Dictionary or not entry.get("plan") is Dictionary or not entry.get("admitted_at") is int:
+				return false
+			var report: Dictionary = entry.report
+			var plan: Dictionary = entry.plan
+			if not WeatherTrajectory.valid_plan(plan) or not plan.id.begins_with("weather.event/"):
+				return false
+			var sequence: int = plan.id.get_slice("/",1).to_int()
+			if sequence < 1 or sequence > int(region.sequence) or plan.id != "weather.event/%d" % sequence:
+				return false
+			var admitted: int = entry.admitted_at
+			if admitted < scenario_start or admitted > now or admitted > int(plan.start):
+				return false
+			var provenance := {"plan":plan,"admitted_at":admitted}
+			if plans.has(plan.id) and plans[plan.id] != provenance:
+				return false
+			plans[plan.id] = provenance
+			if region.plan.get("id","") != plan.id and WeatherTrajectory.end_at(plan) > now:
+				return false
+			if not report.get("issued_at") is int or not report.get("stage") is String:
+				return false
+			var issued: int = report.issued_at
+			var stage := WeatherForecast.STAGES.find(report.stage)
+			if issued < int(snapshot.weather_installations[source].installed_at) or issued > now or issued < previous_time or sequence < previous_sequence or (sequence == previous_sequence and stage <= previous_stage):
+				return false
+			var expected := WeatherForecast.observe(plan,admitted,source,coordinates[source],coordinates["MERIDIAN"],report.stage,issued,true)
+			if expected.is_empty() or report != expected:
+				return false
+			previous_time = issued
+			previous_sequence = sequence
+			previous_stage = stage
+		if snapshot.weather_attempt.get("source","") == source and int(snapshot.weather_attempt.issued_at) > previous_time:
+			return false
 	return true

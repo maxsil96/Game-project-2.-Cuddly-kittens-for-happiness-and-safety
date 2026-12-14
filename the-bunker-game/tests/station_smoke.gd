@@ -277,6 +277,7 @@ func _run() -> void:
 	_test_remote_archive_acquisition()
 	_test_weather_upload()
 	_test_weather_upload_recovery()
+	_test_weather_routine_producer()
 	_test_shared_route_capacity()
 	_test_route_scheduling()
 	_test_routed_reply_timing()
@@ -4705,4 +4706,77 @@ func _test_weather_upload_recovery() -> void:
 	var ack: Dictionary = state.network.remote_services.observations.get(target,{}).get("UPLOAD",{})
 	check(ack.get("data",{}).get("package") == package and state.external_world.weather_installation(target) == installed,"Retry receives ACK without reinstalling or changing original timestamp")
 	check(state.network.remote_node_reading(target).get("weather_upload",{}).get("caption") == "ACK CONFIRMED" and session.weather_upload_preview(target).is_empty(),"Received ACK disables redundant upload")
+	session.free()
+
+
+# Actual install through the ordinary station command followed by offline
+# authoritative advancement. No report is made locally available in 2A.
+func _test_weather_routine_producer() -> void:
+	var session := Session.new(TimingFixture.new(false),true)
+	var state := session.state
+	var target := "WX-01"
+	var package := "software.wxr.v1"
+	var report_model = preload("res://simulation/data/weather_routine_report.gd")
+	check(not state.external_world.has_weather_reports(),"No routine observations before WXR installation")
+	check(session.software_upload_command("stage",package).accepted,"Routine fixture stages WXR")
+	session.advance(10.0)
+	check(session.hf_command("rack","NET-01").accepted and session.hf_command("connect").accepted,"Routine fixture establishes HF")
+	session.advance(15.0)
+	var chain := state.preview_network_chain("HF-01",["RLY-01","RLY-02",target],["T05","T03"])
+	check(session.network_chain_submit(chain).accepted,"Routine fixture explicitly builds route")
+	for step in range(100):
+		session.advance(1.0)
+		if not session.weather_upload_preview(target).is_empty():
+			break
+	var upload := session.confirm_weather_upload(session.weather_upload_preview(target))
+	check(upload.accepted,"Routine fixture actual upload accepted")
+	if not upload.accepted:
+		session.free()
+		return
+	for step in range(160):
+		session.advance(1.0)
+		if not state.network.remote_services.jobs.has(upload.job_id):
+			break
+	var installation := state.external_world.weather_installation(target)
+	check(not installation.is_empty() and not state.external_world.has_weather_reports(),"Installation starts cadence without immediate fabricated observation")
+	if installation.is_empty():
+		session.free()
+		return
+	check(session.hf_command("disconnect").accepted,"Routine production independent of local connectivity")
+	var first_due: int = installation.installed_at + report_model.INTERVAL
+	session.advance(float(first_due-state.scenario_seconds()-1))
+	check(not state.external_world.has_weather_reports(),"No premature report before exact scheduled boundary")
+	session.advance(1.0)
+	var first: Dictionary = state.external_world.weather_outbox().get(target,{})
+	check(first == report_model.observation(target,first_due),"First observation uses immutable deterministic source and issue identity")
+	check(not state.archive.contains(first.get("id","")),"Producer cannot inject DATA receipt")
+	var before := state.export_state()
+	var detached := state.external_world.weather_outbox()
+	detached.clear()
+	check(state.export_state() == before,"Outbox read is detached and pure")
+	var restored := State.new(TimingFixture.new(false))
+	var error := restored.restore_candidate(before)
+	check(error.is_empty() and restored.export_state() == before,"Pending routine observation restores exactly: "+error)
+	var malformed := before.duplicate(true)
+	if malformed.external_world.weather_reports.has(target):
+		malformed.external_world.weather_reports[target].fields["TEMPERATURE C"] = 999.0
+		check(State.new(TimingFixture.new(false)).restore_candidate(malformed) == "INVALID EXTERNAL WORLD","Reject forged deterministic observation")
+	var second_due: int = first_due + report_model.INTERVAL
+	session.advance(float(report_model.INTERVAL))
+	if error.is_empty():
+		for step in range(report_model.INTERVAL):
+			restored.advance(1.0)
+		check(restored.export_state() == state.export_state(),"Bulk and partitioned restored cadence agree")
+	var second: Dictionary = state.external_world.weather_outbox().get(target,{})
+	check(state.external_world.weather_outbox().size() == 1 and second == report_model.observation(target,second_due),"New observation supersedes offline routine without backlog")
+	check(not state.external_world.retire_weather_report(target,first) and state.external_world.weather_outbox().get(target,{}) == second,"Old delivery cannot retire newer outbox entry")
+	check(state.external_world.set_receiver(target,false),"Disable actual reporting prerequisite")
+	session.advance(float(report_model.INTERVAL))
+	check(state.external_world.weather_outbox().get(target,{}) == second,"Inoperative station retains last report without inventing fresh evidence")
+	check(state.external_world.set_receiver(target,true),"Restore actual reporting prerequisite")
+	session.advance(float(report_model.INTERVAL-1))
+	check(state.external_world.weather_outbox().get(target,{}) == second,"Recovery alone does not fabricate fresh report")
+	session.advance(1.0)
+	var fourth: Dictionary = state.external_world.weather_outbox().get(target,{})
+	check(fourth == report_model.observation(target,second_due+2*report_model.INTERVAL),"Operational recovery resumes at next original cadence boundary")
 	session.free()

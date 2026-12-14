@@ -1811,6 +1811,7 @@ func advance(seconds: float) -> void:
 			if profiler != null:
 				profiler.begin_scope("external.advance")
 			external_world.advance_interval()
+			external_world.advance_weather_reports(scenario_seconds() + 1)
 			if profiler != null:
 				profiler.end_scope()
 			if profiler != null:

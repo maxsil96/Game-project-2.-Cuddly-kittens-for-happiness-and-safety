@@ -2374,7 +2374,9 @@ func _coverage_readings() -> Dictionary:
 		if not coverage.is_empty():
 			for id in coverage.passes:
 				var passes: Array[Dictionary] = coverage.passes[id]
-				var spans := Sweep.active_spans(passes,_now,float(coverage.width))
+				# V09 terrain adds 480 display units on either side of the
+				# unchanged commissioned datum. This is footprint projection only.
+				var spans := Sweep.active_spans(passes,_now,float(coverage.width),-480.0,Sweep.MAP_WIDTH+480.0)
 				if not spans.is_empty():
 					_coverage_cache[id] = spans
 	return _coverage_cache.duplicate(true)

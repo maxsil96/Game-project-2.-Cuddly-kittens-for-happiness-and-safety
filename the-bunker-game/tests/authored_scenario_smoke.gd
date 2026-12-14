@@ -12,6 +12,7 @@ const WeatherTrajectory = preload("res://simulation/environment/weather_trajecto
 const WeatherReport = preload("res://simulation/data/weather_routine_report.gd")
 const RegionalWeather = preload("res://simulation/environment/regional_weather.gd")
 const WeatherForecast = preload("res://simulation/environment/weather_forecast.gd")
+const WeatherGenerator = preload("res://simulation/environment/weather_generator.gd")
 var failures := 0
 
 func check(condition: bool, message: String) -> void:
@@ -37,6 +38,7 @@ func _initialize() -> void:
 	_test_regional_weather_owner()
 	_test_live_weather_observations()
 	_test_evicted_event_pin()
+	_test_autonomous_weather()
 	_test_actual_weather_ground(parsed)
 	_test_mixed_and_orbital()
 	_test_ground_tree_scopes()
@@ -1228,3 +1230,113 @@ func _test_evicted_event_pin() -> void:
 	var reply := world.remote_service_reply(request,start+145)
 	check(reply.get("data",{})==early,"Actual response uses committed pin rather than retired trajectory")
 	check(world.finish_weather_attempt("WX-01",early.get("id",""),true) and _event_stages(world,"WX-01")==["LEADING","TRAILING","CLEARANCE"] and world.has_weather_delivery(),"Completion of evicted pin cannot remove newer pending entries")
+
+# Pure balance and identity checks, plus live fresh gameplay composition,
+# no-route production, actual 5x continuation and detached save restore.
+func _test_autonomous_weather() -> void:
+	var start := State.SCENARIO_START_SECONDS
+	var anchor := start
+	var modes := {}
+	var directions := {}
+	for sequence in range(32):
+		var due := WeatherGenerator.admission_at(sequence,anchor)
+		var plan := WeatherGenerator.plan_for(sequence,anchor)
+		check(WeatherTrajectory.valid_plan(plan) and plan==WeatherGenerator.plan_for(sequence,anchor),"Autonomous plan is valid and deterministic")
+		if plan.is_empty():
+			return
+		var gap := due-anchor
+		check(gap>=(300 if sequence==0 else 480) and gap<=(600 if sequence==0 else 1080) and plan.id=="weather.event/%d"%(sequence+1) and plan.start==due+180,"Admission gap, stable identity and approach interval")
+		check(plan.width>=180000 and plan.width<=350000 and plan.speed>=900 and plan.speed<=1800 and plan.intensity>=250 and plan.intensity<=800,"Generated parameters within prototype bounds")
+		directions[plan.direction]=true
+		var hold: Dictionary = plan.hold
+		if hold.is_empty():
+			modes["TRAVERSE"]=true
+		else:
+			check(hold.distance>=300000 and hold.distance<=750000 and hold.seconds>=120 and hold.seconds<=300,"Generated stationary hold bounded")
+			modes["DISSOLVE" if hold.dissipate else "ONWARD"]=true
+		anchor=WeatherTrajectory.end_at(plan)
+		check(anchor>due,"Generated event ends after admission")
+	check(modes.size()==3 and directions.size()==2,"Deterministic sequence exercises both directions and all three trajectory families")
+	check(WeatherGenerator.admission_at(0,WeatherTrajectory.MAX_TIME)==-1 and WeatherGenerator.plan_for(0,WeatherTrajectory.MAX_TIME).is_empty(),"No unrepresentable event beyond scenario horizon")
+
+	var manifest := _manifest({"WX-WEST":_node("WEATHER",288.0,0,false),
+		"WX-EAST":_node("WEATHER",2592.0,0,false)}, {}, {})
+	manifest.initial_known.nodes.erase("WX-EAST")
+	var session := Session.new(null,true,manifest)
+	var station := session.state
+	var world := station.external_world
+	var regional := world.regional_weather
+	var first_due := WeatherGenerator.admission_at(0,start)
+	var first_plan := WeatherGenerator.plan_for(0,start)
+	check(regional.export_state().generation_anchor==start and not regional.enable_generation(start),"Fresh commissioned game enables exactly one autonomous schedule")
+	check(State.new(null,true,manifest).external_world.regional_weather.export_state().generation_anchor==-1,"Raw fixture composition stays scripted")
+	check(_event_install(world,"WX-WEST",start) and _event_install(world,"WX-EAST",start),"Seed actual WXR installation without local route")
+	session.advance(float(first_due-start-1))
+	check(regional.exposure_reading().plan.is_empty() and not regional.generation_due(station.scenario_seconds()),"No premature autonomous event")
+	var before := station.export_state()
+	var restored := State.new(null,true,manifest)
+	var restore_error := restored.restore_candidate(before)
+	check(restore_error.is_empty() and restored.export_state()==before,"Pre-admission generation anchor restores exactly: "+restore_error)
+	var forged := before.duplicate(true)
+	forged.external_world.regional_weather.generation_anchor=start+1
+	check(State.new(null,true,manifest).restore_candidate(forged)=="INVALID EXTERNAL WORLD","Reject forged initial generation anchor")
+	session.advance(1.0)
+	check(regional.exposure_reading().plan==first_plan and regional.export_state().admitted_at==first_due,"Live station admits exact deterministic plan at deadline")
+	check(not station.admit_weather_event(first_plan),"Single-plan bound includes future autonomous event")
+	var event_end := WeatherTrajectory.end_at(first_plan)
+	var active := station.export_state()
+	var active_copy := State.new(null,true,manifest)
+	var active_error := active_copy.restore_candidate(active)
+	check(active_error.is_empty() and active_copy.export_state()==active,"Future autonomous plan and next anchor restore exactly: "+active_error)
+	forged=active.duplicate(true)
+	forged.external_world.regional_weather.generation_anchor=event_end-1
+	check(State.new(null,true,manifest).restore_candidate(forged)=="INVALID EXTERNAL WORLD","Reject generation anchor inconsistent with committed plan")
+	# The nearest entry-side source is always visited, even if dissolved.
+	var source := "WX-WEST" if first_plan.direction==1 else "WX-EAST"
+	var x := 100000 if first_plan.direction==1 else 900000
+	var opportunities := WeatherForecast.opportunities(first_plan,first_due,source,x)
+	var early_time: int = opportunities[0].time
+	var until := early_time+1
+	var delta := until-station.scenario_seconds()
+	check(session.set_time_rate(5),"Enable actual session 5x path")
+	for step in range(delta):
+		session.advance_realtime(0.2)
+	check(station.scenario_seconds()==until and _event_stages(world,source)==["EARLY"],"Autonomous early report issues while disconnected through actual 5x advancement")
+	check(station.archive.weather_event_payloads().is_empty() and not str(station.network.map_readings()).contains("weather.event/"),"No local forecast or map truth without actual receipt")
+	if restore_error.is_empty():
+		restored.advance(float(until-(first_due-1)))
+		check(restored.export_state()==station.export_state(),"Pre-admission restored bulk and actual 5x continuation agree")
+	if active_error.is_empty():
+		for step in range(delta):
+			active_copy.advance(1.0)
+		check(active_copy.export_state()==station.export_state(),"Active plan restore and 1x/5x continuation agree")
+	# Advance across retirement and next admission as a long unattended step.
+	session.advance(float(event_end-station.scenario_seconds()))
+	check(regional.exposure_reading().plan.is_empty() and regional.export_state().generation_anchor==event_end,"Retirement preserves recurrence anchor, no overlapping plan")
+	check(_event_stages(world,source)==["LEADING","TRAILING","CLEARANCE"],"Generated event produces bounded complete offline observations")
+	var second_due := WeatherGenerator.admission_at(1,event_end)
+	var second_plan := WeatherGenerator.plan_for(1,event_end)
+	var idle := station.export_state()
+	var idle_copy := State.new(null,true,manifest)
+	var idle_error := idle_copy.restore_candidate(idle)
+	check(idle_error.is_empty() and idle_copy.export_state()==idle,"Between-event idle generation anchor restores exactly: "+idle_error)
+	session.advance(float(second_due-event_end))
+	check(regional.exposure_reading().plan==second_plan and regional.export_state().admitted_at==second_due,"Long advancement admits next event only after retirement and gap")
+	if idle_error.is_empty():
+		idle_copy.advance(float(second_due-event_end))
+		check(idle_copy.export_state()==station.export_state(),"Between-event restore reproduces next plan and all owner state")
+	session.free()
+
+	# Explicit scripted admission during an enabled idle period supersedes
+	# the initial pending schedule, without creating an overlapping event.
+	var scripted := RegionalWeather.new({"MERIDIAN":300000})
+	check(scripted.enable_generation(start),"Enable pure owner for scripted override fixture")
+	var override := {"id":scripted.next_event_id(),"type":"STORM","start":start,
+		"direction":1,"width":200000,"speed":100000,"intensity":100,"hold":{}}
+	check(scripted.admit(override,start),"Explicit scenario admission while generator idle")
+	var override_end := WeatherTrajectory.end_at(override)
+	scripted.advance_to(override_end)
+	var override_due := WeatherGenerator.admission_at(1,override_end)
+	check(not scripted.generation_due(override_due-1),"Scripted retirement replaces original recurrence anchor")
+	scripted.advance_generation(override_due)
+	check(scripted.exposure_reading().plan==WeatherGenerator.plan_for(1,override_end),"Autonomous continuation after scripted event remains deterministic")

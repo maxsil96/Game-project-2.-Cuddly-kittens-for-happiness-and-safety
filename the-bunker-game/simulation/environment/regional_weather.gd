@@ -47,13 +47,12 @@ func advance_generation(now: int, observer: Callable = Callable()) -> void:
 		return
 	# Normal station advancement visits every integer second. Never create
 	# retroactive observations when called at an arbitrary later boundary.
-	if now!=_generation_due:
-		_generation_anchor=now
-		_generation_due=Generator.admission_at(_sequence,now)
-		return
 	var plan := Generator.plan_for(_sequence,_generation_anchor)
+	if not plan.is_empty() and now>_generation_due:
+		plan.start=int(plan.start)+now-_generation_due
 	if plan.is_empty() or not admit(plan,now,observer):
 		# Invalid/unrepresentable input cannot cause a repeated idle attempt.
+		_generation_anchor=-1
 		_generation_due=-1
 		push_error("Invalid autonomous weather plan")
 

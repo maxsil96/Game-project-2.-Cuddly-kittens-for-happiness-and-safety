@@ -60,9 +60,18 @@ static func find_id(id: String) -> int:
 
 static func definition(index: int) -> Dictionary:
 	var data: Dictionary = DATA[index]
+	var effect: String = data.effect
+	var note: String = data.note
+	var status := "Local inspection sample. No supported operation."
+	if index == Item.SERVO:
+		effect = "Commits a local controller firmware image and restarts the controller."
+		note = "Tracking performance is unchanged. Hold the dish and end connections before service."
+		status = "Local firmware demonstration. No remote transfer."
+	elif index == Item.DECODER:
+		status = "Local decoder demonstration. Two noncanonical sealed samples; no actual narrative unlock."
 	return {"category":"SOFTWARE", "title":data.title, "size":data.size,
-		"body":"SOFTWARE SAMPLE   /   %s   /   REV %s\n\n%s\n%s\n\nTarget   %s\n\nLocal inspection sample. No remote transfer or installation." % [
-			data.code,data.rev,data.effect,data.note,data.unit]}
+		"body":"SOFTWARE SAMPLE   /   %s   /   REV %s\n\n%s\n%s\n\nTarget   %s\n\n%s" % [
+			data.code,data.rev,effect,note,data.unit,status]}
 
 static func manifest(id: String) -> Dictionary:
 	if id == "sample.software.v1":

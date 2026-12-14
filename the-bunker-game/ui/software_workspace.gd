@@ -46,6 +46,8 @@ var _input_id := ""
 var _key_id := ""
 var _remove := Command.new()
 var _keys: Array[Command] = []
+var _last_clicked_slot := -1
+var _last_clicked_id := ""
 
 func _init(palette: String, previous: Dictionary) -> void:
 	_palette = palette
@@ -64,7 +66,9 @@ func _init(palette: String, previous: Dictionary) -> void:
 	for i in Bank.CATEGORIES.size():
 		_tabs.append(_hit(Bank.tab(i),_choose_group.bind(i)))
 	for i in Bank.PAGE_SIZE:
-		_bays.append(_hit(Bank.slot(i),_select_bay.bind(i)))
+		var bay := _hit(Bank.slot(i),_select_bay.bind(i))
+		bay.gui_input.connect(_bay_input.bind(i))
+		_bays.append(bay)
 	for i in 2:
 		_arrows.append(_hit(Bank.arrow(i == 1),_turn.bind(-1 if i == 0 else 1)))
 	_record.text = "VIEW RECORD"
@@ -155,7 +159,7 @@ func selection() -> String:
 	return _items[_selected].id if _selected >= 0 else ""
 
 func snapshot() -> Dictionary:
-	return {"category":_category,"selections":_remembered.duplicate(),"firmware_target":_target,"decoder_input":_input_id,"decoder_key":_key_id}
+	return {"category":_category,"selections":_remembered.duplicate(),"firmware_target":_target,"decoder_input":_input_id,"decoder_key":_key_id,"decoder_open":_decoder_open}
 
 func publish(items: Array[Dictionary]) -> void:
 	if items == _items and not _counts.is_empty():
@@ -247,6 +251,7 @@ func _review_remove() -> void:
 		_sync()
 
 func _decoder_primary() -> void:
+	_reset_bay_click()
 	if confirming():
 		if _confirmation == ["remove",DECODER_PACKAGE] and _decoder_installed():
 			_confirmation.clear()
@@ -337,6 +342,7 @@ func _leave_confirmation() -> void:
 	_feedback = ""
 
 func _choose_group(group: int) -> void:
+	_reset_bay_click()
 	_leave_confirmation()
 	_select_group(group)
 
@@ -355,14 +361,30 @@ func _turn(direction: int) -> void:
 	var start := (_page+direction)*Bank.PAGE_SIZE
 	var rows: Array = _groups[_category]
 	if start >= 0 and start < rows.size():
+		_reset_bay_click()
 		_leave_confirmation()
 		_selected = rows[start]
 		_sync()
 
+func _reset_bay_click() -> void:
+	_last_clicked_slot = -1
+	_last_clicked_id = ""
+
+func _bay_input(event: InputEvent, slot: int) -> void:
+	if event is InputEventMouseButton and event.button_index == MOUSE_BUTTON_LEFT and event.pressed:
+		var id: String = _items[bank.slots[slot]].id if slot < bank.slots.size() else ""
+		_bays[slot].set_meta("double_id",id if event.double_click and slot == _last_clicked_slot and id == _last_clicked_id else "")
+
 func _select_bay(slot: int) -> void:
 	if slot < bank.slots.size():
+		var id: String = _items[bank.slots[slot]].id
+		var double_open: bool = _bays[slot].get_meta("double_id","") == id and slot == _last_clicked_slot and id == _last_clicked_id and id == DECODER_PACKAGE and _decoder_installed()
+		_bays[slot].set_meta("double_id","")
 		_leave_confirmation()
 		_selected = bank.slots[slot]
+		_last_clicked_slot = slot
+		_last_clicked_id = id
+		_decoder_open = double_open
 		_sync()
 
 func _sync() -> void:
@@ -387,6 +409,8 @@ func _sync() -> void:
 		_leave_confirmation()
 	if not _is_decoder():
 		_decoder_open = false
+	if _last_clicked_slot >= 0 and (_last_clicked_slot >= slots.size() or _items[slots[_last_clicked_slot]].id != _last_clicked_id):
+		_reset_bay_click()
 	bank.configure(_palette,_selected,slots,_category,_page,_counts,_items,_states,_levels)
 	for i in _tabs.size():
 		_tabs[i].set_command_binding(["category",i])

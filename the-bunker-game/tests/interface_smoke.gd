@@ -9890,8 +9890,18 @@ func _test_software_bank() -> void:
 	if decoder_slot >= 0:
 		_tap_button_signals(body._bays[decoder_slot])
 		check(body._flash.text == "INSTALL" and not body._flash.disabled,"Stored tool supports explicit installation")
+		await process_frame
+		await process_frame
+		var bay_center: Vector2 = body._bays[decoder_slot].get_global_rect().get_center()
+		_comms_click(bay_center)
+		_comms_click(bay_center,true)
+		check(not body._decoder_open and not body._decoder.installed,"Double-click never installs a stored tool")
 		_tap_button_signals(body._flash)
 		check(body._flash.text == "OPEN TOOL" and body.bank.levels[body.bank.slots[decoder_slot]] == 1.0,"Installed decoder lamp reflects owner")
+		_comms_click(bay_center)
+		_comms_click(bay_center,true)
+		check(body._decoder_open,"Double-click launches an installed decoder")
+		_right_click()
 		_tap_button_signals(body._flash)
 		check(body._decoder_open and body._flash.disabled and body._targets[0].visible and body._keys[1].visible,"Tool requires explicit input and key")
 		_tap_button_signals(body._targets[0])

@@ -200,6 +200,10 @@ Feeder detail: direct rows select consumers; drag-and-drop changes priority, REA
 
 Priority moves normalize the relevant order atomically; selection is maintained by stable ID. Feeder and consumer priorities are independent. The interface displays real model readings, including explicitly labeled unmodeled residual demand, and command results. No consumer equipment physics or adjustable feeder cap is invented.
 
+## Developer weather controls
+
+Developer CONFIG → DEBUG includes **WEATHER TEST**: TRIGGER WEATHER admits an actual accelerated full-region test storm; CANCEL WEATHER retires the scheduled/active event. Only the applicable action is enabled; both operate on the paused current station, not an isolated test session. See [WEATHER_SYSTEM.md](WEATHER_SYSTEM.md#developer-weather-controls) for cancellation, recurrence and evidence semantics. Both buttons are disabled during an isolated logistics test or active profiling. The trigger does not install WXR, build routes, unpause the station or create local samples; cancel does not synthesize a clearance or discard prior receipts. Return through CONFIG/BACK to resume the simulation. Keep the compact debug layout within the native 1024 × 600 workspace and verify pointer activation/disabled states.
+
 ## Verification
 
 Verify shared navigation, input and layout on every supported palette and resolution: active/inactive slots, native F15–F24 and optional aliases, modified/echo rejection, mouse/touch, right-click cancellation on press only, held-command identity and feedback, saved preferences after restart. Test permanent subsystem bindings independently of alias settings, full pointer workflows without physical keys, initial/resumed/reset workspaces, invalid selections, explicit alert/diagnostic destinations, fixed BACK and cancellation in place versus explicit navigation. Preserve regression coverage for current commands until superseded. Check native 1024 × 600 legibility, all palettes, alert overflow/stale/empty, maintenance lamp/disabled states, both clock formats, TIME 1×/5×/paused/inhibited, optional FPS, notices, COMP ACT pause/resume, clipping and actual bezel alignment; test the cyberdeck with the desktop MFD releasing grabs. Headless/desktop checks are not hardware validation.
@@ -209,6 +213,3 @@ Headless smoke test (from the repository root):
 godot --headless --path the-bunker-game --script res://tests/interface_smoke.gd
 godot --headless --path the-bunker-game --script res://tests/station_smoke.gd
 ```
-
-
-Developer CONFIG → DEBUG includes **WEATHER TEST**: TRIGGER WEATHER admits an actual accelerated full-region test storm; CANCEL WEATHER retires the scheduled/active event. Only the applicable action is enabled; both operate on the paused current station, not an isolated test session. See [WEATHER_SYSTEM.md](WEATHER_SYSTEM.md#developer-weather-controls) for cancellation, recurrence and evidence semantics.

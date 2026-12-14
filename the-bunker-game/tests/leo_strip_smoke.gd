@@ -108,10 +108,10 @@ func _initialize() -> void:
 
 
 func _test_authored_edges(catalogue: Catalogue) -> void:
-	var visible := {"kind": "GATEWAY", "designation": "Western gateway", "anchor": [864, 300],
+	var visible := {"kind": "GATEWAY", "designation": "Western gateway", "anchor": [120, 520],
 		"hf": true, "vhf": true, "dishes": 1, "forward": true}
 	var hidden := visible.duplicate(true)
-	hidden.anchor = [1824, 350]
+	hidden.anchor = [3750, 150]
 	var plain := visible.duplicate(true)
 	plain.dishes = 0
 	var actual_nodes := {"GTE-01": visible.duplicate(true), "MIL-01": hidden, "RLY-01": plain.duplicate(true)}
@@ -133,6 +133,9 @@ func _test_authored_edges(catalogue: Catalogue) -> void:
 	check(known.edges.has(id) and not known.edges.has("SAT:LEO-001:MIL-01"), "Known directory excludes hidden orbital link")
 	var edge: Dictionary = known.edges[id]
 	check(edge == directory.edges[id], "Known and actual compatible definitions agree")
+	var canonical_passes := Sweep.passes(catalogue,"orbital-001")
+	check(edge.projected_windows==Sweep.windows_for(canonical_passes,120.0),"Actual western extension gateway uses canonical contact windows")
+	check(directory.edges["SAT:LEO-001:MIL-01"].projected_windows==Sweep.windows_for(canonical_passes,3750.0),"Hidden eastern extension gateway participates without leaking into known directory")
 	var windows: Array = edge.projected_windows
 	var aos := int(windows[0][0]) - Catalogue.Baseline.SCENARIO_PHASE_OFFSET
 	var los := int(windows[0][1]) - Catalogue.Baseline.SCENARIO_PHASE_OFFSET

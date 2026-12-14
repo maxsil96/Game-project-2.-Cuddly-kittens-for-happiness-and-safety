@@ -69,10 +69,8 @@ def validate(d):
         strings(n, ("name", "notes"), i)
         if not isinstance(n["kind"], str) or n["kind"] not in KINDS:
             err(i + ": invalid category")
-        if not number(n["x"], 0, 3840) or not number(n["y"], 0, 563):
-            err(i + ": outside map")
-        elif n["y"] < 127.5:
-            warnings.append(i + ": above editor horizon; adjust Map Y in register")
+        if not number(n["x"], 0, 3840) or not number(n["y"], 127.5, 563):
+            err(i + ": outside V09 ground area")
         if any(type(n[k]) is not bool for k in ("hf", "vhf", "forwarding", "initially_known", "online")):
             err(i + ": invalid boolean")
         if type(n["sat_dishes"]) is not int or not 0 <= n["sat_dishes"] <= 16:
@@ -128,10 +126,8 @@ def validate(d):
         strings(p, ("name", "notes"), i)
         if not identity(p["parent"]) or p["parent"] not in nodes or nodes[p["parent"]]["kind"] not in ("WX","OBS"):
             err(i + ": parent must be a WX or OBS centre")
-        if not number(p["x"],0,3840) or not number(p["y"],0,563) or type(p["online"]) is not bool:
-            err(i + ": invalid position or condition")
-        elif p["y"] < 127.5:
-            warnings.append(i + ": above editor horizon; adjust Map Y in register")
+        if not number(p["x"],0,3840) or not number(p["y"],127.5,563) or type(p["online"]) is not bool:
+            err(i + ": outside V09 ground area or invalid condition")
     for i,n in nodes.items():
         if i != "MERIDIAN" and i not in adjacent and n["sat_dishes"] == 0:
             warnings.append(i + ": no terrestrial connection or satellite dishes")

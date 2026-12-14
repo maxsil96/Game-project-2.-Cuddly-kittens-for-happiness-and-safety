@@ -41,6 +41,12 @@ func _initialize() -> void:
 	_test_autonomous_weather()
 	_test_weather_cancellation()
 	_test_actual_weather_ground(parsed)
+	# Exercise the newly available extreme west/east locations through
+	# actual world ownership, independent of the existing commissioned sites.
+	var extended := _manifest({"WX-EDGE-W":_node("WEATHER",0.0,0,false),
+		"WX-EDGE-E":_node("WEATHER",3840.0,0,false)}, {}, {})
+	extended.initial_known.nodes.erase("WX-EDGE-E")
+	_test_actual_weather_ground(extended)
 	_test_mixed_and_orbital()
 	_test_ground_tree_scopes()
 	_test_draft(parsed)

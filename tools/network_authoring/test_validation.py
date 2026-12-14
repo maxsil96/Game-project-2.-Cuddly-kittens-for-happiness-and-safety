@@ -53,6 +53,12 @@ class ValidationTests(unittest.TestCase):
         self.d["posts"][0]["y"]=563.1
         self.assertTrue(validate(self.d)[0])
         self.d["posts"][0]["y"]=563
+        self.d["nodes"][1]["y"]=127.4
+        self.assertTrue(validate(self.d)[0])
+        self.d["nodes"][1]["y"]=127.5
+        self.d["posts"][0]["y"]=127.4
+        self.assertTrue(validate(self.d)[0])
+        self.d["posts"][0]["y"]=563
         self.d["schema_version"]=1
         self.assertTrue(validate(self.d)[0])
     def test_bad_types(self):

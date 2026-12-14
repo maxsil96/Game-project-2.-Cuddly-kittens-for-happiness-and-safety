@@ -564,7 +564,7 @@ class NetworkMap extends Control:
 			if definition.has("orbital_id"):
 				var serial := int(String(definition.orbital_id).get_slice("-", 1))
 				if definition.get("orbit_class", "") == "HEO":
-					return Vector2((270.0 if serial == 21 else 690.0) * width_ratio, 31.0)
+					return Vector2((270.0 if serial == 21 else 690.0) * width_ratio, 26.0)
 				return Vector2((45.0 + float(serial - 1) * 45.7) * width_ratio, 77.0 if serial % 2 == 1 else 93.0)
 			return Vector2(definition.position.x * visible_extent().x, 77.0)
 		return ground_point(id)

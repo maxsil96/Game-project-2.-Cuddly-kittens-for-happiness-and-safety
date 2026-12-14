@@ -774,10 +774,12 @@ func _run() -> void:
 	geometry_map._gui_input(pan_motion)
 	check(is_equal_approx(geometry_map.pan, 1014.0), "Map drag follows horizontal motion at uniform scale")
 	check(is_equal_approx(probe.viewport_box().position.x, bounds.position.x + bounds.size.x * 1014.0 / 3840.0), "Main map drag synchronizes overview geometry")
-	pan_motion.position = Vector2(1500, 390)
+	# Move beyond the remaining pan distance at the current uniform scale.
+	# The wider V09 panorama increases the default pan offset.
+	pan_motion.position.x += (geometry_map.pan + 100.0) * geometry_map.view_scale()
 	geometry_map._gui_input(pan_motion)
 	check(is_zero_approx(geometry_map.pan), "Background drag clamps at left extent")
-	pan_motion.position = Vector2(1350, 390)
+	pan_motion.position.x -= 100.0 * geometry_map.view_scale()
 	geometry_map._gui_input(pan_motion)
 	check(is_equal_approx(geometry_map.pan, 100.0), "Reverse drag responds immediately after clamp")
 	pan_press.pressed = false
@@ -10697,6 +10699,9 @@ func _test_authored_playable_map() -> void:
 		var definition: Dictionary = snapshot.nodes[id].definition
 		if definition.kind != "ORBITAL":
 			check(map.ground_anchor(id) == definition.ground_anchor + Vector2(480,0), "Translated authored anchor " + id)
+		elif definition.get("orbit_class", "") == "HEO":
+			var center: Vector2 = map._point(id)
+			check(is_equal_approx(center.y,26.0) and center.y+21.0<55.0, "HEO marker and caption fit centered upper band " + id)
 	for id in snapshot.monitoring_posts:
 		var post: Dictionary = snapshot.monitoring_posts[id]
 		check(snapshot.nodes.has(post.parent) and not post.has("online") and not snapshot.nodes.has(id) and not map._hit_nodes.has(id), "Static known noninteractive post")

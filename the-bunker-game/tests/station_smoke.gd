@@ -4177,6 +4177,10 @@ func _test_upload_ram() -> void:
 	forged = complete.duplicate(true)
 	forged.archive.upload_job.started_at = state.scenario_seconds()+1
 	check(not State.new(TimingFixture.new()).restore_candidate(forged).is_empty(), "Reject future copy time")
+	var prior_revision := state.archive.revision
+	var prior_unread := state.archive.unread_count()
+	forged.archive.records.erase("sample.bank.wxt.v1")
+	check(not state.archive.restore_state(forged.archive,state.scenario_seconds()) and state.archive.export_state() == complete.archive and state.archive.revision == prior_revision and state.archive.unread_count() == prior_unread, "Rejected RAM restore preserves records, job, revision and unread cache")
 	check(not session.software_upload_command("clear","sample.bank.wxt.v1").accepted and session.software_upload_command("clear",id).accepted, "Clear validates exact staged identity")
 	check(state.archive.upload_ram(state.scenario_seconds()).is_empty() and state.export_state().archive.records == before.archive.records, "Clear only removes RAM")
 	session.free()

@@ -239,7 +239,9 @@ func load_narrative_preview(now: int) -> int:
 # Only locally held authored packages with an explicit manifest occupy a
 # cassette. A matching category, title or narrative description is insufficient.
 func software_manifest(id: String) -> Dictionary:
-	var record: Dictionary = _records.get(id,{})
+	return _manifest_for_record(id,_records.get(id,{}))
+
+func _manifest_for_record(id: String, record: Dictionary) -> Dictionary:
 	if record.get("definition","") != id or id.is_empty():
 		return {}
 	if record.sample:
@@ -330,13 +332,15 @@ func restore_state(snapshot: Dictionary, now: int) -> bool:
 	for id in records:
 		if not _valid_record(id, records[id], now):
 			return false
-	_records = records.duplicate(true)
 	var job: Dictionary = snapshot.upload_job
 	if not job.is_empty():
-		if job.size() != 2 or not job.get("id") is String or not job.get("started_at") is int or not _records.has(job.id):
+		if job.size() != 2 or not job.get("id") is String or not job.get("started_at") is int or not records.has(job.id):
 			return false
-		if software_manifest(job.id).get("group",-1) != SoftwareExamples.Group.UPLOAD or job.started_at < _records[job.id].received_at or job.started_at > now:
+		if _manifest_for_record(job.id,records[job.id]).get("group",-1) != SoftwareExamples.Group.UPLOAD or job.started_at < records[job.id].received_at or job.started_at > now:
 			return false
+	# Commit only after validating the complete candidate. A rejected RAM
+	# snapshot must not replace the live record set or invalidate its caches.
+	_records = records.duplicate(true)
 	_upload_job = job.duplicate()
 	_next_expiry = -1
 	_unread = 0

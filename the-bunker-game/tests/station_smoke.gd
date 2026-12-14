@@ -276,6 +276,7 @@ func _run() -> void:
 	_test_remote_service_queue()
 	_test_remote_archive_acquisition()
 	_test_weather_upload()
+	_test_weather_upload_recovery()
 	_test_shared_route_capacity()
 	_test_route_scheduling()
 	_test_routed_reply_timing()
@@ -4605,4 +4606,103 @@ func _test_weather_upload() -> void:
 	check(session.software_upload_command("stage",package).accepted,"Reusable original can be staged again")
 	session.advance(10.0)
 	check(not session.remote_command("upload","WX-01",package).accepted and state.external_world.weather_installation("WX-01") == installed,"Acknowledged exact revision rejects redundant install")
+	session.free()
+
+
+# Real station route, real local disconnect and hidden remote path fault.
+# Neither the installation record nor the transport ledger is injected.
+func _test_weather_upload_recovery() -> void:
+	var session := Session.new(TimingFixture.new(false), true)
+	var state := session.state
+	var package := "software.wxr.v1"
+	var target := "WX-01"
+	check(session.software_upload_command("stage",package).accepted,"Recovery stages canonical WXR")
+	session.advance(10.0)
+	check(session.hf_command("rack","NET-01").accepted and session.hf_command("connect").accepted,"Recovery establishes native HF")
+	session.advance(15.0)
+	var chain := state.preview_network_chain("HF-01",["RLY-01","RLY-02",target],["T05","T03"])
+	check(session.network_chain_submit(chain).accepted,"Recovery explicitly builds weather route")
+	for step in range(100):
+		session.advance(1.0)
+		if not session.weather_upload_preview(target).is_empty():
+			break
+	var first := session.remote_command("upload",target,package)
+	check(first.accepted,"Recovery admits first upload")
+	if not first.accepted:
+		session.free()
+		return
+	var partial: Dictionary = {}
+	for step in range(20):
+		session.advance(1.0)
+		partial = state.network.remote_node_reading(target).jobs.get(first.job_id,{})
+		if partial.get("phase") == "TX" and partial.get("bytes",0) > 0:
+			break
+	check(partial.get("phase") == "TX" and partial.get("bytes",0) > 0 and partial.bytes < partial.total,"Actual partial outbound frame precedes interruption")
+	check(session.hf_command("disconnect").accepted,"Interrupt WXR by real HF disconnect")
+	check(not state.network.remote_services.jobs.has(first.job_id) and state.external_world.weather_installation(target).is_empty(),"Interrupted outbound attempt retires without installation")
+	check(state.network.remote_services.observations.get(target,{}).get("UPLOAD",{}).is_empty(),"Interrupted outbound attempt supplies no ACK")
+	check(session.weather_upload_preview(target).is_empty() and not session.remote_command("upload",target,package).accepted,"Offline retry rejected")
+	check(state.archive.contains(package) and state.archive.upload_ram(state.scenario_seconds()).get("staged",false),"Interrupted attempt preserves reusable package and RAM")
+	check(session.hf_command("connect").accepted,"Recovery reconnects native HF")
+	for step in range(100):
+		session.advance(1.0)
+		if not session.weather_upload_preview(target).is_empty():
+			break
+	check(state.network.remote_services.jobs.is_empty(),"Reconnection does not silently retry upload")
+	var second := session.remote_command("upload",target,package)
+	check(second.accepted and second.job_id != first.job_id,"Explicit retry admits a new immutable attempt")
+	if not second.accepted:
+		session.free()
+		return
+	# Legacy fixture has whole-second transport intervals, allowing the actual
+	# remote commit boundary to be observed before any return ACK is received.
+	var installed: Dictionary = {}
+	for step in range(160):
+		session.advance(1.0)
+		installed = state.external_world.weather_installation(target)
+		if not installed.is_empty():
+			break
+	check(installed.get("package") == package and state.network.remote_services.jobs.has(second.job_id) and not state.network.remote_services.observations.get(target,{}).has("UPLOAD"),"Complete outbound delivery commits before ACK")
+	if installed.is_empty() or not state.network.remote_services.jobs.has(second.job_id):
+		session.free()
+		return
+	var committed_snapshot: Dictionary = bytes_to_var(var_to_bytes(state.export_state()))
+	var committed_copy := State.new(TimingFixture.new(false))
+	var committed_error := committed_copy.restore_candidate(committed_snapshot)
+	check(committed_error.is_empty() and committed_copy.export_state() == committed_snapshot,"In-flight post-commit/pre-ACK restore: "+committed_error)
+	var malformed := committed_snapshot.duplicate(true)
+	malformed.external_world.weather_installations.clear()
+	var malformed_candidate := State.new(TimingFixture.new(false))
+	check(malformed_candidate.restore_candidate(malformed) == "INVALID NETWORK STATE","Reject in-flight ACK without corresponding remote commit")
+	# Only the remote physical path is changed. The operator does not learn
+	# about that change until the real return-frame timeout.
+	check(state.external_world.set_edge_enabled("T03",false),"Fail actual remote edge after committed delivery")
+	for step in range(40):
+		session.advance(1.0)
+		if not state.network.remote_services.jobs.has(second.job_id):
+			break
+	var lost: Dictionary = state.network.remote_node_reading(target).get("weather_upload",{})
+	check(not state.network.remote_services.jobs.has(second.job_id) and lost.get("caption") == "UNCONFIRMED / NO REPLY","Lost ACK retires attempt with observed timeout, not confirmed installation")
+	check(state.external_world.weather_installation(target) == installed and not state.network.remote_services.observations.get(target,{}).has("UPLOAD"),"Lost ACK neither rolls back installation nor fabricates local evidence")
+	check(state.network.readings().weather_uploads.get(target,{}) == lost,"NETWORK and unified terminal agree on uncertainty")
+	var lost_snapshot: Dictionary = bytes_to_var(var_to_bytes(state.export_state()))
+	var lost_copy := State.new(TimingFixture.new(false))
+	var lost_error := lost_copy.restore_candidate(lost_snapshot)
+	check(lost_error.is_empty() and lost_copy.export_state() == lost_snapshot,"Unacknowledged installation survives save/restore: "+lost_error)
+	check(state.external_world.set_edge_enabled("T03",true),"Restore actual remote edge")
+	for step in range(180):
+		session.advance(1.0)
+		if not session.weather_upload_preview(target).is_empty():
+			break
+	check(state.network.remote_services.jobs.is_empty() and not state.network.remote_services.observations.get(target,{}).has("UPLOAD"),"Reverification alone grants no installation ACK")
+	var retry := session.confirm_weather_upload(session.weather_upload_preview(target))
+	check(retry.accepted and retry.job_id != second.job_id,"Explicit retry after lost ACK uses normal validated admission")
+	if retry.accepted:
+		for step in range(160):
+			session.advance(1.0)
+			if not state.network.remote_services.jobs.has(retry.job_id):
+				break
+	var ack: Dictionary = state.network.remote_services.observations.get(target,{}).get("UPLOAD",{})
+	check(ack.get("data",{}).get("package") == package and state.external_world.weather_installation(target) == installed,"Retry receives ACK without reinstalling or changing original timestamp")
+	check(state.network.remote_node_reading(target).get("weather_upload",{}).get("caption") == "ACK CONFIRMED" and session.weather_upload_preview(target).is_empty(),"Received ACK disables redundant upload")
 	session.free()

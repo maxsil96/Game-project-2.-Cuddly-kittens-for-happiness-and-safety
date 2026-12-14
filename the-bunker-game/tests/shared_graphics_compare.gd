@@ -351,7 +351,7 @@ func _ready() -> void:
 	# Preserve all historical legacy fixtures and their empty archives.
 	if _shared_tier in ["comms","network","networkquick","networkprofile"]:
 		var parsed: Variant = JSON.parse_string(FileAccess.get_file_as_string("res://simulation/communications/authored_network.json"))
-		if not parsed is Dictionary or parsed.get("schema_version") != 1:
+		if not parsed is Dictionary or parsed.get("schema_version") != 2:
 			push_error("COMMS benchmark authored network resource missing or invalid")
 			get_tree().quit(2)
 			return

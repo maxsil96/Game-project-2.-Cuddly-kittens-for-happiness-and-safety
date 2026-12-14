@@ -1037,7 +1037,9 @@ func _test_regional_weather_owner() -> void:
 	station.advance(3.0)
 	check(not weather.is_exposed("WX-WEST") and weather.is_exposed("MERIDIAN"),"Meridian anchor enters at its correct boundary")
 	station.advance(2.0)
-	check(not weather.is_exposed("MERIDIAN") and weather.is_exposed("WX-HIDDEN") and not weather.is_exposed("WX-EAST"),"Stationary strip affects hidden actual site, not unvisited east")
+	# The held strip spans (300000,500000]; canonical V09 Meridian
+	# (350000) is now inside, not exactly at the former trailing boundary.
+	check(weather.is_exposed("MERIDIAN") and weather.is_exposed("WX-HIDDEN") and not weather.is_exposed("WX-EAST"),"Stationary strip includes V09 Meridian and hidden actual site, not unvisited east")
 	var mid := station.export_state()
 	var clone := State.new(null,true,manifest)
 	var error := clone.restore_candidate(mid)

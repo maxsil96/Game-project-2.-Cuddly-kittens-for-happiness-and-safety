@@ -31,6 +31,7 @@ const Session = preload("res://simulation/station_session.gd")
 const SaveStore = preload("res://persistence/save_store.gd")
 const Diagram = preload("res://ui/station_link_diagram.gd")
 const NetworkPage = preload("res://ui/network_page.gd")
+const UploadConfirmation = preload("res://ui/instrumentation/upload_confirmation.gd")
 const Profiler = preload("res://simulation/debug/simulation_profiler.gd")
 const ProfileWorkloads = preload("res://simulation/debug/profile_workloads.gd")
 const SharedGraphicsCompare = preload("res://tests/shared_graphics_compare.gd")
@@ -11114,6 +11115,14 @@ func _test_authored_playable_map() -> void:
 
 # Actual native route, immutable staged package and held popup confirmation.
 func _test_weather_upload_interface() -> void:
+	# Presentation-only projections of hypothetical paths. Endpoints do not
+	# count toward the six-intermediate limit, and the input remains exact.
+	var long_path: Array = ["RLY-01","RLY-02","LEO-010","RLY-04","RLY-05","RLY-06","RLY-07","RLY-08","WX-01"]
+	var original_path := long_path.duplicate()
+	check(UploadConfirmation.route_display_nodes(["WX-01"],"WX-01")==["MERIDIAN","WX-01"],"Direct upload route preserves both endpoints")
+	check(UploadConfirmation.route_display_nodes(["RLY-01","RLY-02","RLY-03","RLY-04","RLY-05","RLY-06","WX-01"],"WX-01")==["MERIDIAN","RLY-01","RLY-02","RLY-03","RLY-04","RLY-05","RLY-06","WX-01"],"Six intermediate nodes remain visible without overflow")
+	check(UploadConfirmation.route_display_nodes(["RLY-01","RLY-02","RLY-03","RLY-04","RLY-05","RLY-06","RLY-07","WX-01"],"WX-01")==["MERIDIAN","RLY-01","RLY-02","RLY-03","...","RLY-05","RLY-06","RLY-07","WX-01"],"Seven intermediates collapse to first three, omission marker and last three")
+	check(UploadConfirmation.route_display_nodes(long_path,"WX-01")==["MERIDIAN","RLY-01","RLY-02","LEO-010","...","RLY-06","RLY-07","RLY-08","WX-01"] and long_path==original_path,"Long mixed route is bounded without modifying source nodes")
 	var app = Scene.instantiate()
 	var session := Session.new(TimingFixture.new(false),true)
 	app.station_session = session
@@ -11153,11 +11162,15 @@ func _test_weather_upload_interface() -> void:
 	check(dialog._panel.get_global_rect().is_equal_approx(first_fit),"First upload open preserves fitted panel after deferred layout")
 	check(dialog._scroll.get_global_rect().end.y <= dialog._confirm.get_global_rect().position.y and dialog._scroll.get_global_rect().end.y <= dialog._cancel.get_global_rect().position.y,"First upload scroll surface cannot displace or overlap pinned commands")
 	check(dialog.visible and dialog.preview.target=="WX-01" and dialog.preview.package=="software.wxr.v1" and dialog._states==[0,2,0],"Popup shows exact target/package and same HF limiter")
-	check(dialog._payload.text.contains("4096 B") and dialog._rate.text.contains("B/s"),"Popup shows actual simulated size and nominal capacity")
+	check(dialog._payload.text=="4096 B" and dialog._rate.text.contains("B/s") and dialog._rtt.text.ends_with(" s") and dialog._estimate.text.ends_with(" s"),"Popup shows four actual transfer metric values")
+	check(dialog._identity.text=="WXR 1.0" and dialog._recipient.text=="WX-01" and dialog._route_nodes==["MERIDIAN","RLY-01","RLY-02","WX-01"],"D4 manifest and diagram show exact staged identity and preferred verified route")
+	check(dialog.preview==session.weather_upload_preview("WX-01"),"D4 display projection never changes held exact preview")
+	check(dialog._route.size.y==34.0 and dialog._scroll.get_global_rect().encloses(dialog._route.get_global_rect()),"Route diagram fits one bounded visible line")
+	check(dialog._panel.get_global_rect().encloses(dialog._route.get_global_rect()),"Route diagram stays inside fixed window")
 	var viewport_center: Vector2 = dialog.get_viewport_rect().get_center()
 	check((dialog._panel.get_global_transform_with_canvas()* (dialog._panel.size*0.5)).distance_to(viewport_center) < 2.0,"Upload popup centered on full game viewport, not map")
 	var panel_rect: Rect2 = dialog._panel.get_global_rect()
-	check(page._workspace_frame.get_global_rect().encloses(panel_rect) and dialog._panel.size.x <= 400.0 and dialog._panel.size.y <= 320.0, "Upload popup stays inside workspace with bounded display geometry")
+	check(page._workspace_frame.get_global_rect().encloses(panel_rect) and dialog._panel.size.x <= 480.0 and dialog._panel.size.y <= 300.0, "Upload popup stays inside workspace with bounded display geometry")
 	check(panel_rect.encloses(dialog._confirm.get_global_rect()) and panel_rect.encloses(dialog._cancel.get_global_rect()) and dialog._confirm.get_global_rect().size.y > 0, "Upload confirmation buttons are within the bounded popup")
 	check(dialog._scroll.get_global_rect().encloses(dialog._identity.get_global_rect()) and dialog._identity.get_global_rect().size.y > 0, "Upload identity is laid out within the visible scroll viewport")
 	check(not session.is_physics_processing(), "Upload interface fixture clock is frozen after attachment")

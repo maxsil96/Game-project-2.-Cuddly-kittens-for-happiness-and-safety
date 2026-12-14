@@ -37,6 +37,12 @@ var moving := -1
 var bay_index := -1
 var reading := false
 var elapsed := 0.0
+# Production staging is a projection of authoritative station seconds.
+# The sub-second interpolation is presentation only and never emits staged.
+var _external_upload := false
+var _station_position := 0.0
+var _station_limit := 0.0
+var _station_rate := 1.0
 
 static func slot(index: int) -> Rect2:
 	return Rect2(7 + 150*(index % 2), 68 + 56*floori(index / 2.0), 145, 53)
@@ -76,13 +82,50 @@ func play(item: int, to_ram: bool) -> void:
 	set_process(true)
 	queue_redraw()
 
+func present_upload(item: int, station_elapsed: int, copy_seconds: int, cycle_seconds: int, rate: int) -> void:
+	if item < 0 or item >= packages.size() or station_elapsed >= cycle_seconds:
+		stop()
+		return
+	moving = item
+	bay_index = slots.find(item)
+	reading = true
+	_external_upload = true
+	_station_rate = float(rate)
+	_station_position = float(station_elapsed)
+	_station_limit = minf(float(cycle_seconds),_station_position+0.999)
+	# Scale the shared read/return curve to the authoritative two boundaries.
+	elapsed = _upload_curve(_station_position,copy_seconds,cycle_seconds)
+	_copy_seconds = copy_seconds
+	_cycle_seconds = cycle_seconds
+	set_process(true)
+	queue_redraw()
+
+var _copy_seconds := 6
+var _cycle_seconds := 10
+
+func _upload_curve(seconds: float, copy_seconds: int, cycle_seconds: int) -> float:
+	if seconds <= copy_seconds:
+		return READ_END*seconds/float(copy_seconds)
+	return READ_END+HOME*(seconds-copy_seconds)/float(cycle_seconds-copy_seconds)
+
+func externally_driven() -> bool:
+	return _external_upload
+
 func stop() -> void:
+	_external_upload = false
 	moving = -1
 	reading = false
 	set_process(false)
 	queue_redraw()
 
 func _process(delta: float) -> void:
+	if _external_upload:
+		var next := minf(_station_limit,_station_position+delta*_station_rate)
+		if next != _station_position:
+			_station_position = next
+			elapsed = _upload_curve(next,_copy_seconds,_cycle_seconds)
+			queue_redraw()
+		return
 	var previous := elapsed
 	elapsed += delta
 	if reading and previous < READ_END and elapsed >= READ_END:
@@ -191,7 +234,7 @@ func _bay(n: int) -> void:
 	var data: Dictionary = packages[i]
 	_text(x+10,y+18,data.short_name,"text_bright" if active else "text",12)
 	var status := states[i]
-	var transfer := i == moving and _position_time() < RELEASE
+	var transfer := _visible_job() and i == moving and _position_time() < RELEASE
 	if transfer and levels[i] == 0.0:
 		status = "READING" if reading else "LOADING"
 	if status == "AVAILABLE":
@@ -205,7 +248,7 @@ func _bay(n: int) -> void:
 	if transfer:
 		edge = "accent"
 	_throat(mouth(n),edge)
-	if i != moving:
+	if not _visible_job() or i != moving:
 		_cassette(mouth(n),0.0,edge)
 
 func _throat(center: Vector2, edge: String) -> void:
@@ -244,7 +287,7 @@ func _drive() -> void:
 		_cassette(DRIVE,0.0,"accent")
 
 func _visible_job() -> bool:
-	return moving >= 0 and bay_index < slots.size() and slots[bay_index] == moving
+	return moving >= 0 and bay_index >= 0 and bay_index < slots.size() and slots[bay_index] == moving
 
 # Open jaws straddle the pull. Close before extraction, clear the throat
 # before travelling, then seat the same cassette before releasing. Running

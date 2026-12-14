@@ -5,6 +5,7 @@ signal changed
 signal view_record(id: String)
 signal flash_requested(package: String, target: String)
 signal decoder_requested(action: String, input: String, key: String)
+signal upload_requested(action: String, id: String)
 const DECODER_PACKAGE := "sample.bank.dec.v1"
 const FIRMWARE_PACKAGE := "sample.bank.dsc.v1"
 const Bank = preload("res://ui/instrumentation/software_bank.gd")
@@ -48,6 +49,11 @@ var _remove := Command.new()
 var _keys: Array[Command] = []
 var _last_clicked_slot := -1
 var _last_clicked_id := ""
+var _ram: Dictionary = {}
+var _ram_rate := 1
+var _ram_button := Command.new()
+var _receipt_queue: Array[String] = []
+var _receipt_playing := ""
 
 func _init(palette: String, previous: Dictionary) -> void:
 	_palette = palette
@@ -63,6 +69,7 @@ func _init(palette: String, previous: Dictionary) -> void:
 	bank.size = BANK_SIZE
 	bank.mouse_filter = MOUSE_FILTER_IGNORE
 	add_child(bank)
+	bank.parked.connect(_receipt_parked)
 	for i in Bank.CATEGORIES.size():
 		_tabs.append(_hit(Bank.tab(i),_choose_group.bind(i)))
 	for i in Bank.PAGE_SIZE:
@@ -90,6 +97,8 @@ func _init(palette: String, previous: Dictionary) -> void:
 	_add_flat_command(_flash, "FLASH", _flash_pressed, true)
 	_add_flat_command(_cancel, "CANCEL", _cancel_or_close, false)
 	_add_flat_command(_remove, "UNINSTALL", _review_remove, false)
+	_add_flat_command(_ram_button, "UPLOAD RAM / EMPTY", _jump_ram, false)
+	_ram_button.add_theme_font_size_override("font_size",11)
 	for i in 2:
 		var key_button := _hit(Rect2(),_choose_key.bind(i))
 		key_button.hide()
@@ -128,6 +137,8 @@ func _layout() -> void:
 	_cancel.size = Vector2(146,36)
 	_remove.position = Vector2(right-150,y)
 	_remove.size = Vector2(146,36)
+	_ram_button.position = Vector2(size.x-263,141)
+	_ram_button.size = Vector2(250,24)
 	for i in _keys.size():
 		var half := maxf(0,(size.x-394)/2.0)
 		_keys[i].position = Vector2(382+i*half,278)
@@ -164,6 +175,16 @@ func snapshot() -> Dictionary:
 func publish(items: Array[Dictionary]) -> void:
 	if items == _items and not _counts.is_empty():
 		return
+	# Only new, genuinely committed authored receipts are eligible for
+	# incoming presentation. Initial/loaded inventory and debug samples
+	# already exist on their shelves; do not manufacture a receipt replay.
+	if not _counts.is_empty():
+		var known := {}
+		for item in _items:
+			known[item.id] = true
+		for item in items:
+			if not item.sample and not known.has(item.id):
+				_receipt_queue.append(item.id)
 	_items = items
 	_groups = [[],[],[]]
 	_counts.clear()
@@ -199,6 +220,76 @@ func publish_firmware(rows: Array[Dictionary]) -> void:
 		_feedback = _target_blocker()
 		_confirmation.clear()
 	_sync()
+
+func publish_upload(reading: Dictionary, rate: int) -> void:
+	if reading == _ram and rate == _ram_rate:
+		return
+	_ram = reading
+	_ram_rate = rate
+	_sync()
+
+func _is_upload() -> bool:
+	return _selected >= 0 and _items[_selected].group == 0
+
+func _ram_id() -> String:
+	return String(_ram.get("id",""))
+
+func _index_of(id: String) -> int:
+	for i in _items.size():
+		if _items[i].id == id:
+			return i
+	return -1
+
+func _jump_ram() -> void:
+	var index := _index_of(_ram_id())
+	if index < 0:
+		return
+	_reset_bay_click()
+	_leave_confirmation()
+	_category = 0
+	_selected = index
+	_sync()
+
+func _upload_primary() -> void:
+	if _ram.is_empty():
+		upload_requested.emit("stage",selection())
+	elif _ram_id() != selection():
+		_jump_ram()
+	elif not _ram.busy:
+		upload_requested.emit("clear",selection())
+
+func _receipt_parked() -> void:
+	_receipt_playing = ""
+	_sync()
+
+func _sync_lift(slots: Array[int]) -> void:
+	if bool(_ram.get("busy",false)):
+		# A committed outgoing operation takes precedence over a cosmetic
+		# arrival. Resume the actual phase, not a fresh local animation.
+		if not _receipt_playing.is_empty():
+			bank.stop()
+			_receipt_queue.push_front(_receipt_playing)
+			_receipt_playing = ""
+		bank.present_upload(_index_of(_ram_id()),int(_ram.elapsed),int(_ram.copy_seconds),int(_ram.duration),_ram_rate)
+		return
+	if bank.externally_driven():
+		bank.stop()
+	if not _receipt_playing.is_empty():
+		var index := _index_of(_receipt_playing)
+		# Never animate an unrelated cassette when indices or pages change.
+		if index == bank.moving and slots.find(index) == bank.bay_index and index >= 0:
+			return
+		bank.stop()
+		_receipt_playing = ""
+	for id in _receipt_queue.duplicate():
+		var index := _index_of(id)
+		if index < 0:
+			_receipt_queue.erase(id)
+		elif slots.has(index):
+			_receipt_queue.erase(id)
+			_receipt_playing = id
+			bank.play(index,false)
+			return
 
 func publish_decoder(reading: Dictionary) -> void:
 	if reading == _decoder:
@@ -321,6 +412,9 @@ func _choose_target(index: int) -> void:
 	_sync()
 
 func _flash_pressed() -> void:
+	if _is_upload():
+		_upload_primary()
+		return
 	if _is_decoder():
 		_decoder_primary()
 		return
@@ -397,7 +491,11 @@ func _sync() -> void:
 		_remembered[_category] = selection()
 	# Resolve the lamp by package identity, not whichever slot is selected.
 	for i in _items.size():
-		if _items[i].id == FIRMWARE_PACKAGE:
+		if _items[i].group == 0:
+			var staged: bool = _items[i].id == _ram_id() and bool(_ram.get("staged",false))
+			_levels[i] = 1.0 if staged else 0.0
+			_states[i] = "STAGED" if staged else ("COPYING" if _items[i].id == _ram_id() else "AVAILABLE")
+		elif _items[i].id == FIRMWARE_PACKAGE:
 			var installed := _firmware_rows.filter(func(row: Dictionary) -> bool: return row.installed).size()
 			_levels[i] = float(installed)/_firmware_rows.size() if not _firmware_rows.is_empty() else 0.0
 			_states[i] = "%d/%d INSTALLED" % [installed,_firmware_rows.size()] if installed > 0 else "STORED"
@@ -412,6 +510,7 @@ func _sync() -> void:
 	if _last_clicked_slot >= 0 and (_last_clicked_slot >= slots.size() or _items[slots[_last_clicked_slot]].id != _last_clicked_id):
 		_reset_bay_click()
 	bank.configure(_palette,_selected,slots,_category,_page,_counts,_items,_states,_levels)
+	_sync_lift(slots)
 	for i in _tabs.size():
 		_tabs[i].set_command_binding(["category",i])
 	for i in _bays.size():
@@ -465,6 +564,26 @@ func _sync() -> void:
 			for i in _keys.size():
 				_keys[i].visible = i < keys.size()
 				_keys[i].set_command_binding(["key",selection(),keys[i]] if _keys[i].visible else [])
+	if _is_upload():
+		_flash.visible = true
+		_flash.disabled = false
+		if _ram.is_empty():
+			_flash.text = "STAGE UPLOAD"
+			primary_binding = ["stage",selection()]
+		elif _ram_id() != selection():
+			_flash.text = "VIEW STAGED" if _ram.staged else "VIEW LOADING"
+			primary_binding = ["ram_source",_ram_id()]
+		elif _ram.busy:
+			_flash.text = "RETURNING" if _ram.staged else "COPYING"
+			_flash.disabled = true
+		else:
+			_flash.text = "CLEAR STAGE"
+			primary_binding = ["clear",_ram_id()]
+	_ram_button.visible = true
+	_ram_button.disabled = _ram.is_empty()
+	_ram_button.text = "UPLOAD RAM / EMPTY" if _ram.is_empty() else "%s / %s" % [_ram.name,"STAGED" if _ram.staged else "COPYING"]
+	_ram_button.mouse_default_cursor_shape = CURSOR_ARROW if _ram_button.disabled else CURSOR_POINTING_HAND
+	_ram_button.set_command_binding(["ram_source",_ram_id()] if not _ram.is_empty() else [])
 	_flash.mouse_default_cursor_shape = CURSOR_ARROW if _flash.disabled else CURSOR_POINTING_HAND
 	_flash.set_command_binding(primary_binding if not _flash.disabled else [])
 	_cancel.visible = confirming() or _decoder_open
@@ -501,7 +620,7 @@ func _draw() -> void:
 	_text(551,59,item.title,"text_bright",18,size.x-570)
 	_text(551,83,"Local controller firmware / existing POST verification." if _is_firmware() else item.effect,"text",12,size.x-570)
 	_text(551,102,"Hold dish and end connections before service." if _is_firmware() else item.note,"text",12,size.x-570)
-	_text(551,126,"CASSETTE  %02d   /   %s" % [_selected+1,item.unit],"muted",11,size.x-570)
+	_text(551,126,"CASSETTE  %02d / %s / %s" % [_selected+1,item.unit,"LOCAL SAMPLE" if item.sample else "LOCAL COPY"],"muted",11,size.x-570)
 	draw_rect(Rect2(380,141,width,24),_color("panel_alt"))
 	draw_rect(Rect2(380,164,width,1),_color("border"))
 	var heading := "PACKAGE MANIFEST"
@@ -510,7 +629,7 @@ func _draw() -> void:
 	elif _is_decoder():
 		heading = "CONFIRM REMOVAL" if confirming() else ("OPERATOR TOOL / DECODER" if _decoder_open else "OPERATOR TOOL / LOCAL HOST")
 	_text(391,157,heading,"text_bright",11)
-	_text(size.x-124,157,"LOCAL SAMPLE" if item.sample else "LOCAL COPY","accent",11)
+	# The always-visible native RAM shortcut occupies the right band.
 	if _is_firmware():
 		_draw_firmware(item,width)
 		return
@@ -524,6 +643,17 @@ func _draw() -> void:
 	_field(675,275,"ARCHIVE RECORD","READ" if item.read else "UNREAD",size.x-698)
 	draw_rect(Rect2(382,size.y-89,width-4,1),_color("border"))
 	var message := "Package stored on Meridian." if not item.sample else "Inspection sample. No supported local operation."
+	if _is_upload():
+		if _ram.is_empty():
+			message = "Prepare local copy. No transmission."
+		elif _ram_id() != selection():
+			message = "UPLOAD RAM OCCUPIED / SELECT SOURCE TO CLEAR"
+		elif _ram.busy:
+			message = "RAM STAGED / RETURNING CASSETTE" if _ram.staged else "COPYING TO UPLOAD RAM"
+		else:
+			message = "STAGED / ORIGINAL RETAINED / NO ROUTE ASSIGNED"
+		if not _feedback.is_empty():
+			message = _feedback
 	_text(392,size.y-68,message,"text_bright",12,size.x-405)
 	draw_rect(Rect2(380,size.y-54,width,1),_color("border"))
 	draw_rect(Rect2(380,size.y-48,width,36),_color("panel"))

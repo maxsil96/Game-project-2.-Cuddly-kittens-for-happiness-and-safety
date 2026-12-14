@@ -227,6 +227,7 @@ func _run() -> void:
 	await _test_main_layout()
 	await _test_data_archive_interface()
 	await _test_software_bank()
+	await _test_software_transfer()
 	await _test_data_narrative_preview()
 	await _test_data_presentation_retention()
 	await _test_archive_media_playback()
@@ -9920,6 +9921,66 @@ func _test_software_bank() -> void:
 		_tap_button_signals(body._remove)
 		_tap_button_signals(body._flash)
 		check(not body._decoder.installed and body._decoder.inputs[0].decoded and body.bank.levels[body.bank.slots[decoder_slot]] == 0.0,"Removal extinguishes lamp without deleting result")
+	app.queue_free()
+	await process_frame
+
+func _test_software_transfer() -> void:
+	var app = Scene.instantiate()
+	app.station_session = Session.new(TimingFixture.new())
+	app.station_session.set_physics_process(false)
+	root.add_child(app)
+	await process_frame
+	app._dispatch(6)
+	app._open_debug_view()
+	app._configuration_action("test_software")
+	await process_frame
+	await process_frame
+	var body = app._archive_page._software
+	var archive = app.station_session.state.archive
+	var before: Dictionary = archive.export_state()
+	_tap_button_signals(body._arrows[1])
+	_tap_button_signals(body._bays[1])
+	var exact: String = body.selection()
+	check(body._flash.text == "STAGE UPLOAD" and body._ram_button.disabled,"Empty RAM has explicit stage action")
+	_tap_button_signals(body._flash)
+	check(body.bank.externally_driven() and body.bank.moving >= 0 and body._flash.disabled and not body._ram.staged,"Stage starts actual lift without lighting staged lamp")
+	var source_index: int = body.bank.moving
+	check(body._items[source_index].id == exact and body.bank.bay_index == 1,"Lift captures exact source slot")
+	_tap_button_signals(body._tabs[2])
+	check(body.bank.externally_driven() and body.bank.bay_index == -1 and body._ram_button.text.contains("COPYING"),"Changing category never animates another cassette")
+	_tap_button_signals(body._ram_button)
+	check(body.selection() == exact and body.bank.page == 1 and body.bank.bay_index == 1,"RAM shortcut jumps to exact source and page")
+	app._dispatch(0)
+	app.station_session.advance(6.0)
+	app._dispatch(5)
+	body = app._archive_page._software
+	check(body._ram.staged and body._ram.busy and body.bank.levels[body.bank.slots[1]] == 1.0 and body.bank.externally_driven(),"Offscreen copy completes and return resumes at actual phase")
+	app.station_session.advance(4.0)
+	check(not body._ram.busy and body.bank.moving == -1 and body._flash.text == "CLEAR STAGE","Parked lift exposes clear")
+	_tap_button_signals(body._tabs[1])
+	check(body._ram_button.text.contains("STAGED"),"Named RAM visible across categories")
+	_tap_button_signals(body._ram_button)
+	check(body.selection() == exact and body.bank.page == 1,"Staged source jump restores exact page")
+	var held: Button = body._flash
+	held.button_down.emit()
+	_tap_button_signals(body._arrows[0])
+	held.button_up.emit()
+	held.pressed.emit()
+	check(body._ram.id == exact and body._flash.text == "VIEW STAGED","Held clear cannot follow a new page")
+	_tap_button_signals(body._flash)
+	_tap_button_signals(body._flash)
+	check(body._ram.is_empty() and archive.export_state() == before and body.bank.levels[body.bank.slots[1]] == 0.0,"Clear removes only RAM; archive unchanged")
+	# Trusted receipt fixture is deliberately not a commissioned live route.
+	var now: int = app.station_session.state.scenario_seconds()
+	var receipt := {"id":"fixture.software.receipt.v1","source":"WX-01","size":32000,"issued_at":0,"received_at":now}
+	check(archive.commit_remote_receipt(receipt,now),"Commit scoped incoming software fixture")
+	app._refresh_archive()
+	check(body.bank.moving >= 0 and not body.bank.reading and body._items[body.bank.moving].id == receipt.id,"New committed visible package animates from drive to bank")
+	var received: Dictionary = archive.export_state()
+	check(archive.commit_remote_receipt(receipt,now),"Duplicate receipt accepted idempotently")
+	app._refresh_archive()
+	body.bank._process(body.bank.DURATION+0.1)
+	check(body.bank.moving == -1 and archive.export_state() == received and body._receipt_queue.is_empty(),"Arrival animation completes without changing possession or replaying duplicates")
 	app.queue_free()
 	await process_frame
 

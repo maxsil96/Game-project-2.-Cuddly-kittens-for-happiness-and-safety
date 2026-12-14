@@ -895,6 +895,7 @@ func _render_page() -> void:
 		if page == "data_software":
 			_archive_page._software.flash_requested.connect(_flash_data_firmware.bind(_archive_page))
 			_archive_page._software.decoder_requested.connect(_command_data_decoder.bind(_archive_page))
+			_archive_page._software.upload_requested.connect(_command_data_upload.bind(_archive_page))
 		_refresh_archive()
 		_update_data_slots()
 		_update_status()
@@ -1542,10 +1543,18 @@ func _refresh_archive() -> void:
 		# No archive scan or redraw on unchanged equipment publications.
 		_archive_page._software.publish_firmware(station_session.state.software_firmware_reading(_archive_page._software.FIRMWARE_PACKAGE))
 		_archive_page._software.publish_decoder(station_session.state.decoder.readings(archive))
+		_archive_page._software.publish_upload(archive.upload_ram(station_session.state.scenario_seconds()),station_session.time_rate())
 		return
 	if _archive_page.revision != archive.revision:
 		var content: Dictionary = archive.record(_archive_page.viewer_id) if not _archive_page.viewer_id.is_empty() else {}
 		_archive_page.refresh(archive.index_readings(), archive.revision, content)
+
+func _command_data_upload(action: String, id: String, source: DataPage) -> void:
+	if page != "data_software" or source != _archive_page or id != source.software_selection:
+		return
+	var result := station_session.software_upload_command(action,id)
+	source._software.set_firmware_feedback("" if result.accepted else String(result.message))
+	_refresh_archive()
 
 func _command_data_decoder(action: String, input: String, key: String, source: DataPage) -> void:
 	if page != "data_software" or source != _archive_page or source.software_selection != source._software.DECODER_PACKAGE:

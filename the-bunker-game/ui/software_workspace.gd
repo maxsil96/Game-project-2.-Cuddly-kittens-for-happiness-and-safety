@@ -49,6 +49,10 @@ var _confirmation: Array = []
 var _feedback := ""
 var _decoder: Dictionary = {}
 var _decoder_open := false
+var _decoder_picker := ""
+var _resume_decoder := false
+var _select_input := Command.new()
+var _select_key := Command.new()
 var _input_id := ""
 var _key_id := ""
 var _remove := Command.new()
@@ -71,6 +75,7 @@ func _init(palette: String, previous: Dictionary) -> void:
 	_target = previous.get("firmware_target","")
 	_input_id = previous.get("decoder_input","")
 	_key_id = previous.get("decoder_key","")
+	_resume_decoder = bool(previous.get("decoder_open",false))
 	size_flags_vertical = SIZE_EXPAND_FILL
 	mouse_filter = MOUSE_FILTER_STOP
 	clip_contents = true
@@ -105,6 +110,8 @@ func _init(palette: String, previous: Dictionary) -> void:
 	_add_flat_command(_flash, "FLASH", _flash_pressed, true)
 	_add_flat_command(_cancel, "CANCEL", _cancel_or_close, false)
 	_add_flat_command(_remove, "UNINSTALL", _review_remove, false)
+	_add_flat_command(_select_input, "SELECT", _open_picker.bind("input"), false)
+	_add_flat_command(_select_key, "SELECT", _open_picker.bind("key"), false)
 	_add_flat_command(_ram_button, "UPLOAD RAM / EMPTY", _jump_ram, false)
 	_ram_button.add_theme_font_size_override("font_size",11)
 	# The recessed header is painted underneath this native hit target.
@@ -149,21 +156,25 @@ func _layout() -> void:
 	_record.size = Vector2(146,36)
 	var right := size.x-158
 	var y := size.y-48
-	_flash.position = Vector2(380 if confirming() or _decoder_open else right,y)
+	_flash.position = Vector2(380 if _reviewing() else right,y)
 	_flash.size = Vector2(146,36)
-	_cancel.position = Vector2(right,y)
+	_cancel.position = Vector2(380 if _decoder_open else right,y)
 	_cancel.size = Vector2(146,36)
 	_remove.position = Vector2(right-150,y)
 	_remove.size = Vector2(146,36)
 	if is_instance_valid(_status_header):
 		_layout_header()
+	var select_x := 382+(size.x-392)*0.34
+	_select_input.position = Vector2(select_x,178)
+	_select_input.size = Vector2(90,36)
+	_select_key.position = Vector2(select_x,233)
+	_select_key.size = Vector2(90,36)
 	for i in _keys.size():
-		var half := maxf(0,(size.x-394)/2.0)
-		_keys[i].position = Vector2(382+i*half,278)
-		_keys[i].size = Vector2(half,31)
+		_keys[i].position = Vector2(382,186+i*50)
+		_keys[i].size = Vector2(maxf(0,size.x-394),40)
 	for i in _targets.size():
-		_targets[i].position = Vector2(382,211+i*34)
-		_targets[i].size = Vector2(maxf(0,size.x-394),33)
+		_targets[i].position = Vector2(382,186+i*50 if _decoder_picker == "input" else 211+i*34)
+		_targets[i].size = Vector2(maxf(0,size.x-394),40 if _decoder_picker == "input" else 33)
 	queue_redraw()
 
 # Keep DATA's common native selectors in their existing positions.
@@ -377,8 +388,12 @@ func publish_decoder(reading: Dictionary) -> void:
 	if reading == _decoder:
 		return
 	_decoder = reading
+	if _resume_decoder:
+		_decoder_open = _is_decoder() and _decoder_installed()
+		_resume_decoder = false
 	if not _decoder_installed():
 		_decoder_open = false
+		_decoder_picker = ""
 		if _confirmation == ["remove",DECODER_PACKAGE]:
 			_confirmation.clear()
 	if _decoder_input().is_empty():
@@ -399,23 +414,32 @@ func _decoder_input() -> Dictionary:
 			return item
 	return {}
 
+func _open_picker(kind: String) -> void:
+	if not _is_decoder() or not _decoder_open or not _decoder_installed() or not _decoder_picker.is_empty() or kind not in ["input","key"]:
+		return
+	_decoder_picker = kind
+	_feedback = ""
+	_sync()
+
 func _choose_input(index: int) -> void:
 	var inputs: Array = _decoder.get("inputs",[])
-	if _decoder_open and index < inputs.size():
+	if _decoder_open and _decoder_picker == "input" and index >= 0 and index < inputs.size():
 		_input_id = inputs[index].id
+		_decoder_picker = ""
 		_feedback = ""
 		_sync()
 
 func _choose_key(index: int) -> void:
 	var keys: Array = _decoder.get("keys",{}).keys()
-	if _decoder_open and index < keys.size():
+	if _decoder_open and _decoder_picker == "key" and index >= 0 and index < keys.size():
 		_key_id = keys[index]
+		_decoder_picker = ""
 		_feedback = ""
 		_sync()
 
 func _decoder_can_process() -> bool:
 	var item := _decoder_input()
-	return _decoder_installed() and not item.is_empty() and not item.decoded and _decoder.get("keys",{}).has(_key_id)
+	return _decoder_installed() and _decoder_picker.is_empty() and not item.is_empty() and not item.decoded and _decoder.get("keys",{}).has(_key_id)
 
 func _review_remove() -> void:
 	if _is_decoder() and _decoder_installed() and not _decoder_open:
@@ -442,15 +466,24 @@ func _decoder_primary() -> void:
 func close_tool() -> bool:
 	if not _decoder_open:
 		return false
+	if not _decoder_picker.is_empty():
+		cancel_confirmation()
+		return true
 	_decoder_open = false
 	_feedback = ""
 	_sync()
 	return true
 
-func confirming() -> bool:
+func _reviewing() -> bool:
 	return not _confirmation.is_empty()
 
+# The existing side CANCEL route also owns temporary selector children.
+func confirming() -> bool:
+	return _reviewing() or not _decoder_picker.is_empty()
+
 func confirmation_context() -> Array:
+	if not _decoder_picker.is_empty():
+		return ["decoder_picker",selection(),_decoder_picker,_input_id,_key_id]
 	return _confirmation.duplicate()
 
 func _cancel_or_close() -> void:
@@ -462,6 +495,7 @@ func _cancel_or_close() -> void:
 func cancel_confirmation() -> void:
 	if not confirming():
 		return
+	_decoder_picker = ""
 	_confirmation.clear()
 	_feedback = ""
 	_sync()
@@ -513,6 +547,8 @@ func _flash_pressed() -> void:
 		flash_requested.emit(String(exact[0]),String(exact[1]))
 
 func _leave_confirmation() -> void:
+	_resume_decoder = false
+	_decoder_picker = ""
 	_decoder_open = false
 	_confirmation.clear()
 	_feedback = ""
@@ -585,10 +621,11 @@ func _sync() -> void:
 			_levels[i] = 1.0 if _decoder_installed() else 0.0
 			_states[i] = "READY" if _decoder_installed() else "STORED"
 	# A disappearing/replaced identity cannot retain a confirmation.
-	if confirming() and _confirmation != [selection(),_target] and not (_is_decoder() and _confirmation == ["remove",DECODER_PACKAGE]):
+	if _reviewing() and _confirmation != [selection(),_target] and not (_is_decoder() and _confirmation == ["remove",DECODER_PACKAGE]):
 		_leave_confirmation()
 	if not _is_decoder():
 		_decoder_open = false
+		_decoder_picker = ""
 	if _last_clicked_slot >= 0 and (_last_clicked_slot >= slots.size() or _items[slots[_last_clicked_slot]].id != _last_clicked_id):
 		_reset_bay_click()
 	bank.configure(_palette,_selected,slots,_category,_page,_counts,_items,_states,_levels)
@@ -622,10 +659,14 @@ func _sync() -> void:
 	for key_button in _keys:
 		key_button.hide()
 		key_button.set_command_binding([])
+	_select_input.hide()
+	_select_input.set_command_binding([])
+	_select_key.hide()
+	_select_key.set_command_binding([])
 	if _is_decoder():
 		_flash.visible = true
 		_flash.disabled = false
-		if confirming():
+		if _reviewing():
 			_flash.text = "CONFIRM REMOVE"
 			primary_binding = _confirmation
 		elif not _decoder_installed():
@@ -635,17 +676,25 @@ func _sync() -> void:
 			_flash.text = "OPEN TOOL"
 			primary_binding = ["open",selection()]
 		else:
-			_flash.text = "DECODE"
+			_flash.text = "DECRYPT"
+			_flash.visible = _decoder_picker.is_empty()
 			_flash.disabled = not _decoder_can_process()
 			primary_binding = ["decode",selection(),_input_id,_key_id]
-			var inputs: Array = _decoder.get("inputs",[])
-			for i in _targets.size():
-				_targets[i].visible = i < inputs.size()
-				_targets[i].set_command_binding(["input",selection(),inputs[i].id] if _targets[i].visible else [])
-			var keys: Array = _decoder.get("keys",{}).keys()
-			for i in _keys.size():
-				_keys[i].visible = i < keys.size()
-				_keys[i].set_command_binding(["key",selection(),keys[i]] if _keys[i].visible else [])
+			if _decoder_picker.is_empty():
+				_select_input.show()
+				_select_input.set_command_binding(["select_input",selection()])
+				_select_key.show()
+				_select_key.set_command_binding(["select_key",selection()])
+			elif _decoder_picker == "input":
+				var inputs: Array = _decoder.get("inputs",[])
+				for i in _targets.size():
+					_targets[i].visible = i < inputs.size()
+					_targets[i].set_command_binding(["input",selection(),inputs[i].id] if _targets[i].visible else [])
+			elif _decoder_picker == "key":
+				var keys: Array = _decoder.get("keys",{}).keys()
+				for i in _keys.size():
+					_keys[i].visible = i < keys.size()
+					_keys[i].set_command_binding(["key",selection(),keys[i]] if _keys[i].visible else [])
 	if _is_upload():
 		_flash.visible = true
 		_flash.disabled = false
@@ -672,7 +721,7 @@ func _sync() -> void:
 	_cancel.visible = confirming() or _decoder_open
 	_cancel.text = "CANCEL" if confirming() else "BACK"
 	_cancel.mouse_default_cursor_shape = CURSOR_POINTING_HAND
-	_cancel.set_command_binding(["cancel",_confirmation] if confirming() else (["close_tool",selection()] if _decoder_open else []))
+	_cancel.set_command_binding(["cancel",confirmation_context()] if confirming() else (["close_tool",selection()] if _decoder_open else []))
 	_layout()
 	changed.emit()
 
@@ -712,7 +761,9 @@ func _draw() -> void:
 	if _is_firmware():
 		heading = "CONFIRM FIRMWARE CHANGE" if confirming() else "COMPATIBLE TARGETS"
 	elif _is_decoder():
-		heading = "CONFIRM REMOVAL" if confirming() else ("OPERATOR TOOL / DECODER" if _decoder_open else "OPERATOR TOOL / LOCAL HOST")
+		heading = "CONFIRM REMOVAL" if _reviewing() else ("OPERATOR TOOL / DECODER" if _decoder_open else "OPERATOR TOOL / LOCAL HOST")
+		if not _decoder_picker.is_empty():
+			heading = "SELECT RECORD" if _decoder_picker == "input" else "SELECT KEY"
 	_text(391,157,heading,"text_bright",11)
 	_right_text(size.x-24,157,"MERIDIAN / LOCAL" if _is_upload() or _is_firmware() or _is_decoder() else "RETAINED COPY","muted",11)
 	if _is_upload():
@@ -835,34 +886,26 @@ func _draw_firmware(item: Dictionary, width: float) -> void:
 
 func _draw_decoder(item: Dictionary, width: float) -> void:
 	var message := _feedback
-	if confirming():
+	if _reviewing():
 		_text(395,213,"REMOVE RECORD DECODER?","text_bright",16,width-24)
 		_text(395,246,"The archive package and decoded results are retained.")
 		if message.is_empty():
 			message = "AWAITING CONFIRMATION"
 	elif _decoder_open:
-		_text(395,199,"RETAINED INPUT   /   SEALED SAMPLE","muted",11)
-		var inputs: Array = _decoder.get("inputs",[])
-		for i in inputs.size():
-			var entry: Dictionary = inputs[i]
-			var y := 211+i*34
-			draw_rect(Rect2(382,y,width-2,33),_color("active_bg" if entry.id == _input_id else "panel_alt"))
-			if entry.id == _input_id:
-				draw_rect(Rect2(382,y,3,33),_color("accent"))
-			_text(395,y+21,entry.title,"text_bright",12,width*0.68)
-			_text(395+width*0.73,y+21,"DECODED" if entry.decoded else "SEALED","accent" if entry.decoded else "muted",11,width*0.23)
-		var keys: Dictionary = _decoder.get("keys",{})
-		var key_ids: Array = keys.keys()
-		var half := maxf(0,(size.x-394)/2.0)
-		for i in key_ids.size():
-			var x := 382+i*half
-			draw_rect(Rect2(x,278,half-2,31),_color("active_bg" if key_ids[i] == _key_id else "panel_alt"))
-			_text(x+10,298,String(keys[key_ids[i]]),"accent" if key_ids[i] == _key_id else "text",11,half-18)
-		var selected := _decoder_input()
-		if not selected.is_empty() and selected.decoded:
-			_text(395,326,String(selected.result),"text_bright",11,width-24)
-		if message.is_empty():
-			message = "SELECT INPUT AND KEY" if not _decoder_can_process() else "READY TO DECODE / LOCAL SAMPLE"
+		if not _decoder_picker.is_empty():
+			_draw_decoder_picker(width)
+			message = "Select a retained record." if _decoder_picker == "input" else "Select a local key. Match is unverified."
+		else:
+			_draw_decoder_flow(width)
+			var selected := _decoder_input()
+			if message.is_empty():
+				if not selected.is_empty() and selected.decoded:
+					message = "Decoded result retained. Original record unchanged."
+				elif _decoder_can_process():
+					message = "Record and key loaded. Key match unverified."
+				else:
+					message = "Select input record and key."
+
 	else:
 		var start := 394.0
 		var usable := width-25
@@ -887,6 +930,57 @@ func _draw_decoder(item: Dictionary, width: float) -> void:
 	_text(392,size.y-68,message,"text_bright",11,width-24)
 	draw_rect(Rect2(380,size.y-54,width,1),_color("border"))
 	draw_rect(Rect2(380,size.y-48,width,36),_color("panel"))
+
+func _draw_decoder_picker(width: float) -> void:
+	var entries: Array = []
+	if _decoder_picker == "input":
+		for input in _decoder.get("inputs",[]):
+			entries.append({"id":input.id,"label":input.title,"status":"DECODED" if input.decoded else "SEALED RECORD"})
+	else:
+		var keys: Dictionary = _decoder.get("keys",{})
+		for key in keys:
+			entries.append({"id":key,"label":keys[key],"status":"KEY RECORD"})
+	var selected := _input_id if _decoder_picker == "input" else _key_id
+	if entries.is_empty():
+		_text(396,211,"No compatible local records.","muted",13,width-24)
+	for i in entries.size():
+		var entry: Dictionary = entries[i]
+		var y := 186+i*50
+		draw_rect(Rect2(382,y,width-2,40),_color("active_bg" if entry.id == selected else "panel_alt"))
+		if entry.id == selected:
+			draw_rect(Rect2(382,y,3,40),_color("accent"))
+		_text(396,y+25,String(entry.label),"text_bright",13,width*0.68)
+		_right_text(size.x-24,y+25,String(entry.status),"muted",11,width*0.27)
+
+func _draw_decoder_flow(width: float) -> void:
+	var selected := _decoder_input()
+	var keys: Dictionary = _decoder.get("keys",{})
+	var readable: bool = not selected.is_empty() and bool(selected.get("decoded",false))
+	var first := 394.0
+	var usable := width-25
+	var select_x := 382+width*0.34
+	var node_x := first+usable*0.56
+	var node_w := 83.0
+	var output_x := first+usable*0.86
+	var state_ink := "accent" if readable else "muted"
+	_text(first,190,"INPUT RECORD","muted",10)
+	_text(first,209,String(selected.get("title","NO RECORD SELECTED")),"text_bright",13,select_x-first-10)
+	_text(first,245,"KEY RECORD","muted",10)
+	_text(first,264,String(keys.get(_key_id,"NO KEY SELECTED")),"text_bright",13,select_x-first-10)
+	var wire_x := select_x+90
+	var junction := lerpf(wire_x,node_x,0.5)
+	for y in [196.0,251.0]:
+		draw_polyline([Vector2(wire_x,y),Vector2(junction,y),Vector2(junction,222),Vector2(node_x,222)],_color("border_bright"),1.5)
+	draw_rect(Rect2(node_x,186,node_w,72),_color("panel_alt"))
+	var center := node_x+node_w*0.5
+	draw_arc(Vector2(center,209),10,PI,TAU,18,_color("accent"),2)
+	draw_rect(Rect2(center-15,209,30,22),_color("accent"),false,2)
+	draw_rect(Rect2(center-1,216,3,9),_color("accent"))
+	_text(center-21,250,"DEC-27","text",11)
+	draw_dashed_line(Vector2(node_x+node_w+2,222),Vector2(output_x-34,222),_color("accent" if readable else "border_bright"),1.5,4)
+	_icon(MESSAGE,Rect2(output_x-29,190,58,58),state_ink)
+	_text(output_x-36,262,"[READABLE]" if readable else "[SEALED]",state_ink,11)
+	_text(first,305,String(selected.get("result","")) if readable else "OUTPUT / LOCAL DECODED RESULT","text_bright" if readable else "muted",12,width-24)
 
 func _stamp(seconds: int) -> String:
 	return "T+%03d:%02d:%02d" % [floori(seconds/3600.0),floori(seconds/60.0)%60,seconds%60]

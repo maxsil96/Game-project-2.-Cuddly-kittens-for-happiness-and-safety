@@ -11115,8 +11115,9 @@ func _test_weather_upload_interface() -> void:
 	var app = Scene.instantiate()
 	var session := Session.new(TimingFixture.new(false),true)
 	app.station_session = session
-	session.set_physics_process(false)
 	root.add_child(app)
+	# Godot enables callback processing on entry; freeze the attached owner.
+	session.set_physics_process(false)
 	await process_frame
 	app._dispatch(2)
 	app._dispatch(8)
@@ -11149,6 +11150,11 @@ func _test_weather_upload_interface() -> void:
 	check(dialog.visible and dialog.preview.target=="WX-01" and dialog.preview.package=="software.wxr.v1" and dialog._states==[0,2,0],"Popup shows exact target/package and same HF limiter")
 	check(dialog._payload.text.contains("4096 B") and dialog._rate.text.contains("B/s"),"Popup shows actual simulated size and nominal capacity")
 	check(dialog._panel.get_global_rect().get_center().distance_to(page._map.get_global_rect().get_center()) < 2.0,"Popup centered within map")
+	var panel_rect: Rect2 = dialog._panel.get_global_rect()
+	check(page._map.get_global_rect().encloses(panel_rect) and panel_rect.size.y <= page._map.get_global_rect().size.y, "Upload popup is bounded by the map, not wrapped label minimum size")
+	check(panel_rect.encloses(dialog._confirm.get_global_rect()) and panel_rect.encloses(dialog._cancel.get_global_rect()) and dialog._confirm.get_global_rect().size.y > 0, "Upload confirmation buttons are within the bounded popup")
+	check(dialog._scroll.get_global_rect().encloses(dialog._identity.get_global_rect()) and dialog._identity.get_global_rect().size.y > 0, "Upload identity is laid out within the visible scroll viewport")
+	check(not session.is_physics_processing(), "Upload interface fixture clock is frozen after attachment")
 	check(session.state.export_state()==before,"Preview makes no transport or archive change")
 	_tap_button_signals(dialog._cancel)
 	check(not dialog.visible and session.state.export_state()==before,"Cancel makes no transfer")

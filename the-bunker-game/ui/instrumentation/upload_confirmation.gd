@@ -9,6 +9,7 @@ const CommandButton = preload("res://ui/command_button.gd")
 var palette_id: String
 var preview: Dictionary = {}
 var _panel: PanelContainer
+var _scroll: ScrollContainer
 var _identity: Label
 var _payload: Label
 var _route: Label
@@ -51,6 +52,7 @@ func _button(parent: Control, text: String, primary: bool) -> CommandButton:
 func _ready() -> void:
 	_panel = PanelContainer.new()
 	_panel.mouse_filter = Control.MOUSE_FILTER_STOP
+	_panel.clip_contents = true
 	var style := Palettes.style(palette_id,"background","border_bright")
 	style.content_margin_left = 12
 	style.content_margin_right = 12
@@ -58,9 +60,20 @@ func _ready() -> void:
 	style.content_margin_bottom = 8
 	_panel.add_theme_stylebox_override("panel",style)
 	add_child(_panel)
+	# A fixed, bounded viewport breaks the wrapped-label minimum-size feedback
+	# loop. Long route text scrolls, while both command caps stay pinned.
+	var frame := VBoxContainer.new()
+	frame.add_theme_constant_override("separation",4)
+	_panel.add_child(frame)
+	_scroll = ScrollContainer.new()
+	_scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
+	_scroll.vertical_scroll_mode = ScrollContainer.SCROLL_MODE_AUTO
+	_scroll.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	frame.add_child(_scroll)
 	var body := VBoxContainer.new()
+	body.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	body.add_theme_constant_override("separation",4)
-	_panel.add_child(body)
+	_scroll.add_child(body)
 	_label(body,"// CONFIRM SOFTWARE UPLOAD",12,"accent")
 	_identity = _label(body,"",16,"text_bright")
 	_payload = _label(body,"",12,"text")
@@ -78,10 +91,10 @@ func _ready() -> void:
 	_lamps.resized.connect(_lamps.queue_redraw)
 	_limit = _label(body,"",10,"muted")
 	_estimate = _label(body,"",11,"text")
-	_label(body,"Nominal estimate. Contention may queue or reroute delivery. Installation requires a remote ACK.",10,"muted")
+	_label(body,"Nominal estimate; contention may queue or reroute. Installation confirmed on receipt of remote ACK.",10,"muted")
 	var actions := HBoxContainer.new()
 	actions.add_theme_constant_override("separation",6)
-	body.add_child(actions)
+	frame.add_child(actions)
 	_cancel = _button(actions,"CANCEL",false)
 	_confirm = _button(actions,"SEND",true)
 	_cancel.command_pressed.connect(func(): canceled.emit())
@@ -101,6 +114,7 @@ func present(value: Dictionary) -> void:
 	_confirm.set_command_binding(["upload",preview])
 	_cancel.set_command_binding(["cancel_upload",preview.target,preview.package])
 	show()
+	_scroll.set_deferred("scroll_vertical",0)
 
 func close() -> void:
 	_confirm.cancel_command_press()
@@ -114,8 +128,9 @@ func fit(workspace: Vector2, map_rect: Rect2) -> void:
 	size = workspace
 	if not visible:
 		return
-	var width := minf(350.0,maxf(0.0,map_rect.size.x-16.0))
-	_panel.size = Vector2(width,0)
-	var height := _panel.get_combined_minimum_size().y
-	_panel.size = Vector2(width,height)
-	_panel.position = map_rect.get_center()-_panel.size*0.5
+	# Never measure wrapped label heights at the old (possibly zero) width.
+	# A scrolling body can settle asynchronously without growing the panel.
+	var extent := Vector2(minf(350.0,maxf(0.0,map_rect.size.x-16.0)),
+		minf(280.0,maxf(0.0,map_rect.size.y-16.0)))
+	_panel.size = extent
+	_panel.position = map_rect.get_center()-extent*0.5

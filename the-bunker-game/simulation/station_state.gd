@@ -1768,6 +1768,10 @@ func _sample_electrical_history() -> void:
 	if profiler != null:
 		profiler.end_scope()
 
+func admit_weather_event(plan: Dictionary) -> bool:
+	# Scenario/developer model boundary, not a local operator command.
+	return external_world.regional_weather.admit(plan,scenario_seconds())
+
 func advance(seconds: float) -> void:
 	if is_finite(seconds) and seconds > 0.0:
 		_elapsed += seconds
@@ -1812,6 +1816,8 @@ func advance(seconds: float) -> void:
 			if profiler != null:
 				profiler.begin_scope("external.advance")
 			external_world.advance_interval()
+			# Exposure boundaries precede observations at the same second.
+			external_world.regional_weather.advance_to(scenario_seconds() + 1)
 			external_world.advance_weather_reports(scenario_seconds() + 1)
 			if profiler != null:
 				profiler.end_scope()

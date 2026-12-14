@@ -24,6 +24,9 @@ const RemoteConfiguration = preload("res://simulation/communications/network_rem
 const RemoteServices = preload("res://simulation/communications/remote_service_records.gd")
 const WeatherPackage = preload("res://simulation/data/weather_reporting_package.gd")
 const WeatherReport = preload("res://simulation/data/weather_routine_report.gd")
+const RegionalWeather = preload("res://simulation/environment/regional_weather.gd")
+const WeatherTrajectory = preload("res://simulation/environment/weather_trajectory.gd")
+var regional_weather: RegionalWeather
 var _configuration: RemoteConfiguration
 var orbital_catalogue: Catalogue
 var _scenario_fixture: RefCounted
@@ -56,6 +59,7 @@ func _init(catalogue: Catalogue = null, scenario_fixture: RefCounted = null, aut
 	var definitions := directory_for(orbital_catalogue, scenario_fixture, _authored_manifest, false)
 	_definitions = definitions.nodes
 	_edge_definitions = definitions.edges
+	regional_weather = RegionalWeather.new(_weather_coordinates())
 	_configuration = RemoteConfiguration.new(definitions)
 	for id in _definitions:
 		_nodes[id] = {"online": true, "beacon": true, "receiver": true,
@@ -77,6 +81,25 @@ func _init(catalogue: Catalogue = null, scenario_fixture: RefCounted = null, aut
 	if _scenario_fixture != null and _scenario_fixture.has_method("initial_disabled_edges"):
 		for id in _scenario_fixture.call("initial_disabled_edges"):
 			set_edge_enabled(id, false)
+
+# Fixed actual ground geography, including unknown installations. Meridian
+# is not a remote forwarding node; use the authoritative authored anchor
+# shared with orbital geometry. The legacy fixture uses normalized x.
+func _weather_coordinates() -> Dictionary:
+	var result := {"MERIDIAN":roundi(Sweep.MERIDIAN_X / Sweep.MAP_WIDTH * WeatherTrajectory.REGION_SPAN)}
+	for source in _definitions:
+		var definition: Dictionary = _definitions[source]
+		if definition.kind == "ORBITAL":
+			continue
+		var fraction: float
+		if definition.has("ground_anchor"):
+			var anchor: Vector2 = definition.ground_anchor
+			fraction = anchor.x / Sweep.MAP_WIDTH
+		else:
+			var position: Vector2 = definition.position
+			fraction = position.x
+		result[source] = roundi(clampf(fraction,0.0,1.0)*WeatherTrajectory.REGION_SPAN)
+	return result
 
 # Initial scenario topology from the supplied catalogue, independent of world
 # equipment state. The router calls this with the station-known catalogue.
@@ -363,7 +386,9 @@ func advance_weather_reports(now: int) -> void:
 		if now >= installed + WeatherReport.INTERVAL and posmod(now-installed,WeatherReport.INTERVAL) == 0:
 			# Provisional actual remote operational prerequisite. Local route,
 			# ACK knowledge and Meridian radio/power state are irrelevant.
-			if receiver_available(source):
+			# During actual exposure do not issue a contradictory routine
+			# all-clear. Forecast-aware suppression is a later milestone.
+			if receiver_available(source) and not regional_weather.is_exposed(source):
 				_weather_reports[source] = WeatherReport.observation(source,now)
 		var due := WeatherReport.next_deadline(installed,now)
 		if _weather_next_due < 0 or due < _weather_next_due:
@@ -435,10 +460,11 @@ func export_state() -> Dictionary:
 	return {"nodes": _nodes.duplicate(true), "edges": _edges.duplicate(true),
 		"relay_seconds": _relay_seconds, "uploads": _uploads.duplicate(true),
 		"connection_configuration": _configuration.export_records(), "weather_installations": _weather_installations.duplicate(true),
-		"weather_reports": _weather_reports.duplicate(true), "weather_attempt": _weather_attempt.duplicate(true)}
+		"weather_reports": _weather_reports.duplicate(true), "weather_attempt": _weather_attempt.duplicate(true),
+		"regional_weather": regional_weather.export_state()}
 
 func restore_state(snapshot: Dictionary, scenario_seconds: int, playable_seconds: int) -> bool:
-	if playable_seconds < 0 or scenario_seconds < playable_seconds or snapshot.size() != 8 or not snapshot.get("weather_attempt") is Dictionary or not snapshot.get("weather_reports") is Dictionary or not snapshot.get("weather_installations") is Dictionary or not snapshot.get("connection_configuration") is Dictionary or not snapshot.get("nodes") is Dictionary or not snapshot.get("edges") is Dictionary or not snapshot.get("uploads") is Dictionary or not snapshot.get("relay_seconds") is int:
+	if playable_seconds < 0 or scenario_seconds < playable_seconds or snapshot.size() != 9 or not snapshot.get("regional_weather") is Dictionary or not snapshot.get("weather_attempt") is Dictionary or not snapshot.get("weather_reports") is Dictionary or not snapshot.get("weather_installations") is Dictionary or not snapshot.get("connection_configuration") is Dictionary or not snapshot.get("nodes") is Dictionary or not snapshot.get("edges") is Dictionary or not snapshot.get("uploads") is Dictionary or not snapshot.get("relay_seconds") is int:
 		return false
 	if snapshot.relay_seconds < 0 or snapshot.relay_seconds > playable_seconds:
 		return false
@@ -483,6 +509,10 @@ func restore_state(snapshot: Dictionary, scenario_seconds: int, playable_seconds
 	var configuration := RemoteConfiguration.new({"nodes": _definitions, "edges": _edge_definitions})
 	if not configuration.restore_records(snapshot.connection_configuration, scenario_seconds):
 		return false
+	var weather_candidate := RegionalWeather.new(_weather_coordinates())
+	if not weather_candidate.restore_state(snapshot.regional_weather,scenario_seconds,scenario_seconds-playable_seconds):
+		return false
+	regional_weather = weather_candidate
 	_configuration = configuration
 	_nodes = nodes.duplicate(true)
 	_edges = edges.duplicate(true)

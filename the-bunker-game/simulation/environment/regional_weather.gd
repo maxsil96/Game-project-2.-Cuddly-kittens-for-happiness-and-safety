@@ -1,0 +1,102 @@
+extends RefCounted
+## Private actual regional weather owner. One admitted plan at a time.
+## The station authorizes time; no wall clock, background process or UI.
+const Trajectory = preload("res://simulation/environment/weather_trajectory.gd")
+var _coordinates: Dictionary
+var _sequence := 0
+var _plan: Dictionary = {}
+var _admitted_at := -1
+# Derived, reconstructed once from immutable plan/geometry on admission/load.
+var _schedule: Array[Dictionary] = []
+var _cursor := 0
+var _exposed: Dictionary = {}
+var _next_due := -1
+var _end := -1
+
+func _init(coordinates: Dictionary = {}) -> void:
+	_coordinates = coordinates.duplicate(true)
+
+func next_event_id() -> String:
+	return "weather.event/%d" % (_sequence + 1)
+
+func admit(plan: Dictionary, now: int) -> bool:
+	if not _plan.is_empty() or now < 0 or _sequence >= Trajectory.MAX_TIME or not Trajectory.valid_plan(plan):
+		return false
+	if plan.id != next_event_id() or plan.start < now or _coordinates.is_empty():
+		return false
+	_sequence += 1
+	_prepare(plan,now)
+	# Immediate scripted admission consumes boundaries at the current second,
+	# not on the next tick. No retroactive admission or observations.
+	advance_to(now)
+	return true
+
+func _prepare(plan: Dictionary, admitted_at: int) -> void:
+	_plan = plan.duplicate(true)
+	_admitted_at = admitted_at
+	_schedule = Trajectory.exposure_schedule(_plan,_coordinates)
+	_cursor = 0
+	_exposed.clear()
+	_end = Trajectory.end_at(_plan)
+	_set_next_due()
+
+func _set_next_due() -> void:
+	_next_due = int(_schedule[_cursor].time) if _cursor < _schedule.size() else _end
+
+func _retire() -> void:
+	_plan.clear()
+	_admitted_at = -1
+	_schedule.clear()
+	_cursor = 0
+	_exposed.clear()
+	_next_due = -1
+	_end = -1
+
+# Normal idle/steady advancement is one scalar comparison. At a boundary
+# process only due rows in the canonical order; no full site scan.
+func advance_to(now: int) -> void:
+	if _next_due < 0 or now < _next_due:
+		return
+	while _cursor < _schedule.size() and int(_schedule[_cursor].time) <= now:
+		var row: Dictionary = _schedule[_cursor]
+		if row.kind == "ARRIVAL":
+			_exposed[row.source] = row.time
+		else:
+			_exposed.erase(row.source)
+		_cursor += 1
+	if now >= _end:
+		_retire()
+	else:
+		_set_next_due()
+
+func is_exposed(source: String) -> bool:
+	return _exposed.has(source)
+
+# Internal diagnostics / future model integration only. Never publish as
+# operator knowledge. All returned mutable containers are detached.
+func exposure_reading() -> Dictionary:
+	return {"plan":_plan.duplicate(true),"exposed":_exposed.duplicate(),"next_due":_next_due}
+
+func export_state() -> Dictionary:
+	return {"sequence":_sequence,"plan":_plan.duplicate(true),"admitted_at":_admitted_at}
+
+# Restore without executing consequences: exposures and cursor are pure
+# derived state. A finished plan must already have been retired.
+func restore_state(snapshot: Dictionary, now: int, scenario_start: int) -> bool:
+	if snapshot.size() != 3 or not snapshot.get("sequence") is int or snapshot.sequence < 0 or snapshot.sequence > Trajectory.MAX_TIME or not snapshot.get("plan") is Dictionary or not snapshot.get("admitted_at") is int:
+		return false
+	var plan: Dictionary = snapshot.plan
+	if plan.is_empty():
+		if snapshot.admitted_at != -1:
+			return false
+		_retire()
+		_sequence = snapshot.sequence
+		return true
+	if _coordinates.is_empty() or snapshot.sequence <= 0 or not Trajectory.valid_plan(plan) or plan.id != "weather.event/%d" % snapshot.sequence:
+		return false
+	if snapshot.admitted_at < scenario_start or snapshot.admitted_at > now or plan.start < snapshot.admitted_at or Trajectory.end_at(plan) <= now:
+		return false
+	_sequence = snapshot.sequence
+	_prepare(plan,snapshot.admitted_at)
+	advance_to(now)
+	return true

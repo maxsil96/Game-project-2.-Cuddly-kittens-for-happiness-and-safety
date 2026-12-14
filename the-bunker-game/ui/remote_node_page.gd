@@ -250,6 +250,8 @@ func _ready() -> void:
 	_upload_dialog.canceled.connect(cancel_upload_preview)
 	resized.connect(_schedule_upload_fit)
 	_notice.item_rect_changed.connect(_schedule_upload_fit)
+	if get_parent() is HBoxContainer:
+		get_parent().resized.connect(_schedule_upload_fit)
 
 # Placeholder design identities, deliberately noncanonical presentation
 # metadata. They are never used by discovery, route or service admission.
@@ -278,8 +280,15 @@ func _schedule_upload_fit() -> void:
 func _fit_upload() -> void:
 	if not is_instance_valid(_upload_dialog) or not _upload_dialog.visible:
 		return
-	_upload_dialog.position = -_notice.position
-	_upload_dialog.fit(size)
+	# In the installed terminal the contextual NETWORK map is a sibling
+	# in the same HBox. Cover the entire page workspace, not just this
+	# right-hand terminal; the shell/MFD rail remains outside the overlay.
+	var host: Control = self
+	if get_parent() is HBoxContainer:
+		host = get_parent()
+	var local_rect: Rect2 = _notice.get_global_transform().affine_inverse() * host.get_global_rect()
+	_upload_dialog.position = local_rect.position
+	_upload_dialog.fit(local_rect.size)
 
 func _open_upload() -> void:
 	if _upload_preview.is_empty() or expanded_log or _upload_dialog.visible:

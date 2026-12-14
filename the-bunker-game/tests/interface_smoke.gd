@@ -11180,7 +11180,9 @@ func _test_weather_upload_interface() -> void:
 	await process_frame
 	var remote_dialog = remote._upload_dialog
 	check(remote_dialog.visible and remote_dialog.preview == session.weather_upload_preview("WX-01"),"Remote confirmation uses exact shared preview")
-	check(remote.get_global_rect().encloses(remote_dialog._panel.get_global_rect()) and remote_dialog._panel.get_global_rect().encloses(remote_dialog._confirm.get_global_rect()),"Remote popup fits terminal with pinned SEND")
+	var remote_workspace: Control = remote.get_parent()
+	check(remote_workspace.get_global_rect().encloses(remote_dialog._panel.get_global_rect()) and remote_dialog._panel.get_global_rect().encloses(remote_dialog._confirm.get_global_rect()),"Remote popup fits full two-pane workspace with pinned SEND")
+	check(remote_dialog.get_global_rect().encloses(app._remote_map.get_global_rect()),"Remote modal blocks the contextual map as well as terminal")
 	check((remote_dialog._panel.get_global_transform_with_canvas()*(remote_dialog._panel.size*0.5)).distance_to(remote_dialog.get_viewport_rect().get_center()) < 2.0,"Remote confirmation shares full viewport centering")
 	app._dispatch(7)
 	check(app.page == "remote_node" and not remote_dialog.visible and session.state.export_state() == before_remote,"Remote BACK cancels popup without changing station or page")

@@ -11,6 +11,7 @@ const InstrumentDraw = preload("res://ui/instrumentation/instrument_draw.gd")
 const Capacity = preload("res://ui/instrumentation/route_capacity.gd")
 const UploadConfirmation = preload("res://ui/instrumentation/upload_confirmation.gd")
 const UploadStatus = preload("res://ui/instrumentation/upload_ram_status.gd")
+const WeatherPackage = preload("res://simulation/data/weather_reporting_package.gd")
 
 var palette_id: String
 var target: String
@@ -25,9 +26,17 @@ var _tx: Label
 var _rx: Label
 var _status_tiles: HBoxContainer
 var _status_values: Dictionary = {}
-var _workspace: HBoxContainer
+var _workspace: PanelContainer
+var _columns: HBoxContainer
 var _sidebar_panel: PanelContainer
-var _sidebar_scroll: ScrollContainer
+var _upload_panel: PanelContainer
+var _overview_register: VBoxContainer
+var _preferred_route: Label
+var _upload_identity: Label
+var _upload_package_info: Label
+var _upload_progress: ProgressBar
+var _upload_frame: Label
+var _upload_ram_id := ""
 var _log_panel: PanelContainer
 var _log_scroll: ScrollContainer
 var _log_button: CommandButton
@@ -109,11 +118,11 @@ func _ready() -> void:
 	header.add_child(line)
 	_identity = NodeIdentity.new()
 	_identity.palette_id = palette_id
-	_identity.custom_minimum_size = Vector2(34, 30)
+	_identity.custom_minimum_size = Vector2(30, 26)
 	line.add_child(_identity)
 	_org_mark = NodeIdentity.new()
 	_org_mark.palette_id = palette_id
-	_org_mark.custom_minimum_size = Vector2(34, 30)
+	_org_mark.custom_minimum_size = Vector2(30, 26)
 	line.add_child(_org_mark)
 	_title = _label(line, target + " // REMOTE ACCESS", 15, "text_bright")
 	_title.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
@@ -123,7 +132,7 @@ func _ready() -> void:
 	_capacity_summary = _label(line,"CAP --",12,"text_bright")
 	_capacity_summary.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
 	_capacity_summary.size_flags_vertical = Control.SIZE_SHRINK_CENTER
-	_capacity_summary.custom_minimum_size.x = 116
+	_capacity_summary.custom_minimum_size.x = 96
 	_capacity_summary.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	_capacity_summary.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
 	_capacity_summary.mouse_filter = Control.MOUSE_FILTER_IGNORE
@@ -142,42 +151,29 @@ func _ready() -> void:
 	header.add_child(org_line)
 	_organization = _label(org_line, "", 10, "muted")
 	_organization.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
+	_route_metrics = _label(org_line, "", 10, "accent")
+	_route_metrics.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
+	_route_metrics.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	_tx = _label(org_line, "TX --", 11, "muted")
 	_rx = _label(org_line, "RX --", 11, "muted")
 	for lamp in [_tx, _rx]:
 		lamp.size_flags_horizontal = Control.SIZE_SHRINK_END
 		lamp.custom_minimum_size.x = 62
 		lamp.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	_route_metrics = _label(header, "", 11, "accent")
-	_route_metrics.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
-	_route = _label(header, "", 11, "muted")
-	_route.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
-	_capacity_limit = _label(header,"",11,"text")
-	_capacity_limit.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
-	_capacity_limit.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	_capacity_limit.hide()
-	var workspace := HBoxContainer.new()
-	_workspace = workspace
-	workspace.size_flags_vertical = Control.SIZE_EXPAND_FILL
-	workspace.add_theme_constant_override("separation", 6)
-	add_child(workspace)
-	# The sidebar's dynamic WXR status must not impose its combined
-	# minimum height on the workspace, log, or shared MFD shell.
-	var sidebar_frame := _panel(workspace)
-	_sidebar_panel = sidebar_frame.get_parent() as PanelContainer
-	_sidebar_panel.custom_minimum_size.x = 132
-	_label(sidebar_frame, "// SERVICES", 12, "accent")
-	_sidebar_scroll = ScrollContainer.new()
-	_sidebar_scroll.size_flags_vertical = Control.SIZE_EXPAND_FILL
-	_sidebar_scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
-	_sidebar_scroll.vertical_scroll_mode = ScrollContainer.SCROLL_MODE_AUTO
-	_sidebar_scroll.custom_minimum_size.y = 56
-	sidebar_frame.add_child(_sidebar_scroll)
-	var sidebar := VBoxContainer.new()
-	sidebar.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	sidebar.size_flags_vertical = Control.SIZE_EXPAND_FILL
-	sidebar.add_theme_constant_override("separation", 3)
-	_sidebar_scroll.add_child(sidebar)
+	# Left column is a fixed navigation register and a separate upload
+	# surface. The right column owns the detail pane and exchange log.
+	# Neither variable text nor retained journal rows can grow the shell.
+	_columns = HBoxContainer.new()
+	_columns.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	_columns.add_theme_constant_override("separation",6)
+	add_child(_columns)
+	var left := VBoxContainer.new()
+	left.custom_minimum_size.x = 144
+	left.add_theme_constant_override("separation",5)
+	_columns.add_child(left)
+	var sidebar := _panel(left)
+	_sidebar_panel = sidebar.get_parent() as PanelContainer
+	_label(sidebar,"// NAVIGATION",11,"accent")
 	for name in ["OVERVIEW", "STATUS", "REPOSITORY"]:
 		var button := _button(sidebar, name, select_service.bind(name))
 		button.toggle_mode = true
@@ -185,39 +181,46 @@ func _ready() -> void:
 		button.icon = _service_icon(name)
 		button.expand_icon = false
 		button.clip_text = true
+		button.custom_minimum_size.y = 22
+		button.add_theme_font_size_override("font_size",11)
 		button.add_theme_constant_override("icon_max_width", 14)
 		_service_buttons[name] = button
-	_service_stamp = _label(sidebar, "", 11, "muted")
-	_service_stamp.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	_upload_label = _label(sidebar,"",10,"muted")
+	var upload := _panel(left)
+	_upload_panel = upload.get_parent() as PanelContainer
+	_label(upload,"// UPLOAD RAM",11,"accent")
+	_label(upload,"STAGED PACKAGE",9,"muted")
+	_upload_identity = _label(upload,"EMPTY",16,"text_bright")
+	_upload_identity.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
+	_upload_package_info = _label(upload,"",10,"muted")
+	_upload_package_info.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	upload.add_child(HSeparator.new())
+	_upload_label = _label(upload,"",10,"muted")
 	_upload_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	_upload_label.hide()
-	_upload_button = _button(sidebar,"UPLOAD",_open_upload)
+	_upload_frame = _label(upload,"",9,"text")
+	_upload_frame.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	_upload_frame.hide()
+	_upload_progress = ProgressBar.new()
+	_upload_progress.custom_minimum_size.y = 7
+	_upload_progress.show_percentage = false
+	_upload_progress.add_theme_stylebox_override("background",Palettes.style(palette_id,"panel_alt","border"))
+	_upload_progress.add_theme_stylebox_override("fill",Palettes.style(palette_id,"active_bg","accent"))
+	upload.add_child(_upload_progress)
+	_upload_progress.hide()
+	_upload_button = _button(upload,"UPLOAD",_open_upload)
 	_upload_button.clip_text = true
-	_upload_button.hide()
-	# Retain the native scrollbar only on real overflow, palette-matched
-	# instead of the default gray control. No periodic layout polling.
-	var sidebar_bar := _sidebar_scroll.get_v_scroll_bar()
-	sidebar_bar.custom_minimum_size.x = 6
-	for state in ["scroll","scroll_focus","grabber","grabber_highlight","grabber_pressed"]:
-		var track: bool = state in ["scroll","scroll_focus"]
-		var style := Palettes.style(palette_id,"background" if track else ("border_bright" if state == "grabber" else "accent"),"border")
-		style.content_margin_left = 1
-		style.content_margin_right = 1
-		style.content_margin_top = 2
-		style.content_margin_bottom = 2
-		sidebar_bar.add_theme_stylebox_override(state,style)
-	var spacer := Control.new()
-	spacer.size_flags_vertical = Control.SIZE_EXPAND_FILL
-	sidebar.add_child(spacer)
-	_cache_summary = _label(sidebar, "", 11, "muted")
-	_cache_summary.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	var main := _panel(workspace, true)
+	var right := VBoxContainer.new()
+	right.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	right.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	right.add_theme_constant_override("separation",5)
+	_columns.add_child(right)
+	var main := _panel(right, true)
+	_workspace = main.get_parent() as PanelContainer
 	_heading = _label(main, "", 14, "accent")
 	var scroll := ScrollContainer.new()
 	scroll.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
 	main.add_child(scroll)
+	_style_scrollbar(scroll)
 	var body := VBoxContainer.new()
 	body.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	body.size_flags_vertical = Control.SIZE_EXPAND_FILL
@@ -225,6 +228,22 @@ func _ready() -> void:
 	scroll.add_child(body)
 	_details = _label(body, "", 12)
 	_details.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	_overview_register = VBoxContainer.new()
+	_overview_register.add_theme_constant_override("separation",3)
+	body.add_child(_overview_register)
+	_service_stamp = _label(_overview_register,"",10,"muted")
+	_service_stamp.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	_cache_summary = _label(_overview_register,"",10,"muted")
+	_cache_summary.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	_overview_register.add_child(HSeparator.new())
+	_route = _label(_overview_register,"",11,"text")
+	_route.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	_preferred_route = _label(_overview_register,"",10,"muted")
+	_preferred_route.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	_capacity_limit = _label(_overview_register,"",10,"text")
+	_capacity_limit.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	_capacity_limit.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_capacity_limit.hide()
 	_status_tiles = HBoxContainer.new()
 	_status_tiles.add_theme_constant_override("separation", 4)
 	body.add_child(_status_tiles)
@@ -261,7 +280,7 @@ func _ready() -> void:
 		button.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 		_buttons[slot] = button
 		button.hide()
-	var log := _panel(self)
+	var log := _panel(right)
 	_log_panel = log.get_parent() as PanelContainer
 	var log_header := HBoxContainer.new()
 	log.add_child(log_header)
@@ -275,6 +294,7 @@ func _ready() -> void:
 	_log_scroll.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	_log_scroll.custom_minimum_size.y = 73
 	log.add_child(_log_scroll)
+	_style_scrollbar(_log_scroll)
 	_console = _label(_log_scroll, "", 11, "muted")
 	_console.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
 	_notice = _label(self, "LOCAL TERMINAL READY", 11, "muted")
@@ -289,6 +309,18 @@ func _ready() -> void:
 	_notice.item_rect_changed.connect(_schedule_upload_fit)
 	if get_parent() is HBoxContainer:
 		get_parent().resized.connect(_schedule_upload_fit)
+
+func _style_scrollbar(scroll: ScrollContainer) -> void:
+	var bar := scroll.get_v_scroll_bar()
+	bar.custom_minimum_size.x = 6
+	for state in ["scroll","scroll_focus","grabber","grabber_highlight","grabber_pressed"]:
+		var track: bool = state in ["scroll","scroll_focus"]
+		var style := Palettes.style(palette_id,"background" if track else ("border_bright" if state == "grabber" else "accent"),"border")
+		style.content_margin_left = 1
+		style.content_margin_right = 1
+		style.content_margin_top = 2
+		style.content_margin_bottom = 2
+		bar.add_theme_stylebox_override(state,style)
 
 # Placeholder design identities, deliberately noncanonical presentation
 # metadata. They are never used by discovery, route or service admission.
@@ -425,7 +457,7 @@ func _request_unloaded_service() -> void:
 		command_requested.emit(_command("query"))
 
 func select_service(name: String) -> void:
-	if _upload_dialog.visible:
+	if _upload_dialog.visible or expanded_log:
 		return
 	if name != "OVERVIEW" and name not in _reported():
 		return
@@ -452,12 +484,14 @@ func select_content(id: String) -> void:
 
 func refresh(snapshot: Dictionary, possessed: Dictionary, upload: Dictionary = {}, ram: Dictionary = {}) -> void:
 	var ram_fields := UploadStatus.fields(ram)
-	if snapshot == _snapshot and possessed == _possessed and upload == _upload_preview and ram_fields == _upload_ram:
+	var ram_id: String = ram.get("id","")
+	if snapshot == _snapshot and possessed == _possessed and upload == _upload_preview and ram_fields == _upload_ram and ram_id == _upload_ram_id:
 		return
 	_snapshot = snapshot
 	_possessed = possessed
 	_upload_preview = upload.duplicate(true)
 	_upload_ram = ram_fields
+	_upload_ram_id = ram_id
 	if _upload_dialog.visible and _upload_dialog.preview != _upload_preview:
 		cancel_upload_preview()
 		show_result({"accepted":false,"message":"UPLOAD PREVIEW CANCELED / PACKAGE OR ROUTE CHANGED"})
@@ -551,31 +585,26 @@ func _sync() -> void:
 	var route: Dictionary = active_path if active else node.path
 	_connection.text = "REACHABLE" if _reachable() else ("TRANSFER ACTIVE / UNVERIFIED" if active else "OFFLINE / " + str(node.status))
 	_connection.add_theme_color_override("font_color", Palettes.color(palette_id, "accent" if _reachable() else "warning"))
-	_route_metrics.text = "LOCAL WORKSPACE / NO VERIFIED ROUTE" if route.is_empty() else "%s  |  %s  |  CAP %d B/s  |  %.1f s" % ["ACTIVE" if active else "VERIFIED", route.uplink, route.rate, route.get("latency_seconds", route.latency)]
+	_route_metrics.text = "NO VERIFIED ROUTE" if route.is_empty() else "%s / %s / %.1f s" % ["ACTIVE" if active else "VERIFIED", route.uplink, route.get("latency_seconds", route.latency)]
 	_sync_capacity_summary(route)
 	_sync_capacity_limit(route)
-	_route.text = "PATH // NOT AVAILABLE" if route.is_empty() else "MERIDIAN > " + " > ".join(PackedStringArray(route.nodes))
+	_route.text = "PATH / NOT AVAILABLE" if route.is_empty() else ("%s PATH / MERIDIAN > " % ("ACTIVE" if active else "PREFERRED")) + " > ".join(PackedStringArray(route.nodes))
+	_preferred_route.visible = active and route != node.path
+	_preferred_route.text = "PREFERRED / NO VERIFIED ROUTE" if node.path.is_empty() else "PREFERRED / MERIDIAN > " + " > ".join(PackedStringArray(node.path.nodes))
+	_overview_register.visible = service == "OVERVIEW"
 	var reported := _reported()
 	for name in _service_buttons:
 		var button: CommandButton = _service_buttons[name]
 		button.visible = name == "OVERVIEW" or name in reported
 		button.set_pressed_no_signal(name == service)
-		button.set_command_binding([target, name] if button.visible else [])
+		button.disabled = expanded_log or _upload_dialog.visible
+		button.set_command_binding([target, name] if button.visible and not button.disabled else [])
 	var register: Dictionary = observations.get("DISCOVER", {})
-	_service_stamp.text = "REGISTER NOT LOADED" if register.is_empty() else "REGISTER RECEIVED\n" + _stamp(register.received_at)
+	_service_stamp.text = "REGISTER / NOT LOADED" if register.is_empty() else "REGISTER / RX " + _stamp(register.received_at)
 	_heading.text = "// " + service
 	var entries: Array = observations.get("INDEX", {}).get("data", {}).get("entries", [])
-	_cache_summary.text = "LOCAL CACHE\n%d CACHE ENTRIES\n%d LOCAL RECORD(S)" % [observations.size(), _possessed.size()]
-	var weather := kind == "WEATHER"
-	var upload_status: Dictionary = _snapshot.get("weather_upload",{})
-	_upload_label.visible = weather
-	_upload_label.text = "UPLOAD RAM\n"+UploadStatus.caption(_upload_ram)+"\nWXR / "+str(upload_status.get("caption","NO ACK"))
-	if upload_status.has("received_at"):
-		_upload_label.text += "\nRX "+_stamp(upload_status.received_at)
-	_upload_label.add_theme_color_override("font_color",Palettes.color(palette_id,"accent" if upload_status.has("received_at") else "muted"))
-	_upload_button.visible = weather
-	_upload_button.disabled = _upload_preview.is_empty() or _upload_dialog.visible or expanded_log
-	_upload_button.set_command_binding([] if _upload_button.disabled else ["upload",_upload_preview])
+	_cache_summary.text = "%d CACHE ENTRIES / %d LOCAL RECORD(S)" % [observations.size(), _possessed.size()]
+	_sync_upload(kind)
 	_entries.visible = service == "REPOSITORY"
 	_record_info.hide()
 	if service == "REPOSITORY":
@@ -589,7 +618,7 @@ func _sync() -> void:
 	_sync_status_tiles(node)
 	_commands.clear()
 	if service == "OVERVIEW":
-		_details.text = "LOCAL REMOTE ACCESS SOFTWARE\nNODE: %s  /  CLASS: %s\nFORWARDING: %s\n\n%s" % [target, kind, "SUPPORTED" if node.definition.forward else "ENDPOINT", "Request the remote service register." if register.is_empty() else "Received services remain available locally. Refresh to request updated information."]
+		_details.text = "NODE ROLE / "+("FORWARDING" if node.definition.forward else "ENDPOINT")
 		if _reachable() and _job("DISCOVER").is_empty():
 			_commands[2] = _command("discover")
 	elif service == "STATUS":
@@ -634,11 +663,65 @@ func _sync() -> void:
 		button.text = caption(slot)
 		button.set_command_binding([] if command.is_empty() else [command, service])
 
+# The upload register consumes the same local RAM and exact detached job
+# evidence as the D4 command. Never inspect the private installed service.
+func _sync_upload(kind: String) -> void:
+	var status: Dictionary = _snapshot.get("weather_upload",{})
+	var known_package := _upload_ram_id == WeatherPackage.ID
+	_upload_identity.text = str(_upload_ram[1]) if not str(_upload_ram[1]).is_empty() else "EMPTY"
+	_upload_package_info.text = str(_upload_ram[0])
+	if known_package:
+		_upload_package_info.text += "\n%d B / REUSABLE" % WeatherPackage.BYTES
+	var caption: String = status.get("caption","")
+	var job := _job("UPLOAD",WeatherPackage.ID)
+	var readiness := ""
+	if kind != WeatherPackage.TARGET_KIND:
+		readiness = "INCOMPATIBLE" if known_package else "NO SUPPORTED PACKAGE"
+	elif _upload_ram[0] == "EMPTY":
+		readiness = "STAGE IN DATA"
+	elif _upload_ram[0] == "COPYING":
+		readiness = "COPY IN PROGRESS"
+	elif not known_package:
+		readiness = "UNSUPPORTED PACKAGE"
+	elif not _upload_preview.is_empty():
+		readiness = "READY"
+	elif not _reachable():
+		readiness = "NO VERIFIED ROUTE"
+	elif caption.is_empty() and job.is_empty():
+		readiness = "NOT READY"
+	var lines := PackedStringArray()
+	if not readiness.is_empty():
+		lines.append(readiness)
+	if not caption.is_empty():
+		lines.append("WXR / "+caption)
+		if status.has("received_at"):
+			lines.append("RX "+_stamp(status.received_at))
+	elif kind == WeatherPackage.TARGET_KIND and job.is_empty():
+		lines.append("WXR / NO ACK")
+	_upload_label.text = "\n".join(lines)
+	_upload_label.add_theme_color_override("font_color",Palettes.color(palette_id,"accent" if status.has("received_at") or readiness=="READY" else "muted"))
+	_upload_frame.hide()
+	_upload_progress.hide()
+	if not job.is_empty():
+		var phase: String = job.get("phase",job.state)
+		_upload_frame.text = "UPLOAD / "+phase
+		_upload_frame.show()
+		if job.state == "ACTIVE":
+			_upload_frame.text += " / "+str(job.path.uplink)
+			if phase in ["TX","RX"]:
+				_upload_frame.text += "\nFRAME %d/%d B" % [job.bytes,job.total]
+				_upload_progress.value = clampf(float(job.bytes)/float(maxi(1,job.total)),0,1)*100.0
+				_upload_progress.show()
+	_upload_button.disabled = _upload_preview.is_empty() or _upload_dialog.visible or expanded_log
+	_upload_button.set_command_binding([] if _upload_button.disabled else ["upload",_upload_preview])
+
 func _sync_progress() -> void:
 	var lines := PackedStringArray()
 	var progress := -1.0
 	for job in _snapshot.jobs.values():
 		var request: Dictionary = job.request
+		if request.kind == "UPLOAD":
+			continue
 		var text: String = "%s / %s" % [request.kind, job.get("phase", job.state)]
 		if request.kind == "DOWNLOAD":
 			text += " / %d / %d B" % [job.received, request.size]
@@ -660,7 +743,8 @@ func _sync_progress() -> void:
 		if status.has("path"):
 			status_line += " / %s %d B/s / %d/%d B" % [status.path.uplink, status.path.rate, status.bytes, status.total]
 		lines.append(status_line)
-	_progress.text = "\n".join(lines) if not lines.is_empty() else "NO ACTIVE OR RETAINED TRANSFERS"
+	_progress.text = "\n".join(lines) if not lines.is_empty() else "" 
+	_progress.visible = not lines.is_empty()
 	_bar.visible = progress >= 0
 	_bar.value = clampf(progress, 0, 1) * 100.0
 

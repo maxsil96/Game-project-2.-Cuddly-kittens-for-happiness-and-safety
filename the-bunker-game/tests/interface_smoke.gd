@@ -10414,7 +10414,9 @@ func _test_remote_node_interface() -> void:
 		var workspace: Rect2 = layout_shell.content.get_global_rect()
 		check(workspace.encloses(instrument._bar.get_global_rect()) and workspace.encloses(instrument._console.get_global_rect()) and workspace.encloses(instrument._buttons[4].get_global_rect()), "Remote progress, console and cancel stay within base workspace: " + palette)
 		check(workspace.encloses(instrument._route_metrics.get_global_rect()) and workspace.encloses(instrument._identity.get_global_rect()) and workspace.encloses(instrument._record_info.get_global_rect()), "Docked terminal readouts fit base resolution: " + palette)
-		check(instrument._capacity_limit.visible and workspace.encloses(instrument._capacity_limit.get_global_rect()) and instrument._route_metrics.text.contains("CAP"),"Active route diagnosis fits base workspace: " + palette)
+		check(not instrument._capacity_limit.is_visible_in_tree() and instrument._capacity_summary.text.begins_with("CAP"),"Repository retains compact header without repeated path diagnosis: " + palette)
+		check(instrument._workspace.get_global_rect().position.x == instrument._log_panel.get_global_rect().position.x and instrument._workspace.get_global_rect().end.x == instrument._log_panel.get_global_rect().end.x,"Detail and log share exact column edges: "+palette)
+		check(instrument._sidebar_panel.find_children("*","ScrollContainer",true,false).is_empty() and instrument._sidebar_panel.get_global_rect().end.y<=instrument._upload_panel.get_global_rect().position.y,"Navigation-only register sits above independent upload panel: "+palette)
 		check(workspace.encloses(instrument._capacity_summary.get_global_rect()) and workspace.encloses(instrument._medium_lamps.get_global_rect()) and instrument._title.get_global_rect().end.x <= instrument._capacity_summary.get_global_rect().position.x and instrument._medium_lamps.get_global_rect().end.x <= instrument._connection.get_global_rect().position.x,"Capacity summary and lamps fit between identity and connection state: " + palette)
 		# Detached mixed-path presentation fixture, not a new route or transfer.
 		var mixed: Dictionary = fixture_snapshot.duplicate(true)
@@ -10424,7 +10426,7 @@ func _test_remote_node_interface() -> void:
 				job.path.rate = 128
 				job.path.uplink = "VHF-01"
 		instrument.refresh(mixed,{})
-		check(instrument._capacity_limit.text.contains("HF RLY-01 > RLY-02") and instrument._capacity_limit.text.contains("6.25% OF VHF-01 (2048 B/s)") and instrument._route_metrics.text.contains("CAP 128 B/s"),"Active path limiting hop and capacity, not alternate verified route: " + palette)
+		check(instrument._capacity_limit.text.contains("HF RLY-01 > RLY-02") and instrument._capacity_limit.text.contains("6.25% OF VHF-01 (2048 B/s)") and instrument._capacity_summary.text=="CAP 128 B/s" and instrument._route_metrics.text.begins_with("ACTIVE"),"Active path limiting hop and capacity, not alternate verified route: " + palette)
 		check(instrument._capacity_summary.text == "CAP 128 B/s" and instrument._medium_states == [0,2,1],"Mixed route highlights HF limiter and dim VHF: " + palette)
 		var lamp_plans: Array = instrument._medium_lamp_plans()
 		check(lamp_plans[1].inks.face == Palettes.color(palette,"accent") and lamp_plans[2].inks.face == Palettes.color(palette,"active_bg") and lamp_plans[0].inks.face == Palettes.color(palette,"panel_alt"),"Three distinct palette-native lens levels: " + palette)
@@ -10435,6 +10437,16 @@ func _test_remote_node_interface() -> void:
 		instrument._sync_capacity_summary({"capacity_detail":{"rate":2048,"segments":[{"kind":"NATIVE","id":"VHF-01"}],"limiting":[{"kind":"NATIVE","id":"VHF-01"}]}})
 		check(instrument._medium_states == [0,0,2],"Direct VHF route highlights native medium: " + palette)
 		instrument.refresh(fixture_snapshot,{})
+		instrument.select_service("OVERVIEW")
+		await process_frame
+		await process_frame
+		check(instrument._capacity_limit.is_visible_in_tree() and instrument._route.text.begins_with("ACTIVE PATH") and instrument._cache_summary.is_visible_in_tree(),"Overview owns route diagnosis and cache evidence: "+palette)
+		for extent in [Vector2(1366,768),Vector2(2560,1440),Vector2(1024,600)]:
+			layout_shell.size = extent
+			await process_frame
+			await process_frame
+			var usable_bounds := Rect2(layout_shell.get_global_rect().position+Vector2(16,16),layout_shell.size-Vector2(54,16+Shell.WORKSPACE_BOTTOM))
+			check(usable_bounds.encloses(instrument.get_global_rect()) and usable_bounds.encloses(instrument._upload_panel.get_global_rect()) and usable_bounds.encloses(instrument._log_panel.get_global_rect()) and usable_bounds.encloses(instrument._notice.get_global_rect()),"Revised terminal fits actual shell at %s / %s" % [extent,palette])
 		# Detached presentation fixture: a STATUS report may be absent,
 		# current or stale independently of the connection and directory.
 		var status_fixture: Dictionary = fixture_snapshot.duplicate(true)
@@ -11225,7 +11237,7 @@ func _test_weather_upload_interface() -> void:
 	for job in session.state.network.remote_services.jobs.values():
 		accepted = accepted or job.request.kind=="UPLOAD" and job.request.target=="WX-01"
 	check(accepted and not remote_dialog.visible,"Remote SEND dispatches existing exact validated upload command")
-	check(remote._progress.text.contains("UPLOAD") and remote._upload_button.disabled,"Active or queued upload is visible and cannot be duplicated")
+	check(remote._upload_frame.visible and remote._upload_frame.text.begins_with("UPLOAD / ") and not remote._progress.text.contains("UPLOAD") and remote._upload_button.disabled,"Active or queued upload belongs to dedicated register and cannot be duplicated")
 	for step in range(160):
 		session.advance(1.0)
 		if session.state.network.remote_services.observations.get("WX-01",{}).has("UPLOAD"):
@@ -11240,13 +11252,15 @@ func _test_weather_upload_interface() -> void:
 	check(installed_at>=0 and session.state.archive.contains(initial_id),"First five-second observation arrives via actual automatic routed receipt")
 	await process_frame
 	await process_frame
-	check(remote._upload_label.text.contains("RX ") and remote._upload_label.text.contains("ACK CONFIRMED"),"Geometry fixture includes full four-line installed WX status")
+	check(remote._upload_label.text.contains("RX ") and remote._upload_label.text.contains("ACK CONFIRMED"),"Geometry fixture includes actual received installation ACK and timestamp")
 	check(usable.encloses(remote.get_global_rect()) and usable.encloses(remote._log_panel.get_global_rect()) and usable.encloses(remote._notice.get_global_rect()),"Installed weather terminal, full log and notice fit actual shell workspace")
 	check(remote._workspace.get_global_rect().end.y<=remote._log_panel.get_global_rect().position.y and remote._log_panel.get_global_rect().end.y<=remote._notice.get_global_rect().position.y,"Service workspace, exchange log and notice do not overlap")
-	check(remote._sidebar_panel.get_global_rect().encloses(remote._sidebar_scroll.get_global_rect()),"Weather sidebar overflow is confined to its own viewport")
+	check(remote._sidebar_panel.find_children("*","ScrollContainer",true,false).is_empty() and remote._sidebar_panel.get_global_rect().end.y<=remote._upload_panel.get_global_rect().position.y,"Navigation is scroll-free and separate from upload")
+	check(remote._workspace.get_global_rect().position.x==remote._log_panel.get_global_rect().position.x and remote._workspace.get_global_rect().end.x==remote._log_panel.get_global_rect().end.x,"Weather detail and log align on both edges")
+	check(usable.encloses(remote._upload_panel.get_global_rect()) and remote._upload_panel.get_global_rect().encloses(remote._upload_button.get_global_rect()),"Installed upload register and fixed action remain in shell")
 	_tap_button_signals(remote._log_button)
 	await process_frame
-	check(remote.expanded_log and usable.encloses(remote._log_panel.get_global_rect()) and usable.encloses(remote._notice.get_global_rect()),"Expanded weather log stays within usable workspace")
+	check(remote.expanded_log and usable.encloses(remote._log_panel.get_global_rect()) and usable.encloses(remote._notice.get_global_rect()) and remote._upload_button.disabled and remote._service_buttons["OVERVIEW"].disabled,"Expanded weather log stays bounded and read-only")
 	_tap_button_signals(remote._log_button)
 	await process_frame
 	await process_frame

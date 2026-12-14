@@ -10,8 +10,8 @@ def main():
     with tempfile.TemporaryDirectory() as temp:
         server.DATA = Path(temp) / "network.json"
         server.DATA.write_text(json.dumps({
-            "schema_version": 1, "coverage_width": 960,
-            "nodes": [{"id":"MERIDIAN","kind":"MERIDIAN","name":"Meridian Station","x":864,"y":318,"hf":True,"vhf":True,"sat_dishes":2,"forwarding":False,"initially_known":True,"online":True,"notes":""}],
+            "schema_version": 2, "coverage_width": 960,
+            "nodes": [{"id":"MERIDIAN","kind":"MERIDIAN","name":"Meridian Station","x":1344,"y":318,"hf":True,"vhf":True,"sat_dishes":2,"forwarding":False,"initially_known":True,"online":True,"notes":""}],
             "edges": [], "posts": []
         }), encoding="utf-8")
         with server.ThreadingHTTPServer(("127.0.0.1", 0), server.Handler) as http:
@@ -38,16 +38,14 @@ def main():
                     expect(station.locator("image").nth(0)).to_have_attribute("href", "/icons/meridian_backing.svg")
                     expect(station.locator("image").nth(1)).to_have_attribute("href", "/icons/meridian.svg")
                     expect(station.locator("image").nth(1)).to_have_attribute("width", "44")
-                    expect(page.locator("#map")).to_have_attribute("viewBox", "-480 127.5 3840 435.5")
-                    expect(page.locator('#map image[href="/terrain.svg"]')).to_have_attribute("x", "-480")
-                    expect(station).to_have_attribute("transform", "translate(864 318)")
+                    expect(page.locator("#map")).to_have_attribute("viewBox", "0 127.5 3840 435.5")
+                    expect(page.locator('#map image[href="/terrain.svg"]')).to_have_attribute("x", "0")
+                    expect(station).to_have_attribute("transform", "translate(1344 318)")
                     page.locator("#fit").click()
                     page.locator("#kind").select_option("RLY")
                     page.locator("#add").click()
-                    page.locator("#map").click(position={"x":20,"y":65})
-                    expect(page.locator("#status")).to_contain_text("Outside commissioned placement area")
-                    expect(page.locator("#map [data-id='RLY-01']")).to_have_count(0)
-                    page.locator("#map").click(position={"x":260,"y":65})
+                    # Place directly in the new western and lower terrain.
+                    page.locator("#map").click(position={"x":60,"y":115})
                     expect(page.locator("#map [data-id='RLY-01']")).to_have_count(1)
                     relay = page.locator("#map [data-id='RLY-01']")
                     expect(relay.locator("image")).to_have_count(2)
@@ -91,7 +89,10 @@ def main():
                     expect(page.locator("#status")).to_contain_text("Validation passed")
                     page.locator("#save").click()
                     expect(page.locator("#status")).to_contain_text("Saved tools/network_authoring/network.json")
-                    assert len(json.loads(server.DATA.read_text())["edges"]) == 1
+                    saved = json.loads(server.DATA.read_text())
+                    assert len(saved["edges"]) == 1
+                    placed = next(n for n in saved["nodes"] if n["id"] == "RLY-01")
+                    assert 0 <= placed["x"] < 480 and 127.5 <= placed["y"] <= 563
                     page.reload()
                     expect(page.locator("#startup")).to_be_hidden()
                     expect(page.locator("#map [data-id='RLY-01']")).to_have_count(1)

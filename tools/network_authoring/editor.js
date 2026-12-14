@@ -11,11 +11,9 @@ const iconColors={station:"#f4f4ef",known:"#e3d6af",hidden:"#bc9dda",backing:"#1
 const GROUND_ICON_SIZE=32, MERIDIAN_ICON_SIZE=44, SAT_SCALE=GROUND_ICON_SIZE/40, SAT_ROTATION=-6.99981130;
 const clone=x=>JSON.parse(JSON.stringify(x));
 let d, revision, token, saved, selected=null, tool="select", first=null, history=[], future=[], drag=null, busy=false;
-let center=864;
-// Keep saved draft coordinates on the commissioned datum; the terrain
-// extends 480 units west/east and above/below the current placement limits.
-const svg=$("map"), MAP_WIDTH=2880, GROUND_TOP=150, GROUND_BOTTOM=450, GROUND_HEIGHT=GROUND_BOTTOM-GROUND_TOP;
-const DISPLAY_LEFT=-480, DISPLAY_WIDTH=3840, DISPLAY_TOP=127.5, DISPLAY_BOTTOM=563, DISPLAY_HEIGHT=DISPLAY_BOTTOM-DISPLAY_TOP;
+let center=1344;
+// Draft, terrain and compiled manifest all share the V09 viewBox.
+const svg=$("map"), MAP_WIDTH=3840, GROUND_TOP=127.5, GROUND_BOTTOM=563, GROUND_HEIGHT=GROUND_BOTTOM-GROUND_TOP;
 let dynamicLayer, coverageLayer;
 const glyphs=new Map(), incident=new Map(), rings=new Map();
 function remember(id, update){if(!incident.has(id))incident.set(id,[]);incident.get(id).push(update);}
@@ -77,17 +75,14 @@ function refreshButtons(){if(!d)return;$("dirty").textContent=JSON.stringify(d)=
 function choose(group,id){selected={group,id};render();}
 function setTool(t){tool=t;first=null;render();}
 function point(event){const p=svg.createSVGPoint();p.x=event.clientX;p.y=event.clientY;const q=p.matrixTransform(svg.getScreenCTM().inverse());return {x:Math.round(q.x*10)/10,y:Math.round(q.y*10)/10};}
-function insideCommissioned(p){return p.x>=0&&p.x<=MAP_WIDTH&&p.y>=GROUND_TOP&&p.y<=GROUND_BOTTOM;}
+function insideGround(p){return p.x>=0&&p.x<=MAP_WIDTH&&p.y>=GROUND_TOP&&p.y<=GROUND_BOTTOM;}
 function groupTarget(event){const target=event.target.closest("[data-group]");return target?{group:target.dataset.group,id:target.dataset.id}:null;}
 function same(a,b){return !!a&&!!b&&a.group===b.group&&a.id===b.id;}
 function drawMap(){
   // Retain the large terrain image across all edits and pointer updates.
   if(!dynamicLayer){
     defineIconTints();
-    el("image",{href:"/terrain.svg",x:DISPLAY_LEFT,y:0,width:DISPLAY_WIDTH,height:DISPLAY_BOTTOM,"pointer-events":"none"});
-    // Clearly distinguish display-only extensions from the commissioned area.
-    for(const [x,y,width,height] of [[DISPLAY_LEFT,DISPLAY_TOP,-DISPLAY_LEFT,DISPLAY_HEIGHT],[MAP_WIDTH,DISPLAY_TOP,-DISPLAY_LEFT,DISPLAY_HEIGHT],[0,DISPLAY_TOP,MAP_WIDTH,GROUND_TOP-DISPLAY_TOP],[0,GROUND_BOTTOM,MAP_WIDTH,DISPLAY_BOTTOM-GROUND_BOTTOM]])el("rect",{x,y,width,height,fill:"#10171b","fill-opacity":.28,"pointer-events":"none"});
-    el("rect",{x:0,y:GROUND_TOP,width:MAP_WIDTH,height:GROUND_HEIGHT,fill:"none",stroke:"#83939b","stroke-width":2,"stroke-dasharray":"10 8","pointer-events":"none"});
+    el("image",{href:"/terrain.svg",x:0,y:0,width:MAP_WIDTH,height:GROUND_BOTTOM,"pointer-events":"none"});
     coverageLayer=el("g",{"pointer-events":"none"});
     dynamicLayer=el("g");
   }
@@ -122,7 +117,7 @@ function renderRegister(){
     const b=document.createElement("button");b.textContent=label;b.className=same(selected,{group,id:v.id})?"active":"";b.onclick=()=>{choose(group,v.id);focusItem(v);};r.append(b);
   }}
 }
-function focusItem(v){const x=v.x??((node(v.a)?.x??0)+(node(v.b)?.x??0))/2;const scale=svg.getBoundingClientRect().width/DISPLAY_WIDTH;$("scroll").scrollLeft=(x-DISPLAY_LEFT)*scale-$("scroll").clientWidth/2;}
+function focusItem(v){const x=v.x??((node(v.a)?.x??0)+(node(v.b)?.x??0))/2;const scale=svg.getBoundingClientRect().width/MAP_WIDTH;$("scroll").scrollLeft=x*scale-$("scroll").clientWidth/2;}
 function field(container,label,value,kind,fn,opts={}){
   const l=document.createElement("label");l.className=kind==="checkbox"?"":"field";const t=document.createElement("span");t.textContent=label;
   const input=document.createElement(kind==="textarea"?"textarea":kind==="select"?"select":"input");
@@ -144,7 +139,7 @@ function props(){
     for(const band of ["hf","vhf"])field(p,band.toUpperCase(),v[band],"checkbox",x=>update(band,x),{disabled:!(node(v.a)?.[band]&&node(v.b)?.[band])&&!v[band]});
   }else{
     field(p,"Name",v.name,"text",x=>update("name",x));
-    field(p,"Map X",v.x,"number",x=>update("x",x),{min:0,max:2880,step:.1,disabled:fixed});field(p,"Map Y",v.y,"number",x=>update("y",x),{min:GROUND_TOP,max:GROUND_BOTTOM,step:.1,disabled:fixed});
+    field(p,"Map X",v.x,"number",x=>update("x",x),{min:0,max:3840,step:.1,disabled:fixed});field(p,"Map Y",v.y,"number",x=>update("y",x),{min:GROUND_TOP,max:GROUND_BOTTOM,step:.1,disabled:fixed});
     if(group==="nodes"){
       field(p,"Category",v.kind,"select",x=>change(()=>{if(!["WX","OBS"].includes(x)&&d.posts.some(m=>m.parent===v.id)){showStatus("Remove or reassign monitoring posts before changing category","error");return;}v.kind=x;if(x==="RLY")v.sat_dishes=0;if(x==="GTE")v.sat_dishes=Math.max(1,v.sat_dishes);if(["RLY","GTE"].includes(x))v.forwarding=true;}),{options:fixed?{MERIDIAN:"Meridian"}:types,disabled:fixed});
       for(const band of ["hf","vhf"])field(p,band.toUpperCase(),v[band],"checkbox",x=>update(band,x),{disabled:fixed});
@@ -169,7 +164,7 @@ function render(){
 }
 svg.addEventListener("pointerdown",e=>{
   if(!d||busy||e.button!==0)return;const target=groupTarget(e),p=point(e);
-  if((tool==="add"||tool==="post")&&!insideCommissioned(p)){showStatus("Outside commissioned placement area; extended relief is preview only","error");return;}
+  if((tool==="add"||tool==="post")&&!insideGround(p)){showStatus("Outside ground placement area","error");return;}
   if(tool==="add"){
     const kind=$("kind").value,[hf,vhf,sat_dishes,forwarding]=defaults[kind],id=nextID(kind);
     change(()=>{d.nodes.push({id,kind,name:"",...p,hf,vhf,sat_dishes,forwarding,initially_known:kind!=="MIL",online:true,notes:""});selected={group:"nodes",id};tool="select";});return;
@@ -213,12 +208,12 @@ function endDrag(e,cancel=false){
   drag=null;if(cancel)d=active.before;else record(active.before);render();
 }
 svg.addEventListener("pointerup",e=>endDrag(e));svg.addEventListener("pointercancel",e=>endDrag(e,true));svg.addEventListener("lostpointercapture",e=>endDrag(e,true));
-function setZoom(z){const old=svg.getBoundingClientRect().width||DISPLAY_WIDTH;const anchor=($("scroll").scrollLeft+$("scroll").clientWidth/2)/old;svg.style.width=(DISPLAY_WIDTH*z)+"px";svg.style.height=(DISPLAY_HEIGHT*z)+"px";$("zoom").value=z;$("scroll").scrollLeft=anchor*DISPLAY_WIDTH*z-$("scroll").clientWidth/2;}
-$("zoom").oninput=()=>setZoom(Number($("zoom").value));$("fit").onclick=()=>setZoom($("scroll").clientWidth/DISPLAY_WIDTH);$("recenter").onclick=()=>focusItem(node("MERIDIAN"));
+function setZoom(z){const old=svg.getBoundingClientRect().width||MAP_WIDTH;const anchor=($("scroll").scrollLeft+$("scroll").clientWidth/2)/old;svg.style.width=(MAP_WIDTH*z)+"px";svg.style.height=(GROUND_HEIGHT*z)+"px";$("zoom").value=z;$("scroll").scrollLeft=anchor*MAP_WIDTH*z-$("scroll").clientWidth/2;}
+$("zoom").oninput=()=>setZoom(Number($("zoom").value));$("fit").onclick=()=>setZoom($("scroll").clientWidth/MAP_WIDTH);$("recenter").onclick=()=>focusItem(node("MERIDIAN"));
 $("kind").onchange=render;$("add").onclick=()=>setTool("add");$("connect").onclick=()=>setTool("connect");$("cancel").onclick=()=>setTool("select");
 $("post").onclick=()=>{if(selected?.group!=="nodes"||!["WX","OBS"].includes(item()?.kind)){showStatus("Select a WX or OBS centre first","error");return;}setTool("post");};
 $("filter").oninput=renderRegister;$("coverage").onchange=updateCoverage;$("center").oninput=()=>{center=Number($("center").value);updateCoverage();};
-$("width").onchange=()=>{const v=Number($("width").value);if(v>=1&&v<=2880)change(()=>{d.coverage_width=v;});else render();};
+$("width").onchange=()=>{const v=Number($("width").value);if(v>=1&&v<=3840)change(()=>{d.coverage_width=v;});else render();};
 function undo(){if(!history.length||busy||drag)return;future.push(clone(d));d=history.pop();tool="select";first=null;selected=null;render();}
 function redo(){if(!future.length||busy||drag)return;history.push(clone(d));d=future.pop();tool="select";first=null;selected=null;render();}
 $("undo").onclick=undo;$("redo").onclick=redo;
@@ -259,12 +254,12 @@ async function init(){
   try{
     const response=await fetch("/api/state",{signal:AbortSignal.timeout(10000)});
     const data=await response.json();if(!response.ok)throw Error(data.error||"HTTP "+response.status);
-    if(!data.draft||!Array.isArray(data.draft.nodes)||!Array.isArray(data.draft.edges)||!Array.isArray(data.draft.posts)||!data.revision||!data.token)throw Error("Invalid network draft response");
+    if(!data.draft||data.draft.schema_version!==2||!Array.isArray(data.draft.nodes)||!Array.isArray(data.draft.edges)||!Array.isArray(data.draft.posts)||!data.revision||!data.token)throw Error("Invalid network draft response");
     const artwork=["/terrain.svg",...Object.values(iconStems).concat("sat_modifier").flatMap(stem=>[iconURL(stem),iconURL(stem,true)])];
     await Promise.all(artwork.map(loadArtwork));
     d=data.draft;revision=data.revision;token=data.token;saved=JSON.stringify(d);
     for(const [id,name] of Object.entries(types)){const o=document.createElement("option");o.value=id;o.textContent=id+" — "+name;$("kind").append(o);}
-    render();setZoom(Math.min(2.5,Math.max(1,($("scroll").clientHeight-18)/DISPLAY_HEIGHT)));focusItem(node("MERIDIAN"));
+    render();setZoom(Math.min(2.5,Math.max(1,($("scroll").clientHeight-18)/GROUND_HEIGHT)));focusItem(node("MERIDIAN"));
     document.querySelectorAll("header, body > nav, main").forEach(n=>n.inert=false);
     $("startup").hidden=true;ready=true;
     showStatus("Draft loaded. Place installations or draw links.","ok");

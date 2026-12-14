@@ -30,7 +30,7 @@ func _manifest(nodes: Dictionary, edges: Dictionary, links: Dictionary) -> Dicti
 	var actual := nodes.duplicate(true)
 	for id in actual:
 		actual[id]["online"] = true
-	return {"schema_version": 1, "coverage_width": 960, "actual": {"nodes": actual,
+	return {"schema_version": 2, "coverage_width": 960, "actual": {"nodes": actual,
 		"edges": edges.duplicate(true), "local_links": links.duplicate(true), "posts": {}},
 		"initial_known": {"nodes": nodes.duplicate(true), "edges": edges.duplicate(true),
 		"local_links": links.duplicate(true)}}
@@ -43,7 +43,7 @@ func _scale_manifest(size: int) -> Dictionary:
 	var edges := {}
 	for i in range(size):
 		var id := "SYN-%03d" % i
-		nodes[id] = _node("GATEWAY" if i % 4 == 0 else "RELAY", 864.0 + float(i % 40) * 35.0, 1 if i % 4 == 0 else 0)
+		nodes[id] = _node("GATEWAY" if i % 4 == 0 else "RELAY", 1344.0 + float(i % 40) * 35.0, 1 if i % 4 == 0 else 0)
 		if i > 0:
 			var a := "SYN-%03d" % (i - 1)
 			edges["GROUND:HF:%s:%s" % [a, id]] = _edge(a, id, "HF")

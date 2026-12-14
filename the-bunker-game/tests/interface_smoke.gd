@@ -10698,7 +10698,7 @@ func _test_authored_playable_map() -> void:
 	for id in snapshot.nodes:
 		var definition: Dictionary = snapshot.nodes[id].definition
 		if definition.kind != "ORBITAL":
-			check(map.ground_anchor(id) == definition.ground_anchor + Vector2(480,0), "Translated authored anchor " + id)
+			check(map.ground_anchor(id) == definition.ground_anchor, "Canonical V09 authored anchor " + id)
 		elif definition.get("orbit_class", "") == "HEO":
 			var center: Vector2 = map._point(id)
 			check(is_equal_approx(center.y,26.0) and center.y+21.0<55.0, "HEO marker and caption fit centered upper band " + id)
@@ -10792,14 +10792,14 @@ func _test_authored_playable_map() -> void:
 	check(map._coverage_key.is_empty(), "Unselected satellites draw no footprint")
 	var coverage_snapshot := snapshot.duplicate(true)
 	var leo := "LEO-001"
-	var spans: Array[Dictionary] = [{"left": 480.0,"right": 1440.0,"direction": 1}]
+	var spans: Array[Dictionary] = [{"left": 960.0,"right": 1920.0,"direction": 1}]
 	coverage_snapshot.leo_coverage = {leo: spans}
 	map.show_all_satellites = true
 	map.refresh(coverage_snapshot,current,"node","MERIDIAN",earlier)
 	check(map._coverage_key.is_empty(), "ALL SAT does not enable coverage")
 	map.refresh(coverage_snapshot,current,"node",leo,earlier)
 	check(map._coverage_key.size() == 3 and map._coverage_key[1] == leo and map._coverage_key[2] == spans, "Selected known LEO footprint")
-	check(NetworkPage.NetworkMap.coverage_bounds(spans[0])==Vector2(960,1920) and NetworkPage.NetworkMap.GROUND_TOP==127.5,"V09 coverage uses the same translated horizontal datum and new horizon")
+	check(NetworkPage.NetworkMap.coverage_bounds(spans[0])==Vector2(960,1920) and NetworkPage.NetworkMap.GROUND_TOP==127.5,"V09 coverage uses the canonical horizontal datum and new horizon")
 	check(map.ground_anchor("MERIDIAN")==Vector2(1344,318),"V09 exact Meridian artwork anchor")
 	check(map._coverage_layer.show_behind_parent and map._coverage_layer.get_index() > map._backdrop_layer.get_index() and map._coverage_layer.get_index() < map._ground_lines_layer.get_index(), "Coverage above terrain below connections and glyphs")
 	await process_frame
@@ -10817,7 +10817,7 @@ func _test_authored_playable_map() -> void:
 	moved.leo_coverage[leo][0].left += 10.0
 	moved.leo_coverage[leo][0].right += 10.0
 	map.refresh(moved,current,"node",leo,earlier)
-	check(map._coverage_key != coverage_key and map._coverage_key[2][0].left == 490.0, "New scenario-time projection updates only coverage geometry")
+	check(map._coverage_key != coverage_key and map._coverage_key[2][0].left == 970.0, "New scenario-time projection updates only coverage geometry")
 	map.refresh(moved,current,"node","HEO-001",earlier)
 	check(map._coverage_key.is_empty(), "HEO has no ordinary strip")
 	map.refresh(moved,current,"node",edge.a,earlier)

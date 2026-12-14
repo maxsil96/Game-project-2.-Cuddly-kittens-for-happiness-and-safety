@@ -50,12 +50,10 @@ class NetworkMap extends Control:
 
 	const CANVAS := Vector2(960, 563)
 	const PANORAMA := Vector2(3840, 563)
-	const TERRAIN_OFFSET := Vector2(480, 0)
 	const GROUND_TOP := 127.5
 	const DEFAULT_PAN := 1114.0
-	# Retain the commissioned/legacy datum: the V09 artwork adds 480 units
-	# on each side and additional ground below the old composition. Only
-	# display geometry is translated; simulation anchors stay unchanged.
+	# Only legacy development fixtures lack canonical V09 anchors.
+	# Their original illustrative geometry is translated for presentation.
 	const GROUND_ANCHORS := {"MERIDIAN": Vector2(864, 318),
 		"RLY-01": Vector2(720, 210), "RLY-02": Vector2(1370, 275),
 		"RLY-03": Vector2(1850, 275), "RLY-04": Vector2(702.9, 296.48),
@@ -530,20 +528,17 @@ class NetworkMap extends Control:
 		if id != "MERIDIAN" and snapshot.nodes.has(id):
 			var authored: Variant = snapshot.nodes[id].definition.get("ground_anchor")
 			if authored is Vector2:
-				return terrain_point(authored)
+				return authored
 		# Future known ground nodes without an authored anchor use the
 		# existing illustrative directory position as a fallback.
 		var anchor: Vector2 = GROUND_ANCHORS.get(id, Vector2.ZERO)
 		if not GROUND_ANCHORS.has(id):
 			var p: Vector2 = snapshot.nodes[id].definition.position
 			anchor = Vector2(80 + p.x * 2720, 205 + p.y * 190)
-		return terrain_point(anchor)
-
-	static func terrain_point(point: Vector2) -> Vector2:
-		return point + TERRAIN_OFFSET
+		return anchor + Vector2(480,0)
 
 	static func coverage_bounds(span: Dictionary) -> Vector2:
-		return Vector2(float(span.left),float(span.right)) + Vector2.ONE*TERRAIN_OFFSET.x
+		return Vector2(float(span.left),float(span.right))
 
 	func ground_point(id: String) -> Vector2:
 		return ground_anchor(id) - Vector2(pan, 0)
@@ -1441,7 +1436,7 @@ class NetworkMap extends Control:
 			key.append(["MERIDIAN", _hovering("node", "MERIDIAN"), snapshot.get("authored_layout", false)])
 		for id in snapshot.get("monitoring_posts", {}):
 			var post: Dictionary = snapshot.monitoring_posts[id]
-			var anchor := terrain_point(post.anchor)
+			var anchor: Vector2 = post.anchor
 			if authored or crop.has_point(anchor - Vector2(pan,0)):
 				key.append([id, anchor, post.parent, ground_anchor(post.parent)])
 		for id in snapshot.nodes:
@@ -1506,7 +1501,7 @@ class NetworkMap extends Control:
 			if authored and not ids.has(id):
 				continue
 			var post: Dictionary = snapshot.monitoring_posts[id]
-			var p := terrain_point(post.anchor)
+			var p: Vector2 = post.anchor
 			if not authored and not crop.has_point(p-Vector2(pan,0)):
 				continue
 			var parent := ground_anchor(post.parent)

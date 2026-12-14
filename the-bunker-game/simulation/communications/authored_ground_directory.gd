@@ -11,7 +11,7 @@ static func directory(manifest: Dictionary, known_only: bool) -> Dictionary:
 		var record: Dictionary = source.nodes[id]
 		var anchor := Vector2(float(record.anchor[0]), float(record.anchor[1]))
 		nodes[id] = {"kind": record.kind, "designation": record.designation,
-			"position": Vector2((anchor.x - 80.0) / 2720.0, (anchor.y - 205.0) / 190.0),
+			"position": Vector2(anchor.x / 3840.0, (anchor.y - 127.5) / 435.5),
 			"ground_anchor": anchor, "hf": record.hf, "vhf": record.vhf,
 			"dishes": int(record.dishes), "forward": record.forward}
 	for link in source.local_links.values():

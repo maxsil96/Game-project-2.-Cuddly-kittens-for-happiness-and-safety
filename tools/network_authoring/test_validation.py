@@ -40,6 +40,21 @@ class ValidationTests(unittest.TestCase):
     def test_fixed(self):
         self.d["nodes"][0]["x"]=0
         self.assertTrue(validate(self.d)[0])
+    def test_v09_full_ground(self):
+        self.add("RLY-WEST", x=1, y=127.5)
+        self.add("RLY-EAST", x=3839, y=563)
+        self.add("WX-01","WX",x=3500,y=550,forwarding=False)
+        self.d["posts"]=[dict(id="WX-01-P-01",parent="WX-01",name="",x=3840,y=563,online=True,notes="")]
+        self.d["coverage_width"]=3840
+        self.assertFalse(validate(self.d)[0])
+        self.d["nodes"][2]["x"]=3840.1
+        self.assertTrue(validate(self.d)[0])
+        self.d["nodes"][2]["x"]=3839
+        self.d["posts"][0]["y"]=563.1
+        self.assertTrue(validate(self.d)[0])
+        self.d["posts"][0]["y"]=563
+        self.d["schema_version"]=1
+        self.assertTrue(validate(self.d)[0])
     def test_bad_types(self):
         self.d["nodes"][0]["kind"]=[]
         self.assertTrue(validate(self.d)[0])

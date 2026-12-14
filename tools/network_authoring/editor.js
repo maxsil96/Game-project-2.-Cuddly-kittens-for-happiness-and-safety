@@ -10,10 +10,10 @@ const iconURL=(stem,backing=false)=>"/icons/"+stem+(backing?"_backing":"")+".svg
 const iconColors={station:"#f4f4ef",known:"#e3d6af",hidden:"#bc9dda",backing:"#182127"};
 const GROUND_ICON_SIZE=32, MERIDIAN_ICON_SIZE=44, SAT_SCALE=GROUND_ICON_SIZE/40, SAT_ROTATION=-6.99981130;
 const clone=x=>JSON.parse(JSON.stringify(x));
-let d, revision, token, saved, selected=null, tool="select", first=null, history=[], future=[], drag=null, busy=false;
+let d, revision, token, saved, selected=null, tool="select", first=null, history=[], future=[], drag=null, pan=null, busy=false;
 let center=1344;
 // Draft, terrain and compiled manifest all share the V09 viewBox.
-const svg=$("map"), MAP_WIDTH=3840, GROUND_TOP=127.5, GROUND_BOTTOM=563, GROUND_HEIGHT=GROUND_BOTTOM-GROUND_TOP;
+const svg=$("map"), viewport=$("scroll"), MAP_WIDTH=3840, GROUND_TOP=127.5, GROUND_BOTTOM=563, GROUND_HEIGHT=GROUND_BOTTOM-GROUND_TOP;
 let dynamicLayer, coverageLayer;
 const glyphs=new Map(), incident=new Map(), rings=new Map();
 function remember(id, update){if(!incident.has(id))incident.set(id,[]);incident.get(id).push(update);}
@@ -160,10 +160,41 @@ function render(){
   drawMap();renderRegister();props();refreshButtons();
   $("width").value=d.coverage_width;
   for(const [id,t] of [["add","add"],["connect","connect"],["post","post"]])$(id).classList.toggle("active",tool===t);
-  $("hint").textContent=tool==="add"?"Click terrain to place "+$("kind").value:tool==="connect"?(first?"Select second installation":"Select first installation"):tool==="post"?"Click terrain to place a post for the selected centre":"Click to select · drag an installation to move · scroll or zoom to navigate";
+  svg.classList.toggle("pan-ready",tool==="select");
+  $("hint").textContent=tool==="add"?"Click terrain to place "+$("kind").value+" · middle-drag to pan":tool==="connect"?(first?"Select second installation":"Select first installation")+" · middle-drag to pan":tool==="post"?"Click terrain to place a post for the selected centre · middle-drag to pan":"Drag empty terrain to pan · drag an installation to move · scroll or zoom to navigate";
 }
+// Workspace navigation is independent of draft/history and never redraws
+// the SVG. Screen-space deltas match the native scroll viewport at every zoom.
+function beginPan(e,deselect){
+  pan={pointer:e.pointerId,button:e.button,deselect,moved:false,x:e.clientX,y:e.clientY,lastX:e.clientX,lastY:e.clientY};
+  svg.setPointerCapture(e.pointerId);
+  svg.classList.add("panning");
+  e.preventDefault();
+}
+function movePan(e){
+  if(!pan||pan.pointer!==e.pointerId)return;
+  if(!pan.moved&&Math.hypot(e.clientX-pan.x,e.clientY-pan.y)<4)return;
+  pan.moved=true;
+  viewport.scrollLeft-=e.clientX-pan.lastX;
+  viewport.scrollTop-=e.clientY-pan.lastY;
+  // Incremental deltas avoid dead travel when reversing at a scroll limit.
+  pan.lastX=e.clientX;pan.lastY=e.clientY;
+}
+function endPan(e,cancel=false){
+  if(!pan||pan.pointer!==e.pointerId)return false;
+  const active=pan;
+  if(!cancel)movePan(e);
+  pan=null;svg.classList.remove("panning");
+  if(svg.hasPointerCapture(e.pointerId))svg.releasePointerCapture(e.pointerId);
+  if(!cancel&&!active.moved&&active.deselect){selected=null;render();}
+  return true;
+}
+svg.addEventListener("auxclick",e=>{if(e.button===1)e.preventDefault();});
 svg.addEventListener("pointerdown",e=>{
-  if(!d||busy||e.button!==0)return;const target=groupTarget(e),p=point(e);
+  if(!d||busy||drag||pan||(e.button!==0&&e.button!==1))return;
+  const target=groupTarget(e);
+  if(e.button===1||(tool==="select"&&!target)){beginPan(e,e.button===0);return;}
+  const p=point(e);
   if((tool==="add"||tool==="post")&&!insideGround(p)){showStatus("Outside ground placement area","error");return;}
   if(tool==="add"){
     const kind=$("kind").value,[hf,vhf,sat_dishes,forwarding]=defaults[kind],id=nextID(kind);
@@ -182,7 +213,7 @@ svg.addEventListener("pointerdown",e=>{
     const hf=a.hf&&b.hf,vhf=a.vhf&&b.vhf;if(!hf&&!vhf){showStatus("No common HF/VHF capability","error");first=null;render();return;}
     const id=nextID("T");change(()=>{d.edges.push({id,a:a.id,b:b.id,hf,vhf,notes:""});selected={group:"edges",id};tool="select";first=null;});return;
   }
-  if(!target){selected=null;render();return;}
+  if(!target)return;
   selected=target;
   const v=item();if(target.group!=="edges"&&v.id!=="MERIDIAN"){drag={pointer:e.pointerId,before:clone(d),v,dx:v.x-p.x,dy:v.y-p.y,frame:0,pending:null};svg.setPointerCapture(e.pointerId);}
   render();
@@ -197,6 +228,7 @@ function applyDrag(active){
   if(v.sat_dishes>0)updateCoverageMembership();
 }
 svg.addEventListener("pointermove",e=>{
+  if(pan&&pan.pointer===e.pointerId){movePan(e);return;}
   if(!drag||drag.pointer!==e.pointerId)return;
   const active=drag;active.pending=point(e);
   if(!active.frame)active.frame=requestAnimationFrame(()=>{active.frame=0;if(drag===active)applyDrag(active);});
@@ -207,7 +239,9 @@ function endDrag(e,cancel=false){
   if(!cancel)applyDrag(active);
   drag=null;if(cancel)d=active.before;else record(active.before);render();
 }
-svg.addEventListener("pointerup",e=>endDrag(e));svg.addEventListener("pointercancel",e=>endDrag(e,true));svg.addEventListener("lostpointercapture",e=>endDrag(e,true));
+svg.addEventListener("pointerup",e=>{if(!endPan(e))endDrag(e);});
+svg.addEventListener("pointercancel",e=>{if(!endPan(e,true))endDrag(e,true);});
+svg.addEventListener("lostpointercapture",e=>{if(!endPan(e,true))endDrag(e,true);});
 function setZoom(z){const old=svg.getBoundingClientRect().width||MAP_WIDTH;const anchor=($("scroll").scrollLeft+$("scroll").clientWidth/2)/old;svg.style.width=(MAP_WIDTH*z)+"px";svg.style.height=(GROUND_HEIGHT*z)+"px";$("zoom").value=z;$("scroll").scrollLeft=anchor*MAP_WIDTH*z-$("scroll").clientWidth/2;}
 $("zoom").oninput=()=>setZoom(Number($("zoom").value));$("fit").onclick=()=>setZoom($("scroll").clientWidth/MAP_WIDTH);$("recenter").onclick=()=>focusItem(node("MERIDIAN"));
 $("kind").onchange=render;$("add").onclick=()=>setTool("add");$("connect").onclick=()=>setTool("connect");$("cancel").onclick=()=>setTool("select");

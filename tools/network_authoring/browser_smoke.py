@@ -41,6 +41,53 @@ def main():
                     expect(page.locator("#map")).to_have_attribute("viewBox", "0 127.5 3840 435.5")
                     expect(page.locator('#map image[href="/terrain.svg"]')).to_have_attribute("x", "0")
                     expect(station).to_have_attribute("transform", "translate(1344 318)")
+                    # Native scroll panning moves only the viewport, not
+                    # the draft, selection, terrain or retained glyphs.
+                    page.evaluate("""() => {
+                        const z=document.getElementById('zoom');
+                        z.value='2';z.dispatchEvent(new Event('input'));
+                        const s=document.getElementById('scroll');
+                        s.scrollLeft=1500;s.scrollTop=80;
+                        window.panRefs={terrain:document.querySelector('#map image[href="/terrain.svg"]'),
+                            station:document.querySelector('#map [data-id="MERIDIAN"]'),
+                            x:s.scrollLeft,y:s.scrollTop};
+                    }""")
+                    viewport = page.locator("#scroll").bounding_box()
+                    px, py = viewport["x"]+100, viewport["y"]+150
+                    page.mouse.move(px,py)
+                    page.mouse.down()
+                    page.mouse.move(px-90,py-40,steps=6)
+                    page.mouse.up()
+                    assert page.evaluate("""() => {
+                        const s=document.getElementById('scroll'), r=window.panRefs;
+                        return s.scrollLeft===r.x+90 && s.scrollTop===r.y+40 &&
+                            r.terrain===document.querySelector('#map image[href="/terrain.svg"]') &&
+                            r.station===document.querySelector('#map [data-id="MERIDIAN"]');
+                    }""")
+                    expect(page.locator("#dirty")).to_have_text("Saved")
+                    expect(page.locator("#undo")).to_be_disabled()
+                    # Middle-drag while placement is armed cannot create an
+                    # installation or cancel the tool.
+                    page.locator("#kind").select_option("RLY")
+                    page.locator("#add").click()
+                    page.mouse.move(px,py)
+                    page.mouse.down(button="middle")
+                    page.mouse.move(px+50,py+20,steps=5)
+                    page.mouse.up(button="middle")
+                    assert page.evaluate("document.getElementById('scroll').scrollLeft === window.panRefs.x+40")
+                    expect(page.locator("#map [data-group='nodes']")).to_have_count(1)
+                    expect(page.locator("#add")).to_have_class("active")
+                    expect(page.locator("#dirty")).to_have_text("Saved")
+                    page.locator("#cancel").click()
+                    # Reverse immediately after a native scroll limit.
+                    page.evaluate("document.getElementById('scroll').scrollLeft=10")
+                    page.mouse.move(px,py)
+                    page.mouse.down()
+                    page.mouse.move(px+100,py)
+                    assert page.evaluate("document.getElementById('scroll').scrollLeft===0")
+                    page.mouse.move(px+70,py)
+                    page.mouse.up()
+                    assert page.evaluate("document.getElementById('scroll').scrollLeft===30")
                     page.locator("#fit").click()
                     page.locator("#kind").select_option("RLY")
                     page.locator("#add").click()
@@ -153,7 +200,7 @@ def main():
                     expect(page.locator("#map [data-group='edges']")).to_have_count(0)
                     expect(page.locator("#map [data-group='posts']")).to_have_count(0)
                     expect(page.locator("#width")).to_have_value("1200")
-                    expect(page.locator("#hint")).to_contain_text("Click to select")
+                    expect(page.locator("#hint")).to_contain_text("Drag empty terrain to pan")
                     expect(page.locator("#dirty")).to_have_text("Unsaved changes")
                     expect(clear).to_be_disabled()
                     assert server.DATA.read_bytes() == before_clear

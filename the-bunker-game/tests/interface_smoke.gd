@@ -10211,6 +10211,10 @@ func _test_remote_node_interface() -> void:
 		app.free()
 		return
 	check(state.export_state() == before and not app._remote_node._service_buttons["REPOSITORY"].visible, "Uncontacted offline node creates no request or undiscovered service")
+	_comms_button(app._remote_node._service_buttons["SERVICES"])
+	check(app._remote_node.service=="SERVICES" and app._remote_node._installed_empty.visible and not app._remote_node._installed_button.visible and app._remote_node.command_slots().is_empty(),"Uncontacted offline SERVICES is a local empty inventory, not remote discovery")
+	check(state.export_state()==before,"Offline SERVICES navigation cannot mutate station or request traffic")
+	_comms_button(app._remote_node._service_buttons["OVERVIEW"])
 	app._refresh_overview()
 	var expected_contacts := {}
 	for contact in state.satellites.contacts.timing_predictions(state.scenario_seconds()):
@@ -11237,6 +11241,11 @@ func _test_weather_upload_interface() -> void:
 	for job in session.state.network.remote_services.jobs.values():
 		accepted = accepted or job.request.kind=="UPLOAD" and job.request.target=="WX-01"
 	check(accepted and not remote_dialog.visible,"Remote SEND dispatches existing exact validated upload command")
+	var upload_in_flight := session.state.export_state()
+	_tap_button_signals(remote._service_buttons["SERVICES"])
+	check(remote.service=="SERVICES" and remote._installed_empty.visible and not remote._installed_detail.visible and remote.command_slots().is_empty(),"Queued upload cannot manufacture installed software in local inventory")
+	check(session.state.export_state()==upload_in_flight,"Opening SERVICES during upload has no transport side effect")
+	_tap_button_signals(remote._service_buttons["OVERVIEW"])
 	check(remote._upload_frame.visible and remote._upload_frame.text.begins_with("UPLOAD / ") and not remote._progress.text.contains("UPLOAD") and remote._upload_button.disabled,"Active or queued upload belongs to dedicated register and cannot be duplicated")
 	for step in range(160):
 		session.advance(1.0)
@@ -11253,6 +11262,36 @@ func _test_weather_upload_interface() -> void:
 	await process_frame
 	await process_frame
 	check(remote._upload_label.text.contains("RX ") and remote._upload_label.text.contains("ACK CONFIRMED"),"Geometry fixture includes actual received installation ACK and timestamp")
+	var service_before := session.state.export_state()
+	_tap_button_signals(remote._service_buttons["SERVICES"])
+	await process_frame
+	await process_frame
+	var ack: Dictionary = session.state.network.remote_services.observations["WX-01"]["UPLOAD"]
+	check(remote.service=="SERVICES" and remote._installed_detail.visible and remote._installed_button.visible and remote.selected_package=="software.wxr.v1","Real installation ACK populates selected WXR inventory")
+	check(remote._installed_title.text=="WXR 1.0" and remote._installed_ack.text.ends_with(remote._stamp(ack.received_at)) and remote._installed_package_id.text==ack.data.package,"Inventory uses canonical package identity and exact ACK receipt timestamp")
+	check(remote.command_slots().is_empty() and not remote._bar.visible and session.state.export_state()==service_before,"Read-only SERVICES exposes no request slots or unrelated transfer bar")
+	check(usable.encloses(remote._installed_workspace.get_global_rect()) and usable.encloses(remote._upload_panel.get_global_rect()),"Installed software workspace and upload register fit shell")
+	# Detached evidence fixture: a caption alone must never establish an
+	# installed package, even when it resembles a confirmed receipt.
+	var actual_snapshot: Dictionary = remote._snapshot.duplicate(true)
+	var missing_ack := actual_snapshot.duplicate(true)
+	missing_ack.observations.erase("UPLOAD")
+	missing_ack.weather_upload = {"caption":"ACK CONFIRMED","received_at":ack.received_at}
+	remote.refresh(missing_ack,remote._possessed,remote._upload_preview,{"id":"software.wxr.v1","code":"WXR","rev":"1.0","staged":true})
+	check(remote._installed_empty.visible and not remote._installed_detail.visible and remote.selected_package.is_empty(),"Caption without canonical ACK cannot populate inventory")
+	var offline_snapshot := actual_snapshot.duplicate(true)
+	offline_snapshot.node.status = "KNOWN"
+	offline_snapshot.node.path = {}
+	offline_snapshot.jobs = {}
+	offline_snapshot.status_progress = {}
+	remote.refresh(offline_snapshot,remote._possessed,{},{"id":"software.wxr.v1","code":"WXR","rev":"1.0","staged":true})
+	check(remote._installed_detail.visible and remote._connection.text.contains("OFFLINE") and remote.command_slots().is_empty(),"Received installed software remains visible offline")
+	remote.initial_discovery()
+	check(session.state.export_state()==service_before,"Offline inventory and explicit restored page issue no request")
+	app._refresh_overview()
+	_tap_button_signals(remote._service_buttons["OVERVIEW"])
+	await process_frame
+	await process_frame
 	check(usable.encloses(remote.get_global_rect()) and usable.encloses(remote._log_panel.get_global_rect()) and usable.encloses(remote._notice.get_global_rect()),"Installed weather terminal, full log and notice fit actual shell workspace")
 	check(remote._workspace.get_global_rect().end.y<=remote._log_panel.get_global_rect().position.y and remote._log_panel.get_global_rect().end.y<=remote._notice.get_global_rect().position.y,"Service workspace, exchange log and notice do not overlap")
 	check(remote._sidebar_panel.find_children("*","ScrollContainer",true,false).is_empty() and remote._sidebar_panel.get_global_rect().end.y<=remote._upload_panel.get_global_rect().position.y,"Navigation is scroll-free and separate from upload")

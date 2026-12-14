@@ -12,11 +12,22 @@ const Capacity = preload("res://ui/instrumentation/route_capacity.gd")
 const UploadConfirmation = preload("res://ui/instrumentation/upload_confirmation.gd")
 const UploadStatus = preload("res://ui/instrumentation/upload_ram_status.gd")
 const WeatherPackage = preload("res://simulation/data/weather_reporting_package.gd")
+const WeatherReport = preload("res://simulation/data/weather_routine_report.gd")
 
 var palette_id: String
 var target: String
 var service := "OVERVIEW"
 var selected_content := ""
+var selected_package := ""
+var _installed_workspace: HBoxContainer
+var _installed_empty: Label
+var _installed_detail: VBoxContainer
+var _installed_count: Label
+var _installed_button: CommandButton
+var _installed_title: Label
+var _installed_ack: Label
+var _installed_package_id: Label
+var _installed_records: Dictionary = {}
 var _snapshot: Dictionary = {}
 var _possessed: Dictionary = {}
 var _title: Label
@@ -76,9 +87,10 @@ func _init(palette: String, node: String, context: Dictionary = {}) -> void:
 	target = node
 	service = context.get("service", "OVERVIEW")
 	selected_content = context.get("content", "")
+	selected_package = context.get("package", "")
 
 func position() -> Dictionary:
-	return {"service": service, "content": selected_content}
+	return {"service": service, "content": selected_content, "package": selected_package}
 
 func _label(parent: Control, text: String, pixels: int, role: String = "text") -> Label:
 	var label := Label.new()
@@ -174,7 +186,7 @@ func _ready() -> void:
 	var sidebar := _panel(left)
 	_sidebar_panel = sidebar.get_parent() as PanelContainer
 	_label(sidebar,"// NAVIGATION",11,"accent")
-	for name in ["OVERVIEW", "STATUS", "REPOSITORY"]:
+	for name in ["OVERVIEW", "STATUS", "SERVICES", "REPOSITORY"]:
 		var button := _button(sidebar, name, select_service.bind(name))
 		button.toggle_mode = true
 		button.alignment = HORIZONTAL_ALIGNMENT_LEFT
@@ -228,6 +240,7 @@ func _ready() -> void:
 	scroll.add_child(body)
 	_details = _label(body, "", 12)
 	_details.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	_build_installed_workspace(body)
 	_overview_register = VBoxContainer.new()
 	_overview_register.add_theme_constant_override("separation",3)
 	body.add_child(_overview_register)
@@ -337,6 +350,7 @@ func _service_icon(name: String) -> Texture2D:
 	var paths: Dictionary = {
 		"OVERVIEW": '<rect x="3" y="3" width="12" height="12"/><path d="M6 9h6M9 6v6"/>',
 		"STATUS": '<path d="M2 9h4l2-5 3 10 2-5h3"/>',
+		"SERVICES": '<rect x="3" y="3" width="12" height="12"/><path d="M6 6h6v6H6zM9 1v2m0 12v2M1 9h2m12 0h2"/>',
 		"REPOSITORY": '<path d="M2 5h6l2 2h6v8H2zM2 5V3h6"/>'}
 	var svg := '<svg xmlns="http://www.w3.org/2000/svg" width="18" height="18" viewBox="0 0 18 18"><g fill="none" stroke="#%s" stroke-width="1.4">%s</g></svg>' % [Palettes.color(palette_id, "text_bright").to_html(false), paths[name]]
 	var image := Image.new()
@@ -422,6 +436,108 @@ func _stamp(seconds: int) -> String:
 func _reported() -> Array:
 	return _snapshot.get("observations", {}).get("DISCOVER", {}).get("data", {}).get("services", [])
 
+func _local_page(name: String) -> bool:
+	return name in ["OVERVIEW","SERVICES"]
+
+func _page_available(name: String) -> bool:
+	return _service_buttons.has(name) and (_local_page(name) or name in _reported())
+
+# A local inventory projection, not a remote discovery or a health reading.
+# The receipt ledger is the sole authority here; captions and pending jobs
+# cannot establish an installation. The current protocol supports WXR only.
+func _received_installations() -> Dictionary:
+	var ack: Dictionary = _snapshot.get("observations",{}).get("UPLOAD",{})
+	if ack.get("data",{}).get("package","") != WeatherPackage.ID:
+		return {}
+	if not ack.get("received_at") is int or ack.received_at < 0:
+		return {}
+	return {WeatherPackage.ID: {"received_at":ack.received_at}}
+
+func _build_installed_workspace(parent: Control) -> void:
+	_installed_workspace = HBoxContainer.new()
+	_installed_workspace.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_installed_workspace.add_theme_constant_override("separation",5)
+	parent.add_child(_installed_workspace)
+	var inventory := _panel(_installed_workspace)
+	inventory.get_parent().custom_minimum_size.x = 124
+	_label(inventory,"KNOWN PACKAGES",10,"muted")
+	_installed_count = _label(inventory,"0 CONFIRMED",10,"text")
+	_installed_button = _button(inventory,"WXR 1.0",_select_package.bind(WeatherPackage.ID))
+	_installed_button.toggle_mode = true
+	_installed_button.clip_text = true
+	_installed_button.alignment = HORIZONTAL_ALIGNMENT_LEFT
+	_installed_button.hide()
+	var detail := _panel(_installed_workspace,true)
+	_installed_empty = _label(detail,"NO CONFIRMED INSTALLED SOFTWARE\n\nOnly received installation acknowledgments appear here. Remote inventory has not been queried.",11,"muted")
+	_installed_empty.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	_installed_detail = VBoxContainer.new()
+	_installed_detail.add_theme_constant_override("separation",4)
+	detail.add_child(_installed_detail)
+	_label(_installed_detail,"SELECTED SERVICE",9,"muted")
+	_installed_title = _label(_installed_detail,"%s %s" % [WeatherPackage.MANIFEST.code,WeatherPackage.MANIFEST.rev],19,"text_bright")
+	_label(_installed_detail,WeatherPackage.definition().title,11,"text").autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	_installed_package_id = _label(_installed_detail,WeatherPackage.ID,9,"muted")
+	_installed_package_id.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	_installed_detail.add_child(HSeparator.new())
+	var facts := HBoxContainer.new()
+	_installed_detail.add_child(facts)
+	var install := VBoxContainer.new()
+	install.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	facts.add_child(install)
+	_label(install,"INSTALLATION",9,"muted")
+	_label(install,"ACK CONFIRMED",12,"accent").autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	var activation := VBoxContainer.new()
+	activation.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	facts.add_child(activation)
+	_label(activation,"ACTIVATION POLICY",9,"muted")
+	_label(activation,"AUTOMATIC",12,"text_bright")
+	_installed_ack = _label(_installed_detail,"",10,"muted")
+	_installed_ack.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	_installed_detail.add_child(HSeparator.new())
+	_label(_installed_detail,"// REPORTING POLICY",10,"accent")
+	var policy := HBoxContainer.new()
+	_installed_detail.add_child(policy)
+	var initial := VBoxContainer.new()
+	initial.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	policy.add_child(initial)
+	_label(initial,"FIRST OPPORTUNITY",9,"muted")
+	_label(initial,"+%d s" % WeatherReport.INITIAL_DELAY,15,"text_bright")
+	var cadence := VBoxContainer.new()
+	cadence.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	policy.add_child(cadence)
+	_label(cadence,"ROUTINE INTERVAL",9,"muted")
+	_label(cadence,"%d s" % WeatherReport.INTERVAL,15,"text_bright")
+	_label(_installed_detail,"EVENT REPORTING / SUPPORTED",10,"text")
+	_label(_installed_detail,"Operational health not established by installation ACK. Reports depend on availability and weather conditions.",10,"muted").autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	_label(_installed_detail,"NO CONFIGURABLE PARAMETERS",10,"muted")
+	_installed_detail.hide()
+	_installed_workspace.hide()
+
+func _select_package(id: String) -> void:
+	if service != "SERVICES" or expanded_log or _upload_dialog.visible or not _installed_records.has(id):
+		return
+	selected_package = id
+	_sync_installed_workspace()
+	selection_changed.emit()
+
+func _sync_installed_workspace() -> void:
+	_installed_workspace.visible = service == "SERVICES"
+	if service != "SERVICES":
+		_installed_button.set_command_binding([])
+		return
+	_installed_records = _received_installations()
+	if not _installed_records.has(selected_package):
+		selected_package = "" if _installed_records.is_empty() else WeatherPackage.ID
+	var known := _installed_records.has(WeatherPackage.ID)
+	_installed_count.text = "%d CONFIRMED" % _installed_records.size()
+	_installed_button.visible = known
+	_installed_button.disabled = expanded_log or _upload_dialog.visible
+	_installed_button.set_pressed_no_signal(known and selected_package == WeatherPackage.ID)
+	_installed_button.set_command_binding([target,"SERVICES",WeatherPackage.ID] if known and not _installed_button.disabled else [])
+	_installed_empty.visible = selected_package.is_empty()
+	_installed_detail.visible = known and selected_package == WeatherPackage.ID
+	_installed_ack.text = "INSTALL ACK / RX "+_stamp(_installed_records[WeatherPackage.ID].received_at) if known else ""
+
 func _job(kind: String, content: String = "") -> Dictionary:
 	var jobs: Dictionary = _snapshot.get("jobs", {})
 	for id in jobs:
@@ -441,7 +557,7 @@ func _command(action: String, content: String = "", job_id: int = 0) -> Dictiona
 # Called only on an explicit OPEN, never from periodic refresh or workspace
 # restoration. Unreachable nodes remain entirely local.
 func initial_discovery() -> void:
-	if not _reachable():
+	if service == "SERVICES" or not _reachable():
 		return
 	if not _snapshot.get("observations", {}).has("DISCOVER") and _job("DISCOVER").is_empty():
 		command_requested.emit(_command("discover"))
@@ -459,7 +575,7 @@ func _request_unloaded_service() -> void:
 func select_service(name: String) -> void:
 	if _upload_dialog.visible or expanded_log:
 		return
-	if name != "OVERVIEW" and name not in _reported():
+	if not _page_available(name):
 		return
 	if name == service:
 		_service_buttons[name].set_pressed_no_signal(true)
@@ -495,7 +611,7 @@ func refresh(snapshot: Dictionary, possessed: Dictionary, upload: Dictionary = {
 	if _upload_dialog.visible and _upload_dialog.preview != _upload_preview:
 		cancel_upload_preview()
 		show_result({"accepted":false,"message":"UPLOAD PREVIEW CANCELED / PACKAGE OR ROUTE CHANGED"})
-	if service != "OVERVIEW" and service not in _reported():
+	if not _page_available(service):
 		service = "OVERVIEW"
 	_sync()
 
@@ -592,16 +708,17 @@ func _sync() -> void:
 	_preferred_route.visible = active and route != node.path
 	_preferred_route.text = "PREFERRED / NO VERIFIED ROUTE" if node.path.is_empty() else "PREFERRED / MERIDIAN > " + " > ".join(PackedStringArray(node.path.nodes))
 	_overview_register.visible = service == "OVERVIEW"
-	var reported := _reported()
 	for name in _service_buttons:
 		var button: CommandButton = _service_buttons[name]
-		button.visible = name == "OVERVIEW" or name in reported
+		button.visible = _page_available(name)
 		button.set_pressed_no_signal(name == service)
 		button.disabled = expanded_log or _upload_dialog.visible
 		button.set_command_binding([target, name] if button.visible and not button.disabled else [])
 	var register: Dictionary = observations.get("DISCOVER", {})
 	_service_stamp.text = "REGISTER / NOT LOADED" if register.is_empty() else "REGISTER / RX " + _stamp(register.received_at)
-	_heading.text = "// " + service
+	_heading.text = "// SERVICES / SOFTWARE INVENTORY" if service == "SERVICES" else "// " + service
+	_details.visible = service != "SERVICES"
+	_sync_installed_workspace()
 	var entries: Array = observations.get("INDEX", {}).get("data", {}).get("entries", [])
 	_cache_summary.text = "%d CACHE ENTRIES / %d LOCAL RECORD(S)" % [observations.size(), _possessed.size()]
 	_sync_upload(kind)
@@ -642,10 +759,14 @@ func _sync() -> void:
 			if not job.is_empty() and job.state != "RECEIVED":
 				_commands[4] = _command("cancel", selected_content, job.id)
 	# Metadata requests may also be canceled explicitly.
-	var pending := _job("DISCOVER" if service == "OVERVIEW" else "INDEX") if service != "STATUS" else {}
+	var pending := _job("DISCOVER") if service == "OVERVIEW" else (_job("INDEX") if service == "REPOSITORY" else {})
 	if not pending.is_empty():
 		_commands[5] = _command("cancel", "", pending.id)
-	_sync_progress()
+	if service == "SERVICES":
+		_progress.hide()
+		_bar.hide()
+	else:
+		_sync_progress()
 	var lines := PackedStringArray()
 	for event in _snapshot.events:
 		if expanded_log:

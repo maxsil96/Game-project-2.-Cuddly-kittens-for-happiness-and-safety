@@ -262,6 +262,7 @@ func _run() -> void:
 	await _test_electrical_pointer_access()
 	await _test_electrical_maintenance()
 	await _test_weld_tie_debug()
+	await _test_weather_debug()
 	await _test_maintenance_resize()
 	await _test_comms_live_indications()
 	await _test_comms_ordered_regions()
@@ -11195,3 +11196,40 @@ func _test_weather_upload_interface() -> void:
 	app._dispatch(7)
 	check(app.page == "network" and app._network._snapshot.weather_uploads.get("WX-01",{}).get("caption") == "ACK CONFIRMED","NETWORK receives same local acknowledgment")
 	app.free()
+
+func _test_weather_debug() -> void:
+	var app = Scene.instantiate()
+	app.station_session = Session.new(TimingFixture.new())
+	root.add_child(app)
+	app.station_session.set_physics_process(false)
+	await process_frame
+	var session: Session = app.station_session
+	var weather = session.state.external_world.regional_weather
+	var start := session.state.scenario_seconds()
+	var before := session.state.export_state()
+	check(not session.debug_weather("trigger") and not session.debug_weather("cancel") and session.state.export_state()==before,"Weather debug commands reject outside paused boundary")
+	app._dispatch(6)
+	app._open_debug_view()
+	check(session.is_config_paused() and session.debug_weather_actions()=={"trigger":true,"cancel":false},"Idle DEBUG enables trigger only")
+	check(_press_config_button(app,"TRIGGER WEATHER"),"Weather trigger is an actual DEBUG button")
+	await process_frame
+	var plan: Dictionary = weather.exposure_reading().plan
+	check(not plan.is_empty() and plan.start==start+120 and session.state.scenario_seconds()==start,"Trigger admits test traversal at paused clock")
+	check(app.page=="settings" and app._debug_view_open and session.debug_weather_actions()=={"trigger":false,"cancel":true},"Active DEBUG enables cancel only")
+	var active := session.state.export_state()
+	check(not session.debug_weather("trigger") and session.state.export_state()==active,"Duplicate trigger cannot replace active plan")
+	for child in app.shell.content.find_children("*","Button",true,false):
+		if child.text=="TRIGGER WEATHER":
+			check(child.disabled,"Trigger visibly disabled during event")
+		elif child.text=="CANCEL WEATHER":
+			check(not child.disabled,"Cancel visibly enabled during event")
+	check(_press_config_button(app,"CANCEL WEATHER"),"Weather cancel is an actual DEBUG button")
+	await process_frame
+	check(weather.exposure_reading()=={"plan":{},"exposed":{},"next_due":-1} and session.debug_weather_actions()=={"trigger":true,"cancel":false},"Cancel removes future event and re-enables trigger")
+	check(session.state.scenario_seconds()==start and not session.debug_weather("cancel"),"Cancel does not advance paused simulation or accept duplicate")
+	var cancelled := session.state.export_state()
+	var restored := State.new(TimingFixture.new())
+	check(restored.restore_candidate(cancelled).is_empty() and restored.export_state()==cancelled,"Cancelled debug plan restores exact idle state")
+	check(_press_config_button(app,"TRIGGER WEATHER") and weather.exposure_reading().plan.id=="weather.event/2","Repeat debug trigger receives new event identity")
+	app.queue_free()
+	await process_frame

@@ -39,6 +39,7 @@ func _initialize() -> void:
 	_test_live_weather_observations()
 	_test_evicted_event_pin()
 	_test_autonomous_weather()
+	_test_weather_cancellation()
 	_test_actual_weather_ground(parsed)
 	_test_mixed_and_orbital()
 	_test_ground_tree_scopes()
@@ -1344,3 +1345,37 @@ func _test_autonomous_weather() -> void:
 	check(not scripted.generation_due(override_due-1),"Scripted retirement replaces original recurrence anchor")
 	scripted.advance_generation(override_due)
 	check(scripted.exposure_reading().plan==WeatherGenerator.plan_for(1,override_end),"Autonomous continuation after scripted event remains deterministic")
+
+func _test_weather_cancellation() -> void:
+	var manifest := _manifest({"WX-01":_node("WEATHER",288.0,0,false)}, {}, {})
+	var world := Infrastructure.new(Catalogue.new(true),null,manifest)
+	var start := State.SCENARIO_START_SECONDS
+	check(world.regional_weather.enable_generation(start) and _event_install(world,"WX-01",start),"Enable recurrence and actual WXR source")
+	check(world.trigger_weather_for_debug(start),"Admit full debug traversal")
+	var plan: Dictionary = world.regional_weather.exposure_reading().plan
+	var rows := WeatherForecast.opportunities(plan,start,"WX-01",100000)
+	for row in rows.slice(0,2):
+		world.advance_regional_weather(row.time)
+	var now: int = rows[1].time
+	var retained: Dictionary = world.weather_event_outbox()
+	var early: Dictionary = retained["WX-01"][0]
+	check(world.regional_weather.is_exposed("WX-01") and world.pin_weather_attempt("WX-01",early),"Pin issued early report during actual local exposure")
+	check(world.cancel_weather_for_debug(now),"Cancel active actual exposure")
+	check(world.regional_weather.exposure_reading()=={"plan":{},"exposed":{},"next_due":-1} and world.weather_event_outbox()==retained and world.weather_attempt_payload()==early,"Cancellation clears geometry but preserves issued evidence and immutable pin")
+	var snapshot := world.export_state()
+	var restored := Infrastructure.new(Catalogue.new(true),null,manifest)
+	check(restored.restore_state(snapshot,now,now-start) and restored.export_state()==snapshot,"Cancelled event provenance and active pin restore exactly")
+	var bad := snapshot.duplicate(true)
+	bad.weather_attempt_issue.cancelled_at=-1
+	check(not Infrastructure.new(Catalogue.new(true),null,manifest).restore_state(bad,now,now-start),"Reject cancellation inconsistent with retained pin provenance")
+	bad=snapshot.duplicate(true)
+	bad.weather_event_reports["WX-01"][0].cancelled_at=now+1
+	check(not Infrastructure.new(Catalogue.new(true),null,manifest).restore_state(bad,now,now-start),"Reject future cancellation provenance")
+	var request := {"kind":"WEATHER","target":"WX-01","content":early.id,"size":512,"offset":0}
+	check(world.remote_service_reply(request,now).get("data",{})==early and world.finish_weather_attempt("WX-01",early.id,true),"Cancelled event pin delivers original evidence, not synthetic clearance")
+	var due := WeatherGenerator.admission_at(1,now)
+	check(world.regional_weather.export_state().generation_anchor==now and not world.regional_weather.generation_due(due-1),"Cancellation restarts normal recurrence gap at actual cancellation")
+	world.advance_regional_weather(int(rows[-1].time))
+	check(world.weather_event_outbox()==retained,"No fabricated trailing or clearance observation after cancellation")
+	world.advance_regional_weather(due)
+	check(world.regional_weather.exposure_reading().plan==WeatherGenerator.plan_for(1,now),"Autonomous recurrence survives debug cancellation")

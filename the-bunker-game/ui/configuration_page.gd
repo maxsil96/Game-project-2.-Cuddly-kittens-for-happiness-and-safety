@@ -125,7 +125,8 @@ func _build_configuration() -> void:
 	_action(actions, "QUIT GAME", "quit")
 
 func _build_debug() -> void:
-	add_theme_constant_override("separation", 6)
+	# Compact row gaps preserve the debug workspace at 1024x600.
+	add_theme_constant_override("separation", 4)
 	_label("DEVELOPER / DEBUG", 25, "text_bright")
 	_label("SIMULATION PAUSED // Weather and weld affect current station.", 14, "accent")
 	# Replace the rendering heading with a compact live control; avoid a

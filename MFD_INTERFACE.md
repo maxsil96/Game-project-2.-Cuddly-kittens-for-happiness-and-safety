@@ -209,3 +209,6 @@ Headless smoke test (from the repository root):
 godot --headless --path the-bunker-game --script res://tests/interface_smoke.gd
 godot --headless --path the-bunker-game --script res://tests/station_smoke.gd
 ```
+
+
+Developer CONFIG → DEBUG includes **WEATHER TEST**: TRIGGER WEATHER admits an actual accelerated full-region test storm; CANCEL WEATHER retires the scheduled/active event. Only the applicable action is enabled; both operate on the paused current station, not an isolated test session. See [WEATHER_SYSTEM.md](WEATHER_SYSTEM.md#developer-weather-controls) for cancellation, recurrence and evidence semantics.

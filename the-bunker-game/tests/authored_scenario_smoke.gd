@@ -1310,10 +1310,14 @@ func _test_autonomous_weather() -> void:
 		for step in range(delta):
 			active_copy.advance(1.0)
 		check(active_copy.export_state()==station.export_state(),"Active plan restore and 1x/5x continuation agree")
+	# Check the actual local clearance first. A source may legitimately
+	# resume routine reporting before the strip clears the whole region.
+	var clearance: int = opportunities[-1].time
+	session.advance(float(clearance-station.scenario_seconds()))
+	check(_event_stages(world,source)==["LEADING","TRAILING","CLEARANCE"],"Generated event produces bounded complete offline observations at local clearance")
 	# Advance across retirement and next admission as a long unattended step.
 	session.advance(float(event_end-station.scenario_seconds()))
 	check(regional.exposure_reading().plan.is_empty() and regional.export_state().generation_anchor==event_end,"Retirement preserves recurrence anchor, no overlapping plan")
-	check(_event_stages(world,source)==["LEADING","TRAILING","CLEARANCE"],"Generated event produces bounded complete offline observations")
 	var second_due := WeatherGenerator.admission_at(1,event_end)
 	var second_plan := WeatherGenerator.plan_for(1,event_end)
 	var idle := station.export_state()

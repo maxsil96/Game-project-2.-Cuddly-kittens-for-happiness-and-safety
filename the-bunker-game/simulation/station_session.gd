@@ -105,6 +105,22 @@ func software_decoder_command(action: String, id: String = "", key: String = "")
 		_publish_readings()
 	return result
 
+# The exact archive source is the command identity. Neither command
+# changes transport, possession, unread state, or installed capabilities.
+func software_upload_command(action: String, id: String) -> Dictionary:
+	if _config_paused:
+		return {"accepted": false, "message": "STATION PAUSED"}
+	var accepted := false
+	var now := state.scenario_seconds()
+	match action:
+		"stage":
+			accepted = state.archive.stage_upload(id,now)
+		"clear":
+			accepted = state.archive.clear_upload(id,now)
+	if accepted:
+		_publish_readings()
+	return {"accepted": accepted, "message": ("COPY CYCLE COMMITTED" if action == "stage" else "UPLOAD RAM CLEARED") if accepted else "UPLOAD RAM COMMAND REJECTED"}
+
 # Explicit paused developer fault injection. Mutates the current test/live
 # station deliberately; it never creates received physical evidence.
 func debug_weld_tie() -> bool:

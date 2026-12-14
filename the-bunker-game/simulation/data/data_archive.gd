@@ -10,6 +10,11 @@ var _records: Dictionary = {}
 var _next_expiry := -1
 var _unread := 0
 var revision := 0
+# A single committed local read/return cycle. The immutable source ID
+# represents the byte-for-byte RAM copy; the archive remains the original.
+const UPLOAD_COPY_SECONDS := 6
+const UPLOAD_CYCLE_SECONDS := 10
+var _upload_job: Dictionary = {}
 
 func unread_count() -> int:
 	return _unread
@@ -241,6 +246,36 @@ func software_manifest(id: String) -> Dictionary:
 		return SoftwareExamples.manifest(id)
 	return Authored.definition(id).get("software",{}).duplicate(true)
 
+# Absolute station time defines this deterministic local cycle; no UI
+# callback, additional clock, simulated transport, or idle scan is needed.
+func upload_ram(now: int) -> Dictionary:
+	if _upload_job.is_empty():
+		return {}
+	var id: String = _upload_job.id
+	var manifest := software_manifest(id)
+	var elapsed := clampi(now-int(_upload_job.started_at),0,UPLOAD_CYCLE_SECONDS)
+	return {"id": id, "name": manifest.short_name, "code": manifest.code,
+		"rev": manifest.rev, "elapsed": elapsed, "duration": UPLOAD_CYCLE_SECONDS,
+		"copy_seconds": UPLOAD_COPY_SECONDS, "staged": elapsed >= UPLOAD_COPY_SECONDS,
+		"busy": elapsed < UPLOAD_CYCLE_SECONDS}
+
+func stage_upload(id: String, now: int) -> bool:
+	if not _upload_job.is_empty():
+		return false
+	var manifest := software_manifest(id)
+	if manifest.get("group",-1) != SoftwareExamples.Group.UPLOAD:
+		return false
+	if now < int(_records[id].received_at):
+		return false
+	_upload_job = {"id": id, "started_at": now}
+	return true
+
+func clear_upload(id: String, now: int) -> bool:
+	if _upload_job.get("id","") != id or id.is_empty() or now-int(_upload_job.started_at) < UPLOAD_CYCLE_SECONDS:
+		return false
+	_upload_job.clear()
+	return true
+
 func software_readings() -> Array[Dictionary]:
 	var result: Array[Dictionary] = []
 	for id in _records:
@@ -286,16 +321,23 @@ func load_samples(now: int) -> int:
 	return added
 
 func export_state() -> Dictionary:
-	return {"records": _records.duplicate(true)}
+	return {"records": _records.duplicate(true), "upload_job": _upload_job.duplicate()}
 
 func restore_state(snapshot: Dictionary, now: int) -> bool:
-	if snapshot.size() != 1 or not snapshot.get("records") is Dictionary:
+	if snapshot.size() != 2 or not snapshot.get("records") is Dictionary or not snapshot.get("upload_job") is Dictionary:
 		return false
 	var records: Dictionary = snapshot.records
 	for id in records:
 		if not _valid_record(id, records[id], now):
 			return false
 	_records = records.duplicate(true)
+	var job: Dictionary = snapshot.upload_job
+	if not job.is_empty():
+		if job.size() != 2 or not job.get("id") is String or not job.get("started_at") is int or not _records.has(job.id):
+			return false
+		if software_manifest(job.id).get("group",-1) != SoftwareExamples.Group.UPLOAD or job.started_at < _records[job.id].received_at or job.started_at > now:
+			return false
+	_upload_job = job.duplicate()
 	_next_expiry = -1
 	_unread = 0
 	for id in _records:

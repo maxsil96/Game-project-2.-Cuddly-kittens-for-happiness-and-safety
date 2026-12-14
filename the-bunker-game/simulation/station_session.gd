@@ -4,6 +4,7 @@ signal readings_changed
 signal config_pause_changed(paused: bool)
 const StationState = preload("res://simulation/station_state.gd")
 const SaveStore = preload("res://persistence/save_store.gd")
+const WeatherPackage = preload("res://simulation/data/weather_reporting_package.gd")
 const Logistics = preload("res://simulation/logistics/logistics_system.gd")
 const Warehouse = preload("res://simulation/logistics/warehouse_system.gd")
 const Reclamation = preload("res://simulation/logistics/reclamation_system.gd")
@@ -657,6 +658,16 @@ func remote_command(action: String, target: String, content: String = "", job_id
 	var id := 0
 	var reason := "INVALID REMOTE COMMAND"
 	match action:
+		"upload":
+			var ram := state.archive.upload_ram(state.scenario_seconds())
+			reason = "NO MATCHING STAGED PACKAGE"
+			if _config_paused:
+				reason = "STATION PAUSED"
+			elif job_id == 0 and content == WeatherPackage.ID and ram.get("id","") == content and ram.get("staged",false):
+				var request := state.network.request_remote("UPLOAD", target, content)
+				id = request.id
+				reason = request.reason
+				accepted = id > 0
 		"discover", "index", "download":
 			if job_id == 0:
 				if action == "download" and state.archive.contains(content):

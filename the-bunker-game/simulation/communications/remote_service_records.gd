@@ -1,7 +1,8 @@
 extends RefCounted
 ## Compact local service knowledge and transfer intent. The router alone
 ## dispatches and advances transport; this owner never searches routes.
-const KINDS := ["DISCOVER", "INDEX", "DOWNLOAD"]
+const KINDS := ["DISCOVER", "INDEX", "DOWNLOAD", "UPLOAD"]
+const WeatherPackage = preload("res://simulation/data/weather_reporting_package.gd")
 const JOB_LIMIT := 8
 const FRAME_BYTES := 32
 const Authored = preload("res://simulation/data/authored_documents.gd")
@@ -25,6 +26,8 @@ static func valid_request(request: Variant) -> bool:
 		return false
 	if not request.get("content") is String or request.content.length() > 160 or not request.get("size") is int or not request.get("offset") is int:
 		return false
+	if request.kind == "UPLOAD":
+		return request.content == WeatherPackage.ID and request.size == WeatherPackage.BYTES and request.offset == 0
 	if request.kind == "DOWNLOAD":
 		return not request.content.is_empty() and request.size > 0 and request.size <= 1000000000 and request.offset >= 0 and request.offset < request.size
 	return request.content.is_empty() and request.size == 0 and request.offset == 0
@@ -43,6 +46,10 @@ static func reply_for(request: Dictionary, now: int, scope: String = "legacy") -
 			accepted = not entries.is_empty()
 			if accepted:
 				data = {"entries": entries}
+		"UPLOAD":
+			# Actual compatibility, receiver and installation are validated by
+			# the world owner at delivery; this defines the canonical ACK.
+			data = {"package": WeatherPackage.ID}
 		"DOWNLOAD":
 			var descriptor := Authored.descriptor_for(request.target, request.content, scope)
 			accepted = not descriptor.is_empty() and request.size == descriptor.size
@@ -59,7 +66,7 @@ static func valid_reply(request: Dictionary, reply: Variant, now: int, scope: St
 	return reply.get("issued_at") is int and reply.issued_at >= 0 and reply.issued_at <= now and reply == reply_for(request, reply.issued_at, scope)
 
 static func request_bytes(request: Dictionary) -> int:
-	return FRAME_BYTES + request.content.to_utf8_buffer().size()
+	return FRAME_BYTES + request.content.to_utf8_buffer().size() + (int(request.size) if request.kind == "UPLOAD" else 0)
 
 static func response_bytes(request: Dictionary, reply: Dictionary) -> int:
 	if not reply.accepted:
@@ -69,6 +76,8 @@ static func response_bytes(request: Dictionary, reply: Dictionary) -> int:
 			return 64 + 32 * reply.data.services.size()
 		"INDEX":
 			return 64 + 128 * reply.data.entries.size()
+		"UPLOAD":
+			return FRAME_BYTES
 		"DOWNLOAD":
 			return FRAME_BYTES + int(request.size) - int(request.offset)
 	return 0
@@ -80,6 +89,8 @@ static func estimated_response_bytes(request: Dictionary, partial: bool = false)
 			return 128
 		"INDEX":
 			return 192
+		"UPLOAD":
+			return FRAME_BYTES
 		"DOWNLOAD":
 			return FRAME_BYTES + (1 if partial else int(request.size) - int(request.offset))
 	return 0
@@ -92,7 +103,7 @@ func descriptor(target: String, content: String) -> Dictionary:
 	return {}
 
 func request_rejection(kind: String, target: String, content: String = "") -> String:
-	if kind not in KINDS or target.is_empty() or target.length() > 160 or content.length() > 160 or (kind != "DOWNLOAD" and not content.is_empty()):
+	if kind not in KINDS or target.is_empty() or target.length() > 160 or content.length() > 160 or (kind not in ["DOWNLOAD", "UPLOAD"] and not content.is_empty()):
 		return "UNKNOWN REQUEST"
 	if kind == "INDEX":
 		var discovered: Dictionary = observations.get(target, {}).get("DISCOVER", {})
@@ -100,6 +111,11 @@ func request_rejection(kind: String, target: String, content: String = "") -> St
 			return "SERVICE REGISTER NOT LOADED"
 		if "REPOSITORY" not in discovered.data.services:
 			return "REPOSITORY NOT REPORTED"
+	if kind == "UPLOAD":
+		if content != WeatherPackage.ID:
+			return "UNSUPPORTED UPLOAD"
+		if observations.get(target, {}).has("UPLOAD"):
+			return "INSTALLATION ALREADY ACKNOWLEDGED"
 	if kind == "DOWNLOAD" and descriptor(target, content).is_empty():
 		return "CONTENT DESCRIPTOR NOT LOADED"
 	for job in jobs.values():
@@ -113,7 +129,9 @@ func prepare(kind: String, target: String, content: String = "") -> Dictionary:
 	if not request_rejection(kind, target, content).is_empty():
 		return {}
 	var request := {"kind": kind, "target": target, "content": content, "size": 0, "offset": 0}
-	if kind == "DOWNLOAD":
+	if kind == "UPLOAD":
+		request.size = WeatherPackage.BYTES
+	elif kind == "DOWNLOAD":
 		request.size = descriptor(target, content).size
 	return request if valid_request(request) else {}
 
@@ -230,11 +248,17 @@ func restore_state(snapshot: Variant, now: int, historical: Dictionary, known: D
 			return false
 		for kind in records:
 			var record: Variant = records[kind]
-			if kind not in ["DISCOVER", "INDEX"] or not record is Dictionary or record.size() != 3:
+			if kind not in ["DISCOVER", "INDEX", "UPLOAD"] or not record is Dictionary or record.size() != 3:
 				return false
 			if not record.get("issued_at") is int or not record.get("received_at") is int or record.issued_at < 0 or record.received_at < record.issued_at or record.received_at > now:
 				return false
-			var reply := reply_for({"kind": kind, "target": target, "content": "", "size": 0, "offset": 0}, record.issued_at, _repository_scope)
+			var request := {"kind": kind, "target": target, "content": "", "size": 0, "offset": 0}
+			if kind == "UPLOAD":
+				if historical[target].get("kind") != WeatherPackage.TARGET_KIND:
+					return false
+				request.content = WeatherPackage.ID
+				request.size = WeatherPackage.BYTES
+			var reply := reply_for(request, record.issued_at, _repository_scope)
 			if not reply.accepted or record.get("data") != reply.data:
 				return false
 		if records.has("INDEX") and not records.has("DISCOVER"):
@@ -258,6 +282,8 @@ func restore_state(snapshot: Variant, now: int, historical: Dictionary, known: D
 		if job.queued_at < 0 or job.queued_at > now or job.last_rx_at < -1 or job.last_rx_at > now or (job.last_rx_at >= 0 and job.last_rx_at < job.queued_at):
 			return false
 		var records: Dictionary = snapshot.observations.get(request.target, {})
+		if request.kind == "UPLOAD" and (historical[request.target].get("kind") != WeatherPackage.TARGET_KIND or records.has("UPLOAD")):
+			return false
 		if request.kind == "INDEX" and "REPOSITORY" not in records.get("DISCOVER", {}).get("data", {}).get("services", []):
 			return false
 		if request.kind == "DOWNLOAD":

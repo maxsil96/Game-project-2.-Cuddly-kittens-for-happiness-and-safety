@@ -275,6 +275,7 @@ func _run() -> void:
 	_test_remote_service_transport()
 	_test_remote_service_queue()
 	_test_remote_archive_acquisition()
+	_test_weather_upload()
 	_test_shared_route_capacity()
 	_test_route_scheduling()
 	_test_routed_reply_timing()
@@ -4016,14 +4017,14 @@ func _test_starting_library() -> void:
 	var state := session.state
 	var now := state.scenario_seconds()
 	var network_before := state.network.export_state()
-	var counts := {"DOCUMENTS": 0, "CORRESPONDENCE": 0, "MEDIA": 0}
+	var counts := {"DOCUMENTS": 0, "CORRESPONDENCE": 0, "MEDIA": 0, "SOFTWARE": 0}
 	var starting_ids: Array[String] = []
 	for entry in state.archive.index_readings():
 		counts[entry.category] += 1
 		starting_ids.append(entry.id)
 		check(entry.authored and not entry.sample and not entry.routine and entry.source == "INITIAL LIBRARY" and entry.issued_at == now and entry.received_at == now and entry.expires_at == -1 and not entry.has("metadata"), "Starting library uses durable local initial possession")
-		check(entry.read == (entry.category == "DOCUMENTS"), "Starting manuals read, entertainment unread")
-	check(counts == {"DOCUMENTS": 6, "CORRESPONDENCE": 2, "MEDIA": 2} and state.archive.unread_count() == 4, "Starting library has six manuals, two messages and two media")
+		check(entry.read == (entry.category in ["DOCUMENTS", "SOFTWARE"]), "Starting manuals read, entertainment unread")
+	check(counts == {"DOCUMENTS": 6, "CORRESPONDENCE": 2, "MEDIA": 2, "SOFTWARE": 1} and state.archive.unread_count() == 4, "Starting library has six manuals, two messages and two media")
 	for subsystem in ["main", "electrical", "comms", "logistics", "data", "config"]:
 		var id := "manual.%s.v1" % subsystem
 		check(starting_ids.has(id) and state.archive.record(id).body == "CONTENTS PENDING AUTHORING.", "Manual title-only placeholder " + subsystem)
@@ -4045,15 +4046,15 @@ func _test_starting_library() -> void:
 	check(not fresh.archive.receive_generated("manual.main.v1", {"title": "Invalid", "category": "DOCUMENTS", "size": 1, "fields": {"test": 1}}, "TEST", now, now, -1, -1), "Manual identity cannot be claimed by generated records")
 	session.set_config_paused(true)
 	check(session.load_archive_narrative_preview() == 18 and session.load_archive_narrative_preview() == 0 and state.archive.record("narrative.entertainment.01.v1").read and not state.archive.record("narrative.entertainment.01.v1").sample, "Debug preview adds remaining narrative only and preserves initial possession")
-	check(state.archive.index_readings().size() == 28 and state.archive.unread_count() == 21 and state.network.export_state() == network_before, "Preview and starting library coexist without duplicate records")
-	check(state.archive.software_readings().is_empty(),"Starting records and a narrative description grant no packages")
+	check(state.archive.index_readings().size() == 29 and state.archive.unread_count() == 21 and state.network.export_state() == network_before, "Preview and starting library coexist without duplicate records")
+	check(state.archive.software_readings().size() == 1 and state.archive.software_manifest("software.wxr.v1").code == "WXR" and state.archive.upload_ram(now).is_empty(),"Only canonical WXR starts possessed; no RAM copy or narrative capability")
 	session.set_config_paused(false)
 	check(session.load_software_samples() == 0,"Software preview requires paused configuration")
 	session.set_config_paused(true)
 	check(session.load_software_samples() == 20 and session.load_software_samples() == 0,"Software samples are explicit and idempotent")
 	var packages := state.archive.software_readings()
 	var bank_snapshot := state.export_state()
-	check(packages.size() == 18 and state.network.export_state() == network_before,"Software samples grant no network evidence")
+	check(packages.size() == 19 and state.network.export_state() == network_before,"Software samples grant no network evidence")
 	check(restored.restore_candidate(bank_snapshot).is_empty() and restored.archive.software_readings() == packages and restored.export_state() == bank_snapshot,"Versioned local packages survive detached restore")
 	packages[0].code = "CHANGED"
 	check(state.archive.software_readings()[0].code != "CHANGED","Package index is detached from the owner")
@@ -4549,4 +4550,52 @@ func _test_remote_archive_acquisition() -> void:
 	check(not State.new(TimingFixture.new(false)).restore_candidate(invalid).is_empty(), "Reject possessed remote revision without acquired descriptor")
 	session.set_config_paused(true)
 	check(session.load_archive_samples() == 6 and state.archive.record(document_id).read and state.archive.readings().size() == 7, "Developer samples do not overwrite or duplicate canonical content")
+	session.free()
+
+
+# Actual established legacy timing route, independent of authored-map
+# placement. The same application transport is used by commissioned play.
+func _test_weather_upload() -> void:
+	var session := Session.new(TimingFixture.new(false), true)
+	var state := session.state
+	var package := "software.wxr.v1"
+	check(state.archive.contains(package) and state.archive.upload_ram(state.scenario_seconds()).is_empty() and not state.external_world.has_weather_installations(),"WXR starts as local possession only")
+	check(not session.remote_command("upload","WX-01",package).accepted,"Unstaged upload rejected")
+	check(session.software_upload_command("stage",package).accepted,"Stage canonical WXR")
+	check(not session.remote_command("upload","WX-01",package).accepted,"Incomplete copy rejected")
+	session.advance(10.0)
+	check(not session.remote_command("upload","WX-01",package).accepted,"Staged package still requires established route")
+	check(not session.remote_command("upload","RLY-01",package).accepted,"Non-weather target rejected")
+	check(session.hf_command("rack","NET-01").accepted and session.hf_command("connect").accepted,"WXR fixture native HF")
+	session.advance(15.0)
+	var preview := state.preview_network_chain("HF-01",["RLY-01","RLY-02","WX-01"],["T05","T03"])
+	check(session.network_chain_submit(preview).accepted,"WXR fixture explicit route")
+	for step in range(100):
+		session.advance(1.0)
+		if state.network.readings().nodes["WX-01"].status == "REACHABLE":
+			break
+	var admitted := session.remote_command("upload","WX-01",package)
+	check(admitted.accepted,"WXR upload uses real route admission: "+admitted.message)
+	if not admitted.accepted:
+		session.free()
+		return
+	session.advance(3.0)
+	check(state.external_world.weather_installation("WX-01").is_empty(),"Partial transmitted bytes cannot install WXR")
+	var saved := state.export_state()
+	var restored := State.new(TimingFixture.new(false))
+	check(restored.restore_candidate(saved).is_empty() and restored.export_state() == saved,"WXR pending transport restores exactly")
+	check(session.software_upload_command("clear",package).accepted,"Accepted attempt retains immutable identity independent of RAM")
+	for step in range(160):
+		session.advance(1.0)
+		if not state.network.remote_services.jobs.has(admitted.job_id):
+			break
+	var installed := state.external_world.weather_installation("WX-01")
+	var ack: Dictionary = state.network.remote_services.observations.get("WX-01",{}).get("UPLOAD",{})
+	check(installed.get("package") == package and ack.get("data",{}).get("package") == package,"Complete delivery installs remotely and actual reply acknowledges")
+	check(state.archive.contains(package) and state.archive.upload_ram(state.scenario_seconds()).is_empty(),"Upload preserves original and does not invent staged RAM")
+	saved = state.export_state()
+	check(restored.restore_candidate(saved).is_empty() and restored.export_state() == saved,"Installed service and received ACK persist")
+	var invalid := saved.duplicate(true)
+	invalid.external_world.weather_installations.clear()
+	check(not restored.restore_candidate(invalid).is_empty(),"Saved acknowledgment without actual installation rejected")
 	session.free()

@@ -22,6 +22,7 @@ const AuthoredGround = preload("res://simulation/communications/authored_ground_
 const Catalogue = preload("res://simulation/communications/orbital_catalogue.gd")
 const RemoteConfiguration = preload("res://simulation/communications/network_remote_configuration.gd")
 const RemoteServices = preload("res://simulation/communications/remote_service_records.gd")
+const WeatherPackage = preload("res://simulation/data/weather_reporting_package.gd")
 var _configuration: RemoteConfiguration
 var orbital_catalogue: Catalogue
 var _scenario_fixture: RefCounted
@@ -33,6 +34,8 @@ var _nodes: Dictionary = {}
 var _edges: Dictionary = {}
 var _relay_seconds := 0
 var _uploads: Dictionary = {}
+# Remote committed capability, independent of any returned ACK.
+var _weather_installations: Dictionary = {}
 
 # Explicit fixture and compiled manifest are separate scenario inputs.
 # The application explicitly supplies the commissioned manifest; omitted
@@ -316,7 +319,22 @@ func status_payload(id: String, sequence: int, now: int) -> Dictionary:
 func remote_service_reply(request: Dictionary, now: int) -> Dictionary:
 	if not RemoteServices.valid_request(request) or not receiver_available(request.target):
 		return {}
+	if request.kind == "UPLOAD":
+		if _definitions[request.target].kind != WeatherPackage.TARGET_KIND:
+			return {}
+		# A complete delivered attempt installs once; a repeated upload
+		# returns the same committed capability without restarting it.
+		if not _weather_installations.has(request.target):
+			_weather_installations[request.target] = {"package": WeatherPackage.ID, "installed_at": now}
 	return RemoteServices.reply_for(request, now, repository_scope())
+
+# Authoritative state for the later reporting owner and detached validation.
+# Never use this as a locally received operator observation.
+func weather_installation(target: String) -> Dictionary:
+	return _weather_installations.get(target, {}).duplicate(true)
+
+func has_weather_installations() -> bool:
+	return not _weather_installations.is_empty()
 
 func accept_upload(destination: String, terminal: String, sequence: int, payload: PackedByteArray, now: int) -> void:
 	_uploads[destination + "/" + terminal] = {"sequence": sequence, "received_at": now, "payload": payload.duplicate()}
@@ -341,10 +359,10 @@ func export_connection_configuration() -> Dictionary:
 func export_state() -> Dictionary:
 	return {"nodes": _nodes.duplicate(true), "edges": _edges.duplicate(true),
 		"relay_seconds": _relay_seconds, "uploads": _uploads.duplicate(true),
-		"connection_configuration": _configuration.export_records()}
+		"connection_configuration": _configuration.export_records(), "weather_installations": _weather_installations.duplicate(true)}
 
 func restore_state(snapshot: Dictionary, scenario_seconds: int, playable_seconds: int) -> bool:
-	if playable_seconds < 0 or scenario_seconds < playable_seconds or snapshot.size() != 5 or not snapshot.get("connection_configuration") is Dictionary or not snapshot.get("nodes") is Dictionary or not snapshot.get("edges") is Dictionary or not snapshot.get("uploads") is Dictionary or not snapshot.get("relay_seconds") is int:
+	if playable_seconds < 0 or scenario_seconds < playable_seconds or snapshot.size() != 6 or not snapshot.get("weather_installations") is Dictionary or not snapshot.get("connection_configuration") is Dictionary or not snapshot.get("nodes") is Dictionary or not snapshot.get("edges") is Dictionary or not snapshot.get("uploads") is Dictionary or not snapshot.get("relay_seconds") is int:
 		return false
 	if snapshot.relay_seconds < 0 or snapshot.relay_seconds > playable_seconds:
 		return false
@@ -375,6 +393,10 @@ func restore_state(snapshot: Dictionary, scenario_seconds: int, playable_seconds
 			return false
 		if not record.get("payload") is PackedByteArray or record.payload.is_empty():
 			return false
+	for id in snapshot.weather_installations:
+		var installation: Variant = snapshot.weather_installations[id]
+		if not _definitions.has(id) or _definitions[id].kind != WeatherPackage.TARGET_KIND or not installation is Dictionary or installation.size() != 2 or installation.get("package") != WeatherPackage.ID or not installation.get("installed_at") is int or installation.installed_at < scenario_seconds - playable_seconds or installation.installed_at > scenario_seconds:
+			return false
 	var configuration := RemoteConfiguration.new({"nodes": _definitions, "edges": _edge_definitions})
 	if not configuration.restore_records(snapshot.connection_configuration, scenario_seconds):
 		return false
@@ -383,4 +405,5 @@ func restore_state(snapshot: Dictionary, scenario_seconds: int, playable_seconds
 	_edges = edges.duplicate(true)
 	_relay_seconds = snapshot.relay_seconds
 	_uploads = uploads.duplicate(true)
+	_weather_installations = snapshot.weather_installations.duplicate(true)
 	return true

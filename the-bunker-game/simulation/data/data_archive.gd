@@ -1,6 +1,7 @@
 extends RefCounted
 ## Local committed information only; no simulated transport or host filesystem.
 const SoftwareExamples = preload("res://simulation/data/software_examples.gd")
+const WeatherPackage = preload("res://simulation/data/weather_reporting_package.gd")
 const Decoder = preload("res://simulation/data/record_decoder.gd")
 const Examples = preload("res://simulation/data/archive_examples.gd")
 const Authored = preload("res://simulation/data/authored_documents.gd")
@@ -63,7 +64,7 @@ func _valid_record(id: Variant, record: Variant, now: int) -> bool:
 		return false
 	if record.definition.is_empty():
 		# Reserve canonical authored identities for their actual revision.
-		return SoftwareExamples.find_id(id) < 0 and not Decoder.INPUTS.has(id) and not Authored.DEFINITIONS.has(id) and not Narrative.DEFINITIONS.has(id) and not Narrative.MANUAL_TITLES.has(id) and _valid_generated(record.generated)
+		return id != WeatherPackage.ID and SoftwareExamples.find_id(id) < 0 and not Decoder.INPUTS.has(id) and not Authored.DEFINITIONS.has(id) and not Narrative.DEFINITIONS.has(id) and not Narrative.MANUAL_TITLES.has(id) and _valid_generated(record.generated)
 	if id != record.definition or record.routine or not record.generated.is_empty():
 		return false
 	if record.sample:
@@ -75,7 +76,7 @@ func _valid_record(id: Variant, record: Variant, now: int) -> bool:
 			return record.source == SoftwareExamples.SOURCE and record.issued_at == record.received_at and record.valid_until == -1
 		return Examples.AUTHORED.has(id)
 	# Pre-existing local possession, distinct from remote receipts and samples.
-	if Narrative.is_starting_id(id):
+	if Narrative.is_starting_id(id) or id == WeatherPackage.ID:
 		return record.source == Narrative.STARTING_SOURCE and record.issued_at == record.received_at and record.valid_until == -1 and record.expires_at == -1
 	var definition := Authored.definition(id)
 	return not definition.is_empty() and record.source == definition.source and record.issued_at == definition.descriptor.issued_at and record.valid_until == -1 and record.expires_at == -1
@@ -196,6 +197,8 @@ func authored_metadata(id: String) -> Dictionary:
 func _authored_content(value: Dictionary) -> Dictionary:
 	if value.sample:
 		return _sample_definition(value.definition)
+	if value.definition == WeatherPackage.ID:
+		return WeatherPackage.definition()
 	if Narrative.is_starting_id(value.definition):
 		return Narrative.starting_definition(value.definition)
 	var definition := Authored.definition(value.definition)
@@ -208,11 +211,11 @@ func _authored_content(value: Dictionary) -> Dictionary:
 func provision_starting_library(now: int) -> int:
 	if not _records.is_empty() or now < 0:
 		return 0
-	var ids: Array = Narrative.STARTING_ENTERTAINMENT + Narrative.MANUAL_TITLES.keys()
+	var ids: Array = Narrative.STARTING_ENTERTAINMENT + Narrative.MANUAL_TITLES.keys() + [WeatherPackage.ID]
 	for id in ids:
 		var record := {"definition": id, "generated": {}, "source": Narrative.STARTING_SOURCE,
 			"issued_at": now, "received_at": now, "valid_until": -1, "expires_at": -1,
-			"read": Narrative.MANUAL_TITLES.has(id), "sample": false, "routine": false}
+			"read": Narrative.MANUAL_TITLES.has(id) or id == WeatherPackage.ID, "sample": false, "routine": false}
 		var stored := _store(id, record, now)
 		assert(stored, "Invalid starting library definition")
 	return ids.size()
@@ -246,6 +249,8 @@ func _manifest_for_record(id: String, record: Dictionary) -> Dictionary:
 		return {}
 	if record.sample:
 		return SoftwareExamples.manifest(id)
+	if id == WeatherPackage.ID:
+		return WeatherPackage.MANIFEST.duplicate(true)
 	return Authored.definition(id).get("software",{}).duplicate(true)
 
 # Absolute station time defines this deterministic local cycle; no UI

@@ -21,6 +21,7 @@ const Alerts = preload("res://simulation/station_alerts.gd")
 const Archive = preload("res://simulation/data/data_archive.gd")
 const Decoder = preload("res://simulation/data/record_decoder.gd")
 const Authored = preload("res://simulation/data/authored_documents.gd")
+const WeatherPackage = preload("res://simulation/data/weather_reporting_package.gd")
 const Electrical = preload("res://simulation/electrical/electrical_system.gd")
 const ElectricalDiagnostics = preload("res://simulation/electrical/electrical_diagnostics.gd")
 const Communications = preload("res://simulation/communications/communications_system.gd")
@@ -2473,7 +2474,13 @@ func _valid_remote_archive_boundary() -> bool:
 	var services := network.remote_services
 	if services.has_completed_receipts():
 		return false
+	if external_world.has_weather_installations() and not archive.contains(WeatherPackage.ID):
+		return false
 	for job in services.jobs.values():
+		# The accepted attempt retains the immutable package identity even if
+		# the operator clears RAM later; durable source possession must remain.
+		if job.request.kind == "UPLOAD" and not archive.contains(WeatherPackage.ID):
+			return false
 		if job.request.kind == "DOWNLOAD" and archive.contains(job.request.content):
 			return false
 	for id in Authored.DEFINITIONS:

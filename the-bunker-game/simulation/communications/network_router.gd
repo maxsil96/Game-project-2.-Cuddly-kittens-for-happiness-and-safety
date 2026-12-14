@@ -22,6 +22,7 @@ const Sweep = preload("res://simulation/communications/leo_strip_projection.gd")
 const LocalConfiguration = preload("res://simulation/communications/network_local_configuration.gd")
 const ConnectionRecords = preload("res://simulation/communications/network_connection_records.gd")
 const RemoteServices = preload("res://simulation/communications/remote_service_records.gd")
+const WeatherPackage = preload("res://simulation/data/weather_reporting_package.gd")
 const Profiler = preload("res://simulation/debug/simulation_profiler.gd")
 var profiler: Profiler
 var remote_services: RemoteServices
@@ -1625,6 +1626,8 @@ func _remote_best(request: Dictionary, free_only: bool) -> Dictionary:
 func request_remote(kind: String, target: String, content: String = "") -> Dictionary:
 	if not _directory.nodes.has(target):
 		return {"id": 0, "reason": "UNKNOWN NODE"}
+	if kind == "UPLOAD" and _directory.nodes[target].kind != WeatherPackage.TARGET_KIND:
+		return {"id": 0, "reason": "INCOMPATIBLE NODE CLASS"}
 	var reason := remote_services.request_rejection(kind, target, content)
 	if not reason.is_empty():
 		return {"id": 0, "reason": reason}
@@ -2478,6 +2481,14 @@ func restore_state(snapshot: Dictionary, now: int, links: Array[Dictionary], bin
 	candidate._bindings = bindings.duplicate(true)
 	if not candidate.remote_services.restore_state(snapshot.get("remote_services"), now, historical.nodes, candidate._directory.nodes):
 		return false
+	# Received installation ACKs must correspond to the actual committed
+	# remote owner, but an unacknowledged installation is also legitimate.
+	for target in candidate.remote_services.observations:
+		var ack: Dictionary = candidate.remote_services.observations[target].get("UPLOAD", {})
+		if not ack.is_empty():
+			var installed := _world.weather_installation(target)
+			if installed.is_empty() or installed.installed_at > ack.issued_at:
+				return false
 	if not candidate._valid_saved_state() or not candidate._valid_saved_control(bindings) or not candidate._valid_saved_chains(bindings):
 		return false
 	configuration = candidate.configuration
@@ -2670,6 +2681,10 @@ func _valid_saved_pending(uplink: Variant, transaction: Variant) -> bool:
 		request = job.request
 		if job.state != "ACTIVE" or request.kind != transaction.kind or request.target != transaction.target or job.queued_at > transaction.started_at or not RemoteServices.valid_reply(request, transaction.get("report"), _now, _world.repository_scope()):
 			return false
+		if request.kind == "UPLOAD" and not transaction.report.is_empty():
+			var installed := _world.weather_installation(request.target)
+			if installed.is_empty() or installed.installed_at > transaction.report.issued_at:
+				return false
 	elif not _valid_saved_report(transaction.get("report"), transaction.target, false, _directory.nodes):
 		return false
 	var evidence := _evidence(transaction.target, transaction.path)

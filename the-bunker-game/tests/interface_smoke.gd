@@ -9944,7 +9944,10 @@ func _test_software_bank() -> void:
 
 func _test_software_transfer() -> void:
 	var app = Scene.instantiate()
-	app.station_session = Session.new(TimingFixture.new())
+	# Exercise the commissioned four-radio instrument, not the legacy
+	# timing fixture whose CATALOGUE control belongs to the body.
+	var manifest: Dictionary = JSON.parse_string(FileAccess.get_file_as_string("res://simulation/communications/authored_network.json"))
+	app.station_session = Session.new(null, false, manifest)
 	app.station_session.set_physics_process(false)
 	root.add_child(app)
 	await process_frame
@@ -9996,7 +9999,8 @@ func _test_software_transfer() -> void:
 	var header_cells: Array[Rect2] = comms._context_header_cells(maxf(0.0,header_width-comms.CANVAS.x))
 	var catalogue_rect: Rect2 = comms._controls["catalogue/open"].get_rect()
 	check(header_cells.size() == 5 and header_cells[3].size.x == 146.0 and header_cells[3].end.x == header_cells[4].position.x,"UPLOAD RAM occupies its own field between EXCHANGES and DEL / DEMAND")
-	check(header_cells[4].end.x+5.0 <= catalogue_rect.position.x and not header_cells[3].intersects(catalogue_rect),"COMMS header register clears the actual CATALOGUE cap")
+	check(comms.authored_radios and comms._controls["catalogue/open"].get_parent() == comms._header_canvas,"Software transfer regression exercises the authored COMMS header")
+	check(header_cells[4].end.x+5.0 <= catalogue_rect.position.x and not header_cells[3].intersects(catalogue_rect),"COMMS header register clears the actual CATALOGUE cap: cells %s / cap %s" % [str(header_cells),str(catalogue_rect)])
 	for logical_width in [960.0,1067.0,1440.0]:
 		var cells: Array[Rect2] = comms._context_header_cells(logical_width-comms.CANVAS.x)
 		check(is_equal_approx(cells[4].end.x,logical_width-121.0) and cells[3].end.x == cells[4].position.x,"COMMS upload field and catalogue reserve remain disjoint at width %s" % logical_width)

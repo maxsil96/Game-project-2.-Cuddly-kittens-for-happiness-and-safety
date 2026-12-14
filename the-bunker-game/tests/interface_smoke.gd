@@ -230,6 +230,7 @@ func _run() -> void:
 	await _test_software_transfer()
 	await _test_data_narrative_preview()
 	await _test_data_presentation_retention()
+	await _test_generated_facility_grouping()
 	await _test_archive_media_playback()
 	await _test_data_scroll_retention()
 	await _test_data_archive_layout()
@@ -11232,4 +11233,87 @@ func _test_weather_debug() -> void:
 	check(restored.restore_candidate(cancelled).is_empty() and restored.export_state()==cancelled,"Cancelled debug plan restores exact idle state")
 	check(_press_config_button(app,"TRIGGER WEATHER") and weather.exposure_reading().plan.id=="weather.event/2","Repeat debug trigger receives new event identity")
 	app.queue_free()
+	await process_frame
+
+# Detached actual-index-shaped reports, intentionally received out of issue
+# order. Exercise only presentation, never fabricate a station receipt.
+func _facility_fixture(source: String, id: String, caption: String, issue: int, received: int) -> Dictionary:
+	return {"id":id,"title":source+" / "+caption,"category":"ENVIRONMENTAL",
+		"source":source,"issued_at":issue,"received_at":received,"valid_until":issue+360,
+		"expires_at":-1,"authored":false,"definition":"","size":512,
+		"routine":true,"sample":false,"read":false}
+
+func _facility_ids(view: DataAlignmentPage) -> Array[String]:
+	var result: Array[String] = []
+	for record in view._generated_projection:
+		result.append(record.id)
+	return result
+
+func _test_generated_facility_grouping() -> void:
+	var shell := Shell.new()
+	root.add_child(shell)
+	shell.size=Vector2(1024,600)
+	var view := DataAlignmentPage.new("amber")
+	shell.content.add_child(view)
+	await process_frame
+	var old_id := "weather.event-report/weather.event/1/WX-02/EARLY"
+	var newest_id := "weather.event-report/weather.event/2/WX-02/LEADING"
+	var other_id := "weather.event-report/weather.event/2/WX-03/EARLY"
+	var records: Array[Dictionary] = [
+		_facility_fixture("WX-02",old_id,"EARLY WEATHER",100,500),
+		_facility_fixture("WX-02","routine.02","ROUTINE WEATHER",60,200),
+		_facility_fixture("WX-03",other_id,"EARLY WEATHER",250,260),
+		_facility_fixture("WX-02",newest_id,"LEADING WEATHER",300,310)]
+	var original := records.duplicate(true)
+	var opened: Array[String] = []
+	view.open_requested.connect(func(id: String) -> void: opened.append(id))
+	view.refresh(records,1)
+	await process_frame
+	check(view._generated.size()==4 and _facility_ids(view)==[newest_id,other_id],"Collapsed register displays one newest-issued report per facility even after a delayed older receipt")
+	check(view._generated_summary.text=="02 FACILITIES / 04 REPORTS","Register counts facilities and all retained reports separately")
+	var head: Dictionary = view._generated_rows[0].get_meta("generated_display",{})
+	check(head.get("facility")=="WX-02" and head.get("detail")=="LEADING WEATHER / E2","Prominent source identity and received event identity on latest report")
+	var arrow := view._generated_arrows[0]
+	check(arrow.visible and not arrow.disabled and not view._generated_arrows[1].visible and view._generated_rows[0].get_global_rect().encloses(arrow.get_global_rect()),"Only facility with history has a bounded independent arrow")
+	var initial_geometry := _data_fixed_geometry(view,shell)
+	_comms_click(arrow.get_global_rect().get_center())
+	await process_frame
+	check(_facility_ids(view)==[newest_id,old_id,"routine.02",other_id] and opened.is_empty(),"Pointer arrow expands descending issue history without opening or reading")
+	_check_data_fixed_geometry(view,shell,initial_geometry,"Facility expansion retains bounded archive geometry")
+	_comms_click(view._generated_rows[1].get_global_rect().get_center())
+	check(opened==[old_id],"Indented history report opens exact older identity on a single click")
+	check(records==original,"Grouping and pointer navigation never mutate detached record contents")
+	var position := view.position()
+	check(position.expanded_facilities.has("WX-02"),"Facility expansion survives workspace reconstruction")
+	var reader := DataAlignmentPage.new("amber",position,old_id)
+	shell.content.remove_child(view)
+	view.free()
+	shell.content.add_child(reader)
+	var payload := records[0].duplicate(true)
+	payload["body"]=""
+	payload["fields"]={"EVENT":"weather.event/1"}
+	reader.refresh(records,1,payload)
+	await process_frame
+	check(reader.viewer_id==old_id and _facility_ids(reader)==[newest_id,old_id,"routine.02",other_id],"Reconstructed reader retains exact historical selection and expansion")
+	_comms_click(reader._generated_arrows[0].get_global_rect().get_center())
+	check(_facility_ids(reader)==[newest_id,other_id] and reader.viewer_id==old_id,"Collapsing history does not silently substitute latest report in open reader")
+	# Held arrow must not operate a different head or membership after
+	# an archive publication, even if the source remains identical.
+	reader._generated_arrows[0].button_down.emit()
+	var revised: Array[Dictionary] = records.duplicate(true)
+	var next_id := "weather.event-report/weather.event/2/WX-02/CLEARANCE"
+	revised.append(_facility_fixture("WX-02",next_id,"CLEARANCE WEATHER",400,510))
+	reader.refresh(revised,2,payload)
+	reader._generated_arrows[0].button_up.emit()
+	reader._generated_arrows[0].pressed.emit()
+	check(_facility_ids(reader)==[next_id,other_id] and reader.viewer_id==old_id,"New receipt replaces heading but held arrow cannot expand a changed binding")
+	_tap_button_signals(reader._generated_arrows[0])
+	check(_facility_ids(reader)==[next_id,newest_id,old_id,"routine.02",other_id],"Newer issue enters head while all retained history stays reachable")
+	var expanded: Array[Dictionary] = revised.duplicate(true)
+	for i in range(8):
+		var source := "WX-X%02d"%i
+		expanded.append(_facility_fixture(source,"fixture.group.%d"%i,"ROUTINE WEATHER",20-i,20-i))
+	reader.refresh(expanded,3,payload)
+	check(not reader._generated_next.disabled and reader._generated_projection.size()==13,"Expanded report rows participate in existing bounded pagination")
+	shell.queue_free()
 	await process_frame

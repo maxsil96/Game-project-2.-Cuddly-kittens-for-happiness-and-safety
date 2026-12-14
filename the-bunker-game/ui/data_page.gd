@@ -1198,12 +1198,13 @@ func _rebuild_generated_projection() -> void:
 			var report: Dictionary = group[i]
 			_facility_heads[report.id]=head.id
 			_facility_row_meta[report.id]={"history":i>0,"count":group.size()}
-	# Preserve the original received ordering for standalone documents;
-	# facility headings are ordered by the issue time of their latest report.
-	heads.sort_custom(func(a: Dictionary,b: Dictionary) -> bool:
-		var at: int = _report_time(a) if _facility_heads.has(a.id) else int(a.received_at)
-		var bt: int = _report_time(b) if _facility_heads.has(b.id) else int(b.received_at)
-		return at>bt if at!=bt else (a.received_at>b.received_at if a.received_at!=b.received_at else a.id<b.id))
+	# Preserve the existing standalone order if there are no live groups.
+	# Otherwise facility heads are ordered by their latest issue time.
+	if not _facility_records.is_empty():
+		heads.sort_custom(func(a: Dictionary,b: Dictionary) -> bool:
+			var at: int = _report_time(a) if _facility_heads.has(a.id) else int(a.received_at)
+			var bt: int = _report_time(b) if _facility_heads.has(b.id) else int(b.received_at)
+			return at>bt if at!=bt else (a.received_at>b.received_at if a.received_at!=b.received_at else a.id<b.id))
 	for source in _expanded_facilities.keys():
 		if not _facility_records.has(source) or _facility_records[source].size()<2:
 			_expanded_facilities.erase(source)

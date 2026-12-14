@@ -9987,6 +9987,19 @@ func _test_software_transfer() -> void:
 	# the DATA workspace is absent. Staging is not a network command.
 	app._dispatch(2)
 	check(app.page == "communications" and app._communications._upload_status[0] == "COPYING","COMMS reports actual copying, not staged")
+	# The CATALOGUE cap is a separate native control, not unused header
+	# space. Validate actual local geometry and the shared cell plan.
+	await process_frame
+	await process_frame
+	var comms = app._communications
+	var header_width: float = comms._header_canvas.size.x
+	var header_cells: Array[Rect2] = comms._context_header_cells(maxf(0.0,header_width-comms.CANVAS.x))
+	var catalogue_rect: Rect2 = comms._controls["catalogue/open"].get_rect()
+	check(header_cells.size() == 5 and header_cells[3].size.x == 146.0 and header_cells[3].end.x == header_cells[4].position.x,"UPLOAD RAM occupies its own field between EXCHANGES and DEL / DEMAND")
+	check(header_cells[4].end.x+5.0 <= catalogue_rect.position.x and not header_cells[3].intersects(catalogue_rect),"COMMS header register clears the actual CATALOGUE cap")
+	for logical_width in [960.0,1067.0,1440.0]:
+		var cells: Array[Rect2] = comms._context_header_cells(logical_width-comms.CANVAS.x)
+		check(is_equal_approx(cells[4].end.x,logical_width-121.0) and cells[3].end.x == cells[4].position.x,"COMMS upload field and catalogue reserve remain disjoint at width %s" % logical_width)
 	var copying: Array = app._communications._upload_status.duplicate()
 	app.station_session.advance(1.0)
 	check(app._communications._upload_status == copying,"Elapsed-only copy publication leaves COMMS status unchanged")

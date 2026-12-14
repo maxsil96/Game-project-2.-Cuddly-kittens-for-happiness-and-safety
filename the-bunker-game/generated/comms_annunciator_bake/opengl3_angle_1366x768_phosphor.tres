@@ -15,7 +15,7 @@ metadata/sources = {
 "res://tests/comms_annunciator_bake_probe.gd": "6f08cdd99ffb78611c01e73f4f718146a96b481d8a1a8c93444d7936ea598058",
 "res://tests/comms_annunciator_cells_probe.gd": "ce3ec381ff93fe1e1819a967aa28421444e49169f1d3eea3577ef21f2d2c7163",
 "res://ui/comms_asset_geometry.gd": "c2fa1cdd5956696aeb5cd716cb5dd73982f8d2d48fa119df007da691f0196726",
-"res://ui/communications_overview.gd": "587b7e5aa3df36b973ec80da1889fa0b1b2e17e4c3de719c515b6c76d580d429",
+"res://ui/communications_overview.gd": "daac7658fed88caf303e4bbd36b03720ebcdfb043f6636392ae5bf8001715494",
 "res://ui/communications_page.gd": "527f763df7475608575975ca27e2f6212a58e7640b0c92fa1a138b631e47fee9",
 "res://ui/instrumentation/comms_annunciator_profile.gd": "347775eedc35b704c7407525a422bd7ca1858dc5f21bc7db14de6870a9f7e6c2",
 "res://ui/instrumentation/comms_static_profile.gd": "6f07f66fde47ec7e5dd88cf4da43f00413f833b87c58116993cfa2bb8c4ace52",

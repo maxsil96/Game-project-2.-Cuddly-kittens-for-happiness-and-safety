@@ -2566,19 +2566,36 @@ func _draw_header() -> void:
 	if capture != null:
 		capture.end_scope()
 
+# The 649-unit register ends six units before the fixed CATALOGUE
+# cap at every chrome width. Reuse the former station-condition lane.
+func _context_header_cells(shift: float) -> Array[Rect2]:
+	var cells: Array[Rect2] = []
+	var x := 190.0+shift
+	for width in [127.0,175.0,76.0,146.0,125.0]:
+		cells.append(Rect2(x,1,width,34))
+		x += width
+	return cells
+
 func _draw_context_header(values: Array, shift: float) -> void:
-	var ready: String = values[0]
 	var linked: String = values[1]
 	var free: String = values[2]
-	var captions := ["STATION CONDITION","SESSION / NET","SELECTED CONTACT / PRED","EXCHANGES","DEL / DEMAND"]
-	var readings := [ready,linked.replace(" LINKED"," LINK")+" / "+free,values[3],values[5],values[6]]
-	var widths := [146.0,127.0,175.0,76.0,125.0]
-	var x := 190.0+shift
+	var status: Array = values[10]
+	var captions := ["SESSION / NET","SELECTED CONTACT / PRED","EXCHANGES","UPLOAD RAM","DEL / DEMAND"]
+	var readings := [linked.replace(" LINKED"," LINK")+" / "+free,values[3],values[5],UploadStatus.caption(status),values[6]]
+	var cells := _context_header_cells(shift)
 	for i in range(captions.size()):
-		var width: float = widths[i]
+		var cell: Rect2 = cells[i]
+		var x := cell.position.x
+		var width := cell.size.x
 		_header_canvas.draw_line(Vector2(x,1),Vector2(x,35),_ink("border"))
 		_header_text(Vector2(x+5,12),captions[i],9,"muted")
-		if i == 4:
+		if i == 3:
+			var lens := Rect2(cell.end.x-15,4,8,8)
+			_header_canvas.draw_rect(lens,_ink("border"))
+			_header_canvas.draw_rect(lens.grow(-1),_ink("accent" if status[0] == "STAGED" else "background"))
+			RecessPaint.draw_recess(_header_canvas,Rect2(x+5,16,width-10,18),palette_id,1.0)
+			_header_readout(15,Vector2(x+9,28),readings[i],10,status[2],width-18,HORIZONTAL_ALIGNMENT_LEFT)
+		elif i == 4:
 			var retained := _header_display(6,readings[i],_header_value_role(6,readings[i],bool(values[8])),width-10.0)
 			var at := Vector2(x+5,16)
 			if not retained.display.is_empty():
@@ -2587,20 +2604,8 @@ func _draw_context_header(values: Array, shift: float) -> void:
 				RecessPaint.draw_recess(_header_canvas,window,palette_id,1.0)
 			_draw_header_display(6,at,readings[i],_header_value_role(6,readings[i],bool(values[8])),width-10.0,false)
 		else:
-			var role := "warning" if i == 0 and not ready.begins_with("%d/%d" % [_devices.size(),_devices.size()]) else ("muted" if readings[i] in ["--","NO SELECTION","NO TARGET"] else "text_bright")
+			var role := "muted" if readings[i] in ["--","NO SELECTION","NO TARGET"] else "text_bright"
 			_header_readout(10+i,Vector2(x+5,28),readings[i],11,role,width-10.0,HORIZONTAL_ALIGNMENT_LEFT)
-		x += width
-	# Use the remaining 121 logical units rather than shifting established
-	# header instruments. The dedicated ready lens never implies an RF link.
-	var status: Array = values[10]
-	var ram_width := CANVAS.x + shift - x
-	_header_canvas.draw_line(Vector2(x,1),Vector2(x,35),_ink("border"))
-	_header_text(Vector2(x+5,12),"UPLOAD RAM",9,"muted")
-	var lens := Rect2(x+ram_width-15,4,8,8)
-	_header_canvas.draw_rect(lens,_ink("border"))
-	_header_canvas.draw_rect(lens.grow(-1),_ink("accent" if status[0] == "STAGED" else "background"))
-	RecessPaint.draw_recess(_header_canvas,Rect2(x+5,16,ram_width-10,18),palette_id,1.0)
-	_header_readout(15,Vector2(x+9,28),UploadStatus.caption(status),10,status[2],ram_width-18,HORIZONTAL_ALIGNMENT_LEFT)
 	_header_canvas.draw_line(Vector2(0,37),Vector2(CANVAS.x+shift,37),_ink("border"))
 
 # The container and all drawing children ignore input; native controls and

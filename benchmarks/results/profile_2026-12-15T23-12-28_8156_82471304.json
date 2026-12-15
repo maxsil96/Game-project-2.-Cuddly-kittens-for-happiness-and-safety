@@ -1,0 +1,1423 @@
+{
+	"case": "shared_instruments",
+	"comparisons": [
+		{
+			"active_frames": 301,
+			"active_gaps": {
+				"count": 301,
+				"max_us": 30371,
+				"mean_us": 16640.073089701,
+				"p50_us": 16445,
+				"p95_us": 18687,
+				"p99_us": 28933
+			},
+			"active_us": 5008662,
+			"advanced_seconds": 5,
+			"backing_mode": "A",
+			"canvas_samples": 20,
+			"child_draws_mean": 0.0,
+			"dirty_gaps": {
+				"count": 0
+			},
+			"drawn_frames": 301,
+			"end_digest": "ab704dbf64c6172c19974d9683f7c73af25e2967be5d015da75a2e8993bed68f",
+			"fault_frames": 0,
+			"fault_transitions": 0,
+			"final_backing": {
+				"attached": false,
+				"replaying": false,
+				"requested": false
+			},
+			"following_gaps": {
+				"count": 0
+			},
+			"frames": 301,
+			"frozen": false,
+			"hit_gaps": {
+				"count": 0
+			},
+			"initial_backing": {
+				"attached": false,
+				"replaying": false,
+				"requested": false
+			},
+			"max_gap_us": 30371,
+			"mean_fps": 60.0958898803712,
+			"mean_gap_us": 16640.073089701,
+			"moving_frames": 300,
+			"native_gaps": {
+				"count": 301,
+				"max_us": 30371,
+				"mean_us": 16640.073089701,
+				"p50_us": 16445,
+				"p95_us": 18687,
+				"p99_us": 28933
+			},
+			"p50_us": 16445,
+			"p95_us": 18687,
+			"p99_us": 28933,
+			"page": "electrical",
+			"particle_max": 34,
+			"physics_free_running": true,
+			"production_end": {
+				"shell": {
+					"baked": 12,
+					"counts": {
+						"baked": 12
+					},
+					"requested": true,
+					"total": 12
+				},
+				"valid": true
+			},
+			"production_start": {
+				"shell": {
+					"baked": 12,
+					"counts": {
+						"baked": 12
+					},
+					"requested": true,
+					"total": 12
+				},
+				"valid": true
+			},
+			"publications": 5,
+			"rate": 1,
+			"refresh_submissions": 0,
+			"repeat": 1,
+			"replay_frames": 0,
+			"root_draws_mean": 263.0,
+			"sample_end_unix_seconds": 1797376292.957,
+			"sample_start_unix_seconds": 1797376287.948,
+			"sample_us": 5000000,
+			"start_digest": "7461c8934d385cf6b9b09a20e51de027109ee7e6130b6131e1bbd8387a5c8c34",
+			"texture_after": 49467971,
+			"texture_before": 49467971,
+			"wall_us": 5008662,
+			"whole_draws_mean": 263.0,
+			"workload": "healthy1"
+		},
+		{
+			"active_frames": 273,
+			"active_gaps": {
+				"count": 273,
+				"max_us": 55680,
+				"mean_us": 18350.8095238095,
+				"p50_us": 16999,
+				"p95_us": 30282,
+				"p99_us": 38688
+			},
+			"active_us": 5009771,
+			"advanced_seconds": 25,
+			"backing_mode": "A",
+			"canvas_samples": 18,
+			"child_draws_mean": 0.0,
+			"dirty_gaps": {
+				"count": 0
+			},
+			"drawn_frames": 273,
+			"end_digest": "a439b774cfb855d5578003306e75751d5ae2294354caac92296025929ab8fbf0",
+			"fault_frames": 273,
+			"fault_transitions": 10,
+			"final_backing": {
+				"attached": false,
+				"replaying": false,
+				"requested": false
+			},
+			"following_gaps": {
+				"count": 0
+			},
+			"frames": 273,
+			"frozen": false,
+			"hit_gaps": {
+				"count": 0
+			},
+			"initial_backing": {
+				"attached": false,
+				"replaying": false,
+				"requested": false
+			},
+			"max_gap_us": 55680,
+			"mean_fps": 54.4935087851321,
+			"mean_gap_us": 18350.8095238095,
+			"moving_frames": 272,
+			"native_gaps": {
+				"count": 273,
+				"max_us": 55680,
+				"mean_us": 18350.8095238095,
+				"p50_us": 16999,
+				"p95_us": 30282,
+				"p99_us": 38688
+			},
+			"p50_us": 16999,
+			"p95_us": 30282,
+			"p99_us": 38688,
+			"page": "electrical",
+			"particle_max": 41,
+			"physics_free_running": true,
+			"production_end": {
+				"shell": {
+					"baked": 12,
+					"counts": {
+						"baked": 12
+					},
+					"requested": true,
+					"total": 12
+				},
+				"valid": true
+			},
+			"production_start": {
+				"shell": {
+					"baked": 12,
+					"counts": {
+						"baked": 12
+					},
+					"requested": true,
+					"total": 12
+				},
+				"valid": true
+			},
+			"publications": 25,
+			"rate": 5,
+			"refresh_submissions": 0,
+			"repeat": 1,
+			"replay_frames": 0,
+			"root_draws_mean": 270.0,
+			"sample_end_unix_seconds": 1797376299.324,
+			"sample_start_unix_seconds": 1797376294.314,
+			"sample_us": 5000000,
+			"start_digest": "01493e6c232becf025a10c538537244a909a6c5a317b04487359937cf4d37110",
+			"texture_after": 49467971,
+			"texture_before": 49467971,
+			"wall_us": 5009771,
+			"whole_draws_mean": 270.0,
+			"workload": "fault5"
+		},
+		{
+			"active_frames": 376,
+			"active_gaps": {
+				"count": 376,
+				"max_us": 26467,
+				"mean_us": 13310.6037234043,
+				"p50_us": 13039,
+				"p95_us": 16282,
+				"p99_us": 24612
+			},
+			"active_us": 5004787,
+			"advanced_seconds": 5,
+			"backing_mode": "C",
+			"canvas_samples": 25,
+			"child_draws_mean": 0.0,
+			"dirty_gaps": {
+				"count": 0
+			},
+			"drawn_frames": 376,
+			"end_digest": "ab704dbf64c6172c19974d9683f7c73af25e2967be5d015da75a2e8993bed68f",
+			"fault_frames": 0,
+			"fault_transitions": 0,
+			"final_backing": {
+				"attached": true,
+				"attempts": 1,
+				"confirmed": 1,
+				"fallbacks": 0,
+				"generation": 1,
+				"hits": 379,
+				"instrument": "electrical",
+				"lease": 2,
+				"pending": -1,
+				"policy_reason": "attached",
+				"reason": "resident",
+				"replaying": true,
+				"requested": true,
+				"requests": 1,
+				"resident": 1,
+				"size": "(1366, 768)",
+				"source_items": 6,
+				"waiting": false
+			},
+			"following_gaps": {
+				"count": 0
+			},
+			"frames": 376,
+			"frozen": false,
+			"hit_gaps": {
+				"count": 375,
+				"max_us": 26467,
+				"mean_us": 13345.176,
+				"p50_us": 13040,
+				"p95_us": 16282,
+				"p99_us": 24612
+			},
+			"initial_backing": {
+				"attached": true,
+				"attempts": 1,
+				"confirmed": 1,
+				"fallbacks": 0,
+				"generation": 1,
+				"hits": 4,
+				"instrument": "electrical",
+				"lease": 2,
+				"pending": -1,
+				"policy_reason": "attached",
+				"reason": "resident",
+				"replaying": true,
+				"requested": true,
+				"requests": 1,
+				"resident": 1,
+				"size": "(1366, 768)",
+				"source_items": 6,
+				"waiting": false
+			},
+			"max_gap_us": 26467,
+			"mean_fps": 75.1280723835,
+			"mean_gap_us": 13310.6037234043,
+			"moving_frames": 375,
+			"native_gaps": {
+				"count": 1,
+				"max_us": 346,
+				"mean_us": 346.0,
+				"p50_us": 346,
+				"p95_us": 346,
+				"p99_us": 346
+			},
+			"p50_us": 13039,
+			"p95_us": 16282,
+			"p99_us": 24612,
+			"page": "electrical",
+			"particle_max": 34,
+			"physics_free_running": true,
+			"production_end": {
+				"shell": {
+					"baked": 12,
+					"counts": {
+						"baked": 12
+					},
+					"requested": true,
+					"total": 12
+				},
+				"valid": true
+			},
+			"production_start": {
+				"shell": {
+					"baked": 12,
+					"counts": {
+						"baked": 12
+					},
+					"requested": true,
+					"total": 12
+				},
+				"valid": true
+			},
+			"publications": 5,
+			"rate": 1,
+			"refresh_submissions": 0,
+			"repeat": 1,
+			"replay_frames": 375,
+			"root_draws_mean": 191.0,
+			"sample_end_unix_seconds": 1797376305.682,
+			"sample_start_unix_seconds": 1797376300.676,
+			"sample_us": 5000000,
+			"start_digest": "7461c8934d385cf6b9b09a20e51de027109ee7e6130b6131e1bbd8387a5c8c34",
+			"texture_after": 57860675,
+			"texture_before": 57860675,
+			"wall_us": 5004787,
+			"whole_draws_mean": 191.0,
+			"workload": "healthy1"
+		},
+		{
+			"active_frames": 337,
+			"active_gaps": {
+				"count": 337,
+				"max_us": 51846,
+				"mean_us": 14876.7002967359,
+				"p50_us": 13660,
+				"p95_us": 26458,
+				"p99_us": 36331
+			},
+			"active_us": 5013448,
+			"advanced_seconds": 25,
+			"backing_mode": "C",
+			"canvas_samples": 22,
+			"child_draws_mean": 0.0,
+			"dirty_gaps": {
+				"count": 1,
+				"max_us": 45231,
+				"mean_us": 45231.0,
+				"p50_us": 45231,
+				"p95_us": 45231,
+				"p99_us": 45231
+			},
+			"drawn_frames": 337,
+			"end_digest": "a439b774cfb855d5578003306e75751d5ae2294354caac92296025929ab8fbf0",
+			"fault_frames": 337,
+			"fault_transitions": 10,
+			"final_backing": {
+				"attached": true,
+				"attempts": 2,
+				"confirmed": 2,
+				"fallbacks": 0,
+				"generation": 3,
+				"hits": 339,
+				"instrument": "electrical",
+				"lease": 8,
+				"pending": -1,
+				"policy_reason": "attached",
+				"reason": "resident",
+				"replaying": true,
+				"requested": true,
+				"requests": 2,
+				"resident": 3,
+				"size": "(1366, 768)",
+				"source_items": 6,
+				"waiting": false
+			},
+			"following_gaps": {
+				"count": 1,
+				"max_us": 14055,
+				"mean_us": 14055.0,
+				"p50_us": 14055,
+				"p95_us": 14055,
+				"p99_us": 14055
+			},
+			"frames": 337,
+			"frozen": false,
+			"hit_gaps": {
+				"count": 334,
+				"max_us": 51846,
+				"mean_us": 14831.9131736527,
+				"p50_us": 13658,
+				"p95_us": 26170,
+				"p99_us": 28723
+			},
+			"initial_backing": {
+				"attached": true,
+				"attempts": 2,
+				"confirmed": 1,
+				"fallbacks": 0,
+				"generation": 1,
+				"hits": 4,
+				"instrument": "electrical",
+				"lease": 8,
+				"pending": -1,
+				"policy_reason": "attached",
+				"reason": "resident",
+				"replaying": true,
+				"requested": true,
+				"requests": 1,
+				"resident": 1,
+				"size": "(1366, 768)",
+				"source_items": 6,
+				"waiting": false
+			},
+			"max_gap_us": 51846,
+			"mean_fps": 67.2192072202604,
+			"mean_gap_us": 14876.7002967359,
+			"moving_frames": 336,
+			"native_gaps": {
+				"count": 1,
+				"max_us": 303,
+				"mean_us": 303.0,
+				"p50_us": 303,
+				"p95_us": 303,
+				"p99_us": 303
+			},
+			"p50_us": 13660,
+			"p95_us": 26458,
+			"p99_us": 36331,
+			"page": "electrical",
+			"particle_max": 41,
+			"physics_free_running": true,
+			"production_end": {
+				"shell": {
+					"baked": 12,
+					"counts": {
+						"baked": 12
+					},
+					"requested": true,
+					"total": 12
+				},
+				"valid": true
+			},
+			"production_start": {
+				"shell": {
+					"baked": 12,
+					"counts": {
+						"baked": 12
+					},
+					"requested": true,
+					"total": 12
+				},
+				"valid": true
+			},
+			"publications": 25,
+			"rate": 5,
+			"refresh_submissions": 1,
+			"repeat": 1,
+			"replay_frames": 335,
+			"root_draws_mean": 196.0,
+			"sample_end_unix_seconds": 1797376312.094,
+			"sample_start_unix_seconds": 1797376307.081,
+			"sample_us": 5000000,
+			"start_digest": "01493e6c232becf025a10c538537244a909a6c5a317b04487359937cf4d37110",
+			"texture_after": 57860675,
+			"texture_before": 57860675,
+			"wall_us": 5013448,
+			"whole_draws_mean": 196.0,
+			"workload": "fault5"
+		},
+		{
+			"active_frames": 328,
+			"active_gaps": {
+				"count": 328,
+				"max_us": 56049,
+				"mean_us": 15260.0609756098,
+				"p50_us": 13652,
+				"p95_us": 32469,
+				"p99_us": 36233
+			},
+			"active_us": 5005300,
+			"advanced_seconds": 25,
+			"backing_mode": "C",
+			"canvas_samples": 21,
+			"child_draws_mean": 0.0,
+			"dirty_gaps": {
+				"count": 1,
+				"max_us": 42321,
+				"mean_us": 42321.0,
+				"p50_us": 42321,
+				"p95_us": 42321,
+				"p99_us": 42321
+			},
+			"drawn_frames": 328,
+			"end_digest": "a439b774cfb855d5578003306e75751d5ae2294354caac92296025929ab8fbf0",
+			"fault_frames": 328,
+			"fault_transitions": 10,
+			"final_backing": {
+				"attached": true,
+				"attempts": 3,
+				"confirmed": 2,
+				"fallbacks": 0,
+				"generation": 3,
+				"hits": 330,
+				"instrument": "electrical",
+				"lease": 14,
+				"pending": -1,
+				"policy_reason": "attached",
+				"reason": "resident",
+				"replaying": true,
+				"requested": true,
+				"requests": 2,
+				"resident": 3,
+				"size": "(1366, 768)",
+				"source_items": 6,
+				"waiting": false
+			},
+			"following_gaps": {
+				"count": 1,
+				"max_us": 12157,
+				"mean_us": 12157.0,
+				"p50_us": 12157,
+				"p95_us": 12157,
+				"p99_us": 12157
+			},
+			"frames": 328,
+			"frozen": false,
+			"hit_gaps": {
+				"count": 325,
+				"max_us": 56049,
+				"mean_us": 15232.1661538462,
+				"p50_us": 13658,
+				"p95_us": 32283,
+				"p99_us": 36206
+			},
+			"initial_backing": {
+				"attached": true,
+				"attempts": 3,
+				"confirmed": 1,
+				"fallbacks": 0,
+				"generation": 1,
+				"hits": 4,
+				"instrument": "electrical",
+				"lease": 14,
+				"pending": -1,
+				"policy_reason": "attached",
+				"reason": "resident",
+				"replaying": true,
+				"requested": true,
+				"requests": 1,
+				"resident": 1,
+				"size": "(1366, 768)",
+				"source_items": 6,
+				"waiting": false
+			},
+			"max_gap_us": 56049,
+			"mean_fps": 65.5305376301121,
+			"mean_gap_us": 15260.0609756098,
+			"moving_frames": 327,
+			"native_gaps": {
+				"count": 1,
+				"max_us": 368,
+				"mean_us": 368.0,
+				"p50_us": 368,
+				"p95_us": 368,
+				"p99_us": 368
+			},
+			"p50_us": 13652,
+			"p95_us": 32469,
+			"p99_us": 36233,
+			"page": "electrical",
+			"particle_max": 41,
+			"physics_free_running": true,
+			"production_end": {
+				"shell": {
+					"baked": 12,
+					"counts": {
+						"baked": 12
+					},
+					"requested": true,
+					"total": 12
+				},
+				"valid": true
+			},
+			"production_start": {
+				"shell": {
+					"baked": 12,
+					"counts": {
+						"baked": 12
+					},
+					"requested": true,
+					"total": 12
+				},
+				"valid": true
+			},
+			"publications": 25,
+			"rate": 5,
+			"refresh_submissions": 1,
+			"repeat": 2,
+			"replay_frames": 326,
+			"root_draws_mean": 196.0,
+			"sample_end_unix_seconds": 1797376318.477,
+			"sample_start_unix_seconds": 1797376313.471,
+			"sample_us": 5000000,
+			"start_digest": "01493e6c232becf025a10c538537244a909a6c5a317b04487359937cf4d37110",
+			"texture_after": 57860675,
+			"texture_before": 57860675,
+			"wall_us": 5005300,
+			"whole_draws_mean": 196.0,
+			"workload": "fault5"
+		},
+		{
+			"active_frames": 376,
+			"active_gaps": {
+				"count": 376,
+				"max_us": 26724,
+				"mean_us": 13318.6090425532,
+				"p50_us": 13157,
+				"p95_us": 14975,
+				"p99_us": 24521
+			},
+			"active_us": 5007797,
+			"advanced_seconds": 5,
+			"backing_mode": "C",
+			"canvas_samples": 25,
+			"child_draws_mean": 0.0,
+			"dirty_gaps": {
+				"count": 0
+			},
+			"drawn_frames": 376,
+			"end_digest": "1826060a980cea5fc92e23f4247b8255ec88f64f77212a5b347403591690818a",
+			"fault_frames": 0,
+			"fault_transitions": 0,
+			"final_backing": {
+				"attached": true,
+				"attempts": 4,
+				"confirmed": 1,
+				"fallbacks": 0,
+				"generation": 1,
+				"hits": 379,
+				"instrument": "electrical",
+				"lease": 20,
+				"pending": -1,
+				"policy_reason": "attached",
+				"reason": "resident",
+				"replaying": true,
+				"requested": true,
+				"requests": 1,
+				"resident": 1,
+				"size": "(1366, 768)",
+				"source_items": 6,
+				"waiting": false
+			},
+			"following_gaps": {
+				"count": 0
+			},
+			"frames": 376,
+			"frozen": false,
+			"hit_gaps": {
+				"count": 375,
+				"max_us": 26724,
+				"mean_us": 13353.1306666667,
+				"p50_us": 13157,
+				"p95_us": 14975,
+				"p99_us": 24521
+			},
+			"initial_backing": {
+				"attached": true,
+				"attempts": 4,
+				"confirmed": 1,
+				"fallbacks": 0,
+				"generation": 1,
+				"hits": 4,
+				"instrument": "electrical",
+				"lease": 20,
+				"pending": -1,
+				"policy_reason": "attached",
+				"reason": "resident",
+				"replaying": true,
+				"requested": true,
+				"requests": 1,
+				"resident": 1,
+				"size": "(1366, 768)",
+				"source_items": 6,
+				"waiting": false
+			},
+			"max_gap_us": 26724,
+			"mean_fps": 75.0829157012555,
+			"mean_gap_us": 13318.6090425532,
+			"moving_frames": 375,
+			"native_gaps": {
+				"count": 1,
+				"max_us": 373,
+				"mean_us": 373.0,
+				"p50_us": 373,
+				"p95_us": 373,
+				"p99_us": 373
+			},
+			"p50_us": 13157,
+			"p95_us": 14975,
+			"p99_us": 24521,
+			"page": "electrical",
+			"particle_max": 34,
+			"physics_free_running": true,
+			"production_end": {
+				"shell": {
+					"baked": 12,
+					"counts": {
+						"baked": 12
+					},
+					"requested": true,
+					"total": 12
+				},
+				"valid": true
+			},
+			"production_start": {
+				"shell": {
+					"baked": 12,
+					"counts": {
+						"baked": 12
+					},
+					"requested": true,
+					"total": 12
+				},
+				"valid": true
+			},
+			"publications": 5,
+			"rate": 1,
+			"refresh_submissions": 0,
+			"repeat": 2,
+			"replay_frames": 375,
+			"root_draws_mean": 191.0,
+			"sample_end_unix_seconds": 1797376324.797,
+			"sample_start_unix_seconds": 1797376319.788,
+			"sample_us": 5000000,
+			"start_digest": "7461c8934d385cf6b9b09a20e51de027109ee7e6130b6131e1bbd8387a5c8c34",
+			"texture_after": 57860675,
+			"texture_before": 57860675,
+			"wall_us": 5007797,
+			"whole_draws_mean": 191.0,
+			"workload": "healthy1"
+		},
+		{
+			"active_frames": 274,
+			"active_gaps": {
+				"count": 274,
+				"max_us": 51958,
+				"mean_us": 18271.3321167883,
+				"p50_us": 17052,
+				"p95_us": 29726,
+				"p99_us": 37104
+			},
+			"active_us": 5006345,
+			"advanced_seconds": 25,
+			"backing_mode": "A",
+			"canvas_samples": 18,
+			"child_draws_mean": 0.0,
+			"dirty_gaps": {
+				"count": 0
+			},
+			"drawn_frames": 274,
+			"end_digest": "7352d1b2ac9c2cd0b388e26f54f0cbca14717c2934b510593cb1a4a3541172e7",
+			"fault_frames": 274,
+			"fault_transitions": 10,
+			"final_backing": {
+				"attached": false,
+				"attempts": 4,
+				"confirmed": 1,
+				"fallbacks": 0,
+				"generation": 1,
+				"hits": 379,
+				"instrument": "",
+				"lease": 24,
+				"pending": -1,
+				"policy_reason": "page departure",
+				"reason": "page departure",
+				"replaying": false,
+				"requested": false,
+				"requests": 1,
+				"resident": -1,
+				"size": "(0, 0)",
+				"source_items": 0,
+				"waiting": false
+			},
+			"following_gaps": {
+				"count": 0
+			},
+			"frames": 274,
+			"frozen": false,
+			"hit_gaps": {
+				"count": 0
+			},
+			"initial_backing": {
+				"attached": false,
+				"attempts": 4,
+				"confirmed": 1,
+				"fallbacks": 0,
+				"generation": 1,
+				"hits": 379,
+				"instrument": "",
+				"lease": 24,
+				"pending": -1,
+				"policy_reason": "page departure",
+				"reason": "page departure",
+				"replaying": false,
+				"requested": false,
+				"requests": 1,
+				"resident": -1,
+				"size": "(0, 0)",
+				"source_items": 0,
+				"waiting": false
+			},
+			"max_gap_us": 51958,
+			"mean_fps": 54.7305469359383,
+			"mean_gap_us": 18271.3321167883,
+			"moving_frames": 273,
+			"native_gaps": {
+				"count": 274,
+				"max_us": 51958,
+				"mean_us": 18271.3321167883,
+				"p50_us": 17052,
+				"p95_us": 29726,
+				"p99_us": 37104
+			},
+			"p50_us": 17052,
+			"p95_us": 29726,
+			"p99_us": 37104,
+			"page": "electrical",
+			"particle_max": 41,
+			"physics_free_running": true,
+			"production_end": {
+				"shell": {
+					"baked": 12,
+					"counts": {
+						"baked": 12
+					},
+					"requested": true,
+					"total": 12
+				},
+				"valid": true
+			},
+			"production_start": {
+				"shell": {
+					"baked": 12,
+					"counts": {
+						"baked": 12
+					},
+					"requested": true,
+					"total": 12
+				},
+				"valid": true
+			},
+			"publications": 25,
+			"rate": 5,
+			"refresh_submissions": 0,
+			"repeat": 2,
+			"replay_frames": 0,
+			"root_draws_mean": 270.0,
+			"sample_end_unix_seconds": 1797376331.113,
+			"sample_start_unix_seconds": 1797376326.107,
+			"sample_us": 5000000,
+			"start_digest": "01493e6c232becf025a10c538537244a909a6c5a317b04487359937cf4d37110",
+			"texture_after": 49467971,
+			"texture_before": 49467971,
+			"wall_us": 5006345,
+			"whole_draws_mean": 270.0,
+			"workload": "fault5"
+		},
+		{
+			"active_frames": 301,
+			"active_gaps": {
+				"count": 301,
+				"max_us": 30170,
+				"mean_us": 16630.6611295681,
+				"p50_us": 16323,
+				"p95_us": 19062,
+				"p99_us": 28983
+			},
+			"active_us": 5005829,
+			"advanced_seconds": 5,
+			"backing_mode": "A",
+			"canvas_samples": 20,
+			"child_draws_mean": 0.0,
+			"dirty_gaps": {
+				"count": 0
+			},
+			"drawn_frames": 301,
+			"end_digest": "ab704dbf64c6172c19974d9683f7c73af25e2967be5d015da75a2e8993bed68f",
+			"fault_frames": 0,
+			"fault_transitions": 0,
+			"final_backing": {
+				"attached": false,
+				"attempts": 4,
+				"confirmed": 1,
+				"fallbacks": 0,
+				"generation": 1,
+				"hits": 379,
+				"instrument": "",
+				"lease": 26,
+				"pending": -1,
+				"policy_reason": "page departure",
+				"reason": "page departure",
+				"replaying": false,
+				"requested": false,
+				"requests": 1,
+				"resident": -1,
+				"size": "(0, 0)",
+				"source_items": 0,
+				"waiting": false
+			},
+			"following_gaps": {
+				"count": 0
+			},
+			"frames": 301,
+			"frozen": false,
+			"hit_gaps": {
+				"count": 0
+			},
+			"initial_backing": {
+				"attached": false,
+				"attempts": 4,
+				"confirmed": 1,
+				"fallbacks": 0,
+				"generation": 1,
+				"hits": 379,
+				"instrument": "",
+				"lease": 26,
+				"pending": -1,
+				"policy_reason": "page departure",
+				"reason": "page departure",
+				"replaying": false,
+				"requested": false,
+				"requests": 1,
+				"resident": -1,
+				"size": "(0, 0)",
+				"source_items": 0,
+				"waiting": false
+			},
+			"max_gap_us": 30170,
+			"mean_fps": 60.1299005619249,
+			"mean_gap_us": 16630.6611295681,
+			"moving_frames": 300,
+			"native_gaps": {
+				"count": 301,
+				"max_us": 30170,
+				"mean_us": 16630.6611295681,
+				"p50_us": 16323,
+				"p95_us": 19062,
+				"p99_us": 28983
+			},
+			"p50_us": 16323,
+			"p95_us": 19062,
+			"p99_us": 28983,
+			"page": "electrical",
+			"particle_max": 34,
+			"physics_free_running": true,
+			"production_end": {
+				"shell": {
+					"baked": 12,
+					"counts": {
+						"baked": 12
+					},
+					"requested": true,
+					"total": 12
+				},
+				"valid": true
+			},
+			"production_start": {
+				"shell": {
+					"baked": 12,
+					"counts": {
+						"baked": 12
+					},
+					"requested": true,
+					"total": 12
+				},
+				"valid": true
+			},
+			"publications": 5,
+			"rate": 1,
+			"refresh_submissions": 0,
+			"repeat": 2,
+			"replay_frames": 0,
+			"root_draws_mean": 263.0,
+			"sample_end_unix_seconds": 1797376337.343,
+			"sample_start_unix_seconds": 1797376332.337,
+			"sample_us": 5000000,
+			"start_digest": "7461c8934d385cf6b9b09a20e51de027109ee7e6130b6131e1bbd8387a5c8c34",
+			"texture_after": 49467971,
+			"texture_before": 49467971,
+			"wall_us": 5005829,
+			"whole_draws_mean": 263.0,
+			"workload": "healthy1"
+		}
+	],
+	"cpu": "Intel(R) Pentium(R) CPU N4200 @ 1.10GHz",
+	"display_driver": "Windows",
+	"embedded": false,
+	"engine": "4.7.2-stable (official)",
+	"error": "",
+	"fixture": {
+		"authored_scenario": {
+			"digest": "307a405e8af5a3a1827fc41eab92eb9d8879aa2f4cf1094b4296f48a411b7dd6"
+		},
+		"case_count": 8,
+		"catalogue": {
+			"actual_ids": [
+				"orbital-001",
+				"orbital-002",
+				"orbital-003",
+				"orbital-004",
+				"orbital-005",
+				"orbital-006",
+				"orbital-007",
+				"orbital-008",
+				"orbital-009",
+				"orbital-010",
+				"orbital-011",
+				"orbital-012",
+				"orbital-013",
+				"orbital-014",
+				"orbital-015",
+				"orbital-016",
+				"orbital-017",
+				"orbital-018",
+				"orbital-019",
+				"orbital-020",
+				"orbital-021",
+				"orbital-022"
+			],
+			"known_ids": [
+				"orbital-001",
+				"orbital-002",
+				"orbital-003",
+				"orbital-004",
+				"orbital-005",
+				"orbital-006",
+				"orbital-007",
+				"orbital-008",
+				"orbital-009",
+				"orbital-010",
+				"orbital-011",
+				"orbital-012",
+				"orbital-013",
+				"orbital-014",
+				"orbital-015",
+				"orbital-016",
+				"orbital-017",
+				"orbital-018",
+				"orbital-019",
+				"orbital-020",
+				"orbital-021",
+				"orbital-022"
+			],
+			"revision": 0
+		},
+		"initial_scenario_second": 259200,
+		"sample_us": 5000000,
+		"scenario": "Actual Electrical B policy; healthy 1x and exposed BT-01 fault 5x; A/C/C/A",
+		"warmup_us": 0
+	},
+	"fps_limit": 60,
+	"fps_overlay": false,
+	"geometry_mode": "shapes",
+	"gpu": "ANGLE (Intel, Intel(R) HD Graphics 505 (0x00005A84) Direct3D11 vs_5_0 ps_5_0, D3D11-30.0.101.1003)",
+	"gpu_api": "OpenGL ES 3.0 (ANGLE 2.1.1 git hash: aaebda1c5a40)",
+	"gpu_driver_info": [
+		"",
+		""
+	],
+	"instrumented": false,
+	"interrupted": false,
+	"logical_cpus": 4,
+	"logistics_activity_preview": false,
+	"max_fps": 0,
+	"mesh_backend": "triangle_array",
+	"mode": "shared_graphics_compare",
+	"narrow_invalidation": false,
+	"os": "Windows",
+	"palette": "amber",
+	"power_static_cache": false,
+	"prepared_reuse": true,
+	"process_id": 8156,
+	"production_navigation": [
+		{
+			"attached": {
+				"attached": false,
+				"attempts": 5,
+				"confirmed": 2,
+				"fallbacks": 0,
+				"generation": 3,
+				"hits": 21,
+				"instrument": "",
+				"lease": 36,
+				"pending": -1,
+				"policy_reason": "page departure",
+				"reason": "page departure",
+				"replaying": false,
+				"requested": false,
+				"requests": 2,
+				"resident": -1,
+				"size": "(0, 0)",
+				"source_items": 0,
+				"waiting": false
+			},
+			"delta": 0,
+			"entry": 1,
+			"held_memory": 49467971,
+			"home_memory": 49467971,
+			"leave_us": 56667,
+			"mode": "A",
+			"native_first_us": 136658,
+			"ready_us": 153717,
+			"released_memory": 49467971
+		},
+		{
+			"attached": {
+				"attached": false,
+				"attempts": 5,
+				"confirmed": 2,
+				"fallbacks": 0,
+				"generation": 3,
+				"hits": 21,
+				"instrument": "",
+				"lease": 38,
+				"pending": -1,
+				"policy_reason": "page departure",
+				"reason": "page departure",
+				"replaying": false,
+				"requested": false,
+				"requests": 2,
+				"resident": -1,
+				"size": "(0, 0)",
+				"source_items": 0,
+				"waiting": false
+			},
+			"delta": 0,
+			"entry": 2,
+			"held_memory": 49467971,
+			"home_memory": 49467971,
+			"leave_us": 51375,
+			"mode": "A",
+			"native_first_us": 127561,
+			"ready_us": 142583,
+			"released_memory": 49467971
+		},
+		{
+			"attached": {
+				"attached": true,
+				"attempts": 6,
+				"confirmed": 1,
+				"fallbacks": 0,
+				"generation": 1,
+				"hits": 4,
+				"instrument": "electrical",
+				"lease": 44,
+				"pending": -1,
+				"policy_reason": "attached",
+				"reason": "resident",
+				"replaying": true,
+				"requested": true,
+				"requests": 1,
+				"resident": 1,
+				"size": "(1366, 768)",
+				"source_items": 6,
+				"waiting": false
+			},
+			"delta": 0,
+			"entry": 1,
+			"held_memory": 57860675,
+			"home_memory": 49467971,
+			"leave_us": 55282,
+			"mode": "C",
+			"native_first_us": 133557,
+			"ready_us": 171688,
+			"released_memory": 49467971
+		},
+		{
+			"attached": {
+				"attached": true,
+				"attempts": 7,
+				"confirmed": 1,
+				"fallbacks": 0,
+				"generation": 1,
+				"hits": 4,
+				"instrument": "electrical",
+				"lease": 49,
+				"pending": -1,
+				"policy_reason": "attached",
+				"reason": "resident",
+				"replaying": true,
+				"requested": true,
+				"requests": 1,
+				"resident": 1,
+				"size": "(1366, 768)",
+				"source_items": 6,
+				"waiting": false
+			},
+			"delta": 0,
+			"entry": 2,
+			"held_memory": 57860675,
+			"home_memory": 49467971,
+			"leave_us": 53311,
+			"mode": "C",
+			"native_first_us": 127617,
+			"ready_us": 168713,
+			"released_memory": 49467971
+		}
+	],
+	"production_parity": [
+		{
+			"command_updates": 0,
+			"command_us": 78151,
+			"coverage": {
+				"shell": {
+					"baked": 12,
+					"counts": {
+						"baked": 12
+					},
+					"requested": true,
+					"total": 12
+				},
+				"valid": true
+			},
+			"deltas": {
+				"command_first": 0,
+				"command_settled": 0,
+				"fault_blink": 0,
+				"flow1": 0,
+				"flow2": 0,
+				"maintenance": 0
+			},
+			"fault_exposed": true,
+			"fault_updates": 0,
+			"foreground_updates": 0,
+			"maintenance": true,
+			"mode": "A"
+		},
+		{
+			"command_updates": 1,
+			"command_us": 82189,
+			"coverage": {
+				"shell": {
+					"baked": 12,
+					"counts": {
+						"baked": 12
+					},
+					"requested": true,
+					"total": 12
+				},
+				"valid": true
+			},
+			"deltas": {
+				"command_first": 0,
+				"command_settled": 0,
+				"fault_blink": 0,
+				"flow1": 0,
+				"flow2": 0,
+				"maintenance": 0
+			},
+			"fault_exposed": true,
+			"fault_updates": 0,
+			"foreground_updates": 0,
+			"maintenance": true,
+			"mode": "C"
+		},
+		{
+			"coverage": {
+				"comms": {
+					"acquisition": {
+						"attempts": 1,
+						"last": {
+							"matrix_loaded": true,
+							"matrix_us": 53783,
+							"static_loaded": true,
+							"static_us": 56914,
+							"total_us": 110698
+						}
+					},
+					"baked": 20,
+					"matrix": {
+						"baked": 10,
+						"foreground": true,
+						"reason": "bound",
+						"refreshes": 2,
+						"states": [
+							0,
+							0,
+							0,
+							2,
+							0,
+							0,
+							0,
+							0,
+							0,
+							0
+						],
+						"total": 10,
+						"valid": true
+					},
+					"requested": true,
+					"static": {
+						"baked": 10,
+						"roles": {
+							"HF-01": "baked",
+							"NET-01/display": "baked",
+							"NET-01/indicators": "baked",
+							"NET-02/display": "baked",
+							"NET-02/indicators": "baked",
+							"SAT-01": "baked",
+							"SAT-02": "baked",
+							"VHF-01": "baked",
+							"register": "baked",
+							"routes": "baked"
+						},
+						"total": 10
+					},
+					"total": 20
+				},
+				"compact": {
+					"baked": 0,
+					"expected": 30,
+					"native_roles": [
+						"SAT-01/off",
+						"SAT-01/anti",
+						"SAT-01/deice",
+						"SAT-01/target",
+						"SAT-01/assign",
+						"SAT-01/track",
+						"SAT-01/connect",
+						"SAT-01/upload",
+						"SAT-01/power",
+						"SAT-02/off",
+						"SAT-02/anti",
+						"SAT-02/deice",
+						"SAT-02/target",
+						"SAT-02/assign",
+						"SAT-02/track",
+						"SAT-02/connect",
+						"SAT-02/upload",
+						"SAT-02/power",
+						"HF-01/channel",
+						"HF-01/assign",
+						"HF-01/connect",
+						"HF-01/query",
+						"HF-01/power",
+						"VHF-01/channel",
+						"VHF-01/assign",
+						"VHF-01/connect",
+						"VHF-01/query",
+						"VHF-01/power",
+						"NET-01/power",
+						"NET-02/power"
+					],
+					"requested": false,
+					"total": 30,
+					"valid": true
+				},
+				"shell": {
+					"baked": 12,
+					"counts": {
+						"baked": 12
+					},
+					"requested": true,
+					"total": 12
+				},
+				"valid": true
+			},
+			"delta": 0,
+			"hits": 3,
+			"mode": "transfer",
+			"native_restored": true,
+			"same_helper": true
+		}
+	],
+	"production_renderers": {
+		"comms": "native_grouped_instruments_ordered_equipment",
+		"distribution": "cached",
+		"electrical": "native_prepared_shapes_regions",
+		"logistics": "native_retained_logical_infrastructure",
+		"network": "native_retained_backdrop_map",
+		"reclamation": "native_grouped_mimic_grouped_lamps",
+		"remote_node": "native_retained_backdrop_context_map",
+		"service": "native_batched_regions"
+	},
+	"production_stage": "complete",
+	"protocol": "electrical-retained-production-v1",
+	"regional_geometry": true,
+	"render_omit": "none",
+	"rendering_driver": "opengl3_angle",
+	"rendering_method": "gl_compatibility",
+	"resolution": "(1067.0, 600.0)",
+	"resolution_audit": {
+		"content_scale_aspect": 4,
+		"content_scale_factor": 1.0,
+		"content_scale_mode": 1,
+		"content_scale_size": "(1024, 600)",
+		"requested": "(1366, 768)",
+		"root_final": "[X: (1.280225, 0.0), Y: (0.0, 1.28), O: (0.0, 0.0)]",
+		"root_screen": "[X: (1.280225, 0.0), Y: (0.0, 1.28), O: (0.0, 0.0)]",
+		"root_stretch": "[X: (1.280225, 0.0), Y: (0.0, 1.28), O: (0.0, 0.0)]",
+		"root_visible_rect": "[P: (0.0, 0.0), S: (1067.0, 600.0)]",
+		"screen_dpi": 96,
+		"screen_scale": 1.0,
+		"screen_size": "(1366, 768)",
+		"window_mode": 3
+	},
+	"retained_mesh_resources": false,
+	"revision": "9ab7bf109a8b3d1ecd6761e49fe42e6a0b1121cc",
+	"root_texture_size": "(1749.0, 984.0)",
+	"root_texture_size_note": "ViewportTexture.get_size() reported value; not physical framebuffer proof (Godot #110922)",
+	"schema": 1,
+	"section_invalidation": true,
+	"service_geometry_mode": "regional",
+	"shape_factor": "shapes",
+	"shared_tier": "comms",
+	"shell_policy": "production 12/12; COMMS 20/20; SAT eligible production coverage",
+	"time_rate": 1,
+	"timing_note": "Free-running physics, actual flow/fault exposure and natural regenerations; separate untimed pixel checks.",
+	"utc": "2026-12-15T23:11:21",
+	"vsync": false,
+	"vsync_actual": 0,
+	"vsync_reported": "0",
+	"wall_us": 61660431,
+	"window_size": "(1366, 768)"
+}

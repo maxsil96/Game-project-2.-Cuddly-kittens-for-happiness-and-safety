@@ -1,0 +1,12 @@
+﻿Windows render comparison / complete=True / shared tier=Comms / backend status=not_requested / thread status=not_requested
+Baseline 9ab7bf109a8b3d1ecd6761e49fe42e6a0b1121cc
+Candidate 9ab7bf109a8b3d1ecd6761e49fe42e6a0b1121cc
+GPU counter source: none
+candidate healthy1 A pass=1: 60,10 FPS / mean 16,64 ms / p95 18,69 / p99 28,93 / draws 263,0 / sim seconds 5 / fault frames 0 / refreshes 0 / replay frames 0/301
+candidate fault5 A pass=1: 54,49 FPS / mean 18,35 ms / p95 30,28 / p99 38,69 / draws 270,0 / sim seconds 25 / fault frames 273 / refreshes 0 / replay frames 0/273
+candidate healthy1 C pass=1: 75,13 FPS / mean 13,31 ms / p95 16,28 / p99 24,61 / draws 191,0 / sim seconds 5 / fault frames 0 / refreshes 0 / replay frames 375/376
+candidate fault5 C pass=1: 67,22 FPS / mean 14,88 ms / p95 26,46 / p99 36,33 / draws 196,0 / sim seconds 25 / fault frames 337 / refreshes 1 / replay frames 335/337
+candidate fault5 C pass=2: 65,53 FPS / mean 15,26 ms / p95 32,47 / p99 36,23 / draws 196,0 / sim seconds 25 / fault frames 328 / refreshes 1 / replay frames 326/328
+candidate healthy1 C pass=2: 75,08 FPS / mean 13,32 ms / p95 14,98 / p99 24,52 / draws 191,0 / sim seconds 5 / fault frames 0 / refreshes 0 / replay frames 375/376
+candidate fault5 A pass=2: 54,73 FPS / mean 18,27 ms / p95 29,73 / p99 37,10 / draws 270,0 / sim seconds 25 / fault frames 274 / refreshes 0 / replay frames 0/274
+candidate healthy1 A pass=2: 60,13 FPS / mean 16,63 ms / p95 19,06 / p99 28,98 / draws 263,0 / sim seconds 5 / fault frames 0 / refreshes 0 / replay frames 0/301

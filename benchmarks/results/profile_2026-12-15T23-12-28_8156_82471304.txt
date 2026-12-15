@@ -1,0 +1,16 @@
+MERIDIAN // SHARED GRAPHICS COMPARISON
+Protocol: electrical-retained-production-v1 / revision: 9ab7bf109a8b3d1ecd6761e49fe42e6a0b1121cc / host: Intel(R) Pentium(R) CPU N4200 @ 1.10GHz / GPU: ANGLE (Intel, Intel(R) HD Graphics 505 (0x00005A84) Direct3D11 vs_5_0 ps_5_0, D3D11-30.0.101.1003)
+Window: (1366, 768) / cap: 0 / VSync: 0 / palette: amber
+Interrupted: false / 
+Two reversed-order passes; 2 s warmup / 10 s measurement. Frozen suspends simulation and publications, not rendering.
+PAGE | PASS | FROZEN | FPS | p50/p95/p99/max ms | simulated s / publications | draws / primitives
+electrical | 1 | false | 60.10 | 16.45 / 18.69 / 28.93 / 30.37 | 5 / 5 | 0.0 / 0.0
+electrical | 1 | false | 54.49 | 17.00 / 30.28 / 38.69 / 55.68 | 25 / 25 | 0.0 / 0.0
+electrical | 1 | false | 75.13 | 13.04 / 16.28 / 24.61 / 26.47 | 5 / 5 | 0.0 / 0.0
+electrical | 1 | false | 67.22 | 13.66 / 26.46 / 36.33 / 51.85 | 25 / 25 | 0.0 / 0.0
+electrical | 2 | false | 65.53 | 13.65 / 32.47 / 36.23 / 56.05 | 25 / 25 | 0.0 / 0.0
+electrical | 2 | false | 75.08 | 13.16 / 14.98 / 24.52 / 26.72 | 5 / 5 | 0.0 / 0.0
+electrical | 2 | false | 54.73 | 17.05 / 29.73 / 37.10 / 51.96 | 25 / 25 | 0.0 / 0.0
+electrical | 2 | false | 60.13 | 16.32 / 19.06 / 28.98 / 30.17 | 5 / 5 | 0.0 / 0.0
+Free-running physics, actual flow/fault exposure and natural regenerations; separate untimed pixel checks.
+Viewport counters are not GPU timings. Compare same page/mode and both repetitions across branches; branch-local installed equipment differs.

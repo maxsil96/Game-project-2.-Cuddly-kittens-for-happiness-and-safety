@@ -5843,6 +5843,13 @@ func _test_electrical_retained_backing() -> void:
 	await process_frame
 
 func _test_shared_graphics_comparison() -> void:
+	var electrical_fixture: Script = load("res://tests/electrical_backing_production.gd")
+	check(electrical_fixture != null and electrical_fixture.can_instantiate(), "P4B Electrical fixture compiles")
+	if electrical_fixture != null and electrical_fixture.can_instantiate():
+		var electrical_plan: Array = electrical_fixture.plan()
+		check(electrical_plan.size() == 8, "P4B eight timed blocks")
+		for i in range(4):
+			check(electrical_plan[i].mode == electrical_plan[7-i].mode and electrical_plan[i].workload == electrical_plan[7-i].workload, "P4B reversed native/retained workloads")
 	var quick := SharedGraphicsCompare.shared_case_plan("quick")
 	var standard := SharedGraphicsCompare.shared_case_plan("standard")
 	var full := SharedGraphicsCompare.shared_case_plan("full")

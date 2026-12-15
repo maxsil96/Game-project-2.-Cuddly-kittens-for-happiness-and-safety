@@ -105,6 +105,7 @@ var _representation_compare := false
 var _backing_compare := false
 var _active_backing_compare := false
 var _production_backing_compare := false
+var _electrical_backing_compare := false
 var _production_backing
 var _active_backing
 var _backing
@@ -378,11 +379,12 @@ func _ready() -> void:
 	_backing_compare = OS.get_cmdline_user_args().has("--backing-compare")
 	_active_backing_compare = OS.get_cmdline_user_args().has("--active-backing-compare")
 	_production_backing_compare = OS.get_cmdline_user_args().has("--production-backing-compare")
-	if int(_backing_compare)+int(_representation_compare)+int(_active_backing_compare)+int(_production_backing_compare) > 1:
+	_electrical_backing_compare = OS.get_cmdline_user_args().has("--electrical-backing-compare")
+	if int(_backing_compare)+int(_representation_compare)+int(_active_backing_compare)+int(_production_backing_compare)+int(_electrical_backing_compare) > 1:
 		push_error("Choose one research comparison")
 		get_tree().quit(2)
 		return
-	_production_screen = _representation_compare or _backing_compare or _active_backing_compare or _production_backing_compare or OS.get_cmdline_user_args().has("--production-screening")
+	_production_screen = _representation_compare or _backing_compare or _active_backing_compare or _production_backing_compare or _electrical_backing_compare or OS.get_cmdline_user_args().has("--production-screening")
 	if _production_screen and (_shared_tier != "comms" or comms_static_compare or sat_compact_compare or data_bake_compare):
 		push_error("Production screening requires the ordinary COMMS tier")
 		get_tree().quit(2)
@@ -529,7 +531,7 @@ func _ready() -> void:
 		_show_result("Uncapped / VSync OFF could not be established. Run as a standalone window.")
 		return
 	_start_us = Time.get_ticks_usec()
-	if _production_backing_compare:
+	if _production_backing_compare or _electrical_backing_compare:
 		await _run_production_backing_compare()
 		return
 	if _active_backing_compare:
@@ -1103,9 +1105,9 @@ func _run_active_backing_compare() -> void:
 
 func _run_production_backing_compare() -> void:
 	_representation_active = true
-	environment["protocol"] = PRODUCTION_BACKING_PROTOCOL
+	environment["protocol"] = "electrical-retained-production-v1" if _electrical_backing_compare else PRODUCTION_BACKING_PROTOCOL
 	environment.fixture["scenario"] = "Actual opt-in COMMS backing; matched initial states; ordinary physics at 1x/5x; A/C/C/A"
-	environment.fixture["case_count"] = 12
+	environment.fixture["case_count"] = 8 if _electrical_backing_compare else 12
 	environment.fixture["sample_us"] = 5000000
 	environment.fixture["warmup_us"] = 0
 	environment.fixture.erase("home_sample_us")
@@ -1113,7 +1115,10 @@ func _run_production_backing_compare() -> void:
 	if get_window().size != Vector2i(1366,768) or app.preferences.palette != "amber" or RenderingServer.get_current_rendering_driver_name() != "opengl3_angle" or get_window().mode not in [Window.MODE_FULLSCREEN,Window.MODE_EXCLUSIVE_FULLSCREEN]:
 		_finish("Production backing comparison requires standalone laptop ANGLE, native fullscreen 1366x768 and amber")
 		return
-	var adapter: Script = load("res://tests/comms_backing_production.gd")
+	if _electrical_backing_compare:
+		environment.fixture["scenario"] = "Actual Electrical B policy; healthy 1x and exposed BT-01 fault 5x; A/C/C/A"
+		environment["timing_note"] = "Free-running physics, actual flow/fault exposure and natural regenerations; separate untimed pixel checks."
+	var adapter: Script = load("res://tests/electrical_backing_production.gd" if _electrical_backing_compare else "res://tests/comms_backing_production.gd")
 	if adapter == null or not adapter.can_instantiate():
 		_finish("Production backing diagnostic missing or cannot compile")
 		return
@@ -1121,13 +1126,13 @@ func _run_production_backing_compare() -> void:
 	if _production_backing == null:
 		_finish("Production backing diagnostic could not instantiate")
 		return
-	print("P3 diagnostic started: actual production policy")
+	print("P4B diagnostic started: actual production policy" if _electrical_backing_compare else "P3 diagnostic started: actual production policy")
 	var outcome: Variant = await _production_backing.run()
 	var problem: String = str(outcome) if outcome is String else "Production diagnostic aborted without a result"
 	environment["production_stage"] = _production_backing.stage
 	environment["production_parity"] = _production_backing.receipts
 	environment["production_navigation"] = _production_backing.navigation
-	if problem.is_empty() and (rows.size() != 12 or _production_backing.receipts.size() != 3 or _production_backing.navigation.size() != 4 or _production_backing.stage != "complete"):
+	if problem.is_empty() and (rows.size() != (8 if _electrical_backing_compare else 12) or _production_backing.receipts.size() != 3 or _production_backing.navigation.size() != 4 or _production_backing.stage != "complete"):
 		problem = "Incomplete production diagnostic at "+_production_backing.stage
 	_finish(problem)
 

@@ -16,6 +16,7 @@ param(
     [switch]$RasterPrefix,
     [switch]$RasterActive,
     [switch]$RetainedProduction,
+    [switch]$RetainedElectrical,
     [switch]$NavigationOnly,
     [switch]$BakedCandidate,
     [ValidateRange(60,600)][int]$RunTimeoutSeconds = 120,
@@ -23,9 +24,10 @@ param(
 )
 Set-StrictMode -Version Latest
 $ErrorActionPreference = 'Stop'
-if (([int][bool]$Representation + [int][bool]$RasterPrefix + [int][bool]$RasterActive + [int][bool]$RetainedProduction) -gt 1) { throw 'Choose one research comparison.' }
+if (([int][bool]$Representation + [int][bool]$RasterPrefix + [int][bool]$RasterActive + [int][bool]$RetainedProduction + [int][bool]$RetainedElectrical) -gt 1) { throw 'Choose one research comparison.' }
 if ($NavigationOnly -and -not $RasterActive) { throw 'NavigationOnly requires RasterActive.' }
-$researchMode = $Representation -or $RasterPrefix -or $RasterActive -or $RetainedProduction
+$retainedMode = $RetainedProduction -or $RetainedElectrical
+$researchMode = $Representation -or $RasterPrefix -or $RasterActive -or $retainedMode
 if ($researchMode) { $ProductionComms = $true }
 if ($SharedTier -and ($CompareBackends -or $CompareRenderThreads)) { throw 'SharedTier is separate from the COMMS diagnostics.' }
 if ($ReverseSharedOrder -and -not $SharedTier) { throw 'ReverseSharedOrder requires SharedTier.' }
@@ -36,7 +38,7 @@ if ($commsSingle -and $ReverseSharedOrder) { throw 'ReverseSharedOrder requires 
 if ($SharedTier) {
     if ($SharedTier -in @('Data','Comms','Network','NetworkQuick','NetworkProfile','Software') -and $BakedCandidate) { throw 'Data and Comms request production baked shell on both revisions; do not use BakedCandidate.' }
     if (-not $PSBoundParameters.ContainsKey('BaselineRef')) { $BaselineRef = if ($SharedTier -eq 'Software') { '597d3ac650521d5d7808495a004485090319b83f' } elseif ($SharedTier -eq 'Data') { '5e46531607ad67c095cbc6894811e629085dbae0' } elseif ($BakedCandidate) { 'b8677c1d03825911612b38624a0f21fd0bf5a8b7' } else { 'c0be50da60813e002459edc131d55aa5c518aafe' } }
-    if ($RetainedProduction -and -not $PSBoundParameters.ContainsKey('RunTimeoutSeconds')) { $RunTimeoutSeconds = 300 }
+    if ($retainedMode -and -not $PSBoundParameters.ContainsKey('RunTimeoutSeconds')) { $RunTimeoutSeconds = 300 }
     elseif ($RasterActive -and -not $PSBoundParameters.ContainsKey('RunTimeoutSeconds')) { $RunTimeoutSeconds = 240 }
     elseif (-not $PSBoundParameters.ContainsKey('RunTimeoutSeconds')) { $RunTimeoutSeconds = switch ($SharedTier) { Quick { 90 } Standard { 240 } Full { 600 } Data { 240 } Comms { 180 } Network { 300 } NetworkQuick { 120 } NetworkProfile { 120 } Software { 120 } } }
 }
@@ -101,7 +103,7 @@ $runId = [DateTime]::UtcNow.ToString('yyyyMMddTHHmmssfffZ') + '-' + $PID
 $tempRoot = Join-Path ([IO.Path]::GetTempPath()) "meridian-render-$runId"
 $outputDir = Join-Path $repoRoot 'benchmarks\results'
 $scene = if ($SharedTier) { 'res://tests/shared_graphics_compare.tscn' } else { 'res://tests/comms_etw_capture.tscn' }
-$expectedProtocol = if ($RetainedProduction) { 'comms-retained-production-v1' } elseif ($NavigationOnly) { 'comms-prefix-navigation-v1' } elseif ($RasterActive) { 'comms-active-prefix-v1' } elseif ($RasterPrefix) { 'comms-opaque-prefix-v1' } elseif ($Representation) { 'comms-representation-v1' } elseif ($ProductionComms) { 'comms-production-screen-v1' } elseif ($SharedTier) { 'shared-shell-compare-v1' } else { 'comms-etw-frozen-v1' }
+$expectedProtocol = if ($RetainedElectrical) { 'electrical-retained-production-v1' } elseif ($RetainedProduction) { 'comms-retained-production-v1' } elseif ($NavigationOnly) { 'comms-prefix-navigation-v1' } elseif ($RasterActive) { 'comms-active-prefix-v1' } elseif ($RasterPrefix) { 'comms-opaque-prefix-v1' } elseif ($Representation) { 'comms-representation-v1' } elseif ($ProductionComms) { 'comms-production-screen-v1' } elseif ($SharedTier) { 'shared-shell-compare-v1' } else { 'comms-etw-frozen-v1' }
 $sharedFixtureHashes = [ordered]@{}
 $worktrees = [System.Collections.Generic.List[string]]::new()
 $results = [System.Collections.Generic.List[object]]::new()
@@ -226,7 +228,8 @@ function Test-ProductionFixture([string]$Project,[string]$Label) {
     $child = $null
     Write-Host 'Checking the committed P3 fixture before opening the graphical window.'
     try {
-        $child = New-GodotProcess $Project '--headless --check-only --script res://tests/comms_backing_production.gd' $name
+        $fixture = if ($RetainedElectrical) { 'electrical_backing_production.gd' } else { 'comms_backing_production.gd' }
+        $child = New-GodotProcess $Project "--headless --check-only --script res://tests/$fixture" $name
         if (-not $child.WaitForExit(60000)) { throw 'P3 fixture compile preflight timed out.' }
         $child.WaitForExit()
         $errors = @(Get-ProductionDiagnostic $log)
@@ -720,6 +723,78 @@ function Assert-RetainedProductionReport($Report,[string]$Revision) {
     }
     return $d.comparisons
 }
+function Assert-ElectricalCoverage($Coverage) {
+    if (-not $Coverage.valid -or $Coverage.shell.baked -ne 12 -or $Coverage.shell.total -ne 12) { throw 'Electrical production shell coverage rejected.' }
+}
+function Assert-RetainedElectricalReport($Report,[string]$Revision) {
+    $d = $Report.data
+    if ($d.protocol -ne 'electrical-retained-production-v1' -or $d.revision -ne $Revision -or
+        $d.interrupted -or $d.error -or $d.production_stage -ne 'complete' -or
+        $d.max_fps -ne 0 -or $d.vsync_actual -ne 0 -or $d.embedded -or $d.fps_overlay -or
+        $d.palette -ne 'amber' -or $d.window_size -ne '(1366, 768)' -or
+        $d.rendering_driver -ne 'opengl3_angle' -or $d.rendering_method -ne 'gl_compatibility' -or
+        $d.gpu -notmatch 'Direct3D11|D3D11' -or $d.engine -ne '4.7.2-stable (official)' -or
+        $d.fixture.sample_us -ne 5000000 -or $d.fixture.case_count -ne 8 -or
+        @($d.comparisons).Count -ne 8 -or @($d.production_parity).Count -ne 3 -or @($d.production_navigation).Count -ne 4) {
+        throw "Incomplete production backing report at $($d.production_stage): $($d.error)"
+    }
+    $starts = @{}
+    for ($i=0; $i -lt 8; $i++) {
+        $r = $d.comparisons[$i]
+        $g = [int][math]::Floor($i/2); $mode = @('A','C','C','A')[$g]
+        $repeat = if ($g -lt 2) {1} else {2}
+        $workloads = if ($repeat -eq 1) {@('healthy1','fault5')} else {@('fault5','healthy1')}
+        $workload = $workloads[$i%2]; $rate = if ($workload -eq 'fault5') {5} else {1}
+        if ($r.page -ne 'electrical' -or $r.backing_mode -ne $mode -or $r.repeat -ne $repeat -or
+            $r.workload -ne $workload -or $r.rate -ne $rate -or $r.frozen -or -not $r.physics_free_running -or
+            $r.sample_us -ne 5000000 -or $r.wall_us -lt 5000000 -or $r.wall_us -gt 7000000 -or
+            $r.frames -le 0 -or $r.drawn_frames -ne $r.frames -or $r.canvas_samples -le 0 -or
+            $r.advanced_seconds -le 0 -or $r.publications -le 0 -or
+            $r.start_digest -notmatch '^[0-9a-f]{64}$' -or $r.end_digest -notmatch '^[0-9a-f]{64}$' -or
+            $r.active_us -lt 0 -or $r.active_us -gt $r.wall_us -or $r.active_gaps.count -ne $r.active_frames -or
+            $r.dirty_gaps.count -ne $r.refresh_submissions -or
+            ($r.dirty_gaps.count+$r.hit_gaps.count+$r.following_gaps.count+$r.native_gaps.count) -ne $r.frames -or
+            [math]::Abs($r.whole_draws_mean-$r.root_draws_mean-$r.child_draws_mean) -gt 0.00001 -or
+            $r.texture_before -le 0 -or $r.texture_after -le 0) { throw "Production backing workload/counter mismatch at case $i" }
+        Assert-ElectricalCoverage $r.production_start
+        Assert-ElectricalCoverage $r.production_end
+        if ($starts.ContainsKey($workload) -and $starts[$workload] -ne $r.start_digest) { throw 'Matched initial state differs.' }
+        $starts[$workload] = $r.start_digest
+        if ($r.moving_frames -lt 2 -or $r.particle_max -le 0 -or $r.active_frames -le 0 -or
+            ($workload -eq 'fault5' -and ($r.fault_frames -le 0 -or $r.fault_transitions -lt 2)) -or
+            ($workload -eq 'healthy1' -and $r.fault_frames -ne 0)) { throw 'Electrical motion/fault exposure rejected.' }
+        $a = $r.initial_backing; $b = $r.final_backing
+        if ($mode -eq 'A') {
+            if ($a.requested -or $b.requested -or $a.attached -or $b.attached -or $r.replay_frames -ne 0 -or $r.refresh_submissions -ne 0 -or $r.child_draws_mean -ne 0) { throw 'Native treatment used backing.' }
+        } else {
+            if (-not $a.requested -or -not $b.requested -or -not $a.attached -or -not $b.attached -or -not $a.replaying -or
+                $a.lease -ne $b.lease -or $a.fallbacks -ne $b.fallbacks -or $b.requests -ne $b.confirmed -or
+                 $b.confirmed-$a.confirmed -ne $r.refresh_submissions -or $b.hits-$a.hits -ne $r.replay_frames -or $r.replay_frames -lt 0 -or $r.replay_frames -gt $r.frames) {
+                throw 'Production backing attachment/refresh accounting rejected.'
+            }
+        }
+    }
+    for ($i=0; $i -lt 2; $i++) {
+        $p = $d.production_parity[$i]; $mode = @('A','C')[$i]
+        if ($p.mode -ne $mode -or -not $p.fault_exposed -or -not $p.maintenance -or
+            $p.command_us -le 0 -or $p.foreground_updates -ne 0 -or $p.fault_updates -ne 0 -or
+            ($mode -eq 'C' -and $p.command_updates -ne 1)) { throw 'Electrical command or animation receipt rejected.' }
+        foreach ($key in @('flow1','flow2','command_first','command_settled','fault_blink','maintenance')) {
+            if ($null -eq $p.deltas.$key -or $p.deltas.$key -lt 0 -or $p.deltas.$key -gt 1) { throw "Electrical pixel mismatch: $key" }
+        }
+        Assert-ElectricalCoverage $p.coverage
+    }
+    $p = $d.production_parity[2]
+    if ($p.mode -ne 'transfer' -or -not $p.same_helper -or -not $p.native_restored -or $p.delta -lt 0 -or $p.delta -gt 1 -or $p.hits -le 0) { throw 'Shared COMMS transfer rejected.' }
+    Assert-RetainedCoverage $p.coverage
+    for ($i=0; $i -lt 4; $i++) {
+        $n = $d.production_navigation[$i]; $mode = if ($i -lt 2) {'A'} else {'C'}
+        if ($n.mode -ne $mode -or $n.entry -ne ($i%2+1) -or $n.delta -lt 0 -or $n.delta -gt 1 -or
+            $n.native_first_us -le 0 -or $n.ready_us -lt $n.native_first_us -or $n.leave_us -le 0 -or
+            $n.home_memory -ne $n.released_memory -or ($mode -eq 'C' -and -not $n.attached.replaying)) { throw 'Production navigation receipt rejected.' }
+    }
+    return $d.comparisons
+}
 function Summarize-Samples($Samples,$Row) {
     $inside = @($Samples | Where-Object { $_.start_unix -ge $Row.sample_start_unix_seconds -and $_.end_unix -le $Row.sample_end_unix_seconds })
     $cpuMs = 0.0; $wallMs = 0.0; $threads = @{}
@@ -831,7 +906,7 @@ function Run-Case([string]$Label,[string]$Worktree,[string]$Revision,[bool]$Samp
     if ($SharedTier) { $launchArgs += " --shared-tier=$($SharedTier.ToLowerInvariant())" }
     if ($ProductionComms) { $launchArgs += " --production-screening --comms-production --sat-production" }
     if ($researchMode) {
-        $researchArg = if ($RetainedProduction) { '--production-backing-compare' } elseif ($NavigationOnly) { '--active-backing-compare --backing-navigation-only' } elseif ($RasterActive) { '--active-backing-compare' } elseif ($RasterPrefix) { '--backing-compare' } else { '--representation-compare' }
+        $researchArg = if ($RetainedElectrical) { '--electrical-backing-compare' } elseif ($RetainedProduction) { '--production-backing-compare' } elseif ($NavigationOnly) { '--active-backing-compare --backing-navigation-only' } elseif ($RasterActive) { '--active-backing-compare' } elseif ($RasterPrefix) { '--backing-compare' } else { '--representation-compare' }
         $launchArgs = "--verbose --rendering-method gl_compatibility --rendering-driver opengl3_angle --render-thread safe $launchArgs $researchArg"
     }
     if ($ThreadMode) {
@@ -845,7 +920,7 @@ function Run-Case([string]$Label,[string]$Worktree,[string]$Revision,[bool]$Samp
     $report = $null
     $logPath = Join-Path $tempRoot "$logName.godot.log"
     try {
-        if ($RetainedProduction) { Test-ProductionFixture $project $Label }
+        if ($retainedMode) { Test-ProductionFixture $project $Label }
         $launched = UnixNow
         $process = New-GodotProcess $project $launchArgs $logName
         $clock = [Diagnostics.Stopwatch]::StartNew()
@@ -856,7 +931,7 @@ function Run-Case([string]$Label,[string]$Worktree,[string]$Revision,[bool]$Samp
             if ($process.HasExited) { throw "Godot exited before report ($Label/$mode): $($process.ExitCode)." }
             $report = Find-Report $folder $process.Id $launched $expectedProtocol
             if ($null -ne $report) { break }
-            if ($RetainedProduction -and $clock.Elapsed.TotalSeconds -ge $nextDiagnostic) {
+            if ($retainedMode -and $clock.Elapsed.TotalSeconds -ge $nextDiagnostic) {
                 $diagnostics = @(Get-ProductionDiagnostic $logPath)
                 if ($diagnostics.Count) { throw "P3 engine error before report: $($diagnostics[0])" }
                 $nextDiagnostic = $clock.Elapsed.TotalSeconds + 1.0
@@ -877,7 +952,9 @@ function Run-Case([string]$Label,[string]$Worktree,[string]$Revision,[bool]$Samp
         if ($null -eq $report) { throw "No completed report within timeout ($Label/$mode). Inspect local logs." }
         # Keep interrupted/invalid raw reports locally for failure diagnosis.
         try {
-            if ($RetainedProduction) {
+            if ($RetainedElectrical) {
+                $sharedRows = @(Assert-RetainedElectricalReport $report $Revision); $row = $sharedRows[0]
+            } elseif ($RetainedProduction) {
                 $sharedRows = @(Assert-RetainedProductionReport $report $Revision); $row = $sharedRows[0]
             } elseif ($NavigationOnly) {
                 Assert-NavigationOnlyReport $report $Revision
@@ -931,7 +1008,7 @@ function Run-Case([string]$Label,[string]$Worktree,[string]$Revision,[bool]$Samp
             $result.comparisons = $sharedRows; $result.shared_tier = $SharedTier; $result.fixture_hashes = $sharedFixtureHashes
         }
         if ($NavigationOnly) { $result.navigation = $report.data.active_navigation }
-        if ($RetainedProduction) { $result.navigation = $report.data.production_navigation; $result.parity = $report.data.production_parity }
+        if ($retainedMode) { $result.navigation = $report.data.production_navigation; $result.parity = $report.data.production_parity }
         $result.requested_driver = $backendName
         $result.backend_outcome = Get-BackendOutcome $result.environment $(if ($researchMode) { 'opengl3_angle' } else { $Driver })
         if ($Driver -and $result.backend_outcome -ne 'matched') {
@@ -961,7 +1038,7 @@ function Run-Case([string]$Label,[string]$Worktree,[string]$Revision,[bool]$Samp
             Assert-RenderThreadCase $result $checkedThreadMode $Revision
             if ($NavigationOnly) {
                 $result.canvas_counters = $null
-            } elseif ($RasterActive -or $RetainedProduction) {
+            } elseif ($RasterActive -or $retainedMode) {
                 $result.canvas_counters = [ordered]@{draw_calls=$row.root_draws_mean; child_draw_calls=$row.child_draws_mean; whole_draw_calls=$row.whole_draws_mean}
             } else {
                 $result.canvas_counters = [ordered]@{draw_calls=$row.canvas_draw_calls_mean; objects=$row.canvas_objects_mean; primitives=$row.canvas_primitives_mean}
@@ -971,7 +1048,7 @@ function Run-Case([string]$Label,[string]$Worktree,[string]$Revision,[bool]$Samp
         if ($SharedTier) { Write-Host "  Completed $($sharedRows.Count) matched-plan cases." }
         else { Write-Host ('  {0:F2} FPS / p50 {1:F2} ms' -f $row.mean_fps,($row.p50_us/1000)) }
     } catch {
-        if ($RetainedProduction) { Save-ProductionDiagnostic $logPath }
+        if ($retainedMode) { Save-ProductionDiagnostic $logPath }
         throw
     } finally { Stop-OwnedProcess $process }
 }
@@ -994,8 +1071,9 @@ try {
     if ($commsSingle) {
         $singleFixtureFiles = @('tests/shared_graphics_compare.tscn','tests/shared_graphics_compare.gd','simulation/debug/profile_report.gd')
         if ($RasterPrefix -or $RasterActive) { $singleFixtureFiles += 'tests/comms_backing_pilot.gd' }
-        if ($RasterActive -or $RetainedProduction) { $singleFixtureFiles += 'tests/comms_backing_active.gd' }
-        if ($RetainedProduction) { $singleFixtureFiles += 'tests/comms_backing_production.gd','tests/comms_backing_pilot.gd','ui/instrumentation/retained_backing.gd','ui/instrumentation/comms_retained_backing.gd' }
+        if ($RasterActive -or $retainedMode) { $singleFixtureFiles += 'tests/comms_backing_active.gd' }
+        if ($retainedMode) { $singleFixtureFiles += 'tests/comms_backing_production.gd','tests/comms_backing_pilot.gd','ui/instrumentation/retained_backing.gd','ui/instrumentation/comms_retained_backing.gd' }
+        if ($RetainedElectrical) { $singleFixtureFiles += 'tests/electrical_backing_production.gd' }
         foreach ($relative in $singleFixtureFiles) {
             $sharedFixtureHashes[$relative] = (Get-FileHash -LiteralPath (Join-Path $candidateTree "the-bunker-game/$relative")).Hash
         }
@@ -1116,7 +1194,7 @@ try {
     # Export first: cancellation during cleanup must not lose the summary.
     $bundle = @{
         schema=1; protocol=$(if ($SharedTier) { 'windows-shared-shell-v1' } elseif ($CompareRenderThreads) { 'windows-comms-render-threads-v1' } elseif ($CompareBackends) { 'windows-comms-backends-v1' } else { 'windows-comms-sampler-v1' })
-        shared_tier=$SharedTier; production_comms=[bool]$ProductionComms; representation=[bool]$Representation; raster_prefix=[bool]$RasterPrefix; raster_active=[bool]$RasterActive; retained_production=[bool]$RetainedProduction; navigation_only=[bool]$NavigationOnly; shared_fixture_hashes=$sharedFixtureHashes; reverse_shared_order=[bool]$ReverseSharedOrder; baked_candidate=[bool]$BakedCandidate; baked_both=($SharedTier -in @('Data','Comms','Network','NetworkQuick','NetworkProfile','Software')); comms_single=$commsSingle
+        shared_tier=$SharedTier; production_comms=[bool]$ProductionComms; representation=[bool]$Representation; raster_prefix=[bool]$RasterPrefix; raster_active=[bool]$RasterActive; retained_production=[bool]$RetainedProduction; retained_electrical=[bool]$RetainedElectrical; navigation_only=[bool]$NavigationOnly; shared_fixture_hashes=$sharedFixtureHashes; reverse_shared_order=[bool]$ReverseSharedOrder; baked_candidate=[bool]$BakedCandidate; baked_both=($SharedTier -in @('Data','Comms','Network','NetworkQuick','NetworkProfile','Software')); comms_single=$commsSingle
         complete=$success; backend_comparison_status=$backendStatus; render_thread_comparison_status=$threadStatus; baseline_revision=$baseline; candidate_revision=$candidate
         requested_sample_seconds=$SampleSeconds; logical_processors=$logical; gpu_counter_class=$gpuClass
         gpu_class_available=($gpuSource -eq 'cim'); gpu_counter_available=$gpuSupported; gpu_counter_source=$gpuSource
@@ -1145,6 +1223,10 @@ try {
         }
         if ($SharedTier) {
             foreach ($r in $case.comparisons) {
+                if ($RetainedElectrical) {
+                    $lines += ('{0} {1} {2} pass={3}: {4:F2} FPS / mean {5:F2} ms / p95 {6:F2} / p99 {7:F2} / draws {8:F1} / sim seconds {9} / fault frames {10} / refreshes {11} / replay frames {12}/{13}' -f $case.label,$r.workload,$r.backing_mode,$r.repeat,$r.mean_fps,($r.mean_gap_us/1000),($r.p95_us/1000),($r.p99_us/1000),$r.whole_draws_mean,$r.advanced_seconds,$r.fault_frames,$r.refresh_submissions,$r.replay_frames,$r.frames)
+                    continue
+                }
                 if ($RetainedProduction) {
                     $lines += ('{0} {1} {2} pass={3}: {4:F2} FPS / mean {5:F2} ms / p95 {6:F2} / p99 {7:F2} / draws {8:F1} / sim seconds {9} / queries {10} / refreshes {11} / replay frames {12}/{13}' -f $case.label,$r.workload,$r.backing_mode,$r.repeat,$r.mean_fps,($r.mean_gap_us/1000),($r.p95_us/1000),($r.p99_us/1000),$r.whole_draws_mean,$r.advanced_seconds,$r.query_commands,$r.refresh_submissions,$r.replay_frames,$r.frames)
                     continue

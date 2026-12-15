@@ -6,7 +6,7 @@ $tokens = $null; $errors = $null
 $ast = [System.Management.Automation.Language.Parser]::ParseFile($scriptPath,[ref]$tokens,[ref]$errors)
 if ($errors.Count -ne 0) { throw ($errors | Out-String) }
 # Load only pure functions, without executing the runner's desktop startup.
-foreach ($name in @('Assert-Report','Get-SharedPlan','Assert-SharedReport','Assert-RepresentationReport','Assert-PrefixCounts','Assert-PrefixReport','Assert-ActivePrefixReport','Assert-ActiveNavigation','Assert-NavigationOnlyReport','Assert-RetainedCoverage','Assert-RetainedProductionReport','Get-ProductionDiagnostic','Summarize-Samples','Read-Interval','Find-Report','Start-OwnedProcess','Stop-OwnedProcess','Get-BackendOutcome','Get-ComparisonEnvironment','Get-RenderThreadPlan','Get-RenderThreadEvidence','Assert-RenderThreadCase','Get-ShellPolicyArgument')) {
+foreach ($name in @('Assert-Report','Get-SharedPlan','Assert-SharedReport','Assert-RepresentationReport','Assert-PrefixCounts','Assert-PrefixReport','Assert-ActivePrefixReport','Assert-ActiveNavigation','Assert-NavigationOnlyReport','Assert-RetainedCoverage','Assert-RetainedProductionReport','Assert-ElectricalCoverage','Assert-RetainedElectricalReport','Get-ProductionDiagnostic','Summarize-Samples','Read-Interval','Find-Report','Start-OwnedProcess','Stop-OwnedProcess','Get-BackendOutcome','Get-ComparisonEnvironment','Get-RenderThreadPlan','Get-RenderThreadEvidence','Assert-RenderThreadCase','Get-ShellPolicyArgument')) {
     $def = $ast.Find({param($node) $node -is [System.Management.Automation.Language.FunctionDefinitionAst] -and $node.Name -eq $name},$true)
     if ($null -eq $def) { throw "Missing helper: $name" }
     . ([scriptblock]::Create($def.Extent.Text))
@@ -448,6 +448,38 @@ $productionParity[2].native_restored = $true
 $productionNavigation[3].released_memory++
 Assert-Rejected { Assert-RetainedProductionReport $productionReport 'abc' } 'unreleased memory rejected'
 Write-Host 'Production backing report gates passed.'
+$electricalReport = $productionReport | ConvertTo-Json -Depth 30 | ConvertFrom-Json
+$ed = $electricalReport.data
+$ed.protocol = 'electrical-retained-production-v1'
+$ed.fixture.case_count = 8
+$ed.comparisons = @(for ($i=0; $i -lt 8; $i++) {
+    $g = [int][math]::Floor($i/2)
+    $repeat = if ($g -lt 2) {1} else {2}
+    $w = if ($repeat -eq 1) { @('healthy1','fault5')[$i%2] } else { @('fault5','healthy1')[$i%2] }
+    $sourceIndex = 3*$g + $(if ($repeat -eq 1) {if ($w -eq 'healthy1') {1} else {2}} else {if ($w -eq 'healthy1') {1} else {0}})
+    $r = $productionRows[$sourceIndex] | ConvertTo-Json -Depth 30 | ConvertFrom-Json
+    $r.page = 'electrical'; $r.workload = $w; $r.rate = if ($w -eq 'fault5') {5} else {1}
+    $r.start_digest = if ($w -eq 'fault5') {'f'*64} else {'a'*64}
+    $r | Add-Member -NotePropertyName particle_max -NotePropertyValue 12
+    $r | Add-Member -NotePropertyName fault_frames -NotePropertyValue $(if ($w -eq 'fault5') {50} else {0})
+    $r | Add-Member -NotePropertyName fault_transitions -NotePropertyValue $(if ($w -eq 'fault5') {8} else {0})
+    $r
+})
+$ed.production_parity = @(
+    @{mode='A';fault_exposed=$true;maintenance=$true;command_us=20000;foreground_updates=0;fault_updates=0;command_updates=0;coverage=$productionParity[0].coverage;deltas=@{flow1=0;flow2=0;command_first=0;command_settled=0;fault_blink=0;maintenance=0}},
+    @{mode='C';fault_exposed=$true;maintenance=$true;command_us=20000;foreground_updates=0;fault_updates=0;command_updates=1;coverage=$productionParity[1].coverage;deltas=@{flow1=0;flow2=0;command_first=0;command_settled=0;fault_blink=0;maintenance=0}},
+    @{mode='transfer';same_helper=$true;native_restored=$true;delta=0;hits=3;coverage=$productionParity[2].coverage}
+)
+Assert-Equal @(Assert-RetainedElectricalReport $electricalReport 'abc').Count 8 'complete Electrical production receipt'
+$ed.comparisons[1].fault_transitions = 0
+Assert-Rejected { Assert-RetainedElectricalReport $electricalReport 'abc' } 'static fault pose rejected'
+$ed.comparisons[1].fault_transitions = 8
+$ed.production_parity[1].deltas.maintenance = 2
+Assert-Rejected { Assert-RetainedElectricalReport $electricalReport 'abc' } 'Electrical maintenance pixel mismatch rejected'
+$ed.production_parity[1].deltas.maintenance = 0
+$ed.production_parity[2].same_helper = $false
+Assert-Rejected { Assert-RetainedElectricalReport $electricalReport 'abc' } 'different helper transfer rejected'
+Write-Host 'Electrical backing report gates passed.'
 $diagnosticPath = Join-Path ([System.IO.Path]::GetTempPath()) ("p3-log-"+[guid]::NewGuid().ToString()+".txt")
 try {
     Assert-Equal @(Get-ProductionDiagnostic $diagnosticPath).Count 0 'absent startup log'

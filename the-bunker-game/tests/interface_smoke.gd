@@ -2322,7 +2322,12 @@ func _test_weld_pv_debug() -> void:
 	app._dispatch(6)
 	check(_press_config_button(app, "DEBUG") and _press_config_button(app, "ELECTRICAL") and _press_config_button(app, "CLOSE + WELD PV-01"), "Paused debug exposes PV contact weld")
 	await process_frame
-	check(app.page == "electrical" and not session.is_config_paused() and model.contact_fault_occurrence(target) > 0 and not model.contact_position_mismatch(target), "PV debug returns to live electrical instrument without visible fault")
+	var launched: bool = app.page == "electrical" and not session.is_config_paused() and model.contact_fault_occurrence(target) > 0 and not model.contact_position_mismatch(target)
+	check(launched, "PV debug returns to live electrical instrument without visible fault")
+	if not launched:
+		app.queue_free()
+		await process_frame
+		return
 	check(not session.state.alerts.readings().any(func(item: Dictionary) -> bool: return item.key == alert_key), "Latent PV weld alone does not raise an alert")
 	if app.page == "electrical":
 		var overview = app._electrical_overview

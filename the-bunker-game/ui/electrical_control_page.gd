@@ -440,7 +440,7 @@ class EquipmentDiagram extends Control:
 			"storage":
 				key.append_array([snapshot.buses.A.energized, snapshot.buses.B.energized])
 				for bank in snapshot.banks:
-					key.append([bank.id, bank.bus, bank.connected, bank.status,
+					key.append([bank.id, bank.bus, bank.connected, bank.status, bank.get("commanded_closed", bank.connected),
 						_span_key(bank.soc, 191.0), bank.reserve_pct, bank.target_pct,
 						"%.1f/%.2f/%.0f" % [bank.soc * 100.0, bank.stored_kwh, bank.capacity_kwh],
 						_kw(bank.ac_charge_kw), _kw(bank.discharge_kw), _kw(bank.solar_charge_kw),
@@ -469,16 +469,14 @@ class EquipmentDiagram extends Control:
 		if not readings.is_empty() and _pressed.get("action") in ["open", "close"]:
 			if _pressed.get("target") == "BT-01" and readings.tie.commanded_closed != snapshot.tie.commanded_closed:
 				_pressed = {}
-			elif kind == "solar":
+			elif kind in ["solar", "storage"]:
 				var target: String = _pressed.get("target", "")
-				for previous in readings.panels:
-					if previous.id != target:
-						continue
-					for panel in snapshot.panels:
-						if panel.id == target and previous.get("commanded_closed", previous.connected) != panel.get("commanded_closed", panel.connected):
+				var group := "panels" if kind == "solar" else "banks"
+				for record in snapshot[group]:
+					if record.id == target:
+						if _pressed.action != ("open" if record.get("commanded_closed", record.connected) else "close"):
 							_pressed = {}
-							break
-					break
+						break
 		readings = snapshot
 		selected = selection
 		if key != _key:
@@ -510,7 +508,8 @@ class EquipmentDiagram extends Control:
 				for i in range(readings.banks.size()):
 					var b: Dictionary = readings.banks[i]
 					var x := 10.0 + i * 235.0
-					result.append(_region(Rect2(x + 12, 55, 196, 46), b.id, "open" if b.connected else "close", "OPEN AC" if b.connected else "CLOSE AC"))
+					var commanded: bool = b.get("commanded_closed", b.connected)
+					result.append(_region(Rect2(x + 12, 55, 196, 46), b.id, "open" if commanded else "close", "OPEN AC" if commanded else "CLOSE AC"))
 					result.append(_region(Rect2(x, 34, 225, 302), b.id, "select", b.id + " / INSPECT"))
 			"solar":
 				for i in range(readings.panels.size()):
@@ -646,7 +645,7 @@ class EquipmentDiagram extends Control:
 			_frame(Rect2(x, 34, 225, 302), b.id, _hover == b.id + "/select")
 			_text(x + 10, 52, b.id + (" / PRIMARY" if i == 0 else " / BACKUP"), 14)
 			var live: bool = readings.buses[b.bus].energized
-			_contact(x + 112, 77, b.connected, live, live and b.connected, b.id, 132)
+			_contact(x + 112, 77, b.connected, live, live and b.connected, b.id, 132, b.get("commanded_closed", b.connected))
 			if b.ac_charge_kw > 0.000001:
 				_arrow(Vector2(x + 148, 68), Vector2.RIGHT, accent)
 			elif b.discharge_kw > 0.000001:

@@ -265,6 +265,7 @@ func _run() -> void:
 	await _test_electrical_maintenance()
 	await _test_weld_tie_debug()
 	await _test_weld_pv_debug()
+	await _test_expanded_contact_commands()
 	await _test_weather_debug()
 	await _test_maintenance_resize()
 	await _test_comms_live_indications()
@@ -2462,6 +2463,105 @@ func _test_maintenance_resize() -> void:
 	probe._gui_input(event)
 	check(destinations == [["inspect_diagnostics", "POWER"]], "New diagnostic header position activates the correct navigation")
 	probe.queue_free()
+	await process_frame
+
+# Fixture-only admission for the twelve not yet commissioned in DEBUG.
+func _test_expanded_contact_commands() -> void:
+	var app = Scene.instantiate()
+	app.station_session = Session.new(TimingFixture.new())
+	root.add_child(app)
+	await process_frame
+	app.station_session.set_physics_process(false)
+	var session = app.station_session
+	var model = session.state.electrical
+	app._dispatch(1)
+	await process_frame
+	var overview = app._electrical_overview
+	for target in State.Electrical.CONTACT_TARGETS:
+		var parent: String = target.get_slice("/", 0)
+		check(model.weld_contact_for_scenario(target, true), "Contact fixture admitted: " + target)
+		session.electrical_command("close", parent)
+		var region: Dictionary = {}
+		for candidate in overview._hit_regions():
+			if candidate.target == parent and candidate.action == "open":
+				region = candidate
+				break
+		check(not region.is_empty(), "Overview offers OPEN: " + target)
+		if region.is_empty():
+			continue
+		var point: Vector2 = region.rect.get_center()
+		_click_schematic(overview, point)
+		check(model.contact_position_mismatch(target), "Overview OPEN observes welded contact: " + target)
+		var held := InputEventMouseButton.new()
+		held.button_index = MOUSE_BUTTON_LEFT
+		var factor: float = minf(overview.size.x / 960.0, overview.size.y / 450.0)
+		held.position = (overview.size - Vector2(960, 450) * factor) * 0.5 + point * factor
+		held.pressed = true
+		overview._gui_input(held)
+		session.electrical_command("close", parent)
+		session.electrical_command("open", parent)
+		held.pressed = false
+		overview._gui_input(held)
+		check(model.contact_position_mismatch(target), "Restored overview binding does not revive held press: " + target)
+		_click_schematic(overview, point)
+		check(not model.contact_position_mismatch(target) and model.contact_fault_occurrence(target) > 0, "Overview CLOSE withdraws command without repair: " + target)
+	# Exercise generator native operation button through the real controller.
+	app._open_electrical_target("GT-01")
+	await process_frame
+	var controls = app._electrical_controls
+	var generator := "GT-01/OUTPUT-CONTACT"
+	controls._operation_buttons[3].button_down.emit()
+	controls._operation_buttons[3].pressed.emit()
+	check(model.contact_position_mismatch(generator) and controls.command_slots()[3].action == "close", "Generator detail reverses retained command")
+	controls._operation_buttons[3].button_down.emit()
+	session.electrical_command("close", "GT-01")
+	session.electrical_command("open", "GT-01")
+	controls._operation_buttons[3].pressed.emit()
+	check(model.contact_position_mismatch(generator), "Generator detail rejects revived held operation")
+	controls._operation_buttons[3].button_down.emit()
+	controls._operation_buttons[3].pressed.emit()
+	check(not model.contact_position_mismatch(generator), "Generator detail CLOSE withdraws mismatch")
+	# Storage diagram uses requested position for hits but actual for the blade.
+	app._open_electrical_target("BAT-A")
+	await process_frame
+	var storage = app._electrical_controls._diagram
+	var bank := "BAT-A/AC-ISOLATOR"
+	_click_equipment_diagram(storage, Vector2(122, 77))
+	check(model.contact_position_mismatch(bank) and model.readings().banks[0].connected, "Storage OPEN preserves actual AC path")
+	var press := InputEventMouseButton.new()
+	press.button_index = MOUSE_BUTTON_LEFT
+	press.position = storage._origin() + Vector2(122, 77) * storage._scale()
+	press.pressed = true
+	storage._gui_input(press)
+	session.electrical_command("close", "BAT-A")
+	session.electrical_command("open", "BAT-A")
+	press.pressed = false
+	storage._gui_input(press)
+	check(model.contact_position_mismatch(bank), "Storage rejects revived held operation")
+	_click_equipment_diagram(storage, Vector2(122, 77))
+	check(not model.contact_position_mismatch(bank), "Storage CLOSE withdraws mismatch")
+	# Distribution transfer remains unavailable while physically closed.
+	app._open_distribution("FDR-01")
+	await process_frame
+	var dist = app._distribution
+	var feeder := "FDR-01/ISOLATOR"
+	_click_schematic(dist, Vector2(158, 159))
+	check(model.contact_position_mismatch(feeder) and dist.command_slots()[5].action == "close" and not dist.command_slots().has(6), "Feeder OPEN preserves actual isolation interlock and offers CLOSE")
+	var before_bus: String = dist._feeder().bus
+	var transfer: Dictionary = session.electrical_command("bus_b" if before_bus == "A" else "bus_a", "FDR-01")
+	check(not transfer.accepted and dist._feeder().bus == before_bus, "Welded feeder rejects transfer at physical owner")
+	var factor: float = minf(dist.size.x / 960.0, dist.size.y / 450.0)
+	press.position = dist.canvas_origin(factor) + Vector2(158, 159) * factor
+	press.pressed = true
+	dist._gui_input(press)
+	session.electrical_command("close", "FDR-01")
+	session.electrical_command("open", "FDR-01")
+	press.pressed = false
+	dist._gui_input(press)
+	check(model.contact_position_mismatch(feeder), "Distribution rejects revived held contact")
+	_click_schematic(dist, Vector2(158, 159))
+	check(not model.contact_position_mismatch(feeder) and model.readings().feeders[0].connected and not dist.command_slots().has(6), "Feeder CLOSE withdraws command without enabling transfer")
+	app.queue_free()
 	await process_frame
 
 func _test_electrical_pointer_access() -> void:

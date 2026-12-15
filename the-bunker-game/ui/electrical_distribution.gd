@@ -299,6 +299,20 @@ func refresh(snapshot: Dictionary) -> void:
 	var unchanged: bool = not _snapshot.is_empty() and snapshot.feeders == _snapshot.feeders and snapshot.consumers == _snapshot.consumers
 	if unchanged:
 		unchanged = snapshot.buses.A.energized == _snapshot.buses.A.energized and snapshot.buses.B.energized == _snapshot.buses.B.energized
+	# Retire a held contact or transfer binding as soon as its availability
+	# changes, even if a later publication restores the original binding.
+	if _pressed.begins_with("contact:") or _pressed.begins_with("bus:"):
+		var binding_valid := false
+		for feeder in snapshot.feeders:
+			if feeder.id != feeder_id:
+				continue
+			if _pressed.begins_with("contact:"):
+				binding_valid = _pressed == "contact:" + ("open" if feeder.get("commanded_closed", feeder.connected) else "close")
+			else:
+				binding_valid = not feeder.connected and _pressed != "bus:" + feeder.bus
+			break
+		if not binding_valid:
+			_pressed = ""
 	_snapshot = snapshot
 	if unchanged:
 		return
@@ -364,7 +378,8 @@ func command_slots() -> Dictionary:
 		slots[3] = _cmd("PRI DOWN", "move_consumer", selected_id, 1)
 	if i >= 0:
 		slots[4] = _cmd("ASSIGN", "assign")
-	slots[5] = _cmd("OPEN" if f.connected else "CLOSE", "open" if f.connected else "close", feeder_id)
+	var commanded: bool = f.get("commanded_closed", f.connected)
+	slots[5] = _cmd("OPEN" if commanded else "CLOSE", "open" if commanded else "close", feeder_id)
 	if not f.connected:
 		slots[6] = _cmd("TO BUS B" if f.bus == "A" else "TO BUS A", "bus_b" if f.bus == "A" else "bus_a", feeder_id)
 	slots[7] = _cmd("BACK", "back")
@@ -685,7 +700,7 @@ func _pointer_target(pos: Vector2) -> String:
 		var f := _feeder()
 		if not f.is_empty():
 			if _feeder_contact_rect().has_point(v):
-				return "contact:" + ("open" if f.connected else "close")
+				return "contact:" + ("open" if f.get("commanded_closed", f.connected) else "close")
 			for bus in ["A", "B"]:
 				if not f.connected and f.bus != bus and _bus_selector_rect(bus).has_point(v):
 					return "bus:" + bus

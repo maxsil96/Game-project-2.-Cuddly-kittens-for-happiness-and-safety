@@ -524,18 +524,23 @@ func _draw_direct_text() -> void:
 func refresh(snapshot: Dictionary) -> void:
 	# Retain full precision for telemetry; invalidate drawings only when the
 	# visible state changes. A one-second energy tick often changes no pixels.
-	# A replaced tie command binding must not revive a held press even if
-	# another command restores the original binding before release.
-	if not _readings.is_empty():
-		if _pressed.get("key") == "BT-01/contact" and _readings.tie.commanded_closed != snapshot.tie.commanded_closed:
-			_pressed = {}
-		elif String(_pressed.get("key", "")).ends_with("/DC"):
-			var target: String = _pressed.get("target", "")
-			var previous := _equipment_record(target)
-			for panel in snapshot.panels:
-				if panel.id == target and previous.get("commanded_closed", previous.get("connected")) != panel.get("commanded_closed", panel.connected):
-					_pressed = {}
+	# Retire a held contact binding on any intermediate command change.
+	# Routing selectors and other non-contact operations are unchanged.
+	if _pressed.get("action") in ["open", "close"]:
+		var target: String = _pressed.target
+		var commanded: Variant = null
+		if target == "BT-01":
+			commanded = snapshot.tie.commanded_closed
+		else:
+			for group in ["generators", "feeders", "banks", "panels"]:
+				for record in snapshot[group]:
+					if record.id == target:
+						commanded = record.get("commanded_closed", record.connected)
+						break
+				if commanded != null:
 					break
+		if commanded == null or _pressed.action != ("open" if commanded else "close"):
+			_pressed = {}
 	_readings = snapshot
 	var region_key := _region_signature()
 	if region_key != _region_key:
@@ -1058,15 +1063,15 @@ func _build_hit_regions() -> Array[Dictionary]:
 	for item in _generator_layout():
 		var unit: Dictionary = item.record
 		regions.append(_body_region(Rect2(item.x - 40, 80, 80, 65), unit.id + "/machine", unit.id))
-		regions.append(_contact(Rect2(item.x - 22, 145, 44, 21), unit.id + "/feeder", unit.id, unit.connected))
+		regions.append(_contact(Rect2(item.x - 22, 145, 44, 21), unit.id + "/feeder", unit.id, unit.get("commanded_closed", unit.connected)))
 	for item in _load_layout():
 		var load: Dictionary = item.record
-		regions.append(_contact(Rect2(item.x - 30, 166, 60, 39), load.id + "/contact", load.id, load.connected))
+		regions.append(_contact(Rect2(item.x - 30, 166, 60, 39), load.id + "/contact", load.id, load.get("commanded_closed", load.connected)))
 		regions.append(_body_region(Rect2(item.x - 35, 205, 70, 48), load.id + "/body", load.id))
 	regions.append(_contact(Rect2(446, 119, 68, 77), "BT-01/contact", "BT-01", _readings.tie.commanded_closed))
 	for bank in _readings.banks:
 		var x := _bank_x(bank.id)
-		regions.append(_contact(Rect2(x - 29, 187, 58, 55), bank.id + "/AC-contact", bank.id, bank.connected))
+		regions.append(_contact(Rect2(x - 29, 187, 58, 55), bank.id + "/AC-contact", bank.id, bank.get("commanded_closed", bank.connected)))
 		regions.append(_body_region(Rect2(x - 45, 242, 90, 143), bank.id + "/AC-body", bank.id))
 	# Each selector contact independently chooses its bank; clicking the
 	# selected branch opens it. The controller body selects its instrument.

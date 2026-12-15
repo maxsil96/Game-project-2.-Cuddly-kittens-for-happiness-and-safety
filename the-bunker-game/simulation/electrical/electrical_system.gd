@@ -1365,8 +1365,6 @@ func observation_readings() -> Dictionary:
 	var panels: Array[Dictionary] = []
 	for panel in _panels:
 		var observed := {"id": panel.id, "health": panel.health, "connected": panel.connected}
-		if panel.id == "PV-01":
-			_project_contact(observed)
 		panels.append(observed)
 	var banks: Array[Dictionary] = []
 	for bank in _banks:
@@ -1381,13 +1379,16 @@ func observation_readings() -> Dictionary:
 	for feeder in _feeders:
 		feeders.append({"id": feeder.id, "bus": feeder.bus, "connected": feeder.connected,
 			"demand_kw": feeder.demand_kw, "unserved_kw": feeder.unserved_kw})
+	for records in [generators, panels, banks, feeders]:
+		for record in records:
+			_project_contact(record)
 	return {"generators": generators, "panels": panels, "banks": banks, "local_auxiliary": locals,
 		"feeders": feeders, "auxiliary": {"soc": _aux.stored_kwh / _aux.capacity_kwh,
 			"mode": _aux.mode, "outputs": _aux.outputs.duplicate(), "output_kw": _aux.output_kw.duplicate(),
 			"recovery_kw": _aux.recovery_kw, "normal_deficit_kw": _aux.normal_deficit_kw, "status": _aux_status()},
 		"buses": {"A": {"available_generation_kw": _buses.A.available_generation_kw, "energized": _buses.A.energized},
 			"B": {"available_generation_kw": _buses.B.available_generation_kw, "energized": _buses.B.energized}},
-		"tie": {"closed": _network.tie_closed, "commanded_closed": _contact_for(TIE_SERVICE_TARGET).commanded_closed,
+		"tie": {"contact_target": TIE_SERVICE_TARGET, "closed": _network.tie_closed, "commanded_closed": _contact_for(TIE_SERVICE_TARGET).commanded_closed,
 			"position_mismatch": tie_position_mismatch(), "service_condition": tie_service_condition(), "capacity_kw": _network.tie_capacity_kw},
 		"control_powered": _find(_local_aux, "AUX-CTRL").load_kw + EPS >= Config.CTRL_LOAD_KW,
 		"geothermal_factor": _geo_factor, "fuel_l": _fuel_l, "fuel_capacity_l": Config.FUEL_CAPACITY_L,
@@ -1395,11 +1396,12 @@ func observation_readings() -> Dictionary:
 		"served_kw": _buses.A.served_kw + _buses.B.served_kw,
 		"unserved_kw": _buses.A.unserved_kw + _buses.B.unserved_kw}
 
-# Detached observed command/position, not private weld/serial. Until
-# commissioning, compact per-step diagnostics retain their existing scope.
+# Both detached projections carry the same canonical installed identity,
+# observed command/position and received condition, never private weld/serial.
 func _project_contact(record: Dictionary) -> void:
 	var target: String = _contact_by_parent[record.id]
 	var contact := _contact_for(target)
+	record["contact_target"] = target
 	record["commanded_closed"] = contact.commanded_closed
 	record["position_mismatch"] = contact.mismatch(record.connected)
 	record["service_condition"] = contact_service_condition(target)
@@ -1477,7 +1479,7 @@ func readings() -> Dictionary:
 		"local_auxiliary": locals, "control_powered": _find(_local_aux, "AUX-CTRL").load_kw + EPS >= Config.CTRL_LOAD_KW,
 		"source_order": _source_order.duplicate(),
 		"feeders": feeders, "consumers": _consumers.duplicate(true), "buses": _buses.duplicate(true),
-		"tie": {"id": "BT-01", "from": "A", "to": "B", "closed": _network.tie_closed,
+		"tie": {"id": "BT-01", "contact_target": TIE_SERVICE_TARGET, "from": "A", "to": "B", "closed": _network.tie_closed,
 			"commanded_closed": _contact_for(TIE_SERVICE_TARGET).commanded_closed, "position_mismatch": tie_position_mismatch(),
 			"service_condition": tie_service_condition(), "capacity_kw": _network.tie_capacity_kw, "power_kw": _network.tie_kw},
 		"solar_target": _solar_target, "solar_factor": _solar_factor,

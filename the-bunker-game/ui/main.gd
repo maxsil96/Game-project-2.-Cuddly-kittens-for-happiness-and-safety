@@ -1680,6 +1680,8 @@ func _valid_alert_destination(destination: Dictionary) -> bool:
 		return false
 	if instrument in ["overview", "diagnostics"]:
 		return target.is_empty()
+	if instrument == "maintenance":
+		return not target.is_empty() and station_session.state.electrical.contact_target_for_parent(target.get_slice("/", 0)) == target
 	var reading := station_session.state.electrical.readings()
 	match instrument:
 		"geo", "diesel":
@@ -1690,8 +1692,6 @@ func _valid_alert_destination(destination: Dictionary) -> bool:
 			return target == "PV-CTRL" or reading.panels.any(func(unit: Dictionary) -> bool: return unit.id == target)
 		"switchgear":
 			return target in ["BT-01", "BUS-A", "BUS-B"]
-		"maintenance":
-			return (target == reading.tie.id and target == "BT-01") or (target == StationState.Electrical.PV01_CONTACT_TARGET and reading.panels.any(func(unit: Dictionary) -> bool: return unit.id == "PV-01"))
 		"distribution":
 			return reading.feeders.any(func(unit: Dictionary) -> bool: return unit.id == target)
 		"auxiliary":
@@ -1744,12 +1744,12 @@ func _open_diagnostics() -> void:
 func _inspect_diagnostic_target(target: String) -> void:
 	if page != "diagnostics" or not DiagnosticsPage.inspectable(target):
 		return
-	if target == StationState.Electrical.PV01_CONTACT_TARGET:
+	if not target.is_empty() and station_session.state.electrical.contact_target_for_parent(target.get_slice("/", 0)) == target:
 		page = "electrical"
 		_render()
 		_set_maintenance_mode(true)
 		_electrical_overview.open_maintenance_target(target)
-	else:
+	elif not target.contains("/"):
 		_open_electrical_target(target)
 
 # Shared equipment routing, independent of the initiating register.

@@ -288,6 +288,13 @@ static func _check_expanded_contacts(check: Callable) -> void:
 	state.refresh_communications_power()
 	for target in targets:
 		check.call(not session.equipment_service_command(Logistics.REPAIR, target).accepted and state.equipment_service_reading(target).actions.INSPECT.available, "Latent contact has inspection but no repair authorization / " + target)
+		check.call(not state.alerts.readings().any(func(item: Dictionary) -> bool: return item.key == "electrical/" + target + "/CONTACT_FAULT"), "Latent contact never raises caution / " + target)
+		var parent: String = target.get_slice("/", 0)
+		check.call(session.electrical_command("open", parent).get("position_mismatch", false), "Observed failed OPEN / " + target)
+		check.call(state.alerts.readings().any(func(item: Dictionary) -> bool: return item.key == "electrical/" + target + "/CONTACT_FAULT" and item.destination.equipment == target and not item.description.contains("reports a welded contact")), "Independent caution reports symptom only / " + target)
+		check.call(state.electrical_diagnostics.history().any(func(item: Dictionary) -> bool: return item.target == target and item.channel == "POSITION FEEDBACK" and item.value == "POSITION MISMATCH"), "Exact contact feedback history / " + target)
+		session.electrical_command("close", parent)
+		check.call(not state.alerts.readings().any(func(item: Dictionary) -> bool: return item.key == "electrical/" + target + "/CONTACT_FAULT"), "Withdrawing unconfirmed symptom clears caution / " + target)
 	# Initial drones have staggered endurance/charging, so the first
 	# complete sweep is not guaranteed at the nominal six-drone period.
 	var diagnosed := false
@@ -306,6 +313,7 @@ static func _check_expanded_contacts(check: Callable) -> void:
 	for target in targets:
 		var reading := state.equipment_service_reading(target)
 		check.call(reading.inspection.last.get("finding") == Electrical.TIE_WELD_FINDING and reading.inspection.last.get("occurrence") == 1, "Routine received occurrence / " + target)
+		check.call(state.alerts.readings().any(func(item: Dictionary) -> bool: return item.key == "electrical/" + target + "/CONTACT_FAULT" and item.destination.equipment == target and item.description.contains("reports a welded contact")), "Received diagnosis independently raises caution / " + target)
 		check.call(not session.equipment_service_command("EMERGENCY", target).accepted, "No protected supply for electrical contact / " + target)
 		if session.equipment_service_command(Logistics.REPAIR, target).accepted:
 			queued += 1
@@ -360,6 +368,7 @@ static func _check_expanded_contacts(check: Callable) -> void:
 	for target in targets:
 		var record: Dictionary = final.recovered_contacts.get(target, {})
 		check.call(state.electrical.contact_fault_occurrence(target) == 0 and record.get("phase") == State.RECOVERED_ACCEPTED and int(record.get("accepted", 0)) + int(record.get("diverted", 0)) == Electrical.TIE_RECOVERED_UNITS, "One exact replacement and removed lot / " + target)
+		check.call(not state.alerts.readings().any(func(item: Dictionary) -> bool: return item.key == "electrical/" + target + "/CONTACT_FAULT"), "Received repair clears contact caution / " + target)
 	session.free()
 
 static func _check_repair_partitions(check: Callable, snapshot: Dictionary) -> void:

@@ -2016,7 +2016,9 @@ func _test_electrical_maintenance() -> void:
 		var details: Dictionary = overlay._details
 		var popup_rect: Rect2 = overlay._popup_rect()
 		check(details.has("external_panels") and details.header_rows == details.rows and is_equal_approx(popup_rect.size.x, 400.0) and Rect2(Vector2.ZERO, overlay.size).encloses(popup_rect), "All electrical identities share the fitted structured popup: " + String(zone.key))
-		if zone.target not in ["BT-01", "PV-01/DC-ISOLATOR"]:
+		if zone.target in State.Electrical.CONTACT_TARGETS:
+			check(details.get("inspection") == "NO REPORT RECEIVED" and details.rows.has(["POSITION FEEDBACK", "MATCH"]) and overlay.action_available("INSPECT", zone.target) and not overlay.action_available("REPAIR", zone.target), "Installed contact has actual service capability and no invented diagnosis: " + String(zone.key))
+		else:
 			check(details.integrated.is_empty() and details.faults.is_empty() and details.fault_empty_text == "NO PHYSICAL ASSESSMENT AVAILABLE" and details.external_panels[0][0] == "NOT IMPLEMENTED" and details.external_panels[1][0] == "NOT IMPLEMENTED", "Read-only popup preserves unknown assessment without fabricated service: " + String(zone.key))
 			for i in range(2):
 				var point: Vector2 = overlay._service_button_rect(i).get_center()
@@ -2511,6 +2513,8 @@ func _test_expanded_contact_commands() -> void:
 		session.electrical_command("open", target.get_slice("/", 0))
 	await process_frame
 	check(overview._contact_fault_effects.size() == 14, "All fourteen contact effects retained by equipment identity")
+	var contact_alerts: Array = session.state.alerts.readings().filter(func(item: Dictionary) -> bool: return String(item.key).ends_with("/CONTACT_FAULT"))
+	check(contact_alerts.size() == 14 and contact_alerts.all(func(item: Dictionary) -> bool: return item.destination.equipment in State.Electrical.CONTACT_TARGETS), "All fourteen simultaneous contact cautions retain canonical destinations")
 	var saved: Dictionary = session.state.export_state()
 	var geometry: Array = overview._geometry_commands
 	var motion: Array = overview._motion_key
@@ -2531,10 +2535,32 @@ func _test_expanded_contact_commands() -> void:
 	overview.show()
 	session.electrical_command("close", "PV-02")
 	check(not overview._contact_fault_effects["PV-02"].is_processing() and overview._contact_fault_effects["PV-03"].is_processing(), "One resolved mismatch leaves adjacent effect active")
+	check(not session.state.alerts.readings().any(func(item: Dictionary) -> bool: return item.key == "electrical/PV-02/DC-ISOLATOR/CONTACT_FAULT") and session.state.alerts.readings().any(func(item: Dictionary) -> bool: return item.key == "electrical/PV-03/DC-ISOLATOR/CONTACT_FAULT"), "Resolving one mismatch clears only its caution")
 	for target in State.Electrical.CONTACT_TARGETS:
 		session.electrical_command("close", target.get_slice("/", 0))
 	for effect in overview._contact_fault_effects.values():
 		check(not effect.visible and not effect.is_processing(), "Resolved contact effect is dormant")
+	# All fourteen are now routable from real diagnostics and alerts.
+	for target in State.Electrical.CONTACT_TARGETS:
+		var parent: String = target.get_slice("/", 0)
+		session.electrical_command("open", parent)
+		var before_route: Dictionary = session.state.export_state()
+		app._open_diagnostics()
+		app._inspect_diagnostic_target(target)
+		await process_frame
+		check(app.page == "electrical" and app._maintenance_mode and app._electrical_overview._maintenance.selected_target == target and session.state.export_state() == before_route, "Exact diagnostic maintenance route is nonmutating: " + target)
+		if app.page == "electrical" and app._maintenance_mode:
+			var overlay = app._electrical_overview._maintenance
+			check(overlay._details.rows.has(["POSITION FEEDBACK", "MISMATCH"]) and overlay.action_available("INSPECT", target) and not overlay.action_available("REPAIR", target) and not overlay._details.faults.is_empty() and overlay._details.faults[0].name == "POSITION MISMATCH", "H1 exposes symptom without latent diagnosis: " + target)
+		app._open_alerts_from_bar("electrical/" + target + "/CONTACT_FAULT")
+		await process_frame
+		check(app.page == "electrical" and app._maintenance_mode and app._electrical_overview._maintenance.selected_target == target and session.state.export_state() == before_route, "Exact contact alert route is nonmutating: " + target)
+		session.electrical_command("close", parent)
+	app._set_maintenance_mode(false)
+	app._open_diagnostics()
+	var rejected_route: Dictionary = session.state.export_state()
+	app._inspect_diagnostic_target("GT-01/ISOLATOR")
+	check(app.page == "diagnostics" and session.state.export_state() == rejected_route and not app._valid_alert_destination({"system": "electrical", "instrument": "maintenance", "equipment": "GT-01/ISOLATOR"}), "Malformed component role cannot route to a different machine")
 	# Exercise generator native operation button through the real controller.
 	app._open_electrical_target("GT-01")
 	await process_frame

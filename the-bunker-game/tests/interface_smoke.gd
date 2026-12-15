@@ -5950,6 +5950,51 @@ func _test_shared_graphics_comparison() -> void:
 		backing.free()
 		await process_frame
 		await process_frame
+	# Actual application policy/wiring. Headless never enables ordinary GPU
+	# backing; explicitly exercise the already-tested helper's ownership
+	# transaction through the real production signals, without faking a draw.
+	if prefix_problem.is_empty():
+		var fixture_app: Control = comms_runner.app
+		var view: Control = fixture_app._communications
+		var shell: Control = fixture_app.shell
+		var original_mask := root.canvas_cull_mask
+		var original_bake: bool = fixture_app._baked_rendering_requested
+		check(not fixture_app.retained_backing_status().requested, "Production backing defaults off")
+		fixture_app._set_debug_retained_backing(true)
+		var policy = fixture_app._retained_backing
+		check(fixture_app.retained_backing_status().requested and not fixture_app.retained_backing_status().attached and policy._view == view and fixture_app._baked_rendering_requested == original_bake, "Production opt-in binds COMMS but stays native on headless; P independent")
+		var roots: Array[CanvasItem] = [shell._background,shell.fascia,view._body_canvas]
+		var issue: String = policy._helper.attach(root,shell,roots,func() -> bool: return true)
+		check(issue.is_empty(), "Production policy helper can classify current COMMS source: "+issue)
+		if issue.is_empty():
+			var before: int = policy._helper.status().generation
+			view.select_device("HF-01")
+			var changed: int = policy._helper.status().generation
+			check(changed > before and view.selected_id == "HF-01" and not policy._helper.status().replaying, "Actual selection commits invalidate included body before draw")
+			view._invalidate_diagram_if_changed()
+			check(policy._helper.status().generation == changed, "Unchanged COMMS keys do not invalidate backing")
+			view.set_static_bake_profile(null)
+			check(not policy._helper.status().attached and root.canvas_cull_mask == original_mask and view._body_canvas.visibility_layer == 1, "Static skin replacement synchronously restores native source")
+		await process_frame
+		await process_frame
+		issue = policy._helper.attach(root,shell,roots,func() -> bool: return true)
+		check(issue.is_empty(), "Production policy reattaches after skin change: "+issue)
+		if issue.is_empty():
+			fixture_app._set_debug_baked_rendering(not original_bake)
+			check(not policy._helper.status().attached and fixture_app.retained_backing_status().requested and root.canvas_cull_mask == original_mask, "Offline bank switch releases backing without changing its requested policy")
+			fixture_app._set_debug_baked_rendering(original_bake)
+		await process_frame
+		await process_frame
+		issue = policy._helper.attach(root,shell,roots,func() -> bool: return true)
+		check(issue.is_empty(), "Production policy reattaches before navigation: "+issue)
+		fixture_app._switch_subsystem("home")
+		check(not policy._helper.status().attached and policy._view == null and root.canvas_cull_mask == original_mask and not root.has_meta(RetainedBacking.OWNER_META), "Production navigation releases backing before old owner destruction")
+		fixture_app._switch_subsystem("communications")
+		check(policy._view == fixture_app._communications and fixture_app.retained_backing_status().requested and not policy._helper.status().attached, "Production re-entry binds fresh view and respects unsupported-target fallback")
+		fixture_app._set_debug_retained_backing(false)
+		check(not fixture_app.retained_backing_status().requested and policy._view == null and fixture_app._baked_rendering_requested == original_bake, "Independent disable releases policy, preserves offline bank request")
+		await process_frame
+		await process_frame
 	# Real G4 radio setup and repeated authoritative-state comparison without
 	# requiring GPU rendering. This also compiles the active diagnostic.
 	var active := preload("res://tests/comms_backing_active.gd").new(comms_runner)

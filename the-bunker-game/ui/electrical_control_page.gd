@@ -652,7 +652,7 @@ class EquipmentDiagram extends Control:
 			var live: bool = readings.buses[b.bus].energized
 			var mismatch: bool = b.get("position_mismatch", false)
 		var diagnosed: bool = b.get("service_condition", "") == "WELD REPORTED"
-		_contact(x + 112, 77, b.connected, live, live and b.connected, b.id, 132, b.get("commanded_closed", b.connected), mismatch or diagnosed)
+			_contact(x + 112, 77, b.connected, live, live and b.connected, b.id, 132, b.get("commanded_closed", b.connected), mismatch or diagnosed)
 			if b.ac_charge_kw > 0.000001:
 				_arrow(Vector2(x + 148, 68), Vector2.RIGHT, accent)
 			elif b.discharge_kw > 0.000001:

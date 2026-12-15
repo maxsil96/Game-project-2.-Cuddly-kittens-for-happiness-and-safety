@@ -1,0 +1,8 @@
+﻿Windows render comparison / complete=True / shared tier=Comms / backend status=not_requested / thread status=not_requested
+Baseline a3480bf2dba785452527735bb8ad5974a0fcc225
+Candidate a3480bf2dba785452527735bb8ad5974a0fcc225
+GPU counter source: none
+candidate A entry=1: first 647,78 ms / capture 0,00 ms / select 116,44 ms / leave 57,57 ms
+candidate A entry=2: first 560,95 ms / capture 0,00 ms / select 108,76 ms / leave 55,95 ms
+candidate C entry=1: first 559,09 ms / capture 32,19 ms / select 115,11 ms / leave 56,79 ms
+candidate C entry=2: first 547,09 ms / capture 28,96 ms / select 109,14 ms / leave 57,35 ms

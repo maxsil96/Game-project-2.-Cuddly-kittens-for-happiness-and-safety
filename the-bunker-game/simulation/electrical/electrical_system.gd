@@ -4,6 +4,7 @@ extends RefCounted
 ## A step integrates that solution, then refreshes readings for the next interval.
 const Config = preload("res://simulation/electrical/electrical_config.gd")
 const Network = preload("res://simulation/electrical/electrical_network.gd")
+const Contact = preload("res://simulation/electrical/switchgear_contact.gd")
 const EPS := 0.0000001
 const Profiler = preload("res://simulation/debug/simulation_profiler.gd")
 var profiler: Profiler
@@ -17,14 +18,15 @@ func observation_revision() -> int:
 	return _observation_revision
 
 var _network := Network.new()
-# BT-01 owns one physical fault and the last accepted position command.
-# Neither the latent weld nor the scenario injector is an operator reading.
-var _tie_welded := false
+# Actual contact positions remain in the electrical network/equipment records.
+# Command and latent weld state are private to the electrical owner.
+var _tie_contact := Contact.new(false)
+var _pv01_contact := Contact.new(true)
 # A physical repair can change topology after the elapsed interval. Batch
 # its forecast with the station's next demand reconciliation, not mid-work.
 var _topology_reconcile_pending := false
-var _tie_commanded_closed := false
 const TIE_SERVICE_TARGET := "BT-01"
+const PV01_CONTACT_TARGET := "PV-01/DC-ISOLATOR"
 const TIE_REPAIR_CATEGORY := "ELECTRICAL"
 const TIE_REPAIR_UNITS := 5 # Provisional contact-assembly replacement cost.
 const TIE_RECOVERED_UNITS := 5 # Damaged electrical units from the removed assembly.
@@ -165,40 +167,64 @@ func set_connected(id: String, connected: bool) -> bool:
 	for records in [_generators, _panels, _banks, _feeders]:
 		var record := _find(records, id)
 		if not record.is_empty():
-			record.connected = connected
+			record.connected = _pv01_contact.command(connected, record.connected) if id == "PV-01" else connected
 			_solve()
 			return true
 	return false
 
 func set_tie_closed(closed: bool) -> bool:
 	# Acceptance means the command was issued, not that the contact moved.
-	_tie_commanded_closed = closed
-	if not _tie_welded:
-		_network.tie_closed = closed
+	_network.tie_closed = _tie_contact.command(closed, _network.tie_closed)
 	_solve()
 	return true
 
 func tie_position_mismatch() -> bool:
-	return _tie_commanded_closed != _network.tie_closed
+	return _tie_contact.mismatch(_network.tie_closed)
 
-# Scenario input: a weld can only form on a closed contact. The explicit
-# developer setup may first close a healthy tie to make the test repeatable.
-func weld_tie_for_scenario(prepare_closed: bool = false) -> bool:
-	if _tie_welded or (not _network.tie_closed and not prepare_closed):
+# Only explicitly commissioned electrical contact identities resolve.
+func _contact_for(target: String) -> Contact:
+	match target:
+		TIE_SERVICE_TARGET:
+			return _tie_contact
+		PV01_CONTACT_TARGET:
+			return _pv01_contact
+	return null
+
+func _contact_actual(target: String) -> bool:
+	if target == TIE_SERVICE_TARGET:
+		return _network.tie_closed
+	return _find(_panels, "PV-01").connected
+
+# Private model-to-model/fixture query, never exposed by readings.
+func contact_fault_occurrence(target: String) -> int:
+	var contact := _contact_for(target)
+	return contact.occurrence() if contact != null else 0
+
+# Scenario/fixture boundary only. PV-01 is not yet a production fault source
+# or registered servicing target; keep injection out of player/debug UI until
+# the end-to-end servicing slice is commissioned.
+func weld_contact_for_scenario(target: String, prepare_closed: bool = false) -> bool:
+	var contact := _contact_for(target)
+	if contact == null or contact.welded or contact.serial >= Contact.SERIAL_LIMIT:
 		return false
-	if not _network.tie_closed:
-		_tie_commanded_closed = true
-		_network.tie_closed = true
-		_solve()
-	_tie_welded = true
-	return true
+	if not _contact_actual(target):
+		if not prepare_closed:
+			return false
+		if target == TIE_SERVICE_TARGET:
+			set_tie_closed(true)
+		else:
+			set_connected("PV-01", true)
+	return contact.weld(_contact_actual(target))
+
+func weld_tie_for_scenario(prepare_closed: bool = false) -> bool:
+	return weld_contact_for_scenario(TIE_SERVICE_TARGET, prepare_closed)
 
 # Acquisition is a physical work callback, not an operator observation.
 # Only delivery of this evidence will establish the received finding.
 func acquire_service_finding(target: String, _now: int) -> String:
 	if target != TIE_SERVICE_TARGET:
 		return ""
-	return TIE_WELD_FINDING if _tie_welded else TIE_CLEAR_FINDING
+	return TIE_WELD_FINDING if _tie_contact.welded else TIE_CLEAR_FINDING
 
 # This is a classification of received evidence, not live physical truth.
 func tie_service_condition() -> String:
@@ -269,14 +295,23 @@ func service_evidence(target: String) -> Dictionary:
 # Repair restores the actuator and immediately follows its retained command.
 # The station reconciles the changed topology with the next demand vector
 # before publication; elapsed-interval allocation remains untouched.
-func complete_service_repair(target: String, _now: int) -> bool:
-	if target != "BT-01" or not _tie_welded:
+func complete_contact_replacement(target: String, expected_occurrence: int) -> bool:
+	var contact := _contact_for(target)
+	if contact == null or not contact.clear_weld(expected_occurrence):
 		return false
-	_tie_welded = false
-	if _network.tie_closed != _tie_commanded_closed:
-		_network.tie_closed = _tie_commanded_closed
+	if _contact_actual(target) != contact.commanded_closed:
+		if target == TIE_SERVICE_TARGET:
+			_network.tie_closed = contact.commanded_closed
+		else:
+			_find(_panels, "PV-01").connected = contact.commanded_closed
 		_topology_reconcile_pending = true
 	return true
+
+# Preserve the installed BT-01 servicing contract during this physical-model
+# increment. The following servicing increment binds the actual authorized
+# occurrence through evidence, job, cargo and mission; PV-01 is not yet routed.
+func complete_service_repair(target: String, _now: int) -> bool:
+	return target == TIE_SERVICE_TARGET and complete_contact_replacement(target, contact_fault_occurrence(target))
 
 # Feeder assignment represents an installed A/B transfer connection, not arbitrary wiring.
 # Transfer only while disconnected; the caller must explicitly reconnect.
@@ -1259,7 +1294,11 @@ func observation_readings() -> Dictionary:
 			"startup_total": _startup_seconds(unit), "startup_supply": _startup_supply(unit).id})
 	var panels: Array[Dictionary] = []
 	for panel in _panels:
-		panels.append({"id": panel.id, "health": panel.health, "connected": panel.connected})
+		var observed := {"id": panel.id, "health": panel.health, "connected": panel.connected}
+		if panel.id == "PV-01":
+			observed["commanded_closed"] = _pv01_contact.commanded_closed
+			observed["position_mismatch"] = _pv01_contact.mismatch(panel.connected)
+		panels.append(observed)
 	var banks: Array[Dictionary] = []
 	for bank in _banks:
 		banks.append({"id": bank.id, "bus": bank.bus, "connected": bank.connected,
@@ -1279,7 +1318,7 @@ func observation_readings() -> Dictionary:
 			"recovery_kw": _aux.recovery_kw, "normal_deficit_kw": _aux.normal_deficit_kw, "status": _aux_status()},
 		"buses": {"A": {"available_generation_kw": _buses.A.available_generation_kw, "energized": _buses.A.energized},
 			"B": {"available_generation_kw": _buses.B.available_generation_kw, "energized": _buses.B.energized}},
-		"tie": {"closed": _network.tie_closed, "commanded_closed": _tie_commanded_closed,
+		"tie": {"closed": _network.tie_closed, "commanded_closed": _tie_contact.commanded_closed,
 			"position_mismatch": tie_position_mismatch(), "service_condition": tie_service_condition(), "capacity_kw": _network.tie_capacity_kw},
 		"control_powered": _find(_local_aux, "AUX-CTRL").load_kw + EPS >= Config.CTRL_LOAD_KW,
 		"geothermal_factor": _geo_factor, "fuel_l": _fuel_l, "fuel_capacity_l": Config.FUEL_CAPACITY_L,
@@ -1312,6 +1351,9 @@ func readings() -> Dictionary:
 			unit.status = "ABORTED"
 		unit.derated = unit.health < 1.0 or (unit.kind == "geothermal" and _geo_factor < 1.0)
 	for panel in panels:
+		if panel.id == "PV-01":
+			panel["commanded_closed"] = _pv01_contact.commanded_closed
+			panel["position_mismatch"] = _pv01_contact.mismatch(panel.connected)
 		solar_available += panel.available_kw
 		solar_output += panel.output_kw
 		panel.status = "FAULT" if panel.health <= 0.0 else ("ISOLATED" if not panel.connected else ("PRODUCING" if panel.output_kw > EPS else ("CURTAILED" if panel.available_kw > EPS else "NO INPUT")))
@@ -1357,7 +1399,7 @@ func readings() -> Dictionary:
 		"source_order": _source_order.duplicate(),
 		"feeders": _feeders.duplicate(true), "consumers": _consumers.duplicate(true), "buses": _buses.duplicate(true),
 		"tie": {"id": "BT-01", "from": "A", "to": "B", "closed": _network.tie_closed,
-			"commanded_closed": _tie_commanded_closed, "position_mismatch": tie_position_mismatch(),
+			"commanded_closed": _tie_contact.commanded_closed, "position_mismatch": tie_position_mismatch(),
 			"service_condition": tie_service_condition(), "capacity_kw": _network.tie_capacity_kw, "power_kw": _network.tie_kw},
 		"solar_target": _solar_target, "solar_factor": _solar_factor,
 		"geothermal_factor": _geo_factor, "fuel_l": _fuel_l, "fuel_capacity_l": Config.FUEL_CAPACITY_L,
@@ -1401,8 +1443,9 @@ func export_state() -> Dictionary:
 		"consumers": _save_rows(_consumers, SAVE_CONSUMER_FIELDS),
 		"local_aux": _save_rows(_local_aux, SAVE_LOCAL_FIELDS),
 		"aux": _save_fields(_aux, SAVE_AUX_FIELDS),
-		"tie_closed": _network.tie_closed, "tie_commanded_closed": _tie_commanded_closed,
-		"tie_welded": _tie_welded, "tie_inspection": _tie_inspection.duplicate(true),
+		"tie_closed": _network.tie_closed, "tie_commanded_closed": _tie_contact.commanded_closed,
+		"tie_welded": _tie_contact.welded, "tie_fault_serial": _tie_contact.serial,
+		"pv01_contact": _pv01_contact.export_state(), "tie_inspection": _tie_inspection.duplicate(true),
 		"tie_service_outcomes": _tie_service_outcomes.duplicate(true), "geo_factor": _geo_factor,
 		"solar_factor": _solar_factor, "solar_target": _solar_target,
 		"fuel_l": _fuel_l, "source_order": _source_order.duplicate(),
@@ -1436,7 +1479,7 @@ static func _restore_rows(records: Array[Dictionary], fields: Array, data: Varia
 # registry. On failure it is untouched. Rebuilding the forecast on a detached
 # candidate must not rearm AUX AUTO or change a saved operation's progress.
 func restore_state(snapshot: Dictionary) -> bool:
-	if snapshot.size() != 18:
+	if snapshot.size() != 20:
 		return false
 	if not snapshot.get("tie_commanded_closed") is bool or not snapshot.get("tie_welded") is bool:
 		return false
@@ -1482,8 +1525,10 @@ func restore_state(snapshot: Dictionary) -> bool:
 	if not _restore_fields(candidate._aux, SAVE_AUX_FIELDS, snapshot.get("aux")):
 		return false
 	candidate._network.tie_closed = snapshot.tie_closed
-	candidate._tie_commanded_closed = snapshot.tie_commanded_closed
-	candidate._tie_welded = snapshot.tie_welded
+	if not candidate._tie_contact.restore_state({"commanded_closed": snapshot.tie_commanded_closed, "welded": snapshot.tie_welded, "serial": snapshot.get("tie_fault_serial")}, snapshot.tie_closed):
+		return false
+	if not candidate._pv01_contact.restore_state(snapshot.get("pv01_contact"), candidate._find(candidate._panels, "PV-01").connected):
+		return false
 	candidate._tie_inspection = snapshot.tie_inspection.duplicate(true)
 	candidate._tie_service_outcomes = snapshot.tie_service_outcomes.duplicate(true)
 	candidate._geo_factor = float(snapshot.geo_factor)
@@ -1507,8 +1552,8 @@ func restore_state(snapshot: Dictionary) -> bool:
 	_aux = candidate._aux
 	_network = candidate._network
 	_topology_reconcile_pending = false
-	_tie_commanded_closed = candidate._tie_commanded_closed
-	_tie_welded = candidate._tie_welded
+	_tie_contact = candidate._tie_contact
+	_pv01_contact = candidate._pv01_contact
 	_tie_inspection = candidate._tie_inspection
 	_tie_service_outcomes = candidate._tie_service_outcomes
 	_buses = candidate._buses

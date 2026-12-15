@@ -129,6 +129,14 @@ func _build_debug() -> void:
 	add_theme_constant_override("separation", 4)
 	_label("DEVELOPER / DEBUG", 25, "text_bright")
 	_label("SIMULATION PAUSED // Weather and weld affect current station.", 14, "accent")
+	_build_debug_performance()
+	_build_debug_logistics()
+	_build_debug_faults()
+	_build_debug_rail_materials()
+	_build_debug_weather()
+	_build_debug_footer()
+
+func _build_debug_performance() -> void:
 	# Replace the rendering heading with a compact live control; avoid a
 	# new full-height row in the constrained 1024×600 debug workspace.
 	var renderer_row := _row("RENDERING")
@@ -150,6 +158,7 @@ func _build_debug() -> void:
 	_action(frame_row, "GFX ISOL.", "graphics_isolation", _logistics_debug_preset.is_empty())
 	_label("Bench/timing: current cap. Isolation: uncapped. Auto-export; ESC / right click cancels.", 12, "muted")
 
+func _build_debug_logistics() -> void:
 	var logistics_row := _row("LOGISTICS ACTIVITY")
 	_setting(logistics_row, "PREVIEW OFF", "logistics_activity_preview", false, not _logistics_activity_preview)
 	_setting(logistics_row, "PREVIEW ON", "logistics_activity_preview", true, _logistics_activity_preview)
@@ -161,10 +170,14 @@ func _build_debug() -> void:
 	_action(service_row, "WAREHOUSE", "test_warehouse")
 	_action(service_row, "END TEST", "end_logistics_test", not _logistics_debug_preset.is_empty())
 	_label("Isolated station; saves/loads blocked. Select a preset to start or restart; END TEST restores the original station." if _logistics_debug_preset.is_empty() else "TEST ACTIVE: " + _logistics_debug_preset.to_upper() + " // Original station suspended. Restart or END TEST.", 12, "muted")
+
+func _build_debug_faults() -> void:
 	var fault_row := _row("FAULT TESTS")
 	_action(fault_row, "CLOSE + WELD BT-01", "test_weld_tie")
 	_action(fault_row, "WAREHOUSE RECOVERY", "test_warehouse_recovery")
 	_action(fault_row, "WAREHOUSE ESCALATION", "test_warehouse_escalation")
+
+func _build_debug_rail_materials() -> void:
 	var rail_row := _row("RAIL / TELEMETRY")
 	_action(rail_row, "REROUTE", "test_warehouse_reroute")
 	_action(rail_row, "CUT-OFF", "test_warehouse_cutoff")
@@ -176,9 +189,13 @@ func _build_debug() -> void:
 	_action(plant_row, "MAT. TRANSFER", "test_material_fulfillment")
 	_action(plant_row, "HANDLER PARTS", "test_handler_material_recovery")
 	_action(plant_row, "DEPOT PARTS", "test_handler_depot_recovery")
+
+func _build_debug_weather() -> void:
 	var weather_row := _row("WEATHER TEST")
 	_action(weather_row, "TRIGGER WEATHER", "trigger_weather", _weather_debug.get("trigger",false))
 	_action(weather_row, "CANCEL WEATHER", "cancel_weather", _weather_debug.get("cancel",false))
+
+func _build_debug_footer() -> void:
 	var spacer := Control.new()
 	spacer.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	add_child(spacer)

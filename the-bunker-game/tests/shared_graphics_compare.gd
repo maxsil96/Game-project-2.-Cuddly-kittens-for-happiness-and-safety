@@ -16,6 +16,9 @@ const TRACE_PROTOCOL := "comms-etw-frozen-v1"
 const TRACE_SAMPLE_US := 30000000
 const SHARED_PROTOCOL := "shared-shell-compare-v1"
 const COMMS_PRODUCTION_PROTOCOL := "comms-production-screen-v1"
+const REPRESENTATION_PROTOCOL := "comms-representation-v1"
+const REPRESENTATION_ORDER := ["A","F","G","S","S","G","F","A"]
+const REPRESENTATION_PARK_BIT := 1 << 19
 const QUICK_PAGES := ["home", "communications", "logistics_service"]
 const COMMS_PAGES := ["home", "communications", "equipment", "sat_ctrl_01", "sat_ctrl_02", "hf_link", "vhf_link", "sat_data_01", "sat_data_02", "catalogue", "network", "remote_node"]
 const DATA_PAGES := ["data_dashboard", "data_browser", "data_reader"]
@@ -93,6 +96,16 @@ var _sample_start_unix := 0.0
 var _shared_tier := ""
 var _production_screen := false
 var _production_start: Dictionary = {}
+var _representation_compare := false
+var _representation_active := false
+var _representation_cancelled := false
+var _representation_replay: Node2D
+var _representation_flat: Node2D
+var _representation_groups: Node2D
+var _representation_texture: ImageTexture
+var _representation_split := false
+var _representation_source_mask := 0
+var _representation_root_mask := 0
 var _comms_manifest: Dictionary = {}
 var _shell_geometry: Dictionary = {}
 var _data_bake_start: Dictionary = {}
@@ -350,7 +363,8 @@ func _ready() -> void:
 			get_tree().quit(2)
 			return
 		_shared_tier = "comms"
-	_production_screen = OS.get_cmdline_user_args().has("--production-screening")
+	_representation_compare = OS.get_cmdline_user_args().has("--representation-compare")
+	_production_screen = _representation_compare or OS.get_cmdline_user_args().has("--production-screening")
 	if _production_screen and (_shared_tier != "comms" or comms_static_compare or sat_compact_compare or data_bake_compare):
 		push_error("Production screening requires the ordinary COMMS tier")
 		get_tree().quit(2)
@@ -497,6 +511,9 @@ func _ready() -> void:
 		_show_result("Uncapped / VSync OFF could not be established. Run as a standalone window.")
 		return
 	_start_us = Time.get_ticks_usec()
+	if _representation_compare:
+		await _run_representation_compare()
+		return
 	if comms_annunciator_compare:
 		if not await _comms_annunciator_raster_preflight():
 			_finish("COMMS annunciator benchmark adapter preflight rejected")
@@ -505,6 +522,226 @@ func _ready() -> void:
 	_running = true
 	_start_case()
 	set_process(_running)
+
+# Research-only representation test. Keep the actual production UI alive;
+# park its render subtree only, rather than hiding/reparenting its controls.
+func _representation_problem() -> String:
+	if _representation_cancelled:
+		return "cancelled"
+	if not get_window().has_focus():
+		return "window focus lost"
+	if str(get_window().size) != environment.window_size or str(app.get_viewport_rect().size) != environment.resolution:
+		return "window geometry changed"
+	if Engine.max_fps != 0 or DisplayServer.window_get_vsync_mode() != DisplayServer.VSYNC_DISABLED:
+		return "timing settings changed"
+	return ""
+
+func _representation_counters() -> Dictionary:
+	var viewport := get_viewport()
+	return {
+		"draws":viewport.get_render_info(Viewport.RENDER_INFO_TYPE_CANVAS,Viewport.RENDER_INFO_DRAW_CALLS_IN_FRAME),
+		"objects":viewport.get_render_info(Viewport.RENDER_INFO_TYPE_CANVAS,Viewport.RENDER_INFO_OBJECTS_IN_FRAME),
+		"primitives":viewport.get_render_info(Viewport.RENDER_INFO_TYPE_CANVAS,Viewport.RENDER_INFO_PRIMITIVES_IN_FRAME)}
+
+func _representation_expected(mode: String, counts: Dictionary) -> bool:
+	match mode:
+		"F":
+			return counts.draws == 1 and counts.objects == 1 and counts.primitives == 2
+		"G", "S":
+			return counts.draws == (1 if mode == "G" else 320) and counts.objects == 1920 and counts.primitives == 3840
+	return counts.draws > 1
+
+func _representation_select(mode: String) -> void:
+	app.visibility_layer = _representation_source_mask if mode == "A" else REPRESENTATION_PARK_BIT
+	_representation_replay.visible = mode != "A"
+	_representation_flat.visible = mode == "F"
+	_representation_groups.visible = mode in ["G","S"]
+	_representation_split = mode == "S"
+	for i in range(_representation_groups.get_child_count()):
+		var group := _representation_groups.get_child(i) as Node2D
+		group.self_modulate = Color(0.5,1,1,1) if _representation_split and i % 2 == 1 else Color.WHITE
+		group.queue_redraw()
+
+func _representation_draw_flat() -> void:
+	_representation_flat.draw_texture(_representation_texture,Vector2.ZERO)
+
+func _representation_draw_group(group: Node2D, group_index: int, extent: Vector2i) -> void:
+	var gx := group_index % 20
+	var gy := floori(float(group_index)/20.0)
+	var tint := Color(2,1,1,1) if _representation_split and group_index % 2 == 1 else Color.WHITE
+	for y in range(gy*2,gy*2+2):
+		for x in range(gx*3,gx*3+3):
+			var first := Vector2(floori(float(x*extent.x)/60.0),floori(float(y*extent.y)/32.0))
+			var last := Vector2(floori(float((x+1)*extent.x)/60.0),floori(float((y+1)*extent.y)/32.0))
+			var cell := Rect2(first,last-first)
+			group.draw_texture_rect_region(_representation_texture,cell,cell,tint)
+
+func _representation_install(image: Image) -> void:
+	_representation_texture = ImageTexture.create_from_image(image)
+	_representation_source_mask = app.visibility_layer
+	_representation_root_mask = get_viewport().canvas_cull_mask
+	get_viewport().canvas_cull_mask = _representation_root_mask & ~REPRESENTATION_PARK_BIT
+	_representation_replay = Node2D.new()
+	_representation_replay.name = "RepresentationReplay"
+	_representation_replay.texture_filter = CanvasItem.TEXTURE_FILTER_NEAREST
+	add_child(_representation_replay)
+	_representation_replay.transform = (get_viewport().get_final_transform()*get_global_transform_with_canvas()).affine_inverse()
+	_representation_flat = Node2D.new()
+	_representation_replay.add_child(_representation_flat)
+	_representation_flat.draw.connect(_representation_draw_flat)
+	_representation_groups = Node2D.new()
+	_representation_replay.add_child(_representation_groups)
+	for i in range(320):
+		var group := Node2D.new()
+		_representation_groups.add_child(group)
+		group.draw.connect(_representation_draw_group.bind(group,i,image.get_size()))
+	_representation_select("A")
+
+func _representation_release() -> void:
+	if is_instance_valid(_representation_replay):
+		app.visibility_layer = _representation_source_mask
+		get_viewport().canvas_cull_mask = _representation_root_mask
+		_representation_replay.hide()
+		_representation_replay.queue_free()
+		_representation_replay = null
+	_representation_texture = null
+	_representation_active = false
+
+func _representation_pixel_delta(reference: Image, actual: Image) -> int:
+	if actual == null or actual.get_size() != reference.get_size():
+		return 256
+	return CompactPixels.byte_delta(reference.get_data(),actual.get_data(),true)
+
+# Sampling uses the existing report shape, process-frame intervals and canvas
+# counters. Readbacks and state comparisons occur only outside timed blocks.
+func _representation_sample(mode: String, repeat: int, frozen: bool) -> String:
+	var until := Time.get_ticks_usec()+1000000
+	while Time.get_ticks_usec() < until:
+		await get_tree().process_frame
+		var issue := _representation_problem()
+		if not issue.is_empty():
+			return issue
+	var before := _production_coverage("communications")
+	if not bool(before.valid):
+		environment["failed_coverage"] = before
+		return "Production coverage missing before representation sample"
+	var state_before: Dictionary = app.station_session.state.export_state() if frozen else {}
+	var seconds_before: int = app.station_session.state.elapsed_seconds()
+	var publications_before := publications
+	var gaps: Array[int] = []
+	var draw_sum := 0
+	var object_sum := 0
+	var primitive_sum := 0
+	var max_draws := 0
+	var samples := 0
+	var drawn_before := Engine.get_frames_drawn()
+	var start_unix := Time.get_unix_time_from_system()
+	var start := Time.get_ticks_usec()
+	var last := start
+	while last-start < 5000000:
+		await get_tree().process_frame
+		var now := Time.get_ticks_usec()
+		var issue := _representation_problem()
+		if not issue.is_empty():
+			return issue
+		gaps.append(now-last)
+		last = now
+		if gaps.size() % 15 == 0:
+			var counts := _representation_counters()
+			if mode != "live" and not _representation_expected(mode,counts):
+				environment["failed_counters"] = {"mode":mode,"counts":counts}
+				return "Representation counters disagree with intended treatment"
+			draw_sum += int(counts.draws)
+			object_sum += int(counts.objects)
+			primitive_sum += int(counts.primitives)
+			max_draws = maxi(max_draws,int(counts.draws))
+			samples += 1
+	var end_unix := Time.get_unix_time_from_system()
+	var drawn := Engine.get_frames_drawn()-drawn_before
+	var after := _production_coverage("communications")
+	var advanced: int = app.station_session.state.elapsed_seconds()-seconds_before
+	var published := publications-publications_before
+	if not bool(after.valid) or samples == 0 or drawn <= 0 or not _comms_case_matches("communications"):
+		environment["failed_coverage"] = after
+		return "Representation sample coverage/counters/context mismatch"
+	if frozen and (advanced != 0 or published != 0 or app.station_session.state.export_state() != state_before):
+		return "Frozen representation changed station state"
+	if not frozen and (advanced <= 0 or published <= 0):
+		return "Live context did not advance and publish"
+	gaps.sort()
+	rows.append({"page":"communications","representation":mode,"repeat":repeat,"frozen":frozen,"rate":1,"sample_us":5000000,
+		"wall_us":last-start,"frames":gaps.size(),"drawn_frames":drawn,"mean_fps":float(gaps.size())*1000000.0/float(last-start),
+		"p50_us":_percentile(gaps,0.5),"p95_us":_percentile(gaps,0.95),"p99_us":_percentile(gaps,0.99),"max_gap_us":gaps[-1],
+		"advanced_seconds":advanced,"publications":published,"canvas_samples":samples,
+		"canvas_draw_calls_mean":float(draw_sum)/samples,"canvas_draw_calls_max":max_draws,"canvas_objects_mean":float(object_sum)/samples,"canvas_primitives_mean":float(primitive_sum)/samples,
+		"sample_start_unix_seconds":start_unix,"sample_end_unix_seconds":end_unix,"production_start":before,"production_end":after,
+		"source_parked":mode in ["F","G","S"],"comms_context":_comms_context()})
+	return ""
+
+func _run_representation_compare() -> void:
+	_representation_active = true
+	environment["protocol"] = REPRESENTATION_PROTOCOL
+	environment["fixture"]["scenario"] = "COMMS production live reference then same frozen picture A F G S S G F A"
+	environment.fixture["case_count"] = 9
+	environment.fixture["sample_us"] = 5000000
+	environment.fixture.erase("home_sample_us")
+	environment["representation_preflight"] = []
+	if get_window().size != Vector2i(1366,768) or app.preferences.palette != "amber" or RenderingServer.get_current_rendering_driver_name() != "opengl3_angle" or get_window().mode not in [Window.MODE_FULLSCREEN,Window.MODE_EXCLUSIVE_FULLSCREEN] or OS.has_feature("editor") and Engine.is_embedded_in_editor():
+		_finish("Representation test requires standalone laptop ANGLE, native fullscreen 1366x768 and amber")
+		return
+	var spec := {"page":"communications","rate":1,"repeat":1,"frozen":false}
+	var issue := prepare_case(spec)
+	if issue.is_empty():
+		app._communications.select_device("SAT-01")
+		issue = await _representation_sample("live",1,false)
+	if not issue.is_empty():
+		_finish(issue)
+		return
+	spec.frozen = true
+	index = 1
+	issue = prepare_case(spec)
+	if not issue.is_empty():
+		_finish(issue)
+		return
+	app._communications.select_device("SAT-01")
+	# The normal config pause stops COMP ACT, while idle COMMS has no traffic.
+	# Two separated captures and the final A control additionally prove stability.
+	var reference := await _compact_frame(8)
+	await get_tree().create_timer(0.5).timeout
+	var second := await _compact_frame(4)
+	if reference == null or reference.detect_alpha() != Image.ALPHA_NONE or _representation_pixel_delta(reference,second) != 0:
+		_finish("Frozen production reference not opaque or pixel-stable")
+		return
+	if (int(app.visibility_layer) & REPRESENTATION_PARK_BIT) != 0:
+		_finish("Reserved representation visibility bit already in use")
+		return
+	var original_counts := _representation_counters()
+	environment["reference_counts"] = original_counts
+	environment["reference_size"] = str(reference.get_size())
+	_representation_install(reference)
+	for i in range(REPRESENTATION_ORDER.size()):
+		var mode: String = REPRESENTATION_ORDER[i]
+		_representation_select(mode)
+		var frame := await _compact_frame(5)
+		var delta := _representation_pixel_delta(reference,frame)
+		var counts := _representation_counters()
+		environment.representation_preflight.append({"mode":mode,"max_channel_delta":delta,"counts":counts})
+		issue = _representation_problem()
+		if not issue.is_empty() or delta != 0 or not _representation_expected(mode,counts) or (mode == "A" and counts != original_counts):
+			_finish(issue if not issue.is_empty() else "Representation pixel/counter preflight rejected: "+mode)
+			return
+		issue = await _representation_sample(mode,1 if i < 4 else 2,true)
+		if not issue.is_empty():
+			_finish(issue)
+			return
+		frame = await _compact_frame(2)
+		delta = _representation_pixel_delta(reference,frame)
+		rows[-1]["max_channel_delta_start"] = int(environment.representation_preflight[-1].max_channel_delta)
+		rows[-1]["max_channel_delta_end"] = delta
+		if delta != 0 or not _representation_problem().is_empty():
+			_finish("Representation changed pixels or window after sample: "+mode)
+			return
+	_finish("")
 
 func _compact_frame(frames: int) -> Image:
 	for i in range(frames):
@@ -1223,7 +1460,9 @@ func _input(event: InputEvent) -> void:
 	# Block all gameplay input, including while preparing and after results.
 	get_viewport().set_input_as_handled()
 	if event is InputEventKey and event.pressed and not event.echo and (event.keycode == KEY_ESCAPE or event.physical_keycode == KEY_ESCAPE):
-		if _running:
+		if _representation_active:
+			_representation_cancelled = true
+		elif _running:
 			_finish("cancelled")
 		elif not _result_visible or _result_escape_armed:
 			get_tree().quit()
@@ -1505,6 +1744,8 @@ func _end_network_capture() -> Dictionary:
 	return result
 
 func _finish(reason: String) -> void:
+	if _representation_compare:
+		_representation_release()
 	if _network_capture != null:
 		_end_network_capture()
 	_running = false

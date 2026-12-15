@@ -592,7 +592,7 @@ static func _test_external_servicing(check: Callable) -> void:
 	var state := session.state
 	var dock := Warehouse.DOCKS[0]
 	var before := state.warehouse.export_state()
-	check.call(state.routine_service_targets().size() == 9
+	check.call(state.routine_service_targets().size() == 10
 		and dock in state.routine_service_targets() and H1 in state.routine_service_targets()
 		and H2 not in state.routine_service_targets(), "Warehouse dynamic external roster covers failed local pair only")
 	check.call(not session.equipment_service_command("REPAIR", dock).accepted

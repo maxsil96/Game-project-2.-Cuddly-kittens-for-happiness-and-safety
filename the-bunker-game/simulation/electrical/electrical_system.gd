@@ -27,14 +27,17 @@ var _pv01_contact := Contact.new(true)
 var _topology_reconcile_pending := false
 const TIE_SERVICE_TARGET := "BT-01"
 const PV01_CONTACT_TARGET := "PV-01/DC-ISOLATOR"
+const CONTACT_TARGETS := [TIE_SERVICE_TARGET, PV01_CONTACT_TARGET]
 const TIE_REPAIR_CATEGORY := "ELECTRICAL"
 const TIE_REPAIR_UNITS := 5 # Provisional contact-assembly replacement cost.
 const TIE_RECOVERED_UNITS := 5 # Damaged electrical units from the removed assembly.
 const TIE_WELD_FINDING := "CONTACT WELDED CLOSED"
 const TIE_CLEAR_FINDING := "NO WELD DETECTED"
 # Received evidence is historical and never derived from latent condition.
-var _tie_inspection: Dictionary = {}
-var _tie_service_outcomes: Dictionary = {}
+var _contact_evidence := {
+	TIE_SERVICE_TARGET: {"last": {}, "outcomes": {}},
+	PV01_CONTACT_TARGET: {"last": {}, "outcomes": {}},
+}
 var _generators: Array[Dictionary] = []
 var _panels: Array[Dictionary] = []
 var _banks: Array[Dictionary] = []
@@ -200,9 +203,8 @@ func contact_fault_occurrence(target: String) -> int:
 	var contact := _contact_for(target)
 	return contact.occurrence() if contact != null else 0
 
-# Scenario/fixture boundary only. PV-01 is not yet a production fault source
-# or registered servicing target; keep injection out of player/debug UI until
-# the end-to-end servicing slice is commissioned.
+# Scenario/fixture boundary only. PV-01 supports physical servicing but
+# remains outside debug UI/natural fault generation until commissioning.
 func weld_contact_for_scenario(target: String, prepare_closed: bool = false) -> bool:
 	var contact := _contact_for(target)
 	if contact == null or contact.welded or contact.serial >= Contact.SERIAL_LIMIT:
@@ -248,71 +250,83 @@ func contact_serial(target: String) -> int:
 	return contact.serial if contact != null else 0
 
 # This is a classification of received evidence, not live physical truth.
-func tie_service_condition() -> String:
-	var outcome: Dictionary = _tie_service_outcomes.get("REPAIR", {})
+func contact_service_condition(target: String) -> String:
+	if target not in CONTACT_TARGETS:
+		return "NOT ASSESSED"
+	var evidence: Dictionary = _contact_evidence[target]
+	var inspection: Dictionary = evidence.last
+	var outcome: Dictionary = evidence.outcomes.get("REPAIR", {})
 	if not outcome.is_empty() and outcome.success:
 		# Routine acquisition follows repair work within a shared interval.
 		# A clear finding at the same timestamp therefore verifies the weld.
-		if _tie_inspection.is_empty() or int(outcome.completed_at) > int(_tie_inspection.acquired_at) or (outcome.completed_at == _tie_inspection.acquired_at and _tie_inspection.finding != TIE_CLEAR_FINDING):
+		if inspection.is_empty() or int(outcome.completed_at) > int(inspection.acquired_at) or (outcome.completed_at == inspection.acquired_at and inspection.finding != TIE_CLEAR_FINDING):
 			return "VERIFY AFTER REPAIR"
-	if _tie_inspection.is_empty():
+	if inspection.is_empty():
 		return "NOT ASSESSED"
-	return "WELD REPORTED" if _tie_inspection.finding == TIE_WELD_FINDING else "NO WELD REPORTED"
+	return "WELD REPORTED" if inspection.finding == TIE_WELD_FINDING else "NO WELD REPORTED"
 
-# Equipment authorization uses received diagnosis, not hidden fault truth.
-# A successful received repair supersedes that diagnosis for dispatch
-# purposes; a new inspection can authorize another repair.
-# The equipment owner defines the applicable procedure and its provisional
-# material cost from received evidence, never from inferred mismatch.
-func tie_repair_requirement() -> Dictionary:
-	if tie_service_condition() != "WELD REPORTED":
+func tie_service_condition() -> String:
+	return contact_service_condition(TIE_SERVICE_TARGET)
+
+# Authorization uses received diagnosis, not hidden fault truth.
+# Both commissioned contact replacements provisionally use the same
+# single-category field procedure and material/scrap quantity.
+func contact_repair_requirement(target: String) -> Dictionary:
+	if contact_service_condition(target) != "WELD REPORTED":
 		return {}
-	return {"category": TIE_REPAIR_CATEGORY, "units": TIE_REPAIR_UNITS, "diagnosis_at": _tie_inspection.acquired_at,
-		"procedure": "CONTACT_REPLACEMENT", "occurrence": _tie_inspection.occurrence}
+	var inspection: Dictionary = _contact_evidence[target].last
+	return {"category": TIE_REPAIR_CATEGORY, "units": TIE_REPAIR_UNITS, "diagnosis_at": inspection.acquired_at,
+		"procedure": "CONTACT_REPLACEMENT", "occurrence": inspection.occurrence}
+
+func tie_repair_requirement() -> Dictionary:
+	return contact_repair_requirement(TIE_SERVICE_TARGET)
 
 func service_authorization(kind: String, target: String, _now: int) -> bool:
-	if target != TIE_SERVICE_TARGET:
+	if target not in CONTACT_TARGETS:
 		return false
 	if kind == "INSPECT":
 		return true
-	return kind == "REPAIR" and tie_service_condition() == "WELD REPORTED"
+	return kind == "REPAIR" and contact_service_condition(target) == "WELD REPORTED"
 
 static func valid_tie_finding(finding: Variant) -> bool:
 	return finding is String and finding in [TIE_WELD_FINDING, TIE_CLEAR_FINDING]
 
-static func _valid_tie_inspection(record: Variant) -> bool:
+static func _valid_contact_inspection(record: Variant) -> bool:
 	return record is Dictionary and (record.is_empty() or (record.size() == 3 and record.get("acquired_at") is int and record.acquired_at >= 0 and valid_tie_finding(record.get("finding")) and record.get("occurrence") is int and record.occurrence >= 0 and ((record.occurrence > 0) == (record.finding == TIE_WELD_FINDING))))
 
-static func _valid_tie_outcome(report: Variant, kind: String) -> bool:
-	return report is Dictionary and report.size() == 6 and kind in ["INSPECT", "REPAIR"] and report.get("kind") == kind and report.get("target") == TIE_SERVICE_TARGET and report.get("order") is int and report.order > 0 and report.get("completed_at") is int and report.completed_at >= 0 and report.get("success") is bool and report.get("drone") is String and not report.drone.is_empty()
+static func _valid_contact_outcome(report: Variant, kind: String, target: String) -> bool:
+	return report is Dictionary and report.size() == 6 and kind in ["INSPECT", "REPAIR"] and report.get("kind") == kind and report.get("target") == target and report.get("order") is int and report.order > 0 and report.get("completed_at") is int and report.completed_at >= 0 and report.get("success") is bool and report.get("drone") is String and not report.drone.is_empty()
 
 func receive_service_inspection(report: Dictionary) -> bool:
-	if report.size() != 4 or report.get("target") != TIE_SERVICE_TARGET:
+	var target: Variant = report.get("target")
+	if report.size() != 4 or target not in CONTACT_TARGETS:
 		return false
 	var record := {"acquired_at": report.get("acquired_at"), "finding": report.get("finding"), "occurrence": report.get("occurrence")}
-	if not _valid_tie_inspection(record) or not valid_contact_evidence(TIE_SERVICE_TARGET, record):
+	if not _valid_contact_inspection(record) or not valid_contact_evidence(target, record):
 		return false
-	if not _tie_inspection.is_empty() and record.acquired_at <= _tie_inspection.acquired_at:
-		return record == _tie_inspection
-	_tie_inspection = record
+	var previous: Dictionary = _contact_evidence[target].last
+	if not previous.is_empty() and record.acquired_at <= previous.acquired_at:
+		return record == previous
+	_contact_evidence[target].last = record
 	_observation_revision += 1
 	return true
 
 func receive_service_outcome(report: Dictionary) -> bool:
 	var kind: String = report.get("kind", "")
-	if not _valid_tie_outcome(report, kind):
+	var target: Variant = report.get("target")
+	if target not in CONTACT_TARGETS or not _valid_contact_outcome(report, kind, target):
 		return false
-	var previous: Dictionary = _tie_service_outcomes.get(kind, {})
+	var outcomes: Dictionary = _contact_evidence[target].outcomes
+	var previous: Dictionary = outcomes.get(kind, {})
 	if not previous.is_empty() and report.order <= previous.order:
 		return report == previous
-	_tie_service_outcomes[kind] = report.duplicate(true)
+	outcomes[kind] = report.duplicate(true)
 	_observation_revision += 1
 	return true
 
 func service_evidence(target: String) -> Dictionary:
-	if target != TIE_SERVICE_TARGET:
-		return {}
-	return {"last": _tie_inspection.duplicate(true), "outcomes": _tie_service_outcomes.duplicate(true)}
+	var evidence: Dictionary = _contact_evidence.get(target, {})
+	return evidence.duplicate(true)
 
 # Repair restores the actuator and immediately follows its retained command.
 # The station reconciles the changed topology with the next demand vector
@@ -1320,6 +1334,7 @@ func observation_readings() -> Dictionary:
 		if panel.id == "PV-01":
 			observed["commanded_closed"] = _pv01_contact.commanded_closed
 			observed["position_mismatch"] = _pv01_contact.mismatch(panel.connected)
+			observed["service_condition"] = contact_service_condition(PV01_CONTACT_TARGET)
 		panels.append(observed)
 	var banks: Array[Dictionary] = []
 	for bank in _banks:
@@ -1376,6 +1391,7 @@ func readings() -> Dictionary:
 		if panel.id == "PV-01":
 			panel["commanded_closed"] = _pv01_contact.commanded_closed
 			panel["position_mismatch"] = _pv01_contact.mismatch(panel.connected)
+			panel["service_condition"] = contact_service_condition(PV01_CONTACT_TARGET)
 		solar_available += panel.available_kw
 		solar_output += panel.output_kw
 		panel.status = "FAULT" if panel.health <= 0.0 else ("ISOLATED" if not panel.connected else ("PRODUCING" if panel.output_kw > EPS else ("CURTAILED" if panel.available_kw > EPS else "NO INPUT")))
@@ -1467,8 +1483,8 @@ func export_state() -> Dictionary:
 		"aux": _save_fields(_aux, SAVE_AUX_FIELDS),
 		"tie_closed": _network.tie_closed, "tie_commanded_closed": _tie_contact.commanded_closed,
 		"tie_welded": _tie_contact.welded, "tie_fault_serial": _tie_contact.serial,
-		"pv01_contact": _pv01_contact.export_state(), "tie_inspection": _tie_inspection.duplicate(true),
-		"tie_service_outcomes": _tie_service_outcomes.duplicate(true), "geo_factor": _geo_factor,
+		"pv01_contact": _pv01_contact.export_state(), "contact_evidence": _contact_evidence.duplicate(true),
+		"geo_factor": _geo_factor,
 		"solar_factor": _solar_factor, "solar_target": _solar_target,
 		"fuel_l": _fuel_l, "source_order": _source_order.duplicate(),
 		"last_interval": _last_interval.duplicate(true)}
@@ -1501,15 +1517,19 @@ static func _restore_rows(records: Array[Dictionary], fields: Array, data: Varia
 # registry. On failure it is untouched. Rebuilding the forecast on a detached
 # candidate must not rearm AUX AUTO or change a saved operation's progress.
 func restore_state(snapshot: Dictionary) -> bool:
-	if snapshot.size() != 20:
+	if snapshot.size() != 19:
 		return false
 	if not snapshot.get("tie_commanded_closed") is bool or not snapshot.get("tie_welded") is bool:
 		return false
-	if not _valid_tie_inspection(snapshot.get("tie_inspection")) or not snapshot.get("tie_service_outcomes") is Dictionary:
+	if not snapshot.get("contact_evidence") is Dictionary or snapshot.contact_evidence.size() != CONTACT_TARGETS.size():
 		return false
-	for kind in snapshot.tie_service_outcomes:
-		if not kind is String or not _valid_tie_outcome(snapshot.tie_service_outcomes[kind], kind):
+	for target in CONTACT_TARGETS:
+		var evidence: Variant = snapshot.contact_evidence.get(target)
+		if not evidence is Dictionary or evidence.size() != 2 or not _valid_contact_inspection(evidence.get("last")) or not evidence.get("outcomes") is Dictionary:
 			return false
+		for kind in evidence.outcomes:
+			if not kind is String or not _valid_contact_outcome(evidence.outcomes[kind], kind, target):
+				return false
 	if not snapshot.get("tie_closed") is bool or not _save_bounded(snapshot.get("geo_factor"), 0.0, 1.0) or not _save_bounded(snapshot.get("solar_factor"), 0.0, 1.0) or not _save_bounded(snapshot.get("fuel_l"), 0.0, Config.FUEL_CAPACITY_L):
 		return false
 	if not snapshot.get("solar_target") is String or not snapshot.get("source_order") is Array or not snapshot.get("last_interval") is Dictionary:
@@ -1551,10 +1571,11 @@ func restore_state(snapshot: Dictionary) -> bool:
 		return false
 	if not candidate._pv01_contact.restore_state(snapshot.get("pv01_contact"), candidate._find(candidate._panels, "PV-01").connected):
 		return false
-	if not snapshot.tie_inspection.is_empty() and not candidate.valid_contact_evidence(TIE_SERVICE_TARGET, snapshot.tie_inspection):
-		return false
-	candidate._tie_inspection = snapshot.tie_inspection.duplicate(true)
-	candidate._tie_service_outcomes = snapshot.tie_service_outcomes.duplicate(true)
+	for target in CONTACT_TARGETS:
+		var last: Dictionary = snapshot.contact_evidence[target].last
+		if not last.is_empty() and not candidate.valid_contact_evidence(target, last):
+			return false
+	candidate._contact_evidence = snapshot.contact_evidence.duplicate(true)
 	candidate._geo_factor = float(snapshot.geo_factor)
 	candidate._solar_factor = float(snapshot.solar_factor)
 	candidate._fuel_l = float(snapshot.fuel_l)
@@ -1578,8 +1599,7 @@ func restore_state(snapshot: Dictionary) -> bool:
 	_topology_reconcile_pending = false
 	_tie_contact = candidate._tie_contact
 	_pv01_contact = candidate._pv01_contact
-	_tie_inspection = candidate._tie_inspection
-	_tie_service_outcomes = candidate._tie_service_outcomes
+	_contact_evidence = candidate._contact_evidence
 	_buses = candidate._buses
 	_geo_factor = candidate._geo_factor
 	_solar_factor = candidate._solar_factor

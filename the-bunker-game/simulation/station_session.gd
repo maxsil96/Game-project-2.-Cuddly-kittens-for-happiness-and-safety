@@ -491,13 +491,13 @@ func equipment_service_command(kind: String, target: String, expected_job_id: in
 		if emergency_requested:
 			return {"accepted": true, "message": "EMERGENCY " + String(emergency.supply_source) + " / " + String(emergency.drone), "order": emergency.order, "drone": emergency.drone, "supply_source": emergency.supply_source, "job_id": emergency.job_id}
 		return {"accepted": true, "message": "HND-01 / MATERIAL ORDER AUTHORIZED", "job_id": emergency.job_id}
-	if kind == Logistics.REPAIR and target == "BT-01":
-		var planned := state.tie_repair_order_availability()
-		if not planned.available or not state.request_tie_repair_order():
+	if kind == Logistics.REPAIR and target in StationState.Electrical.CONTACT_TARGETS:
+		var planned := state.contact_repair_order_availability(target)
+		if not planned.available or not state.request_contact_repair_order(target):
 			return {"accepted": false, "message": "%s / REPAIR / REJECTED: %s" % [target, planned.reason]}
 		state.refresh_communications_power()
 		_publish_readings()
-		return {"accepted": true, "message": "BT-01 / MATERIAL ORDER AUTHORIZED", "job_id": state.repair_jobs.job_for(target).get("id", 0)}
+		return {"accepted": true, "message": target + " / MATERIAL ORDER AUTHORIZED", "job_id": state.repair_jobs.job_for(target).get("id", 0)}
 	var allocation := state.logistics_allocation()
 	var now := state.scenario_seconds()
 	var authorization := state.equipment_service_authorization

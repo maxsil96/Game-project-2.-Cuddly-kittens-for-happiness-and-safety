@@ -23,7 +23,7 @@ static func run(check: Callable) -> void:
 	var state := session.state
 	var start := state.scenario_seconds()
 	var reading := state.equipment_service_reading("BT-01")
-	check.call(start == State.SCENARIO_START_SECONDS and reading.inspection.last.is_empty() and state.routine_service_targets().size() == 7 and reading.inspection.due_at == start + ceili(120.0 / 7.0) and reading.inspection.overdue_seconds == 0, "Equipment service begins with anchored due time and no fictional history")
+	check.call(start == State.SCENARIO_START_SECONDS and reading.inspection.last.is_empty() and state.routine_service_targets().size() == 8 and reading.inspection.due_at == start + ceili(120.0 / 8.0) and reading.inspection.overdue_seconds == 0, "Equipment service begins with anchored due time and no fictional history")
 	check.call(reading.actions.INSPECT.available and not reading.actions.REPAIR.available and state.equipment_service_reading("BAT-A").is_empty(), "Installed tie has supported service operations; unsupported battery does not")
 	var publications := [0]
 	session.readings_changed.connect(func() -> void: publications[0] += 1)
@@ -132,7 +132,7 @@ static func run(check: Callable) -> void:
 	check.call(state.electrical.acquire_service_finding("BT-01", state.scenario_seconds()) == Electrical.TIE_CLEAR_FINDING and not state.electrical.readings().tie.closed and not state.electrical.tie_position_mismatch() and is_zero_approx(state.electrical.readings().tie.power_kw), "Physical repair follows outstanding OPEN at work boundary and reconciles topology")
 	check.call(not state.electrical.service_evidence("BT-01").outcomes.has("REPAIR") and state.equipment_service_reading("BT-01").missions.is_empty(), "Repair outcome and live mission remain unreported during bay outage")
 	check.call(state.material_status_for("BT-01") == State.MaterialOrder.CONSUMED and state.material_for_target("BT-01").return_claim().is_empty(), "Successful physical work consumes supplies before outcome receipt")
-	check.call(state.export_state().recovered_contact.phase == State.RECOVERED_DRONE and not state.logistics_material_reading().has("recovered"), "Recovered cargo exists physically before outcome receipt but is not revealed")
+	check.call(state.export_state().recovered_contacts["BT-01"].phase == State.RECOVERED_DRONE and not state.logistics_material_reading().has("recovered"), "Recovered cargo exists physically before outcome receipt but is not revealed")
 	check.call(state.reclamation_drone_return_reading() == {"reporting": false}, "Reclamation return observation hides unreported cargo during bay outage")
 	var material_reading := state.logistics_material_reading()
 	if material_reading.has("lanes"):
@@ -159,15 +159,16 @@ static func run(check: Callable) -> void:
 		check.call(copy.export_state() == state.export_state(), "Pending repair outcome restores without repeating work")
 	check.call(_tie_alert(state).is_empty() and not state.electrical.tie_position_mismatch(), "Repair receipt resolves remaining historical caution without operator retry")
 	missing = state.export_state()
-	missing.electrical.tie_service_outcomes.erase("REPAIR")
+	missing.electrical.contact_evidence["BT-01"].outcomes.erase("REPAIR")
 	check.call(State.new(Fixture.new()).restore_candidate(missing) == "INCONSISTENT EQUIPMENT SERVICE EVIDENCE", "Reject returning repair drone with lost received outcome")
 	check.call(session.electrical_command("close", "BT-01").accepted and state.electrical.readings().tie.closed, "Repaired contact responds to next CLOSE")
 	var invalid := state.export_state()
-	invalid.electrical.tie_inspection = {}
+	invalid.electrical.contact_evidence["BT-01"].last = {}
 	check.call(State.new(Fixture.new()).restore_candidate(invalid) == "INCONSISTENT EQUIPMENT SERVICE EVIDENCE", "Reject owner/roster receipt disagreement")
 	session.free()
 
 	_check_failed_material_repair(check)
+	_check_parallel_contacts(check)
 	_check_emergency_repair(check)
 
 	# Routine coverage does not require opening the contact or a manual request.
@@ -192,6 +193,80 @@ static func run(check: Callable) -> void:
 
 # Start every partition from the same real, overlapping production mission
 # snapshot. Compare physical state, receipts, history and next allocation.
+static func _check_parallel_contacts(check: Callable) -> void:
+	var session := Session.new(Fixture.new())
+	var state := session.state
+	var tie := Electrical.TIE_SERVICE_TARGET
+	var pv := Electrical.PV01_CONTACT_TARGET
+	check.call(state.electrical.weld_tie_for_scenario(true) and state.electrical.weld_contact_for_scenario(pv), "Parallel contact fixture creates independent welds")
+	check.call(state.electrical.set_generator_running_for_scenario("GT-03", true) and state.electrical.set_connected("GT-03", true) and state.electrical.set_feeder_priority("FDR-03", 1), "Parallel contact fixture supplies ordinary logistics")
+	state.refresh_communications_power()
+	check.call(not session.equipment_service_command(Logistics.REPAIR, pv).accepted, "Latent PV weld cannot authorize repair")
+	var first := session.equipment_service_command(Logistics.INSPECT, tie)
+	var second := session.equipment_service_command(Logistics.INSPECT, pv)
+	check.call(first.accepted and second.accepted, "Both contact targets support independent targeted inspections")
+	if not first.accepted or not second.accepted:
+		session.free()
+		return
+	state.advance(40.0)
+	check.call(state.equipment_service_reading(pv).inspection.last.get("finding") == Electrical.TIE_WELD_FINDING and state.equipment_service_reading(pv).actions.REPAIR.available, "Received PV diagnosis enables ordinary repair")
+	check.call(not session.equipment_service_command("EMERGENCY", pv).accepted, "Electrical contact cannot request protected logistics supply")
+	check.call(state.electrical.set_tie_closed(false) and state.electrical.set_connected("PV-01", false), "Both welded contacts accept outstanding OPEN")
+	state.refresh_communications_power()
+	first = session.equipment_service_command(Logistics.REPAIR, tie)
+	second = session.equipment_service_command(Logistics.REPAIR, pv)
+	check.call(first.accepted and second.accepted, "Both contact replacements authorized")
+	if not first.accepted or not second.accepted:
+		session.free()
+		return
+	var overlap := {}
+	for i in range(240):
+		if state.material_status_for(tie) == State.MaterialOrder.CARRIED and state.material_status_for(pv) == State.MaterialOrder.CARRIED:
+			overlap = state.export_state()
+			break
+		state.advance(1.0)
+	check.call(not overlap.is_empty(), "Both contact replacements hold independent material allocations concurrently")
+	if overlap.is_empty():
+		session.free()
+		return
+	var a: Dictionary = overlap.material_assignments[tie]
+	var b: Dictionary = overlap.material_assignments[pv]
+	check.call(a.drone != b.drone and a.service_order != b.service_order and a.serial != b.serial, "Parallel contact cargo and missions retain distinct identities")
+	var copy := State.new(Fixture.new())
+	var problem := copy.restore_candidate(overlap)
+	check.call(problem.is_empty() and copy.export_state() == overlap, "Restore concurrent contact work: " + problem)
+	var both_scrap := {}
+	for i in range(100):
+		var saved := state.export_state()
+		if saved.recovered_contacts.get(tie, {}).get("phase") == State.RECOVERED_DRONE and saved.recovered_contacts.get(pv, {}).get("phase") == State.RECOVERED_DRONE:
+			both_scrap = saved
+			break
+		state.advance(1.0)
+		if problem.is_empty():
+			copy.advance(1.0)
+	check.call(not both_scrap.is_empty(), "Concurrent successful replacements retain independent removed components")
+	check.call(state.electrical.contact_fault_occurrence(tie) == 0 and state.electrical.contact_fault_occurrence(pv) == 0 and not state.electrical.readings().panels[0].connected and not state.electrical.readings().tie.closed, "Each repair follows its own outstanding OPEN")
+	if not both_scrap.is_empty():
+		check.call(state.reclamation_drone_return_reading().get("rows", []).size() == 2, "Two actual reported scrap cargos")
+		var bad := both_scrap.duplicate(true)
+		bad.recovered_contacts[pv] = bad.recovered_contacts[tie].duplicate()
+		check.call(not State.new(Fixture.new()).restore_candidate(bad).is_empty(), "Duplicate cross-target scrap identity rejected")
+		bad = both_scrap.duplicate(true)
+		bad.recovered_contacts.erase(pv)
+		check.call(not State.new(Fixture.new()).restore_candidate(bad).is_empty(), "Missing PV removed-component custody rejected")
+		var scrap_copy := State.new(Fixture.new())
+		var scrap_problem := scrap_copy.restore_candidate(both_scrap)
+		check.call(scrap_problem.is_empty() and scrap_copy.export_state() == both_scrap, "Restore two simultaneous recovered lots: " + scrap_problem)
+		state.advance(70.0)
+		if scrap_problem.is_empty():
+			scrap_copy.advance(70.0)
+			check.call(scrap_copy.export_state() == state.export_state(), "Independent scrap unloading is deterministic after restore")
+		var final := state.export_state()
+		for target in [tie, pv]:
+			var record: Dictionary = final.recovered_contacts.get(target, {})
+			check.call(record.get("phase") == State.RECOVERED_ACCEPTED and int(record.get("accepted", 0)) + int(record.get("diverted", 0)) == Electrical.TIE_RECOVERED_UNITS, "Exactly one damaged lot deposited / " + target)
+	session.free()
+
 static func _check_repair_partitions(check: Callable, snapshot: Dictionary) -> void:
 	var bulk := Session.new(Fixture.new())
 	var stepped := Session.new(Fixture.new())
@@ -271,7 +346,7 @@ static func _check_failed_material_repair(check: Callable) -> void:
 	check.call(state.material_status_for("BT-01") == State.MaterialOrder.FAILED_RETURN and state.material_for_target("BT-01").return_claim() == cargo and not state.electrical.service_evidence(Electrical.TIE_SERVICE_TARGET).outcomes.get("REPAIR", {}).get("success", true), "Failed procedure consumes no supplies; return lot stays with drone")
 	check.call(state.electrical.contact_fault_occurrence(Electrical.TIE_SERVICE_TARGET) > old_job.occurrence, "Failed old procedure leaves the new weld physically intact")
 	var failed := state.export_state()
-	check.call(failed.recovered_contact.is_empty() and failed.reclamation_return.is_empty(), "Failed repair produces no recovered contact")
+	check.call(failed.recovered_contacts.is_empty() and failed.reclamation_return.is_empty(), "Failed repair produces no recovered contact")
 	restored = State.new(Fixture.new())
 	check.call(restored.restore_candidate(failed).is_empty() and restored.export_state() == failed, "Failed sortie retains matching returned-cargo identity")
 	var missing_cargo := failed.duplicate(true)
@@ -381,10 +456,10 @@ static func _check_recovered_contact(check: Callable, snapshot: Dictionary) -> v
 	# reserving, gating or receiving the real field-return cargo.
 	check.call(state.stage_reclamation_return_for_scenario("MECHANICAL", 1), "Active repair does not reserve passive intake fixture")
 	state.advance(39.0)
-	check.call(state.export_state().recovered_contact.is_empty(), "No damaged cargo before successful replacement")
+	check.call(state.export_state().recovered_contacts.is_empty(), "No damaged cargo before successful replacement")
 	state.advance(1.0)
 	var returned := state.export_state()
-	var recovered: Dictionary = returned.recovered_contact
+	var recovered: Dictionary = returned.recovered_contacts["BT-01"]
 	check.call(recovered.get("phase") == State.RECOVERED_DRONE and recovered.get("remaining") == units and returned.logistics.missions[recovered.drone].remaining == Logistics.SCRAP_RETURN_SECONDS, "Successful replacement generates exactly one damaged lot aboard assigned drone")
 	if recovered.is_empty():
 		return
@@ -392,23 +467,23 @@ static func _check_recovered_contact(check: Callable, snapshot: Dictionary) -> v
 	check.call(inbound.reporting and inbound.rows.size() == 1 and inbound.rows[0] == {"drone": recovered.drone, "category": category, "units": units, "carried": units, "phase": "IN TRANSIT", "remaining": 40}, "Reported contact recovery is actual airborne cargo independent of IMP/MAT")
 	check.call(state.export_state() == returned, "Return projection does not mutate custody")
 	var bad := returned.duplicate(true)
-	bad.recovered_contact = {}
+	bad.recovered_contacts.erase("BT-01")
 	check.call(State.new(Fixture.new()).restore_candidate(bad) == "INCONSISTENT RECOVERED CONTACT CUSTODY", "Reject missing recovered lot for successful work")
 	bad = returned.duplicate(true)
-	bad.recovered_contact.order += 1
+	bad.recovered_contacts["BT-01"].order += 1
 	check.call(State.new(Fixture.new()).restore_candidate(bad) == "INCONSISTENT RECOVERED CONTACT CUSTODY", "Reject foreign recovered lot identity")
 	var copy := State.new(Fixture.new())
 	problem = copy.restore_candidate(returned)
 	check.call(problem.is_empty() and copy.export_state() == returned, "Returning recovered cargo restores: " + problem)
 	state.advance(float(Logistics.SCRAP_HANDOFF_SECONDS - 1))
 	var prior := state.export_state()
-	check.call(prior.recovered_contact.phase == State.RECOVERED_DRONE and prior.reclamation.raw[category] == 0 and prior.reclamation_return == returned.reclamation_return, "No damaged material enters hopper before actual unload")
+	check.call(prior.recovered_contacts["BT-01"].phase == State.RECOVERED_DRONE and prior.reclamation.raw[category] == 0 and prior.reclamation_return == returned.reclamation_return, "No damaged material enters hopper before actual unload")
 	var unloading := state.reclamation_drone_return_reading()
 	check.call(unloading.get("rows", []).size() == 1 and unloading.rows[0].phase == "UNLOADING" and unloading.rows[0].remaining == 1, "Contact countdown ends at actual hopper handoff")
 	bad = prior.duplicate(true)
-	bad.recovered_contact.phase = State.RECOVERED_ACCEPTED
-	bad.recovered_contact.remaining = 0
-	bad.recovered_contact.accepted = units
+	bad.recovered_contacts["BT-01"].phase = State.RECOVERED_ACCEPTED
+	bad.recovered_contacts["BT-01"].remaining = 0
+	bad.recovered_contacts["BT-01"].accepted = units
 	check.call(State.new(Fixture.new()).restore_candidate(bad) == "INCONSISTENT RECOVERED CONTACT CUSTODY", "Reject premature completed hopper handoff")
 	# Saturated hopper branches retain valid raw counts and no invented
 	# preparation/yield credit. Exercise partial and complete overflow.
@@ -421,7 +496,7 @@ static func _check_recovered_contact(check: Callable, snapshot: Dictionary) -> v
 		if overflow_problem.is_empty():
 			overflow.advance(1.0)
 			var diverted := overflow.export_state()
-			check.call(diverted.recovered_contact.accepted == space and diverted.recovered_contact.diverted == units - space and diverted.recovered_contact.remaining == 0 and diverted.reclamation.raw[category] == space and diverted.reclamation.credit[category] == 0 and diverted.reclamation_return == prior.reclamation_return, "Direct unloading splits raw acceptance and abstract depot overflow without yield")
+			check.call(diverted.recovered_contacts["BT-01"].accepted == space and diverted.recovered_contacts["BT-01"].diverted == units - space and diverted.recovered_contacts["BT-01"].remaining == 0 and diverted.reclamation.raw[category] == space and diverted.reclamation.credit[category] == 0 and diverted.reclamation_return == prior.reclamation_return, "Direct unloading splits raw acceptance and abstract depot overflow without yield")
 			var overflow_copy := State.new(Fixture.new())
 			check.call(overflow_copy.restore_candidate(diverted).is_empty() and overflow_copy.export_state() == diverted, "Direct diversion persists without replay")
 			var observed := overflow.reclamation_drone_return_reading()
@@ -431,21 +506,21 @@ static func _check_recovered_contact(check: Callable, snapshot: Dictionary) -> v
 			check.call(not overflow.reclamation_drone_return_reading().has("recent_diverted"), "Overflow indication expires without replay")
 	state.advance(1.0)
 	var deposited := state.export_state()
-	check.call(deposited.recovered_contact.phase == State.RECOVERED_ACCEPTED and deposited.recovered_contact.remaining == 0 and deposited.recovered_contact.accepted == units and deposited.recovered_contact.diverted == 0 and deposited.reclamation.raw[category] == units and deposited.reclamation.credit[category] == 0 and deposited.reclamation_return == prior.reclamation_return and state.logistics.has_mission(recovered.drone), "Passive hopper accepts damaged lot despite disabled import and occupied terminal; drone still returning")
+	check.call(deposited.recovered_contacts["BT-01"].phase == State.RECOVERED_ACCEPTED and deposited.recovered_contacts["BT-01"].remaining == 0 and deposited.recovered_contacts["BT-01"].accepted == units and deposited.recovered_contacts["BT-01"].diverted == 0 and deposited.reclamation.raw[category] == units and deposited.reclamation.credit[category] == 0 and deposited.reclamation_return == prior.reclamation_return and state.logistics.has_mission(recovered.drone), "Passive hopper accepts damaged lot despite disabled import and occupied terminal; drone still returning")
 	check.call(state.reclamation_drone_return_reading().get("rows", []).is_empty() and not state.reclamation_drone_return_reading().has("recent_diverted"), "Accepted contact disappears without diversion pulse while drone returns to bay")
 	if problem.is_empty():
 		copy.advance(float(Logistics.SCRAP_HANDOFF_SECONDS))
 		check.call(copy.export_state() == deposited, "Direct hopper handoff deterministic after restore")
 	bad = deposited.duplicate(true)
-	bad.recovered_contact.phase = State.RECOVERED_DRONE
-	bad.recovered_contact.remaining = units
-	bad.recovered_contact.accepted = 0
+	bad.recovered_contacts["BT-01"].phase = State.RECOVERED_DRONE
+	bad.recovered_contacts["BT-01"].remaining = units
+	bad.recovered_contacts["BT-01"].accepted = 0
 	check.call(State.new(Fixture.new()).restore_candidate(bad) == "INCONSISTENT RECOVERED CONTACT CUSTODY", "Reject retained cargo after direct handoff")
 	copy = State.new(Fixture.new())
 	problem = copy.restore_candidate(deposited)
 	check.call(problem.is_empty() and copy.export_state() == deposited, "Final approach after hopper handoff restores: " + problem)
 	state.advance(float(Logistics.RETURN_SECONDS))
-	check.call(not state.logistics.has_mission(recovered.drone) and state.export_state().recovered_contact == deposited.recovered_contact and plant.export_state().raw[category] == units, "Bay arrival does not repeat damaged material acceptance")
+	check.call(not state.logistics.has_mission(recovered.drone) and state.export_state().recovered_contacts["BT-01"] == deposited.recovered_contacts["BT-01"] and plant.export_state().raw[category] == units, "Bay arrival does not repeat damaged material acceptance")
 	if problem.is_empty():
 		copy.advance(float(Logistics.RETURN_SECONDS))
 		check.call(copy.export_state() == state.export_state(), "Final approach deterministic after restore")
@@ -1127,7 +1202,7 @@ static func _check_handler_material_delivery(check: Callable, emergency: bool, d
 	if state.material_status_for(target) != State.MaterialOrder.LOCAL_STAGED:
 		session.free()
 		return
-	check.call(not state.warehouse.service_evidence(target).outcomes.has("REPAIR") and delivered.recovered_contact.is_empty() and delivered.warehouse.replacement_scrap == 0, "Delivery produces no fictitious field repair or scrap")
+	check.call(not state.warehouse.service_evidence(target).outcomes.has("REPAIR") and delivered.recovered_contacts.is_empty() and delivered.warehouse.replacement_scrap == 0, "Delivery produces no fictitious field repair or scrap")
 	bad = delivered.duplicate(true)
 	if emergency:
 		bad.emergency_material.order = {}

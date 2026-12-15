@@ -977,7 +977,7 @@ func _line_annunciators(entry: Dictionary) -> Dictionary:
 		"known": [entry.has("enabled"), entry.has("diagnosed_fault"), entry.has("restoring_tooling")]}
 
 # Compact, observed registers. No scrollable cargo list is necessary:
-# the station owns at most three concurrent scrap-custody records.
+# the station owns at most four concurrent scrap-custody records.
 func _draw_raw_contents(target: CanvasItem, raw: Dictionary) -> void:
 	var known: bool = raw.get("reporting", false)
 	var counts: Dictionary = raw.get("counts", {})
@@ -1007,12 +1007,14 @@ func _draw_drone_returns(target: CanvasItem, known: bool, rows: Array) -> void:
 		return
 	for i in range(rows.size()):
 		var row: Array = rows[i]
-		var y := RETURN_LABEL.position.y + 29 + i * 14
+		var dense := rows.size() > 3
+		var y := RETURN_LABEL.position.y + (27 + i * 11 if dense else 29 + i * 14)
+		var pixels := 9 if dense else 10
 		var role := "muted" if row[2] == "AWAIT PICKUP" else "accent"
-		_ink(target, Vector2(RETURN_LABEL.position.x + 6, y), row[0], 10, "text_bright")
-		_ink(target, Vector2(RETURN_LABEL.position.x + 43, y), row[1], 10, role)
+		_ink(target, Vector2(RETURN_LABEL.position.x + 6, y), row[0], pixels, "text_bright")
+		_ink(target, Vector2(RETURN_LABEL.position.x + 43, y), row[1], pixels, role)
 		_ink(target, Vector2(RETURN_LABEL.position.x + 96, y), row[2], 9, role)
-		_right_ink(target, Vector2(RETURN_LABEL.end.x - 5, y), row[3], 10, "text_bright")
+		_right_ink(target, Vector2(RETURN_LABEL.end.x - 5, y), row[3], pixels, "text_bright")
 
 func _equipment_feedback_message() -> String:
 	return _feedback if not _feedback.is_empty() else ("NO SELECTION" if selected_id.is_empty() else selected_id + " / " + str(_entry(selected_id).get("status", "UNAVAILABLE")))

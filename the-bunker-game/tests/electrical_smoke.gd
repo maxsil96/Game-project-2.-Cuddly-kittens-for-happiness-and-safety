@@ -106,6 +106,7 @@ func _without_aux() -> Electrical:
 func _run() -> void:
 	_test_welded_tie()
 	_test_pv01_contact_physical_slice()
+	_test_all_field_contacts()
 	_test_contact_evidence_identity()
 	_test_electrical_persistence()
 	_test_conditional_solver()
@@ -901,7 +902,7 @@ func _test_pv01_contact_physical_slice() -> void:
 	var model := Electrical.new()
 	var target := Electrical.PV01_CONTACT_TARGET
 	var pristine := model.export_state()
-	check(not model.weld_contact_for_scenario("PV-02/DC-ISOLATOR", true) and model.export_state() == pristine, "Only commissioned contact identities accept fixture injection")
+	check(not model.weld_contact_for_scenario("PV-99/DC-ISOLATOR", true) and model.export_state() == pristine, "Only installed contact identities accept fixture injection")
 	check(model.set_connected("PV-01", false), "Healthy PV isolator opens")
 	var opened := model.export_state()
 	check(not model.weld_contact_for_scenario(target) and model.export_state() == opened, "An open PV contact cannot weld")
@@ -921,7 +922,7 @@ func _test_pv01_contact_physical_slice() -> void:
 	var restored := Electrical.new()
 	check(restored.restore_state(saved) and restored.export_state() == saved and restored.readings() == model.readings(), "PV weld and failed command restore exactly")
 	var invalid := saved.duplicate(true)
-	invalid.pv01_contact.serial = 0
+	invalid.contacts[target].serial = 0
 	check(not restored.restore_state(invalid) and restored.export_state() == saved, "Active weld without occurrence rejected atomically")
 	invalid = saved.duplicate(true)
 	invalid.panels["PV-01"].connected = false
@@ -937,6 +938,60 @@ func _test_pv01_contact_physical_slice() -> void:
 	var second := restored.contact_fault_occurrence(target)
 	check(second > first and not restored.complete_contact_replacement(target, first), "Old occurrence cannot clear recurrence")
 	check(restored.complete_contact_replacement(target, second), "Correct recurrence identity repairs only its own weld")
+
+# Every installed field contact uses the same physical command boundary;
+# only BT-01 and PV-01 are commissioned for servicing in this increment.
+func _test_all_field_contacts() -> void:
+	check(Electrical.INSTALLED_CONTACT_TARGETS.size() == 14, "Exactly fourteen installed switchgear identities")
+	for target in Electrical.INSTALLED_CONTACT_TARGETS:
+		if target in Electrical.CONTACT_TARGETS:
+			continue
+		var model := Electrical.new()
+		var parent: String = target.get_slice("/", 0)
+		var group: String = "generators" if target.ends_with("/OUTPUT-CONTACT") else ("feeders" if target.ends_with("/ISOLATOR") else ("banks" if target.ends_with("/AC-ISOLATOR") else "panels"))
+		var initial := model.export_state()
+		check(model.contact_target_for_parent(parent) == target, "Stable physical identity / " + target)
+		check(model.set_connected(parent, false) and not model.weld_contact_for_scenario(target), "Open contact cannot weld / " + target)
+		check(model.set_connected(parent, true), "Healthy contact closes / " + target)
+		var before := model.readings()
+		var compact := model.observation_readings()
+		check(model.weld_contact_for_scenario(target) and model.readings() == before and model.observation_readings() == compact, "Latent fault is not reported / " + target)
+		var occurrence := model.contact_fault_occurrence(target)
+		check(occurrence == 1 and not model.weld_contact_for_scenario(target, true), "Weld occurrence stable / " + target)
+		check(model.set_connected(parent, false) and model.contact_position_mismatch(target), "Failed OPEN retains actual position / " + target)
+		var failed: Dictionary = {}
+		var healthy: Dictionary = {}
+		for record in model.readings()[group]:
+			if record.id == parent:
+				failed = record.duplicate(true)
+		for record in before[group]:
+			if record.id == parent:
+				healthy = record.duplicate(true)
+		check(not failed.is_empty() and failed.get("connected") and not failed.get("commanded_closed") and failed.get("position_mismatch"), "Actual and commanded position differ / " + target)
+		if not failed.is_empty():
+			failed["commanded_closed"] = true
+			failed["position_mismatch"] = false
+			check(failed == healthy, "Failed OPEN preserves actual equipment output and allocation / " + target)
+		if group == "feeders":
+			check(not model.set_feeder_bus(parent, "B" if healthy.bus == "A" else "A"), "Welded feeder blocks transfer despite OPEN command / " + target)
+		var snapshot := model.export_state()
+		var restored := Electrical.new()
+		check(restored.restore_state(snapshot) and restored.export_state() == snapshot and restored.readings() == model.readings(), "Restore exact physical weld / " + target)
+		var invalid := snapshot.duplicate(true)
+		invalid[group][parent].connected = false
+		check(not restored.restore_state(invalid) and restored.export_state() == snapshot, "Reject impossible welded-open contact / " + target)
+		invalid = snapshot.duplicate(true)
+		invalid.contacts.erase(target)
+		check(not restored.restore_state(invalid), "Reject missing installed contact / " + target)
+		check(not restored.complete_contact_replacement(target, occurrence + 1) and restored.export_state() == snapshot, "Wrong occurrence rejected / " + target)
+		check(restored.complete_contact_replacement(target, occurrence) and restored.set_consumer_requests([]), "Replacement reconciles topology / " + target)
+		var repaired := restored.export_state()
+		check(not repaired[group][parent].connected and not restored.contact_position_mismatch(target) and restored.contact_fault_occurrence(target) == 0, "Repair follows retained OPEN / " + target)
+		var reference := Electrical.new()
+		check(reference.restore_state(repaired), "Restored repaired topology / " + target)
+		_check_solver_step(restored, reference, "Switchgear replacement / " + target)
+		check(restored.set_connected(parent, true) and restored.weld_contact_for_scenario(target) and restored.contact_fault_occurrence(target) > occurrence and not restored.complete_contact_replacement(target, occurrence), "Recurrence rejects obsolete work / " + target)
+		check(initial.contacts.size() == repaired.contacts.size(), "Bounded contact catalogue / " + target)
 
 func _test_contact_evidence_identity() -> void:
 	var model := Electrical.new()

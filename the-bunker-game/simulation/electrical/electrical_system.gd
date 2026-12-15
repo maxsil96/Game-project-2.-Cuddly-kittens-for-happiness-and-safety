@@ -20,13 +20,25 @@ func observation_revision() -> int:
 var _network := Network.new()
 # Actual contact positions remain in the electrical network/equipment records.
 # Command and latent weld state are private to the electrical owner.
-var _tie_contact := Contact.new(false)
-var _pv01_contact := Contact.new(true)
+var _contacts: Dictionary = {}
+# Direct references to installed physical records; never a second position.
+var _contact_records: Dictionary = {}
+var _contact_by_parent: Dictionary = {}
 # A physical repair can change topology after the elapsed interval. Batch
 # its forecast with the station's next demand reconciliation, not mid-work.
 var _topology_reconcile_pending := false
 const TIE_SERVICE_TARGET := "BT-01"
 const PV01_CONTACT_TARGET := "PV-01/DC-ISOLATOR"
+# Stable order preserves the two previously commissioned identities.
+const INSTALLED_CONTACT_TARGETS := [
+	TIE_SERVICE_TARGET, PV01_CONTACT_TARGET,
+	"GT-01/OUTPUT-CONTACT", "GT-02/OUTPUT-CONTACT", "GT-03/OUTPUT-CONTACT", "DG-01/OUTPUT-CONTACT",
+	"FDR-01/ISOLATOR", "FDR-02/ISOLATOR", "FDR-03/ISOLATOR", "FDR-04/ISOLATOR",
+	"BAT-A/AC-ISOLATOR", "BAT-B/AC-ISOLATOR",
+	"PV-02/DC-ISOLATOR", "PV-03/DC-ISOLATOR",
+]
+# Servicing/debug admission remains limited to the commissioned slice until
+# the expanded evidence, recovery and instrument integration is verified.
 const CONTACT_TARGETS := [TIE_SERVICE_TARGET, PV01_CONTACT_TARGET]
 const TIE_REPAIR_CATEGORY := "ELECTRICAL"
 const TIE_REPAIR_UNITS := 5 # Provisional contact-assembly replacement cost.
@@ -82,10 +94,32 @@ func _init() -> void:
 		_feeders.append({"id": "FDR-%02d" % (i + 1), "bus": "A" if i % 2 == 0 else "B",
 			"connected": true, "capacity_kw": Config.FEEDER_KW, "priority": i + 1,
 			"demand_kw": 0.0, "served_kw": 0.0, "unserved_kw": 0.0})
+	_install_contacts()
 	var residual := _consumer("RESIDUAL", "FDR-01", Config.INITIAL_RESIDUAL_KW, 0.0, 1, true)
 	_consumers.append(residual)
 	_consumer_by_id["RESIDUAL"] = residual
 	_solve()
+
+# Compose once from the installed identity catalogue and authoritative
+# equipment records. Restoring detached records mutates these same objects.
+func _install_contacts() -> void:
+	_contacts[TIE_SERVICE_TARGET] = Contact.new(_network.tie_closed)
+	for target in INSTALLED_CONTACT_TARGETS:
+		if target == TIE_SERVICE_TARGET:
+			continue
+		var parent: String = target.get_slice("/", 0)
+		var record: Dictionary = {}
+		for records in [_generators, _panels, _banks, _feeders]:
+			record = _find(records, parent)
+			if not record.is_empty():
+				break
+		assert(not record.is_empty() and not _contact_by_parent.has(parent), "Invalid installed contact identity")
+		_contact_records[target] = record
+		_contact_by_parent[parent] = target
+		_contacts[target] = Contact.new(record.connected)
+
+func contact_target_for_parent(parent: String) -> String:
+	return TIE_SERVICE_TARGET if parent == TIE_SERVICE_TARGET else _contact_by_parent.get(parent, "")
 
 func _generator(id: String, kind: String, bus: String, rated_kw: float, running: bool) -> Dictionary:
 	return {"id": id, "kind": kind, "bus": bus, "rated_kw": rated_kw,
@@ -167,17 +201,18 @@ func set_generator_running_for_scenario(id: String, running: bool) -> bool:
 	return true
 
 func set_connected(id: String, connected: bool) -> bool:
-	for records in [_generators, _panels, _banks, _feeders]:
-		var record := _find(records, id)
-		if not record.is_empty():
-			record.connected = _pv01_contact.command(connected, record.connected) if id == "PV-01" else connected
-			_solve()
-			return true
-	return false
+	var target: String = _contact_by_parent.get(id, "")
+	if target.is_empty():
+		return false
+	var record: Dictionary = _contact_records[target]
+	var contact := _contact_for(target)
+	record.connected = contact.command(connected, record.connected)
+	_solve()
+	return true
 
 func set_tie_closed(closed: bool) -> bool:
 	# Acceptance means the command was issued, not that the contact moved.
-	_network.tie_closed = _tie_contact.command(closed, _network.tie_closed)
+	_network.tie_closed = _contact_for(TIE_SERVICE_TARGET).command(closed, _network.tie_closed)
 	_solve()
 	return true
 
@@ -188,19 +223,15 @@ func contact_position_mismatch(target: String) -> bool:
 func tie_position_mismatch() -> bool:
 	return contact_position_mismatch(TIE_SERVICE_TARGET)
 
-# Only explicitly commissioned electrical contact identities resolve.
+# Only installed physical identities resolve; commissioning is a separate
+# service/debug boundary, not a second physical registry.
 func _contact_for(target: String) -> Contact:
-	match target:
-		TIE_SERVICE_TARGET:
-			return _tie_contact
-		PV01_CONTACT_TARGET:
-			return _pv01_contact
-	return null
+	return _contacts.get(target)
 
 func _contact_actual(target: String) -> bool:
 	if target == TIE_SERVICE_TARGET:
 		return _network.tie_closed
-	return _find(_panels, "PV-01").connected
+	return _contact_records[target].connected
 
 # Private model-to-model/fixture query, never exposed by readings.
 func contact_fault_occurrence(target: String) -> int:
@@ -218,7 +249,7 @@ func weld_contact_for_scenario(target: String, prepare_closed: bool = false) -> 
 		if target == TIE_SERVICE_TARGET:
 			set_tie_closed(true)
 		else:
-			set_connected("PV-01", true)
+			set_connected(_contact_records[target].id, true)
 	return contact.weld(_contact_actual(target))
 
 func weld_tie_for_scenario(prepare_closed: bool = false) -> bool:
@@ -342,7 +373,7 @@ func complete_contact_replacement(target: String, expected_occurrence: int) -> b
 		if target == TIE_SERVICE_TARGET:
 			_network.tie_closed = contact.commanded_closed
 		else:
-			_find(_panels, "PV-01").connected = contact.commanded_closed
+			_contact_records[target].connected = contact.commanded_closed
 		_topology_reconcile_pending = true
 	return true
 
@@ -1335,9 +1366,7 @@ func observation_readings() -> Dictionary:
 	for panel in _panels:
 		var observed := {"id": panel.id, "health": panel.health, "connected": panel.connected}
 		if panel.id == "PV-01":
-			observed["commanded_closed"] = _pv01_contact.commanded_closed
-			observed["position_mismatch"] = _pv01_contact.mismatch(panel.connected)
-			observed["service_condition"] = contact_service_condition(PV01_CONTACT_TARGET)
+			_project_contact(observed)
 		panels.append(observed)
 	var banks: Array[Dictionary] = []
 	for bank in _banks:
@@ -1358,7 +1387,7 @@ func observation_readings() -> Dictionary:
 			"recovery_kw": _aux.recovery_kw, "normal_deficit_kw": _aux.normal_deficit_kw, "status": _aux_status()},
 		"buses": {"A": {"available_generation_kw": _buses.A.available_generation_kw, "energized": _buses.A.energized},
 			"B": {"available_generation_kw": _buses.B.available_generation_kw, "energized": _buses.B.energized}},
-		"tie": {"closed": _network.tie_closed, "commanded_closed": _tie_contact.commanded_closed,
+		"tie": {"closed": _network.tie_closed, "commanded_closed": _contact_for(TIE_SERVICE_TARGET).commanded_closed,
 			"position_mismatch": tie_position_mismatch(), "service_condition": tie_service_condition(), "capacity_kw": _network.tie_capacity_kw},
 		"control_powered": _find(_local_aux, "AUX-CTRL").load_kw + EPS >= Config.CTRL_LOAD_KW,
 		"geothermal_factor": _geo_factor, "fuel_l": _fuel_l, "fuel_capacity_l": Config.FUEL_CAPACITY_L,
@@ -1366,11 +1395,24 @@ func observation_readings() -> Dictionary:
 		"served_kw": _buses.A.served_kw + _buses.B.served_kw,
 		"unserved_kw": _buses.A.unserved_kw + _buses.B.unserved_kw}
 
+# Detached observed command/position, not private weld/serial. Until
+# commissioning, compact per-step diagnostics retain their existing scope.
+func _project_contact(record: Dictionary) -> void:
+	var target: String = _contact_by_parent[record.id]
+	var contact := _contact_for(target)
+	record["commanded_closed"] = contact.commanded_closed
+	record["position_mismatch"] = contact.mismatch(record.connected)
+	record["service_condition"] = contact_service_condition(target)
+
 # Detached snapshot; UI may format it but cannot mutate the model via its contents.
 func readings() -> Dictionary:
 	var generators := _generators.duplicate(true)
 	var panels := _panels.duplicate(true)
 	var banks := _banks.duplicate(true)
+	var feeders := _feeders.duplicate(true)
+	for records in [generators, panels, banks, feeders]:
+		for record in records:
+			_project_contact(record)
 	var total_installed := 0.0
 	var total_available := 0.0
 	var total_generation := 0.0
@@ -1391,10 +1433,6 @@ func readings() -> Dictionary:
 			unit.status = "ABORTED"
 		unit.derated = unit.health < 1.0 or (unit.kind == "geothermal" and _geo_factor < 1.0)
 	for panel in panels:
-		if panel.id == "PV-01":
-			panel["commanded_closed"] = _pv01_contact.commanded_closed
-			panel["position_mismatch"] = _pv01_contact.mismatch(panel.connected)
-			panel["service_condition"] = contact_service_condition(PV01_CONTACT_TARGET)
 		solar_available += panel.available_kw
 		solar_output += panel.output_kw
 		panel.status = "FAULT" if panel.health <= 0.0 else ("ISOLATED" if not panel.connected else ("PRODUCING" if panel.output_kw > EPS else ("CURTAILED" if panel.available_kw > EPS else "NO INPUT")))
@@ -1438,9 +1476,9 @@ func readings() -> Dictionary:
 	return {"generators": generators, "panels": panels, "banks": banks, "auxiliary": aux,
 		"local_auxiliary": locals, "control_powered": _find(_local_aux, "AUX-CTRL").load_kw + EPS >= Config.CTRL_LOAD_KW,
 		"source_order": _source_order.duplicate(),
-		"feeders": _feeders.duplicate(true), "consumers": _consumers.duplicate(true), "buses": _buses.duplicate(true),
+		"feeders": feeders, "consumers": _consumers.duplicate(true), "buses": _buses.duplicate(true),
 		"tie": {"id": "BT-01", "from": "A", "to": "B", "closed": _network.tie_closed,
-			"commanded_closed": _tie_contact.commanded_closed, "position_mismatch": tie_position_mismatch(),
+			"commanded_closed": _contact_for(TIE_SERVICE_TARGET).commanded_closed, "position_mismatch": tie_position_mismatch(),
 			"service_condition": tie_service_condition(), "capacity_kw": _network.tie_capacity_kw, "power_kw": _network.tie_kw},
 		"solar_target": _solar_target, "solar_factor": _solar_factor,
 		"geothermal_factor": _geo_factor, "fuel_l": _fuel_l, "fuel_capacity_l": Config.FUEL_CAPACITY_L,
@@ -1477,6 +1515,9 @@ static func _save_rows(records: Array[Dictionary], fields: Array) -> Dictionary:
 	return result
 
 func export_state() -> Dictionary:
+	var contacts := {}
+	for target in INSTALLED_CONTACT_TARGETS:
+		contacts[target] = _contact_for(target).export_state()
 	return {"generators": _save_rows(_generators, SAVE_GENERATOR_FIELDS),
 		"panels": _save_rows(_panels, SAVE_PANEL_FIELDS),
 		"banks": _save_rows(_banks, SAVE_BANK_FIELDS),
@@ -1484,9 +1525,8 @@ func export_state() -> Dictionary:
 		"consumers": _save_rows(_consumers, SAVE_CONSUMER_FIELDS),
 		"local_aux": _save_rows(_local_aux, SAVE_LOCAL_FIELDS),
 		"aux": _save_fields(_aux, SAVE_AUX_FIELDS),
-		"tie_closed": _network.tie_closed, "tie_commanded_closed": _tie_contact.commanded_closed,
-		"tie_welded": _tie_contact.welded, "tie_fault_serial": _tie_contact.serial,
-		"pv01_contact": _pv01_contact.export_state(), "contact_evidence": _contact_evidence.duplicate(true),
+		"tie_closed": _network.tie_closed, "contacts": contacts,
+		"contact_evidence": _contact_evidence.duplicate(true),
 		"geo_factor": _geo_factor,
 		"solar_factor": _solar_factor, "solar_target": _solar_target,
 		"fuel_l": _fuel_l, "source_order": _source_order.duplicate(),
@@ -1520,9 +1560,9 @@ static func _restore_rows(records: Array[Dictionary], fields: Array, data: Varia
 # registry. On failure it is untouched. Rebuilding the forecast on a detached
 # candidate must not rearm AUX AUTO or change a saved operation's progress.
 func restore_state(snapshot: Dictionary) -> bool:
-	if snapshot.size() != 19:
+	if snapshot.size() != 16:
 		return false
-	if not snapshot.get("tie_commanded_closed") is bool or not snapshot.get("tie_welded") is bool:
+	if not snapshot.get("contacts") is Dictionary or snapshot.contacts.size() != INSTALLED_CONTACT_TARGETS.size():
 		return false
 	if not snapshot.get("contact_evidence") is Dictionary or snapshot.contact_evidence.size() != CONTACT_TARGETS.size():
 		return false
@@ -1536,11 +1576,6 @@ func restore_state(snapshot: Dictionary) -> bool:
 	if not snapshot.get("tie_closed") is bool or not _save_bounded(snapshot.get("geo_factor"), 0.0, 1.0) or not _save_bounded(snapshot.get("solar_factor"), 0.0, 1.0) or not _save_bounded(snapshot.get("fuel_l"), 0.0, Config.FUEL_CAPACITY_L):
 		return false
 	if not snapshot.get("solar_target") is String or not snapshot.get("source_order") is Array or not snapshot.get("last_interval") is Dictionary:
-		return false
-	if snapshot.tie_welded and not snapshot.tie_closed:
-		return false
-	# Only a welded closed tie may differ from its last accepted command.
-	if not snapshot.tie_welded and snapshot.tie_closed != snapshot.tie_commanded_closed:
 		return false
 	var order: Array = snapshot.source_order
 	if order.size() != Config.DEFAULT_SOURCE_ORDER.size():
@@ -1570,10 +1605,9 @@ func restore_state(snapshot: Dictionary) -> bool:
 	if not _restore_fields(candidate._aux, SAVE_AUX_FIELDS, snapshot.get("aux")):
 		return false
 	candidate._network.tie_closed = snapshot.tie_closed
-	if not candidate._tie_contact.restore_state({"commanded_closed": snapshot.tie_commanded_closed, "welded": snapshot.tie_welded, "serial": snapshot.get("tie_fault_serial")}, snapshot.tie_closed):
-		return false
-	if not candidate._pv01_contact.restore_state(snapshot.get("pv01_contact"), candidate._find(candidate._panels, "PV-01").connected):
-		return false
+	for target in INSTALLED_CONTACT_TARGETS:
+		if not candidate._contact_for(target).restore_state(snapshot.contacts.get(target), candidate._contact_actual(target)):
+			return false
 	for target in CONTACT_TARGETS:
 		var last: Dictionary = snapshot.contact_evidence[target].last
 		if not last.is_empty() and not candidate.valid_contact_evidence(target, last):
@@ -1600,8 +1634,9 @@ func restore_state(snapshot: Dictionary) -> bool:
 	_aux = candidate._aux
 	_network = candidate._network
 	_topology_reconcile_pending = false
-	_tie_contact = candidate._tie_contact
-	_pv01_contact = candidate._pv01_contact
+	_contacts = candidate._contacts
+	_contact_records = candidate._contact_records
+	_contact_by_parent = candidate._contact_by_parent
 	_contact_evidence = candidate._contact_evidence
 	_buses = candidate._buses
 	_geo_factor = candidate._geo_factor

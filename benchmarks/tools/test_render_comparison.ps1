@@ -6,7 +6,7 @@ $tokens = $null; $errors = $null
 $ast = [System.Management.Automation.Language.Parser]::ParseFile($scriptPath,[ref]$tokens,[ref]$errors)
 if ($errors.Count -ne 0) { throw ($errors | Out-String) }
 # Load only pure functions, without executing the runner's desktop startup.
-foreach ($name in @('Assert-Report','Get-SharedPlan','Assert-SharedReport','Summarize-Samples','Read-Interval','Find-Report','Start-OwnedProcess','Stop-OwnedProcess','Get-BackendOutcome','Get-ComparisonEnvironment','Get-RenderThreadPlan','Get-RenderThreadEvidence','Assert-RenderThreadCase','Get-ShellPolicyArgument')) {
+foreach ($name in @('Assert-Report','Get-SharedPlan','Assert-SharedReport','Assert-RepresentationReport','Summarize-Samples','Read-Interval','Find-Report','Start-OwnedProcess','Stop-OwnedProcess','Get-BackendOutcome','Get-ComparisonEnvironment','Get-RenderThreadPlan','Get-RenderThreadEvidence','Assert-RenderThreadCase','Get-ShellPolicyArgument')) {
     $def = $ast.Find({param($node) $node -is [System.Management.Automation.Language.FunctionDefinitionAst] -and $node.Name -eq $name},$true)
     if ($null -eq $def) { throw "Missing helper: $name" }
     . ([scriptblock]::Create($def.Extent.Text))
@@ -241,6 +241,60 @@ Assert-Rejected { Assert-SharedReport $commsReport 'abc' 'Comms' } 'short HOME r
 $commsRows[0].wall_us = 5000000
 $commsRows[3].comms_context.target = 'SAT-02'
 Assert-Rejected { Assert-SharedReport $commsReport 'abc' 'Comms' } 'incorrect COMMS terminal rejected'
+
+$commsRows[3].comms_context.target = 'SAT-01'
+$commsReport.data.protocol = 'comms-production-screen-v1'
+function New-ProductionCoverage {
+    return @{valid=$true;shell=@{baked=12;total=12};comms=@{baked=20;total=20};compact=@{valid=$true};sat=@{baked=16;total=16}}
+}
+foreach ($r in $commsRows) {
+    $r | Add-Member -NotePropertyName production_start -NotePropertyValue (New-ProductionCoverage)
+    $r | Add-Member -NotePropertyName production_end -NotePropertyValue (New-ProductionCoverage)
+}
+Assert-Equal @(Assert-SharedReport $commsReport 'abc' 'Comms' '' $true).Count 12 'production COMMS screening report'
+Assert-Rejected { Assert-SharedReport $commsReport 'abc' 'Comms' } 'production report not legacy protocol'
+$commsRow = $commsRows | Where-Object { $_.page -eq 'communications' } | Select-Object -First 1
+$commsRow.production_end.comms.baked = 10
+Assert-Rejected { Assert-SharedReport $commsReport 'abc' 'Comms' '' $true } 'missing COMMS bank at end'
+$commsRow.production_end.comms.baked = 20
+
+# Same-picture protocol: all eight frozen treatments and a live context.
+$repModes = @('live','A','F','G','S','S','G','F','A')
+$repPreflight = @()
+$repRows = @(for ($i=0; $i -lt $repModes.Count; $i++) {
+    $mode = $repModes[$i]
+    $frozen = $i -gt 0
+    $draws = switch ($mode) { A { 345 } F { 1 } G { 1 } S { 320 } default { 345 } }
+    $objects = switch ($mode) { A { 2000 } F { 1 } live { 2000 } default { 1920 } }
+    $primitives = switch ($mode) { A { 6000 } F { 2 } live { 6000 } default { 3840 } }
+    if ($frozen) { $repPreflight += @{mode=$mode;max_channel_delta=0;counts=@{draws=$draws;objects=$objects;primitives=$primitives}} }
+    [pscustomobject]@{page='communications';representation=$mode;frozen=$frozen;rate=1;repeat=$(if ($i -le 4) { 1 } else { 2 });
+        sample_us=5000000;wall_us=5000000;frames=100;drawn_frames=100;canvas_samples=6;
+        advanced_seconds=$(if ($frozen) { 0 } else { 5 });publications=$(if ($frozen) { 0 } else { 5 });
+        sample_start_unix_seconds=100;sample_end_unix_seconds=105;source_parked=($mode -in @('F','G','S'));
+        comms_context=@{page='communications';target=''};production_start=(New-ProductionCoverage);production_end=(New-ProductionCoverage);
+        max_channel_delta_start=0;max_channel_delta_end=0;canvas_draw_calls_mean=$draws;canvas_draw_calls_max=$draws;
+        canvas_objects_mean=$objects;canvas_primitives_mean=$primitives}
+})
+$repReport = @{file='representation.json';data=[pscustomobject]@{
+    protocol='comms-representation-v1';revision='abc';interrupted=$false;error='';max_fps=0;vsync_actual=0;embedded=$false;
+    fps_overlay=$false;palette='amber';window_size='(1366, 768)';rendering_driver='opengl3_angle';rendering_method='gl_compatibility';
+    fixture=@{sample_us=5000000;warmup_us=1000000;case_count=9};comparisons=$repRows;representation_preflight=$repPreflight;
+    reference_counts=@{draws=345;objects=2000;primitives=6000}}}
+Assert-Equal @(Assert-RepresentationReport $repReport 'abc').Count 9 'complete representation report'
+$repRows[3].canvas_draw_calls_mean = 2
+Assert-Rejected { Assert-RepresentationReport $repReport 'abc' } 'grouped draw fragmentation rejected'
+$repRows[3].canvas_draw_calls_mean = 1
+$repRows[4].max_channel_delta_end = 1
+Assert-Rejected { Assert-RepresentationReport $repReport 'abc' } 'split image difference rejected'
+$repRows[4].max_channel_delta_end = 0
+$repRows[8].production_end.shell.baked = 11
+Assert-Rejected { Assert-RepresentationReport $repReport 'abc' } 'restored A bake coverage rejected'
+$repRows[8].production_end.shell.baked = 12
+$repRows[2].source_parked = $false
+Assert-Rejected { Assert-RepresentationReport $repReport 'abc' } 'flat source not parked rejected'
+Write-Host 'Production COMMS and representation report gates passed.'
+
 
 # Offline baking runner: parse in Windows PowerShell 5.1 and exercise the
 # pure manifest gate without launching Godot or requiring a physical display.

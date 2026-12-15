@@ -26,6 +26,9 @@ var _source: Array[CanvasItem] = []
 var _ancestors: Array[CanvasItem] = []
 var _saved_masks: Dictionary = {}
 var _signals: Array[Signal] = []
+var _signal_callbacks: Array[Callable] = []
+var track_reasons := false
+var invalidation_reasons: Dictionary = {}
 var _installed := false
 var _structure_dirty := false
 var _root_canvas_transform := Transform2D.IDENTITY
@@ -40,12 +43,16 @@ func _collect(node: Node, items: Array[CanvasItem]) -> bool:
 			return false
 	return true
 
-func _watch(event: Signal) -> void:
-	event.connect(invalidate)
+func _watch(event: Signal, reason: String) -> void:
+	var callback: Callable = invalidate.bind(reason) if track_reasons else invalidate
+	event.connect(callback)
 	_signals.append(event)
+	_signal_callbacks.append(callback)
 
-func invalidate() -> void:
+func invalidate(reason: String = "explicit") -> void:
 	wanted += 1
+	if track_reasons:
+		invalidation_reasons[reason] = int(invalidation_reasons.get(reason,0))+1
 
 func _tree_changed() -> void:
 	if _installed:
@@ -147,12 +154,14 @@ func install(host: Control, app: Control) -> String:
 	replay.draw.connect(_draw_replay)
 	_apply_mode("A")
 	for item in _source:
-		_watch(item.draw)
-		_watch(item.visibility_changed)
-		_watch(item.item_rect_changed)
+		var source_name := str(item.get_path())
+		_watch(item.draw,source_name+":draw")
+		_watch(item.visibility_changed,source_name+":visibility")
+		_watch(item.item_rect_changed,source_name+":rect")
 	for item in _ancestors:
-		_watch(item.item_rect_changed)
-		_watch(item.visibility_changed)
+		var ancestor_name := str(item.get_path())
+		_watch(item.item_rect_changed,ancestor_name+":rect")
+		_watch(item.visibility_changed,ancestor_name+":visibility")
 	host.get_tree().tree_changed.connect(_tree_changed)
 	RenderingServer.frame_pre_draw.connect(_pre_draw)
 	RenderingServer.frame_post_draw.connect(_post_draw)
@@ -279,10 +288,13 @@ func release() -> void:
 		RenderingServer.frame_post_draw.disconnect(_post_draw)
 	if is_instance_valid(_host) and _host.is_inside_tree() and _host.get_tree().tree_changed.is_connected(_tree_changed):
 		_host.get_tree().tree_changed.disconnect(_tree_changed)
-	for event in _signals:
-		if not event.is_null() and event.is_connected(invalidate):
-			event.disconnect(invalidate)
+	for i in range(_signals.size()):
+		var event := _signals[i]
+		var callback := _signal_callbacks[i]
+		if not event.is_null() and event.is_connected(callback):
+			event.disconnect(callback)
 	_signals.clear()
+	_signal_callbacks.clear()
 	if is_instance_valid(replay):
 		replay.hide()
 		replay.free()

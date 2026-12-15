@@ -6,7 +6,7 @@ $tokens = $null; $errors = $null
 $ast = [System.Management.Automation.Language.Parser]::ParseFile($scriptPath,[ref]$tokens,[ref]$errors)
 if ($errors.Count -ne 0) { throw ($errors | Out-String) }
 # Load only pure functions, without executing the runner's desktop startup.
-foreach ($name in @('Assert-Report','Get-SharedPlan','Assert-SharedReport','Assert-RepresentationReport','Assert-PrefixCounts','Assert-PrefixReport','Summarize-Samples','Read-Interval','Find-Report','Start-OwnedProcess','Stop-OwnedProcess','Get-BackendOutcome','Get-ComparisonEnvironment','Get-RenderThreadPlan','Get-RenderThreadEvidence','Assert-RenderThreadCase','Get-ShellPolicyArgument')) {
+foreach ($name in @('Assert-Report','Get-SharedPlan','Assert-SharedReport','Assert-RepresentationReport','Assert-PrefixCounts','Assert-PrefixReport','Assert-ActivePrefixReport','Summarize-Samples','Read-Interval','Find-Report','Start-OwnedProcess','Stop-OwnedProcess','Get-BackendOutcome','Get-ComparisonEnvironment','Get-RenderThreadPlan','Get-RenderThreadEvidence','Assert-RenderThreadCase','Get-ShellPolicyArgument')) {
     $def = $ast.Find({param($node) $node -is [System.Management.Automation.Language.FunctionDefinitionAst] -and $node.Name -eq $name},$true)
     if ($null -eq $def) { throw "Missing helper: $name" }
     . ([scriptblock]::Create($def.Extent.Text))
@@ -347,6 +347,51 @@ $prefixReport.data.selection_check.first_submissions = 1
 $prefixReport.data.backing_restore.mask_restored = $false
 Assert-Rejected { Assert-PrefixReport $prefixReport 'abc' } 'mask teardown mismatch rejected'
 Write-Host 'Opaque-prefix report gates passed.'
+
+# G4 controlled receipt; synthetic data only for acceptance logic.
+$activeRows = @(for ($group=0; $group -lt 4; $group++) {
+    $mode = @('A','C','C','A')[$group]
+    $repeat = if ($group -lt 2) {1} else {2}
+    $workloads = if ($repeat -eq 1) { @('idle','traffic1','traffic5') } else { @('traffic5','traffic1','idle') }
+    foreach ($workload in $workloads) {
+        $rate = if ($workload -eq 'traffic5') {5} else {1}
+        $traffic = $workload -ne 'idle'
+        $refresh = if ($mode -eq 'C') {5} else {0}
+        $queries = if ($traffic) {2} else {0}
+        [pscustomobject]@{page='communications';backing_mode=$mode;workload=$workload;repeat=$repeat;rate=$rate;frozen=$false;
+            sample_us=5000000;wall_us=5000000;frames=250;drawn_frames=250;canvas_samples=16;advanced_seconds=5*$rate;
+            publications=5*$rate+$queries;query_commands=$queries;state_digest=('a'*64);fallbacks=0;
+            refresh_submissions=$refresh;dirty_gaps=@{count=$refresh};following_gaps=@{count=$refresh};hit_gaps=@{count=250-2*$refresh};
+            active_frames=$(if ($traffic) {100} else {0});moving_frames=$(if ($traffic) {99} else {0});
+            active_gaps=@{count=$(if ($traffic) {100} else {0})};pulse_frames=@{'HF-01'=40;'VHF-01'=40};
+            root_draws_mean=205;child_draws_mean=$(if ($mode -eq 'C') {10} else {0});whole_draws_mean=$(if ($mode -eq 'C') {215} else {205});
+            production_start=(New-ProductionCoverage);production_end=(New-ProductionCoverage)}
+    }
+})
+$activeNavigation = @(for ($i=0; $i -lt 4; $i++) {
+    @{mode=$(if ($i -lt 2) {'A'} else {'C'});entry=($i%2+1);selected='HF-01';native_first_us=20000;ready_us=30000;
+      pointer_first_us=25000;leave_us=20000;first_delta=0;settled_delta=0;capture_us=23000;selection_updates=1}
+})
+$activeReport = @{file='active.json';data=[pscustomobject]@{
+    protocol='comms-active-prefix-v1';revision='abc';interrupted=$false;error='';max_fps=0;vsync_actual=0;embedded=$false;
+    fps_overlay=$false;palette='amber';window_size='(1366, 768)';rendering_driver='opengl3_angle';rendering_method='gl_compatibility';
+    gpu='ANGLE (Intel, HD Graphics 505 Direct3D11)';engine='4.7.2-stable (official)';
+    fixture=@{sample_us=5000000;case_count=12};comparisons=$activeRows;active_navigation=$activeNavigation;
+    active_parity=@(@{first_delta=0;second_delta=0;motion_matched=$true;foreground_only_updates=0;real_pulses=@('HF-01','VHF-01')})}}
+Assert-Equal @(Assert-ActivePrefixReport $activeReport 'abc').Count 12 'complete active receipt'
+$activeRows[4].state_digest = ('b'*64)
+Assert-Rejected { Assert-ActivePrefixReport $activeReport 'abc' } 'mismatched active state rejected'
+$activeRows[4].state_digest = ('a'*64)
+$activeRows[4].moving_frames = 0
+Assert-Rejected { Assert-ActivePrefixReport $activeReport 'abc' } 'stationary traffic rejected'
+$activeRows[4].moving_frames = 99
+$activeReport.data.active_parity[0].foreground_only_updates = 1
+Assert-Rejected { Assert-ActivePrefixReport $activeReport 'abc' } 'foreground capture rejected'
+$activeReport.data.active_parity[0].foreground_only_updates = 0
+$activeNavigation[3].first_delta = 2
+Assert-Rejected { Assert-ActivePrefixReport $activeReport 'abc' } 'pointer parity rejected'
+Write-Host 'Active-prefix report gates passed.'
+
 
 
 

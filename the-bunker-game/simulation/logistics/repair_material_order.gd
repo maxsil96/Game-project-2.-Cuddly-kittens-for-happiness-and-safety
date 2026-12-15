@@ -247,7 +247,7 @@ func is_repair_order() -> bool:
 func can_pickup(job: Dictionary, requirement: Dictionary) -> bool:
 	if not is_repair_order() or _order.phase != STAGED or _order.cancel_requested or _order.supply_source != Logistics.SOURCE_ORDINARY or job.is_empty() or requirement.is_empty():
 		return false
-	if job.get("lot_serial") != _order.serial or job.get("category") != _order.category or job.get("category") != requirement.get("category") or job.get("units") != requirement.get("units") or job.get("diagnosis_at", -1) > requirement.get("diagnosis_at", -1) or job.get("id") in _order.canceled_jobs or (is_shared_shipment() and _next_serial >= SERIAL_LIMIT):
+	if job.get("lot_serial") != _order.serial or job.get("category") != _order.category or job.get("category") != requirement.get("category") or job.get("units") != requirement.get("units") or job.get("occurrence", 0) != requirement.get("occurrence", 0) or job.get("procedure") != requirement.get("procedure", job.get("procedure")) or job.get("diagnosis_at", -1) > requirement.get("diagnosis_at", -1) or job.get("id") in _order.canceled_jobs or (is_shared_shipment() and _next_serial >= SERIAL_LIMIT):
 		return false
 	for entry in _order.manifest:
 		if entry.job_id == job.id and entry.units == job.units:
@@ -502,7 +502,8 @@ func export_state() -> Dictionary:
 	return {"next_serial": _next_serial, "order": _order.duplicate(true), "depot_input": _depot_input, "depot_returned": _depot_returned}
 
 # Validate against the already detached/restored warehouse owner.
-func restore_state(snapshot: Dictionary, warehouse: Warehouse, target: String, enabled: bool, detached: bool = false, lane: String = "") -> bool:
+func restore_state(snapshot: Dictionary, warehouse: Warehouse, target: String, enabled: bool, detached: bool = false, lane: String = "", additional_field_targets: Array = []) -> bool:
+	var field_targets: Array = [target] + additional_field_targets
 	# Production uses ordinary/emergency lanes or detached assigned lots.
 	# Empty lane retains standalone owner/fixture validation.
 	if lane not in ["", "ordinary", "emergency"]:
@@ -517,7 +518,7 @@ func restore_state(snapshot: Dictionary, warehouse: Warehouse, target: String, e
 		if lane != "emergency" and claim.has("recipient_serial"):
 			return false
 	else:
-		if not enabled or order.size() != 15 or not order.get("diagnosis_at") is int or order.diagnosis_at < -1 or not order.get("job_id") is int or order.job_id < 0 or order.job_id >= SERIAL_LIMIT or (order.diagnosis_at >= 0) != (order.job_id > 0) or not order.get("service_order") is int or not order.get("drone") is String or not order.get("cancel_requested") is bool or not order.get("serial") is int or order.serial >= snapshot.next_serial or order.serial < 1 or not order.get("shipment_serial") is int or order.shipment_serial < 1 or order.shipment_serial > order.serial or order.get("target") not in [target, Warehouse.REPLACEMENT_TARGET] or order.get("category") not in Inventory.CATEGORIES or not order.get("units") is int or order.units < 1 or order.units > MAX_UNITS or not order.get("remaining") is int:
+		if not enabled or order.size() != 15 or not order.get("diagnosis_at") is int or order.diagnosis_at < -1 or not order.get("job_id") is int or order.job_id < 0 or order.job_id >= SERIAL_LIMIT or (order.diagnosis_at >= 0) != (order.job_id > 0) or not order.get("service_order") is int or not order.get("drone") is String or not order.get("cancel_requested") is bool or not order.get("serial") is int or order.serial >= snapshot.next_serial or order.serial < 1 or not order.get("shipment_serial") is int or order.shipment_serial < 1 or order.shipment_serial > order.serial or order.get("target") not in (field_targets + [Warehouse.REPLACEMENT_TARGET]) or order.get("category") not in Inventory.CATEGORIES or not order.get("units") is int or order.units < 1 or order.units > MAX_UNITS or not order.get("remaining") is int:
 			return false
 		var phase: Variant = order.get("phase")
 		var source: Variant = order.get("supply_source")
@@ -537,7 +538,7 @@ func restore_state(snapshot: Dictionary, warehouse: Warehouse, target: String, e
 			total += int(entry.units)
 			manifest_ids.append(entry.job_id)
 		if order.job_id == 0:
-			if not manifest_ids.is_empty() or not order.canceled_jobs.is_empty():
+			if order.target != target or not manifest_ids.is_empty() or not order.canceled_jobs.is_empty():
 				return false
 		elif manifest_ids.is_empty() or manifest_ids[0] != order.job_id or total != order.units:
 			return false
@@ -570,7 +571,7 @@ func restore_state(snapshot: Dictionary, warehouse: Warehouse, target: String, e
 			return false
 		if (phase in [RETURN_WAIT, RETURN_PREPARE, RETURN_TRANSIT, RETURN_RECEIVE, FAILED_RETURN, DEPOT_RETURNED, RACK_RETURNED] and not order.cancel_requested) or (phase in [STAGED, EMERGENCY_PICKUP, CARRIED, CONSUMED, LOCAL_STAGED, LOCAL_CONSUMED] and order.cancel_requested):
 			return false
-		if (phase in [EMERGENCY_PICKUP, LOCAL_STAGED, LOCAL_CONSUMED] and order.target != Warehouse.REPLACEMENT_TARGET) or (phase == CONSUMED and order.target != target) or (order.target == Warehouse.REPLACEMENT_TARGET and order.diagnosis_at < 0):
+		if (phase in [EMERGENCY_PICKUP, LOCAL_STAGED, LOCAL_CONSUMED] and order.target != Warehouse.REPLACEMENT_TARGET) or (phase == CONSUMED and order.target not in field_targets) or (order.target == Warehouse.REPLACEMENT_TARGET and order.diagnosis_at < 0):
 			return false
 		if phase in [EMERGENCY_PICKUP, CARRIED, FAILED_RETURN, DEPOT_RETURNED, RACK_RETURNED, CONSUMED, LOCAL_CONSUMED, RETURN_WAIT] or (phase == LOCAL_STAGED and not order.drone.is_empty()):
 			if order.diagnosis_at < 0 or order.service_order <= 0 or order.drone.is_empty():

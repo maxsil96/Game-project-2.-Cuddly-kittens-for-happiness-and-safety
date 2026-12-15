@@ -96,11 +96,18 @@ static func _assessment(r: Dictionary, detailed: bool) -> Dictionary:
 		if condition != "HEALTHY":
 			if detailed:
 				findings.append(_finding(panel.id, "CONDITION", condition, severity_for(condition)))
-	var tie_condition: String = r.tie.get("service_condition", "NOT ASSESSED")
-	var tie_mismatch: bool = r.tie.get("position_mismatch", false)
-	if tie_condition == "WELD REPORTED" or tie_mismatch:
-		faulty += 1
-		findings.append(_finding("BT-01", "CONTACT_FAULT", "POSITION MISMATCH" if tie_mismatch else "WELD REPORTED", 2))
+	# Contact feedback is independent of machinery health. Only actual
+	# mismatch or unresolved received evidence contributes a finding.
+	for records in [[r.tie], r.generators, r.panels, r.banks, r.feeders]:
+		for contact in records:
+			var mismatch: bool = contact.get("position_mismatch", false)
+			var diagnosed: bool = contact.get("service_condition", "") == "WELD REPORTED"
+			if mismatch or diagnosed:
+				faulty += 1
+				var finding := _finding(contact.contact_target, "CONTACT_FAULT", "POSITION MISMATCH" if mismatch else "WELD REPORTED", 2)
+				finding["contact_mismatch"] = mismatch
+				finding["contact_diagnosed"] = diagnosed
+				findings.append(finding)
 	var condition := "FAULT" if faulty > 0 else ("DEGRADED" if degraded > 0 else "HEALTHY")
 	var demand := {"A": 0.0, "B": 0.0}
 	var connected_deficit := 0.0
@@ -202,7 +209,7 @@ static func _assessment(r: Dictionary, detailed: bool) -> Dictionary:
 			"resilience": {"state": resilience}, "findings": findings,
 			"connected_deficit_kw": connected_deficit, "control_soc": ctrl.soc}
 	return {"service": _axis(service, "%.1f / %.1f kW delivered" % [r.served_kw, r.demand_kw]),
-		"condition": _axis(condition, "%d faulty / %d degraded machines" % [faulty, degraded]),
+		"condition": _axis(condition, "%d faulty / %d degraded items" % [faulty, degraded]),
 		"resilience": _axis(resilience,
 			" / ".join(issues) if not issues.is_empty() else "Normal supply and reserves available"),
 		"issues": issues, "findings": findings, "generation_shortfall_kw": shortfall, "connected_deficit_kw": connected_deficit,
@@ -236,14 +243,17 @@ func _observations(r: Dictionary, report: Dictionary) -> Dictionary:
 	_record(records, "AUX-CTRL", "SUPPLY", "POWERED" if r.control_powered else "INSUFFICIENT")
 	_record(records, "DG-01", "FUEL", _band(r.fuel_l / r.fuel_capacity_l))
 	_record(records, "BT-01", "CONTACT", "CLOSED" if r.tie.closed else "OPEN")
-	_record(records, "BT-01", "POSITION FEEDBACK", "POSITION MISMATCH" if r.tie.get("position_mismatch", false) else "MATCH")
-	_record(records, "BT-01", "INSPECTION", r.tie.get("service_condition", "NOT ASSESSED"))
 	for bus in ["A", "B"]:
 		_record(records, "BUS-" + bus, "SUPPLY", "LIVE" if r.buses[bus].energized else "DEAD")
 	for feeder in r.feeders:
 		var value := "OPEN" if not feeder.connected else ("DEFICIT" if feeder.unserved_kw > EPS else ("LIVE" if r.buses[feeder.bus].energized else "DEAD"))
 		_record(records, feeder.id, "SUPPLY", value)
 		_record(records, feeder.id, "BUS", feeder.bus)
+	for contacts in [[r.tie], r.generators, r.panels, r.banks, r.feeders]:
+		for contact in contacts:
+			var target: String = contact.contact_target
+			_record(records, target, "POSITION FEEDBACK", "POSITION MISMATCH" if contact.get("position_mismatch", false) else "MATCH")
+			_record(records, target, "INSPECTION", contact.get("service_condition", "NOT ASSESSED"))
 	return records
 
 # Detailed assessment remains available as a comparison path for regressions.
@@ -295,12 +305,21 @@ func _assess_alerts(r: Dictionary, report: Dictionary) -> Array[Dictionary]:
 		var code: String = finding.id
 		if code == "AUX-01/NORMAL_SUPPLY":
 			normal_deficit = true
-		elif code == "BT-01/CONTACT_FAULT":
-			# One alert for loss of tie control / unresolved received diagnosis.
-			# A historical diagnosis is not a new live physical observation.
-			var diagnosed: bool = r.tie.get("service_condition", "") == "WELD REPORTED"
-			var mismatch: bool = r.tie.get("position_mismatch", false)
-			var caption := "BT-01 POSITION MISMATCH" if mismatch else "BT-01 WELD REPORTED"
+		elif code == target + "/CONTACT_FAULT":
+			# Reuse the same assessed evidence, without another target lookup.
+			var diagnosed: bool = finding.contact_diagnosed
+			var mismatch: bool = finding.contact_mismatch
+			var label := target.get_slice("/", 0)
+			match target.get_slice("/", 1):
+				"OUTPUT-CONTACT":
+					label += " OUTPUT"
+				"AC-ISOLATOR":
+					label += " AC"
+				"DC-ISOLATOR":
+					label += " DC"
+				"ISOLATOR":
+					label += " ISO"
+			var caption := label + (" POSITION MISMATCH" if mismatch else " WELD REPORTED")
 			var description := "Received physical inspection reports a welded contact. The diagnosis remains unresolved." if diagnosed else "The reported contact position differs from the accepted command. Physical cause is not established by position feedback."
 			if mismatch and diagnosed:
 				description += " Commanded and reported positions differ."

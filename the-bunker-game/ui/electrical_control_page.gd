@@ -204,6 +204,9 @@ func _row_status(d: Dictionary) -> String:
 		return "%s / %.1f kW" % ["LIVE" if d.energized else "DEAD", d.served_kw]
 	if d.id == "PV-CTRL":
 		return d.target if not d.target.is_empty() else "OFF"
+	if section in ["geo", "diesel", "storage"] and (d.get("position_mismatch", false) or d.get("service_condition", "") == "WELD REPORTED"):
+		var operation: String = d.status if section == "storage" else Diagnostics.generator_operation(d)
+		return "%s / %s / %s" % [operation, "POS MISMATCH" if d.get("position_mismatch", false) else "WELD REPORTED", "CL" if d.connected else "OP"]
 	if section == "storage":
 		return "%s / %.1f%%" % [d.status, d.soc * 100.0]
 	if section in ["geo", "diesel"]:
@@ -211,6 +214,8 @@ func _row_status(d: Dictionary) -> String:
 		var condition := Diagnostics.equipment_condition(d, _snapshot.geothermal_factor if section == "geo" else 1.0)
 		return "%s %s / %s / %s" % [Diagnostics.operation_glyph(operation), operation, Diagnostics.glyph(Diagnostics.severity_for(condition)), "CL" if d.connected else "OP"]
 	if section == "solar":
+		if d.get("position_mismatch", false) or d.get("service_condition", "") == "WELD REPORTED":
+			return "%s / %s" % ["POS MISMATCH" if d.get("position_mismatch", false) else "WELD REPORTED", "CL" if d.connected else "OP"]
 		var condition := Diagnostics.equipment_condition(d)
 		return "%s %s / %s / %s" % [Diagnostics.operation_glyph(d.status), d.status, Diagnostics.glyph(Diagnostics.severity_for(condition)), "CL" if d.connected else "OP"]
 	return "%s / %s" % [d.status, "CL" if d.connected else "OP"]
@@ -257,6 +262,11 @@ func _update_detail() -> void:
 					"CONDITION       %s / %.1f%%" % [Diagnostics.equipment_condition(d), d.health * 100.0],
 					"SOLAR INPUT     %7.1f%%" % (_snapshot.solar_factor * 100.0)]
 				guidance = "Open or close the panel's DC connection. Select PV-CTRL to redirect charging."
+				if d.has("commanded_closed"):
+					lines.insert(1, "COMMAND         %s" % ("CLOSED" if d.commanded_closed else "OPEN"))
+					lines.insert(2, "POSITION        %s" % ("MISMATCH" if d.position_mismatch else "MATCH"))
+					lines.insert(3, "INSPECTION      %s" % d.service_condition)
+					guidance = "The control reverses the requested position; the contact and output show actual position."
 		"storage":
 			lines = ["AC FEEDER       BUS %s / %s" % [d.bus, "CLOSED" if d.connected else "OPEN"],
 				"STORED ENERGY   %.2f / %.0f kWh" % [d.stored_kwh, d.capacity_kwh],
@@ -293,6 +303,8 @@ func _update_detail() -> void:
 					"BAT  " + _bus_members("banks", d.bus),
 					"FDR  " + _bus_members("feeders", d.bus)]
 				guidance = "CL/OP = installed contact state. Reachable spare includes remaining tie capacity; it is not additive across buses."
+	if section in ["geo", "diesel", "storage"] and (d.get("position_mismatch", false) or d.get("service_condition", "") == "WELD REPORTED"):
+		lines.insert(1, "CMD %s / %s" % ["CL" if d.commanded_closed else "OP", "POS MISMATCH" if d.position_mismatch else "WELD REPORTED"])
 	_detail.text = "\n".join(PackedStringArray(lines))
 	_instructions.text = guidance
 	var warning: bool = d.get("status", "") in ["FAULT", "FUEL EMPTY", "ABORTED"] or d.get("derated", false) or d.get("position_mismatch", false) or d.get("service_condition", "") == "WELD REPORTED"
@@ -376,7 +388,8 @@ func command_slots() -> Dictionary:
 	elif d.id == "BT-01":
 		slots[3] = _command("OPEN TIE" if d.commanded_closed else "CLOSE TIE", "open" if d.commanded_closed else "close")
 	elif not String(d.id).begins_with("BUS-"):
-		slots[3] = _command("OPEN" if d.connected else "CLOSE", "open" if d.connected else "close")
+		var commanded: bool = d.get("commanded_closed", d.connected)
+		slots[3] = _command("OPEN" if commanded else "CLOSE", "open" if commanded else "close")
 	return slots
 
 func _command(caption: String, action: String) -> Dictionary:
@@ -432,7 +445,7 @@ class EquipmentDiagram extends Control:
 			"storage":
 				key.append_array([snapshot.buses.A.energized, snapshot.buses.B.energized])
 				for bank in snapshot.banks:
-					key.append([bank.id, bank.bus, bank.connected, bank.status,
+					key.append([bank.id, bank.bus, bank.connected, bank.status, bank.get("commanded_closed", bank.connected), bank.get("position_mismatch", false), bank.get("service_condition", "") == "WELD REPORTED",
 						_span_key(bank.soc, 191.0), bank.reserve_pct, bank.target_pct,
 						"%.1f/%.2f/%.0f" % [bank.soc * 100.0, bank.stored_kwh, bank.capacity_kwh],
 						_kw(bank.ac_charge_kw), _kw(bank.discharge_kw), _kw(bank.solar_charge_kw),
@@ -443,7 +456,7 @@ class EquipmentDiagram extends Control:
 					_kw(snapshot.solar_output_kw), _kw(snapshot.solar_curtailed_kw),
 					"%.0f" % (snapshot.solar_factor * 100.0), snapshot.solar_output_kw > 0.000001])
 				for panel in snapshot.panels:
-					key.append([panel.id, panel.connected, panel.status, panel.health < 1.0,
+					key.append([panel.id, panel.connected, panel.status, panel.health < 1.0, panel.get("commanded_closed", panel.connected), panel.get("position_mismatch", false), panel.get("service_condition", ""),
 						_kw(panel.output_kw), _kw(panel.available_kw), panel.output_kw > 0.000001])
 			"switchgear":
 				for bus in ["A", "B"]:
@@ -458,8 +471,17 @@ class EquipmentDiagram extends Control:
 
 	func refresh(snapshot: Dictionary, selection: String) -> void:
 		var key := _visual_signature(snapshot, selection)
-		if _pressed.get("target") == "BT-01" and _pressed.get("action") in ["open", "close"] and not readings.is_empty() and readings.tie.commanded_closed != snapshot.tie.commanded_closed:
-			_pressed = {}
+		if not readings.is_empty() and _pressed.get("action") in ["open", "close"]:
+			if _pressed.get("target") == "BT-01" and readings.tie.commanded_closed != snapshot.tie.commanded_closed:
+				_pressed = {}
+			elif kind in ["solar", "storage"]:
+				var target: String = _pressed.get("target", "")
+				var group := "panels" if kind == "solar" else "banks"
+				for record in snapshot[group]:
+					if record.id == target:
+						if _pressed.action != ("open" if record.get("commanded_closed", record.connected) else "close"):
+							_pressed = {}
+						break
 		readings = snapshot
 		selected = selection
 		if key != _key:
@@ -491,13 +513,15 @@ class EquipmentDiagram extends Control:
 				for i in range(readings.banks.size()):
 					var b: Dictionary = readings.banks[i]
 					var x := 10.0 + i * 235.0
-					result.append(_region(Rect2(x + 12, 55, 196, 46), b.id, "open" if b.connected else "close", "OPEN AC" if b.connected else "CLOSE AC"))
+					var commanded: bool = b.get("commanded_closed", b.connected)
+					result.append(_region(Rect2(x + 12, 55, 196, 46), b.id, "open" if commanded else "close", "OPEN AC" if commanded else "CLOSE AC"))
 					result.append(_region(Rect2(x, 34, 225, 302), b.id, "select", b.id + " / INSPECT"))
 			"solar":
 				for i in range(readings.panels.size()):
 					var p: Dictionary = readings.panels[i]
 					var x := 80.0 + i * 160.0
-					result.append(_region(Rect2(x - 36, 119, 72, 43), p.id, "open" if p.connected else "close", "OPEN DC" if p.connected else "CLOSE DC"))
+					var commanded: bool = p.get("commanded_closed", p.connected)
+					result.append(_region(Rect2(x - 36, 119, 72, 43), p.id, "open" if commanded else "close", "OPEN DC" if commanded else "CLOSE DC"))
 					result.append(_region(Rect2(x - 68, 26, 136, 91), p.id, "select", p.id + " / INSPECT"))
 				result.append(_region(Rect2(66, 187, 348, 60), "PV-CTRL", "select", "PV-CTRL / INSPECT"))
 				for i in range(3):
@@ -575,17 +599,17 @@ class EquipmentDiagram extends Control:
 		draw_rect(rect, Palettes.color(palette, "panel_alt" if hot else "panel"))
 		draw_rect(rect, accent if selected == id or hot else border, false, 1.5 if selected == id else 1.0)
 
-	func _contact(x: float, y: float, closed: bool, left_active: bool, right_active: bool, id: String, width: float = 54.0) -> void:
+	func _contact(x: float, y: float, closed: bool, left_active: bool, right_active: bool, id: String, width: float = 54.0, command: Variant = null, fault: bool = false) -> void:
 		var left_color := accent if left_active else dim
 		var right_color := accent if right_active else dim
-		var hot := _hover == id + ("/open" if closed else "/close")
+		var hot := _hover == id + ("/open" if (closed if command == null else bool(command)) else "/close")
 		if hot:
 			draw_rect(Rect2(x - width * 0.5 - 7, y - 18, width + 14, 36), Palettes.color(palette, "active_bg"))
 		draw_line(Vector2(x - width * 0.5, y), Vector2(x - 15, y), left_color, 2)
 		draw_line(Vector2(x + 15, y), Vector2(x + width * 0.5, y), right_color, 2)
 		draw_circle(Vector2(x - 15, y), 2.5, left_color)
 		draw_circle(Vector2(x + 15, y), 2.5, right_color)
-		draw_line(Vector2(x - 15, y), Vector2(x + 15, y if closed else y - 13), ink if hot else left_color, 2)
+		draw_line(Vector2(x - 15, y), Vector2(x + 15, y if closed else y - 13), warn if fault else (ink if hot else left_color), 2)
 
 	func _arrow(point: Vector2, direction: Vector2, color: Color) -> void:
 		var side := direction.orthogonal()
@@ -626,13 +650,15 @@ class EquipmentDiagram extends Control:
 			_frame(Rect2(x, 34, 225, 302), b.id, _hover == b.id + "/select")
 			_text(x + 10, 52, b.id + (" / PRIMARY" if i == 0 else " / BACKUP"), 14)
 			var live: bool = readings.buses[b.bus].energized
-			_contact(x + 112, 77, b.connected, live, live and b.connected, b.id, 132)
+			var mismatch: bool = b.get("position_mismatch", false)
+			var diagnosed: bool = b.get("service_condition", "") == "WELD REPORTED"
+			_contact(x + 112, 77, b.connected, live, live and b.connected, b.id, 132, b.get("commanded_closed", b.connected), mismatch or diagnosed)
 			if b.ac_charge_kw > 0.000001:
 				_arrow(Vector2(x + 148, 68), Vector2.RIGHT, accent)
 			elif b.discharge_kw > 0.000001:
 				_arrow(Vector2(x + 76, 68), Vector2.LEFT, accent)
 			_center(x + 112, 100, "BUS %s / %s / %s" % [b.bus, "CL" if b.connected else "OP", "LIVE" if live else "DEAD"], 11, accent if live else dim)
-			_center(x + 112, 121, b.status, 12)
+			_center(x + 112, 121, b.status + (" / MISMATCH" if mismatch else (" / WELD" if diagnosed else "")), 11 if mismatch or diagnosed else 12, warn if mismatch or diagnosed else ink)
 			_meter(Rect2(x + 12, 136, 201, 40), b.soc, b.reserve_pct / 100.0, b.target_pct / 100.0)
 			_text(x + 12, 199, "%.1f%%" % (b.soc * 100.0), 22)
 			_text(x + 12, 218, "%.2f / %.0f kWh" % [b.stored_kwh, b.capacity_kwh], 13)
@@ -656,8 +682,13 @@ class EquipmentDiagram extends Control:
 			_center(x, 78, p.id, 13)
 			_center(x, 94, p.status, 11, color)
 			_center(x, 109, _kw(p.output_kw) + " / " + _kw(p.available_kw), 11)
-			_contact(x, 136, p.connected, p.output_kw > 0.000001, p.output_kw > 0.000001, p.id)
-			_center(x, 157, "DC " + ("CL" if p.connected else "OP"), 11)
+			var mismatch: bool = p.get("position_mismatch", false)
+			var diagnosed: bool = p.get("service_condition", "") == "WELD REPORTED"
+			_contact(x, 136, p.connected, p.output_kw > 0.000001, p.output_kw > 0.000001, p.id, 54.0, p.get("commanded_closed", p.connected), mismatch or diagnosed)
+			var contact_caption := "DC " + ("CL" if p.connected else "OP")
+			if mismatch or diagnosed:
+				contact_caption += " / " + ("MISMATCH" if mismatch else "WELD")
+			_center(x, 157, contact_caption, 10 if mismatch or diagnosed else 11, warn if mismatch or diagnosed else ink)
 			draw_line(Vector2(x, 162), Vector2(x, 176), color)
 		draw_line(Vector2(80, 176), Vector2(400, 176), accent if readings.solar_output_kw > 0.000001 else dim, 2)
 		draw_line(Vector2(240, 176), Vector2(240, 187), dim)

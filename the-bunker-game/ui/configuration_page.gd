@@ -175,7 +175,12 @@ func _build_debug() -> void:
 			_label("CURRENT STATION // Changes may persist in saves." if _logistics_debug_preset.is_empty() else "ISOLATED TEST // Changes discarded by END TEST.", 14, "warning")
 			var row := _row("FAULT INJECTION")
 			_action(row, "CLOSE + WELD BT-01", "test_weld_tie")
-			_label("Closes and welds the bus tie. Opens Electrical for inspection and recovery.", 14, "muted")
+			_action(row, "CLOSE + WELD PV-01", "test_weld_pv01")
+			_label("Single contact: close and weld; discover the latent fault through an OPEN command or inspection.", 14, "muted")
+			var batch := _row("SWITCHGEAR SCENARIOS")
+			_action(batch, "WELD + OPEN ALL", "test_weld_all")
+			_action(batch, "WELD + OPEN RANDOM", "test_weld_random")
+			_label("All 14 contacts or a random 1–13 healthy contacts. Closes, welds and attempts OPEN to expose mismatches immediately. Returns to Electrical; no inspection evidence is fabricated.", 14, "muted")
 		"logistics":
 			_build_debug_logistics()
 		"weather":

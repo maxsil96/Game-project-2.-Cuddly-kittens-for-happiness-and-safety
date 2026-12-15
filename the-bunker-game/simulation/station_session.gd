@@ -144,13 +144,60 @@ func debug_weather(action: String) -> bool:
 	return accepted
 
 func debug_weld_tie() -> bool:
-	if not _config_paused or state.profiler != null:
+	return debug_weld_contact(StationState.Electrical.TIE_SERVICE_TARGET)
+
+func debug_weld_contact(target: String) -> bool:
+	if not _config_paused or state.profiler != null or target not in StationState.Electrical.DEBUG_CONTACT_TARGETS:
 		return false
-	if not state.electrical.weld_tie_for_scenario(true):
+	if not state.electrical.weld_contact_for_scenario(target, true):
 		return false
 	state.refresh_communications_power()
 	_publish_readings()
 	return true
+
+# Developer density scenarios. The local random generator is intentionally
+# separate from scenario generation; only the resulting physical state is saved.
+# All selects every installed contact (including latent existing welds).
+# Random selects a nonempty proper subset of the full catalogue, without
+# replacement, among contacts which have no active weld.
+func debug_weld_switchgear(random_subset: bool) -> Array[String]:
+	var changed: Array[String] = []
+	if not _config_paused or state.profiler != null:
+		return changed
+	var electrical := state.electrical
+	var targets: Array[String] = []
+	for target in StationState.Electrical.CONTACT_TARGETS:
+		if not random_subset or electrical.contact_fault_occurrence(target) == 0:
+			targets.append(target)
+	if targets.is_empty():
+		return changed
+	if random_subset:
+		var rng := RandomNumberGenerator.new()
+		rng.randomize()
+		var count := rng.randi_range(1, mini(targets.size(), StationState.Electrical.CONTACT_TARGETS.size() - 1))
+		# Partial Fisher-Yates: no duplicates, uniform subset for each count.
+		for i in range(count):
+			var pick := rng.randi_range(i, targets.size() - 1)
+			var prior: String = targets[i]
+			targets[i] = targets[pick]
+			targets[pick] = prior
+		targets.resize(count)
+	for target in targets:
+		if electrical.contact_fault_occurrence(target) == 0:
+			if not electrical.weld_contact_for_scenario(target, true):
+				continue
+		elif electrical.contact_position_mismatch(target):
+			continue
+		# Expose the symptom by issuing OPEN, not by manufacturing evidence.
+		if target == StationState.Electrical.TIE_SERVICE_TARGET:
+			electrical.set_tie_closed(false)
+		else:
+			electrical.set_connected(target.get_slice("/", 0), false)
+		changed.append(target)
+	if not changed.is_empty():
+		state.refresh_communications_power()
+		_publish_readings()
+	return changed
 
 # Explicit paused developer command; no fictional receipt in normal play.
 func load_archive_narrative_preview() -> int:
@@ -458,7 +505,8 @@ func electrical_command(action: String, target: String, value: Variant = null) -
 		state.refresh_communications_power()
 		_publish_readings()
 	var message := "%s / %s / %s" % [target, action.to_upper(), "ACCEPTED" if accepted else "REJECTED: " + reason]
-	if accepted and target == "BT-01" and action in ["open", "close"] and model.tie_position_mismatch():
+	var contact_target := model.contact_target_for_parent(target)
+	if accepted and action in ["open", "close"] and model.contact_position_mismatch(contact_target):
 		return {"accepted": true, "message": "%s / %s / POSITION MISMATCH" % [target, action.to_upper()], "position_mismatch": true}
 	return {"accepted": accepted, "message": message}
 
@@ -491,13 +539,13 @@ func equipment_service_command(kind: String, target: String, expected_job_id: in
 		if emergency_requested:
 			return {"accepted": true, "message": "EMERGENCY " + String(emergency.supply_source) + " / " + String(emergency.drone), "order": emergency.order, "drone": emergency.drone, "supply_source": emergency.supply_source, "job_id": emergency.job_id}
 		return {"accepted": true, "message": "HND-01 / MATERIAL ORDER AUTHORIZED", "job_id": emergency.job_id}
-	if kind == Logistics.REPAIR and target == "BT-01":
-		var planned := state.tie_repair_order_availability()
-		if not planned.available or not state.request_tie_repair_order():
+	if kind == Logistics.REPAIR and target in StationState.Electrical.CONTACT_TARGETS:
+		var planned := state.contact_repair_order_availability(target)
+		if not planned.available or not state.request_contact_repair_order(target):
 			return {"accepted": false, "message": "%s / REPAIR / REJECTED: %s" % [target, planned.reason]}
 		state.refresh_communications_power()
 		_publish_readings()
-		return {"accepted": true, "message": "BT-01 / MATERIAL ORDER AUTHORIZED", "job_id": state.repair_jobs.job_for(target).get("id", 0)}
+		return {"accepted": true, "message": target + " / MATERIAL ORDER AUTHORIZED", "job_id": state.repair_jobs.job_for(target).get("id", 0)}
 	var allocation := state.logistics_allocation()
 	var now := state.scenario_seconds()
 	var authorization := state.equipment_service_authorization

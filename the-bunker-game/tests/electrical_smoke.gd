@@ -105,6 +105,9 @@ func _without_aux() -> Electrical:
 
 func _run() -> void:
 	_test_welded_tie()
+	_test_pv01_contact_physical_slice()
+	_test_all_field_contacts()
+	_test_contact_evidence_identity()
 	_test_electrical_persistence()
 	_test_conditional_solver()
 	_test_atomic_reorder()
@@ -894,6 +897,125 @@ func _test_welded_tie() -> void:
 	check(not repaired_copy.restore_state(impossible) and repaired_copy.export_state() == repaired, "Healthy contact with unmatched position rejected")
 	check(repaired_copy.set_tie_closed(true) and repaired_copy.readings().tie.closed and not repaired_copy.tie_position_mismatch(), "Repaired contact responds normally to subsequent CLOSE")
 	check_balance(repaired_copy)
+
+func _test_pv01_contact_physical_slice() -> void:
+	var model := Electrical.new()
+	var target := Electrical.PV01_CONTACT_TARGET
+	var pristine := model.export_state()
+	check(not model.weld_contact_for_scenario("PV-99/DC-ISOLATOR", true) and model.export_state() == pristine, "Only installed contact identities accept fixture injection")
+	check(model.set_connected("PV-01", false), "Healthy PV isolator opens")
+	var opened := model.export_state()
+	check(not model.weld_contact_for_scenario(target) and model.export_state() == opened, "An open PV contact cannot weld")
+	check(model.set_connected("PV-01", true), "Healthy PV isolator closes")
+	var observed := model.readings()
+	var compact := model.observation_readings()
+	check(model.weld_contact_for_scenario(target), "Closed PV isolator can weld")
+	check(model.readings() == observed and model.observation_readings() == compact, "Latent PV weld and occurrence are not telemetry")
+	var first := model.contact_fault_occurrence(target)
+	check(first > 0 and not model.weld_contact_for_scenario(target, true), "One active weld retains its occurrence")
+	check(model.set_connected("PV-01", false), "Welded PV isolator accepts OPEN")
+	var failed: Dictionary = model.readings().panels[0]
+	check(failed.connected and not failed.commanded_closed and failed.position_mismatch, "PV actual position and commanded position differ")
+	check(is_equal_approx(failed.available_kw, observed.panels[0].available_kw) and is_equal_approx(failed.output_kw, observed.panels[0].output_kw), "Failed PV OPEN preserves actual generation")
+	check(model.contact_fault_occurrence("BT-01") == 0, "Independent contacts retain independent faults")
+	var saved := model.export_state()
+	var restored := Electrical.new()
+	check(restored.restore_state(saved) and restored.export_state() == saved and restored.readings() == model.readings(), "PV weld and failed command restore exactly")
+	var invalid := saved.duplicate(true)
+	invalid.contacts[target].serial = 0
+	check(not restored.restore_state(invalid) and restored.export_state() == saved, "Active weld without occurrence rejected atomically")
+	invalid = saved.duplicate(true)
+	invalid.panels["PV-01"].connected = false
+	check(not restored.restore_state(invalid) and restored.export_state() == saved, "Impossible open welded PV contact rejected atomically")
+	check(not restored.complete_contact_replacement(target, first + 1) and restored.export_state() == saved, "Wrong occurrence cannot repair PV contact")
+	check(restored.complete_contact_replacement(target, first) and restored.set_consumer_requests([]), "Matching physical replacement reconciles unchanged demand")
+	var repaired: Dictionary = restored.readings().panels[0]
+	check(not repaired.connected and not repaired.position_mismatch and is_zero_approx(repaired.output_kw) and is_zero_approx(repaired.available_kw), "Replacement follows outstanding OPEN and removes solar input")
+	var reference := Electrical.new()
+	check(reference.restore_state(restored.export_state()), "Repaired PV state is restorable")
+	_check_solver_step(restored, reference, "PV isolator physical replacement")
+	check(restored.set_connected("PV-01", true) and restored.weld_contact_for_scenario(target), "PV contact can fail again")
+	var second := restored.contact_fault_occurrence(target)
+	check(second > first and not restored.complete_contact_replacement(target, first), "Old occurrence cannot clear recurrence")
+	check(restored.complete_contact_replacement(target, second), "Correct recurrence identity repairs only its own weld")
+
+# Every installed field contact uses the same physical command boundary;
+# existing reference tests separately cover BT-01 and PV-01.
+func _test_all_field_contacts() -> void:
+	check(Electrical.INSTALLED_CONTACT_TARGETS.size() == 14, "Exactly fourteen installed switchgear identities")
+	for target in Electrical.INSTALLED_CONTACT_TARGETS:
+		if target in [Electrical.TIE_SERVICE_TARGET, Electrical.PV01_CONTACT_TARGET]:
+			continue
+		var model := Electrical.new()
+		var parent: String = target.get_slice("/", 0)
+		var group: String = "generators" if target.ends_with("/OUTPUT-CONTACT") else ("feeders" if target.ends_with("/ISOLATOR") else ("banks" if target.ends_with("/AC-ISOLATOR") else "panels"))
+		var initial := model.export_state()
+		check(model.contact_target_for_parent(parent) == target, "Stable physical identity / " + target)
+		check(model.set_connected(parent, false) and not model.weld_contact_for_scenario(target), "Open contact cannot weld / " + target)
+		check(model.set_connected(parent, true), "Healthy contact closes / " + target)
+		var before := model.readings()
+		var compact := model.observation_readings()
+		check(model.weld_contact_for_scenario(target) and model.readings() == before and model.observation_readings() == compact, "Latent fault is not reported / " + target)
+		var occurrence := model.contact_fault_occurrence(target)
+		check(occurrence == 1 and not model.weld_contact_for_scenario(target, true), "Weld occurrence stable / " + target)
+		check(model.set_connected(parent, false) and model.contact_position_mismatch(target), "Failed OPEN retains actual position / " + target)
+		var failed: Dictionary = {}
+		var healthy: Dictionary = {}
+		for record in model.readings()[group]:
+			if record.id == parent:
+				failed = record.duplicate(true)
+		for record in before[group]:
+			if record.id == parent:
+				healthy = record.duplicate(true)
+		check(not failed.is_empty() and failed.get("connected") and not failed.get("commanded_closed") and failed.get("position_mismatch"), "Actual and commanded position differ / " + target)
+		if not failed.is_empty():
+			failed["commanded_closed"] = true
+			failed["position_mismatch"] = false
+			check(failed == healthy, "Failed OPEN preserves actual equipment output and allocation / " + target)
+		if group == "feeders":
+			check(not model.set_feeder_bus(parent, "B" if healthy.bus == "A" else "A"), "Welded feeder blocks transfer despite OPEN command / " + target)
+		var snapshot := model.export_state()
+		var restored := Electrical.new()
+		check(restored.restore_state(snapshot) and restored.export_state() == snapshot and restored.readings() == model.readings(), "Restore exact physical weld / " + target)
+		var invalid := snapshot.duplicate(true)
+		invalid[group][parent].connected = false
+		check(not restored.restore_state(invalid) and restored.export_state() == snapshot, "Reject impossible welded-open contact / " + target)
+		invalid = snapshot.duplicate(true)
+		invalid.contacts.erase(target)
+		check(not restored.restore_state(invalid), "Reject missing installed contact / " + target)
+		check(not restored.complete_contact_replacement(target, occurrence + 1) and restored.export_state() == snapshot, "Wrong occurrence rejected / " + target)
+		check(restored.complete_contact_replacement(target, occurrence) and restored.set_consumer_requests([]), "Replacement reconciles topology / " + target)
+		var repaired := restored.export_state()
+		check(not repaired[group][parent].connected and not restored.contact_position_mismatch(target) and restored.contact_fault_occurrence(target) == 0, "Repair follows retained OPEN / " + target)
+		var reference := Electrical.new()
+		check(reference.restore_state(repaired), "Restored repaired topology / " + target)
+		_check_solver_step(restored, reference, "Switchgear replacement / " + target)
+		check(restored.set_connected(parent, true) and restored.weld_contact_for_scenario(target) and restored.contact_fault_occurrence(target) > occurrence and not restored.complete_contact_replacement(target, occurrence), "Recurrence rejects obsolete work / " + target)
+		check(initial.contacts.size() == repaired.contacts.size(), "Bounded contact catalogue / " + target)
+
+func _test_contact_evidence_identity() -> void:
+	var model := Electrical.new()
+	var target := Electrical.TIE_SERVICE_TARGET
+	check(model.weld_tie_for_scenario(true), "Occurrence evidence fixture")
+	var acquired := model.acquire_contact_evidence(target, 100)
+	check(acquired == {"finding": Electrical.TIE_WELD_FINDING, "occurrence": 1} and model.tie_repair_requirement().is_empty(), "Acquisition is not receipt")
+	check(model.complete_contact_replacement(target, 1) and model.weld_tie_for_scenario(true), "Physical recurrence before delayed receipt")
+	var report := acquired.duplicate()
+	report["target"] = target
+	report["acquired_at"] = 100
+	check(model.receive_service_inspection(report) and model.tie_repair_requirement().occurrence == 1, "Delayed receipt keeps occurrence acquired, not current latent truth")
+	check(not model.complete_contact_replacement(target, model.tie_repair_requirement().occurrence), "Old diagnosis cannot repair new weld")
+	var impossible := report.duplicate()
+	impossible.acquired_at = 101
+	impossible.occurrence = 3
+	check(not model.receive_service_inspection(impossible), "Unallocated occurrence rejected")
+	var copy := Electrical.new()
+	var snapshot := model.export_state()
+	check(copy.restore_state(snapshot) and copy.tie_repair_requirement() == model.tie_repair_requirement(), "Stale occurrence evidence survives restore")
+	var fresh := model.acquire_contact_evidence(target, 102)
+	fresh["target"] = target
+	fresh["acquired_at"] = 102
+	check(model.receive_service_inspection(fresh) and model.tie_repair_requirement().occurrence == 2, "New received evidence identifies recurrence")
 
 func _test_electrical_persistence() -> void:
 	var pristine := Electrical.new()

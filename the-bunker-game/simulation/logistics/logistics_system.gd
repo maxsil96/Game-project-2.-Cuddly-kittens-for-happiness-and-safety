@@ -371,7 +371,7 @@ func repair_mission_for(target: String, remaining: int = -1) -> Dictionary:
 			return {"order": mission.order, "drone": id, "supply_source": mission.get("supply_source", SOURCE_ORDINARY)}
 	return {}
 
-# Focused repair-bay observation for the three bounded scrap custody
+# Focused repair-bay observation for bounded installed scrap custody
 # records. Do not construct fleet slots or expose unrelated missions.
 func scrap_route_remaining(drone: String, order: int, allocation: Dictionary) -> int:
 	if not _bay_available(REPAIR_BAY, allocation):

@@ -1680,6 +1680,8 @@ func _valid_alert_destination(destination: Dictionary) -> bool:
 		return false
 	if instrument in ["overview", "diagnostics"]:
 		return target.is_empty()
+	if instrument == "maintenance":
+		return not target.is_empty() and station_session.state.electrical.contact_target_for_parent(target.get_slice("/", 0)) == target
 	var reading := station_session.state.electrical.readings()
 	match instrument:
 		"geo", "diesel":
@@ -1690,8 +1692,6 @@ func _valid_alert_destination(destination: Dictionary) -> bool:
 			return target == "PV-CTRL" or reading.panels.any(func(unit: Dictionary) -> bool: return unit.id == target)
 		"switchgear":
 			return target in ["BT-01", "BUS-A", "BUS-B"]
-		"maintenance":
-			return target == reading.tie.id and target == "BT-01"
 		"distribution":
 			return reading.feeders.any(func(unit: Dictionary) -> bool: return unit.id == target)
 		"auxiliary":
@@ -1744,7 +1744,13 @@ func _open_diagnostics() -> void:
 func _inspect_diagnostic_target(target: String) -> void:
 	if page != "diagnostics" or not DiagnosticsPage.inspectable(target):
 		return
-	_open_electrical_target(target)
+	if not target.is_empty() and station_session.state.electrical.contact_target_for_parent(target.get_slice("/", 0)) == target:
+		page = "electrical"
+		_render()
+		_set_maintenance_mode(true)
+		_electrical_overview.open_maintenance_target(target)
+	elif not target.contains("/"):
+		_open_electrical_target(target)
 
 # Shared equipment routing, independent of the initiating register.
 func _open_electrical_target(target: String) -> void:
@@ -2058,7 +2064,7 @@ func _select_debug_workspace(kind: String, value: Variant) -> void:
 	_render()
 
 func _configuration_action(action: String) -> void:
-	if _debug_view_open and action not in ["close_debug", "profiler", "graphics_isolation", "logistics_benchmark", "logistics_isolation", "logistics_timing", "test_data", "test_data_narrative", "test_software", "test_logistics_mixed", "test_logistics_fleet_loss", "test_warehouse", "test_warehouse_loop", "test_warehouse_recovery", "test_warehouse_escalation", "test_warehouse_reroute", "test_warehouse_cutoff", "test_warehouse_dual_recovery", "test_reclamation", "test_reclamation_recovery", "test_reclamation_telemetry", "test_material_fulfillment", "test_handler_material_recovery", "test_handler_depot_recovery", "end_logistics_test", "test_weld_tie", "trigger_weather", "cancel_weather"]:
+	if _debug_view_open and action not in ["close_debug", "profiler", "graphics_isolation", "logistics_benchmark", "logistics_isolation", "logistics_timing", "test_data", "test_data_narrative", "test_software", "test_logistics_mixed", "test_logistics_fleet_loss", "test_warehouse", "test_warehouse_loop", "test_warehouse_recovery", "test_warehouse_escalation", "test_warehouse_reroute", "test_warehouse_cutoff", "test_warehouse_dual_recovery", "test_reclamation", "test_reclamation_recovery", "test_reclamation_telemetry", "test_material_fulfillment", "test_handler_material_recovery", "test_handler_depot_recovery", "end_logistics_test", "test_weld_tie", "test_weld_pv01", "test_weld_all", "test_weld_random", "trigger_weather", "cancel_weather"]:
 		return
 	match action:
 		"debug":
@@ -2128,8 +2134,13 @@ func _configuration_action(action: String) -> void:
 		"trigger_weather", "cancel_weather":
 			if page == "settings" and _debug_view_open and not _profiler_open and station_session.debug_weather("trigger" if action=="trigger_weather" else "cancel"):
 				_render()
-		"test_weld_tie":
-			if page == "settings" and _debug_view_open and not _profiler_open and station_session.debug_weld_tie():
+		"test_weld_tie", "test_weld_pv01":
+			var contact_target := StationState.Electrical.TIE_SERVICE_TARGET if action == "test_weld_tie" else StationState.Electrical.PV01_CONTACT_TARGET
+			if page == "settings" and _debug_view_open and not _profiler_open and station_session.debug_weld_contact(contact_target):
+				page = "electrical"
+				_render()
+		"test_weld_all", "test_weld_random":
+			if page == "settings" and _debug_view_open and not _profiler_open and not station_session.debug_weld_switchgear(action == "test_weld_random").is_empty():
 				page = "electrical"
 				_render()
 		"exit":

@@ -1691,7 +1691,7 @@ func _valid_alert_destination(destination: Dictionary) -> bool:
 		"switchgear":
 			return target in ["BT-01", "BUS-A", "BUS-B"]
 		"maintenance":
-			return target == reading.tie.id and target == "BT-01"
+			return target == reading.tie.id and target == "BT-01" or (target == StationState.Electrical.PV01_CONTACT_TARGET and reading.panels.any(func(unit: Dictionary) -> bool: return unit.id == "PV-01"))
 		"distribution":
 			return reading.feeders.any(func(unit: Dictionary) -> bool: return unit.id == target)
 		"auxiliary":
@@ -1744,7 +1744,13 @@ func _open_diagnostics() -> void:
 func _inspect_diagnostic_target(target: String) -> void:
 	if page != "diagnostics" or not DiagnosticsPage.inspectable(target):
 		return
-	_open_electrical_target(target)
+	if target == StationState.Electrical.PV01_CONTACT_TARGET:
+		page = "electrical"
+		_render()
+		_set_maintenance_mode(true)
+		_electrical_overview.open_maintenance_target(target)
+	else:
+		_open_electrical_target(target)
 
 # Shared equipment routing, independent of the initiating register.
 func _open_electrical_target(target: String) -> void:
@@ -2128,8 +2134,9 @@ func _configuration_action(action: String) -> void:
 		"trigger_weather", "cancel_weather":
 			if page == "settings" and _debug_view_open and not _profiler_open and station_session.debug_weather("trigger" if action=="trigger_weather" else "cancel"):
 				_render()
-		"test_weld_tie":
-			if page == "settings" and _debug_view_open and not _profiler_open and station_session.debug_weld_tie():
+		"test_weld_tie", "test_weld_pv01":
+			var contact_target := StationState.Electrical.TIE_SERVICE_TARGET if action == "test_weld_tie" else StationState.Electrical.PV01_CONTACT_TARGET
+			if page == "settings" and _debug_view_open and not _profiler_open and station_session.debug_weld_contact(contact_target):
 				page = "electrical"
 				_render()
 		"exit":

@@ -175,7 +175,8 @@ func _build_debug() -> void:
 			_label("CURRENT STATION // Changes may persist in saves." if _logistics_debug_preset.is_empty() else "ISOLATED TEST // Changes discarded by END TEST.", 14, "warning")
 			var row := _row("FAULT INJECTION")
 			_action(row, "CLOSE + WELD BT-01", "test_weld_tie")
-			_label("Closes and welds the bus tie. Opens Electrical for inspection and recovery.", 14, "muted")
+			_action(row, "CLOSE + WELD PV-01", "test_weld_pv01")
+			_label("Closes and welds the selected contact. Opens Electrical for inspection and recovery.", 14, "muted")
 		"logistics":
 			_build_debug_logistics()
 		"weather":

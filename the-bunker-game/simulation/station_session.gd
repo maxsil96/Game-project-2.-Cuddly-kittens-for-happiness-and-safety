@@ -144,9 +144,12 @@ func debug_weather(action: String) -> bool:
 	return accepted
 
 func debug_weld_tie() -> bool:
-	if not _config_paused or state.profiler != null:
+	return debug_weld_contact(StationState.Electrical.TIE_SERVICE_TARGET)
+
+func debug_weld_contact(target: String) -> bool:
+	if not _config_paused or state.profiler != null or target not in StationState.Electrical.CONTACT_TARGETS:
 		return false
-	if not state.electrical.weld_tie_for_scenario(true):
+	if not state.electrical.weld_contact_for_scenario(target, true):
 		return false
 	state.refresh_communications_power()
 	_publish_readings()
@@ -458,7 +461,8 @@ func electrical_command(action: String, target: String, value: Variant = null) -
 		state.refresh_communications_power()
 		_publish_readings()
 	var message := "%s / %s / %s" % [target, action.to_upper(), "ACCEPTED" if accepted else "REJECTED: " + reason]
-	if accepted and target == "BT-01" and action in ["open", "close"] and model.tie_position_mismatch():
+	var contact_target := StationState.Electrical.PV01_CONTACT_TARGET if target == "PV-01" else target
+	if accepted and action in ["open", "close"] and model.contact_position_mismatch(contact_target):
 		return {"accepted": true, "message": "%s / %s / POSITION MISMATCH" % [target, action.to_upper()], "position_mismatch": true}
 	return {"accepted": accepted, "message": message}
 

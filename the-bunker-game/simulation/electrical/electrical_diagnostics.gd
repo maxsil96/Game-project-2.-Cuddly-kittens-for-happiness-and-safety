@@ -1,6 +1,7 @@
 extends RefCounted
 ## Pure assessment and bounded history of observed electrical transitions.
 const Config = preload("res://simulation/electrical/electrical_config.gd")
+const PV01_CONTACT_TARGET := "PV-01/DC-ISOLATOR"
 const Alerts = preload("res://simulation/station_alerts.gd")
 const RESERVE_HYSTERESIS := 0.05
 const EPS := 0.000001
@@ -96,6 +97,12 @@ static func _assessment(r: Dictionary, detailed: bool) -> Dictionary:
 		if condition != "HEALTHY":
 			if detailed:
 				findings.append(_finding(panel.id, "CONDITION", condition, severity_for(condition)))
+		# Position feedback and received diagnosis are independent of panel health.
+		if panel.id == "PV-01":
+			var mismatch: bool = panel.get("position_mismatch", false)
+			if mismatch or panel.get("service_condition", "") == "WELD REPORTED":
+				faulty += 1
+				findings.append(_finding(PV01_CONTACT_TARGET, "CONTACT_FAULT", "POSITION MISMATCH" if mismatch else "WELD REPORTED", 2))
 	var tie_condition: String = r.tie.get("service_condition", "NOT ASSESSED")
 	var tie_mismatch: bool = r.tie.get("position_mismatch", false)
 	if tie_condition == "WELD REPORTED" or tie_mismatch:
@@ -223,6 +230,9 @@ func _observations(r: Dictionary, report: Dictionary) -> Dictionary:
 	for panel in r.panels:
 		_record(records, panel.id, "CONDITION", equipment_condition(panel))
 		_record(records, panel.id, "CONTACT", "CLOSED" if panel.connected else "OPEN")
+		if panel.id == "PV-01":
+			_record(records, PV01_CONTACT_TARGET, "POSITION FEEDBACK", "POSITION MISMATCH" if panel.get("position_mismatch", false) else "MATCH")
+			_record(records, PV01_CONTACT_TARGET, "INSPECTION", panel.get("service_condition", "NOT ASSESSED"))
 	for bank in r.banks:
 		_record(records, bank.id, "CONTACT", "CLOSED" if bank.connected else "OPEN")
 		_record(records, bank.id, "RESERVE", _band(bank.usable_kwh / bank.capacity_kwh))
@@ -295,12 +305,18 @@ func _assess_alerts(r: Dictionary, report: Dictionary) -> Array[Dictionary]:
 		var code: String = finding.id
 		if code == "AUX-01/NORMAL_SUPPLY":
 			normal_deficit = true
-		elif code == "BT-01/CONTACT_FAULT":
-			# One alert for loss of tie control / unresolved received diagnosis.
-			# A historical diagnosis is not a new live physical observation.
-			var diagnosed: bool = r.tie.get("service_condition", "") == "WELD REPORTED"
-			var mismatch: bool = r.tie.get("position_mismatch", false)
-			var caption := "BT-01 POSITION MISMATCH" if mismatch else "BT-01 WELD REPORTED"
+		elif code in ["BT-01/CONTACT_FAULT", PV01_CONTACT_TARGET + "/CONTACT_FAULT"]:
+			# One alert per installed contact; historical diagnosis is not live truth.
+			var contact: Dictionary = r.tie if target == "BT-01" else {}
+			if target == PV01_CONTACT_TARGET:
+				for panel in r.panels:
+					if panel.id == "PV-01":
+						contact = panel
+						break
+			var diagnosed: bool = contact.get("service_condition", "") == "WELD REPORTED"
+			var mismatch: bool = contact.get("position_mismatch", false)
+			var label := "BT-01" if target == "BT-01" else "PV-01 DC"
+			var caption := label + (" POSITION MISMATCH" if mismatch else " WELD REPORTED")
 			var description := "Received physical inspection reports a welded contact. The diagnosis remains unresolved." if diagnosed else "The reported contact position differs from the accepted command. Physical cause is not established by position feedback."
 			if mismatch and diagnosed:
 				description += " Commanded and reported positions differ."

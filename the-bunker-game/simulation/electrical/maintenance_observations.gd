@@ -1,7 +1,7 @@
 extends RefCounted
 ## Read-only electrical maintenance projection over existing detached readings.
-## Contact IDs distinguish installed connection roles; no new physical state,
-## independent faults, service registration or save fields are introduced.
+## Contact IDs distinguish installed connection roles; only commissioned
+## targets receive the owner-provided external service projection.
 static func contact_id(parent: String, role: String) -> String:
 	return parent + "/" + role
 
@@ -106,10 +106,14 @@ static func describe(readings: Dictionary, target: String, service: Dictionary =
 	if name.is_empty():
 		return {}
 	var detail := {"id": target, "name": name, "rows": rows, "condition": "NOT ASSESSED", "inspection": "NOT IMPLEMENTED", "servicing": "NOT IMPLEMENTED"}
-	if resolved.kind == "tie" and not service.is_empty():
+	if target in ["BT-01", "PV-01/DC-ISOLATOR"] and not service.is_empty():
 		# Fixed row count keeps service buttons in place when feedback changes.
-		if not record.get("position_mismatch", false):
-			rows.append(_row("POSITION FEEDBACK", "MATCH"))
+		if resolved.kind == "tie":
+			if not record.get("position_mismatch", false):
+				rows.append(_row("POSITION FEEDBACK", "MATCH"))
+		else:
+			rows.append(_row("COMMAND", _position(record.get("commanded_closed", record.connected))))
+			rows.append(_row("POSITION FEEDBACK", "MISMATCH" if record.get("position_mismatch", false) else "MATCH"))
 		_add_service(detail, record, service)
 	return detail
 

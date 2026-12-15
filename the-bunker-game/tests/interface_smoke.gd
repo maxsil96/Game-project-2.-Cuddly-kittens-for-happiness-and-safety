@@ -264,6 +264,7 @@ func _run() -> void:
 	await _test_electrical_pointer_access()
 	await _test_electrical_maintenance()
 	await _test_weld_tie_debug()
+	await _test_weld_pv_debug()
 	await _test_weather_debug()
 	await _test_maintenance_resize()
 	await _test_comms_live_indications()
@@ -2014,7 +2015,7 @@ func _test_electrical_maintenance() -> void:
 		var details: Dictionary = overlay._details
 		var popup_rect: Rect2 = overlay._popup_rect()
 		check(details.has("external_panels") and details.header_rows == details.rows and is_equal_approx(popup_rect.size.x, 400.0) and Rect2(Vector2.ZERO, overlay.size).encloses(popup_rect), "All electrical identities share the fitted structured popup: " + String(zone.key))
-		if zone.target != "BT-01":
+		if zone.target not in ["BT-01", "PV-01/DC-ISOLATOR"]:
 			check(details.integrated.is_empty() and details.faults.is_empty() and details.fault_empty_text == "NO PHYSICAL ASSESSMENT AVAILABLE" and details.external_panels[0][0] == "NOT IMPLEMENTED" and details.external_panels[1][0] == "NOT IMPLEMENTED", "Read-only popup preserves unknown assessment without fabricated service: " + String(zone.key))
 			for i in range(2):
 				var point: Vector2 = overlay._service_button_rect(i).get_center()
@@ -2304,6 +2305,66 @@ func _test_weld_tie_debug() -> void:
 			_comms_click(origin + overlay._service_button_rect(0).get_center())
 			session.advance(40.0)
 			check(overlay._details.inspection == "NO WELD DETECTED" and overlay._details.condition == "NO WELD REPORTED", "Subsequent acquired inspection verifies repaired mechanism")
+	app.queue_free()
+	await process_frame
+
+func _test_weld_pv_debug() -> void:
+	var app = Scene.instantiate()
+	app.station_session = Session.new(TimingFixture.new())
+	root.add_child(app)
+	await process_frame
+	app.station_session.set_physics_process(false)
+	var session = app.station_session
+	var model = session.state.electrical
+	var target := "PV-01/DC-ISOLATOR"
+	var alert_key := "electrical/" + target + "/CONTACT_FAULT"
+	check(not session.debug_weld_contact(target), "PV fault injection requires paused developer boundary")
+	app._dispatch(6)
+	check(_press_config_button(app, "DEBUG") and _press_config_button(app, "ELECTRICAL") and _press_config_button(app, "CLOSE + WELD PV-01"), "Paused debug exposes PV contact weld")
+	await process_frame
+	check(app.page == "electrical" and not session.is_config_paused() and model.contact_fault_occurrence(target) > 0 and not model.contact_position_mismatch(target), "PV debug returns to live electrical instrument without visible fault")
+	if app.page == "electrical":
+		var overview = app._electrical_overview
+		var point := Vector2(398, 337)
+		var initial: Array = overview._static_signature(model.readings())
+		_click_schematic(overview, point)
+		check(model.contact_position_mismatch(target) and model.readings().panels[0].connected and overview._command_result.contains("POSITION MISMATCH") and initial != overview._static_signature(model.readings()), "PV OPEN retains actual closed contact and reports observed mismatch")
+		_click_schematic(overview, point)
+		check(not model.contact_position_mismatch(target) and model.contact_fault_occurrence(target) > 0, "PV overview reverses retained command without clearing weld")
+		overview.command_requested.emit("inspect_selected", "PV-01")
+		await process_frame
+		check(app.page == "electrical_control" and app._electrical_controls.selected_id == "PV-01", "PV detail opens")
+		if app.page == "electrical_control":
+			var controls = app._electrical_controls
+			_click_equipment_diagram(controls._diagram, Vector2(80, 140))
+			check(model.contact_position_mismatch(target) and controls.command_slots()[3].action == "close", "Solar detail failed OPEN exposes reverse command")
+			_click_equipment_diagram(controls._diagram, Vector2(80, 140))
+			check(not model.contact_position_mismatch(target), "Solar detail withdraws failed OPEN")
+			_click_equipment_diagram(controls._diagram, Vector2(80, 140))
+		var before: Dictionary = session.state.export_state()
+		app._open_alerts_from_bar(alert_key)
+		await process_frame
+		check(app.page == "electrical" and app._maintenance_mode and app._electrical_overview._maintenance.selected_target == target and session.state.export_state() == before, "PV contact alert opens its maintenance popup without mutation")
+		if app.page == "electrical" and app._maintenance_mode:
+			var overlay = app._electrical_overview._maintenance
+			if overlay.selected_target == target:
+				check(overlay._details.rows.has(["POSITION FEEDBACK", "MISMATCH"]) and overlay.action_available("INSPECT", target) and not overlay.action_available("REPAIR", target) and overlay._details.faults[0].name == "POSITION MISMATCH", "PV maintenance exposes inference but not latent diagnosis")
+				var origin: Vector2 = overlay.get_global_rect().position
+				_comms_click(origin + overlay._service_button_rect(0).get_center())
+				session.advance(40.0)
+				check(overlay._details.condition == "WELD REPORTED" and overlay.action_available("REPAIR", target) and overlay._details.faults[0].cost == "05 ELECTRICAL", "Received PV diagnosis enables actual replacement procedure")
+				check(model.set_generator_running_for_scenario("GT-03", true) and model.set_connected("GT-03", true) and model.set_feeder_priority("FDR-03", 1), "Supply PV repair material fixture")
+				session.state.refresh_communications_power()
+				_comms_click(origin + overlay._service_button_rect(1).get_center())
+				for i in range(240):
+					if session.state.material_status_for(target) == State.MaterialOrder.CARRIED:
+						break
+					session.advance(1.0)
+				check(session.state.material_status_for(target) == State.MaterialOrder.CARRIED, "PV popup authorizes real material dispatch")
+				if session.state.material_status_for(target) == State.MaterialOrder.CARRIED:
+					session.advance(40.0)
+					check(overlay._details.condition == "VERIFY AFTER REPAIR" and not model.readings().panels[0].connected and not model.contact_position_mismatch(target), "PV repair restores outstanding OPEN and neutral verification state")
+					check(not session.state.alerts.readings().any(func(item: Dictionary) -> bool: return item.key == alert_key), "Received PV repair clears contact caution")
 	app.queue_free()
 	await process_frame
 

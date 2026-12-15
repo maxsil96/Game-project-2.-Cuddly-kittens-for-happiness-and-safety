@@ -211,6 +211,8 @@ func _row_status(d: Dictionary) -> String:
 		var condition := Diagnostics.equipment_condition(d, _snapshot.geothermal_factor if section == "geo" else 1.0)
 		return "%s %s / %s / %s" % [Diagnostics.operation_glyph(operation), operation, Diagnostics.glyph(Diagnostics.severity_for(condition)), "CL" if d.connected else "OP"]
 	if section == "solar":
+		if d.get("position_mismatch", false) or d.get("service_condition", "") == "WELD REPORTED":
+			return "%s / %s" % ["POS MISMATCH" if d.get("position_mismatch", false) else "WELD REPORTED", "CL" if d.connected else "OP"]
 		var condition := Diagnostics.equipment_condition(d)
 		return "%s %s / %s / %s" % [Diagnostics.operation_glyph(d.status), d.status, Diagnostics.glyph(Diagnostics.severity_for(condition)), "CL" if d.connected else "OP"]
 	return "%s / %s" % [d.status, "CL" if d.connected else "OP"]
@@ -257,6 +259,11 @@ func _update_detail() -> void:
 					"CONDITION       %s / %.1f%%" % [Diagnostics.equipment_condition(d), d.health * 100.0],
 					"SOLAR INPUT     %7.1f%%" % (_snapshot.solar_factor * 100.0)]
 				guidance = "Open or close the panel's DC connection. Select PV-CTRL to redirect charging."
+				if d.has("commanded_closed"):
+					lines.insert(1, "COMMAND         %s" % ("CLOSED" if d.commanded_closed else "OPEN"))
+					lines.insert(2, "POSITION        %s" % ("MISMATCH" if d.position_mismatch else "MATCH"))
+					lines.insert(3, "INSPECTION      %s" % d.service_condition)
+					guidance = "The control reverses the requested position; the contact and output show actual position."
 		"storage":
 			lines = ["AC FEEDER       BUS %s / %s" % [d.bus, "CLOSED" if d.connected else "OPEN"],
 				"STORED ENERGY   %.2f / %.0f kWh" % [d.stored_kwh, d.capacity_kwh],
@@ -376,7 +383,8 @@ func command_slots() -> Dictionary:
 	elif d.id == "BT-01":
 		slots[3] = _command("OPEN TIE" if d.commanded_closed else "CLOSE TIE", "open" if d.commanded_closed else "close")
 	elif not String(d.id).begins_with("BUS-"):
-		slots[3] = _command("OPEN" if d.connected else "CLOSE", "open" if d.connected else "close")
+		var commanded: bool = d.get("commanded_closed", d.connected)
+		slots[3] = _command("OPEN" if commanded else "CLOSE", "open" if commanded else "close")
 	return slots
 
 func _command(caption: String, action: String) -> Dictionary:
@@ -443,7 +451,7 @@ class EquipmentDiagram extends Control:
 					_kw(snapshot.solar_output_kw), _kw(snapshot.solar_curtailed_kw),
 					"%.0f" % (snapshot.solar_factor * 100.0), snapshot.solar_output_kw > 0.000001])
 				for panel in snapshot.panels:
-					key.append([panel.id, panel.connected, panel.status, panel.health < 1.0,
+					key.append([panel.id, panel.connected, panel.status, panel.health < 1.0, panel.get("commanded_closed", panel.connected), panel.get("position_mismatch", false), panel.get("service_condition", ""),
 						_kw(panel.output_kw), _kw(panel.available_kw), panel.output_kw > 0.000001])
 			"switchgear":
 				for bus in ["A", "B"]:
@@ -458,8 +466,11 @@ class EquipmentDiagram extends Control:
 
 	func refresh(snapshot: Dictionary, selection: String) -> void:
 		var key := _visual_signature(snapshot, selection)
-		if _pressed.get("target") == "BT-01" and _pressed.get("action") in ["open", "close"] and not readings.is_empty() and readings.tie.commanded_closed != snapshot.tie.commanded_closed:
-			_pressed = {}
+		if not readings.is_empty() and _pressed.get("action") in ["open", "close"]:
+			if _pressed.get("target") == "BT-01" and readings.tie.commanded_closed != snapshot.tie.commanded_closed:
+				_pressed = {}
+			elif _pressed.get("target") == "PV-01" and readings.panels[0].commanded_closed != snapshot.panels[0].commanded_closed:
+				_pressed = {}
 		readings = snapshot
 		selected = selection
 		if key != _key:
@@ -497,7 +508,8 @@ class EquipmentDiagram extends Control:
 				for i in range(readings.panels.size()):
 					var p: Dictionary = readings.panels[i]
 					var x := 80.0 + i * 160.0
-					result.append(_region(Rect2(x - 36, 119, 72, 43), p.id, "open" if p.connected else "close", "OPEN DC" if p.connected else "CLOSE DC"))
+					var commanded: bool = p.get("commanded_closed", p.connected)
+					result.append(_region(Rect2(x - 36, 119, 72, 43), p.id, "open" if commanded else "close", "OPEN DC" if commanded else "CLOSE DC"))
 					result.append(_region(Rect2(x - 68, 26, 136, 91), p.id, "select", p.id + " / INSPECT"))
 				result.append(_region(Rect2(66, 187, 348, 60), "PV-CTRL", "select", "PV-CTRL / INSPECT"))
 				for i in range(3):
@@ -575,17 +587,17 @@ class EquipmentDiagram extends Control:
 		draw_rect(rect, Palettes.color(palette, "panel_alt" if hot else "panel"))
 		draw_rect(rect, accent if selected == id or hot else border, false, 1.5 if selected == id else 1.0)
 
-	func _contact(x: float, y: float, closed: bool, left_active: bool, right_active: bool, id: String, width: float = 54.0) -> void:
+	func _contact(x: float, y: float, closed: bool, left_active: bool, right_active: bool, id: String, width: float = 54.0, command: Variant = null, fault: bool = false) -> void:
 		var left_color := accent if left_active else dim
 		var right_color := accent if right_active else dim
-		var hot := _hover == id + ("/open" if closed else "/close")
+		var hot := _hover == id + ("/open" if (closed if command == null else bool(command)) else "/close")
 		if hot:
 			draw_rect(Rect2(x - width * 0.5 - 7, y - 18, width + 14, 36), Palettes.color(palette, "active_bg"))
 		draw_line(Vector2(x - width * 0.5, y), Vector2(x - 15, y), left_color, 2)
 		draw_line(Vector2(x + 15, y), Vector2(x + width * 0.5, y), right_color, 2)
 		draw_circle(Vector2(x - 15, y), 2.5, left_color)
 		draw_circle(Vector2(x + 15, y), 2.5, right_color)
-		draw_line(Vector2(x - 15, y), Vector2(x + 15, y if closed else y - 13), ink if hot else left_color, 2)
+		draw_line(Vector2(x - 15, y), Vector2(x + 15, y if closed else y - 13), warn if fault else (ink if hot else left_color), 2)
 
 	func _arrow(point: Vector2, direction: Vector2, color: Color) -> void:
 		var side := direction.orthogonal()
@@ -656,8 +668,13 @@ class EquipmentDiagram extends Control:
 			_center(x, 78, p.id, 13)
 			_center(x, 94, p.status, 11, color)
 			_center(x, 109, _kw(p.output_kw) + " / " + _kw(p.available_kw), 11)
-			_contact(x, 136, p.connected, p.output_kw > 0.000001, p.output_kw > 0.000001, p.id)
-			_center(x, 157, "DC " + ("CL" if p.connected else "OP"), 11)
+			var mismatch: bool = p.get("position_mismatch", false)
+			var diagnosed: bool = p.get("service_condition", "") == "WELD REPORTED"
+			_contact(x, 136, p.connected, p.output_kw > 0.000001, p.output_kw > 0.000001, p.id, 54.0, p.get("commanded_closed", p.connected), mismatch or diagnosed)
+			var contact_caption := "DC " + ("CL" if p.connected else "OP")
+			if mismatch or diagnosed:
+				contact_caption += " / " + ("MISMATCH" if mismatch else "WELD")
+			_center(x, 157, contact_caption, 10 if mismatch or diagnosed else 11, warn if mismatch or diagnosed else ink)
 			draw_line(Vector2(x, 162), Vector2(x, 176), color)
 		draw_line(Vector2(80, 176), Vector2(400, 176), accent if readings.solar_output_kw > 0.000001 else dim, 2)
 		draw_line(Vector2(240, 176), Vector2(240, 187), dim)

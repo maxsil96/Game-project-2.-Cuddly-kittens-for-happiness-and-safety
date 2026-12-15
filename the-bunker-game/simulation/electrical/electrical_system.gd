@@ -181,8 +181,12 @@ func set_tie_closed(closed: bool) -> bool:
 	_solve()
 	return true
 
+func contact_position_mismatch(target: String) -> bool:
+	var contact := _contact_for(target)
+	return contact != null and contact.mismatch(_contact_actual(target))
+
 func tie_position_mismatch() -> bool:
-	return _tie_contact.mismatch(_network.tie_closed)
+	return contact_position_mismatch(TIE_SERVICE_TARGET)
 
 # Only explicitly commissioned electrical contact identities resolve.
 func _contact_for(target: String) -> Contact:
@@ -203,8 +207,7 @@ func contact_fault_occurrence(target: String) -> int:
 	var contact := _contact_for(target)
 	return contact.occurrence() if contact != null else 0
 
-# Scenario/fixture boundary only. PV-01 supports physical servicing but
-# remains outside debug UI/natural fault generation until commissioning.
+# Explicit developer/fixture boundary only; no natural fault generation.
 func weld_contact_for_scenario(target: String, prepare_closed: bool = false) -> bool:
 	var contact := _contact_for(target)
 	if contact == null or contact.welded or contact.serial >= Contact.SERIAL_LIMIT:

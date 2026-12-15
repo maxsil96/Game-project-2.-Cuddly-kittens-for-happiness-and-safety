@@ -525,8 +525,11 @@ func refresh(snapshot: Dictionary) -> void:
 	# visible state changes. A one-second energy tick often changes no pixels.
 	# A replaced tie command binding must not revive a held press even if
 	# another command restores the original binding before release.
-	if _pressed.get("key") == "BT-01/contact" and not _readings.is_empty() and _readings.tie.commanded_closed != snapshot.tie.commanded_closed:
-		_pressed = {}
+	if not _readings.is_empty():
+		if _pressed.get("key") == "BT-01/contact" and _readings.tie.commanded_closed != snapshot.tie.commanded_closed:
+			_pressed = {}
+		elif _pressed.get("key") == "PV-01/DC" and _readings.panels[0].commanded_closed != snapshot.panels[0].commanded_closed:
+			_pressed = {}
 	_readings = snapshot
 	var region_key := _region_signature()
 	if region_key != _region_key:
@@ -611,7 +614,7 @@ func _static_signature(r: Dictionary) -> Array:
 			_bar_fraction(bank.soc), bank.soc > 0.1, absf(bank.storage_power_kw) > EPS,
 			bank.ac_charge_kw > EPS, bank.discharge_kw > EPS, bank.solar_charge_kw > EPS])
 	for panel in r.panels:
-		key.append([panel.id, panel.status, panel.connected, "%.2f" % panel.output_kw, panel.output_kw > EPS])
+		key.append([panel.id, panel.status, panel.connected, "%.2f" % panel.output_kw, panel.output_kw > EPS, panel.get("position_mismatch", false), panel.get("service_condition", "")])
 	if not selected_id.is_empty():
 		key.append(_selected_record())
 		if selected_id.begins_with("GT-"):
@@ -759,7 +762,7 @@ func _draw_sections() -> void:
 		solar.append([bank.id, "%.2f" % bank.solar_charge_kw, bank.solar_charge_kw > EPS])
 	_collect_section("banks", banks, _draw_banks)
 	for panel in r.panels:
-		solar.append([panel.id, panel.status, panel.connected, "%.2f" % panel.output_kw, panel.output_kw > EPS])
+		solar.append([panel.id, panel.status, panel.connected, "%.2f" % panel.output_kw, panel.output_kw > EPS, panel.get("position_mismatch", false), panel.get("service_condition", "")])
 	_collect_section("solar", solar, _draw_solar)
 	var register: Array = [live, not selected_id.is_empty()]
 	for bus in ["A", "B"]:
@@ -1007,7 +1010,7 @@ func _region_signature() -> Array:
 	for group in ["generators", "feeders", "banks", "panels"]:
 		var entries: Array = []
 		for unit in _readings[group]:
-			entries.append([unit.id, unit.get("bus", ""), unit.connected, unit.has("running") and unit.has("startup_remaining")])
+			entries.append([unit.id, unit.get("bus", ""), unit.connected, unit.has("running") and unit.has("startup_remaining"), unit.get("commanded_closed", unit.connected)])
 		key.append(entries)
 	return key
 
@@ -1053,7 +1056,7 @@ func _build_hit_regions() -> Array[Dictionary]:
 	for i in range(_readings.panels.size()):
 		var panel: Dictionary = _readings.panels[i]
 		var x := SOLAR_X + (i - 1) * 82.0
-		regions.append(_contact(Rect2(x - 22, 326, 44, 22), panel.id + "/DC", panel.id, panel.connected))
+		regions.append(_contact(Rect2(x - 22, 326, 44, 22), panel.id + "/DC", panel.id, panel.get("commanded_closed", panel.connected)))
 		regions.append(_body_region(Rect2(x - 34, 348, 68, 66), panel.id + "/body", panel.id))
 	for item in _context_actions():
 		regions.append(item)
@@ -1316,7 +1319,7 @@ func _draw_context() -> void:
 	else:
 		lines = [record.status, "DC " + ("CL" if record.connected else "OP"),
 			"%.2f / %.2f kW" % [record.output_kw, record.available_kw],
-			Diagnostics.equipment_condition(record)]
+			"POS MISMATCH" if record.get("position_mismatch", false) else ("WELD REPORTED" if record.get("service_condition", "") == "WELD REPORTED" else Diagnostics.equipment_condition(record))]
 	for i in range(lines.size()):
 		_text(Vector2(160, 378 + 12 * i), lines[i], 10, _ink)
 	for action in _context_actions():
@@ -1532,14 +1535,18 @@ func _draw_solar() -> void:
 		var panel: Dictionary = _readings.panels[i]
 		var x := center + (i - 1) * 82.0
 		var c := _warn if panel.status == "FAULT" else (_accent if panel.output_kw > EPS else _dim)
-		_vertical_switch(x, 326, 348, panel.connected, dc_ink, c)
+		var mismatch: bool = panel.get("position_mismatch", false)
+		var diagnosed: bool = panel.get("service_condition", "") == "WELD REPORTED"
+		_vertical_switch(x, 326, 348, panel.connected, _warn if mismatch or diagnosed else dc_ink, _warn if mismatch or diagnosed else c)
 		_shape_rect(Rect2(x - 19, 348, 38, 24), c, false, 1.3)
 		for j in range(1, 3):
 			_line(Vector2(x - 19 + j * 38.0 / 3.0, 348), Vector2(x - 19 + j * 38.0 / 3.0, 372), c)
 		_line(Vector2(x - 19, 360), Vector2(x + 19, 360), c)
 		_center(x, 386, panel.id, 13, _ink)
 		_center(x, 400, "%.2f kW" % panel.output_kw, 12, c)
-		if panel.status != "PRODUCING":
+		if mismatch or diagnosed:
+			_center(x, 413, "POS MISMATCH" if mismatch else "WELD REPORTED", 10, _warn)
+		elif panel.status != "PRODUCING":
 			_center(x, 413, panel.status, 10, c)
 
 # Build motion geometry only on telemetry refresh, never in the simulation.

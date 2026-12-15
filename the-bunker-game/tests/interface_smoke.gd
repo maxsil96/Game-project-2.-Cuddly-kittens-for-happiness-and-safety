@@ -84,6 +84,7 @@ func _check_no_hover_tooltip_sources() -> void:
 
 func _run() -> void:
 	await _test_retained_backing_lifecycle()
+	await _test_electrical_retained_backing()
 	var production_plan := ProductionBackingFixture.plan()
 	check(production_plan.size() == 12, "Production backing fixture covers twelve free-running treatments")
 	for i in range(production_plan.size()/2):
@@ -5674,6 +5675,11 @@ func _test_retained_backing_lifecycle() -> void:
 	var issue := helper.attach(root,shell,roots,ready)
 	check(not issue.is_empty() and not helper.status().attached and root.canvas_cull_mask == mask and region.visibility_layer == original_bits and root.get_child_count() == initial_children, "Retained backing rejects foreign reserved-bit collision before mutation")
 	foreground.visibility_layer = 1
+	# Full-frame replay cannot itself inherit a partial clip.
+	shell.clip_contents = true
+	issue = helper.attach(root,shell,roots,ready)
+	check(not issue.is_empty() and root.canvas_cull_mask == mask and root.get_child_count() == initial_children, "Retained backing still rejects a clipped replay ancestor")
+	shell.clip_contents = false
 	earlier.show()
 	issue = helper.attach(root,shell,roots,ready)
 	check(not issue.is_empty() and root.canvas_cull_mask == mask and root.get_child_count() == initial_children, "Retained backing rejects preceding visible paint before allocation")
@@ -5749,6 +5755,90 @@ func _test_retained_backing_lifecycle() -> void:
 	await process_frame
 	check(root.get_child_count() == initial_children and region.visibility_layer == original_bits and not root.has_meta(RetainedBacking.OWNER_META), "Retained backing idempotent release leaves no owner or orphan target")
 	shell.free()
+	await process_frame
+
+# Real Electrical composition, explicit commit hooks and retained motion.
+# This checks source ownership, not headless GPU capture or pixel parity.
+func _test_electrical_retained_backing() -> void:
+	var app = Scene.instantiate()
+	app.station_session = Session.new(TimingFixture.new())
+	root.add_child(app)
+	await process_frame
+	app.station_session.set_physics_process(false)
+	app._dispatch(1)
+	app.station_session.set_config_paused(true)
+	await process_frame
+	await process_frame
+	var view: Control = app._electrical_overview
+	var shell: Control = app.shell
+	var mask := root.canvas_cull_mask
+	var original_bake: bool = app._baked_rendering_requested
+	check(view.backing_capture_ready() and view.clip_contents and view.backing_geometry_roots().size() == 4, "Electrical backing exposes four coherent original geometry roots")
+	app._set_debug_retained_backing(true)
+	var policy = app._retained_backing
+	var helper = policy._helper
+	check(policy._view == view and policy.status().instrument == "electrical" and policy.status().requested and not policy.status().attached, "Electrical opt-in selects same application helper, stays native headlessly")
+	var roots: Array[CanvasItem] = [shell._background,shell.fascia]
+	roots.append_array(view.backing_geometry_roots())
+	var issue: String = helper.attach(root,shell,roots,func() -> bool: return true)
+	check(issue.is_empty(), "Shared backing classifies clipped Electrical prefix: "+issue)
+	if issue.is_empty():
+		var lease: int = helper.status().lease
+		check(helper._clipped_ancestors.has(view) and view.visibility_layer == (1|RetainedBacking.BACKING) and view.clip_contents and view._effects.visibility_layer == 1 and view._text_canvas.visibility_layer == 1 and view._interaction_canvas.visibility_layer == 1, "Original clip remains active; text and effects are native")
+		for target in view.backing_geometry_roots():
+			check(target.visibility_layer == RetainedBacking.BACKING and target.get_viewport() == root, "Electrical geometry retains original canvas ownership")
+		var before: int = helper.status().generation
+		view.show_result({"accepted":true,"message":"RETAINED BACKING TEST"})
+		await process_frame
+		await process_frame
+		check(helper.status().attached and helper.status().generation == before, "Electrical text-only footer does not invalidate backing")
+		var geometry: Array = view._geometry_commands
+		var state: Dictionary = app.station_session.state.export_state()
+		var phase: float = view._effects.phase
+		view._effects._process(0.25)
+		check(view._effects.phase != phase and is_same(geometry,view._geometry_commands) and helper.status().generation == before and app.station_session.state.export_state() == state, "Electrical continuous flow motion leaves backing and simulation unchanged")
+		app.station_session.set_config_paused(false)
+		var outcome: Dictionary = app.station_session.electrical_command("close","BT-01")
+		app.station_session.set_config_paused(true)
+		await process_frame
+		await process_frame
+		check(outcome.accepted and app.station_session.state.electrical.readings().tie.closed and helper.status().attached and helper.status().generation > before, "Real Electrical contact command invalidates included geometry")
+		check(app.station_session.debug_weld_tie(), "Electrical backing latent weld uses existing developer admission")
+		app.station_session.set_config_paused(false)
+		_click_schematic(view,Vector2(480,157))
+		app.station_session.set_config_paused(true)
+		await process_frame
+		await process_frame
+		var effect = view._contact_fault_effects.get("BT-01")
+		check(app.station_session.state.electrical.tie_position_mismatch() and is_instance_valid(effect), "Electrical backing keeps actual failed switch operation and fault overlay")
+		if is_instance_valid(effect):
+			var inspected: Dictionary = helper._inspect(true)
+			check(inspected.error.is_empty() and inspected.sources == helper._sources and effect.visibility_layer == 1, "Late fault overlay stays outside original clipped prefix")
+			var prior: int = helper.status().generation
+			var saved: Dictionary = app.station_session.state.export_state()
+			effect.phase = 0.0
+			effect._update_pose()
+			effect._process(0.5)
+			check(effect._applied_pose == 0 and helper.status().generation == prior and app.station_session.state.export_state() == saved, "Fault blink does not invalidate geometry or alter authoritative state")
+		# Property-only clipping change: must not depend on a draw callback.
+		view.clip_contents = false
+		helper._pre_draw(lease)
+		check(not helper.status().attached and view.visibility_layer == 1 and root.canvas_cull_mask == mask, "Electrical clip mutation falls back to native")
+		view.clip_contents = true
+	await process_frame
+	await process_frame
+	issue = helper.attach(root,shell,roots,func() -> bool: return true)
+	check(issue.is_empty(), "Electrical reattach after clip restoration: "+issue)
+	if issue.is_empty():
+		app._dispatch(3)
+		check(not helper.status().attached and root.canvas_cull_mask == mask and not root.has_meta(RetainedBacking.OWNER_META), "Electrical departure restores the only window owner")
+		# Explicit destination, independent of physical slot mappings.
+		app._switch_subsystem("communications")
+		check(policy._view == app._communications and policy._helper == helper and policy.status().instrument == "communications", "Electrical to COMMS uses the same helper instance")
+	app._set_debug_retained_backing(false)
+	check(not policy.status().requested and policy._view == null and app._baked_rendering_requested == original_bake, "Electrical transfer leaves P independent")
+	app.queue_free()
+	await process_frame
 	await process_frame
 
 func _test_shared_graphics_comparison() -> void:

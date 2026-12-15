@@ -72,6 +72,8 @@ At 1024 × 600 native fullscreen the dimensions match the reference defaults, no
 
 ## Implementation
 
+**Developer workspace:** CONFIG → DEBUG opens six category cards (Performance, Rendering, Electrical, Logistics, COMMS/Weather, Data/Software). Category BACK/right-click/right rail returns to the hub; hub BACK returns to CONFIG. Manual capture is under Performance; legacy interactive benchmark launchers are retired. Logistics facility and scenario selection alone never change station state; START/RESTART TEST invokes the existing isolated preset, and END TEST is available throughout the hub/categories. Active test status is explicit; save/load stays locked until restoration. Current-station commands and local sample injection are labelled separately from isolated tests and presentation overrides. Category selection is session-local and resets to hub when leaving CONFIG; selected logistics scenario remains available for a later restart. No simulation or saved preference changes from navigation.
+
 All paths below are relative to the Godot project directory, the-bunker-game/.
 
 - `main.tscn` launches the standalone Control scene. `ui/main.gd` owns active instrument, navigation, command bindings, input dispatch, settings and window behavior.

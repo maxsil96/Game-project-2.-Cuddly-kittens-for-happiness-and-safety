@@ -128,6 +128,7 @@ var _workspaces: Dictionary = {}
 var _resume_context: Dictionary = {}
 var _quit_confirmation := false
 var _debug_view_open := false
+var _debug_workspace := {"category": "", "facility": "service", "scenario": "test_logistics_mixed"}
 var _profiler_open := false
 var _profiler_page: ProfilerPage
 var _profile_benchmark := ProfileBenchmark.new()
@@ -735,6 +736,7 @@ func _render_page() -> void:
 	if page != "settings":
 		_quit_confirmation = false
 		_debug_view_open = false
+		_debug_workspace["category"] = ""
 		_clear_session_view()
 	shell.invalidate_pointer_presses()
 	_cancel_navigation_previews()
@@ -921,7 +923,7 @@ func _render_page() -> void:
 		var configuration := ConfigurationPage.new(preferences.palette, preferences.resolution_index,
 			preferences.keyboard_compatibility, station_session.time_rate(), _quit_confirmation, _session_view_data(),
 			preferences.vsync_enabled, preferences.fps_limit, preferences.show_fps,
-			_debug_view_open, _logistics_activity_preview, station_session.logistics_debug_preset(), _graphics_uncapped, _baked_rendering_status(), station_session.debug_weather_actions())
+			_debug_view_open, _logistics_activity_preview, station_session.logistics_debug_preset(), _graphics_uncapped, _baked_rendering_status(), station_session.debug_weather_actions(), _debug_workspace)
 		configuration.setting_requested.connect(_configuration_setting)
 		configuration.action_requested.connect(_configuration_action)
 		shell.content.add_child(configuration)
@@ -2000,7 +2002,9 @@ func _bind(captions: Array[String], slot: int, caption: String, action: String) 
 
 func _configuration_setting(kind: String, value: Variant) -> void:
 	if _debug_view_open:
-		if page == "settings" and kind == "baked_rendering" and value is bool and not _profiler_open:
+		if page == "settings" and not _profiler_open and kind in ["debug_category", "debug_facility", "debug_scenario"]:
+			_select_debug_workspace(kind, value)
+		elif page == "settings" and kind == "baked_rendering" and value is bool and not _profiler_open:
 			_set_debug_baked_rendering(value)
 		elif page == "settings" and kind == "graphics_uncapped" and value is bool:
 			_graphics_uncapped = value
@@ -2032,6 +2036,27 @@ func _configuration_setting(kind: String, value: Variant) -> void:
 				_session_failed = false
 				_render()
 
+func _select_debug_workspace(kind: String, value: Variant) -> void:
+	if not value is String:
+		return
+	match kind:
+		"debug_category":
+			if not ConfigurationPage.DEBUG_CATEGORIES.has(value) or _debug_workspace.category == value:
+				return
+			_debug_workspace.category = value
+		"debug_facility":
+			if _debug_workspace.category != "logistics" or not ConfigurationPage.DEBUG_FACILITIES.has(value) or _debug_workspace.facility == value:
+				return
+			_debug_workspace.facility = value
+			_debug_workspace.scenario = ConfigurationPage.DEBUG_FACILITIES[value][1][0][0]
+		"debug_scenario":
+			if _debug_workspace.category != "logistics" or ConfigurationPage.debug_scenario(_debug_workspace.facility, value).is_empty() or _debug_workspace.scenario == value:
+				return
+			_debug_workspace.scenario = value
+		_:
+			return
+	_render()
+
 func _configuration_action(action: String) -> void:
 	if _debug_view_open and action not in ["close_debug", "profiler", "graphics_isolation", "logistics_benchmark", "logistics_isolation", "logistics_timing", "test_data", "test_data_narrative", "test_software", "test_logistics_mixed", "test_logistics_fleet_loss", "test_warehouse", "test_warehouse_loop", "test_warehouse_recovery", "test_warehouse_escalation", "test_warehouse_reroute", "test_warehouse_cutoff", "test_warehouse_dual_recovery", "test_reclamation", "test_reclamation_recovery", "test_reclamation_telemetry", "test_material_fulfillment", "test_handler_material_recovery", "test_handler_depot_recovery", "end_logistics_test", "test_weld_tie", "trigger_weather", "cancel_weather"]:
 		return
@@ -2042,6 +2067,7 @@ func _configuration_action(action: String) -> void:
 			_close_debug_view()
 		"profiler":
 			if page == "settings" and _debug_view_open:
+				_debug_workspace.category = "performance"
 				_profiler_open = true
 				_render()
 		"graphics_isolation":
@@ -2132,6 +2158,7 @@ func _configuration_action(action: String) -> void:
 func _open_debug_view() -> void:
 	if page != "settings" or _quit_confirmation or _session_view_open or _debug_view_open:
 		return
+	_debug_workspace.category = ""
 	_debug_view_open = true
 	_render()
 
@@ -2139,7 +2166,10 @@ func _close_debug_view() -> void:
 	_profiler_open = false
 	if page != "settings" or not _debug_view_open:
 		return
-	_debug_view_open = false
+	if not str(_debug_workspace.category).is_empty():
+		_debug_workspace.category = ""
+	else:
+		_debug_view_open = false
 	_render()
 
 # Developer captures are session-local and never serialized as station state.
@@ -2390,6 +2420,7 @@ func _finish_graphics_isolation(reason: String) -> void:
 			_profile_feedback += " / EXPORT FAILED " + str(written.error)
 	page = "settings"
 	_debug_view_open = true
+	_debug_workspace.category = "performance"
 	_profiler_open = true
 	set_process(false)
 	_render()

@@ -13,7 +13,6 @@ var error := ""
 var pairs: Dictionary = {}
 var receipts: Array[Dictionary] = []
 var navigation: Array[Dictionary] = []
-var _phase := ""
 var _state_ref: Dictionary = {}
 var _command_count := 0
 
@@ -266,13 +265,18 @@ func sample(mode: String, workload: String, repeat: int) -> String:
 # delivered through Viewport.push_input, not Button signal emission.
 func _click(button: Control, pressed: bool) -> void:
 	var local := button.get_global_rect().get_center()
-	var physical: Vector2 = host.get_viewport().get_final_transform()*local
+	var motion := InputEventMouseMotion.new()
+	motion.position = local
+	motion.global_position = local
+	if pressed:
+		host.get_viewport().push_input(motion,true)
 	var event := InputEventMouseButton.new()
 	event.button_index = MOUSE_BUTTON_LEFT
 	event.pressed = pressed
-	event.position = physical
-	event.global_position = physical
-	host.get_viewport().push_input(event,false)
+	event.position = local
+	event.global_position = local
+	event.button_mask = MOUSE_BUTTON_MASK_LEFT if pressed else 0
+	host.get_viewport().push_input(event,true)
 
 func interaction(mode: String) -> String:
 	release()
@@ -293,7 +297,7 @@ func interaction(mode: String) -> String:
 		var first_us := Time.get_ticks_usec()-started
 		var view: Control = app._communications
 		view.select_device("SAT-01")
-		var native := await host._compact_frame(4)
+		var native: Image = await host._compact_frame(4)
 		var install_us := 0
 		var capture_us := 0
 		if mode == "C":
@@ -326,7 +330,7 @@ func interaction(mode: String) -> String:
 		host.set_process_input(true)
 		if view.selected_id != "HF-01" or selected == null:
 			return "Pointer selection did not reach original native control"
-		var settled := await host._compact_frame(3)
+		var settled: Image = await host._compact_frame(3)
 		var key := "entry"+str(entry)
 		var delta := 0
 		var settled_delta := 0
@@ -355,6 +359,61 @@ func interaction(mode: String) -> String:
 		await host._compact_frame(3)
 	return ""
 
+func traffic_parity() -> String:
+	release()
+	var problem: String = host.prepare_case({"page":"communications","rate":1,"repeat":1,"frozen":true})
+	if not problem.is_empty():
+		return problem
+	var session = app.station_session
+	session.set_physics_process(false)
+	var view: Control = app._communications
+	view.select_device("SAT-01")
+	session.set_config_paused(false)
+	problem = setup_radios()
+	if not problem.is_empty():
+		return problem
+	_command_count = 0
+	problem = _query_ready()
+	if not problem.is_empty():
+		return problem
+	session.advance(1.0)
+	session.set_config_paused(true)
+	view.set_process(false)
+	if view._traffic_pulses.is_empty():
+		return "No traffic pulse for parity capture"
+	# Native and cached views of the same real traffic interval and poses.
+	view._traffic_age = 0.1
+	view._animate_traffic()
+	var native_first: Image = await host._compact_frame(4)
+	var native_motion := _motion(view)
+	view._traffic_age = 0.35
+	view._animate_traffic()
+	var native_second: Image = await host._compact_frame(3)
+	var second_motion := _motion(view)
+	if native_first == null or native_second == null or native_motion.is_empty() or native_motion == second_motion:
+		return "Native traffic poses did not move"
+	view._traffic_age = 0.1
+	view._animate_traffic()
+	await host._compact_frame(3)
+	problem = _install("C")
+	if not problem.is_empty():
+		return problem
+	await RenderingServer.frame_post_draw
+	var cached_first: Image = host._backing_read_root()
+	var first_delta: int = host._backing_delta(native_first,cached_first)
+	var before := pilot.completed
+	view._traffic_age = 0.35
+	view._animate_traffic()
+	await RenderingServer.frame_post_draw
+	var cached_second: Image = host._backing_read_root()
+	var second_delta: int = host._backing_delta(native_second,cached_second)
+	var updates := pilot.completed-before
+	receipts.append({"first_delta":first_delta,"second_delta":second_delta,"motion_matched":_motion(view)==second_motion,"foreground_only_updates":updates,"real_pulses":view._traffic_pulses.keys()})
+	if first_delta > 1 or second_delta > 1 or updates != 0 or _motion(view) != second_motion or not _problem().is_empty():
+		return "Active traffic pose parity or unnecessary capture rejected"
+	release()
+	return ""
+
 func run() -> String:
 	for i in range(ORDER.size()):
 		var mode: String = ORDER[i]
@@ -366,6 +425,9 @@ func run() -> String:
 			var problem := await sample(mode,workload,repeat)
 			if not problem.is_empty():
 				return problem
+	var parity_problem := await traffic_parity()
+	if not parity_problem.is_empty():
+		return parity_problem
 	for mode in ["A","C"]:
 		var problem := await interaction(mode)
 		if not problem.is_empty():

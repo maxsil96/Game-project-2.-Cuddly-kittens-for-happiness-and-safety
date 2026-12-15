@@ -38,6 +38,7 @@ func _install(mode: String) -> String:
 	if mode == "A":
 		return ""
 	pilot = Pilot.new()
+	pilot.track_reasons = true
 	var problem := pilot.install(host,app)
 	if problem.is_empty():
 		pilot.select("C")
@@ -160,6 +161,7 @@ func sample(mode: String, workload: String, repeat: int) -> String:
 	var hit_gaps: Array[int] = []
 	var active_frames := 0
 	var moving_frames := 0
+	var pulse_frames := {"HF-01":0,"VHF-01":0}
 	var previous_motion: Array = []
 	var previous_active := false
 	var previous_dirty := false
@@ -206,6 +208,9 @@ func sample(mode: String, workload: String, repeat: int) -> String:
 		var motion := _motion(view)
 		var active := not motion.is_empty()
 		if active:
+			for id in pulse_frames:
+				if view._traffic_pulses.has(id):
+					pulse_frames[id] += 1
 			active_frames += 1
 			active_gaps.append(gap)
 			if previous_active and motion != previous_motion:
@@ -239,7 +244,7 @@ func sample(mode: String, workload: String, repeat: int) -> String:
 	var cover_end: Dictionary = host._production_coverage("communications")
 	if not cover_end.valid or count_samples <= 0 or drawn <= 0 or session.state.elapsed_seconds()-start_second != ticks or published != ticks+_command_count:
 		return "Live coverage or deterministic publication mismatch"
-	if traffic and (active_frames < 5 or moving_frames < 2 or _command_count < 2):
+	if traffic and (active_frames < 5 or moving_frames < 2 or _command_count < 2 or pulse_frames["HF-01"] <= 0 or pulse_frames["VHF-01"] <= 0):
 		return "No verified moving real radio traffic"
 	if not traffic and active_frames != 0:
 		return "Idle context unexpectedly rendered traffic"
@@ -257,7 +262,7 @@ func sample(mode: String, workload: String, repeat: int) -> String:
 		"sample_us":SECONDS*1000000,"wall_us":last-start,"frames":gaps.size(),"drawn_frames":drawn,"mean_fps":float(gaps.size())*1000000.0/float(last-start),
 		"p50_us":stats.p50_us,"p95_us":stats.p95_us,"p99_us":stats.p99_us,"max_gap_us":stats.max_us,"mean_gap_us":stats.mean_us,
 		"advanced_seconds":ticks,"publications":published,"query_commands":_command_count,"state_digest":state_digest,"max_tick_lateness_us":tick_late_max,
-		"active_frames":active_frames,"moving_frames":moving_frames,"active_gaps":_distribution(active_gaps),
+		"active_frames":active_frames,"moving_frames":moving_frames,"pulse_frames":pulse_frames,"active_gaps":_distribution(active_gaps),
 		"hit_gaps":_distribution(hit_gaps),"dirty_gaps":_distribution(dirty_gaps),"following_gaps":_distribution(following_gaps),
 		"refresh_submissions":updates,"invalidations":pilot.wanted-wanted_before if pilot != null else 0,"invalidation_reasons":pilot.invalidation_reasons.duplicate() if pilot != null else {},"fallbacks":pilot.fallbacks if pilot != null else 0,
 		"canvas_samples":count_samples,"canvas_draw_calls_mean":float(root_total)/count_samples,"root_draws_mean":float(root_total)/count_samples,

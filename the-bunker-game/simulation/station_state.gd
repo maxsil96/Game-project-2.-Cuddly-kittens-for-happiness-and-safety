@@ -1177,7 +1177,7 @@ func _complete_equipment_repair(target: String, now: int) -> bool:
 		# never a substitute. Fresher evidence of the same weld is allowed.
 		var job := repair_jobs.job_for(target)
 		var acquired_at: int = cargo.export_state().order.diagnosis_at
-		var success := not job.is_empty() and cargo.job_id() == job.id and _job_matches_requirement(job, requirement) and cargo.matches_requirement(requirement) and cargo.work_authorized(target, acquired_at, mission) and electrical.complete_contact_replacement(target, job.occurrence)
+		var success: bool = not job.is_empty() and cargo.job_id() == job.id and _job_matches_requirement(job, requirement) and cargo.matches_requirement(requirement) and cargo.work_authorized(target, acquired_at, mission) and electrical.complete_contact_replacement(target, job.occurrence)
 		if success:
 			_recover_contact(mission, now)
 		cargo.finish_work(success)

@@ -205,6 +205,39 @@ function Import-Project([string]$Project,[string]$Label) {
         if (@($logs | Select-String -Pattern '(^|\s)(SCRIPT ERROR|ERROR):').Count) { throw "Godot reported import errors ($Label); inspect local logs." }
     } finally { Stop-OwnedProcess $process }
 }
+# Godot can report script errors while leaving its window alive and can
+# even return zero after a failed script load. Check both exit and log.
+function Get-ProductionDiagnostic([string]$LogPath) {
+    if (-not (Test-Path -LiteralPath $LogPath -PathType Leaf)) { return @() }
+    try {
+        return @(Select-String -LiteralPath $LogPath -Pattern '(^|\s)(SCRIPT ERROR|ERROR):' -Context 0,4 -ErrorAction Stop |
+            Select-Object -First 12 | ForEach-Object { $_.ToString() })
+    } catch [System.IO.IOException] { return @() }
+}
+function Save-ProductionDiagnostic([string]$LogPath) {
+    $diagnostics = @(Get-ProductionDiagnostic $LogPath)
+    if ($diagnostics.Count) {
+        $diagnostics | Set-Content -LiteralPath (Join-Path $outputDir "render_errors_$runId.txt") -Encoding UTF8
+    }
+}
+function Test-ProductionFixture([string]$Project,[string]$Label) {
+    $name = "$Label-production-compile"
+    $log = Join-Path $tempRoot "$name.godot.log"
+    $child = $null
+    Write-Host 'Checking the committed P3 fixture before opening the graphical window.'
+    try {
+        $child = New-GodotProcess $Project '--headless --check-only --script res://tests/comms_backing_production.gd' $name
+        if (-not $child.WaitForExit(60000)) { throw 'P3 fixture compile preflight timed out.' }
+        $child.WaitForExit()
+        $errors = @(Get-ProductionDiagnostic $log)
+        if ($child.ExitCode -ne 0 -or $errors.Count -gt 0 -or -not (Test-Path -LiteralPath $log -PathType Leaf)) {
+            throw "P3 fixture compile preflight failed (exit $($child.ExitCode)). $($errors | Select-Object -First 1)"
+        }
+    } catch {
+        Save-ProductionDiagnostic $log
+        throw
+    } finally { Stop-OwnedProcess $child }
+}
 function Read-Cpu($Process) {
     $Process.Refresh()
     $threads = @{}
@@ -810,16 +843,24 @@ function Run-Case([string]$Label,[string]$Worktree,[string]$Revision,[bool]$Samp
     $samples = [System.Collections.Generic.List[object]]::new()
     $sampleErrors = 0
     $report = $null
+    $logPath = Join-Path $tempRoot "$logName.godot.log"
     try {
+        if ($RetainedProduction) { Test-ProductionFixture $project $Label }
         $launched = UnixNow
         $process = New-GodotProcess $project $launchArgs $logName
         $clock = [Diagnostics.Stopwatch]::StartNew()
         $previous = $null
         $next = 1.0
+        $nextDiagnostic = 0.0
         while ($clock.Elapsed.TotalSeconds -lt $RunTimeoutSeconds) {
             if ($process.HasExited) { throw "Godot exited before report ($Label/$mode): $($process.ExitCode)." }
             $report = Find-Report $folder $process.Id $launched $expectedProtocol
             if ($null -ne $report) { break }
+            if ($RetainedProduction -and $clock.Elapsed.TotalSeconds -ge $nextDiagnostic) {
+                $diagnostics = @(Get-ProductionDiagnostic $logPath)
+                if ($diagnostics.Count) { throw "P3 engine error before report: $($diagnostics[0])" }
+                $nextDiagnostic = $clock.Elapsed.TotalSeconds + 1.0
+            }
             if ($Sample -and $clock.Elapsed.TotalSeconds -ge $next) {
                 try {
                     $current = Read-Cpu $process
@@ -929,6 +970,9 @@ function Run-Case([string]$Label,[string]$Worktree,[string]$Revision,[bool]$Samp
         }
         if ($SharedTier) { Write-Host "  Completed $($sharedRows.Count) matched-plan cases." }
         else { Write-Host ('  {0:F2} FPS / p50 {1:F2} ms' -f $row.mean_fps,($row.p50_us/1000)) }
+    } catch {
+        if ($RetainedProduction) { Save-ProductionDiagnostic $logPath }
+        throw
     } finally { Stop-OwnedProcess $process }
 }
 $success = $false

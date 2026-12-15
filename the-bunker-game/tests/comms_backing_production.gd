@@ -401,7 +401,7 @@ func lifecycle(mode: String) -> String:
 		started = Time.get_ticks_usec()
 		app._switch_subsystem("home")
 		app.station_session.set_config_paused(true)
-		var released := not _status().attached and host.get_window().canvas_cull_mask == root_mask
+		var released: bool = not _status().attached and host.get_window().canvas_cull_mask == root_mask
 		await RenderingServer.frame_post_draw
 		var leave_us := Time.get_ticks_usec()-started
 		await _frames(3)
@@ -538,14 +538,17 @@ func lifecycle(mode: String) -> String:
 
 func run() -> String:
 	for spec in plan():
+		print("P3 starting timed block: ",spec)
 		var issue := await sample(spec)
 		if not issue.is_empty():
 			return issue
 	for mode in ["A","C"]:
+		print("P3 starting parity: ",mode)
 		var issue := await parity(mode)
 		if not issue.is_empty():
 			return issue
 	for mode in ["A","C"]:
+		print("P3 starting lifecycle: ",mode)
 		var issue := await lifecycle(mode)
 		if not issue.is_empty():
 			return issue

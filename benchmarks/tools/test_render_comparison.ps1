@@ -6,7 +6,7 @@ $tokens = $null; $errors = $null
 $ast = [System.Management.Automation.Language.Parser]::ParseFile($scriptPath,[ref]$tokens,[ref]$errors)
 if ($errors.Count -ne 0) { throw ($errors | Out-String) }
 # Load only pure functions, without executing the runner's desktop startup.
-foreach ($name in @('Assert-Report','Get-SharedPlan','Assert-SharedReport','Assert-RepresentationReport','Assert-PrefixCounts','Assert-PrefixReport','Assert-ActivePrefixReport','Assert-ActiveNavigation','Assert-NavigationOnlyReport','Assert-RetainedCoverage','Assert-RetainedProductionReport','Summarize-Samples','Read-Interval','Find-Report','Start-OwnedProcess','Stop-OwnedProcess','Get-BackendOutcome','Get-ComparisonEnvironment','Get-RenderThreadPlan','Get-RenderThreadEvidence','Assert-RenderThreadCase','Get-ShellPolicyArgument')) {
+foreach ($name in @('Assert-Report','Get-SharedPlan','Assert-SharedReport','Assert-RepresentationReport','Assert-PrefixCounts','Assert-PrefixReport','Assert-ActivePrefixReport','Assert-ActiveNavigation','Assert-NavigationOnlyReport','Assert-RetainedCoverage','Assert-RetainedProductionReport','Get-ProductionDiagnostic','Summarize-Samples','Read-Interval','Find-Report','Start-OwnedProcess','Stop-OwnedProcess','Get-BackendOutcome','Get-ComparisonEnvironment','Get-RenderThreadPlan','Get-RenderThreadEvidence','Assert-RenderThreadCase','Get-ShellPolicyArgument')) {
     $def = $ast.Find({param($node) $node -is [System.Management.Automation.Language.FunctionDefinitionAst] -and $node.Name -eq $name},$true)
     if ($null -eq $def) { throw "Missing helper: $name" }
     . ([scriptblock]::Create($def.Extent.Text))
@@ -448,6 +448,17 @@ $productionParity[2].native_restored = $true
 $productionNavigation[3].released_memory++
 Assert-Rejected { Assert-RetainedProductionReport $productionReport 'abc' } 'unreleased memory rejected'
 Write-Host 'Production backing report gates passed.'
+$diagnosticPath = Join-Path ([System.IO.Path]::GetTempPath()) ("p3-log-"+[guid]::NewGuid().ToString()+".txt")
+try {
+    Assert-Equal @(Get-ProductionDiagnostic $diagnosticPath).Count 0 'absent startup log'
+    @('Godot startup','P3 starting timed block: A') | Set-Content -LiteralPath $diagnosticPath
+    Assert-Equal @(Get-ProductionDiagnostic $diagnosticPath).Count 0 'normal stage log'
+    @('Godot startup','SCRIPT ERROR: Parse Error: Cannot infer type','    at: reload (fixture.gd:404)') | Set-Content -LiteralPath $diagnosticPath
+    $diagnostics = @(Get-ProductionDiagnostic $diagnosticPath)
+    Assert-Equal $diagnostics.Count 1 'script startup error detected'
+    if ($diagnostics[0] -notmatch 'fixture.gd:404') { throw 'Missing stack context in diagnostic' }
+} finally { Remove-Item -LiteralPath $diagnosticPath -ErrorAction SilentlyContinue }
+Write-Host 'Production startup diagnostic gates passed.'
 
 
 

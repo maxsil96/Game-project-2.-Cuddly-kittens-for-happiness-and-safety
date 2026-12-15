@@ -1114,10 +1114,14 @@ func _run_production_backing_compare() -> void:
 		_finish("Production backing comparison requires standalone laptop ANGLE, native fullscreen 1366x768 and amber")
 		return
 	var adapter: Script = load("res://tests/comms_backing_production.gd")
-	if adapter == null:
-		_finish("Production backing diagnostic missing")
+	if adapter == null or not adapter.can_instantiate():
+		_finish("Production backing diagnostic missing or cannot compile")
 		return
 	_production_backing = adapter.new(self)
+	if _production_backing == null:
+		_finish("Production backing diagnostic could not instantiate")
+		return
+	print("P3 diagnostic started: actual production policy")
 	var outcome: Variant = await _production_backing.run()
 	var problem: String = str(outcome) if outcome is String else "Production diagnostic aborted without a result"
 	environment["production_stage"] = _production_backing.stage

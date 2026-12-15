@@ -62,8 +62,9 @@ var _frame: Color
 var _warn: Color
 var _bg: Color
 var _effects: FlowEffects
-var _tie_fault_effect: ContactFaultEffect
-var _pv_fault_effect: ContactFaultEffect
+# Parent equipment identities are unique for the installed contacts.
+var _contact_fault_effects: Dictionary = {}
+var _contact_effect_key: Array = []
 var _static_surface: Control
 var _text_canvas: Control
 var _static_rebuild_pending := false
@@ -575,38 +576,74 @@ func _refresh_effects() -> void:
 
 # Lazily retain presentation-only layers above the schematic and below
 # maintenance windows. Actual contact position and flow stay visible.
-func _new_contact_fault_effect(vertical: bool = false, x: float = 480.0) -> ContactFaultEffect:
-	var effect := ContactFaultEffect.new()
-	effect.palette_id = palette_id
-	if vertical:
-		effect.blade_origin = Vector2(x, 332)
-		effect.closed_end = Vector2(0, 10)
-		effect.open_end = Vector2(7, 10)
-		effect.caption_center = Vector2(x, 413)
-	add_child(effect)
-	move_child(effect, _effects.get_index() + 1)
-	effect.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
-	return effect
+func _set_contact_fault_effect(record: Dictionary, origin: Vector2, closed_end: Vector2, open_end: Vector2, caption: Vector2, compact: bool = false) -> void:
+	var id: String = record.id
+	var mismatch: bool = record.get("position_mismatch", false)
+	var effect: ContactFaultEffect = _contact_fault_effects.get(id)
+	if not mismatch:
+		if is_instance_valid(effect):
+			effect.set_fault_active(false)
+		return
+	if not is_instance_valid(effect):
+		effect = ContactFaultEffect.new()
+		effect.palette_id = palette_id
+		effect.blade_origin = origin
+		effect.closed_end = closed_end
+		effect.open_end = open_end
+		effect.caption_center = caption
+		effect.compact_caption = compact
+		add_child(effect)
+		move_child(effect, _effects.get_index() + 1)
+		effect.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+		_contact_fault_effects[id] = effect
+	else:
+		effect.relocate(origin, caption)
+	effect.set_fault_active(true)
+
+func _vertical_contact_origin(x: float, top: float, bottom: float) -> Vector2:
+	return Vector2(x, (top + bottom) * 0.5 - minf(5.0, (bottom - top) * 0.3))
+
+func _set_vertical_contact_effect(record: Dictionary, x: float, top: float, bottom: float, caption: Vector2, compact: bool = false) -> void:
+	var origin := _vertical_contact_origin(x, top, bottom)
+	var height := top + bottom - 2.0 * origin.y
+	_set_contact_fault_effect(record, origin, Vector2(0, height), Vector2(7, height), caption, compact)
 
 func _refresh_contact_fault_effects() -> void:
-	if not is_inside_tree() or not is_instance_valid(_effects):
+	if not is_inside_tree() or not is_instance_valid(_effects) or _readings.is_empty():
 		return
-	var mismatch: bool = _readings.get("tie", {}).get("position_mismatch", false)
-	if mismatch and not is_instance_valid(_tie_fault_effect):
-		_tie_fault_effect = _new_contact_fault_effect()
-	if is_instance_valid(_tie_fault_effect):
-		_tie_fault_effect.set_fault_active(mismatch)
-	var pv_mismatch := false
-	var panels: Array = _readings.get("panels", [])
-	for i in range(panels.size()):
-		if panels[i].id != "PV-01":
-			continue
-		pv_mismatch = panels[i].get("position_mismatch", false)
-		if pv_mismatch and not is_instance_valid(_pv_fault_effect):
-			_pv_fault_effect = _new_contact_fault_effect(true, SOLAR_X + (i - 1) * 82.0)
-		break
-	if is_instance_valid(_pv_fault_effect):
-		_pv_fault_effect.set_fault_active(pv_mismatch)
+	# Hit-region signature already retains command/actual and bus layout.
+	# No new geometry traversal on unchanged telemetry or animation frames.
+	if _contact_effect_key == _region_key:
+		return
+	_contact_effect_key = _region_key
+	_set_contact_fault_effect(_readings.tie, Vector2(473, BUS_Y), Vector2(14, 0), Vector2(14, -9), Vector2(480, 157))
+	for item in _generator_layout():
+		var x: float = item.x
+		_set_vertical_contact_effect(item.record, x, 147, BUS_Y, Vector2(x, 76))
+	for item in _load_layout():
+		var x: float = item.x
+		_set_vertical_contact_effect(item.record, x, BUS_Y, 205, Vector2(x + 27, 178), true)
+	for bank in _readings.banks:
+		var x := _bank_x(bank.id)
+		_set_vertical_contact_effect(bank, x, BUS_Y, 221, Vector2(x + 27, 181), true)
+	for i in range(_readings.panels.size()):
+		var x := SOLAR_X + (i - 1) * 82.0
+		_set_vertical_contact_effect(_readings.panels[i], x, 326, 348, Vector2(x, 413))
+
+# Only the visible fault condition, not latent state or history, owns paint.
+static func _contact_fault_caption(record: Dictionary, compact: bool = false) -> String:
+	if record.get("position_mismatch", false):
+		return "MISMATCH" if compact else "POS MISMATCH"
+	if record.get("service_condition", "") == "WELD REPORTED":
+		return "WELD RPT" if compact else "WELD REPORTED"
+	return ""
+
+func _contact_ink(record: Dictionary) -> Color:
+	return Palettes.color(palette_id, "alert_warning") if record.get("position_mismatch", false) else _warn
+
+func _draw_contact_diagnosis(record: Dictionary, caption: Vector2, compact: bool = false) -> void:
+	if not record.get("position_mismatch", false) and record.get("service_condition", "") == "WELD REPORTED":
+		_center(caption.x, caption.y, _contact_fault_caption(record, compact), 8 if compact else 9, _warn)
 
 # These keys describe presentation, not model state. Use the same precision
 # as the displayed text and bars; keep discrete status/flow changes exact.
@@ -632,14 +669,14 @@ func _static_signature(r: Dictionary) -> Array:
 		key.append([info.energized, "%.1f/%.1f/%.1f/%.1f/%.1f" % [info.generation_kw,
 			info.demand_kw, info.served_kw, info.generation_headroom_kw, info.unserved_kw], info.unserved_kw > EPS, info.local_charge_kw > EPS])
 	for unit in r.generators:
-		key.append([unit.id, unit.bus, unit.kind, unit.status, unit.running, unit.connected, unit.derated, unit.startup_remaining,
+		key.append([unit.id, unit.bus, unit.kind, unit.status, unit.running, unit.connected, unit.derated, unit.startup_remaining, _contact_fault_caption(unit),
 			"%.1f/%.1f" % [unit.output_kw, unit.available_kw], unit.output_kw > EPS, unit.available_kw > EPS,
 			Diagnostics.generator_operation(unit), Diagnostics.equipment_condition(unit, r.geothermal_factor if unit.kind == "geothermal" else 1.0)])
 	for load in r.feeders:
-		key.append([load.id, load.bus, load.connected, _feeder_value(load), load.priority,
+		key.append([load.id, load.bus, load.connected, _feeder_value(load), load.priority, _contact_fault_caption(load),
 			load.served_kw > EPS, load.unserved_kw > EPS])
 	for bank in r.banks:
-		key.append([bank.id, bank.bus, bank.connected, bank.status,
+		key.append([bank.id, bank.bus, bank.connected, bank.status, _contact_fault_caption(bank),
 			"%.1f/%+.2f/%.1f/%.0f/%.2f" % [bank.soc * 100.0, bank.storage_power_kw,
 				bank.stored_kwh, bank.capacity_kwh, bank.solar_charge_kw],
 			_bar_fraction(bank.soc), bank.soc > 0.1, absf(bank.storage_power_kw) > EPS,
@@ -768,7 +805,7 @@ func _draw_sections() -> void:
 	_collect_section("rails", [live, tie.id, tie.from, tie.to, tie.closed, tie.get("position_mismatch", false), tie.get("service_condition", ""), "%+.1f" % tie.power_kw, _flow_sign(tie.power_kw)], _draw_network_rails)
 	var generators: Array = [live]
 	for unit in r.generators:
-		generators.append([unit.id, unit.bus, unit.kind, unit.status, unit.running, unit.connected, unit.derated, unit.startup_remaining,
+		generators.append([unit.id, unit.bus, unit.kind, unit.status, unit.running, unit.connected, unit.derated, unit.startup_remaining, _contact_fault_caption(unit),
 			"%.1f/%.1f" % [unit.output_kw, unit.available_kw], unit.output_kw > EPS, unit.available_kw > EPS,
 			Diagnostics.generator_operation(unit), Diagnostics.equipment_condition(unit, r.geothermal_factor if unit.kind == "geothermal" else 1.0)])
 	_collect_section("generators", generators, _draw_generators)
@@ -782,12 +819,12 @@ func _draw_sections() -> void:
 		r.buses.A.local_charge_kw > EPS, r.buses.B.local_charge_kw > EPS], _draw_auxiliary)
 	var feeders: Array = [live]
 	for load in r.feeders:
-		feeders.append([load.id, load.bus, load.connected, load.priority, _feeder_value(load), load.unserved_kw > EPS])
+		feeders.append([load.id, load.bus, load.connected, load.priority, _contact_fault_caption(load), _feeder_value(load), load.unserved_kw > EPS])
 	_collect_section("feeders", feeders, _draw_loads)
 	var banks: Array = [live]
 	var solar: Array = [r.solar_target, "%.2f" % r.solar_output_kw, r.solar_output_kw > EPS]
 	for bank in r.banks:
-		banks.append([bank.id, bank.bus, bank.connected, bank.status, "%.1f%%" % (bank.soc * 100.0),
+		banks.append([bank.id, bank.bus, bank.connected, bank.status, _contact_fault_caption(bank), "%.1f%%" % (bank.soc * 100.0),
 			"%.1f/%.0f" % [bank.stored_kwh, bank.capacity_kwh], "%+.2f" % bank.storage_power_kw,
 			_bar_fraction(bank.soc), bank.soc > 0.1, absf(bank.storage_power_kw) > EPS, bank.ac_charge_kw > EPS, bank.discharge_kw > EPS])
 		solar.append([bank.id, "%.2f" % bank.solar_charge_kw, bank.solar_charge_kw > EPS])
@@ -1351,6 +1388,10 @@ func _draw_context() -> void:
 		lines = [record.status, "DC " + ("CL" if record.connected else "OP"),
 			"%.2f / %.2f kW" % [record.output_kw, record.available_kw],
 			"POS MISMATCH" if record.get("position_mismatch", false) else ("WELD REPORTED" if record.get("service_condition", "") == "WELD REPORTED" else Diagnostics.equipment_condition(record))]
+	# Selected readout keeps actual position and the symptom together.
+	if record.has("commanded_closed") and not _contact_fault_caption(record).is_empty() and not selected_id.begins_with("PV-"):
+		var position_row := 0 if selected_id.begins_with("FDR-") else 1
+		lines[position_row] += " / " + _contact_fault_caption(record, true)
 	for i in range(lines.size()):
 		_text(Vector2(160, 378 + 12 * i), lines[i], 10, _ink)
 	for action in _context_actions():
@@ -1433,7 +1474,9 @@ func _draw_generator(unit: Dictionary, x: float) -> void:
 	var faulty: bool = unit.status == "FAULT" or unit.status == "FUEL EMPTY"
 	var status_ink := _warn if faulty or unit.derated else (_accent if unit.running or unit.startup_remaining > 0 else _dim)
 	var source_ink := _accent if unit.available_kw > EPS else _dim
-	_center(x, 87, unit.id, 15, _ink)
+	var abnormal := not _contact_fault_caption(unit).is_empty()
+	_center(x, 87, unit.id + (" CL" if unit.connected else " OP") if abnormal else unit.id, 13 if abnormal else 15, _contact_ink(unit) if abnormal else _ink)
+	_draw_contact_diagnosis(unit, Vector2(x, 76))
 	var operation := Diagnostics.generator_operation(unit)
 	var condition := Diagnostics.equipment_condition(unit, _readings.geothermal_factor if unit.kind == "geothermal" else 1.0)
 	var severity := Diagnostics.severity_for(condition)
@@ -1450,7 +1493,7 @@ func _draw_generator(unit: Dictionary, x: float) -> void:
 	var state_caption: String = "START %ds" % unit.startup_remaining if unit.startup_remaining > 0 else ("RUN / DERATE" if unit.running and unit.derated and not faulty else unit.status)
 	_center(x, 133, state_caption, 11, status_ink)
 	_center(x, 145, "%.1f/%.1f" % [unit.output_kw, unit.available_kw], 12, _ink)
-	_vertical_switch(x, 147, BUS_Y, unit.connected, source_ink, _bus_ink(unit.bus))
+	_vertical_contact_switch(unit, x, 147, BUS_Y, source_ink, _bus_ink(unit.bus))
 	if unit.output_kw > EPS:
 		_arrow(Vector2(x + 12, 151), Vector2.DOWN, _accent)
 
@@ -1498,8 +1541,10 @@ func _feeder_value(load: Dictionary) -> String:
 func _draw_load(load: Dictionary, x: float) -> void:
 	var bus_color := _bus_ink(load.bus)
 	var c := _warn if load.unserved_kw > EPS else (bus_color if load.connected else _dim)
-	_vertical_switch(x, BUS_Y, 205, load.connected, bus_color, bus_color if load.connected else _dim)
-	_center(x + 20, 193, "CL" if load.connected else "OP", 10, _dim)
+	_vertical_contact_switch(load, x, BUS_Y, 205, bus_color, bus_color if load.connected else _dim)
+	_draw_contact_diagnosis(load, Vector2(x + 27, 178), true)
+	var abnormal := not _contact_fault_caption(load).is_empty()
+	_center(x + 20, 193, "CL" if load.connected else "OP", 10, _contact_ink(load) if abnormal else _dim)
 	_shape_background(Rect2(x - 35, 205, 70, 48), _bg)
 	_shape_rect(Rect2(x - 35, 205, 70, 48), c, false)
 	_center(x, 220, load.id, 13, _ink)
@@ -1518,8 +1563,10 @@ func _draw_bank(bank: Dictionary, x: float) -> void:
 	var bus_color := _bus_ink(bank.bus)
 	var connected_color := bus_color if bank.connected else _dim
 	var flow_color := _accent if absf(bank.storage_power_kw) > EPS else _dim
-	_vertical_switch(x, BUS_Y, 221, bank.connected, bus_color, connected_color)
-	_center(x + 33, 204, "CL" if bank.connected else "OP", 11, connected_color)
+	_vertical_contact_switch(bank, x, BUS_Y, 221, bus_color, connected_color)
+	_draw_contact_diagnosis(bank, Vector2(x + 27, 181), true)
+	var abnormal := not _contact_fault_caption(bank).is_empty()
+	_center(x + 33, 204, "CL" if bank.connected else "OP", 11, _contact_ink(bank) if abnormal else connected_color)
 	_shape_rect(Rect2(x - 31, 221, 62, 20), connected_color, false)
 	_center(x, 235, "INV/CHG", 10, connected_color)
 	_line(Vector2(x, 241), Vector2(x, 262), connected_color)
@@ -1569,16 +1616,7 @@ func _draw_solar() -> void:
 		var mismatch: bool = panel.get("position_mismatch", false)
 		var diagnosed: bool = panel.get("service_condition", "") == "WELD REPORTED"
 		var fault_ink := Palettes.color(palette_id, "alert_warning") if mismatch else _warn
-		if mismatch:
-			# As for BT-01, retain the actual blade beneath the blinking
-			# layer while leaving supply/flow colors physically truthful.
-			_line(Vector2(x, 326), Vector2(x, 332), dc_ink)
-			_line(Vector2(x, 342), Vector2(x, 348), c)
-			_shape_circle(Vector2(x, 332), 1.7, fault_ink)
-			_shape_circle(Vector2(x, 342), 1.7, fault_ink)
-			_line(Vector2(x, 332), Vector2(x if panel.connected else x + 7, 342), Color(fault_ink, 0.40))
-		else:
-			_vertical_switch(x, 326, 348, panel.connected, dc_ink, c)
+		_vertical_contact_switch(panel, x, 326, 348, dc_ink, c)
 		_shape_rect(Rect2(x - 19, 348, 38, 24), c, false, 1.3)
 		for j in range(1, 3):
 			_line(Vector2(x - 19 + j * 38.0 / 3.0, 348), Vector2(x - 19 + j * 38.0 / 3.0, 372), c)
@@ -1728,6 +1766,21 @@ func _bar(rect: Rect2, fraction: float) -> void:
 func _bus_ink(bus: String) -> Color:
 	return _accent if _readings.buses[bus].energized else _dim
 
+# Keep actual wire colors and a faint physical blade under the retained
+# mismatch effect. Unfaulted and diagnosed-only switches retain geometry.
+func _vertical_contact_switch(record: Dictionary, x: float, top: float, bottom: float, before: Color, after: Color) -> void:
+	if not record.get("position_mismatch", false):
+		_vertical_switch(x, top, bottom, record.connected, before, after)
+		return
+	var origin := _vertical_contact_origin(x, top, bottom)
+	var end := Vector2(x, top + bottom - origin.y)
+	var fault_ink := _contact_ink(record)
+	_line(Vector2(x, top), origin, before)
+	_line(end, Vector2(x, bottom), after)
+	_shape_circle(origin, 1.7, fault_ink)
+	_shape_circle(end, 1.7, fault_ink)
+	_line(origin, end + Vector2(0 if record.connected else 7, 0), Color(fault_ink, 0.40))
+
 func _vertical_switch(x: float, top: float, bottom: float, closed: bool, before: Color, after: Color) -> void:
 	var mid := (top + bottom) * 0.5
 	var gap := minf(5.0, (bottom - top) * 0.3)
@@ -1798,6 +1851,7 @@ class ContactFaultEffect:
 	var closed_end := Vector2(14, 0)
 	var open_end := Vector2(14, -9)
 	var caption_center := Vector2(480, 157)
+	var compact_caption := false
 	var phase := 0.0
 	var _fault_active := false
 	# Presentation-only latch; -1 forces the initial pose.
@@ -1820,6 +1874,7 @@ class ContactFaultEffect:
 		_layer.add_child(_open_blade)
 		_open_blade.draw.connect(_draw_blade.bind(_open_blade, false))
 		_message = Node2D.new()
+		_message.position = caption_center
 		_layer.add_child(_message)
 		_message.draw.connect(_draw_message)
 		resized.connect(_fit)
@@ -1827,6 +1882,17 @@ class ContactFaultEffect:
 		_fit()
 		_update_pose()
 		_update_processing()
+
+	# Feeder slots can move when another feeder transfers. Keep the
+	# active phase and retained glyphs; only relocate their transforms.
+	func relocate(origin: Vector2, caption: Vector2) -> void:
+		if blade_origin != origin:
+			blade_origin = origin
+			_closed_blade.position = origin
+			_open_blade.position = origin
+		if caption_center != caption:
+			caption_center = caption
+			_message.position = caption
 
 	func set_fault_active(value: bool) -> void:
 		if value == _fault_active:
@@ -1866,9 +1932,10 @@ class ContactFaultEffect:
 
 	func _draw_message() -> void:
 		var font := get_theme_default_font()
-		var value := "POS MISMATCH"
-		var width := font.get_string_size(value, HORIZONTAL_ALIGNMENT_LEFT, -1, 9).x
-		_message.draw_string(font, caption_center - Vector2(width * 0.5, 0), value, HORIZONTAL_ALIGNMENT_LEFT, -1, 9, Palettes.color(palette_id, "alert_warning"))
+		var value := "MISMATCH" if compact_caption else "POS MISMATCH"
+		var pixels := 8 if compact_caption else 9
+		var width := font.get_string_size(value, HORIZONTAL_ALIGNMENT_LEFT, -1, pixels).x
+		_message.draw_string(font, Vector2(-width * 0.5, 0), value, HORIZONTAL_ALIGNMENT_LEFT, -1, pixels, Palettes.color(palette_id, "alert_warning"))
 
 # Retained outlines and batched transforms, independent of static text/geometry.
 class FlowEffects:

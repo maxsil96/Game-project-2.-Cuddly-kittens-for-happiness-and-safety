@@ -570,7 +570,12 @@ func _draw_selector() -> void:
 			_hover_text_commands.append([Vector2(24 if assigning else 43, y + 48), hint, 11, "feeder:" + f.id])
 		_line(Vector2(218, y + 15), Vector2(364, y + 15), _accent if _snapshot.buses[f.bus].energized else _muted, 2)
 		_line(Vector2(291, y + 15), Vector2(291, y + 25), c)
-		_line(Vector2(291, y + 25), Vector2(291 if f.connected else 301, y + 38), c)
+		var mismatch: bool = f.get("position_mismatch", false)
+		var diagnosed: bool = f.get("service_condition", "") == "WELD REPORTED"
+		var fault_ink := Palettes.color(palette_id, "alert_warning") if mismatch else _warn
+		_line(Vector2(291, y + 25), Vector2(291 if f.connected else 301, y + 38), fault_ink if mismatch or diagnosed else c)
+		if mismatch or diagnosed:
+			_text(306, y + 35, "MISMATCH" if mismatch else "WELD RPT", 10, fault_ink)
 		_line(Vector2(291, y + 38), Vector2(291, y + 45), c)
 		_text(218, y + 60, "BUS " + f.bus, 12, _ink)
 		_live_right(364, y + 60, state, 12, c, state == "LIVE")
@@ -624,7 +629,12 @@ func _draw_detail() -> void:
 	_line(Vector2(158, 142), Vector2(158, 151), c)
 	_circle(Vector2(158, 151), 2.5, c)
 	_circle(Vector2(158, 168), 2.5, c)
-	_line(Vector2(158, 151), Vector2(158 if f.connected else 172, 168), c, 2)
+	var mismatch: bool = f.get("position_mismatch", false)
+	var diagnosed: bool = f.get("service_condition", "") == "WELD REPORTED"
+	var fault_ink := Palettes.color(palette_id, "alert_warning") if mismatch else _warn
+	_line(Vector2(158, 151), Vector2(158 if f.connected else 172, 168), fault_ink if mismatch or diagnosed else c, 2)
+	if mismatch or diagnosed:
+		_text(179, 160, "POS MISMATCH" if mismatch else "WELD REPORTED", 10, fault_ink)
 	_line(Vector2(158, 168), Vector2(158, 180), c)
 	_rect(Rect2(96, 180, 124, 38), c, false)
 	_text(107, 204, f.id, 19, _ink)
@@ -633,7 +643,10 @@ func _draw_detail() -> void:
 	_live_right(290, 240, ("CL / " if f.connected else "OP / ") + state, 14, c, state == "LIVE")
 	if f.connected and f.served_kw > EPS:
 		_activity_commands.append(["flow", 158.0, 142.0, 180.0, _ink])
-	_text(24, 255, "OPEN TO TRANSFER" if f.connected else "SELECT BUS TO TRANSFER", 10, _muted)
+	var transfer_hint := "OPEN TO TRANSFER" if f.connected else "SELECT BUS TO TRANSFER"
+	if mismatch:
+		transfer_hint = "CMD %s / TRANSFER INHIBITED" % ("CL" if f.commanded_closed else "OP")
+	_text(24, 255, transfer_hint, 10, fault_ink if mismatch else _muted)
 	_text(24, 274, "FEEDER ORDER", 13, _muted)
 	_right(290, 274, "%02d / %02d" % [_index(_feeders, f.id) + 1, _feeders.size()], 14, _ink)
 	_text(24, 286, "RATED", 13, _muted)

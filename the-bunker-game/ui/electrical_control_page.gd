@@ -204,6 +204,9 @@ func _row_status(d: Dictionary) -> String:
 		return "%s / %.1f kW" % ["LIVE" if d.energized else "DEAD", d.served_kw]
 	if d.id == "PV-CTRL":
 		return d.target if not d.target.is_empty() else "OFF"
+	if section in ["geo", "diesel", "storage"] and (d.get("position_mismatch", false) or d.get("service_condition", "") == "WELD REPORTED"):
+		var operation: String = d.status if section == "storage" else Diagnostics.generator_operation(d)
+		return "%s / %s / %s" % [operation, "POS MISMATCH" if d.get("position_mismatch", false) else "WELD REPORTED", "CL" if d.connected else "OP"]
 	if section == "storage":
 		return "%s / %.1f%%" % [d.status, d.soc * 100.0]
 	if section in ["geo", "diesel"]:
@@ -300,6 +303,8 @@ func _update_detail() -> void:
 					"BAT  " + _bus_members("banks", d.bus),
 					"FDR  " + _bus_members("feeders", d.bus)]
 				guidance = "CL/OP = installed contact state. Reachable spare includes remaining tie capacity; it is not additive across buses."
+	if section in ["geo", "diesel", "storage"] and (d.get("position_mismatch", false) or d.get("service_condition", "") == "WELD REPORTED"):
+		lines.insert(1, "CMD %s / %s" % ["CL" if d.commanded_closed else "OP", "POS MISMATCH" if d.position_mismatch else "WELD REPORTED"])
 	_detail.text = "\n".join(PackedStringArray(lines))
 	_instructions.text = guidance
 	var warning: bool = d.get("status", "") in ["FAULT", "FUEL EMPTY", "ABORTED"] or d.get("derated", false) or d.get("position_mismatch", false) or d.get("service_condition", "") == "WELD REPORTED"
@@ -440,7 +445,7 @@ class EquipmentDiagram extends Control:
 			"storage":
 				key.append_array([snapshot.buses.A.energized, snapshot.buses.B.energized])
 				for bank in snapshot.banks:
-					key.append([bank.id, bank.bus, bank.connected, bank.status, bank.get("commanded_closed", bank.connected),
+					key.append([bank.id, bank.bus, bank.connected, bank.status, bank.get("commanded_closed", bank.connected), bank.get("position_mismatch", false), bank.get("service_condition", "") == "WELD REPORTED",
 						_span_key(bank.soc, 191.0), bank.reserve_pct, bank.target_pct,
 						"%.1f/%.2f/%.0f" % [bank.soc * 100.0, bank.stored_kwh, bank.capacity_kwh],
 						_kw(bank.ac_charge_kw), _kw(bank.discharge_kw), _kw(bank.solar_charge_kw),
@@ -645,13 +650,15 @@ class EquipmentDiagram extends Control:
 			_frame(Rect2(x, 34, 225, 302), b.id, _hover == b.id + "/select")
 			_text(x + 10, 52, b.id + (" / PRIMARY" if i == 0 else " / BACKUP"), 14)
 			var live: bool = readings.buses[b.bus].energized
-			_contact(x + 112, 77, b.connected, live, live and b.connected, b.id, 132, b.get("commanded_closed", b.connected))
+			var mismatch: bool = b.get("position_mismatch", false)
+		var diagnosed: bool = b.get("service_condition", "") == "WELD REPORTED"
+		_contact(x + 112, 77, b.connected, live, live and b.connected, b.id, 132, b.get("commanded_closed", b.connected), mismatch or diagnosed)
 			if b.ac_charge_kw > 0.000001:
 				_arrow(Vector2(x + 148, 68), Vector2.RIGHT, accent)
 			elif b.discharge_kw > 0.000001:
 				_arrow(Vector2(x + 76, 68), Vector2.LEFT, accent)
 			_center(x + 112, 100, "BUS %s / %s / %s" % [b.bus, "CL" if b.connected else "OP", "LIVE" if live else "DEAD"], 11, accent if live else dim)
-			_center(x + 112, 121, b.status, 12)
+			_center(x + 112, 121, b.status + (" / MISMATCH" if mismatch else (" / WELD" if diagnosed else "")), 11 if mismatch or diagnosed else 12, warn if mismatch or diagnosed else ink)
 			_meter(Rect2(x + 12, 136, 201, 40), b.soc, b.reserve_pct / 100.0, b.target_pct / 100.0)
 			_text(x + 12, 199, "%.1f%%" % (b.soc * 100.0), 22)
 			_text(x + 12, 218, "%.2f / %.0f kWh" % [b.stored_kwh, b.capacity_kwh], 13)

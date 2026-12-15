@@ -2130,7 +2130,7 @@ func _test_weld_tie_debug() -> void:
 		_click_schematic(overview, Vector2(480, 157))
 		check(model.readings().tie.closed and model.tie_position_mismatch(), "Normal direct OPEN discovers failed position")
 		check(initial_signature != overview._static_signature(model.readings()), "Mismatch invalidates schematic visual signature")
-		var effect = overview._tie_fault_effect
+		var effect = overview._contact_fault_effects.get("BT-01")
 		check(is_instance_valid(effect) and effect.is_processing(), "Observed mismatch enables retained fault animation")
 		if is_instance_valid(effect):
 			var saved: Dictionary = session.state.export_state()
@@ -2177,7 +2177,7 @@ func _test_weld_tie_debug() -> void:
 			app._dispatch(7)
 			await process_frame
 		overview = app._electrical_overview
-		check(is_instance_valid(overview._tie_fault_effect) and overview._tie_fault_effect.is_processing(), "Faulted overview reentry reconstructs retained mismatch layer")
+		check(is_instance_valid(overview._contact_fault_effects.get("BT-01")) and overview._contact_fault_effects.get("BT-01").is_processing(), "Faulted overview reentry reconstructs retained mismatch layer")
 		app._set_maintenance_mode(true)
 		_click_schematic(overview, Vector2(480, 157))
 		var details: Dictionary = overview._maintenance._details
@@ -2286,7 +2286,7 @@ func _test_weld_tie_debug() -> void:
 			app._dispatch(1)
 			await process_frame
 			overview = app._electrical_overview
-			check(is_instance_valid(overview._tie_fault_effect) and overview._tie_fault_effect.is_processing(), "Repair in flight retains fault animation after reentry")
+			check(is_instance_valid(overview._contact_fault_effects.get("BT-01")) and overview._contact_fault_effects.get("BT-01").is_processing(), "Repair in flight retains fault animation after reentry")
 			app._set_maintenance_mode(true)
 			_click_schematic(overview, Vector2(480, 157))
 			overlay = overview._maintenance
@@ -2297,7 +2297,7 @@ func _test_weld_tie_debug() -> void:
 			check(overlay._details.faults.size() == 1 and overlay._details.faults[0].status == "VERIFICATION REQUIRED" and overlay._details.faults[0].role == "unknown", "Post-repair verification is neutral rather than an active fault")
 			app._dispatch(7)
 			app._dispatch(7)
-			check(is_instance_valid(overview._tie_fault_effect) and not overview._tie_fault_effect.visible and not overview._tie_fault_effect.is_processing(), "Repair stops and hides animation without a further command")
+			check(is_instance_valid(overview._contact_fault_effects.get("BT-01")) and not overview._contact_fault_effects.get("BT-01").visible and not overview._contact_fault_effects.get("BT-01").is_processing(), "Repair stops and hides animation without a further command")
 			_click_schematic(overview, Vector2(480, 157))
 			check(model.readings().tie.closed and not model.tie_position_mismatch(), "Normal direct CLOSE succeeds after repair")
 			session.advance(30.0)
@@ -2336,8 +2336,8 @@ func _test_weld_pv_debug() -> void:
 		var initial: Array = overview._static_signature(model.readings())
 		_click_schematic(overview, point)
 		check(model.contact_position_mismatch(target) and model.readings().panels[0].connected and overview._command_result.contains("POSITION MISMATCH") and initial != overview._static_signature(model.readings()), "PV OPEN retains actual closed contact and reports observed mismatch")
-		var effect = overview._pv_fault_effect
-		check(is_instance_valid(effect) and effect.is_processing() and not is_instance_valid(overview._tie_fault_effect), "PV mismatch creates only its own retained effect")
+		var effect = overview._contact_fault_effects.get("PV-01")
+		check(is_instance_valid(effect) and effect.is_processing() and not is_instance_valid(overview._contact_fault_effects.get("BT-01")), "PV mismatch creates only its own retained effect")
 		if is_instance_valid(effect):
 			check(effect.blade_origin == Vector2(398, 332) and effect.closed_end == Vector2(0, 10) and effect.open_end == Vector2(7, 10) and effect.caption_center == Vector2(398, 413), "PV effect aligns to vertical DC contact and caption")
 			var saved: Dictionary = session.state.export_state()
@@ -2399,7 +2399,7 @@ func _test_weld_pv_debug() -> void:
 		check(app.page == "electrical" and app._maintenance_mode and app._electrical_overview._maintenance.selected_target == target and session.state.export_state() == before, "PV contact alert opens its maintenance popup without mutation")
 		if app.page == "electrical" and app._maintenance_mode:
 			overview = app._electrical_overview
-			check(is_instance_valid(overview._pv_fault_effect) and overview._pv_fault_effect.is_processing(), "Reentered schematic retains PV mismatch effect beneath maintenance")
+			check(is_instance_valid(overview._contact_fault_effects.get("PV-01")) and overview._contact_fault_effects.get("PV-01").is_processing(), "Reentered schematic retains PV mismatch effect beneath maintenance")
 			var overlay = app._electrical_overview._maintenance
 			if overlay.selected_target == target:
 				check(overlay._details.rows.has(["POSITION FEEDBACK", "MISMATCH"]) and overlay.action_available("INSPECT", target) and not overlay.action_available("REPAIR", target) and overlay._details.faults[0].name == "POSITION MISMATCH", "PV maintenance exposes inference but not latent diagnosis")
@@ -2418,7 +2418,7 @@ func _test_weld_pv_debug() -> void:
 				if session.state.material_status_for(target) == State.MaterialOrder.CARRIED:
 					session.advance(40.0)
 					check(overlay._details.condition == "VERIFY AFTER REPAIR" and not model.readings().panels[0].connected and not model.contact_position_mismatch(target), "PV repair restores outstanding OPEN and neutral verification state")
-					check(is_instance_valid(overview._pv_fault_effect) and not overview._pv_fault_effect.visible and not overview._pv_fault_effect.is_processing(), "PV repair hides and suspends the effect")
+					check(is_instance_valid(overview._contact_fault_effects.get("PV-01")) and not overview._contact_fault_effects.get("PV-01").visible and not overview._contact_fault_effects.get("PV-01").is_processing(), "PV repair hides and suspends the effect")
 					check(not session.state.alerts.readings().any(func(item: Dictionary) -> bool: return item.key == alert_key), "Received PV repair clears contact caution")
 	app.queue_free()
 	await process_frame
@@ -2505,6 +2505,36 @@ func _test_expanded_contact_commands() -> void:
 		check(model.contact_position_mismatch(target), "Restored overview binding does not revive held press: " + target)
 		_click_schematic(overview, point)
 		check(not model.contact_position_mismatch(target) and model.contact_fault_occurrence(target) > 0, "Overview CLOSE withdraws command without repair: " + target)
+	# Full density: all effects are independently retained and only active
+	# mismatches process. A frame-step does not change model or static lists.
+	for target in State.Electrical.CONTACT_TARGETS:
+		session.electrical_command("open", target.get_slice("/", 0))
+	await process_frame
+	check(overview._contact_fault_effects.size() == 14, "All fourteen contact effects retained by equipment identity")
+	var saved: Dictionary = session.state.export_state()
+	var geometry: Array = overview._geometry_commands
+	var motion: Array = overview._motion_key
+	for target in State.Electrical.CONTACT_TARGETS:
+		var parent: String = target.get_slice("/", 0)
+		var effect = overview._contact_fault_effects.get(parent)
+		check(is_instance_valid(effect) and effect.is_processing(), "Simultaneous mismatch active: " + parent)
+		if not is_instance_valid(effect):
+			continue
+		effect.phase = 0.0
+		effect._update_pose()
+		effect._process(0.5)
+		check(effect._open_blade.visible and not effect._closed_blade.visible, "Independent retained open pose: " + parent)
+	check(session.state.export_state() == saved and is_same(geometry, overview._geometry_commands) and overview._motion_key == motion, "Full mismatch density animation preserves physical model and retained static and flow data")
+	overview.hide()
+	for effect in overview._contact_fault_effects.values():
+		check(not effect.is_processing(), "Hidden contact effect suspends")
+	overview.show()
+	session.electrical_command("close", "PV-02")
+	check(not overview._contact_fault_effects["PV-02"].is_processing() and overview._contact_fault_effects["PV-03"].is_processing(), "One resolved mismatch leaves adjacent effect active")
+	for target in State.Electrical.CONTACT_TARGETS:
+		session.electrical_command("close", target.get_slice("/", 0))
+	for effect in overview._contact_fault_effects.values():
+		check(not effect.visible and not effect.is_processing(), "Resolved contact effect is dormant")
 	# Exercise generator native operation button through the real controller.
 	app._open_electrical_target("GT-01")
 	await process_frame
@@ -2513,6 +2543,7 @@ func _test_expanded_contact_commands() -> void:
 	controls._operation_buttons[3].button_down.emit()
 	controls._operation_buttons[3].pressed.emit()
 	check(model.contact_position_mismatch(generator) and controls.command_slots()[3].action == "close", "Generator detail reverses retained command")
+	check(controls._status.text.contains("POS MISMATCH") and controls._detail.text.contains("CMD OP"), "Generator detail distinguishes actual and commanded position")
 	controls._operation_buttons[3].button_down.emit()
 	session.electrical_command("close", "GT-01")
 	session.electrical_command("open", "GT-01")
@@ -2561,6 +2592,21 @@ func _test_expanded_contact_commands() -> void:
 	check(model.contact_position_mismatch(feeder), "Distribution rejects revived held contact")
 	_click_schematic(dist, Vector2(158, 159))
 	check(not model.contact_position_mismatch(feeder) and model.readings().feeders[0].connected and not dist.command_slots().has(6), "Feeder CLOSE withdraws command without enabling transfer")
+	# A repaired neighbor may transfer while another welded feeder is
+	# still mismatched. Its retained effect must follow the actual new slot.
+	app._dispatch(1)
+	await process_frame
+	overview = app._electrical_overview
+	session.electrical_command("open", "FDR-03")
+	var shifted = overview._contact_fault_effects.get("FDR-03")
+	check(is_instance_valid(shifted), "Feeder mismatch has retained effect on reentry")
+	if is_instance_valid(shifted):
+		var prior: Vector2 = shifted.blade_origin
+		var prior_phase: float = shifted.phase
+		check(model.complete_contact_replacement(feeder, model.contact_fault_occurrence(feeder)), "Fixture restores neighbor contact")
+		session.electrical_command("open", "FDR-01")
+		var moved: Dictionary = session.electrical_command("bus_b" if before_bus == "A" else "bus_a", "FDR-01")
+		check(moved.accepted and shifted == overview._contact_fault_effects.get("FDR-03") and shifted.blade_origin.x != prior.x and shifted._open_blade.position == shifted.blade_origin and shifted._message.position == shifted.caption_center and shifted.phase == prior_phase and shifted.is_processing(), "Feeder slot transfer relocates active effect without resetting phase")
 	app.queue_free()
 	await process_frame
 

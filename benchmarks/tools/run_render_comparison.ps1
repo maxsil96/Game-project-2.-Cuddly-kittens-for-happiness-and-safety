@@ -677,7 +677,7 @@ function Assert-RetainedProductionReport($Report,[string]$Revision) {
         Assert-RetainedCoverage $p.coverage
     }
     $p = $d.production_parity[2]
-    if ($p.mode -ne 'lifecycle' -or -not $p.switches -or -not $p.unsafe_fallback -or -not $p.recovered -or -not $p.native_restored -or -not $p.image_present) { throw 'Production fallback receipt rejected.' }
+    if ($p.mode -ne 'lifecycle' -or -not $p.switches -or -not $p.unsafe_fallback -or -not $p.recovered -or -not $p.native_restored -or -not $p.image_present -or -not $p.palette_restored -or $p.palette_delta -lt 0 -or $p.palette_delta -gt 1) { throw 'Production fallback/palette receipt rejected.' }
     Assert-RetainedCoverage $p.coverage
     for ($i=0; $i -lt 4; $i++) {
         $n = $d.production_navigation[$i]; $mode = if ($i -lt 2) {'A'} else {'C'}

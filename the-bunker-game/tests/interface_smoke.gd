@@ -36,6 +36,7 @@ const Profiler = preload("res://simulation/debug/simulation_profiler.gd")
 const ProfileWorkloads = preload("res://simulation/debug/profile_workloads.gd")
 const SharedGraphicsCompare = preload("res://tests/shared_graphics_compare.gd")
 const RetainedBacking = preload("res://ui/instrumentation/retained_backing.gd")
+const ProductionBackingFixture = preload("res://tests/comms_backing_production.gd")
 const GraphicsIsolation = preload("res://simulation/debug/graphics_isolation.gd")
 const ProfileReport = preload("res://simulation/debug/profile_report.gd")
 const Overview = preload("res://ui/station_overview.gd")
@@ -83,6 +84,12 @@ func _check_no_hover_tooltip_sources() -> void:
 
 func _run() -> void:
 	await _test_retained_backing_lifecycle()
+	var production_plan := ProductionBackingFixture.plan()
+	check(production_plan.size() == 12, "Production backing fixture covers twelve free-running treatments")
+	for i in range(production_plan.size()/2):
+		var first: Dictionary = production_plan[i]
+		var last: Dictionary = production_plan[production_plan.size()-1-i]
+		check(first.mode == last.mode and first.rate == last.rate and first.workload == last.workload and first.repeat == 1 and last.repeat == 2, "Production backing plan reverses matched treatments")
 	check(SatCompactBakeDiagnostic.CONTEXTS.size() == 6, "SAT compact generation and verification diagnostic compiles with six real contexts")
 	check(SatStaticBakeDiagnostic.CONTEXTS.size() == 6 and SatStaticProfile.ROLES.size() == 7 and SatStaticProfile.GROUPS.size() == 3, "SAT static generation and verification compile; seven regions and three independent native owners")
 	var detail_regions := 0

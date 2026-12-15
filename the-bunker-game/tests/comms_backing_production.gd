@@ -304,6 +304,7 @@ func parity(mode: String) -> String:
 	issue = await _ready(mode)
 	if not issue.is_empty():
 		return issue
+	await _frames(3)
 	var selection_settled: Image = host._backing_read_root()
 	var selection_updates: int = _status().get("confirmed",0)-select_before.get("confirmed",0)
 	if cached and selection_updates != 1:
@@ -315,14 +316,22 @@ func parity(mode: String) -> String:
 	var outcome: Dictionary = session.satellite_command("heater","SAT-01","OFF")
 	if not outcome.accepted:
 		return "Actual heater command rejected: "+str(outcome)
+	# refresh_live may re-enable animation after a publication; hold the
+	# same real traffic pose in both untimed graphical references.
+	view.set_process(false)
+	view._traffic_age = 0.35
+	view._animate_traffic()
 	await RenderingServer.frame_post_draw
 	var command_us := Time.get_ticks_usec()-started
 	var command_first: Image = host._backing_read_root()
 	issue = await _ready(mode)
 	if not issue.is_empty():
 		return issue
+	await _frames(3)
 	var command_settled: Image = host._backing_read_root()
 	var command_updates: int = _status().get("confirmed",0)-command_before.get("confirmed",0)
+	if host._backing_delta(second,selection_first) <= 1 or host._backing_delta(selection_settled,command_first) <= 1:
+		return "Actual selection/command did not change visible image"
 	var images := {"selection_first":selection_first,"selection_settled":selection_settled,"command_first":command_first,"command_settled":command_settled}
 	for key in images:
 		if images[key] == null:
@@ -418,6 +427,38 @@ func lifecycle(mode: String) -> String:
 		await _frames(3)
 		if not host._production_coverage("communications").valid:
 			return "P failed to restore production coverage"
+		# Actual application palette rebuild using session-local fixture
+		# preferences (do not write the owner's saved settings).
+		stage = "palette transition"
+		var before_palette: String = app.preferences.palette
+		app.preferences.palette = "phosphor"
+		app._render()
+		app.station_session.set_config_paused(true)
+		issue = await _ready("C")
+		if not issue.is_empty():
+			return issue
+		await _frames(3)
+		var other_cached: Image = host._backing_read_root()
+		app._set_debug_retained_backing(false)
+		await _frames(3)
+		var other_native: Image = host._backing_read_root()
+		var palette_delta: int = host._backing_delta(other_native,other_cached)
+		if palette_delta > 1 or not host._production_coverage("communications").valid:
+			return "Alternate palette backing/coverage rejected"
+		app._set_debug_retained_backing(true)
+		issue = await _ready("C")
+		if not issue.is_empty():
+			return issue
+		app.preferences.palette = before_palette
+		app._render()
+		app.station_session.set_config_paused(true)
+		issue = await _ready("C")
+		if not issue.is_empty():
+			return issue
+		await _frames(3)
+		if not host._production_coverage("communications").valid:
+			return "Amber bank restoration rejected"
+		stage = "unsafe composition fallback"
 		# Unsafe topology is intentionally introduced outside timing.
 		var earlier := ColorRect.new()
 		earlier.color = Color.TRANSPARENT
@@ -436,7 +477,7 @@ func lifecycle(mode: String) -> String:
 		app._set_debug_retained_backing(false)
 		await _frames(3)
 		var restored: Image = host._backing_read_root()
-		receipts.append({"mode":"lifecycle","switches":true,"unsafe_fallback":true,"recovered":true,"native_restored":not _status().attached and host.get_window().canvas_cull_mask == root_mask,"coverage":host._production_coverage("communications"),"image_present":restored != null})
+		receipts.append({"mode":"lifecycle","switches":true,"unsafe_fallback":true,"recovered":true,"native_restored":not _status().attached and host.get_window().canvas_cull_mask == root_mask,"coverage":host._production_coverage("communications"),"image_present":restored != null,"palette_delta":palette_delta,"palette_restored":app.preferences.palette == "amber"})
 	release()
 	return ""
 

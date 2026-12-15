@@ -1,0 +1,140 @@
+extends Node
+## Opt-in COMMS presentation policy. The generic helper owns the one target.
+## No alternative painter, input handler or simulation state.
+const Backing = preload("res://ui/instrumentation/retained_backing.gd")
+var _app: Control
+var _view: Control
+var _shell: Control
+var _bake: Node
+var _helper: Backing
+var _requested := false
+var _epoch := 0
+var _waiting := false
+var _post_callback := Callable()
+var _connections: Array[Array] = []
+var _reason := "native"
+var _attempts := 0
+
+func configure(app: Control) -> void:
+	_app = app
+	_helper = Backing.new()
+	add_child(_helper)
+
+static func target_supported(window: Window) -> bool:
+	return DisplayServer.get_name() != "headless" and not Engine.is_embedded_in_editor() and RenderingServer.get_current_rendering_method() == "gl_compatibility" and RenderingServer.get_current_rendering_driver_name() == "opengl3_angle" and window.size == Vector2i(1366,768) and window.mode in [Window.MODE_FULLSCREEN,Window.MODE_EXCLUSIVE_FULLSCREEN]
+
+func set_requested(enabled: bool) -> void:
+	_requested = enabled
+	if not enabled:
+		_suspend("disabled")
+	else:
+		_schedule()
+
+func _connect(event: Signal, callback: Callable) -> void:
+	event.connect(callback)
+	_connections.append([event,callback])
+
+func bind_view(view: Control, shell: Control, bake: Node) -> void:
+	unbind_view()
+	_view = view
+	_shell = shell
+	_bake = bake
+	_connect(view.backing_paint_changed,_paint_changed)
+	_connect(view.backing_structure_changing,_structure_changing)
+	_connect(shell.backing_paint_changed,_paint_changed)
+	_connect(shell.backing_structure_changing,_structure_changing)
+	_connect(view.visibility_changed,_structure_visibility)
+	_connect(view.tree_exiting,unbind_view)
+	_connect(view.get_window().size_changed,_window_changed)
+	_schedule()
+
+func unbind_view() -> void:
+	_suspend("page departure")
+	for pair in _connections:
+		var event: Signal = pair[0]
+		var callback: Callable = pair[1]
+		if not event.is_null() and event.is_connected(callback):
+			event.disconnect(callback)
+	_connections.clear()
+	_view = null
+	_shell = null
+	_bake = null
+
+func _eligible() -> bool:
+	return _requested and is_instance_valid(_app) and _app.is_inside_tree() and is_instance_valid(_view) and _view.is_inside_tree() and _view.is_visible_in_tree() and is_instance_valid(_shell) and _app.page == "communications" and _app._communications == _view and _view.authored_radios and _app._graphics_isolation == null and _app._profile_capture == null and not _app._profile_benchmark.running and target_supported(_app.get_window())
+
+# Pure readiness. Pending foreground matrix updates are independent; the
+# bank controller's deferred source swaps and body/layout commits are not.
+func _ready_to_capture() -> bool:
+	return _eligible() and not _shell._fascia_layout_pending and not _shell._baked_refresh_pending and not _view._bank_refresh_pending and _view._static_capture_group.is_empty() and (not is_instance_valid(_bake) or not _bake._pending)
+
+func _cancel_wait() -> void:
+	_epoch += 1
+	_waiting = false
+	if _post_callback.is_valid() and RenderingServer.frame_post_draw.is_connected(_post_callback):
+		RenderingServer.frame_post_draw.disconnect(_post_callback)
+	_post_callback = Callable()
+
+func _suspend(reason: String) -> void:
+	_cancel_wait()
+	if is_instance_valid(_helper):
+		_helper.release(reason)
+	_reason = reason
+
+func _schedule() -> void:
+	if _waiting or not _eligible() or _helper.status().attached:
+		return
+	_waiting = true
+	_post_callback = _native_frame.bind(_epoch)
+	RenderingServer.frame_post_draw.connect(_post_callback,CONNECT_ONE_SHOT)
+
+func _native_frame(epoch: int) -> void:
+	if epoch == _epoch:
+		_post_callback = Callable()
+		_try_attach.call_deferred(epoch)
+
+func _try_attach(epoch: int) -> void:
+	if epoch != _epoch:
+		return
+	_waiting = false
+	if not _eligible():
+		return
+	if not _ready_to_capture():
+		_schedule()
+		return
+	# Wait until the helper's queued teardown has actually left the tree.
+	for item in _app.get_window().get_children():
+		if item.is_queued_for_deletion():
+			_schedule()
+			return
+	var roots: Array[CanvasItem] = [_shell._background,_shell.fascia,_view._body_canvas]
+	_attempts += 1
+	var problem := _helper.attach(_app.get_window(),_shell,roots,_ready_to_capture)
+	_reason = "attached" if problem.is_empty() else problem
+	# Do not spin on structural failures. A new explicit layout/skin event,
+	# re-entry or the user's diagnostic toggle can rearm the path.
+
+func _paint_changed(reason: String) -> void:
+	if is_instance_valid(_helper):
+		_helper.invalidate(reason)
+
+func _structure_changing(reason: String) -> void:
+	_suspend(reason)
+	_schedule()
+
+func _structure_visibility() -> void:
+	_structure_changing("view visibility")
+
+func _window_changed() -> void:
+	_structure_changing("window geometry")
+
+func status() -> Dictionary:
+	var result := _helper.status() if is_instance_valid(_helper) else {}
+	result["requested"] = _requested
+	result["waiting"] = _waiting
+	result["attempts"] = _attempts
+	result["policy_reason"] = _reason
+	return result
+
+func _exit_tree() -> void:
+	unbind_view()

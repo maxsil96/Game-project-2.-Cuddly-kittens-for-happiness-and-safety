@@ -265,6 +265,7 @@ func _run() -> void:
 	await _test_electrical_maintenance()
 	await _test_weld_tie_debug()
 	await _test_weld_pv_debug()
+	await _test_switchgear_debug_scenarios()
 	await _test_expanded_contact_commands()
 	await _test_weather_debug()
 	await _test_maintenance_resize()
@@ -2467,7 +2468,50 @@ func _test_maintenance_resize() -> void:
 	probe.queue_free()
 	await process_frame
 
-# Fixture-only admission for the twelve not yet commissioned in DEBUG.
+# Real CONFIG button launch; use fresh stations for each independent preset.
+func _test_switchgear_debug_scenarios() -> void:
+	for random_subset in [false, true]:
+		var app = Scene.instantiate()
+		app.station_session = Session.new(TimingFixture.new())
+		root.add_child(app)
+		app.station_session.set_physics_process(false)
+		await process_frame
+		var session = app.station_session
+		var state: State = session.state
+		var model = state.electrical
+		var before: Dictionary = state.export_state()
+		var now: int = state.scenario_seconds()
+		check(session.debug_weld_switchgear(random_subset).is_empty() and state.export_state() == before, "Bulk fault admission rejects unpaused mutation")
+		app._dispatch(6)
+		check(_press_config_button(app, "DEBUG") and _press_config_button(app, "ELECTRICAL"), "Navigate to paused switchgear debug category")
+		check(state.export_state() == before, "Debug menu navigation does not inject faults")
+		var caption := "WELD + OPEN RANDOM" if random_subset else "WELD + OPEN ALL"
+		check(_press_config_button(app, caption), "Launch real switchgear debug scenario: " + caption)
+		await process_frame
+		check(app.page == "electrical" and not session.is_config_paused() and state.scenario_seconds() == now, "Bulk scenario returns to Electrical without elapsed simulation")
+		var count := 0
+		var alerts: Array = state.alerts.readings().filter(func(item: Dictionary) -> bool: return String(item.key).ends_with("/CONTACT_FAULT"))
+		for target in State.Electrical.CONTACT_TARGETS:
+			var faulted: bool = model.contact_fault_occurrence(target) > 0
+			count += int(faulted)
+			check(model.contact_position_mismatch(target) == faulted, "Batch exposes only selected physical contacts / " + target)
+			check(model.service_evidence(target).last.is_empty() and not state.equipment_service_reading(target).actions.REPAIR.available, "Batch fabricates neither diagnosis nor repair authorization / " + target)
+			if faulted:
+				check(model.contact_fault_occurrence(target) == 1 and alerts.any(func(item: Dictionary) -> bool: return item.destination.equipment == target), "Batch produces one independent fault/caution / " + target)
+			else:
+				check(model.export_state().contacts[target] == before.electrical.contacts[target], "Unselected contact state preserved / " + target)
+		check((count >= 1 and count <= 13) if random_subset else count == 14, "Batch selects requested contact density")
+		check(alerts.size() == count and app._electrical_overview._contact_fault_effects.size() == count, "Exact mismatch count reaches alerts and retained effects")
+		var saved: Dictionary = state.export_state()
+		var restored := State.new(TimingFixture.new())
+		check(restored.restore_candidate(saved).is_empty() and restored.export_state() == saved, "Batch scenario restores exact physical and observed state")
+		if not random_subset:
+			session.set_config_paused(true)
+			check(session.debug_weld_switchgear(false).is_empty() and session.debug_weld_switchgear(true).is_empty() and state.export_state() == saved, "Already faulted catalogue does not renew occurrences")
+		app.queue_free()
+		await process_frame
+
+# Exercise every command independently of the bulk debug scenarios.
 func _test_expanded_contact_commands() -> void:
 	var app = Scene.instantiate()
 	app.station_session = Session.new(TimingFixture.new())

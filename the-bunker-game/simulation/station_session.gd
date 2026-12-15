@@ -155,6 +155,50 @@ func debug_weld_contact(target: String) -> bool:
 	_publish_readings()
 	return true
 
+# Developer density scenarios. The local random generator is intentionally
+# separate from scenario generation; only the resulting physical state is saved.
+# All selects every installed contact (including latent existing welds).
+# Random selects a nonempty proper subset of the full catalogue, without
+# replacement, among contacts which have no active weld.
+func debug_weld_switchgear(random_subset: bool) -> Array[String]:
+	var changed: Array[String] = []
+	if not _config_paused or state.profiler != null:
+		return changed
+	var electrical := state.electrical
+	var targets: Array[String] = []
+	for target in StationState.Electrical.CONTACT_TARGETS:
+		if not random_subset or electrical.contact_fault_occurrence(target) == 0:
+			targets.append(target)
+	if targets.is_empty():
+		return changed
+	if random_subset:
+		var rng := RandomNumberGenerator.new()
+		rng.randomize()
+		var count := rng.randi_range(1, mini(targets.size(), StationState.Electrical.CONTACT_TARGETS.size() - 1))
+		# Partial Fisher-Yates: no duplicates, uniform subset for each count.
+		for i in range(count):
+			var pick := rng.randi_range(i, targets.size() - 1)
+			var prior: String = targets[i]
+			targets[i] = targets[pick]
+			targets[pick] = prior
+		targets.resize(count)
+	for target in targets:
+		if electrical.contact_fault_occurrence(target) == 0:
+			if not electrical.weld_contact_for_scenario(target, true):
+				continue
+		elif electrical.contact_position_mismatch(target):
+			continue
+		# Expose the symptom by issuing OPEN, not by manufacturing evidence.
+		if target == StationState.Electrical.TIE_SERVICE_TARGET:
+			electrical.set_tie_closed(false)
+		else:
+			electrical.set_connected(target.get_slice("/", 0), false)
+		changed.append(target)
+	if not changed.is_empty():
+		state.refresh_communications_power()
+		_publish_readings()
+	return changed
+
 # Explicit paused developer command; no fictional receipt in normal play.
 func load_archive_narrative_preview() -> int:
 	if not _config_paused:

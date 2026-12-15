@@ -11,6 +11,7 @@ param(
     [switch]$CompareRenderThreads,
     [ValidateSet('Quick','Standard','Full','Data','Comms','Network','NetworkQuick','NetworkProfile','Software')][string]$SharedTier,
     [switch]$ReverseSharedOrder,
+    [switch]$ProductionComms,
     [switch]$BakedCandidate,
     [ValidateRange(60,600)][int]$RunTimeoutSeconds = 120,
     [ValidateRange(60,1800)][int]$ImportTimeoutSeconds = 600
@@ -21,6 +22,7 @@ if ($SharedTier -and ($CompareBackends -or $CompareRenderThreads)) { throw 'Shar
 if ($ReverseSharedOrder -and -not $SharedTier) { throw 'ReverseSharedOrder requires SharedTier.' }
 if ($BakedCandidate -and -not $SharedTier) { throw 'BakedCandidate requires SharedTier.' }
 $commsSingle = $SharedTier -in @('Comms','Network','NetworkQuick','NetworkProfile') -and -not $PSBoundParameters.ContainsKey('BaselineRef')
+if ($ProductionComms -and ($SharedTier -ne 'Comms' -or -not $commsSingle)) { throw 'ProductionComms requires single-revision SharedTier Comms (no BaselineRef).' }
 if ($commsSingle -and $ReverseSharedOrder) { throw 'ReverseSharedOrder requires a COMMS baseline.' }
 if ($SharedTier) {
     if ($SharedTier -in @('Data','Comms','Network','NetworkQuick','NetworkProfile','Software') -and $BakedCandidate) { throw 'Data and Comms request production baked shell on both revisions; do not use BakedCandidate.' }
@@ -88,7 +90,7 @@ $runId = [DateTime]::UtcNow.ToString('yyyyMMddTHHmmssfffZ') + '-' + $PID
 $tempRoot = Join-Path ([IO.Path]::GetTempPath()) "meridian-render-$runId"
 $outputDir = Join-Path $repoRoot 'benchmarks\results'
 $scene = if ($SharedTier) { 'res://tests/shared_graphics_compare.tscn' } else { 'res://tests/comms_etw_capture.tscn' }
-$expectedProtocol = if ($SharedTier) { 'shared-shell-compare-v1' } else { 'comms-etw-frozen-v1' }
+$expectedProtocol = if ($ProductionComms) { 'comms-production-screen-v1' } elseif ($SharedTier) { 'shared-shell-compare-v1' } else { 'comms-etw-frozen-v1' }
 $sharedFixtureHashes = [ordered]@{}
 $worktrees = [System.Collections.Generic.List[string]]::new()
 $results = [System.Collections.Generic.List[object]]::new()
@@ -317,7 +319,7 @@ function Assert-SharedReport($Report,[string]$Revision,[string]$Tier,[string]$Sk
     $plan = @(Get-SharedPlan $Tier)
     $sample = switch ($Tier) { Quick { 3000000 } Standard { 5000000 } Full { 10000000 } Data { 5000000 } Comms { 4000000 } Network { 5000000 } NetworkQuick { 5000000 } NetworkProfile { 10000000 } Software { 8000000 } }
     $warmup = if ($Tier -eq 'Full') { 2000000 } else { 1000000 }
-    if ($d.protocol -ne 'shared-shell-compare-v1' -or $d.shared_tier -ne $Tier.ToLowerInvariant() -or
+    if ($d.protocol -ne $expectedProtocol -or $d.shared_tier -ne $Tier.ToLowerInvariant() -or
         $d.revision -ne $Revision -or $d.interrupted -or $d.error -or $d.max_fps -ne 0 -or $d.vsync_actual -ne 0 -or $d.embedded -or
         $d.fixture.sample_us -ne $sample -or $d.fixture.warmup_us -ne $warmup -or $d.fixture.case_count -ne $plan.Count -or @($d.comparisons).Count -ne $plan.Count) {
         throw "Unexpected shared-shell report/fixture: $($Report.file)"
@@ -382,6 +384,13 @@ function Assert-SharedReport($Report,[string]$Revision,[string]$Tier,[string]$Sk
             $expectedViewer = if ($p.page -eq 'data_reader') { $expectedSelection } else { '' }
             if ($context.archive_records -ne 35 -or $context.generated -ne 8 -or $context.category -ne $expectedCategory -or $context.library_id -ne $expectedSelection -or $context.viewer_id -ne $expectedViewer) {
                 throw "Incorrect DATA context at case $i"
+            }
+        }
+        if ($ProductionComms) {
+            foreach ($coverage in @($r.production_start,$r.production_end)) {
+                if (-not $coverage.valid -or $coverage.shell.baked -ne 12 -or $coverage.shell.total -ne 12) { throw "Production shell coverage mismatch at case $i" }
+                if ($r.page -eq 'communications' -and ($coverage.comms.baked -ne 20 -or $coverage.comms.total -ne 20 -or -not $coverage.compact.valid)) { throw "Production COMMS coverage mismatch at case $i" }
+                if ($r.page -like 'sat_ctrl_*' -and ($coverage.sat.total -le 0 -or $coverage.sat.baked -ne $coverage.sat.total)) { throw "Production SAT coverage mismatch at case $i" }
             }
         }
         if ($Skin) {
@@ -506,6 +515,7 @@ function Run-Case([string]$Label,[string]$Worktree,[string]$Revision,[bool]$Samp
     $launchArgs = if ($Driver) { "--rendering-method gl_compatibility --rendering-driver $Driver $scene" } else { $scene }
     $launchArgs += " -- $(Get-ShellPolicyArgument $Label ([bool]$BakedCandidate) ($SharedTier -in @('Data','Comms','Network','NetworkQuick','NetworkProfile','Software')))"
     if ($SharedTier) { $launchArgs += " --shared-tier=$($SharedTier.ToLowerInvariant())" }
+    if ($ProductionComms) { $launchArgs += " --production-screening --comms-production --sat-production" }
     if ($ThreadMode) {
         if ($Sample -or $Driver -or $ThreadMode -notin @('safe','separate')) { throw 'Invalid G8 case arguments.' }
         $launchArgs = "--verbose --render-thread $ThreadMode $launchArgs"
@@ -741,7 +751,7 @@ try {
     # Export first: cancellation during cleanup must not lose the summary.
     $bundle = @{
         schema=1; protocol=$(if ($SharedTier) { 'windows-shared-shell-v1' } elseif ($CompareRenderThreads) { 'windows-comms-render-threads-v1' } elseif ($CompareBackends) { 'windows-comms-backends-v1' } else { 'windows-comms-sampler-v1' })
-        shared_tier=$SharedTier; shared_fixture_hashes=$sharedFixtureHashes; reverse_shared_order=[bool]$ReverseSharedOrder; baked_candidate=[bool]$BakedCandidate; baked_both=($SharedTier -in @('Data','Comms','Network','NetworkQuick','NetworkProfile','Software')); comms_single=$commsSingle
+        shared_tier=$SharedTier; production_comms=[bool]$ProductionComms; shared_fixture_hashes=$sharedFixtureHashes; reverse_shared_order=[bool]$ReverseSharedOrder; baked_candidate=[bool]$BakedCandidate; baked_both=($SharedTier -in @('Data','Comms','Network','NetworkQuick','NetworkProfile','Software')); comms_single=$commsSingle
         complete=$success; backend_comparison_status=$backendStatus; render_thread_comparison_status=$threadStatus; baseline_revision=$baseline; candidate_revision=$candidate
         requested_sample_seconds=$SampleSeconds; logical_processors=$logical; gpu_counter_class=$gpuClass
         gpu_class_available=($gpuSource -eq 'cim'); gpu_counter_available=$gpuSupported; gpu_counter_source=$gpuSource

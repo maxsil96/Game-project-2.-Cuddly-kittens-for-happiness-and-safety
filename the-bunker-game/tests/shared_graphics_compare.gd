@@ -15,6 +15,7 @@ const TIMING_PROTOCOL := "comms-viewport-cpu-v1"
 const TRACE_PROTOCOL := "comms-etw-frozen-v1"
 const TRACE_SAMPLE_US := 30000000
 const SHARED_PROTOCOL := "shared-shell-compare-v1"
+const COMMS_PRODUCTION_PROTOCOL := "comms-production-screen-v1"
 const QUICK_PAGES := ["home", "communications", "logistics_service"]
 const COMMS_PAGES := ["home", "communications", "equipment", "sat_ctrl_01", "sat_ctrl_02", "hf_link", "vhf_link", "sat_data_01", "sat_data_02", "catalogue", "network", "remote_node"]
 const DATA_PAGES := ["data_dashboard", "data_browser", "data_reader"]
@@ -90,6 +91,8 @@ var _cpu_duplicates := 0
 var _last_drawn_frame := -1
 var _sample_start_unix := 0.0
 var _shared_tier := ""
+var _production_screen := false
+var _production_start: Dictionary = {}
 var _comms_manifest: Dictionary = {}
 var _shell_geometry: Dictionary = {}
 var _data_bake_start: Dictionary = {}
@@ -347,6 +350,11 @@ func _ready() -> void:
 			get_tree().quit(2)
 			return
 		_shared_tier = "comms"
+	_production_screen = OS.get_cmdline_user_args().has("--production-screening")
+	if _production_screen and (_shared_tier != "comms" or comms_static_compare or sat_compact_compare or data_bake_compare):
+		push_error("Production screening requires the ordinary COMMS tier")
+		get_tree().quit(2)
+		return
 	# COMMS and NETWORK use the commissioned playable network.
 	# Preserve all historical legacy fixtures and their empty archives.
 	if _shared_tier in ["comms","network","networkquick","networkprofile"]:
@@ -365,10 +373,10 @@ func _ready() -> void:
 	# Dedicated DATA comparisons explicitly select their treatment per case.
 	app._data_baking_pilot = false
 	app._data_compact_pilot = false
-	app._comms_baking_pilot = not test_mode and not comms_static_compare and _shared_tier == "comms" and OS.get_cmdline_user_args().has("--comms-production")
+	app._comms_baking_pilot = not test_mode and not comms_static_compare and _shared_tier == "comms" and (_production_screen or OS.get_cmdline_user_args().has("--comms-production"))
 	# Preserve explicitly controlled SAT captures; production COMMS screening
 	# opts in via a user argument instead of silently changing old treatments.
-	app._sat_baking_pilot = not test_mode and not sat_compact_compare and not comms_static_compare and _shared_tier == "comms" and OS.get_cmdline_user_args().has("--sat-production")
+	app._sat_baking_pilot = not test_mode and not sat_compact_compare and not comms_static_compare and _shared_tier == "comms" and (_production_screen or OS.get_cmdline_user_args().has("--sat-production"))
 	app.station_session.set_config_paused(true)
 	app.station_session.readings_changed.connect(_published)
 	app.station_session.set_time_rate(1)
@@ -391,7 +399,7 @@ func _ready() -> void:
 	app.preferences.vsync_enabled = false
 	if _shared_tier in ["network","networkquick","networkprofile","software"]:
 		get_viewport().gui_disable_input = true
-	if data_bake_compare or sat_compact_compare or comms_static_compare:
+	if data_bake_compare or sat_compact_compare or comms_static_compare or _production_screen:
 		app.preferences.show_fps = false
 		app._baked_rendering_requested = true
 		app.shell.set_baked_pilot_enabled(true)
@@ -412,6 +420,9 @@ func _ready() -> void:
 		environment["protocol"] = SHARED_PROTOCOL
 		environment["shared_tier"] = _shared_tier
 		environment["process_id"] = OS.get_process_id()
+	if _production_screen:
+		environment["protocol"] = COMMS_PRODUCTION_PROTOCOL
+		environment["shell_policy"] = "production 12/12; COMMS 20/20; SAT eligible production coverage"
 	if diagnostic_mode != 0:
 		environment["process_id"] = OS.get_process_id()
 		environment["timing_note"] = "Viewport CPU elapsed (may include driver waits); delayed completed-frame observations, not exclusive CPU work. GPU timing deliberately not queried: ANGLE unsupported. No CPU/GPU subtraction."
@@ -1023,6 +1034,31 @@ func _sat_compact_coverage(spec: Dictionary) -> Dictionary:
 		result["valid"] = bool(result.valid) and binding_valid and int(detail_status.total) == detail_expected and int(detail_status.baked) == (detail_expected if detail_requested else 0)
 	return result
 
+# Observe the ordinary production controller, never a bank-local test adapter.
+func _production_coverage(page: String) -> Dictionary:
+	var shell: Dictionary = app._baked_rendering_status()
+	var valid: bool = bool(shell.requested) and int(shell.baked) == 12 and int(shell.total) == 12
+	var result := {"valid":valid,"shell":shell}
+	if page == "communications":
+		var view: Control = app._communications
+		if not is_instance_valid(view) or not is_instance_valid(app._comms_bake):
+			result["valid"] = false
+			result["reason"] = "Production COMMS controller missing"
+			return result
+		var comms: Dictionary = app._comms_bake.coverage()
+		var caps := _comms_native_cap_coverage(view,28 if bool(view._coupled()) else 30)
+		result["comms"] = comms
+		result["compact"] = caps
+		result["valid"] = valid and bool(comms.requested) and int(comms.baked) == 20 and int(comms.total) == 20 and bool(caps.valid)
+	elif page.begins_with("sat_ctrl_"):
+		if not is_instance_valid(app._satellite):
+			result["valid"] = false
+			return result
+		var sat: Dictionary = app._satellite.sat_bake_status()
+		result["sat"] = sat
+		result["valid"] = valid and int(sat.total) > 0 and int(sat.baked) == int(sat.total)
+	return result
+
 func _comms_static_coverage(spec: Dictionary) -> Dictionary:
 	var shell_status: Dictionary = app._baked_rendering_status()
 	var view: Control = app._communications
@@ -1267,6 +1303,12 @@ func _process(_delta: float) -> void:
 				environment["failed_coverage"] = _data_bake_start
 				_finish("DATA bake activation mismatch at sample start")
 				return
+		if _production_screen:
+			_production_start = _production_coverage(_cases[index].page)
+			if not bool(_production_start.valid):
+				environment["failed_coverage"] = _production_start
+				_finish("Production bake coverage mismatch at sample start")
+				return
 		_first_second = app.station_session.state.elapsed_seconds()
 		_first_publications = publications
 		if _cases[index].frozen:
@@ -1413,6 +1455,13 @@ func _process(_delta: float) -> void:
 			environment["failed_coverage"] = end_coverage
 			_finish("DATA bake activation mismatch at sample end")
 			return
+	if _production_screen:
+		row["production_start"] = _production_start
+		row["production_end"] = _production_coverage(row.page)
+		if not bool(row.production_end.valid):
+			environment["failed_coverage"] = row.production_end
+			_finish("Production bake coverage mismatch at sample end")
+			return
 	if not _shared_tier.is_empty():
 		row["shell_geometry"] = _shell_geometry
 		row["shell_geometry_end"] = _capture_shell_geometry()
@@ -1484,7 +1533,7 @@ func _show_result(status: String) -> void:
 	# The DATA comparison disables viewport GUI input for the capture.
 	# Restore input after the final report is written. Keep the fixture's
 	# application input disabled, and wait for a fresh Escape after cancel.
-	if data_bake_compare or sat_compact_compare or comms_static_compare:
+	if data_bake_compare or sat_compact_compare or comms_static_compare or _production_screen:
 		get_viewport().gui_disable_input = false
 	_result_visible = true
 	_result_escape_armed = not (Input.is_physical_key_pressed(KEY_ESCAPE) or Input.is_key_pressed(KEY_ESCAPE))

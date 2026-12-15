@@ -56,6 +56,14 @@ jobs:
             echo "::error::Godot reported errors during import"
             exit 1
           fi
+      - name: Production bake inventory
+        shell: bash
+        run: |
+          set -euo pipefail
+          timeout 90s godot --headless --path the-bunker-game --script res://tests/bake_preflight.gd -- --production-inventory 2>&1 | tee "$RUNNER_TEMP/bake-inventory.log"
+          grep -Ex 'BAKE_INVENTORY_RESULT eligible=[0-9]+ total=[0-9]+ unexpected=0 pass=true' "$RUNNER_TEMP/bake-inventory.log"
+          if grep -Eq '(^|[[:space:]])(SCRIPT ERROR|ERROR):' "$RUNNER_TEMP/bake-inventory.log"; then exit 1; fi
+          grep '^BAKE INVENTORY ' "$RUNNER_TEMP/bake-inventory.log" >> "$GITHUB_STEP_SUMMARY"
       - name: Authored ground directory
         shell: bash
         run: |

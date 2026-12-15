@@ -5830,7 +5830,8 @@ func _test_electrical_retained_backing() -> void:
 	issue = helper.attach(root,shell,roots,func() -> bool: return true)
 	check(issue.is_empty(), "Electrical reattach after clip restoration: "+issue)
 	if issue.is_empty():
-		app._dispatch(3)
+		app._dispatch(0)
+		check(app.page == "home", "Electrical departure reaches MAIN")
 		check(not helper.status().attached and root.canvas_cull_mask == mask and not root.has_meta(RetainedBacking.OWNER_META), "Electrical departure restores the only window owner")
 		# Explicit destination, independent of physical slot mappings.
 		app._switch_subsystem("communications")

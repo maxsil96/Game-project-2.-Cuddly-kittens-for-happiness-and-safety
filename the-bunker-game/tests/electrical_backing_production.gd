@@ -45,6 +45,31 @@ func _frames(count: int) -> void:
 func _ready(mode: String) -> String:
 	return await common._ready(mode)
 
+# Shared with headless acceptance: operator commands run unpaused, the
+# developer fault admission runs paused, and timed blocks start paused.
+static func prepare_workload(application, workload: String) -> String:
+	var session = application.station_session
+	session.set_config_paused(true)
+	if workload not in ["healthy1","latent","fault5"]:
+		return "Unknown Electrical workload: "+workload
+	if workload in ["fault5","latent"]:
+		session.set_config_paused(false)
+		if not session.state.electrical.readings().tie.closed:
+			var close: Dictionary = session.electrical_command("close","BT-01")
+			session.set_config_paused(true)
+			if not close.accepted:
+				return "Tie close rejected: "+str(close)
+		session.set_config_paused(true)
+		if not session.debug_weld_tie():
+			return "Latent tie weld rejected while paused"
+		if workload == "fault5":
+			session.set_config_paused(false)
+			application._dispatch_schematic_command("open","BT-01")
+			session.set_config_paused(true)
+	if bool(session.state.electrical.tie_position_mismatch()) != (workload == "fault5"):
+		return "Electrical start fault exposure mismatch"
+	return ""
+
 func _prepare(spec: Dictionary) -> String:
 	release()
 	var session = app.station_session
@@ -55,20 +80,9 @@ func _prepare(spec: Dictionary) -> String:
 	app._switch_subsystem("electrical")
 	if app.page != "electrical":
 		return "Electrical entry rejected"
-	session.set_config_paused(false)
-	if spec.workload in ["fault5","latent"]:
-		if not session.state.electrical.readings().tie.closed:
-			var close: Dictionary = session.electrical_command("close","BT-01")
-			if not close.accepted:
-				return "Tie close rejected: "+str(close)
-		if not session.debug_weld_tie():
-			return "Latent tie weld rejected"
-		if spec.workload == "fault5":
-			# Actual failed operator command, no direct mutation of truth.
-			app._dispatch_schematic_command("open","BT-01")
-	if bool(session.state.electrical.tie_position_mismatch()) != (spec.workload == "fault5"):
-		return "Electrical start fault exposure mismatch"
-	session.set_config_paused(true)
+	issue = prepare_workload(app,str(spec.workload))
+	if not issue.is_empty():
+		return issue
 	await _frames(4)
 	app._set_debug_retained_backing(spec.mode == "C")
 	issue = await _ready(spec.mode)

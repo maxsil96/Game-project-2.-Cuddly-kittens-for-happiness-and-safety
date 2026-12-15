@@ -85,6 +85,7 @@ func _check_no_hover_tooltip_sources() -> void:
 func _run() -> void:
 	await _test_retained_backing_lifecycle()
 	await _test_electrical_retained_backing()
+	await _test_electrical_backing_workload_setup()
 	var production_plan := ProductionBackingFixture.plan()
 	check(production_plan.size() == 12, "Production backing fixture covers twelve free-running treatments")
 	for i in range(production_plan.size()/2):
@@ -5838,6 +5839,48 @@ func _test_electrical_retained_backing() -> void:
 		check(policy._view == app._communications and policy._helper == helper and policy.status().instrument == "communications", "Electrical to COMMS uses the same helper instance")
 	app._set_debug_retained_backing(false)
 	check(not policy.status().requested and policy._view == null and app._baked_rendering_requested == original_bake, "Electrical transfer leaves P independent")
+	app.queue_free()
+	await process_frame
+	await process_frame
+
+# Exercise the exact laptop workload setup (including developer admission)
+# with a fresh commissioned station and the actual Electrical command route.
+func _test_electrical_backing_workload_setup() -> void:
+	var fixture: Script = load("res://tests/electrical_backing_production.gd")
+	if fixture == null or not fixture.can_instantiate():
+		check(false, "P4B workload setup fixture compiles")
+		return
+	var manifest: Dictionary = JSON.parse_string(FileAccess.get_file_as_string("res://simulation/communications/authored_network.json"))
+	var app = Scene.instantiate()
+	app.station_session = Session.new(null, false, manifest)
+	app.station_session.set_physics_process(false)
+	root.add_child(app)
+	await process_frame
+	app.station_session.set_config_paused(true)
+	var initial: Dictionary = app.station_session.state.export_state()
+	var starts: Dictionary = {}
+	for workload in ["healthy1","latent","fault5","fault5"]:
+		var candidate := State.new(null, true, manifest)
+		var restore_error := candidate.restore_candidate(initial)
+		check(restore_error.is_empty() and candidate.export_state() == initial, "P4B fresh commissioned workload restores exactly")
+		if not restore_error.is_empty():
+			break
+		app.station_session.state = candidate
+		app._switch_subsystem("home")
+		app._switch_subsystem("electrical")
+		app.station_session.set_config_paused(true)
+		var issue: String = fixture.prepare_workload(app,workload)
+		check(issue.is_empty() and app.station_session.is_config_paused(), "P4B actual "+workload+" setup: "+issue)
+		await process_frame
+		await process_frame
+		var view: Control = app._electrical_overview
+		var effect = view._contact_fault_effects.get("BT-01")
+		check(candidate.electrical.tie_position_mismatch() == (workload == "fault5") and (is_instance_valid(effect) and effect.visible) == (workload == "fault5"), "P4B real model and visible fault exposure "+workload)
+		check(view._effects._particles.dot_count > 0, "P4B actual flow particles present "+workload)
+		var state: Dictionary = candidate.export_state()
+		if starts.has(workload):
+			check(starts[workload] == state, "P4B repeated fault setup matches authoritative state")
+		starts[workload] = state
 	app.queue_free()
 	await process_frame
 	await process_frame

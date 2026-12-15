@@ -21,6 +21,7 @@ const REPRESENTATION_ORDER := ["A","F","G","S","S","G","F","A"]
 const BACKING_PROTOCOL := "comms-opaque-prefix-v1"
 const ACTIVE_BACKING_PROTOCOL := "comms-active-prefix-v1"
 const NAVIGATION_BACKING_PROTOCOL := "comms-prefix-navigation-v1"
+const PRODUCTION_BACKING_PROTOCOL := "comms-retained-production-v1"
 const BACKING_ORDER := ["A","O","C","R","R","C","O","A"]
 const REPRESENTATION_PARK_BIT := 1 << 19
 const QUICK_PAGES := ["home", "communications", "logistics_service"]
@@ -103,6 +104,8 @@ var _production_start: Dictionary = {}
 var _representation_compare := false
 var _backing_compare := false
 var _active_backing_compare := false
+var _production_backing_compare := false
+var _production_backing
 var _active_backing
 var _backing
 var _representation_active := false
@@ -374,11 +377,12 @@ func _ready() -> void:
 	_representation_compare = OS.get_cmdline_user_args().has("--representation-compare")
 	_backing_compare = OS.get_cmdline_user_args().has("--backing-compare")
 	_active_backing_compare = OS.get_cmdline_user_args().has("--active-backing-compare")
-	if int(_backing_compare)+int(_representation_compare)+int(_active_backing_compare) > 1:
+	_production_backing_compare = OS.get_cmdline_user_args().has("--production-backing-compare")
+	if int(_backing_compare)+int(_representation_compare)+int(_active_backing_compare)+int(_production_backing_compare) > 1:
 		push_error("Choose one research comparison")
 		get_tree().quit(2)
 		return
-	_production_screen = _representation_compare or _backing_compare or _active_backing_compare or OS.get_cmdline_user_args().has("--production-screening")
+	_production_screen = _representation_compare or _backing_compare or _active_backing_compare or _production_backing_compare or OS.get_cmdline_user_args().has("--production-screening")
 	if _production_screen and (_shared_tier != "comms" or comms_static_compare or sat_compact_compare or data_bake_compare):
 		push_error("Production screening requires the ordinary COMMS tier")
 		get_tree().quit(2)
@@ -525,6 +529,9 @@ func _ready() -> void:
 		_show_result("Uncapped / VSync OFF could not be established. Run as a standalone window.")
 		return
 	_start_us = Time.get_ticks_usec()
+	if _production_backing_compare:
+		await _run_production_backing_compare()
+		return
 	if _active_backing_compare:
 		await _run_active_backing_compare()
 		return
@@ -1092,6 +1099,32 @@ func _run_active_backing_compare() -> void:
 		problem = "Incomplete active diagnostic at "+_active_backing.stage
 	environment["active_navigation"] = _active_backing.navigation
 	environment["active_parity"] = _active_backing.receipts
+	_finish(problem)
+
+func _run_production_backing_compare() -> void:
+	_representation_active = true
+	environment["protocol"] = PRODUCTION_BACKING_PROTOCOL
+	environment.fixture["scenario"] = "Actual opt-in COMMS backing; matched initial states; ordinary physics at 1x/5x; A/C/C/A"
+	environment.fixture["case_count"] = 12
+	environment.fixture["sample_us"] = 5000000
+	environment.fixture["warmup_us"] = 0
+	environment.fixture.erase("home_sample_us")
+	environment["timing_note"] = "Five-second free-running station physics blocks; real radio commands on observed seconds; actual exposure recorded, not forced equal end states. Readbacks only in separate parity/lifecycle checks."
+	if get_window().size != Vector2i(1366,768) or app.preferences.palette != "amber" or RenderingServer.get_current_rendering_driver_name() != "opengl3_angle" or get_window().mode not in [Window.MODE_FULLSCREEN,Window.MODE_EXCLUSIVE_FULLSCREEN]:
+		_finish("Production backing comparison requires standalone laptop ANGLE, native fullscreen 1366x768 and amber")
+		return
+	var adapter: Script = load("res://tests/comms_backing_production.gd")
+	if adapter == null:
+		_finish("Production backing diagnostic missing")
+		return
+	_production_backing = adapter.new(self)
+	var outcome: Variant = await _production_backing.run()
+	var problem: String = str(outcome) if outcome is String else "Production diagnostic aborted without a result"
+	environment["production_stage"] = _production_backing.stage
+	environment["production_parity"] = _production_backing.receipts
+	environment["production_navigation"] = _production_backing.navigation
+	if problem.is_empty() and (rows.size() != 12 or _production_backing.receipts.size() != 3 or _production_backing.navigation.size() != 4 or _production_backing.stage != "complete"):
+		problem = "Incomplete production diagnostic at "+_production_backing.stage
 	_finish(problem)
 
 func _compact_frame(frames: int) -> Image:
@@ -1779,6 +1812,8 @@ func _set_viewport_timing(enabled: bool) -> void:
 
 func _exit_tree() -> void:
 	_set_viewport_timing(false)
+	if _production_backing != null:
+		_production_backing.release()
 	if _active_backing != null:
 		_active_backing.release()
 
@@ -2097,6 +2132,9 @@ func _end_network_capture() -> Dictionary:
 	return result
 
 func _finish(reason: String) -> void:
+	if _production_backing != null:
+		_production_backing.release()
+		_production_backing = null
 	if _active_backing != null:
 		_active_backing.release()
 		_active_backing = null

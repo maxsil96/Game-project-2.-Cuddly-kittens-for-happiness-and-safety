@@ -417,7 +417,8 @@ function Assert-RepresentationReport($Report,[string]$Revision) {
     if ($d.protocol -ne 'comms-representation-v1' -or $d.revision -ne $Revision -or
         $d.interrupted -or $d.error -or $d.max_fps -ne 0 -or $d.vsync_actual -ne 0 -or $d.embedded -or
         $d.fps_overlay -or $d.palette -ne 'amber' -or $d.window_size -ne '(1366, 768)' -or
-        $d.rendering_driver -ne 'opengl3_angle' -or $d.rendering_method -ne 'gl_compatibility' -or
+        $d.rendering_driver -ne 'opengl3_angle' -or $d.rendering_method -ne 'gl_compatibility' -or $d.gpu -notmatch 'Direct3D11|D3D11' -or
+        $d.engine -ne '4.7.2-stable (official)' -or
         $d.fixture.sample_us -ne 5000000 -or $d.fixture.warmup_us -ne 1000000 -or
         $d.fixture.case_count -ne $plan.Count -or @($d.comparisons).Count -ne $plan.Count -or @($d.representation_preflight).Count -ne 8) {
         throw "Unexpected or incomplete representation report: $($Report.file). Error: $($d.error)"
@@ -445,8 +446,8 @@ function Assert-RepresentationReport($Report,[string]$Revision) {
             $objects = switch ($mode) { A { $d.reference_counts.objects } F { 1 } default { 1920 } }
             $primitives = switch ($mode) { A { $d.reference_counts.primitives } F { 2 } default { 3840 } }
             if ($pre.counts.draws -ne $draws -or $pre.counts.objects -ne $objects -or $pre.counts.primitives -ne $primitives -or
-                ($mode -ne 'A' -and ($r.canvas_draw_calls_mean -ne $draws -or $r.canvas_draw_calls_max -ne $draws -or
-                $r.canvas_objects_mean -ne $objects -or $r.canvas_primitives_mean -ne $primitives))) {
+                $r.canvas_draw_calls_mean -ne $draws -or $r.canvas_draw_calls_max -ne $draws -or
+                $r.canvas_objects_mean -ne $objects -or $r.canvas_primitives_mean -ne $primitives) {
                 throw "Representation draw/object/primitive counters rejected at case $i"
             }
         } elseif ($r.advanced_seconds -le 0 -or $r.publications -le 0) {
@@ -559,7 +560,7 @@ function Run-Case([string]$Label,[string]$Worktree,[string]$Revision,[bool]$Samp
     $project = Join-Path $Worktree 'the-bunker-game'
     $folder = Join-Path $Worktree 'benchmarks\results'
     $mode = if ($Sample) { 'sampled' } else { 'control' }
-    $backendName = if ($Driver) { $Driver } else { 'default' }
+    $backendName = if ($Representation) { 'opengl3_angle' } elseif ($Driver) { $Driver } else { 'default' }
     Write-Host "Running $Label / $mode / $backendName. Do not change focus until the game closes."
     $launchArgs = if ($Driver) { "--rendering-method gl_compatibility --rendering-driver $Driver $scene" } else { $scene }
     $launchArgs += " -- $(Get-ShellPolicyArgument $Label ([bool]$BakedCandidate) ($SharedTier -in @('Data','Comms','Network','NetworkQuick','NetworkProfile','Software')))"
@@ -610,6 +611,13 @@ function Run-Case([string]$Label,[string]$Worktree,[string]$Revision,[bool]$Samp
             else { $row = Assert-Report $report $Revision }
         } catch {
             Copy-Item -LiteralPath $report.file,$report.txt -Destination $tempRoot
+            if ($Representation) {
+                # Preserve rejected research evidence for analysis; never mark it accepted.
+                foreach ($source in @($report.file,$report.txt)) {
+                    $target = Join-Path $outputDir (Split-Path $source -Leaf)
+                    if (-not (Test-Path -LiteralPath $target)) { Copy-Item -LiteralPath $source -Destination $target }
+                }
+            }
             throw
         }
         $summary = if ($Sample) { Summarize-Samples $samples $row } else { $null }
@@ -634,7 +642,7 @@ function Run-Case([string]$Label,[string]$Worktree,[string]$Revision,[bool]$Samp
             $result.comparisons = $sharedRows; $result.shared_tier = $SharedTier; $result.fixture_hashes = $sharedFixtureHashes
         }
         $result.requested_driver = $backendName
-        $result.backend_outcome = Get-BackendOutcome $result.environment $Driver
+        $result.backend_outcome = Get-BackendOutcome $result.environment $(if ($Representation) { 'opengl3_angle' } else { $Driver })
         if ($Driver -and $result.backend_outcome -ne 'matched') {
             # Include only relevant engine messages, not the full local log.
             $log = Join-Path $tempRoot "$logName.godot.log"
@@ -644,11 +652,12 @@ function Run-Case([string]$Label,[string]$Worktree,[string]$Revision,[bool]$Samp
             Write-Warning "Requested $Driver; actual $($result.environment.rendering_driver), outcome $($result.backend_outcome)."
         }
         $results.Add($result)
-        if ($ThreadMode) {
+        if ($ThreadMode -or $Representation) {
+            $checkedThreadMode = if ($Representation) { 'safe' } else { $ThreadMode }
             # Save the raw report before shutdown validation. The scene
             # holds a completion screen open, so request normal close;
             # a forced kill is not an accepted successful G8 lifecycle.
-            $result.render_thread = @{requested=$ThreadMode;effective='unverified';outcome='unverified';exit_code=$null}
+            $result.render_thread = @{requested=$checkedThreadMode;effective='unverified';outcome='unverified';exit_code=$null}
             if (-not $process.HasExited) {
                 $null = $process.CloseMainWindow()
                 if (-not $process.WaitForExit(10000)) { throw "G8 graceful shutdown timed out ($Label)." }
@@ -656,11 +665,11 @@ function Run-Case([string]$Label,[string]$Worktree,[string]$Revision,[bool]$Samp
             $exitCode = $process.ExitCode
             $logPath = Join-Path $tempRoot "$logName.godot.log"
             $logText = if (Test-Path -LiteralPath $logPath -PathType Leaf) { [string](Get-Content -LiteralPath $logPath -Raw) } else { '' }
-            $result.render_thread = Get-RenderThreadEvidence $logText $result.environment.engine $ThreadMode
+            $result.render_thread = Get-RenderThreadEvidence $logText $result.environment.engine $checkedThreadMode
             $result.render_thread.exit_code = $exitCode
-            Assert-RenderThreadCase $result $ThreadMode $Revision
+            Assert-RenderThreadCase $result $checkedThreadMode $Revision
             $result.canvas_counters = [ordered]@{draw_calls=$row.canvas_draw_calls_mean; objects=$row.canvas_objects_mean; primitives=$row.canvas_primitives_mean}
-            Write-Host "  Requested $ThreadMode; effective $($result.render_thread.effective), clean exit $exitCode."
+            Write-Host "  Requested $checkedThreadMode; effective $($result.render_thread.effective), clean exit $exitCode."
         }
         if ($SharedTier) { Write-Host "  Completed $($sharedRows.Count) matched-plan cases." }
         else { Write-Host ('  {0:F2} FPS / p50 {1:F2} ms' -f $row.mean_fps,($row.p50_us/1000)) }

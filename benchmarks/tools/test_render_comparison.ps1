@@ -279,6 +279,7 @@ $repRows = @(for ($i=0; $i -lt $repModes.Count; $i++) {
 $repReport = @{file='representation.json';data=[pscustomobject]@{
     protocol='comms-representation-v1';revision='abc';interrupted=$false;error='';max_fps=0;vsync_actual=0;embedded=$false;
     fps_overlay=$false;palette='amber';window_size='(1366, 768)';rendering_driver='opengl3_angle';rendering_method='gl_compatibility';
+    gpu='ANGLE (Intel, HD Graphics 505 Direct3D11)';engine='4.7.2-stable (official)';
     fixture=@{sample_us=5000000;warmup_us=1000000;case_count=9};comparisons=$repRows;representation_preflight=$repPreflight;
     reference_counts=@{draws=345;objects=2000;primitives=6000}}}
 Assert-Equal @(Assert-RepresentationReport $repReport 'abc').Count 9 'complete representation report'

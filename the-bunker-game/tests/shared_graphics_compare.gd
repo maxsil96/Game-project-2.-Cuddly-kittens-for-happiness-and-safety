@@ -549,7 +549,7 @@ func _representation_expected(mode: String, counts: Dictionary) -> bool:
 			return counts.draws == 1 and counts.objects == 1 and counts.primitives == 2
 		"G", "S":
 			return counts.draws == (1 if mode == "G" else 320) and counts.objects == 1920 and counts.primitives == 3840
-	return counts.draws > 1
+	return counts.draws > 1 and counts == environment.get("reference_counts",{})
 
 func _representation_select(mode: String) -> void:
 	app.visibility_layer = _representation_source_mask if mode == "A" else REPRESENTATION_PARK_BIT
@@ -686,6 +686,7 @@ func _run_representation_compare() -> void:
 	environment.fixture["sample_us"] = 5000000
 	environment.fixture.erase("home_sample_us")
 	environment["representation_preflight"] = []
+	environment["timing_note"] = "Live context then A F G S S G F A; each 1 s settle / 5 s sample. Exact pixel preflight and endpoint checks are untimed. JSON and Windows bundle identify treatments; generic shared report heading is historical."
 	if get_window().size != Vector2i(1366,768) or app.preferences.palette != "amber" or RenderingServer.get_current_rendering_driver_name() != "opengl3_angle" or get_window().mode not in [Window.MODE_FULLSCREEN,Window.MODE_EXCLUSIVE_FULLSCREEN] or OS.has_feature("editor") and Engine.is_embedded_in_editor():
 		_finish("Representation test requires standalone laptop ANGLE, native fullscreen 1366x768 and amber")
 		return

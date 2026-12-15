@@ -71,7 +71,7 @@ def compile_network(draft, registry):
         if ident == "MERIDIAN":
             continue
         nodes[ident] = {
-            "kind": {"RLY":"RELAY", "GTE":"GATEWAY", "WX":"WEATHER", "OBS":"OBSERVATORY", "RES":"RESEARCH", "LOG":"LOGISTICS", "CTL":"CONTROL", "MIL":"MILITARY"}[node["kind"]],
+            "kind": {"RLY":"RELAY", "DAT":"REPOSITORY", "GTE":"GATEWAY", "WX":"WEATHER", "OBS":"OBSERVATORY", "RES":"RESEARCH", "LOG":"LOGISTICS", "CTL":"CONTROL", "MIL":"MILITARY"}[node["kind"]],
             "designation": node["name"] or ident,
             "anchor": [node["x"], node["y"]],
             "hf": node["hf"], "vhf": node["vhf"], "dishes": node["sat_dishes"],
@@ -111,7 +111,7 @@ def compile_network(draft, registry):
     known_local = {i:e for i,e in local_links.items() if e["target"] in known_ids}
     known_posts = {i:{k:v for k,v in p.items() if k != "online"} for i,p in posts.items() if p["parent"] in known_ids}
     manifest = {
-        "schema_version": 1, "coverage_width": draft["coverage_width"], "actual": {"nodes": nodes, "edges": edges, "local_links": local_links, "posts": posts},
+        "schema_version": 2, "coverage_width": draft["coverage_width"], "actual": {"nodes": nodes, "edges": edges, "local_links": local_links, "posts": posts},
         "initial_known": {"nodes": known_nodes, "edges": known_edges, "local_links": known_local, "posts": known_posts},
         "layout_to_identity": remap, "absent_registered": missing,
     }

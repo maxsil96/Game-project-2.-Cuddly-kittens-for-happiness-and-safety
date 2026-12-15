@@ -698,7 +698,7 @@ func _run() -> void:
 	app._dispatch(8)
 	check(app.page == "network" and app._network.selected_id == "MERIDIAN", "Network map opened")
 	var map = app._network._map
-	check(NetworkPage.NetworkMap.TERRAIN.get_size() == Vector2(2880, 450), "Imported panorama has exact authored dimensions")
+	check(NetworkPage.NetworkMap.TERRAIN.get_size() == Vector2(3840, 563), "Imported panorama has exact authored dimensions")
 	check(NetworkPage.NetworkMap.STATION != Diagram.EXTERIOR, "NETWORK uses independent rear-facing station illustration")
 	check(map._station_rect().size.is_equal_approx(Vector2(100, 75) * (2.0 / 3.0)), "NETWORK station reduced by one third")
 	check((map._station_rect().position + map._station_rect().size * NetworkPage.NetworkMap.STATION_FOOT).is_equal_approx(map.ground_point("MERIDIAN")), "Smaller station retains exact ground anchor")
@@ -723,40 +723,40 @@ func _run() -> void:
 	var probe := NetworkPage.PanoramaOverview.new()
 	var geometry_map := NetworkPage.NetworkMap.new()
 	geometry_map.snapshot = map.snapshot
-	geometry_map.size = Vector2(960, 450)
+	geometry_map.size = Vector2(960, 563)
 	probe.map = geometry_map
 	probe.size = Vector2(240, 56)
 	var bounds := probe._bounds()
 	var view := probe.viewport_box()
-	check(is_equal_approx(view.size.x, bounds.size.x / 3.0) and is_equal_approx(view.position.x, bounds.position.x + bounds.size.x * 634.0 / 2880.0), "Reference overview box shows exact viewport")
+	check(is_equal_approx(view.size.x, bounds.size.x / 4.0) and is_equal_approx(view.position.x, bounds.position.x + bounds.size.x * 1114.0 / 3840.0), "Reference overview box shows exact viewport")
 	# Taller panel at the same width: both axes scale by 1.5, while
 	# visible terrain shrinks horizontally from 960 to 640 units.
-	geometry_map.size = Vector2(960, 675)
-	check(is_equal_approx(geometry_map.view_scale(), 1.5) and geometry_map.visible_extent().is_equal_approx(Vector2(640, 450)), "Height-based uniform enlargement fills taller map without stretching")
+	geometry_map.size = Vector2(960, 844.5)
+	check(is_equal_approx(geometry_map.view_scale(), 1.5) and geometry_map.visible_extent().is_equal_approx(Vector2(640, 563)), "Height-based uniform enlargement fills taller map without stretching")
 	check((geometry_map.visible_extent() * geometry_map.view_scale()).is_equal_approx(geometry_map.size), "Artwork fills available map screen")
 	view = probe.viewport_box()
-	check(is_equal_approx(view.size.x, bounds.size.x * 640.0 / 2880.0) and is_equal_approx(view.position.x, bounds.position.x + bounds.size.x * 634.0 / 2880.0), "Overview follows actual narrower terrain crop")
+	check(is_equal_approx(view.size.x, bounds.size.x * 640.0 / 3840.0) and is_equal_approx(view.position.x, bounds.position.x + bounds.size.x * 1114.0 / 3840.0), "Overview follows actual narrower terrain crop")
 	probe._grab_offset = view.size.x * 0.5
 	probe._pan_to(bounds.end.x)
-	check(is_equal_approx(geometry_map.pan, 2240.0), "Overview clicks clamp at dynamic right limit")
+	check(is_equal_approx(geometry_map.pan, 3200.0), "Overview clicks clamp at dynamic right limit")
 	probe._pan_to(bounds.position.x)
 	check(is_zero_approx(geometry_map.pan), "Overview clicks clamp at left limit")
 	probe._grab_offset = view.size.x * 0.25
 	probe._pan_to(bounds.position.x + bounds.size.x * 0.5 + probe._grab_offset)
-	check(is_equal_approx(geometry_map.pan, 1440.0), "Overview drag preserves grabbed offset")
+	check(is_equal_approx(geometry_map.pan, 1920.0), "Overview drag preserves grabbed offset")
 	var right_clip := geometry_map._clip_segment(Vector2(600, 200), Vector2(900, 200))
 	check(right_clip.size() == 2 and right_clip[1].is_equal_approx(Vector2(640, 200)), "Connections clipped at enlarged map's actual right boundary")
 	var orbit_resize: Vector2 = geometry_map._point("ORB-01")
-	geometry_map.set_pan(3000.0)
-	check(geometry_map._point("ORB-01") == orbit_resize and is_equal_approx(geometry_map.pan + geometry_map.visible_extent().x, 2880.0), "Orbital marks stay fixed during enlarged pan; full terrain reachable")
-	geometry_map.size = Vector2(960, 450)
+	geometry_map.set_pan(5000.0)
+	check(geometry_map._point("ORB-01") == orbit_resize and is_equal_approx(geometry_map.pan + geometry_map.visible_extent().x, 3840.0), "Orbital marks stay fixed during enlarged pan; full terrain reachable")
+	geometry_map.size = Vector2(960, 563)
 	geometry_map._viewport_resized()
-	check(is_equal_approx(geometry_map.pan, 1920.0), "Resize reclamps previously valid pan to new extent")
+	check(is_equal_approx(geometry_map.pan, 2880.0), "Resize reclamps previously valid pan to new extent")
 	# Use an actual tree-owned control for GUI acceptance. The hit
 	# regions and scale are deterministic, independent of render timing.
 	root.add_child(geometry_map)
-	geometry_map.size = Vector2(960, 675)
-	geometry_map.set_pan(634.0)
+	geometry_map.size = Vector2(960, 844.5)
+	geometry_map.set_pan(1114.0)
 	geometry_map._scale_factor = geometry_map.view_scale()
 	geometry_map._origin = Vector2.ZERO
 	geometry_map._clear_hits()
@@ -772,12 +772,14 @@ func _run() -> void:
 	pan_motion.button_mask = MOUSE_BUTTON_MASK_LEFT
 	pan_motion.position = Vector2(450, 390)
 	geometry_map._gui_input(pan_motion)
-	check(is_equal_approx(geometry_map.pan, 534.0), "Map drag follows horizontal motion at uniform scale")
-	check(is_equal_approx(probe.viewport_box().position.x, bounds.position.x + bounds.size.x * 534.0 / 2880.0), "Main map drag synchronizes overview geometry")
-	pan_motion.position = Vector2(1500, 390)
+	check(is_equal_approx(geometry_map.pan, 1014.0), "Map drag follows horizontal motion at uniform scale")
+	check(is_equal_approx(probe.viewport_box().position.x, bounds.position.x + bounds.size.x * 1014.0 / 3840.0), "Main map drag synchronizes overview geometry")
+	# Move beyond the remaining pan distance at the current uniform scale.
+	# The wider V09 panorama increases the default pan offset.
+	pan_motion.position.x += (geometry_map.pan + 100.0) * geometry_map.view_scale()
 	geometry_map._gui_input(pan_motion)
 	check(is_zero_approx(geometry_map.pan), "Background drag clamps at left extent")
-	pan_motion.position = Vector2(1350, 390)
+	pan_motion.position.x -= 100.0 * geometry_map.view_scale()
 	geometry_map._gui_input(pan_motion)
 	check(is_equal_approx(geometry_map.pan, 100.0), "Reverse drag responds immediately after clamp")
 	pan_press.pressed = false
@@ -832,7 +834,7 @@ func _run() -> void:
 	probe.free()
 	geometry_map.free()
 	map.set_pan(NetworkPage.NetworkMap.DEFAULT_PAN)
-	check(is_equal_approx(map.pan, 634.0) and map.ground_point("MERIDIAN") == Vector2(230, 318), "Default terrain anchor")
+	check(is_equal_approx(map.pan, 1114.0) and map.ground_point("MERIDIAN") == Vector2(230, 318), "Default terrain anchor")
 	var orbit_before: Vector2 = map._point("ORB-01")
 	var original_network: Dictionary = app.station_session.state.network.export_state()
 	var pan_notifications: Array = []
@@ -852,14 +854,14 @@ func _run() -> void:
 	for row in pan_capture.report().scopes:
 		pan_scopes.append(row.scope)
 	check("ui.network_pan" in pan_scopes and "network.full_readings" not in pan_scopes, "Pan capture does not query simulation readings")
-	check(map.ground_point("MERIDIAN") == Vector2(864, 318) and map._point("ORB-01") == orbit_before, "Ground anchor stays authored and orbital layer fixed")
+	check(map.ground_point("MERIDIAN") == Vector2(1344, 318) and map._point("ORB-01") == orbit_before, "Ground anchor stays authored and orbital layer fixed")
 	app._network._open_choices([{"kind": "node", "id": "RLY-01"}, {"kind": "node", "id": "RLY-02"}])
 	var prior_notifications := selection_notifications.size()
 	map.set_pan(80.0)
 	check(app._network._choices.is_empty() and selection_notifications.size() == prior_notifications + 1 and app._network_pan == 80.0, "Pan still cancels geometric ambiguity and republishes commands once")
 	map.set_pan(0.0)
-	map.set_pan(3000.0)
-	check(is_equal_approx(map.pan, map.pan_limit()) and is_equal_approx(map.pan + map.visible_extent().x, 2880.0) and map._point("ORB-01") == orbit_before, "Dynamic pan clamps; ground moves, orbit does not")
+	map.set_pan(5000.0)
+	check(is_equal_approx(map.pan, map.pan_limit()) and is_equal_approx(map.pan + map.visible_extent().x, 3840.0) and map._point("ORB-01") == orbit_before, "Dynamic pan clamps; ground moves, orbit does not")
 	var clipped: Array = map._clip_segment(Vector2(-20, 200), Vector2(200, 200))
 	check(clipped.size() == 2 and clipped[0].is_equal_approx(Vector2(0, 200)) and clipped[1].is_equal_approx(Vector2(200, 200)), "Clip offscreen mixed-layer connections")
 	# Contact classification uses predictions, not acquired RF or evidence.
@@ -963,9 +965,9 @@ func _run() -> void:
 	_comms_button(app._network._connection_rows["S01"])
 	check(app._network.selected_id == "S01" and not app._network.command_slots().has(3), "Node register edge selection requires explicit local access")
 	check(not app.station_session.state.network.readings().edges["S01"].configured, "No automatic satellite establishment")
-	map.set_pan(680.0)
+	map.set_pan(1160.0)
 	app._network._map.selected.emit("node","RLY-01")
-	check(is_equal_approx(map.pan, 680.0), "Map selection does not recenter a visible node near its edge")
+	check(is_equal_approx(map.pan, 1160.0), "Map selection does not recenter a visible node near its edge")
 	app._network.select_item("node","WX-01")
 	check(app._network._title.text.contains("WX-01") and app._network._record.text.contains("NO STATUS REPORT"), "No invented remote telemetry")
 	var selected_pan: float = app._network._map.pan
@@ -7461,15 +7463,15 @@ func _test_network_pan_layout() -> void:
 	var contacts := state.satellites.contacts
 	var before := state.export_state()
 	var map := NetworkPage.NetworkMap.new()
-	map.restore_initial_pan(2100.0)
+	map.restore_initial_pan(3060.0)
 	map.clip_contents = true
 	root.add_child(map)
-	map.size = Vector2(640, 450)
+	map.size = Vector2(640, 563)
 	map.refresh(snapshot, contacts.timing_predictions(now), "node", "MERIDIAN", contacts.timing_predictions(now - 60))
 	await process_frame
 	await process_frame
 	await process_frame
-	check(not map._initial_pan_pending and is_equal_approx(map.pan, 2100.0), "Restoration retains pan beyond provisional reference limit")
+	check(not map._initial_pan_pending and is_equal_approx(map.pan, 3060.0), "Restoration retains pan beyond provisional reference limit")
 	# Use an actual production catalogue entry displayed by this map,
 	# rather than a legacy timing-fixture protocol identifier.
 	var orbital_id := ""
@@ -7521,7 +7523,7 @@ func _test_network_pan_layout() -> void:
 	# Lifetime-bound callbacks also allow freeing the preview before the map.
 	map.pan_changed.connect(miniature.sync_viewport.unbind(1))
 	map.resized.connect(miniature.sync_viewport)
-	map.set_pan(634.0)
+	map.set_pan(1114.0)
 	# Geometry is immediately usable before a deferred paint, including
 	# after pan. Exact glyph beats a coincident label/route as before.
 	var station_hit: Rect2 = map._hit_glyphs["MERIDIAN"]
@@ -7566,9 +7568,9 @@ func _test_network_pan_layout() -> void:
 	miniature._marks.draw.connect(func(): layer_counts.marks += 1)
 	miniature._view_fill.draw.connect(func(): layer_counts.fill += 1)
 	miniature._view_outline.draw.connect(func(): layer_counts.outline += 1)
-	map.set_pan(644.0)
+	map.set_pan(1124.0)
 	check(map._hit_glyphs["MERIDIAN"] == Rect2(station_hit.position - Vector2(10, 0), station_hit.size), "Pan moves station hit immediately before draw")
-	check(is_same(ground_key, map._ground_key) and map._ground_layer.position.is_equal_approx(Vector2(-644, 0)), "Pan within visible ground set retains panorama geometry")
+	check(is_same(ground_key, map._ground_key) and map._ground_layer.position.is_equal_approx(Vector2(-1124, 0)), "Pan within visible ground set retains panorama geometry")
 	check(miniature._view_fill.position.is_equal_approx(miniature.viewport_box().position) and miniature._view_outline.position.is_equal_approx(miniature.viewport_box().position) and miniature._view_size == view_size, "Miniature moves both viewport layers without rebuilding rectangle")
 	await process_frame
 	await process_frame
@@ -7577,7 +7579,7 @@ func _test_network_pan_layout() -> void:
 	map.set_pan(0.0)
 	check(not map._hit_glyphs.has("MERIDIAN"), "Off-crop node is immediately removed from hit directory")
 	check(map._ground_key != ground_key and map._ground_layer.position == Vector2.ZERO, "Crossing crop boundary invalidates ground marks")
-	map.set_pan(634.0)
+	map.set_pan(1114.0)
 	var changed := snapshot.duplicate(true)
 	changed.nodes["RLY-01"].status = "NO REPLY"
 	map.refresh(changed, contacts.timing_predictions(now), "node", "MERIDIAN", contacts.timing_predictions(now - 60))
@@ -7588,7 +7590,7 @@ func _test_network_pan_layout() -> void:
 	check(is_same(same_hits, map._node_hit_key), "Status-only publication retains hit geometry")
 	var prior_backdrop: Array = map._backdrop_key
 	var prior_frame: Array = map._frame_key
-	map.size = Vector2(960, 450)
+	map.size = Vector2(960, 563)
 	check(map._backdrop_key != prior_backdrop and map._frame_key != prior_frame, "Actual map resize changes backdrop and frame dependencies")
 	check(map._scale_factor == map.view_scale() and map._hit_glyphs["MERIDIAN"] == map._station_rect(), "Resize publishes matching hit transform immediately")
 	check(miniature._view_size != view_size and miniature._view_size.is_equal_approx(miniature.viewport_box().size), "Resize changes retained miniature viewport width")
@@ -7601,13 +7603,13 @@ func _test_network_pan_layout() -> void:
 	check(map._hit_glyphs.has(orbital_id) and map._hit_glyphs.size() <= full_hits, "Remote context filters hit geometry together with visible marks")
 	for hit_id in map._hit_glyphs:
 		check(map._shown.has(hit_id), "Context hit belongs to visible node " + hit_id)
-	map.set_pan(3000.0)
-	check(is_equal_approx(map.pan, 1920.0), "Settled viewport retains actual resize and pan limits")
+	map.set_pan(5000.0)
+	check(is_equal_approx(map.pan, 2880.0), "Settled viewport retains actual resize and pan limits")
 	map.free()
 	var superseded := NetworkPage.NetworkMap.new()
-	superseded.restore_initial_pan(2100.0)
+	superseded.restore_initial_pan(3060.0)
 	root.add_child(superseded)
-	superseded.size = Vector2(640, 450)
+	superseded.size = Vector2(640, 563)
 	superseded.set_pan(80.0)
 	await process_frame
 	await process_frame
@@ -7616,7 +7618,7 @@ func _test_network_pan_layout() -> void:
 	# Exercise the exact destruction race: the next-frame callback has
 	# already been connected, but the instrument is closed before emission.
 	var closed := NetworkPage.NetworkMap.new()
-	closed.restore_initial_pan(2100.0)
+	closed.restore_initial_pan(3060.0)
 	root.add_child(closed)
 	closed._schedule_initial_pan()
 	check(process_frame.is_connected(closed._finish_initial_pan), "Restoration has a lifetime-bound frame callback")
@@ -7812,10 +7814,10 @@ func _test_authored_build_defaults() -> void:
 	var session = app.station_session
 	session.set_physics_process(false)
 	var state = session.state
-	var target := "RLY-01"
-	var destination := "RLY-04"
-	var hf_edge := "GROUND:HF:RLY-01:RLY-04"
-	var vhf_edge := "GROUND:VHF:RLY-01:RLY-04"
+	var target := "DAT-01"
+	var destination := "RLY-26"
+	var hf_edge := "GROUND:HF:DAT-01:RLY-26"
+	var vhf_edge := "GROUND:VHF:DAT-01:RLY-26"
 	for id in ["HF-01","VHF-01"]:
 		var radio = state.terrestrial_radio(id)
 		if radio.readings().channel != target:
@@ -7855,7 +7857,7 @@ func _test_authored_build_defaults() -> void:
 	page.refresh(state.network.readings(),page._predictions,page._earlier_predictions)
 	check(page._selection == pinned,"Refresh never reranks the held path")
 	var map = page._map
-	map.set_pan(634.0)
+	map.set_pan(1114.0)
 	var points: Array = map._ground_edge_points(page._snapshot.edges[hf_edge],false)
 	var mid: Vector2 = (points[0]+points[1])*0.5
 	check({"kind":"hop","id":hf_edge} in map.build_track_hits(mid),"Parallel HF track is an immediate BUILD hit")
@@ -7925,7 +7927,7 @@ func _test_authored_build_defaults() -> void:
 	check(not page._access_to(destination).is_empty() and not build_button.disabled,"Confirmed control access restores BUILD on the new forwarding endpoint")
 	if not build_button.disabled:
 		_comms_button(build_button)
-		check(page._selection.path.nodes == [target,destination] and page._selection.get("prefix_count",-1) == 1 and page._map.eligible_nodes.has("RLY-05"),"Next BUILD reuses the newly verified prefix without reselecting a relay")
+		check(page._selection.path.nodes == [target,destination] and page._selection.get("prefix_count",-1) == 1 and page._map.eligible_nodes.has("RLY-27"),"Next BUILD reuses the newly verified prefix without reselecting a relay")
 		_right_click()
 	check(page._fixed_buttons["BUILD"] == build_button and page._fixed_buttons["CONNECT"] == connect_button and map.pan == retained_pan,"Repeated construction retains native button identities and map pan")
 	app.free()
@@ -10672,7 +10674,7 @@ func _test_authored_playable_map() -> void:
 	var map = app._network._map
 	var snapshot: Dictionary = map.snapshot
 	check(snapshot.get("authored_layout", false), "Authored map presentation selected")
-	var icon_classes := ["RELAY", "GATEWAY", "WEATHER", "OBSERVATORY", "RESEARCH", "LOGISTICS", "CONTROL", "MILITARY"]
+	var icon_classes := ["RELAY", "GATEWAY", "WEATHER", "OBSERVATORY", "RESEARCH", "LOGISTICS", "CONTROL", "MILITARY", "REPOSITORY"]
 	check(NetworkPage.NetworkMap.GROUND_ICONS.size() == icon_classes.size(), "Approved ground icon class inventory")
 	for kind in icon_classes:
 		var pair: Array = NetworkPage.NetworkMap.GROUND_ICONS.get(kind, [])
@@ -10696,7 +10698,10 @@ func _test_authored_playable_map() -> void:
 	for id in snapshot.nodes:
 		var definition: Dictionary = snapshot.nodes[id].definition
 		if definition.kind != "ORBITAL":
-			check(map.ground_anchor(id) == definition.ground_anchor, "Authored anchor " + id)
+			check(map.ground_anchor(id) == definition.ground_anchor, "Canonical V09 authored anchor " + id)
+		elif definition.get("orbit_class", "") == "HEO":
+			var center: Vector2 = map._point(id)
+			check(is_equal_approx(center.y,26.0) and center.y+21.0<55.0, "HEO marker and caption fit centered upper band " + id)
 	for id in snapshot.monitoring_posts:
 		var post: Dictionary = snapshot.monitoring_posts[id]
 		check(snapshot.nodes.has(post.parent) and not post.has("online") and not snapshot.nodes.has(id) and not map._hit_nodes.has(id), "Static known noninteractive post")
@@ -10753,9 +10758,13 @@ func _test_authored_playable_map() -> void:
 			layer.draw.connect(func(): region_draws.count += 1)
 	for layer in map._line_regions + map._post_regions + map._mark_regions:
 		layer.draw.connect(func(): region_draws.count += 1)
-	check(chunk_layers.size()>map._line_regions.size(),"Commissioned routes subdivide broad midpoint bounds")
+	var populated_line_regions := 0
+	for key in map._line_region_keys:
+		if key.size()>1:
+			populated_line_regions += 1
+	check(chunk_layers.size()>populated_line_regions,"Commissioned routes subdivide broad midpoint bounds")
 
-	for x in [0.0, 400.0, 800.0, 1200.0, 1600.0, 1900.0, 634.0]:
+	for x in [0.0, 480.0, 800.0, 1200.0, 1600.0, 2400.0, 3840.0, 1114.0]:
 		map.set_pan(x)
 		await process_frame
 		check(is_same(line_key,map._ground_lines_key) and map._retained_ground_ids.size() == retained_count, "Pan does not rebuild known ground lines")
@@ -10783,13 +10792,15 @@ func _test_authored_playable_map() -> void:
 	check(map._coverage_key.is_empty(), "Unselected satellites draw no footprint")
 	var coverage_snapshot := snapshot.duplicate(true)
 	var leo := "LEO-001"
-	var spans: Array[Dictionary] = [{"left": 480.0,"right": 1440.0,"direction": 1}]
+	var spans: Array[Dictionary] = [{"left": 960.0,"right": 1920.0,"direction": 1}]
 	coverage_snapshot.leo_coverage = {leo: spans}
 	map.show_all_satellites = true
 	map.refresh(coverage_snapshot,current,"node","MERIDIAN",earlier)
 	check(map._coverage_key.is_empty(), "ALL SAT does not enable coverage")
 	map.refresh(coverage_snapshot,current,"node",leo,earlier)
 	check(map._coverage_key.size() == 3 and map._coverage_key[1] == leo and map._coverage_key[2] == spans, "Selected known LEO footprint")
+	check(NetworkPage.NetworkMap.coverage_bounds(spans[0])==Vector2(960,1920) and NetworkPage.NetworkMap.GROUND_TOP==127.5,"V09 coverage uses the canonical horizontal datum and new horizon")
+	check(map.ground_anchor("MERIDIAN")==Vector2(1344,318),"V09 exact Meridian artwork anchor")
 	check(map._coverage_layer.show_behind_parent and map._coverage_layer.get_index() > map._backdrop_layer.get_index() and map._coverage_layer.get_index() < map._ground_lines_layer.get_index(), "Coverage above terrain below connections and glyphs")
 	await process_frame
 	await process_frame
@@ -10806,7 +10817,7 @@ func _test_authored_playable_map() -> void:
 	moved.leo_coverage[leo][0].left += 10.0
 	moved.leo_coverage[leo][0].right += 10.0
 	map.refresh(moved,current,"node",leo,earlier)
-	check(map._coverage_key != coverage_key and map._coverage_key[2][0].left == 490.0, "New scenario-time projection updates only coverage geometry")
+	check(map._coverage_key != coverage_key and map._coverage_key[2][0].left == 970.0, "New scenario-time projection updates only coverage geometry")
 	map.refresh(moved,current,"node","HEO-001",earlier)
 	check(map._coverage_key.is_empty(), "HEO has no ordinary strip")
 	map.refresh(moved,current,"node",edge.a,earlier)

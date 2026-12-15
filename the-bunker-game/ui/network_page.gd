@@ -32,6 +32,7 @@ class NetworkMap extends Control:
 	const GROUND_LABEL_TOP := 31.0
 	const GROUND_ICONS := {
 		"RELAY": [preload("res://assets/illustrations/network_relay.svg"), preload("res://assets/illustrations/network_relay_backing.svg")],
+		"REPOSITORY": [preload("res://assets/illustrations/network_repository.svg"), preload("res://assets/illustrations/network_repository_backing.svg")],
 		"GATEWAY": [preload("res://assets/illustrations/network_gateway.svg"), preload("res://assets/illustrations/network_gateway_backing.svg")],
 		"WEATHER": [preload("res://assets/illustrations/network_weather.svg"), preload("res://assets/illustrations/network_weather_backing.svg")],
 		"OBSERVATORY": [preload("res://assets/illustrations/network_observatory.svg"), preload("res://assets/illustrations/network_observatory_backing.svg")],
@@ -46,13 +47,14 @@ class NetworkMap extends Control:
 	# asset authority and fallback; source rectangles use the same 3x pixels.
 	const GROUND_MASK_ATLAS = preload("res://assets/illustrations/network_ground_masks.svg")
 	const GROUND_MASK_SIZE := Vector2(792,600)
-	const GROUND_MASK_ORDER := ["MERIDIAN","RELAY","GATEWAY","WEATHER","OBSERVATORY","RESEARCH","LOGISTICS","CONTROL","MILITARY","SAT"]
+	const GROUND_MASK_ORDER := ["MERIDIAN","RELAY","GATEWAY","WEATHER","OBSERVATORY","RESEARCH","LOGISTICS","CONTROL","MILITARY","REPOSITORY","SAT"]
 
-	const CANVAS := Vector2(960, 450)
-	const PANORAMA := Vector2(2880, 450)
-	const DEFAULT_PAN := 634.0
-	# v07 design guides, in SVG viewBox units. These are illustrative
-	# placement choices, never radio geometry or simulated coordinates.
+	const CANVAS := Vector2(960, 563)
+	const PANORAMA := Vector2(3840, 563)
+	const GROUND_TOP := 127.5
+	const DEFAULT_PAN := 1114.0
+	# Only legacy development fixtures lack canonical V09 anchors.
+	# Their original illustrative geometry is translated for presentation.
 	const GROUND_ANCHORS := {"MERIDIAN": Vector2(864, 318),
 		"RLY-01": Vector2(720, 210), "RLY-02": Vector2(1370, 275),
 		"RLY-03": Vector2(1850, 275), "RLY-04": Vector2(702.9, 296.48),
@@ -123,7 +125,7 @@ class NetworkMap extends Control:
 	# Spatially bounded CanvasItems allow native canvas culling without
 	# changing visibility or rebuilding geometry at viewport crossings.
 	const GROUND_REGION_WIDTH := 240.0
-	const GROUND_REGION_COUNT := 12
+	const GROUND_REGION_COUNT := 16
 	# Ordered native stroke runs are more tightly bounded than midpoint
 	# regions. Solid strokes remain whole; HF splits only between dashes.
 	const GROUND_LINE_CHUNK_SPAN := 120.0
@@ -534,7 +536,10 @@ class NetworkMap extends Control:
 		if not GROUND_ANCHORS.has(id):
 			var p: Vector2 = snapshot.nodes[id].definition.position
 			anchor = Vector2(80 + p.x * 2720, 205 + p.y * 190)
-		return anchor
+		return anchor + Vector2(480,0)
+
+	static func coverage_bounds(span: Dictionary) -> Vector2:
+		return Vector2(float(span.left),float(span.right))
 
 	func ground_point(id: String) -> Vector2:
 		return ground_anchor(id) - Vector2(pan, 0)
@@ -555,9 +560,9 @@ class NetworkMap extends Control:
 			if definition.has("orbital_id"):
 				var serial := int(String(definition.orbital_id).get_slice("-", 1))
 				if definition.get("orbit_class", "") == "HEO":
-					return Vector2((270.0 if serial == 21 else 690.0) * width_ratio, 37.0)
-				return Vector2((45.0 + float(serial - 1) * 45.7) * width_ratio, 94.0 if serial % 2 == 1 else 112.0)
-			return Vector2(definition.position.x * visible_extent().x, 94.0)
+					return Vector2((270.0 if serial == 21 else 690.0) * width_ratio, 26.0)
+				return Vector2((45.0 + float(serial - 1) * 45.7) * width_ratio, 77.0 if serial % 2 == 1 else 93.0)
+			return Vector2(definition.position.x * visible_extent().x, 77.0)
 		return ground_point(id)
 
 	func focus_node(id: String) -> void:
@@ -782,6 +787,8 @@ class NetworkMap extends Control:
 			return Rect2()
 		if kind == "SAT":
 			return Rect2(Vector2(70 if backing else 2,134)*3.0,Vector2(192,192))
+		if kind == "REPOSITORY":
+			return Rect2(Vector2(182 if backing else 138,134)*3.0,Vector2(120,120))
 		var tile := pair*2+int(backing)
 		return Rect2(Vector2(2+(tile%6)*44,2+floori(float(tile)/6.0)*44)*3.0,Vector2(120,120))
 
@@ -907,18 +914,18 @@ class NetworkMap extends Control:
 		var fill := Color(ink,0.10)
 		var boundary := Color(ink,0.65)
 		# Ground map only: retain fixed HEO/LEO rows and caption space.
-		const TOP := 150.0
 		for span in _coverage_key[2]:
-			var left := maxf(0.0,float(span.left))
-			var right := minf(PANORAMA.x,float(span.right))
+			var bounds := coverage_bounds(span)
+			var left := maxf(0.0,bounds.x)
+			var right := minf(PANORAMA.x,bounds.y)
 			if right <= left:
 				continue
-			_coverage_layer.draw_rect(Rect2(left,TOP,right-left,PANORAMA.y-TOP),fill)
-			for x in [float(span.left),float(span.right)]:
+			_coverage_layer.draw_rect(Rect2(left,GROUND_TOP,right-left,PANORAMA.y-GROUND_TOP),fill)
+			for x in [bounds.x,bounds.y]:
 				if x >= 0.0 and x <= PANORAMA.x:
-					_dash(Vector2(x,TOP),Vector2(x,PANORAMA.y),boundary,1.2,6.0,_coverage_layer)
+					_dash(Vector2(x,GROUND_TOP),Vector2(x,PANORAMA.y),boundary,1.2,6.0,_coverage_layer)
 			# Short top rule is not a native-session/route indicator.
-			_coverage_layer.draw_line(Vector2(left,TOP),Vector2(right,TOP),boundary,1.0,true)
+			_coverage_layer.draw_line(Vector2(left,GROUND_TOP),Vector2(right,GROUND_TOP),boundary,1.0,true)
 		if capture != null:
 			capture.end_scope()
 
@@ -951,10 +958,10 @@ class NetworkMap extends Control:
 		if not snapshot.get("authored_layout", false):
 			_backdrop_layer.draw_rect(Rect2(Vector2.ZERO, extent), fill)
 			_backdrop_layer.draw_texture_rect_region(TERRAIN, Rect2(Vector2.ZERO, extent), Rect2(Vector2(pan, 0), extent), muted)
-		_backdrop_layer.draw_line(Vector2(8, 66), Vector2(extent.x - 8, 66), border, 0.8)
-		_label(Vector2(12, 17), "HEO // LOGICAL", muted, 12, _backdrop_layer)
-		_label(Vector2(12, 82), "LEO", muted, 12, _backdrop_layer)
-		_label(Vector2(12, 166), "REGIONAL RELIEF / NTS", muted, 12, _backdrop_layer)
+		_backdrop_layer.draw_line(Vector2(8, 55), Vector2(extent.x - 8, 55), border, 0.8)
+		_label(Vector2(12, 15), "HEO // LOGICAL", muted, 12, _backdrop_layer)
+		_label(Vector2(12, 66), "LEO", muted, 12, _backdrop_layer)
+		_label(Vector2(12, GROUND_TOP+16), "REGIONAL RELIEF / NTS", muted, 12, _backdrop_layer)
 		_backdrop_layer.draw_set_transform(Vector2.ZERO)
 		if capture != null:
 			capture.end_scope()
@@ -1432,8 +1439,9 @@ class NetworkMap extends Control:
 			key.append(["MERIDIAN", _hovering("node", "MERIDIAN"), snapshot.get("authored_layout", false)])
 		for id in snapshot.get("monitoring_posts", {}):
 			var post: Dictionary = snapshot.monitoring_posts[id]
-			if authored or crop.has_point(post.anchor - Vector2(pan,0)):
-				key.append([id, post.anchor, post.parent, ground_anchor(post.parent)])
+			var anchor: Vector2 = post.anchor
+			if authored or crop.has_point(anchor - Vector2(pan,0)):
+				key.append([id, anchor, post.parent, ground_anchor(post.parent)])
 		for id in snapshot.nodes:
 			var node: Dictionary = snapshot.nodes[id]
 			if node.definition.kind == "ORBITAL" or not _shown.has(id) or (not authored and not crop.has_point(ground_point(id))):
@@ -1944,8 +1952,8 @@ class PanoramaOverview extends Control:
 		var relief := muted
 		relief.a = 0.45
 		draw_texture_rect(NetworkMap.TERRAIN, bounds, false, relief)
-		for index in [1, 2]:
-			var x := bounds.position.x + NetworkMap.CANVAS.x * float(index) * scale_factor
+		for index in [1, 2, 3]:
+			var x := bounds.position.x + NetworkMap.PANORAMA.x * float(index) / 4.0 * scale_factor
 			draw_line(Vector2(x, bounds.position.y), Vector2(x, bounds.end.y), border, 1)
 		if capture != null:
 			capture.end_scope()
@@ -1961,7 +1969,7 @@ class PanoramaOverview extends Control:
 		var bright := Colors.color(palette_id, "text_bright")
 		var muted := Colors.color(palette_id, "muted")
 		var scale_factor := bounds.size.x / NetworkMap.PANORAMA.x
-		var meridian := bounds.position + NetworkMap.GROUND_ANCHORS["MERIDIAN"] * scale_factor
+		var meridian := bounds.position + map.ground_anchor("MERIDIAN") * scale_factor
 		_marks.draw_colored_polygon(PackedVector2Array([meridian + Vector2(0,-4), meridian + Vector2(4,0),
 			meridian + Vector2(0,4), meridian + Vector2(-4,0)]), bright)
 		for id in map.snapshot.get("nodes", {}):

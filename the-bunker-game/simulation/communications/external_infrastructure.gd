@@ -95,7 +95,10 @@ func _init(catalogue: Catalogue = null, scenario_fixture: RefCounted = null, aut
 # is not a remote forwarding node; use the authoritative authored anchor
 # shared with orbital geometry. The legacy fixture uses normalized x.
 func _weather_coordinates() -> Dictionary:
-	var result := {"MERIDIAN":roundi(Sweep.MERIDIAN_X / Sweep.MAP_WIDTH * WeatherTrajectory.REGION_SPAN)}
+	# Legacy regression geography is deliberately unchanged. Authored
+	# geography uses the full V09 axis, including its new extensions.
+	var meridian_fraction := 0.3 if _authored_manifest.is_empty() else Sweep.MERIDIAN_X / Sweep.MAP_WIDTH
+	var result := {"MERIDIAN":roundi(meridian_fraction * WeatherTrajectory.REGION_SPAN)}
 	for source in _definitions:
 		var definition: Dictionary = _definitions[source]
 		if definition.kind == "ORBITAL":

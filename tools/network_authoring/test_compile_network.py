@@ -12,7 +12,7 @@ def link(ident,a,b,hf=True,vhf=True):
 
 class CompilerTests(unittest.TestCase):
     def setUp(self):
-        self.d = dict(schema_version=1,coverage_width=960,nodes=[node("MERIDIAN","Meridian Station",kind="MERIDIAN",x=864,y=318,sat_dishes=2,forwarding=False),node("RLY-01","Aster"),node("RLY-02","Boreal")],edges=[link("T-01","MERIDIAN","RLY-01"),link("T-02","RLY-01","RLY-02")],posts=[])
+        self.d = dict(schema_version=2,coverage_width=960,nodes=[node("MERIDIAN","Meridian Station",kind="MERIDIAN",x=1344,y=318,sat_dishes=2,forwarding=False),node("RLY-01","Aster"),node("RLY-02","Boreal")],edges=[link("T-01","MERIDIAN","RLY-01"),link("T-02","RLY-01","RLY-02")],posts=[])
         self.r = dict(schema_version=1,installations=[dict(id="RLY-01",name="Aster",aliases=["Aster Relay"])])
     def test_move_recreate_preserves_identity(self):
         before,_=compile_network(self.d,self.r)
@@ -79,6 +79,27 @@ class CompilerTests(unittest.TestCase):
         self.r["schema_version"]=True
         with self.assertRaisesRegex(ValueError,"registry schema"):
             compile_network(self.d,self.r)
+    def test_v09_extensions_compile(self):
+        self.d["nodes"][1].update(x=20,y=550)
+        self.d["nodes"][2].update(x=3800,y=140)
+        result,_=compile_network(self.d,self.r)
+        self.assertEqual(result["schema_version"],2)
+        self.assertEqual(result["actual"]["nodes"]["RLY-01"]["anchor"],[20,550])
+        self.assertEqual(result["initial_known"]["nodes"]["RLY-02"]["anchor"],[3800,140])
+    def test_data_repository(self):
+        self.d["nodes"][1].update(kind="DAT",sat_dishes=2)
+        self.d["nodes"][2].update(kind="DAT",sat_dishes=0,forwarding=False)
+        result,_=compile_network(self.d,self.r)
+        for directory in ("actual","initial_known"):
+            records=result[directory]["nodes"]
+            self.assertEqual(records["RLY-01"]["kind"],"REPOSITORY")
+            self.assertEqual(records["RLY-01"]["dishes"],2)
+            self.assertTrue(records["RLY-01"]["forward"])
+            self.assertEqual(records["RLY-02"]["kind"],"REPOSITORY")
+            self.assertEqual(records["RLY-02"]["dishes"],0)
+            self.assertFalse(records["RLY-02"]["forward"])
+        self.assertTrue(result["actual"]["local_links"])
+        self.assertTrue(result["actual"]["edges"])
     def test_direction_and_order(self):
         before,_=compile_network(self.d,self.r)
         self.assertEqual(before["coverage_width"], 960)

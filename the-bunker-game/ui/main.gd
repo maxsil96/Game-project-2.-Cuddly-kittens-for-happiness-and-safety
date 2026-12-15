@@ -219,7 +219,7 @@ func _ready() -> void:
 		var manifest := {}
 		if not OS.get_cmdline_user_args().has("--legacy-network"):
 			var parsed: Variant = JSON.parse_string(FileAccess.get_file_as_string("res://simulation/communications/authored_network.json"))
-			if not parsed is Dictionary or parsed.get("schema_version") != 1:
+			if not parsed is Dictionary or parsed.get("schema_version") != 2:
 				push_error("Authored network resource missing or invalid")
 				get_tree().quit(1)
 				return

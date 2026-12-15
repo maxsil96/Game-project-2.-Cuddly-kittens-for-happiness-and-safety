@@ -30,7 +30,7 @@ func _manifest(nodes: Dictionary, edges: Dictionary, links: Dictionary) -> Dicti
 	var actual := nodes.duplicate(true)
 	for id in actual:
 		actual[id]["online"] = true
-	return {"schema_version": 1, "coverage_width": 960, "actual": {"nodes": actual,
+	return {"schema_version": 2, "coverage_width": 960, "actual": {"nodes": actual,
 		"edges": edges.duplicate(true), "local_links": links.duplicate(true), "posts": {}},
 		"initial_known": {"nodes": nodes.duplicate(true), "edges": edges.duplicate(true),
 		"local_links": links.duplicate(true)}}
@@ -43,7 +43,7 @@ func _scale_manifest(size: int) -> Dictionary:
 	var edges := {}
 	for i in range(size):
 		var id := "SYN-%03d" % i
-		nodes[id] = _node("GATEWAY" if i % 4 == 0 else "RELAY", 864.0 + float(i % 40) * 35.0, 1 if i % 4 == 0 else 0)
+		nodes[id] = _node("GATEWAY" if i % 4 == 0 else "RELAY", 1344.0 + float(i % 40) * 35.0, 1 if i % 4 == 0 else 0)
 		if i > 0:
 			var a := "SYN-%03d" % (i - 1)
 			edges["GROUND:HF:%s:%s" % [a, id]] = _edge(a, id, "HF")
@@ -105,11 +105,14 @@ func _commissioned(manifest: Dictionary) -> Session:
 	if not check(not choice.is_empty(),"Commissioned sustained contact"):
 		session.free()
 		return null
+	if station.vhf_link.readings().channel != "DAT-01" and not check(session.terrestrial_command("VHF-01","channel","DAT-01").accepted,"Commissioned repository access"):
+		session.free()
+		return null
 	if not check(session.terrestrial_command("VHF-01","rack","NET-01").accepted and session.terrestrial_command("VHF-01","connect").accepted,"Commissioned terrestrial acquisition") or not check(session.satellite_command("target","SAT-02",choice.sat).accepted and session.satellite_command("track","SAT-02").accepted and session.satellite_data_command("rack","SAT-02","NET-02").accepted,"Commissioned dish setup"):
 		session.free()
 		return null
 	session.advance(3.0)
-	var ground := station.preview_network_chain("VHF-01",["RLY-01","RLY-04","RLY-05"],["GROUND:VHF:RLY-01:RLY-04","GROUND:HF:RLY-04:RLY-05"])
+	var ground := station.preview_network_chain("VHF-01",["DAT-01","RLY-26","RLY-27"],["GROUND:VHF:DAT-01:RLY-26","GROUND:HF:RLY-26:RLY-27"])
 	if not check(session.network_chain_submit(ground).accepted,"Commissioned ground chain"):
 		session.free()
 		return null
@@ -124,7 +127,7 @@ func _commissioned(manifest: Dictionary) -> Session:
 		return null
 	# Fixed absolute sample start, not a timing-dependent wait-until-ready.
 	session.advance(45.0)
-	if not check(station.network.remote_node_reading("RLY-05").node.status == "REACHABLE" and station.network.remote_node_reading(choice.site).node.status == "REACHABLE","Both commissioned routes verified at fixed sample start"):
+	if not check(station.network.remote_node_reading("RLY-27").node.status == "REACHABLE" and station.network.remote_node_reading(choice.site).node.status == "REACHABLE","Both commissioned routes verified at fixed sample start"):
 		session.free()
 		return null
 	print("TRANSPORT_FIXTURE ",choice.sat," > ",choice.site," start=",station.scenario_seconds())

@@ -16,12 +16,12 @@ DATA = HERE / "network.json"
 ART = ROOT / "the-bunker-game/assets/illustrations"
 # Only the installed monochrome masks are served, never arbitrary repo files.
 ICON_STEMS = ("meridian", "relay", "gateway", "weather", "observatory",
-              "research", "logistics", "control", "military", "sat_modifier")
+              "research", "logistics", "control", "military", "repository", "sat_modifier")
 ICON_ROUTES = {
     f"/icons/{stem}{suffix}.svg": (ART / f"network_{stem}{suffix}.svg", "image/svg+xml")
     for stem in ICON_STEMS for suffix in ("", "_backing")
 }
-KINDS = {"MERIDIAN", "RLY", "GTE", "WX", "OBS", "RES", "LOG", "CTL", "MIL"}
+KINDS = {"MERIDIAN", "RLY", "GTE", "WX", "OBS", "RES", "LOG", "CTL", "MIL", "DAT"}
 ID = re.compile(r"[A-Z][A-Z0-9_-]{0,63}\Z")
 MAX_BYTES = 2_000_000
 TOKEN = secrets.token_urlsafe(24)
@@ -46,10 +46,10 @@ def validate(d):
                 err(label + ": invalid " + key)
     if not exact(d, "schema_version coverage_width nodes edges posts", "Draft"):
         return errors, warnings
-    if type(d["schema_version"]) is not int or d["schema_version"] != 1:
-        err("Unsupported schema version")
-    if not number(d["coverage_width"], 1, 2880):
-        err("Coverage width must be 1–2880")
+    if type(d["schema_version"]) is not int or d["schema_version"] != 2:
+        err("Unsupported schema version: V09 requires draft version 2 (old draft needs explicit +480 X conversion)")
+    if not number(d["coverage_width"], 1, 3840):
+        err("Coverage width must be 1–3840")
     if any(not isinstance(d[k], list) for k in ("nodes", "edges", "posts")):
         return errors + ["Nodes, edges and posts must be arrays"], warnings
     if sum(len(d[k]) for k in ("nodes", "edges", "posts")) > 5000:
@@ -69,10 +69,8 @@ def validate(d):
         strings(n, ("name", "notes"), i)
         if not isinstance(n["kind"], str) or n["kind"] not in KINDS:
             err(i + ": invalid category")
-        if not number(n["x"], 0, 2880) or not number(n["y"], 0, 450):
-            err(i + ": outside map")
-        elif n["y"] < 150:
-            warnings.append(i + ": above editor horizon; adjust Map Y in register")
+        if not number(n["x"], 0, 3840) or not number(n["y"], 127.5, 563):
+            err(i + ": outside V09 ground area")
         if any(type(n[k]) is not bool for k in ("hf", "vhf", "forwarding", "initially_known", "online")):
             err(i + ": invalid boolean")
         if type(n["sat_dishes"]) is not int or not 0 <= n["sat_dishes"] <= 16:
@@ -88,7 +86,7 @@ def validate(d):
         if (i == "MERIDIAN") != (n["kind"] == "MERIDIAN"):
             err(i + ": invalid Meridian identity")
     fixed = nodes.get("MERIDIAN")
-    if not fixed or any(fixed[k] != v for k,v in {"x":864,"y":318,"hf":True,"vhf":True,"sat_dishes":2,"forwarding":False,"initially_known":True,"online":True}.items()):
+    if not fixed or any(fixed[k] != v for k,v in {"x":1344,"y":318,"hf":True,"vhf":True,"sat_dishes":2,"forwarding":False,"initially_known":True,"online":True}.items()):
         err("Meridian location and installed capabilities are fixed")
     pairs, neighbours, adjacent = set(), [], set()
     for e in d["edges"]:
@@ -128,10 +126,8 @@ def validate(d):
         strings(p, ("name", "notes"), i)
         if not identity(p["parent"]) or p["parent"] not in nodes or nodes[p["parent"]]["kind"] not in ("WX","OBS"):
             err(i + ": parent must be a WX or OBS centre")
-        if not number(p["x"],0,2880) or not number(p["y"],0,450) or type(p["online"]) is not bool:
-            err(i + ": invalid position or condition")
-        elif p["y"] < 150:
-            warnings.append(i + ": above editor horizon; adjust Map Y in register")
+        if not number(p["x"],0,3840) or not number(p["y"],127.5,563) or type(p["online"]) is not bool:
+            err(i + ": outside V09 ground area or invalid condition")
     for i,n in nodes.items():
         if i != "MERIDIAN" and i not in adjacent and n["sat_dishes"] == 0:
             warnings.append(i + ": no terrestrial connection or satellite dishes")

@@ -10,8 +10,8 @@ def main():
     with tempfile.TemporaryDirectory() as temp:
         server.DATA = Path(temp) / "network.json"
         server.DATA.write_text(json.dumps({
-            "schema_version": 1, "coverage_width": 960,
-            "nodes": [{"id":"MERIDIAN","kind":"MERIDIAN","name":"Meridian Station","x":864,"y":318,"hf":True,"vhf":True,"sat_dishes":2,"forwarding":False,"initially_known":True,"online":True,"notes":""}],
+            "schema_version": 2, "coverage_width": 960,
+            "nodes": [{"id":"MERIDIAN","kind":"MERIDIAN","name":"Meridian Station","x":1344,"y":318,"hf":True,"vhf":True,"sat_dishes":2,"forwarding":False,"initially_known":True,"online":True,"notes":""}],
             "edges": [], "posts": []
         }), encoding="utf-8")
         with server.ThreadingHTTPServer(("127.0.0.1", 0), server.Handler) as http:
@@ -38,11 +38,65 @@ def main():
                     expect(station.locator("image").nth(0)).to_have_attribute("href", "/icons/meridian_backing.svg")
                     expect(station.locator("image").nth(1)).to_have_attribute("href", "/icons/meridian.svg")
                     expect(station.locator("image").nth(1)).to_have_attribute("width", "44")
-                    expect(page.locator("#map")).to_have_attribute("viewBox", "0 150 2880 300")
+                    expect(page.locator("#map")).to_have_attribute("viewBox", "0 127.5 3840 435.5")
+                    expect(page.locator('#map image[href="/terrain.svg"]')).to_have_attribute("x", "0")
+                    expect(station).to_have_attribute("transform", "translate(1344 318)")
+                    # Native scroll panning moves only the viewport, not
+                    # the draft, selection, terrain or retained glyphs.
+                    page.evaluate("""() => {
+                        const z=document.getElementById('zoom');
+                        z.value='2';z.dispatchEvent(new Event('input'));
+                        const s=document.getElementById('scroll');
+                        s.scrollLeft=1500;s.scrollTop=80;
+                        window.panRefs={terrain:document.querySelector('#map image[href="/terrain.svg"]'),
+                            station:document.querySelector('#map [data-id="MERIDIAN"]'),
+                            x:s.scrollLeft,y:s.scrollTop};
+                    }""")
+                    viewport = page.locator("#scroll").bounding_box()
+                    px, py = viewport["x"]+100, viewport["y"]+150
+                    page.mouse.move(px,py)
+                    page.mouse.down()
+                    page.mouse.move(px-90,py-40,steps=6)
+                    page.mouse.up()
+                    # Six intermediate moves deliberately produce fractional
+                    # vertical pointer coordinates. Native scroll rounding
+                    # must not accumulate error across the gesture.
+                    movement = page.evaluate("""() => {
+                        const s=document.getElementById('scroll'), r=window.panRefs;
+                        return {dx:s.scrollLeft-r.x,dy:s.scrollTop-r.y,
+                            terrainRetained:r.terrain===document.querySelector('#map image[href="/terrain.svg"]'),
+                            stationRetained:r.station===document.querySelector('#map [data-id="MERIDIAN"]')};
+                    }""")
+                    assert movement == dict(dx=90,dy=40,terrainRetained=True,stationRetained=True), movement
+                    expect(page.locator("#dirty")).to_have_text("Saved")
+                    expect(page.locator("#undo")).to_be_disabled()
+                    # Middle-drag while placement is armed cannot create an
+                    # installation or cancel the tool.
+                    page.locator("#kind").select_option("RLY")
+                    page.locator("#add").click()
+                    page.mouse.move(px,py)
+                    page.mouse.down(button="middle")
+                    page.mouse.move(px+50,py+20,steps=5)
+                    page.mouse.up(button="middle")
+                    assert page.evaluate("document.getElementById('scroll').scrollLeft === window.panRefs.x+40")
+                    expect(page.locator("#map [data-group='nodes']")).to_have_count(1)
+                    expect(page.locator("#add")).to_have_class("active")
+                    expect(page.locator("#dirty")).to_have_text("Saved")
+                    page.locator("#cancel").click()
+                    # Reverse immediately after a native scroll limit.
+                    page.evaluate("document.getElementById('scroll').scrollLeft=10")
+                    page.mouse.move(px,py)
+                    page.mouse.down()
+                    page.mouse.move(px+100,py)
+                    assert page.evaluate("document.getElementById('scroll').scrollLeft===0")
+                    page.mouse.move(px+70,py)
+                    page.mouse.up()
+                    assert page.evaluate("document.getElementById('scroll').scrollLeft===30")
                     page.locator("#fit").click()
                     page.locator("#kind").select_option("RLY")
                     page.locator("#add").click()
-                    page.locator("#map").click(position={"x":260,"y":65})
+                    # Place directly in the new western and lower terrain.
+                    page.locator("#map").click(position={"x":60,"y":115})
                     expect(page.locator("#map [data-id='RLY-01']")).to_have_count(1)
                     relay = page.locator("#map [data-id='RLY-01']")
                     expect(relay.locator("image")).to_have_count(2)
@@ -86,7 +140,10 @@ def main():
                     expect(page.locator("#status")).to_contain_text("Validation passed")
                     page.locator("#save").click()
                     expect(page.locator("#status")).to_contain_text("Saved tools/network_authoring/network.json")
-                    assert len(json.loads(server.DATA.read_text())["edges"]) == 1
+                    saved = json.loads(server.DATA.read_text())
+                    assert len(saved["edges"]) == 1
+                    placed = next(n for n in saved["nodes"] if n["id"] == "RLY-01")
+                    assert 0 <= placed["x"] < 480 and 127.5 <= placed["y"] <= 563
                     page.reload()
                     expect(page.locator("#startup")).to_be_hidden()
                     expect(page.locator("#map [data-id='RLY-01']")).to_have_count(1)
@@ -96,11 +153,13 @@ def main():
                     # colors independently of the placement/drag/save test.
                     draft = json.loads(server.DATA.read_text())
                     families = {"GTE":"gateway", "WX":"weather", "OBS":"observatory",
-                                "RES":"research", "LOG":"logistics", "CTL":"control", "MIL":"military"}
+                                "RES":"research", "LOG":"logistics", "CTL":"control", "MIL":"military", "DAT":"repository"}
                     for i, (kind, stem) in enumerate(families.items()):
                         draft["nodes"].append(dict(id=kind+"-01", kind=kind, name="", x=1100+i*200,
-                            y=300, hf=True, vhf=True, sat_dishes=1, forwarding=kind=="GTE",
+                            y=300, hf=True, vhf=True, sat_dishes=1, forwarding=kind in ("GTE","DAT"),
                             initially_known=kind!="MIL", online=kind!="MIL", notes=""))
+                    draft["posts"]=[dict(id="WX-01-P-01", parent="WX-01", name="Test post", x=1500, y=400, online=True, notes="")]
+                    draft["coverage_width"]=1200
                     server.DATA.write_text(json.dumps(draft), encoding="utf-8")
                     page.reload()
                     expect(page.locator("#startup")).to_be_hidden()
@@ -121,6 +180,78 @@ def main():
                         assert response.ok and response.headers["content-type"] == mime
                         assert response.body() == path.read_bytes()
                     assert page.request.get(url+"icons/not-approved.svg").status == 404
+                    # Clear is one local transaction, not a file write.
+                    before_clear = server.DATA.read_bytes()
+                    node_count, edge_count, post_count = (len(draft[k]) for k in ("nodes","edges","posts"))
+                    expect(page.locator("#map [data-group='posts']")).to_have_count(post_count)
+                    clear = page.locator("#clear-all")
+                    expect(clear).to_be_enabled()
+                    page.once("dialog", lambda dialog: dialog.dismiss())
+                    clear.click()
+                    expect(page.locator("#map [data-group='nodes']")).to_have_count(node_count)
+                    expect(page.locator("#map [data-group='edges']")).to_have_count(edge_count)
+                    expect(page.locator("#map [data-group='posts']")).to_have_count(post_count)
+                    expect(page.locator("#dirty")).to_have_text("Saved")
+                    assert server.DATA.read_bytes() == before_clear
+                    # Clear while a connection tool is armed; clear must also
+                    # invalidate its first endpoint and restore select mode.
+                    page.locator("#connect").click()
+                    page.locator("#map [data-id='MERIDIAN']").click()
+                    page.once("dialog", lambda dialog: dialog.accept())
+                    clear.click()
+                    expect(page.locator("#map [data-group='nodes']")).to_have_count(1)
+                    expect(page.locator("#map [data-id='MERIDIAN']")).to_have_count(1)
+                    expect(page.locator("#map [data-group='edges']")).to_have_count(0)
+                    expect(page.locator("#map [data-group='posts']")).to_have_count(0)
+                    expect(page.locator("#width")).to_have_value("1200")
+                    expect(page.locator("#hint")).to_contain_text("Drag empty terrain to pan")
+                    expect(page.locator("#dirty")).to_have_text("Unsaved changes")
+                    expect(clear).to_be_disabled()
+                    assert server.DATA.read_bytes() == before_clear
+                    page.locator("#undo").click()
+                    expect(page.locator("#map [data-group='nodes']")).to_have_count(node_count)
+                    expect(page.locator("#map [data-group='edges']")).to_have_count(edge_count)
+                    expect(page.locator("#map [data-group='posts']")).to_have_count(post_count)
+                    expect(page.locator("#dirty")).to_have_text("Saved")
+                    page.locator("#redo").click()
+                    expect(page.locator("#map [data-group='nodes']")).to_have_count(1)
+                    expect(page.locator("#map [data-group='edges']")).to_have_count(0)
+                    expect(page.locator("#map [data-group='posts']")).to_have_count(0)
+                    page.locator("#validate").click()
+                    expect(page.locator("#status")).to_contain_text("Validation passed")
+                    page.locator("#save").click()
+                    expect(page.locator("#status")).to_contain_text("Saved tools/network_authoring/network.json")
+                    cleared = json.loads(server.DATA.read_text())
+                    assert cleared == dict(schema_version=2, coverage_width=1200,
+                        nodes=[next(n for n in draft["nodes"] if n["id"]=="MERIDIAN")], edges=[], posts=[])
+                    page.reload()
+                    expect(page.locator("#startup")).to_be_hidden()
+                    expect(page.locator("#map [data-group='nodes']")).to_have_count(1)
+                    expect(page.locator("#clear-all")).to_be_disabled()
+                    # Create a fresh repository through the authoring tool.
+                    page.locator("#fit").click()
+                    page.locator("#kind").select_option("DAT")
+                    page.locator("#add").click()
+                    page.locator("#map").click(position={"x":60,"y":115})
+                    repo_glyph = page.locator("#map [data-id='DAT-01']")
+                    expect(repo_glyph.locator("image")).to_have_count(2)
+                    expect(repo_glyph.locator("image").nth(1)).to_have_attribute("href","/icons/repository.svg")
+                    expect(page.get_by_label("HF",exact=True)).to_be_checked()
+                    expect(page.get_by_label("VHF",exact=True)).to_be_checked()
+                    expect(page.get_by_label("Forwarding",exact=True)).to_be_checked()
+                    dishes = page.get_by_label("SAT dishes",exact=True)
+                    expect(dishes).to_have_value("0")
+                    expect(dishes).to_be_enabled()
+                    dishes.fill("2")
+                    dishes.press("Tab")
+                    expect(repo_glyph.locator("image")).to_have_count(4)
+                    expect(repo_glyph.locator("image").nth(3)).to_have_attribute("href","/icons/sat_modifier.svg")
+                    page.get_by_label("Forwarding",exact=True).uncheck()
+                    expect(page.get_by_label("Forwarding",exact=True)).not_to_be_checked()
+                    page.locator("#save").click()
+                    expect(page.locator("#status")).to_contain_text("Saved tools/network_authoring/network.json")
+                    repository = next(n for n in json.loads(server.DATA.read_text())["nodes"] if n["id"]=="DAT-01")
+                    assert repository["kind"]=="DAT" and repository["sat_dishes"]==2 and not repository["forwarding"]
                     assert not failures, failures
                     browser.close()
             finally:

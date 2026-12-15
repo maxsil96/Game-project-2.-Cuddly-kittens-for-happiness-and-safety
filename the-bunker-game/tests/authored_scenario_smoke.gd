@@ -27,7 +27,7 @@ func _initialize() -> void:
 		quit(1)
 		return
 	var parsed: Variant = JSON.parse_string(FileAccess.get_file_as_string(args[0]))
-	if not parsed is Dictionary or parsed.get("schema_version") != 1:
+	if not parsed is Dictionary or parsed.get("schema_version") != 2:
 		push_error("Invalid compiled manifest")
 		quit(1)
 		return
@@ -41,6 +41,12 @@ func _initialize() -> void:
 	_test_autonomous_weather()
 	_test_weather_cancellation()
 	_test_actual_weather_ground(parsed)
+	# Exercise the newly available extreme west/east locations through
+	# actual world ownership, independent of the existing commissioned sites.
+	var extended := _manifest({"WX-EDGE-W":_node("WEATHER",0.0,0,false),
+		"WX-EDGE-E":_node("WEATHER",3840.0,0,false)}, {}, {})
+	extended.initial_known.nodes.erase("WX-EDGE-E")
+	_test_actual_weather_ground(extended)
 	_test_mixed_and_orbital()
 	_test_ground_tree_scopes()
 	_test_draft(parsed)
@@ -134,7 +140,7 @@ func _manifest(nodes: Dictionary, edges: Dictionary, links: Dictionary) -> Dicti
 	var actual := nodes.duplicate(true)
 	for id in actual:
 		actual[id]["online"] = true
-	return {"schema_version": 1, "coverage_width": 960, "actual": {"nodes": actual,
+	return {"schema_version": 2, "coverage_width": 960, "actual": {"nodes": actual,
 		"edges": edges.duplicate(true), "local_links": links.duplicate(true), "posts": {}},
 		"initial_known": {"nodes": nodes.duplicate(true), "edges": edges.duplicate(true),
 		"local_links": links.duplicate(true)}}
@@ -148,7 +154,7 @@ func _edge(a: String, b: String, band: String) -> Dictionary:
 # Isolated known paths/evidence are seeded here; no world delivery is implied.
 func _test_auto_verify_policy() -> void:
 	var edge := "GROUND:VHF:RLY-A:RLY-B"
-	var manifest := _manifest({"RLY-A": _node("RELAY",864.0,0), "RLY-B": _node("RELAY",940.0,0)},
+	var manifest := _manifest({"RLY-A": _node("RELAY", 1344.0,0), "RLY-B": _node("RELAY", 1420.0,0)},
 		{edge: _edge("RLY-A","RLY-B","VHF")},
 		{"GROUND:VHF:MERIDIAN:RLY-A":{"target":"RLY-A","band":"VHF","rate":2048,"latency":1}})
 	var now := 259200
@@ -190,7 +196,7 @@ func _test_auto_verify_policy() -> void:
 
 func _test_subsecond_transport() -> void:
 	var edge_id := "GROUND:VHF:RLY-A:RLY-B"
-	var manifest := _manifest({"RLY-A": _node("RELAY", 864.0, 0), "RLY-B": _node("RELAY", 940.0, 0)},
+	var manifest := _manifest({"RLY-A": _node("RELAY", 1344.0, 0), "RLY-B": _node("RELAY", 1420.0, 0)},
 		{edge_id: _edge("RLY-A", "RLY-B", "VHF")},
 		{"GROUND:VHF:MERIDIAN:RLY-A": {"target": "RLY-A", "band": "VHF", "rate": 2048, "latency": 1}})
 	var world := Infrastructure.new(Catalogue.new(true), null, manifest)
@@ -275,8 +281,10 @@ func _test_subsecond_shared_budget() -> void:
 	var shared := "GROUND:HF:RLY-A:RLY-B"
 	var edge_c := "GROUND:HF:RES-C:RLY-B"
 	var edge_d := "GROUND:HF:RES-D:RLY-B"
-	var manifest := _manifest({"RLY-A": _node("RELAY",864.0,0), "RLY-B": _node("RELAY",900.0,0),
-		"RES-C": _node("RESEARCH",940.0,0,false), "RES-D": _node("RESEARCH",980.0,0,false)},
+	# Exercise the new repository category on a real intermediate hop,
+	# with the same shared bidirectional budget as a plain relay.
+	var manifest := _manifest({"RLY-A": _node("RELAY", 1344.0,0), "RLY-B": _node("REPOSITORY", 1380.0,0),
+		"RES-C": _node("RESEARCH", 1420.0,0,false), "RES-D": _node("RESEARCH", 1460.0,0,false)},
 		{shared: _edge("RLY-A","RLY-B","HF"), edge_c: _edge("RLY-B","RES-C","HF"), edge_d: _edge("RLY-B","RES-D","HF")},
 		{"GROUND:HF:MERIDIAN:RLY-A":{"target":"RLY-A","band":"HF","rate":128,"latency":1},
 			"GROUND:VHF:MERIDIAN:RLY-A":{"target":"RLY-A","band":"VHF","rate":2048,"latency":1}})
@@ -375,7 +383,7 @@ func _test_subsecond_shared_budget() -> void:
 	check(router.export_state() == reference.export_state(),"Restored evidence continuation exact")
 
 func _test_repository_scope() -> void:
-	var manifest := _manifest({"WX-01": _node("WEATHER", 864.0, 0, false)}, {}, {})
+	var manifest := _manifest({"WX-01": _node("WEATHER", 1344.0, 0, false)}, {}, {})
 	var world := Infrastructure.new(Catalogue.new(true), null, manifest)
 	var request := {"kind": "DISCOVER", "target": "WX-01", "content": "", "size": 0, "offset": 0}
 	var legacy := RemoteServices.reply_for(request, 0)
@@ -390,8 +398,8 @@ func _test_repository_scope() -> void:
 	check(owner.restore_state(records, 1, historical, historical), "Authored restore retains scoped STATUS evidence")
 
 func _test_mixed_and_orbital() -> void:
-	var manifest := _manifest({"GTE-A": _node("GATEWAY", 864.0, 1),
-		"RLY-B": _node("RELAY", 900.0, 0), "RES-C": _node("RESEARCH", 1000.0, 0, false)},
+	var manifest := _manifest({"GTE-A": _node("GATEWAY", 1344.0, 1),
+		"RLY-B": _node("RELAY", 1380.0, 0), "RES-C": _node("RESEARCH", 1480.0, 0, false)},
 		{"GROUND:VHF:GTE-A:RLY-B": _edge("GTE-A", "RLY-B", "VHF"),
 		"GROUND:HF:RES-C:RLY-B": _edge("RLY-B", "RES-C", "HF")},
 		{"GROUND:VHF:GTE-A:MERIDIAN": {"target": "GTE-A", "band": "VHF", "rate": 2048, "latency": 1}})
@@ -501,8 +509,10 @@ func _test_commissioned_integration(manifest: Dictionary) -> void:
 	if choice.is_empty():
 		session.free()
 		return
-	var ground_nodes := ["RLY-01","RLY-04","RLY-05"]
-	var ground_edges := ["GROUND:VHF:RLY-01:RLY-04","GROUND:HF:RLY-04:RLY-05"]
+	var ground_nodes := ["DAT-01","RLY-26","RLY-27"]
+	var ground_edges := ["GROUND:VHF:DAT-01:RLY-26","GROUND:HF:RLY-26:RLY-27"]
+	if station.vhf_link.readings().channel != "DAT-01":
+		check(session.terrestrial_command("VHF-01","channel","DAT-01").accepted,"Select commissioned repository access")
 	check(session.terrestrial_command("VHF-01","rack","NET-01").accepted and session.terrestrial_command("VHF-01","connect").accepted,"Commissioned VHF acquisition")
 	check(session.satellite_command("target","SAT-02",choice.sat).accepted and session.satellite_command("track","SAT-02").accepted and session.satellite_data_command("rack","SAT-02","NET-02").accepted,"Commissioned actual dish target/tracking/rack")
 	session.advance(3.0)
@@ -511,7 +521,7 @@ func _test_commissioned_integration(manifest: Dictionary) -> void:
 	check(ground_preview.get("path",{}).get("rate") == 128 and session.network_chain_submit(ground_preview).accepted,"Submit real mixed-band chain")
 	session.advance(float(choice.offset)-3.0)
 	var satellite = station.satellites.data_session("SAT-02")
-	check(station.network.remote_node_reading("RLY-05").node.status == "REACHABLE","Commissioned mixed-band remote verified")
+	check(station.network.remote_node_reading("RLY-27").node.status == "REACHABLE","Commissioned mixed-band remote verified")
 	check(satellite.can_connect() and session.satellite_data_command("connect","SAT-02").accepted,"Real dish acquired and registers")
 	session.advance(4.0)
 	check(satellite.state == "LINKED","Real satellite registration linked")
@@ -531,7 +541,7 @@ func _test_commissioned_integration(manifest: Dictionary) -> void:
 	check(remote.node.status == "REACHABLE" and remote.node.path.get("uplink","") == "SAT-02","Commissioned orbital route verified via real native session")
 	check(station.external_world.configured_edge_state(choice.edge) == "ENABLED","Actual orbital ACK received")
 	_test_node_projection(station.network)
-	var first := session.remote_command("discover","RLY-05")
+	var first := session.remote_command("discover","RLY-27")
 	var second := session.remote_command("discover",choice.site)
 	check(first.accepted and second.accepted,"Concurrent real ground/orbital discovery admitted")
 	if not first.accepted or not second.accepted:
@@ -581,7 +591,7 @@ func _test_commissioned_integration(manifest: Dictionary) -> void:
 		if FileAccess.file_exists(path):
 			DirAccess.remove_absolute(ProjectSettings.globalize_path(path))
 	DirAccess.remove_absolute(ProjectSettings.globalize_path(directory))
-	check(station.network.remote_node_reading("RLY-05").observations.get("DISCOVER",{}).get("data",{}).get("services",[]) == ["STATUS"],"Mixed route actual service reply")
+	check(station.network.remote_node_reading("RLY-27").observations.get("DISCOVER",{}).get("data",{}).get("services",[]) == ["STATUS"],"Mixed route actual service reply")
 	check(station.network.remote_node_reading(choice.site).observations.get("DISCOVER",{}).get("data",{}).get("services",[]) == ["STATUS"],"Orbital actual service reply")
 	# Interrupt a real in-flight STATUS request, rather than only testing
 	# loss after the application has completed. Retain received evidence.
@@ -599,7 +609,7 @@ func _test_commissioned_integration(manifest: Dictionary) -> void:
 	check(station.external_world.set_beacon(choice.sat,false),"Inject beacon outage at live orbital target")
 	session.advance(1.0)
 	check(satellite.state == "LOST" and station.vhf_link.is_linked(),"Orbital loss isolated from ground native owner")
-	check(station.network.remote_node_reading(choice.site).node.status != "REACHABLE" and station.network.remote_node_reading("RLY-05").node.status == "REACHABLE","Only orbital evidence becomes unusable")
+	check(station.network.remote_node_reading(choice.site).node.status != "REACHABLE" and station.network.remote_node_reading("RLY-27").node.status == "REACHABLE","Only orbital evidence becomes unusable")
 	var interrupted := station.network.remote_node_reading(choice.site)
 	check(interrupted.status_progress.is_empty() and interrupted.node.report == prior_report,"Interrupted STATUS cannot publish a false reply")
 	check(str(station.network.readings().query_notices.get(choice.site,"")).contains("INTERRUPTED"),"Interrupted request has explicit operator outcome")
@@ -623,7 +633,7 @@ func _test_commissioned_integration(manifest: Dictionary) -> void:
 	if remaining > 0 and remaining < 1200:
 		session.advance(float(remaining)+1.0)
 		check(station.network.remote_node_reading(choice.site).node.status != "REACHABLE","Actual passage of predicted LOS retires orbital route")
-		check(station.network.remote_node_reading("RLY-05").node.status == "REACHABLE","Ground route remains reachable after orbital expiry")
+		check(station.network.remote_node_reading("RLY-27").node.status == "REACHABLE","Ground route remains reachable after orbital expiry")
 	print("Commissioned integration: %s > %s, concurrent=%s, simulated %d s" % [choice.sat,choice.site,concurrent,station.scenario_seconds()-initial])
 	session.free()
 
@@ -782,9 +792,9 @@ func _test_authored_files(session: Session, manifest: Dictionary) -> void:
 # Exercise branches, non-forwarding endpoints, cycles and parallel bands.
 func _test_ground_tree_scopes() -> void:
 	for shape in ["line", "branch", "cycle", "parallel"]:
-		var nodes := {"RLY-A": _node("RELAY", 864.0, 0), "RLY-B": _node("RELAY", 900.0, 0),
-			"RLY-C": _node("RELAY", 940.0, 0), "RES-D": _node("RESEARCH", 980.0, 0, false),
-			"RES-E": _node("RESEARCH", 1020.0, 0, false)}
+		var nodes := {"RLY-A": _node("RELAY", 1344.0, 0), "RLY-B": _node("RELAY", 1380.0, 0),
+			"RLY-C": _node("RELAY", 1420.0, 0), "RES-D": _node("RESEARCH", 1460.0, 0, false),
+			"RES-E": _node("RESEARCH", 1500.0, 0, false)}
 		var edges := {"GROUND:HF:RLY-A:RLY-B": _edge("RLY-A", "RLY-B", "HF"),
 			"GROUND:HF:RES-D:RLY-B": _edge("RLY-B", "RES-D", "HF")}
 		if shape == "line":
@@ -858,7 +868,7 @@ func _scale_manifest(size: int) -> Dictionary:
 	var edges := {}
 	for i in range(size):
 		var id := "SYN-%03d" % i
-		nodes[id] = _node("GATEWAY" if i % 4 == 0 else "RELAY", 864.0 + float(i % 40) * 35.0, 1 if i % 4 == 0 else 0)
+		nodes[id] = _node("GATEWAY" if i % 4 == 0 else "RELAY", 1344.0 + float(i % 40) * 35.0, 1 if i % 4 == 0 else 0)
 		if i > 0:
 			var a := "SYN-%03d" % (i - 1)
 			edges["GROUND:HF:%s:%s" % [a, id]] = _edge(a, id, "HF")
@@ -998,9 +1008,9 @@ func _test_loaded(size: int) -> void:
 # Actual authored coordinates, including unknown installations, use the
 # station clock. No topology or physical effects are introduced.
 func _test_regional_weather_owner() -> void:
-	var manifest := _manifest({"WX-WEST":_node("WEATHER",288.0,0,false),
-		"WX-HIDDEN":_node("WEATHER",1440.0,0,false),
-		"WX-EAST":_node("WEATHER",2304.0,0,false)}, {}, {})
+	var manifest := _manifest({"WX-WEST":_node("WEATHER", 384.0,0,false),
+		"WX-HIDDEN":_node("WEATHER", 1920.0,0,false),
+		"WX-EAST":_node("WEATHER", 3072.0,0,false)}, {}, {})
 	manifest.initial_known.nodes.erase("WX-HIDDEN")
 	var station := State.new(null,true,manifest)
 	var world := station.external_world
@@ -1028,10 +1038,12 @@ func _test_regional_weather_owner() -> void:
 	check(pending_error.is_empty() and pending_copy.export_state()==pending,"Future event save reconstructs exact schedule: "+pending_error)
 	station.advance(3.0)
 	check(weather.is_exposed("WX-WEST") and not weather.is_exposed("MERIDIAN"),"West site exposed at first actual boundary")
-	station.advance(2.0)
+	station.advance(3.0)
 	check(not weather.is_exposed("WX-WEST") and weather.is_exposed("MERIDIAN"),"Meridian anchor enters at its correct boundary")
 	station.advance(2.0)
-	check(not weather.is_exposed("MERIDIAN") and weather.is_exposed("WX-HIDDEN") and not weather.is_exposed("WX-EAST"),"Stationary strip affects hidden actual site, not unvisited east")
+	# The held strip spans (300000,500000]; canonical V09 Meridian
+	# (350000) is now inside, not exactly at the former trailing boundary.
+	check(weather.is_exposed("MERIDIAN") and weather.is_exposed("WX-HIDDEN") and not weather.is_exposed("WX-EAST"),"Stationary strip includes V09 Meridian and hidden actual site, not unvisited east")
 	var mid := station.export_state()
 	var clone := State.new(null,true,manifest)
 	var error := clone.restore_candidate(mid)
@@ -1042,11 +1054,11 @@ func _test_regional_weather_owner() -> void:
 	malformed = mid.duplicate(true)
 	malformed.external_world.regional_weather.admitted_at = start-1
 	check(State.new(null,true,manifest).restore_candidate(malformed)=="INVALID EXTERNAL WORLD","Reject pre-scenario admission")
-	station.advance(4.0)
+	station.advance(3.0)
 	check(weather.exposure_reading()=={"plan":{},"exposed":{},"next_due":-1},"Dissipation processes last clearances and retires plan")
 	check(station.environment.export_state()==before.environment,"Regional event does not change existing physical environment")
 	if error.is_empty():
-		for step in range(16):
+		for step in range(12):
 			clone.advance(0.25)
 		check(clone.export_state()==station.export_state(),"Mid-event fractional partitions match bulk advancement")
 	if pending_error.is_empty():
@@ -1093,9 +1105,9 @@ func _test_regional_weather_owner() -> void:
 # orbital display coordinates, or UI state can alter actual exposure.
 func _test_actual_weather_ground(manifest: Dictionary) -> void:
 	var world := Infrastructure.new(Catalogue.new(true),null,manifest)
-	var coordinates := {"MERIDIAN":300000}
+	var coordinates := {"MERIDIAN":350000}
 	for source in manifest.actual.nodes:
-		coordinates[source] = roundi(float(manifest.actual.nodes[source].anchor[0])/2880.0*1000000.0)
+		coordinates[source] = roundi(float(manifest.actual.nodes[source].anchor[0])/3840.0*1000000.0)
 	var start := 259200
 	for direction in [1,-1]:
 		var plan := {"id":world.regional_weather.next_event_id(),"type":"STORM","start":start,
@@ -1122,9 +1134,9 @@ func _event_install(world: Infrastructure, source: String, now: int) -> bool:
 	return world.remote_service_reply(request,now).get("accepted",false)
 
 func _test_live_weather_observations() -> void:
-	var manifest := _manifest({"WX-HIDDEN":_node("WEATHER",288.0,0,false),
-		"WX-MISS":_node("WEATHER",288.0,0,false),"WX-LATE":_node("WEATHER",288.0,0,false),
-		"WX-BARE":_node("WEATHER",288.0,0,false),"WX-UNVISITED":_node("WEATHER",2304.0,0,false)}, {}, {})
+	var manifest := _manifest({"WX-HIDDEN":_node("WEATHER", 384.0,0,false),
+		"WX-MISS":_node("WEATHER", 384.0,0,false),"WX-LATE":_node("WEATHER", 384.0,0,false),
+		"WX-BARE":_node("WEATHER", 384.0,0,false),"WX-UNVISITED":_node("WEATHER", 3072.0,0,false)}, {}, {})
 	manifest.initial_known.nodes.erase("WX-HIDDEN")
 	var station := State.new(null,true,manifest)
 	var world := station.external_world
@@ -1159,7 +1171,7 @@ func _test_live_weather_observations() -> void:
 	check(world.regional_weather.exposure_reading().plan.is_empty(),"Final dissolution retires actual event")
 	check(_event_stages(world,"WX-HIDDEN")==["LEADING","TRAILING","CLEARANCE"] and _event_stages(world,"WX-MISS")==["EARLY","CLEARANCE"] and _event_stages(world,"WX-LATE")==["TRAILING","CLEARANCE"],"Final clearance observed before retirement; bounded latest three and missed stages remain missed")
 	var final_reports := world.weather_event_outbox()
-	var expected := WeatherForecast.observe(plan,start,"WX-HIDDEN",100000,300000,"CLEARANCE",start+145,true)
+	var expected := WeatherForecast.observe(plan,start,"WX-HIDDEN",100000,350000,"CLEARANCE",start+145,true)
 	var hidden: Array = final_reports.get("WX-HIDDEN",[])
 	check(not hidden.is_empty() and hidden[-1]==expected and not hidden[-1].has("plan"),"Actual committed clearance matches exact deterministic payload, with no plan in report")
 	check(_event_stages(world,"WX-BARE").is_empty() and _event_stages(world,"WX-UNVISITED").is_empty(),"Uninstalled and unvisited sites never produce event observations")
@@ -1211,7 +1223,7 @@ func _test_live_weather_observations() -> void:
 # A background event pin can outlive its three-entry source register.
 # This focused owner test supplements real interrupted RX coverage.
 func _test_evicted_event_pin() -> void:
-	var manifest := _manifest({"WX-01":_node("WEATHER",288.0,0,false)}, {}, {})
+	var manifest := _manifest({"WX-01":_node("WEATHER", 384.0,0,false)}, {}, {})
 	var world := Infrastructure.new(Catalogue.new(true),null,manifest)
 	var start := 259200
 	check(_event_install(world,"WX-01",start),"Install source for evicted pin fixture")
@@ -1260,8 +1272,8 @@ func _test_autonomous_weather() -> void:
 	check(modes.size()==3 and directions.size()==2,"Deterministic sequence exercises both directions and all three trajectory families")
 	check(WeatherGenerator.admission_at(0,WeatherTrajectory.MAX_TIME)==-1 and WeatherGenerator.plan_for(0,WeatherTrajectory.MAX_TIME).is_empty(),"No unrepresentable event beyond scenario horizon")
 
-	var manifest := _manifest({"WX-WEST":_node("WEATHER",288.0,0,false),
-		"WX-EAST":_node("WEATHER",2592.0,0,false)}, {}, {})
+	var manifest := _manifest({"WX-WEST":_node("WEATHER", 384.0,0,false),
+		"WX-EAST":_node("WEATHER", 3456.0,0,false)}, {}, {})
 	manifest.initial_known.nodes.erase("WX-EAST")
 	var session := Session.new(null,true,manifest)
 	var station := session.state
@@ -1347,7 +1359,7 @@ func _test_autonomous_weather() -> void:
 	check(scripted.exposure_reading().plan==WeatherGenerator.plan_for(1,override_end),"Autonomous continuation after scripted event remains deterministic")
 
 func _test_weather_cancellation() -> void:
-	var manifest := _manifest({"WX-01":_node("WEATHER",288.0,0,false)}, {}, {})
+	var manifest := _manifest({"WX-01":_node("WEATHER", 384.0,0,false)}, {}, {})
 	var world := Infrastructure.new(Catalogue.new(true),null,manifest)
 	var start := State.SCENARIO_START_SECONDS
 	check(world.regional_weather.enable_generation(start) and _event_install(world,"WX-01",start),"Enable recurrence and actual WXR source")

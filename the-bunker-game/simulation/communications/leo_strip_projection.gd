@@ -4,8 +4,8 @@ extends RefCounted
 ## are canonical integer seconds; geometry is evaluated only at construction.
 const Geometry = preload("res://simulation/communications/orbital_geometry.gd")
 const Catalogue = preload("res://simulation/communications/orbital_catalogue.gd")
-const MAP_WIDTH := 2880.0
-const MERIDIAN_X := 864.0
+const MAP_WIDTH := 3840.0
+const MERIDIAN_X := 1344.0
 const DEFAULT_WIDTH := 960.0
 # Grazing contacts remain in native local acquisition. They are too short
 # to calibrate a sensible fixed-width remote sweep.
@@ -91,7 +91,7 @@ static func active_spans(pass_records: Array[Dictionary], now: int, width: float
 		var duration := float(p.end - p.start)
 		var velocity := float(p.direction) * width / duration
 		var initial_center := MERIDIAN_X - float(p.direction) * width * 0.5
-		var first := float(p.start) + (-width * 0.5 - initial_center) / velocity
+		var first := float(p.start) + (0.0 - width * 0.5 - initial_center) / velocity
 		var last := float(p.start) + (MAP_WIDTH + width * 0.5 - initial_center) / velocity
 		var lo := ceili((minf(first,last) - phase) / cycle)
 		var hi := floori((maxf(first,last) - phase) / cycle)

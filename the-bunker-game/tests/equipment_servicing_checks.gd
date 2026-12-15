@@ -288,8 +288,18 @@ static func _check_expanded_contacts(check: Callable) -> void:
 	state.refresh_communications_power()
 	for target in targets:
 		check.call(not session.equipment_service_command(Logistics.REPAIR, target).accepted and state.equipment_service_reading(target).actions.INSPECT.available, "Latent contact has inspection but no repair authorization / " + target)
-	# Fully contributing routine fleet acquires all installed findings.
-	state.advance(120.0)
+	# Initial drones have staggered endurance/charging, so the first
+	# complete sweep is not guaranteed at the nominal six-drone period.
+	var diagnosed := false
+	for second in range(300):
+		diagnosed = targets.all(func(target: String) -> bool: return state.electrical.service_evidence(target).last.get("finding") == Electrical.TIE_WELD_FINDING)
+		if diagnosed:
+			break
+		state.advance(1.0)
+	check.call(diagnosed, "Initial charging and routine sweep yield all expanded contact findings")
+	if not diagnosed:
+		session.free()
+		return
 	check.call(state.warehouse.set_accessible_for_scenario(Electrical.TIE_REPAIR_CATEGORY, false), "Hold ordinary rack while authorizing all expanded contacts")
 	state.refresh_communications_power()
 	var queued := 0

@@ -376,7 +376,7 @@ func transfer() -> String:
 		return issue
 	var helper = app._retained_backing._helper
 	var lease: int = _status().lease
-	var mask: int = host.get_window().canvas_cull_mask & ~((1<<17)|(1<<18))
+	var mask: int = helper._original_mask
 	var state: Dictionary = app.station_session.state.export_state()
 	app._switch_subsystem("communications")
 	issue = await _ready("C")

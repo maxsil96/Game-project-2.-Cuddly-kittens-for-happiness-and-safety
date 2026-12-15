@@ -447,6 +447,7 @@ Assert-Rejected { Assert-RetainedProductionReport $productionReport 'abc' } 'uns
 $productionParity[2].native_restored = $true
 $productionNavigation[3].released_memory++
 Assert-Rejected { Assert-RetainedProductionReport $productionReport 'abc' } 'unreleased memory rejected'
+$productionNavigation[3].released_memory--
 Write-Host 'Production backing report gates passed.'
 $electricalReport = $productionReport | ConvertTo-Json -Depth 30 | ConvertFrom-Json
 $ed = $electricalReport.data

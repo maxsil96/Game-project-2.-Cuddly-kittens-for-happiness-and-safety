@@ -1691,7 +1691,7 @@ func _valid_alert_destination(destination: Dictionary) -> bool:
 		"switchgear":
 			return target in ["BT-01", "BUS-A", "BUS-B"]
 		"maintenance":
-			return target == reading.tie.id and target == "BT-01" or (target == StationState.Electrical.PV01_CONTACT_TARGET and reading.panels.any(func(unit: Dictionary) -> bool: return unit.id == "PV-01"))
+			return (target == reading.tie.id and target == "BT-01") or (target == StationState.Electrical.PV01_CONTACT_TARGET and reading.panels.any(func(unit: Dictionary) -> bool: return unit.id == "PV-01"))
 		"distribution":
 			return reading.feeders.any(func(unit: Dictionary) -> bool: return unit.id == target)
 		"auxiliary":

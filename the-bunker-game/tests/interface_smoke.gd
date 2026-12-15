@@ -2323,12 +2323,25 @@ func _test_weld_pv_debug() -> void:
 	check(_press_config_button(app, "DEBUG") and _press_config_button(app, "ELECTRICAL") and _press_config_button(app, "CLOSE + WELD PV-01"), "Paused debug exposes PV contact weld")
 	await process_frame
 	check(app.page == "electrical" and not session.is_config_paused() and model.contact_fault_occurrence(target) > 0 and not model.contact_position_mismatch(target), "PV debug returns to live electrical instrument without visible fault")
+	check(not session.state.alerts.readings().any(func(item: Dictionary) -> bool: return item.key == alert_key), "Latent PV weld alone does not raise an alert")
 	if app.page == "electrical":
 		var overview = app._electrical_overview
 		var point := Vector2(398, 337)
 		var initial: Array = overview._static_signature(model.readings())
 		_click_schematic(overview, point)
 		check(model.contact_position_mismatch(target) and model.readings().panels[0].connected and overview._command_result.contains("POSITION MISMATCH") and initial != overview._static_signature(model.readings()), "PV OPEN retains actual closed contact and reports observed mismatch")
+		check(session.state.electrical_diagnostics.history().any(func(event: Dictionary) -> bool: return event.target == target and event.channel == "POSITION FEEDBACK" and event.value == "POSITION MISMATCH"), "PV position symptom records exact contact identity in history")
+		var held := InputEventMouseButton.new()
+		held.button_index = MOUSE_BUTTON_LEFT
+		var factor: float = minf(overview.size.x / 960.0, overview.size.y / 450.0)
+		held.position = overview.canvas_origin(factor) + point * factor
+		held.pressed = true
+		overview._gui_input(held)
+		session.electrical_command("close", "PV-01")
+		session.electrical_command("open", "PV-01")
+		held.pressed = false
+		overview._gui_input(held)
+		check(model.contact_position_mismatch(target), "Restored PV binding cannot revive held overview press")
 		_click_schematic(overview, point)
 		check(not model.contact_position_mismatch(target) and model.contact_fault_occurrence(target) > 0, "PV overview reverses retained command without clearing weld")
 		overview.command_requested.emit("inspect_selected", "PV-01")
@@ -2338,10 +2351,23 @@ func _test_weld_pv_debug() -> void:
 			var controls = app._electrical_controls
 			_click_equipment_diagram(controls._diagram, Vector2(80, 140))
 			check(model.contact_position_mismatch(target) and controls.command_slots()[3].action == "close", "Solar detail failed OPEN exposes reverse command")
+			var diagram = controls._diagram
+			held.position = diagram._origin() + Vector2(80, 140) * diagram._scale()
+			held.pressed = true
+			diagram._gui_input(held)
+			session.electrical_command("close", "PV-01")
+			session.electrical_command("open", "PV-01")
+			held.pressed = false
+			diagram._gui_input(held)
+			check(model.contact_position_mismatch(target), "Restored PV binding cannot revive held solar detail press")
 			_click_equipment_diagram(controls._diagram, Vector2(80, 140))
 			check(not model.contact_position_mismatch(target), "Solar detail withdraws failed OPEN")
 			_click_equipment_diagram(controls._diagram, Vector2(80, 140))
 		var before: Dictionary = session.state.export_state()
+		app._open_diagnostics()
+		app._inspect_diagnostic_target(target)
+		await process_frame
+		check(app.page == "electrical" and app._maintenance_mode and app._electrical_overview._maintenance.selected_target == target and session.state.export_state() == before, "PV diagnostic target opens the exact service zone without mutation")
 		app._open_alerts_from_bar(alert_key)
 		await process_frame
 		check(app.page == "electrical" and app._maintenance_mode and app._electrical_overview._maintenance.selected_target == target and session.state.export_state() == before, "PV contact alert opens its maintenance popup without mutation")

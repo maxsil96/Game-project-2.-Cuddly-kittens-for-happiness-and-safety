@@ -469,8 +469,16 @@ class EquipmentDiagram extends Control:
 		if not readings.is_empty() and _pressed.get("action") in ["open", "close"]:
 			if _pressed.get("target") == "BT-01" and readings.tie.commanded_closed != snapshot.tie.commanded_closed:
 				_pressed = {}
-			elif _pressed.get("target") == "PV-01" and readings.panels[0].commanded_closed != snapshot.panels[0].commanded_closed:
-				_pressed = {}
+			elif kind == "solar":
+				var target: String = _pressed.get("target", "")
+				for previous in readings.panels:
+					if previous.id != target:
+						continue
+					for panel in snapshot.panels:
+						if panel.id == target and previous.get("commanded_closed", previous.connected) != panel.get("commanded_closed", panel.connected):
+							_pressed = {}
+							break
+					break
 		readings = snapshot
 		selected = selection
 		if key != _key:

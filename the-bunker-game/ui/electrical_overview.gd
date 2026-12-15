@@ -528,8 +528,13 @@ func refresh(snapshot: Dictionary) -> void:
 	if not _readings.is_empty():
 		if _pressed.get("key") == "BT-01/contact" and _readings.tie.commanded_closed != snapshot.tie.commanded_closed:
 			_pressed = {}
-		elif _pressed.get("key") == "PV-01/DC" and _readings.panels[0].commanded_closed != snapshot.panels[0].commanded_closed:
-			_pressed = {}
+		elif String(_pressed.get("key", "")).ends_with("/DC"):
+			var target: String = _pressed.get("target", "")
+			var previous := _equipment_record(target)
+			for panel in snapshot.panels:
+				if panel.id == target and previous.get("commanded_closed", previous.get("connected")) != panel.get("commanded_closed", panel.connected):
+					_pressed = {}
+					break
 	_readings = snapshot
 	var region_key := _region_signature()
 	if region_key != _region_key:

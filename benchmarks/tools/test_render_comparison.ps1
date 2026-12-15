@@ -6,7 +6,7 @@ $tokens = $null; $errors = $null
 $ast = [System.Management.Automation.Language.Parser]::ParseFile($scriptPath,[ref]$tokens,[ref]$errors)
 if ($errors.Count -ne 0) { throw ($errors | Out-String) }
 # Load only pure functions, without executing the runner's desktop startup.
-foreach ($name in @('Assert-Report','Get-SharedPlan','Assert-SharedReport','Assert-RepresentationReport','Assert-PrefixCounts','Assert-PrefixReport','Assert-ActivePrefixReport','Assert-ActiveNavigation','Assert-NavigationOnlyReport','Summarize-Samples','Read-Interval','Find-Report','Start-OwnedProcess','Stop-OwnedProcess','Get-BackendOutcome','Get-ComparisonEnvironment','Get-RenderThreadPlan','Get-RenderThreadEvidence','Assert-RenderThreadCase','Get-ShellPolicyArgument')) {
+foreach ($name in @('Assert-Report','Get-SharedPlan','Assert-SharedReport','Assert-RepresentationReport','Assert-PrefixCounts','Assert-PrefixReport','Assert-ActivePrefixReport','Assert-ActiveNavigation','Assert-NavigationOnlyReport','Assert-RetainedCoverage','Assert-RetainedProductionReport','Summarize-Samples','Read-Interval','Find-Report','Start-OwnedProcess','Stop-OwnedProcess','Get-BackendOutcome','Get-ComparisonEnvironment','Get-RenderThreadPlan','Get-RenderThreadEvidence','Assert-RenderThreadCase','Get-ShellPolicyArgument')) {
     $def = $ast.Find({param($node) $node -is [System.Management.Automation.Language.FunctionDefinitionAst] -and $node.Name -eq $name},$true)
     if ($null -eq $def) { throw "Missing helper: $name" }
     . ([scriptblock]::Create($def.Extent.Text))
@@ -399,6 +399,55 @@ Assert-NavigationOnlyReport $activeReport 'abc'
 $activeNavigation[3].selected = 'SAT-01'
 Assert-Rejected { Assert-NavigationOnlyReport $activeReport 'abc' } 'navigation-only wrong selection rejected'
 Write-Host 'Active-prefix and navigation-only report gates passed.'
+
+# P3 synthetic receipts exercise the independent gate, not hardware results.
+$productionRows = @(foreach ($r in $activeRows) {
+    $cached = $r.backing_mode -eq 'C'
+    $refresh = if ($cached) {1} else {0}
+    $before = @{requested=$cached;attached=$cached;replaying=$cached;lease=3;fallbacks=0;requests=1;confirmed=1}
+    $after = @{requested=$cached;attached=$cached;replaying=$cached;lease=3;fallbacks=0;requests=(1+$refresh);confirmed=(1+$refresh)}
+    [pscustomobject]@{page=$r.page;workload=$r.workload;backing_mode=$r.backing_mode;repeat=$r.repeat;rate=$r.rate;frozen=$false;physics_free_running=$true;
+        sample_us=5000000;wall_us=5000000;frames=250;drawn_frames=250;canvas_samples=16;advanced_seconds=5*$r.rate;publications=$r.publications;query_commands=$r.query_commands;
+        start_digest=('a'*64);end_digest=$(if ($cached) {'b'*64} else {'c'*64});
+        active_us=$(if ($r.workload -eq 'idle') {0} else {2000000});active_frames=$r.active_frames;active_gaps=$r.active_gaps;moving_frames=$r.moving_frames;pulse_frames=$r.pulse_frames;
+        refresh_submissions=$refresh;replay_frames=$(if ($cached) {249} else {0});dirty_gaps=@{count=$refresh};following_gaps=@{count=$refresh};
+        hit_gaps=@{count=$(if ($cached) {248} else {0})};native_gaps=@{count=$(if ($cached) {0} else {250})};
+        root_draws_mean=$r.root_draws_mean;child_draws_mean=$r.child_draws_mean;whole_draws_mean=$r.whole_draws_mean;
+        texture_before=50000000;texture_after=50000000;initial_backing=$before;final_backing=$after;
+        production_start=(New-ProductionCoverage);production_end=(New-ProductionCoverage)}
+})
+$productionParity = @(foreach ($mode in @('A','C')) {
+    @{mode=$mode;motion=$true;selected='HF-01';command='heater SAT-01 OFF';selection_us=110000;command_us=40000;foreground_updates=0;selection_updates=$(if ($mode -eq 'C') {1} else {0});command_updates=1;
+      deltas=@{pose1=0;pose2=0;selection_first=0;selection_settled=0;command_first=0;command_settled=0};coverage=(New-ProductionCoverage)}
+})
+$productionParity += @{mode='lifecycle';switches=$true;unsafe_fallback=$true;recovered=$true;native_restored=$true;image_present=$true;coverage=(New-ProductionCoverage)}
+$productionNavigation = @(for ($i=0; $i -lt 4; $i++) {
+    @{mode=$(if ($i -lt 2) {'A'} else {'C'});entry=($i%2+1);delta=0;native_first_us=20000;ready_us=40000;leave_us=20000;home_memory=50000000;released_memory=50000000;attached=@{replaying=($i -ge 2)}}
+})
+$productionReport = @{file='production.json';data=[pscustomobject]@{
+    protocol='comms-retained-production-v1';revision='abc';interrupted=$false;error='';production_stage='complete';max_fps=0;vsync_actual=0;embedded=$false;
+    fps_overlay=$false;palette='amber';window_size='(1366, 768)';rendering_driver='opengl3_angle';rendering_method='gl_compatibility';
+    gpu='ANGLE (Intel, HD Graphics 505 Direct3D11)';engine='4.7.2-stable (official)';
+    fixture=@{sample_us=5000000;case_count=12};comparisons=$productionRows;production_navigation=$productionNavigation;production_parity=$productionParity}}
+Assert-Equal @(Assert-RetainedProductionReport $productionReport 'abc').Count 12 'complete free-running production receipt with different end states'
+$productionRows[4].physics_free_running = $false
+Assert-Rejected { Assert-RetainedProductionReport $productionReport 'abc' } 'manual timing rejected'
+$productionRows[4].physics_free_running = $true
+$productionRows[4].final_backing.lease = 4
+Assert-Rejected { Assert-RetainedProductionReport $productionReport 'abc' } 'silent reattachment rejected'
+$productionRows[4].final_backing.lease = 3
+$productionRows[4].start_digest = ('d'*64)
+Assert-Rejected { Assert-RetainedProductionReport $productionReport 'abc' } 'unmatched initial state rejected'
+$productionRows[4].start_digest = ('a'*64)
+$productionParity[1].deltas.command_first = 2
+Assert-Rejected { Assert-RetainedProductionReport $productionReport 'abc' } 'first changed frame mismatch rejected'
+$productionParity[1].deltas.command_first = 0
+$productionParity[2].native_restored = $false
+Assert-Rejected { Assert-RetainedProductionReport $productionReport 'abc' } 'unsafe fallback rejected'
+$productionParity[2].native_restored = $true
+$productionNavigation[3].released_memory++
+Assert-Rejected { Assert-RetainedProductionReport $productionReport 'abc' } 'unreleased memory rejected'
+Write-Host 'Production backing report gates passed.'
 
 
 

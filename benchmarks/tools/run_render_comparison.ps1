@@ -316,12 +316,14 @@ function Get-SharedPlan([string]$Tier) {
         }
     }
 }
-function Assert-SharedReport($Report,[string]$Revision,[string]$Tier,[string]$Skin = '') {
+function Assert-SharedReport($Report,[string]$Revision,[string]$Tier,[string]$Skin = '',[bool]$Production = $false) {
+    $protocol = if ($Production) { 'comms-production-screen-v1' } else { 'shared-shell-compare-v1' }
+    if ($Production -and $Tier -ne 'Comms') { throw 'Production validation requires COMMS tier.' }
     $d = $Report.data
     $plan = @(Get-SharedPlan $Tier)
     $sample = switch ($Tier) { Quick { 3000000 } Standard { 5000000 } Full { 10000000 } Data { 5000000 } Comms { 4000000 } Network { 5000000 } NetworkQuick { 5000000 } NetworkProfile { 10000000 } Software { 8000000 } }
     $warmup = if ($Tier -eq 'Full') { 2000000 } else { 1000000 }
-    if ($d.protocol -ne $expectedProtocol -or $d.shared_tier -ne $Tier.ToLowerInvariant() -or
+    if ($d.protocol -ne $protocol -or $d.shared_tier -ne $Tier.ToLowerInvariant() -or
         $d.revision -ne $Revision -or $d.interrupted -or $d.error -or $d.max_fps -ne 0 -or $d.vsync_actual -ne 0 -or $d.embedded -or
         $d.fixture.sample_us -ne $sample -or $d.fixture.warmup_us -ne $warmup -or $d.fixture.case_count -ne $plan.Count -or @($d.comparisons).Count -ne $plan.Count) {
         throw "Unexpected shared-shell report/fixture: $($Report.file)"
@@ -388,7 +390,7 @@ function Assert-SharedReport($Report,[string]$Revision,[string]$Tier,[string]$Sk
                 throw "Incorrect DATA context at case $i"
             }
         }
-        if ($ProductionComms) {
+        if ($Production) {
             foreach ($coverage in @($r.production_start,$r.production_end)) {
                 if (-not $coverage.valid -or $coverage.shell.baked -ne 12 -or $coverage.shell.total -ne 12) { throw "Production shell coverage mismatch at case $i" }
                 if ($r.page -eq 'communications' -and ($coverage.comms.baked -ne 20 -or $coverage.comms.total -ne 20 -or -not $coverage.compact.valid)) { throw "Production COMMS coverage mismatch at case $i" }
@@ -563,7 +565,7 @@ function Run-Case([string]$Label,[string]$Worktree,[string]$Revision,[bool]$Samp
     $launchArgs += " -- $(Get-ShellPolicyArgument $Label ([bool]$BakedCandidate) ($SharedTier -in @('Data','Comms','Network','NetworkQuick','NetworkProfile','Software')))"
     if ($SharedTier) { $launchArgs += " --shared-tier=$($SharedTier.ToLowerInvariant())" }
     if ($ProductionComms) { $launchArgs += " --production-screening --comms-production --sat-production" }
-    if ($Representation) { $launchArgs = "--rendering-method gl_compatibility --rendering-driver opengl3_angle --render-thread safe $launchArgs --representation-compare" }
+    if ($Representation) { $launchArgs = "--verbose --rendering-method gl_compatibility --rendering-driver opengl3_angle --render-thread safe $launchArgs --representation-compare" }
     if ($ThreadMode) {
         if ($Sample -or $Driver -or $ThreadMode -notin @('safe','separate')) { throw 'Invalid G8 case arguments.' }
         $launchArgs = "--verbose --render-thread $ThreadMode $launchArgs"
@@ -603,7 +605,7 @@ function Run-Case([string]$Label,[string]$Worktree,[string]$Revision,[bool]$Samp
                 $sharedRows = @(Assert-RepresentationReport $report $Revision); $row = $sharedRows[0]
             } elseif ($SharedTier) {
                 $skin = if ($SharedTier -eq 'Data') { 'baked' } elseif ($BakedCandidate) { if ($Label -eq 'candidate') { 'baked' } else { 'procedural' } } else { '' }
-                $sharedRows = @(Assert-SharedReport $report $Revision $SharedTier $skin); $row = $sharedRows[0]
+                $sharedRows = @(Assert-SharedReport $report $Revision $SharedTier $skin ([bool]$ProductionComms)); $row = $sharedRows[0]
             }
             else { $row = Assert-Report $report $Revision }
         } catch {

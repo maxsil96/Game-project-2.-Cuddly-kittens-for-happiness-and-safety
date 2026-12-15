@@ -21,11 +21,14 @@ var projection := Transform2D.IDENTITY
 var original_root_mask := 0
 var _applied_mode := ""
 var _host: Control
+var _source_roots: Array[CanvasItem] = []
 var _source: Array[CanvasItem] = []
 var _ancestors: Array[CanvasItem] = []
 var _saved_masks: Dictionary = {}
 var _signals: Array[Signal] = []
 var _installed := false
+var _structure_dirty := false
+var _root_canvas_transform := Transform2D.IDENTITY
 
 func _collect(node: Node, items: Array[CanvasItem]) -> bool:
 	if node is CanvasLayer or node is Viewport or node is CanvasGroup:
@@ -46,9 +49,9 @@ func invalidate() -> void:
 
 func _tree_changed() -> void:
 	if _installed:
-		error = "Scene hierarchy changed after frozen prefix classification"
+		_structure_dirty = true
 
-func _check_order(source_roots: Array[CanvasItem]) -> String:
+func _check_order(source_roots: Array[CanvasItem], ancestors: Array[CanvasItem]) -> String:
 	# The only visible earlier siblings on these paths may be prefix roots.
 	for source_root in source_roots:
 		var node: Node = source_root
@@ -59,10 +62,10 @@ func _check_order(source_roots: Array[CanvasItem]) -> String:
 			for sibling in parent.get_children():
 				if sibling == node:
 					break
-				if sibling is CanvasItem and sibling.is_visible_in_tree() and sibling not in source_roots:
+				if sibling is CanvasItem and sibling.is_visible_in_tree() and sibling not in source_roots and sibling != replay:
 					return "Unexpected earlier visible sibling: " + str(sibling.get_path())
-			if parent not in _ancestors and parent not in source_roots:
-				_ancestors.append(parent as CanvasItem)
+			if parent not in ancestors and parent not in source_roots:
+				ancestors.append(parent as CanvasItem)
 			node = parent
 	return ""
 
@@ -73,14 +76,14 @@ func install(host: Control, app: Control) -> String:
 		return "Unsupported root viewport for opaque prefix"
 	var shell: Control = app.shell
 	var view: Control = app._communications
-	var source_roots: Array[CanvasItem] = [shell._background,shell.fascia,view._body_canvas]
+	_source_roots = [shell._background,shell.fascia,view._body_canvas]
 	var all: Array[CanvasItem] = []
 	if not _collect(host,all):
 		return "Independent canvas/group/viewport in fixture"
-	var order_error := _check_order(source_roots)
+	var order_error := _check_order(_source_roots,_ancestors)
 	if not order_error.is_empty():
 		return order_error
-	for source_root in source_roots:
+	for source_root in _source_roots:
 		prefix_paths.append(str(source_root.get_path()))
 		if not _collect(source_root,_source):
 			return "Independent canvas/group in backing source"
@@ -105,6 +108,7 @@ func install(host: Control, app: Control) -> String:
 		item.visibility_layer = BACKING
 	source_count = _source.size()
 	projection = root.get_final_transform()
+	_root_canvas_transform = root.canvas_transform
 	child = SubViewport.new()
 	child.name = "ResearchPrefixViewport"
 	child.size = root.size
@@ -177,11 +181,47 @@ func select(next: String) -> void:
 	elif next in ["C","R"]:
 		invalidate()
 
+# A structural event is rare in the frozen trial. Reclassify only then;
+# later foreground additions are harmless, newly unmasked prefix items aren't.
+func _revalidate_structure() -> String:
+	var actual_source: Array[CanvasItem] = []
+	var actual_ancestors: Array[CanvasItem] = []
+	for source_root in _source_roots:
+		if not is_instance_valid(source_root) or not source_root.is_inside_tree() or not _collect(source_root,actual_source):
+			return "Prefix source no longer valid"
+	if actual_source != _source:
+		return "Prefix source membership/order changed"
+	var problem := _check_order(_source_roots,actual_ancestors)
+	if not problem.is_empty():
+		return problem
+	if actual_ancestors != _ancestors:
+		return "Prefix ancestry changed"
+	var all: Array[CanvasItem] = []
+	if not _collect(_host,all):
+		return "Independent canvas/group appeared in fixture"
+	for item in all:
+		if item == replay:
+			continue
+		if item.is_visible_in_tree() and (item.top_level or item.z_index < 0):
+			return "Unexpected visible canvas order: " + str(item.get_path())
+		if item in _source:
+			if item.visibility_layer != BACKING or item.z_index != 0 or item.top_level:
+				return "Prefix source mask/order changed"
+		elif item in _ancestors:
+			if item.visibility_layer != (int(_saved_masks[item]) | BACKING) or item.z_index != 0 or item.top_level:
+				return "Prefix ancestor mask/order changed"
+		elif (item.visibility_layer & (BACKING | REPLAY)) != 0 or (item.is_visible_in_tree() and item.show_behind_parent and item.get_parent() in _ancestors):
+			return "New foreground overlaps prefix boundary or uses reserved mask"
+	return ""
+
 func _pre_draw() -> void:
 	if not _installed:
 		return
-	if root.size != child.size or not root.get_final_transform().is_equal_approx(projection):
+	if root.size != child.size or not root.get_final_transform().is_equal_approx(projection) or not root.canvas_transform.is_equal_approx(_root_canvas_transform):
 		error = "Prefix viewport projection changed"
+	if _structure_dirty and error.is_empty():
+		_structure_dirty = false
+		error = _revalidate_structure()
 	if not error.is_empty():
 		if _applied_mode != "A":
 			fallbacks += 1
@@ -257,6 +297,7 @@ func release() -> void:
 		child.render_target_update_mode = SubViewport.UPDATE_DISABLED
 		child.free()
 		child = null
+	_source_roots.clear()
 	_source.clear()
 	_ancestors.clear()
 	resident = -1

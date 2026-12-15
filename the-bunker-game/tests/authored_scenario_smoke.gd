@@ -509,8 +509,10 @@ func _test_commissioned_integration(manifest: Dictionary) -> void:
 	if choice.is_empty():
 		session.free()
 		return
-	var ground_nodes := ["RLY-01","RLY-04","RLY-05"]
-	var ground_edges := ["GROUND:VHF:RLY-01:RLY-04","GROUND:HF:RLY-04:RLY-05"]
+	var ground_nodes := ["DAT-01","RLY-26","RLY-27"]
+	var ground_edges := ["GROUND:VHF:DAT-01:RLY-26","GROUND:HF:RLY-26:RLY-27"]
+	if station.vhf_link.readings().channel != "DAT-01":
+		check(session.terrestrial_command("VHF-01","channel","DAT-01").accepted,"Select commissioned repository access")
 	check(session.terrestrial_command("VHF-01","rack","NET-01").accepted and session.terrestrial_command("VHF-01","connect").accepted,"Commissioned VHF acquisition")
 	check(session.satellite_command("target","SAT-02",choice.sat).accepted and session.satellite_command("track","SAT-02").accepted and session.satellite_data_command("rack","SAT-02","NET-02").accepted,"Commissioned actual dish target/tracking/rack")
 	session.advance(3.0)
@@ -519,7 +521,7 @@ func _test_commissioned_integration(manifest: Dictionary) -> void:
 	check(ground_preview.get("path",{}).get("rate") == 128 and session.network_chain_submit(ground_preview).accepted,"Submit real mixed-band chain")
 	session.advance(float(choice.offset)-3.0)
 	var satellite = station.satellites.data_session("SAT-02")
-	check(station.network.remote_node_reading("RLY-05").node.status == "REACHABLE","Commissioned mixed-band remote verified")
+	check(station.network.remote_node_reading("RLY-27").node.status == "REACHABLE","Commissioned mixed-band remote verified")
 	check(satellite.can_connect() and session.satellite_data_command("connect","SAT-02").accepted,"Real dish acquired and registers")
 	session.advance(4.0)
 	check(satellite.state == "LINKED","Real satellite registration linked")
@@ -539,7 +541,7 @@ func _test_commissioned_integration(manifest: Dictionary) -> void:
 	check(remote.node.status == "REACHABLE" and remote.node.path.get("uplink","") == "SAT-02","Commissioned orbital route verified via real native session")
 	check(station.external_world.configured_edge_state(choice.edge) == "ENABLED","Actual orbital ACK received")
 	_test_node_projection(station.network)
-	var first := session.remote_command("discover","RLY-05")
+	var first := session.remote_command("discover","RLY-27")
 	var second := session.remote_command("discover",choice.site)
 	check(first.accepted and second.accepted,"Concurrent real ground/orbital discovery admitted")
 	if not first.accepted or not second.accepted:
@@ -589,7 +591,7 @@ func _test_commissioned_integration(manifest: Dictionary) -> void:
 		if FileAccess.file_exists(path):
 			DirAccess.remove_absolute(ProjectSettings.globalize_path(path))
 	DirAccess.remove_absolute(ProjectSettings.globalize_path(directory))
-	check(station.network.remote_node_reading("RLY-05").observations.get("DISCOVER",{}).get("data",{}).get("services",[]) == ["STATUS"],"Mixed route actual service reply")
+	check(station.network.remote_node_reading("RLY-27").observations.get("DISCOVER",{}).get("data",{}).get("services",[]) == ["STATUS"],"Mixed route actual service reply")
 	check(station.network.remote_node_reading(choice.site).observations.get("DISCOVER",{}).get("data",{}).get("services",[]) == ["STATUS"],"Orbital actual service reply")
 	# Interrupt a real in-flight STATUS request, rather than only testing
 	# loss after the application has completed. Retain received evidence.
@@ -607,7 +609,7 @@ func _test_commissioned_integration(manifest: Dictionary) -> void:
 	check(station.external_world.set_beacon(choice.sat,false),"Inject beacon outage at live orbital target")
 	session.advance(1.0)
 	check(satellite.state == "LOST" and station.vhf_link.is_linked(),"Orbital loss isolated from ground native owner")
-	check(station.network.remote_node_reading(choice.site).node.status != "REACHABLE" and station.network.remote_node_reading("RLY-05").node.status == "REACHABLE","Only orbital evidence becomes unusable")
+	check(station.network.remote_node_reading(choice.site).node.status != "REACHABLE" and station.network.remote_node_reading("RLY-27").node.status == "REACHABLE","Only orbital evidence becomes unusable")
 	var interrupted := station.network.remote_node_reading(choice.site)
 	check(interrupted.status_progress.is_empty() and interrupted.node.report == prior_report,"Interrupted STATUS cannot publish a false reply")
 	check(str(station.network.readings().query_notices.get(choice.site,"")).contains("INTERRUPTED"),"Interrupted request has explicit operator outcome")
@@ -631,7 +633,7 @@ func _test_commissioned_integration(manifest: Dictionary) -> void:
 	if remaining > 0 and remaining < 1200:
 		session.advance(float(remaining)+1.0)
 		check(station.network.remote_node_reading(choice.site).node.status != "REACHABLE","Actual passage of predicted LOS retires orbital route")
-		check(station.network.remote_node_reading("RLY-05").node.status == "REACHABLE","Ground route remains reachable after orbital expiry")
+		check(station.network.remote_node_reading("RLY-27").node.status == "REACHABLE","Ground route remains reachable after orbital expiry")
 	print("Commissioned integration: %s > %s, concurrent=%s, simulated %d s" % [choice.sat,choice.site,concurrent,station.scenario_seconds()-initial])
 	session.free()
 

@@ -7814,10 +7814,10 @@ func _test_authored_build_defaults() -> void:
 	var session = app.station_session
 	session.set_physics_process(false)
 	var state = session.state
-	var target := "RLY-01"
-	var destination := "RLY-04"
-	var hf_edge := "GROUND:HF:RLY-01:RLY-04"
-	var vhf_edge := "GROUND:VHF:RLY-01:RLY-04"
+	var target := "DAT-01"
+	var destination := "RLY-26"
+	var hf_edge := "GROUND:HF:DAT-01:RLY-26"
+	var vhf_edge := "GROUND:VHF:DAT-01:RLY-26"
 	for id in ["HF-01","VHF-01"]:
 		var radio = state.terrestrial_radio(id)
 		if radio.readings().channel != target:
@@ -7927,7 +7927,7 @@ func _test_authored_build_defaults() -> void:
 	check(not page._access_to(destination).is_empty() and not build_button.disabled,"Confirmed control access restores BUILD on the new forwarding endpoint")
 	if not build_button.disabled:
 		_comms_button(build_button)
-		check(page._selection.path.nodes == [target,destination] and page._selection.get("prefix_count",-1) == 1 and page._map.eligible_nodes.has("RLY-05"),"Next BUILD reuses the newly verified prefix without reselecting a relay")
+		check(page._selection.path.nodes == [target,destination] and page._selection.get("prefix_count",-1) == 1 and page._map.eligible_nodes.has("RLY-27"),"Next BUILD reuses the newly verified prefix without reselecting a relay")
 		_right_click()
 	check(page._fixed_buttons["BUILD"] == build_button and page._fixed_buttons["CONNECT"] == connect_button and map.pan == retained_pan,"Repeated construction retains native button identities and map pan")
 	app.free()

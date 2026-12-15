@@ -43,8 +43,8 @@ const CommsStaticProfile = preload("res://ui/instrumentation/comms_static_profil
 const SatDetailProfile = preload("res://ui/instrumentation/sat_detail_profile.gd")
 const SatDetailReplay = preload("res://ui/instrumentation/sat_detail_replay.gd")
 # Real commissioned mixed-band route used for reconstruction and traffic.
-const NETWORK_NODES := ["RLY-01","RLY-04","RLY-05","CTL-01","GTE-01"]
-const NETWORK_EDGES := ["GROUND:VHF:RLY-01:RLY-04","GROUND:HF:RLY-04:RLY-05","GROUND:VHF:CTL-01:RLY-05","GROUND:VHF:CTL-01:GTE-01"]
+const NETWORK_NODES := ["DAT-01","RLY-26","RLY-27","RLY-28","RLY-05"]
+const NETWORK_EDGES := ["GROUND:VHF:DAT-01:RLY-26","GROUND:HF:RLY-26:RLY-27","GROUND:VHF:RLY-27:RLY-28","GROUND:VHF:RLY-05:RLY-28"]
 const DATA_RECORD_COUNT := 35
 const DATA_DOCUMENT_ID := "narrative.sentryguns.entry.v1"
 const DATA_MESSAGE_ID := "narrative.entertainment.01.v1"
@@ -751,6 +751,8 @@ func _prepare_network_state(candidate: State, spec: Dictionary) -> String:
 	var fixture: String = "linked" if workload == "build" else ("traffic" if workload in ["traffic","activity"] else "reconstructed")
 	if not _network_fixture.has("linked"):
 		var session = app.station_session
+		if candidate.vhf_link.readings().channel != NETWORK_NODES[0] and not session.terrestrial_command("VHF-01","channel",NETWORK_NODES[0]).accepted:
+			return "NETWORK fixture repository access rejected"
 		if not session.terrestrial_command("VHF-01","rack","NET-01").accepted or not session.terrestrial_command("VHF-01","connect").accepted:
 			return "NETWORK fixture radio setup rejected"
 		candidate.advance(3.0)
@@ -793,11 +795,11 @@ func _prepare_network_view(spec: Dictionary) -> String:
 		if view.selected_id != "LEO-017" or view._map._coverage_key.is_empty():
 			return "NETWORK orbital coverage missing"
 	elif workload == "build":
-		view.select_item("node","RLY-01",false)
+		view.select_item("node","DAT-01",false)
 		view.selection_action("build_node")
-		view._select_map_item("node","RLY-04")
-		view._select_map_item("node","RLY-05")
-		if not view.has_preview() or view._selection.path.nodes != ["RLY-01","RLY-04","RLY-05"]:
+		view._select_map_item("node","RLY-26")
+		view._select_map_item("node","RLY-27")
+		if not view.has_preview() or view._selection.path.nodes != ["DAT-01","RLY-26","RLY-27"]:
 			return "NETWORK multi-hop draft missing"
 	elif workload == "activity":
 		view._show_activity(true)
@@ -866,7 +868,7 @@ func _network_context_matches(spec: Dictionary, context: Dictionary) -> bool:
 		if bool(context.omissions[role]) != (role == spec.omit):
 			return false
 	if spec.workload == "build":
-		return context.target == "RLY-05" and context.draft_hops == 2
+		return context.target == NETWORK_NODES[2] and context.draft_hops == 2
 	if spec.workload == "orbital":
 		return context.target == "LEO-017" and context.coverage
 	if spec.workload == "activity":

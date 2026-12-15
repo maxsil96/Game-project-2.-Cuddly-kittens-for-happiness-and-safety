@@ -1,6 +1,6 @@
 # Retained interface backing — production integration
 
-**Status: P0 source audit and implementation contract; no production implementation yet.** The owner approved the hybrid direction in [the architectural decision](../research/INTERFACE_RENDERING_DECISION.md). Research PRs #99/#100 remain separate. This contract covers one optional COMMS backing; Electrical is the subsequent transfer gate. Current production guidance and accepted offline bank policy remain in force. No change to simulation, controls, visual design, or supported hardware.
+**Status: P1 helper implemented, no production activation yet.** The owner approved the hybrid direction in [the architectural decision](../research/INTERFACE_RENDERING_DECISION.md). Research PRs #99/#100 remain separate. This contract covers one optional COMMS backing; Electrical is the subsequent transfer gate. Current production guidance and accepted offline bank policy remain in force. No change to simulation, controls, visual design, or supported hardware.
 
 ## Composition and ownership
 
@@ -36,6 +36,14 @@ Small API, names provisional: attach(window, composition, readiness/revision sou
 4. Cancel pending submissions and invalidate lease before teardown. Restore native masks before page/source mutations, remove replay references and connections, free target, restore original ownership. Reacquire from current state only after coherent readiness. Known continuously changing included phases should stay direct until stable. No per-page cache of hidden instruments.
 
 The test-only G3 adapter is evidence, not the production helper. Its whole-tree scan, mutation-before-final-validation, last-mode cache, draw-only generation, and global post-draw acknowledgement are specifically not the production contract.
+
+### P1 implementation decisions
+
+`ui/instrumentation/retained_backing.gd` implements the one-window helper; application integration is P2. Its API accepts the window, neutral replay parent, ordered roots and pure readiness callback. The owner certifies paint-free shared ancestors, stable ordering/materials/resources, and explicitly calls invalidate before included paint changes or release before structural/projection changes. It does not infer a comprehensive dependency graph from draw signals. The helper also observes source redraws, source and preceding-hidden visibility, rect/layout, departure and structural changes. Reserved bit and source mask checks use a bounded flat membership set on steady frames; the window tree is inspected only at attach or structural revalidation. Unknown order, separate canvas/viewport, non-neutral ancestry and non-opaque first ground are deliberately ineligible.
+
+First acquisition **and every unconfirmed refresh** keep the root native while the child captures the latest ready generation. Only a subsequent hit replays. In pinned Godot 4.7.2, [renderer_viewport.cpp lines 815–862, 955–957](https://github.com/godotengine/godot/blob/ed1daf0bf001b61586d9930840f2f1394092c079/servers/rendering/renderer_viewport.cpp#L815-L957) skip ineligible targets and reset server UPDATE_ONCE after processing a rendered viewport. [RenderingServer.viewport_get_update_mode](https://github.com/godotengine/godot/blob/ed1daf0bf001b61586d9930840f2f1394092c079/doc/classes/RenderingServer.xml#L4150-L4157) exposes that actual state, unlike the SubViewport node property. On a submitted miss only, post-draw checks the consumed update mode, same valid render-target RID, positive child draw count, active attachment ID, projection and generation before allowing replay. This is submission acknowledgement, not GPU completion. No readback/fence in gameplay; getter overhead and native+child miss cost must be measured in P3. Native-on-miss is intentionally more conservative than G3's same-frame replay; the first changed frame must still be correct, but may be rendered natively. Continuous dirty phases should bypass capture via the owner readiness policy in P2.
+
+Release cancels pending capture and restores native visibility masks synchronously, preserving unrelated bits, then disables/hides and queues owned target/replay for destruction. Reattach after a coherent native frame (including queued resource destruction). Single-owner metadata and callback lease prevent competing/stale attachments. Headless checks exercise actual node ownership and rollback, not renderer freshness or GPU timing. Production selection, topology, bake coordination and activation hooks remain P2 work.
 
 ## Bake provenance — blocking acceptance gate
 

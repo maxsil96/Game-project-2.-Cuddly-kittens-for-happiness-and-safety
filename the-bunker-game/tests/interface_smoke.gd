@@ -2335,6 +2335,25 @@ func _test_weld_pv_debug() -> void:
 		var initial: Array = overview._static_signature(model.readings())
 		_click_schematic(overview, point)
 		check(model.contact_position_mismatch(target) and model.readings().panels[0].connected and overview._command_result.contains("POSITION MISMATCH") and initial != overview._static_signature(model.readings()), "PV OPEN retains actual closed contact and reports observed mismatch")
+		var effect = overview._pv_fault_effect
+		check(is_instance_valid(effect) and effect.is_processing() and not is_instance_valid(overview._tie_fault_effect), "PV mismatch creates only its own retained effect")
+		if is_instance_valid(effect):
+			check(effect.blade_origin == Vector2(398, 332) and effect.closed_end == Vector2(0, 10) and effect.open_end == Vector2(7, 10) and effect.caption_center == Vector2(398, 413), "PV effect aligns to vertical DC contact and caption")
+			var saved: Dictionary = session.state.export_state()
+			var geometry: Array = overview._geometry_commands
+			effect.phase = 0.0
+			effect._update_pose()
+			check(effect._closed_blade.visible and not effect._open_blade.visible and is_equal_approx(effect._message.self_modulate.a, 1.0), "PV mismatch begins with bright closed glyph")
+			effect._process(0.25)
+			check(effect._closed_blade.visible and effect._applied_pose == 1, "PV sub-phase keeps closed pose")
+			effect._process(0.25)
+			check(effect._open_blade.visible and not effect._closed_blade.visible and is_equal_approx(effect._message.self_modulate.a, 0.45), "PV alternates open glyph with stepped caption")
+			effect._process(0.5)
+			check(effect._closed_blade.visible and session.state.export_state() == saved and is_same(geometry, overview._geometry_commands), "PV blink period changes neither physical model nor static geometry")
+			overview.hide()
+			check(not effect.is_processing(), "Hidden PV mismatch effect suspends processing")
+			overview.show()
+			check(effect.is_processing(), "Visible PV mismatch effect resumes processing")
 		check(session.state.electrical_diagnostics.history().any(func(event: Dictionary) -> bool: return event.target == target and event.channel == "POSITION FEEDBACK" and event.value == "POSITION MISMATCH"), "PV position symptom records exact contact identity in history")
 		var held := InputEventMouseButton.new()
 		held.button_index = MOUSE_BUTTON_LEFT
@@ -2349,6 +2368,7 @@ func _test_weld_pv_debug() -> void:
 		check(model.contact_position_mismatch(target), "Restored PV binding cannot revive held overview press")
 		_click_schematic(overview, point)
 		check(not model.contact_position_mismatch(target) and model.contact_fault_occurrence(target) > 0, "PV overview reverses retained command without clearing weld")
+		check(is_instance_valid(effect) and not effect.visible and not effect.is_processing(), "PV withdrawal hides and suspends the effect")
 		overview.command_requested.emit("inspect_selected", "PV-01")
 		await process_frame
 		check(app.page == "electrical_control" and app._electrical_controls.selected_id == "PV-01", "PV detail opens")
@@ -2377,6 +2397,8 @@ func _test_weld_pv_debug() -> void:
 		await process_frame
 		check(app.page == "electrical" and app._maintenance_mode and app._electrical_overview._maintenance.selected_target == target and session.state.export_state() == before, "PV contact alert opens its maintenance popup without mutation")
 		if app.page == "electrical" and app._maintenance_mode:
+			overview = app._electrical_overview
+			check(is_instance_valid(overview._pv_fault_effect) and overview._pv_fault_effect.is_processing(), "Reentered schematic retains PV mismatch effect beneath maintenance")
 			var overlay = app._electrical_overview._maintenance
 			if overlay.selected_target == target:
 				check(overlay._details.rows.has(["POSITION FEEDBACK", "MISMATCH"]) and overlay.action_available("INSPECT", target) and not overlay.action_available("REPAIR", target) and overlay._details.faults[0].name == "POSITION MISMATCH", "PV maintenance exposes inference but not latent diagnosis")
@@ -2395,6 +2417,7 @@ func _test_weld_pv_debug() -> void:
 				if session.state.material_status_for(target) == State.MaterialOrder.CARRIED:
 					session.advance(40.0)
 					check(overlay._details.condition == "VERIFY AFTER REPAIR" and not model.readings().panels[0].connected and not model.contact_position_mismatch(target), "PV repair restores outstanding OPEN and neutral verification state")
+					check(is_instance_valid(overview._pv_fault_effect) and not overview._pv_fault_effect.visible and not overview._pv_fault_effect.is_processing(), "PV repair hides and suspends the effect")
 					check(not session.state.alerts.readings().any(func(item: Dictionary) -> bool: return item.key == alert_key), "Received PV repair clears contact caution")
 	app.queue_free()
 	await process_frame

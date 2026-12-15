@@ -62,7 +62,8 @@ var _frame: Color
 var _warn: Color
 var _bg: Color
 var _effects: FlowEffects
-var _tie_fault_effect: TieFaultEffect
+var _tie_fault_effect: ContactFaultEffect
+var _pv_fault_effect: ContactFaultEffect
 var _static_surface: Control
 var _text_canvas: Control
 var _static_rebuild_pending := false
@@ -113,7 +114,7 @@ func _ready() -> void:
 	add_child(_effects)
 	_effects.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	_refresh_effects()
-	_refresh_tie_fault_effect()
+	_refresh_contact_fault_effects()
 	_invalidate_static()
 
 # Geometry surfaces preserve authored painter order, followed by direct text.
@@ -547,7 +548,7 @@ func refresh(snapshot: Dictionary) -> void:
 		_static_key = next_key
 		_invalidate_static("telemetry")
 	_refresh_effects()
-	_refresh_tie_fault_effect()
+	_refresh_contact_fault_effects()
 	_refresh_maintenance()
 
 func refresh_diagnostics(report: Dictionary) -> void:
@@ -567,20 +568,40 @@ func _refresh_effects() -> void:
 	_motion_key = next_key
 	_effects.configure(_effect_geometry())
 
-# Lazily retain a tiny presentation-only animation above the schematic and
-# below maintenance windows. The real closed contact and flow stay visible.
-func _refresh_tie_fault_effect() -> void:
+# Lazily retain presentation-only layers above the schematic and below
+# maintenance windows. Actual contact position and flow stay visible.
+func _new_contact_fault_effect(vertical: bool = false, x: float = 480.0) -> ContactFaultEffect:
+	var effect := ContactFaultEffect.new()
+	effect.palette_id = palette_id
+	if vertical:
+		effect.blade_origin = Vector2(x, 332)
+		effect.closed_end = Vector2(0, 10)
+		effect.open_end = Vector2(7, 10)
+		effect.caption_center = Vector2(x, 413)
+	add_child(effect)
+	move_child(effect, _effects.get_index() + 1)
+	effect.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	return effect
+
+func _refresh_contact_fault_effects() -> void:
 	if not is_inside_tree() or not is_instance_valid(_effects):
 		return
 	var mismatch: bool = _readings.get("tie", {}).get("position_mismatch", false)
 	if mismatch and not is_instance_valid(_tie_fault_effect):
-		_tie_fault_effect = TieFaultEffect.new()
-		_tie_fault_effect.palette_id = palette_id
-		add_child(_tie_fault_effect)
-		move_child(_tie_fault_effect, _effects.get_index() + 1)
-		_tie_fault_effect.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+		_tie_fault_effect = _new_contact_fault_effect()
 	if is_instance_valid(_tie_fault_effect):
 		_tie_fault_effect.set_fault_active(mismatch)
+	var pv_mismatch := false
+	var panels: Array = _readings.get("panels", [])
+	for i in range(panels.size()):
+		if panels[i].id != "PV-01":
+			continue
+		pv_mismatch = panels[i].get("position_mismatch", false)
+		if pv_mismatch and not is_instance_valid(_pv_fault_effect):
+			_pv_fault_effect = _new_contact_fault_effect(true, SOLAR_X + (i - 1) * 82.0)
+		break
+	if is_instance_valid(_pv_fault_effect):
+		_pv_fault_effect.set_fault_active(pv_mismatch)
 
 # These keys describe presentation, not model state. Use the same precision
 # as the displayed text and bars; keep discrete status/flow changes exact.
@@ -1542,15 +1563,28 @@ func _draw_solar() -> void:
 		var c := _warn if panel.status == "FAULT" else (_accent if panel.output_kw > EPS else _dim)
 		var mismatch: bool = panel.get("position_mismatch", false)
 		var diagnosed: bool = panel.get("service_condition", "") == "WELD REPORTED"
-		_vertical_switch(x, 326, 348, panel.connected, _warn if mismatch or diagnosed else dc_ink, _warn if mismatch or diagnosed else c)
+		var fault_ink := Palettes.color(palette_id, "alert_warning") if mismatch else _warn
+		if mismatch:
+			# As for BT-01, retain the actual blade beneath the blinking
+			# layer while leaving supply/flow colors physically truthful.
+			_line(Vector2(x, 326), Vector2(x, 332), dc_ink)
+			_line(Vector2(x, 342), Vector2(x, 348), c)
+			_shape_circle(Vector2(x, 332), 1.7, fault_ink)
+			_shape_circle(Vector2(x, 342), 1.7, fault_ink)
+			_line(Vector2(x, 332), Vector2(x if panel.connected else x + 7, 342), Color(fault_ink, 0.40))
+		else:
+			_vertical_switch(x, 326, 348, panel.connected, dc_ink, c)
 		_shape_rect(Rect2(x - 19, 348, 38, 24), c, false, 1.3)
 		for j in range(1, 3):
 			_line(Vector2(x - 19 + j * 38.0 / 3.0, 348), Vector2(x - 19 + j * 38.0 / 3.0, 372), c)
 		_line(Vector2(x - 19, 360), Vector2(x + 19, 360), c)
-		_center(x, 386, panel.id, 13, _ink)
+		# Keep actual position legible even during the open-blade pose.
+		_center(x, 386, panel.id + (" CL" if panel.connected else " OP") if mismatch else panel.id, 11 if mismatch else 13, fault_ink if mismatch or diagnosed else _ink)
 		_center(x, 400, "%.2f kW" % panel.output_kw, 12, c)
-		if mismatch or diagnosed:
-			_center(x, 413, "POS MISMATCH" if mismatch else "WELD REPORTED", 10, _warn)
+		if mismatch:
+			pass # Retained effect owns the stepped POS MISMATCH caption.
+		elif diagnosed:
+			_center(x, 413, "WELD REPORTED", 9, _warn)
 		elif panel.status != "PRODUCING":
 			_center(x, 413, panel.status, 10, c)
 
@@ -1748,12 +1782,17 @@ func _right(pos: Vector2, value: String, font_size: int, color: Color) -> void:
 
 # Retained open/closed glyphs and a stepped message. Visibility changes
 # only at blink boundaries; no static schematic rebuild or model commands.
-class TieFaultEffect:
+class ContactFaultEffect:
 	extends Control
 
 	const STEP := 0.5
 	const PERIOD := STEP * 2.0
 	var palette_id := "amber"
+	# Default horizontal bus-tie glyph; vertical DC geometry supplied before ready.
+	var blade_origin := Vector2(473, 166)
+	var closed_end := Vector2(14, 0)
+	var open_end := Vector2(14, -9)
+	var caption_center := Vector2(480, 157)
 	var phase := 0.0
 	var _fault_active := false
 	# Presentation-only latch; -1 forces the initial pose.
@@ -1768,11 +1807,11 @@ class TieFaultEffect:
 		_layer = Node2D.new()
 		add_child(_layer)
 		_closed_blade = Node2D.new()
-		_closed_blade.position = Vector2(473, 166)
+		_closed_blade.position = blade_origin
 		_layer.add_child(_closed_blade)
 		_closed_blade.draw.connect(_draw_blade.bind(_closed_blade, true))
 		_open_blade = Node2D.new()
-		_open_blade.position = Vector2(473, 166)
+		_open_blade.position = blade_origin
 		_layer.add_child(_open_blade)
 		_open_blade.draw.connect(_draw_blade.bind(_open_blade, false))
 		_message = Node2D.new()
@@ -1818,13 +1857,13 @@ class TieFaultEffect:
 		_message.self_modulate.a = 1.0 if closed else 0.45
 
 	func _draw_blade(blade: Node2D, closed: bool) -> void:
-		blade.draw_line(Vector2.ZERO, Vector2(14, 0 if closed else -9), Palettes.color(palette_id, "alert_warning"), 1.6, true)
+		blade.draw_line(Vector2.ZERO, closed_end if closed else open_end, Palettes.color(palette_id, "alert_warning"), 1.6, true)
 
 	func _draw_message() -> void:
 		var font := get_theme_default_font()
 		var value := "POS MISMATCH"
 		var width := font.get_string_size(value, HORIZONTAL_ALIGNMENT_LEFT, -1, 9).x
-		_message.draw_string(font, Vector2(480 - width * 0.5, 157), value, HORIZONTAL_ALIGNMENT_LEFT, -1, 9, Palettes.color(palette_id, "alert_warning"))
+		_message.draw_string(font, caption_center - Vector2(width * 0.5, 0), value, HORIZONTAL_ALIGNMENT_LEFT, -1, 9, Palettes.color(palette_id, "alert_warning"))
 
 # Retained outlines and batched transforms, independent of static text/geometry.
 class FlowEffects:

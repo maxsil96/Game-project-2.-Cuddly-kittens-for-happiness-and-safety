@@ -106,6 +106,7 @@ var _backing_compare := false
 var _active_backing_compare := false
 var _production_backing_compare := false
 var _electrical_backing_compare := false
+var _portability_backing_compare := false
 var _production_backing
 var _active_backing
 var _backing
@@ -380,11 +381,12 @@ func _ready() -> void:
 	_active_backing_compare = OS.get_cmdline_user_args().has("--active-backing-compare")
 	_production_backing_compare = OS.get_cmdline_user_args().has("--production-backing-compare")
 	_electrical_backing_compare = OS.get_cmdline_user_args().has("--electrical-backing-compare")
-	if int(_backing_compare)+int(_representation_compare)+int(_active_backing_compare)+int(_production_backing_compare)+int(_electrical_backing_compare) > 1:
+	_portability_backing_compare = OS.get_cmdline_user_args().has("--retained-portability-compare")
+	if int(_backing_compare)+int(_representation_compare)+int(_active_backing_compare)+int(_production_backing_compare)+int(_electrical_backing_compare)+int(_portability_backing_compare) > 1:
 		push_error("Choose one research comparison")
 		get_tree().quit(2)
 		return
-	_production_screen = _representation_compare or _backing_compare or _active_backing_compare or _production_backing_compare or _electrical_backing_compare or OS.get_cmdline_user_args().has("--production-screening")
+	_production_screen = _representation_compare or _backing_compare or _active_backing_compare or _production_backing_compare or _electrical_backing_compare or _portability_backing_compare or OS.get_cmdline_user_args().has("--production-screening")
 	if _production_screen and (_shared_tier != "comms" or comms_static_compare or sat_compact_compare or data_bake_compare):
 		push_error("Production screening requires the ordinary COMMS tier")
 		get_tree().quit(2)
@@ -531,7 +533,7 @@ func _ready() -> void:
 		_show_result("Uncapped / VSync OFF could not be established. Run as a standalone window.")
 		return
 	_start_us = Time.get_ticks_usec()
-	if _production_backing_compare or _electrical_backing_compare:
+	if _production_backing_compare or _electrical_backing_compare or _portability_backing_compare:
 		await _run_production_backing_compare()
 		return
 	if _active_backing_compare:
@@ -1105,20 +1107,30 @@ func _run_active_backing_compare() -> void:
 
 func _run_production_backing_compare() -> void:
 	_representation_active = true
-	environment["protocol"] = "electrical-retained-production-v1" if _electrical_backing_compare else PRODUCTION_BACKING_PROTOCOL
+	environment["protocol"] = "retained-portability-v1" if _portability_backing_compare else ("electrical-retained-production-v1" if _electrical_backing_compare else PRODUCTION_BACKING_PROTOCOL)
 	environment.fixture["scenario"] = "Actual opt-in COMMS backing; matched initial states; ordinary physics at 1x/5x; A/C/C/A"
-	environment.fixture["case_count"] = 8 if _electrical_backing_compare else 12
+	environment.fixture["case_count"] = 8 if _electrical_backing_compare or _portability_backing_compare else 12
 	environment.fixture["sample_us"] = 5000000
 	environment.fixture["warmup_us"] = 0
 	environment.fixture.erase("home_sample_us")
 	environment["timing_note"] = "Five-second free-running station physics blocks; real radio commands on observed seconds; actual exposure recorded, not forced equal end states. Readbacks only in separate parity/lifecycle checks."
-	if get_window().size != Vector2i(1366,768) or app.preferences.palette != "amber" or RenderingServer.get_current_rendering_driver_name() != "opengl3_angle" or get_window().mode not in [Window.MODE_FULLSCREEN,Window.MODE_EXCLUSIVE_FULLSCREEN]:
+	if _portability_backing_compare:
+		var policy = preload("res://ui/instrumentation/comms_retained_backing.gd")
+		var target: String = policy.portability_target(RenderingServer.get_current_rendering_driver_name(),get_window().size,OS.get_name(),OS.has_feature("arm64"))
+		environment["portability_target"] = target
+		environment["portability_arm64"] = OS.has_feature("arm64")
+		environment.fixture["scenario"] = "P5 actual COMMS traffic1 / Electrical fault5, free-running A/C/C/A and physical window transition"
+		environment["timing_note"] = "Matched active workloads, ordinary physics, no timed readbacks; exact frozen comparisons and real OS window geometry transition outside timing."
+		if target.is_empty() or app.preferences.palette != "amber" or not policy.target_supported(get_window(),true):
+			_finish("P5 requires standalone native fullscreen desktop Windows OpenGL 2560x1440 or Linux ARM64 GLES 1024x600, amber")
+			return
+	elif get_window().size != Vector2i(1366,768) or app.preferences.palette != "amber" or RenderingServer.get_current_rendering_driver_name() != "opengl3_angle" or get_window().mode not in [Window.MODE_FULLSCREEN,Window.MODE_EXCLUSIVE_FULLSCREEN]:
 		_finish("Production backing comparison requires standalone laptop ANGLE, native fullscreen 1366x768 and amber")
 		return
 	if _electrical_backing_compare:
 		environment.fixture["scenario"] = "Actual Electrical B policy; healthy 1x and exposed BT-01 fault 5x; A/C/C/A"
 		environment["timing_note"] = "Free-running physics, actual flow/fault exposure and natural regenerations; separate untimed pixel checks."
-	var adapter: Script = load("res://tests/electrical_backing_production.gd" if _electrical_backing_compare else "res://tests/comms_backing_production.gd")
+	var adapter: Script = load("res://tests/retained_portability.gd" if _portability_backing_compare else ("res://tests/electrical_backing_production.gd" if _electrical_backing_compare else "res://tests/comms_backing_production.gd"))
 	if adapter == null or not adapter.can_instantiate():
 		_finish("Production backing diagnostic missing or cannot compile")
 		return
@@ -1126,13 +1138,13 @@ func _run_production_backing_compare() -> void:
 	if _production_backing == null:
 		_finish("Production backing diagnostic could not instantiate")
 		return
-	print("P4B diagnostic started: actual production policy" if _electrical_backing_compare else "P3 diagnostic started: actual production policy")
+	print("P5 diagnostic started: actual production policy" if _portability_backing_compare else ("P4B diagnostic started: actual production policy" if _electrical_backing_compare else "P3 diagnostic started: actual production policy"))
 	var outcome: Variant = await _production_backing.run()
 	var problem: String = str(outcome) if outcome is String else "Production diagnostic aborted without a result"
 	environment["production_stage"] = _production_backing.stage
 	environment["production_parity"] = _production_backing.receipts
 	environment["production_navigation"] = _production_backing.navigation
-	if problem.is_empty() and (rows.size() != (8 if _electrical_backing_compare else 12) or _production_backing.receipts.size() != 3 or _production_backing.navigation.size() != 4 or _production_backing.stage != "complete"):
+	if problem.is_empty() and (rows.size() != (8 if _electrical_backing_compare or _portability_backing_compare else 12) or _production_backing.receipts.size() != (6 if _portability_backing_compare else 3) or _production_backing.navigation.size() != 4 or _production_backing.stage != "complete"):
 		problem = "Incomplete production diagnostic at "+_production_backing.stage
 	_finish(problem)
 
@@ -1679,7 +1691,11 @@ func _production_coverage(page: String) -> Dictionary:
 		var caps := _comms_native_cap_coverage(view,28 if bool(view._coupled()) else 30)
 		result["comms"] = comms
 		result["compact"] = caps
-		result["valid"] = valid and bool(comms.requested) and int(comms.baked) == 20 and int(comms.total) == 20 and bool(caps.valid)
+		# Both P5 targets have verified shell profiles but no committed
+		# COMMS static/matrix profiles. Require actual native fallback in
+		# both treatments; do not generate or disable banks for the test.
+		var expected_comms := 0 if _portability_backing_compare else 20
+		result["valid"] = valid and bool(comms.requested) and int(comms.baked) == expected_comms and int(comms.total) == 20 and bool(caps.valid)
 	elif page.begins_with("sat_ctrl_"):
 		if not is_instance_valid(app._satellite):
 			result["valid"] = false

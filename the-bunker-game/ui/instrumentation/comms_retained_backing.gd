@@ -18,15 +18,42 @@ var _connections: Array[Array] = []
 var _reason := "native"
 var _attempts := 0
 var _backend_ok := false
+var _driver := ""
+var _platform := ""
+var _arm64 := false
+var _portability_probe := false
 
 func configure(app: Control) -> void:
 	_app = app
-	_backend_ok = DisplayServer.get_name() != "headless" and not Engine.is_embedded_in_editor() and RenderingServer.get_current_rendering_method() == "gl_compatibility" and RenderingServer.get_current_rendering_driver_name() == "opengl3_angle"
+	_driver = RenderingServer.get_current_rendering_driver_name()
+	_platform = OS.get_name()
+	_arm64 = OS.has_feature("arm64")
+	_backend_ok = DisplayServer.get_name() != "headless" and not Engine.is_embedded_in_editor() and RenderingServer.get_current_rendering_method() == "gl_compatibility"
+	# Only the standalone benchmark host may admit uncertified targets.
+	# Normal game B / --retained-backing remains laptop-only until P5 review.
+	var parent_script: Script = app.get_parent().get_script() if app.get_parent() != null else null
+	_portability_probe = parent_script != null and parent_script.resource_path == "res://tests/shared_graphics_compare.gd" and OS.get_cmdline_user_args().has("--retained-portability-compare")
 	_helper = Backing.new()
 	add_child(_helper)
 
-static func target_supported(window: Window) -> bool:
-	return DisplayServer.get_name() != "headless" and not Engine.is_embedded_in_editor() and RenderingServer.get_current_rendering_method() == "gl_compatibility" and RenderingServer.get_current_rendering_driver_name() == "opengl3_angle" and window.size == Vector2i(1366,768) and window.mode in [Window.MODE_FULLSCREEN,Window.MODE_EXCLUSIVE_FULLSCREEN]
+# Pure target classification also used by headless policy tests. Do not
+# infer approval from a driver alone or from a logical viewport dimension.
+static func portability_target(driver: String, extent: Vector2i, platform: String, arm64: bool) -> String:
+	if driver == "opengl3" and extent == Vector2i(2560,1440) and platform == "Windows":
+		return "desktop"
+	if driver == "opengl3_es" and extent == Vector2i(1024,600) and platform == "Linux" and arm64:
+		return "cyberdeck"
+	return ""
+
+static func target_geometry_supported(driver: String, extent: Vector2i, mode: int, platform: String, arm64: bool, portability_probe: bool = false) -> bool:
+	if mode not in [Window.MODE_FULLSCREEN,Window.MODE_EXCLUSIVE_FULLSCREEN]:
+		return false
+	if driver == "opengl3_angle" and extent == Vector2i(1366,768):
+		return true
+	return portability_probe and not portability_target(driver,extent,platform,arm64).is_empty()
+
+static func target_supported(window: Window, portability_probe: bool = false) -> bool:
+	return DisplayServer.get_name() != "headless" and not Engine.is_embedded_in_editor() and RenderingServer.get_current_rendering_method() == "gl_compatibility" and target_geometry_supported(RenderingServer.get_current_rendering_driver_name(),window.size,window.mode,OS.get_name(),OS.has_feature("arm64"),portability_probe)
 
 func set_requested(enabled: bool) -> void:
 	_requested = enabled
@@ -68,7 +95,7 @@ func unbind_view() -> void:
 	_instrument = ""
 
 func _eligible() -> bool:
-	if not (_requested and is_instance_valid(_app) and _app.is_inside_tree() and is_instance_valid(_view) and _view.is_inside_tree() and _view.is_visible_in_tree() and is_instance_valid(_shell) and _app.page == _instrument and _app._graphics_isolation == null and _app._profile_capture == null and not _app._profile_benchmark.running and _backend_ok and _app.get_window().size == Vector2i(1366,768) and _app.get_window().mode in [Window.MODE_FULLSCREEN,Window.MODE_EXCLUSIVE_FULLSCREEN]):
+	if not (_requested and is_instance_valid(_app) and _app.is_inside_tree() and is_instance_valid(_view) and _view.is_inside_tree() and _view.is_visible_in_tree() and is_instance_valid(_shell) and _app.page == _instrument and _app._graphics_isolation == null and _app._profile_capture == null and not _app._profile_benchmark.running and _backend_ok and target_geometry_supported(_driver,_app.get_window().size,_app.get_window().mode,_platform,_arm64,_portability_probe)):
 		return false
 	match _instrument:
 		"communications":

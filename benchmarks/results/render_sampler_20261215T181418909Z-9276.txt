@@ -1,0 +1,5 @@
+﻿Windows render comparison / complete=False / shared tier=Comms / backend status=not_requested / thread status=not_requested
+Baseline de79dac598f1374053b93bfd63565a13d34b8522
+Candidate de79dac598f1374053b93bfd63565a13d34b8522
+GPU counter source: none
+Failure: Godot exited before report (candidate/control): 0.

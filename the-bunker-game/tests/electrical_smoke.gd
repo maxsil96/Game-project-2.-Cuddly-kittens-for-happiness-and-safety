@@ -106,6 +106,7 @@ func _without_aux() -> Electrical:
 func _run() -> void:
 	_test_welded_tie()
 	_test_pv01_contact_physical_slice()
+	_test_contact_evidence_identity()
 	_test_electrical_persistence()
 	_test_conditional_solver()
 	_test_atomic_reorder()
@@ -936,6 +937,30 @@ func _test_pv01_contact_physical_slice() -> void:
 	var second := restored.contact_fault_occurrence(target)
 	check(second > first and not restored.complete_contact_replacement(target, first), "Old occurrence cannot clear recurrence")
 	check(restored.complete_contact_replacement(target, second), "Correct recurrence identity repairs only its own weld")
+
+func _test_contact_evidence_identity() -> void:
+	var model := Electrical.new()
+	var target := Electrical.TIE_SERVICE_TARGET
+	check(model.weld_tie_for_scenario(true), "Occurrence evidence fixture")
+	var acquired := model.acquire_contact_evidence(target, 100)
+	check(acquired == {"finding": Electrical.TIE_WELD_FINDING, "occurrence": 1} and model.tie_repair_requirement().is_empty(), "Acquisition is not receipt")
+	check(model.complete_contact_replacement(target, 1) and model.weld_tie_for_scenario(true), "Physical recurrence before delayed receipt")
+	var report := acquired.duplicate()
+	report["target"] = target
+	report["acquired_at"] = 100
+	check(model.receive_service_inspection(report) and model.tie_repair_requirement().occurrence == 1, "Delayed receipt keeps occurrence acquired, not current latent truth")
+	check(not model.complete_contact_replacement(target, model.tie_repair_requirement().occurrence), "Old diagnosis cannot repair new weld")
+	var impossible := report.duplicate()
+	impossible.acquired_at = 101
+	impossible.occurrence = 3
+	check(not model.receive_service_inspection(impossible), "Unallocated occurrence rejected")
+	var copy := Electrical.new()
+	var snapshot := model.export_state()
+	check(copy.restore_state(snapshot) and copy.tie_repair_requirement() == model.tie_repair_requirement(), "Stale occurrence evidence survives restore")
+	var fresh := model.acquire_contact_evidence(target, 102)
+	fresh["target"] = target
+	fresh["acquired_at"] = 102
+	check(model.receive_service_inspection(fresh) and model.tie_repair_requirement().occurrence == 2, "New received evidence identifies recurrence")
 
 func _test_electrical_persistence() -> void:
 	var pristine := Electrical.new()

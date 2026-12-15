@@ -914,10 +914,10 @@ func _repair_procedure(target: String) -> String:
 	return ""
 
 func _job_matches_requirement(job: Dictionary, requirement: Dictionary) -> bool:
-	return not requirement.is_empty() and job.category == requirement.get("category") and job.units == requirement.get("units") and job.diagnosis_at <= int(requirement.get("diagnosis_at", -1))
+	return not requirement.is_empty() and job.category == requirement.get("category") and job.units == requirement.get("units") and job.get("occurrence", 0) == requirement.get("occurrence", 0) and job.procedure == requirement.get("procedure", job.procedure) and job.diagnosis_at <= int(requirement.get("diagnosis_at", -1))
 
 func _authorize_repair_job(target: String, requirement: Dictionary) -> int:
-	return repair_jobs.authorize(target, _repair_procedure(target), requirement.category, requirement.units, requirement.diagnosis_at, scenario_seconds())
+	return repair_jobs.authorize(target, _repair_procedure(target), requirement.category, requirement.units, requirement.diagnosis_at, scenario_seconds(), false, int(requirement.get("occurrence", 0)))
 
 # One aggregate outbound shipment, independent singleton mission custody.
 # Retire only authorizations whose last physical/report obligation ended.
@@ -1141,10 +1141,12 @@ func _reconcile_material_repair(now: int) -> bool:
 		_material_assignments[target] = cargo
 	return changed or not allocated.is_empty()
 
-func _acquire_equipment_finding(target: String, now: int) -> String:
+func _acquire_equipment_finding(target: String, now: int) -> Variant:
 	if target in Reclamation.IDS:
 		return reclamation.acquire_service_finding(target, now)
-	return electrical.acquire_service_finding(target, now) if target == Electrical.TIE_SERVICE_TARGET else warehouse.acquire_service_finding(target, now)
+	if target == Electrical.TIE_SERVICE_TARGET:
+		return electrical.acquire_contact_evidence(target, now)
+	return warehouse.acquire_service_finding(target, now)
 
 func _receive_equipment_inspection(report: Dictionary) -> bool:
 	if report.get("target") in Reclamation.IDS:
@@ -1169,7 +1171,13 @@ func _complete_equipment_repair(target: String, now: int) -> bool:
 		if cargo == null or cargo.live_order_status() != MaterialOrder.CARRIED or mission.get("drone") != cargo.cargo_drone():
 			return false
 		var requirement := electrical.tie_repair_requirement()
-		var success := cargo.matches_requirement(requirement) and cargo.work_authorized(target, requirement.diagnosis_at, mission) and electrical.complete_service_repair(target, now)
+		# The cargo's reciprocal job carries the original occurrence through
+		# the shared shipment and assigned mission. Revalidate receipt and
+		# actual physical occurrence separately; a new equal-cost weld is
+		# never a substitute. Fresher evidence of the same weld is allowed.
+		var job := repair_jobs.job_for(target)
+		var acquired_at: int = cargo.export_state().order.diagnosis_at
+		var success := not job.is_empty() and cargo.job_id() == job.id and _job_matches_requirement(job, requirement) and cargo.matches_requirement(requirement) and cargo.work_authorized(target, acquired_at, mission) and electrical.complete_contact_replacement(target, job.occurrence)
 		if success:
 			_recover_contact(mission, now)
 		cargo.finish_work(success)
@@ -2271,10 +2279,10 @@ func _valid_repair_job_boundary(order: Dictionary) -> bool:
 		if job.procedure != _repair_procedure(job.target) or (job.emergency and job.target != Warehouse.REPLACEMENT_TARGET):
 			return false
 		if job.target == Electrical.TIE_SERVICE_TARGET:
-			if job.category != Electrical.TIE_REPAIR_CATEGORY or job.units != Electrical.TIE_REPAIR_UNITS:
+			if job.category != Electrical.TIE_REPAIR_CATEGORY or job.units != Electrical.TIE_REPAIR_UNITS or job.occurrence <= 0 or job.occurrence > electrical.contact_serial(job.target):
 				return false
 		elif job.target == Warehouse.REPLACEMENT_TARGET:
-			if job.category != Warehouse.REPLACEMENT_CATEGORY or job.units != Warehouse.REPLACEMENT_UNITS:
+			if job.category != Warehouse.REPLACEMENT_CATEGORY or job.units != Warehouse.REPLACEMENT_UNITS or job.occurrence != 0:
 				return false
 		else:
 			return false
@@ -2334,8 +2342,11 @@ func _valid_material_repair_boundary(saved_logistics: Dictionary, now: int) -> b
 		if mission.remaining > Logistics.mission_return_seconds(mission):
 			if order.is_empty() or order.phase != MaterialOrder.CARRIED or order.drone != id or order.service_order != mission.order or order.diagnosis_at > mission.started_at:
 				return false
-			var requirement := electrical.tie_repair_requirement()
-			if requirement.is_empty() or requirement.diagnosis_at != order.diagnosis_at:
+			# An in-flight job can become obsolete while its actual cargo and
+			# mission remain valid. The reciprocal job boundary validates
+			# identity; work revalidates the current evidence and occurrence.
+			var job := repair_jobs.job_for(Electrical.TIE_SERVICE_TARGET)
+			if job.is_empty() or job.id != order.job_id or job.occurrence <= 0:
 				return false
 			bound = true
 		else:
@@ -2437,8 +2448,10 @@ func _valid_equipment_service_boundary(saved_logistics: Dictionary, now: int) ->
 				return false
 	for report in saved_logistics.rota.pending:
 		if report.target == Electrical.TIE_SERVICE_TARGET:
-			if not Electrical.valid_tie_finding(report.finding):
+			if not electrical.valid_contact_evidence(report.target, report):
 				return false
+		elif report.has("occurrence"):
+			return false
 		elif report.target in Reclamation.IDS:
 			if not Reclamation.valid_service_finding(report.finding) or (report.finding == Reclamation.TELEMETRY_FINDING and report.target != Reclamation.RCL):
 				return false

@@ -247,7 +247,7 @@ func is_repair_order() -> bool:
 func can_pickup(job: Dictionary, requirement: Dictionary) -> bool:
 	if not is_repair_order() or _order.phase != STAGED or _order.cancel_requested or _order.supply_source != Logistics.SOURCE_ORDINARY or job.is_empty() or requirement.is_empty():
 		return false
-	if job.get("lot_serial") != _order.serial or job.get("category") != _order.category or job.get("category") != requirement.get("category") or job.get("units") != requirement.get("units") or job.get("diagnosis_at", -1) > requirement.get("diagnosis_at", -1) or job.get("id") in _order.canceled_jobs or (is_shared_shipment() and _next_serial >= SERIAL_LIMIT):
+	if job.get("lot_serial") != _order.serial or job.get("category") != _order.category or job.get("category") != requirement.get("category") or job.get("units") != requirement.get("units") or job.get("occurrence", 0) != requirement.get("occurrence", 0) or job.get("procedure") != requirement.get("procedure", job.get("procedure")) or job.get("diagnosis_at", -1) > requirement.get("diagnosis_at", -1) or job.get("id") in _order.canceled_jobs or (is_shared_shipment() and _next_serial >= SERIAL_LIMIT):
 		return false
 	for entry in _order.manifest:
 		if entry.job_id == job.id and entry.units == job.units:

@@ -42,10 +42,16 @@ func has_pending_for(target: String) -> bool:
 func acquire_target(target: String, now: int, acquire: Callable) -> bool:
 	if target not in _targets:
 		return false
-	var finding: Variant = acquire.call(target, now)
+	var acquired: Variant = acquire.call(target, now)
+	var finding: Variant = acquired.get("finding") if acquired is Dictionary else acquired
 	if not finding is String or finding.is_empty() or finding.length() > MAX_FINDING_LENGTH:
 		return false
-	_pending.append({"target": target, "acquired_at": now, "finding": finding})
+	var report := {"target": target, "acquired_at": now, "finding": finding}
+	if acquired is Dictionary:
+		if acquired.size() != 2 or not acquired.get("occurrence") is int or acquired.occurrence < 0 or acquired.occurrence > 2147483647:
+			return false
+		report["occurrence"] = acquired.occurrence
+	_pending.append(report)
 	return true
 
 # Only the attempt boundary calls the target owner. A failed acquisition
@@ -74,7 +80,10 @@ func advance_interval(contributors: int, now: int, reporting: bool, acquire: Cal
 			# Target owner consumes a detached report in acquisition order.
 			if deliver.call(report.duplicate()) != true:
 				break
-			_latest[report.target] = {"acquired_at": report.acquired_at, "finding": report.finding}
+			var received := {"acquired_at": report.acquired_at, "finding": report.finding}
+			if report.has("occurrence"):
+				received["occurrence"] = report.occurrence
+			_latest[report.target] = received
 			delivered += 1
 		if delivered > 0:
 			_pending = _pending.slice(delivered)
@@ -121,7 +130,9 @@ func export_state() -> Dictionary:
 		"pending": _pending.duplicate(true)}
 
 func _valid_evidence(record: Variant, now: int, pending: bool) -> bool:
-	if not record is Dictionary or record.size() != (3 if pending else 2):
+	if not record is Dictionary or record.size() != (3 if pending else 2) + int(record.has("occurrence")):
+		return false
+	if record.has("occurrence") and (not record.occurrence is int or record.occurrence < 0 or record.occurrence > 2147483647):
 		return false
 	if not record.get("acquired_at") is int or record.acquired_at <= _start or record.acquired_at > now:
 		return false

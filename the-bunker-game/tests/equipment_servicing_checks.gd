@@ -70,7 +70,7 @@ static func run(check: Callable) -> void:
 	_bay_outage(state, Logistics.INSPECTION_BAY, false)
 	session.advance(1.0)
 	reading = state.equipment_service_reading("BT-01")
-	check.call(reading.inspection.last == {"acquired_at": start + 40, "finding": Electrical.TIE_WELD_FINDING} and reading.outcomes.INSPECT.completed_at == start + 40, "Receipt preserves original inspection work time")
+	check.call(reading.inspection.last == {"acquired_at": start + 40, "finding": Electrical.TIE_WELD_FINDING, "occurrence": 1} and reading.outcomes.INSPECT.completed_at == start + 40, "Receipt preserves original inspection work time")
 	check.call(_tie_alert(state).get("raised_at") == start and _tie_alert(state).get("description", "").contains("reports a welded contact"), "Received diagnosis enriches the existing alert instead of raising a duplicate")
 	if problem.is_empty():
 		_bay_outage(copy, Logistics.INSPECTION_BAY, false)
@@ -185,9 +185,9 @@ static func run(check: Callable) -> void:
 	# timestamp is not sufficient grounds to discard valid verification.
 	var owner := Electrical.new()
 	check.call(owner.weld_tie_for_scenario(true), "Same-boundary weld fixture")
-	check.call(owner.receive_service_inspection({"target": "BT-01", "acquired_at": start + 40, "finding": Electrical.TIE_WELD_FINDING}), "Receive original weld diagnosis")
+	check.call(owner.receive_service_inspection({"target": "BT-01", "acquired_at": start + 40, "finding": Electrical.TIE_WELD_FINDING, "occurrence": 1}), "Receive original weld diagnosis")
 	check.call(owner.complete_service_repair("BT-01", start + 110), "Same-boundary physical repair")
-	check.call(owner.receive_service_inspection({"target": "BT-01", "acquired_at": start + 110, "finding": owner.acquire_service_finding("BT-01", start + 110)}), "Acquire and receive clear finding after physical work")
+	check.call(owner.receive_service_inspection({"target": "BT-01", "acquired_at": start + 110, "finding": owner.acquire_service_finding("BT-01", start + 110), "occurrence": 0}), "Acquire and receive clear finding after physical work")
 	check.call(owner.receive_service_outcome({"order": 1, "kind": Logistics.REPAIR, "target": "BT-01", "drone": "RD-01", "completed_at": start + 110, "success": true}) and owner.tie_service_condition() == "NO WELD REPORTED", "Equal-time post-repair finding remains valid verification")
 
 # Start every partition from the same real, overlapping production mission
@@ -258,11 +258,18 @@ static func _check_failed_material_repair(check: Callable) -> void:
 		return
 	var cargo := state.material_for_target("BT-01").return_claim()
 	# Controlled physical intervention makes the assigned procedure obsolete;
-	# do not update the received diagnosis or manufacture another fault.
+	# A second physical weld with the same symptom and cost is a distinct
+	# occurrence. No new received evidence has authorized its replacement.
+	var old_job := state.repair_jobs.job_for(Electrical.TIE_SERVICE_TARGET)
 	check.call(state.electrical.complete_service_repair(Electrical.TIE_SERVICE_TARGET, state.scenario_seconds()), "Controlled fixture removes weld after dispatch")
+	check.call(state.electrical.weld_tie_for_scenario(true) and state.electrical.contact_fault_occurrence(Electrical.TIE_SERVICE_TARGET) > old_job.occurrence, "New weld cannot inherit dispatched authorization")
 	state.refresh_communications_power()
+	var obsolete := state.export_state()
+	var obsolete_copy := State.new(Fixture.new())
+	check.call(obsolete_copy.restore_candidate(obsolete).is_empty() and obsolete_copy.export_state() == obsolete, "Obsolete in-flight authorization retains reciprocal cargo across restore")
 	session.advance(40.0)
 	check.call(state.material_status_for("BT-01") == State.MaterialOrder.FAILED_RETURN and state.material_for_target("BT-01").return_claim() == cargo and not state.electrical.service_evidence(Electrical.TIE_SERVICE_TARGET).outcomes.get("REPAIR", {}).get("success", true), "Failed procedure consumes no supplies; return lot stays with drone")
+	check.call(state.electrical.contact_fault_occurrence(Electrical.TIE_SERVICE_TARGET) > old_job.occurrence, "Failed old procedure leaves the new weld physically intact")
 	var failed := state.export_state()
 	check.call(failed.recovered_contact.is_empty() and failed.reclamation_return.is_empty(), "Failed repair produces no recovered contact")
 	restored = State.new(Fixture.new())

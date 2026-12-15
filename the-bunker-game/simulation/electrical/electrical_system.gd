@@ -222,9 +222,30 @@ func weld_tie_for_scenario(prepare_closed: bool = false) -> bool:
 # Acquisition is a physical work callback, not an operator observation.
 # Only delivery of this evidence will establish the received finding.
 func acquire_service_finding(target: String, _now: int) -> String:
-	if target != TIE_SERVICE_TARGET:
+	var contact := _contact_for(target)
+	if contact == null:
 		return ""
-	return TIE_WELD_FINDING if _tie_contact.welded else TIE_CLEAR_FINDING
+	return TIE_WELD_FINDING if contact.welded else TIE_CLEAR_FINDING
+
+# Physical acquisition captures the occurrence at work time, not when a
+# delayed receipt reaches the station. The transport carries it separately
+# from the human-readable finding. Zero denotes a clear weld inspection.
+func acquire_contact_evidence(target: String, now: int) -> Dictionary:
+	var finding := acquire_service_finding(target, now)
+	if finding.is_empty():
+		return {}
+	return {"finding": finding, "occurrence": contact_fault_occurrence(target)}
+
+func valid_contact_evidence(target: String, record: Dictionary) -> bool:
+	var contact := _contact_for(target)
+	if contact == null or not valid_tie_finding(record.get("finding")) or not record.get("occurrence") is int:
+		return false
+	var occurrence: int = record.occurrence
+	return occurrence >= 0 and occurrence <= contact.serial and ((occurrence > 0) == (record.finding == TIE_WELD_FINDING))
+
+func contact_serial(target: String) -> int:
+	var contact := _contact_for(target)
+	return contact.serial if contact != null else 0
 
 # This is a classification of received evidence, not live physical truth.
 func tie_service_condition() -> String:
@@ -246,7 +267,8 @@ func tie_service_condition() -> String:
 func tie_repair_requirement() -> Dictionary:
 	if tie_service_condition() != "WELD REPORTED":
 		return {}
-	return {"category": TIE_REPAIR_CATEGORY, "units": TIE_REPAIR_UNITS, "diagnosis_at": _tie_inspection.acquired_at}
+	return {"category": TIE_REPAIR_CATEGORY, "units": TIE_REPAIR_UNITS, "diagnosis_at": _tie_inspection.acquired_at,
+		"procedure": "CONTACT_REPLACEMENT", "occurrence": _tie_inspection.occurrence}
 
 func service_authorization(kind: String, target: String, _now: int) -> bool:
 	if target != TIE_SERVICE_TARGET:
@@ -259,16 +281,16 @@ static func valid_tie_finding(finding: Variant) -> bool:
 	return finding is String and finding in [TIE_WELD_FINDING, TIE_CLEAR_FINDING]
 
 static func _valid_tie_inspection(record: Variant) -> bool:
-	return record is Dictionary and (record.is_empty() or (record.size() == 2 and record.get("acquired_at") is int and record.acquired_at >= 0 and valid_tie_finding(record.get("finding"))))
+	return record is Dictionary and (record.is_empty() or (record.size() == 3 and record.get("acquired_at") is int and record.acquired_at >= 0 and valid_tie_finding(record.get("finding")) and record.get("occurrence") is int and record.occurrence >= 0 and ((record.occurrence > 0) == (record.finding == TIE_WELD_FINDING))))
 
 static func _valid_tie_outcome(report: Variant, kind: String) -> bool:
 	return report is Dictionary and report.size() == 6 and kind in ["INSPECT", "REPAIR"] and report.get("kind") == kind and report.get("target") == TIE_SERVICE_TARGET and report.get("order") is int and report.order > 0 and report.get("completed_at") is int and report.completed_at >= 0 and report.get("success") is bool and report.get("drone") is String and not report.drone.is_empty()
 
 func receive_service_inspection(report: Dictionary) -> bool:
-	if report.size() != 3 or report.get("target") != TIE_SERVICE_TARGET:
+	if report.size() != 4 or report.get("target") != TIE_SERVICE_TARGET:
 		return false
-	var record := {"acquired_at": report.get("acquired_at"), "finding": report.get("finding")}
-	if not _valid_tie_inspection(record):
+	var record := {"acquired_at": report.get("acquired_at"), "finding": report.get("finding"), "occurrence": report.get("occurrence")}
+	if not _valid_tie_inspection(record) or not valid_contact_evidence(TIE_SERVICE_TARGET, record):
 		return false
 	if not _tie_inspection.is_empty() and record.acquired_at <= _tie_inspection.acquired_at:
 		return record == _tie_inspection
@@ -307,9 +329,9 @@ func complete_contact_replacement(target: String, expected_occurrence: int) -> b
 		_topology_reconcile_pending = true
 	return true
 
-# Preserve the installed BT-01 servicing contract during this physical-model
-# increment. The following servicing increment binds the actual authorized
-# occurrence through evidence, job, cargo and mission; PV-01 is not yet routed.
+# Controlled physical-intervention fixture, retained for existing model tests.
+# Production field work must call complete_contact_replacement with the
+# occurrence bound to its received diagnosis and authorized job.
 func complete_service_repair(target: String, _now: int) -> bool:
 	return target == TIE_SERVICE_TARGET and complete_contact_replacement(target, contact_fault_occurrence(target))
 
@@ -1528,6 +1550,8 @@ func restore_state(snapshot: Dictionary) -> bool:
 	if not candidate._tie_contact.restore_state({"commanded_closed": snapshot.tie_commanded_closed, "welded": snapshot.tie_welded, "serial": snapshot.get("tie_fault_serial")}, snapshot.tie_closed):
 		return false
 	if not candidate._pv01_contact.restore_state(snapshot.get("pv01_contact"), candidate._find(candidate._panels, "PV-01").connected):
+		return false
+	if not snapshot.tie_inspection.is_empty() and not candidate.valid_contact_evidence(TIE_SERVICE_TARGET, snapshot.tie_inspection):
 		return false
 	candidate._tie_inspection = snapshot.tie_inspection.duplicate(true)
 	candidate._tie_service_outcomes = snapshot.tie_service_outcomes.duplicate(true)

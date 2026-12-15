@@ -6,7 +6,7 @@ $tokens = $null; $errors = $null
 $ast = [System.Management.Automation.Language.Parser]::ParseFile($scriptPath,[ref]$tokens,[ref]$errors)
 if ($errors.Count -ne 0) { throw ($errors | Out-String) }
 # Load only pure functions, without executing the runner's desktop startup.
-foreach ($name in @('Assert-Report','Get-SharedPlan','Assert-SharedReport','Assert-RepresentationReport','Summarize-Samples','Read-Interval','Find-Report','Start-OwnedProcess','Stop-OwnedProcess','Get-BackendOutcome','Get-ComparisonEnvironment','Get-RenderThreadPlan','Get-RenderThreadEvidence','Assert-RenderThreadCase','Get-ShellPolicyArgument')) {
+foreach ($name in @('Assert-Report','Get-SharedPlan','Assert-SharedReport','Assert-RepresentationReport','Assert-PrefixCounts','Assert-PrefixReport','Summarize-Samples','Read-Interval','Find-Report','Start-OwnedProcess','Stop-OwnedProcess','Get-BackendOutcome','Get-ComparisonEnvironment','Get-RenderThreadPlan','Get-RenderThreadEvidence','Assert-RenderThreadCase','Get-ShellPolicyArgument')) {
     $def = $ast.Find({param($node) $node -is [System.Management.Automation.Language.FunctionDefinitionAst] -and $node.Name -eq $name},$true)
     if ($null -eq $def) { throw "Missing helper: $name" }
     . ([scriptblock]::Create($def.Extent.Text))
@@ -295,6 +295,59 @@ $repRows[8].production_end.shell.baked = 12
 $repRows[2].source_parked = $false
 Assert-Rejected { Assert-RepresentationReport $repReport 'abc' } 'flat source not parked rejected'
 Write-Host 'Production COMMS and representation report gates passed.'
+
+# Synthetic receipts exercise validation, not hardware performance.
+$prefixRef = @{root=@{draws=342;objects=2008;primitives=5921};whole=@{draws=342;objects=2008;primitives=5921}}
+$prefixOmit = @{draws=180;objects=1000;primitives=3000}
+$prefixChild = @{draws=162;objects=1008;primitives=2921}
+function New-PrefixCounters([string]$Mode,[bool]$Updated) {
+    $root = if ($Mode -eq 'A') { $prefixRef.root } elseif ($Mode -eq 'O') { $prefixOmit } else { @{draws=181;objects=1001;primitives=3002} }
+    $extra = if ($Updated) { $prefixChild } else { @{draws=0;objects=0;primitives=0} }
+    return @{root=$root;child=$extra;updated=$Updated;whole=@{draws=$root.draws+$extra.draws;objects=$root.objects+$extra.objects;primitives=$root.primitives+$extra.primitives}}
+}
+$prefixModes = @('A','O','C','R','R','C','O','A')
+$prefixPreflight = @()
+$prefixRows = @(for ($i=0; $i -lt 8; $i++) {
+    $mode = $prefixModes[$i]; $refresh = $mode -eq 'R'
+    $first = $mode -in @('C','R')
+    $delta = if ($mode -eq 'O') { 100 } elseif ($mode -in @('C','R')) { 1 } else { 0 }
+    $count = New-PrefixCounters $mode $refresh
+    $prefixPreflight += @{mode=$mode;first_delta=$delta;first_counts=(New-PrefixCounters $mode $first);updates=$(if ($first) {1} else {0})}
+    [pscustomobject]@{page='communications';backing_mode=$mode;repeat=$(if ($i -lt 4) {1} else {2});rate=1;frozen=$true;
+        sample_us=5000000;wall_us=5000000;frames=250;drawn_frames=250;canvas_samples=16;advanced_seconds=0;publications=0;
+        sample_start_unix_seconds=100;sample_end_unix_seconds=105;comms_context=@{page='communications'};
+        production_start=(New-ProductionCoverage);production_end=(New-ProductionCoverage);fallbacks=0;
+        refresh_requests=$(if ($refresh) {250} else {0});refresh_submissions=$(if ($refresh) {250} else {0});
+        generation_start=1;generation_end=$(if ($refresh) {251} else {1});max_channel_delta_start=$delta;max_channel_delta_end=$delta;
+        root_mean=$count.root;child_mean=$count.child;whole_mean=$count.whole}
+})
+$prefixReport = @{file='prefix.json';data=[pscustomobject]@{
+    protocol='comms-opaque-prefix-v1';revision='abc';interrupted=$false;error='';max_fps=0;vsync_actual=0;embedded=$false;
+    fps_overlay=$false;palette='amber';window_size='(1366, 768)';rendering_driver='opengl3_angle';rendering_method='gl_compatibility';
+    gpu='ANGLE (Intel, HD Graphics 505 Direct3D11)';engine='4.7.2-stable (official)';
+    fixture=@{sample_us=5000000;warmup_us=1000000;case_count=8};comparisons=$prefixRows;backing_preflight=$prefixPreflight;
+    backing_reference=$prefixRef;backing_omitted_root=$prefixOmit;backing_child_counts=$prefixChild;
+    backing_source=@{shared_world=$true;child_size='(1366, 768)';roots=@('background','fascia','body');items=20};
+    isolated_refresh=@{submissions=1;max_delta=0;first_gap_us=20000;following_gap_us=14000;counts=(New-PrefixCounters 'C' $true)};
+    selection_check=@{target='HF-01';first_delta=0;settled_delta=0;prefix_delta=25;prefix_changed=$true;first_submissions=1};
+    backing_restore=@{max_delta=0;fallbacks=0;mask_restored=$true;child_released=$true;replay_released=$true;root=$prefixRef.root;whole=$prefixRef.whole}}}
+Assert-Equal @(Assert-PrefixReport $prefixReport 'abc').Count 8 'complete prefix receipt'
+$prefixRows[2].refresh_submissions = 1
+Assert-Rejected { Assert-PrefixReport $prefixReport 'abc' } 'unexpected warm-hit refresh rejected'
+$prefixRows[2].refresh_submissions = 0
+$prefixRows[3].whole_mean.draws -= 1
+Assert-Rejected { Assert-PrefixReport $prefixReport 'abc' } 'child work omitted from whole-frame counters rejected'
+$prefixRows[3].whole_mean.draws += 1
+$prefixRows[3].max_channel_delta_end = 2
+Assert-Rejected { Assert-PrefixReport $prefixReport 'abc' } 'refresh pixel mismatch rejected'
+$prefixRows[3].max_channel_delta_end = 1
+$prefixReport.data.selection_check.first_submissions = 0
+Assert-Rejected { Assert-PrefixReport $prefixReport 'abc' } 'stale selection rejected'
+$prefixReport.data.selection_check.first_submissions = 1
+$prefixReport.data.backing_restore.mask_restored = $false
+Assert-Rejected { Assert-PrefixReport $prefixReport 'abc' } 'mask teardown mismatch rejected'
+Write-Host 'Opaque-prefix report gates passed.'
+
 
 
 # Offline baking runner: parse in Windows PowerShell 5.1 and exercise the

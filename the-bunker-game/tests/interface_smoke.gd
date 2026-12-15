@@ -2334,7 +2334,7 @@ func _test_weld_pv_debug() -> void:
 		var held := InputEventMouseButton.new()
 		held.button_index = MOUSE_BUTTON_LEFT
 		var factor: float = minf(overview.size.x / 960.0, overview.size.y / 450.0)
-		held.position = overview.canvas_origin(factor) + point * factor
+		held.position = (overview.size - Vector2(960, 450) * factor) * 0.5 + point * factor
 		held.pressed = true
 		overview._gui_input(held)
 		session.electrical_command("close", "PV-01")

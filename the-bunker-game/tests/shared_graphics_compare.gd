@@ -20,6 +20,7 @@ const REPRESENTATION_PROTOCOL := "comms-representation-v1"
 const REPRESENTATION_ORDER := ["A","F","G","S","S","G","F","A"]
 const BACKING_PROTOCOL := "comms-opaque-prefix-v1"
 const ACTIVE_BACKING_PROTOCOL := "comms-active-prefix-v1"
+const NAVIGATION_BACKING_PROTOCOL := "comms-prefix-navigation-v1"
 const BACKING_ORDER := ["A","O","C","R","R","C","O","A"]
 const REPRESENTATION_PARK_BIT := 1 << 19
 const QUICK_PAGES := ["home", "communications", "logistics_service"]
@@ -1068,10 +1069,11 @@ func _run_backing_compare() -> void:
 
 func _run_active_backing_compare() -> void:
 	_representation_active = true
-	environment["protocol"] = ACTIVE_BACKING_PROTOCOL
+	var navigation_only := OS.get_cmdline_user_args().has("--backing-navigation-only")
+	environment["protocol"] = NAVIGATION_BACKING_PROTOCOL if navigation_only else ACTIVE_BACKING_PROTOCOL
 	environment.fixture["scenario"] = "Controlled real publication pacing: A/C/C/A idle, dual radio 1x and 5x; reversed workload order on repeat"
-	environment.fixture["case_count"] = 12
-	environment.fixture["sample_us"] = 5000000
+	environment.fixture["case_count"] = 0 if navigation_only else 12
+	environment.fixture["sample_us"] = 0 if navigation_only else 5000000
 	environment.fixture["warmup_us"] = 500000
 	environment.fixture.erase("home_sample_us")
 	environment["timing_note"] = "Actual station advance and query commands timed at fixed one-second simulated increments, wall-paced 1x/5x; automatic physics disabled for exact matching. No screenshots in timed blocks. Separate navigation and pointer parity checks."
@@ -1083,7 +1085,11 @@ func _run_active_backing_compare() -> void:
 		_finish("Active prefix diagnostic missing")
 		return
 	_active_backing = adapter.new(self)
-	var problem: String = await _active_backing.run()
+	var outcome: Variant = await _active_backing.run(navigation_only)
+	var problem: String = str(outcome) if outcome is String else "Active diagnostic aborted without a result"
+	environment["active_stage"] = _active_backing.stage
+	if problem.is_empty() and (_active_backing.navigation.size() != 4 or (not navigation_only and (rows.size() != 12 or _active_backing.receipts.size() != 1))):
+		problem = "Incomplete active diagnostic at "+_active_backing.stage
 	environment["active_navigation"] = _active_backing.navigation
 	environment["active_parity"] = _active_backing.receipts
 	_finish(problem)

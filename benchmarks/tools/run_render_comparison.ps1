@@ -15,6 +15,7 @@ param(
     [switch]$Representation,
     [switch]$RasterPrefix,
     [switch]$RasterActive,
+    [switch]$NavigationOnly,
     [switch]$BakedCandidate,
     [ValidateRange(60,600)][int]$RunTimeoutSeconds = 120,
     [ValidateRange(60,1800)][int]$ImportTimeoutSeconds = 600
@@ -22,6 +23,7 @@ param(
 Set-StrictMode -Version Latest
 $ErrorActionPreference = 'Stop'
 if (([int][bool]$Representation + [int][bool]$RasterPrefix + [int][bool]$RasterActive) -gt 1) { throw 'Choose one research comparison.' }
+if ($NavigationOnly -and -not $RasterActive) { throw 'NavigationOnly requires RasterActive.' }
 $researchMode = $Representation -or $RasterPrefix -or $RasterActive
 if ($researchMode) { $ProductionComms = $true }
 if ($SharedTier -and ($CompareBackends -or $CompareRenderThreads)) { throw 'SharedTier is separate from the COMMS diagnostics.' }
@@ -97,7 +99,7 @@ $runId = [DateTime]::UtcNow.ToString('yyyyMMddTHHmmssfffZ') + '-' + $PID
 $tempRoot = Join-Path ([IO.Path]::GetTempPath()) "meridian-render-$runId"
 $outputDir = Join-Path $repoRoot 'benchmarks\results'
 $scene = if ($SharedTier) { 'res://tests/shared_graphics_compare.tscn' } else { 'res://tests/comms_etw_capture.tscn' }
-$expectedProtocol = if ($RasterActive) { 'comms-active-prefix-v1' } elseif ($RasterPrefix) { 'comms-opaque-prefix-v1' } elseif ($Representation) { 'comms-representation-v1' } elseif ($ProductionComms) { 'comms-production-screen-v1' } elseif ($SharedTier) { 'shared-shell-compare-v1' } else { 'comms-etw-frozen-v1' }
+$expectedProtocol = if ($NavigationOnly) { 'comms-prefix-navigation-v1' } elseif ($RasterActive) { 'comms-active-prefix-v1' } elseif ($RasterPrefix) { 'comms-opaque-prefix-v1' } elseif ($Representation) { 'comms-representation-v1' } elseif ($ProductionComms) { 'comms-production-screen-v1' } elseif ($SharedTier) { 'shared-shell-compare-v1' } else { 'comms-etw-frozen-v1' }
 $sharedFixtureHashes = [ordered]@{}
 $worktrees = [System.Collections.Generic.List[string]]::new()
 $results = [System.Collections.Generic.List[object]]::new()
@@ -578,14 +580,31 @@ function Assert-ActivePrefixReport($Report,[string]$Revision) {
     $parity = $d.active_parity[0]
     if ($parity.first_delta -gt 1 -or $parity.second_delta -gt 1 -or -not $parity.motion_matched -or
         $parity.foreground_only_updates -ne 0 -or @($parity.real_pulses).Count -lt 1) { throw 'Traffic pose parity rejected.' }
+    Assert-ActiveNavigation $d.active_navigation
+    return $d.comparisons
+}
+function Assert-ActiveNavigation($Navigation) {
+    if (@($Navigation).Count -ne 4) { throw 'Incomplete navigation receipts.' }
     for ($i=0; $i -lt 4; $i++) {
-        $n = $d.active_navigation[$i]; $mode = if ($i -lt 2) {'A'} else {'C'}
+        $n = $Navigation[$i]; $mode = if ($i -lt 2) {'A'} else {'C'}
         if ($n.mode -ne $mode -or $n.entry -ne ($i%2+1) -or $n.selected -ne 'HF-01' -or
             $n.native_first_us -le 0 -or $n.ready_us -lt $n.native_first_us -or $n.pointer_first_us -le 0 -or
             $n.leave_us -le 0 -or $n.first_delta -gt 1 -or $n.settled_delta -gt 1 -or
             ($mode -eq 'C' -and ($n.capture_us -le 0 -or $n.selection_updates -le 0))) { throw 'Navigation/pointer receipt rejected.' }
     }
-    return $d.comparisons
+}
+function Assert-NavigationOnlyReport($Report,[string]$Revision) {
+    $d = $Report.data
+    if ($d.protocol -ne 'comms-prefix-navigation-v1' -or $d.revision -ne $Revision -or
+        $d.interrupted -or $d.error -or $d.active_stage -ne 'complete' -or
+        $d.max_fps -ne 0 -or $d.vsync_actual -ne 0 -or $d.embedded -or $d.fps_overlay -or
+        $d.palette -ne 'amber' -or $d.window_size -ne '(1366, 768)' -or
+        $d.rendering_driver -ne 'opengl3_angle' -or $d.rendering_method -ne 'gl_compatibility' -or
+        $d.gpu -notmatch 'Direct3D11|D3D11' -or $d.engine -ne '4.7.2-stable (official)' -or
+        $d.fixture.case_count -ne 0 -or @($d.comparisons).Count -ne 0) {
+        throw "Incomplete navigation-only report at $($d.active_stage): $($d.error)"
+    }
+    Assert-ActiveNavigation $d.active_navigation
 }
 function Summarize-Samples($Samples,$Row) {
     $inside = @($Samples | Where-Object { $_.start_unix -ge $Row.sample_start_unix_seconds -and $_.end_unix -le $Row.sample_end_unix_seconds })
@@ -698,7 +717,7 @@ function Run-Case([string]$Label,[string]$Worktree,[string]$Revision,[bool]$Samp
     if ($SharedTier) { $launchArgs += " --shared-tier=$($SharedTier.ToLowerInvariant())" }
     if ($ProductionComms) { $launchArgs += " --production-screening --comms-production --sat-production" }
     if ($researchMode) {
-        $researchArg = if ($RasterActive) { '--active-backing-compare' } elseif ($RasterPrefix) { '--backing-compare' } else { '--representation-compare' }
+        $researchArg = if ($NavigationOnly) { '--active-backing-compare --backing-navigation-only' } elseif ($RasterActive) { '--active-backing-compare' } elseif ($RasterPrefix) { '--backing-compare' } else { '--representation-compare' }
         $launchArgs = "--verbose --rendering-method gl_compatibility --rendering-driver opengl3_angle --render-thread safe $launchArgs $researchArg"
     }
     if ($ThreadMode) {
@@ -736,7 +755,10 @@ function Run-Case([string]$Label,[string]$Worktree,[string]$Revision,[bool]$Samp
         if ($null -eq $report) { throw "No completed report within timeout ($Label/$mode). Inspect local logs." }
         # Keep interrupted/invalid raw reports locally for failure diagnosis.
         try {
-            if ($RasterActive) {
+            if ($NavigationOnly) {
+                Assert-NavigationOnlyReport $report $Revision
+                $sharedRows = @(); $row = $null
+            } elseif ($RasterActive) {
                 $sharedRows = @(Assert-ActivePrefixReport $report $Revision); $row = $sharedRows[0]
             } elseif ($RasterPrefix) {
                 $sharedRows = @(Assert-PrefixReport $report $Revision); $row = $sharedRows[0]
@@ -751,6 +773,11 @@ function Run-Case([string]$Label,[string]$Worktree,[string]$Revision,[bool]$Samp
             Copy-Item -LiteralPath $report.file,$report.txt -Destination $tempRoot
             if ($researchMode) {
                 # Preserve rejected research evidence for analysis; never mark it accepted.
+                $errorLog = Join-Path $tempRoot "$logName.godot.log"
+                if (Test-Path -LiteralPath $errorLog) {
+                    $diagnostics = @(Select-String -LiteralPath $errorLog -Pattern "SCRIPT ERROR:|ERROR:" -Context 0,4 | Select-Object -First 12 | ForEach-Object { $_.ToString() })
+                    if ($diagnostics.Count) { $diagnostics | Set-Content -LiteralPath (Join-Path $outputDir "render_errors_$runId.txt") -Encoding UTF8 }
+                }
                 foreach ($source in @($report.file,$report.txt)) {
                     $target = Join-Path $outputDir (Split-Path $source -Leaf)
                     if (-not (Test-Path -LiteralPath $target)) { Copy-Item -LiteralPath $source -Destination $target }
@@ -766,8 +793,8 @@ function Run-Case([string]$Label,[string]$Worktree,[string]$Revision,[bool]$Samp
         }
         $result = @{
             label=$Label; mode=$mode; revision=$Revision; report_json=(Split-Path $report.file -Leaf); report_txt=(Split-Path $report.txt -Leaf)
-            process_id=$process.Id; mean_fps=$row.mean_fps; p50_us=$row.p50_us; p95_us=$row.p95_us; p99_us=$row.p99_us
-            sample_start_unix=$row.sample_start_unix_seconds; sample_end_unix=$row.sample_end_unix_seconds
+            process_id=$process.Id; mean_fps=$(if ($row) {$row.mean_fps}); p50_us=$(if ($row) {$row.p50_us}); p95_us=$(if ($row) {$row.p95_us}); p99_us=$(if ($row) {$row.p99_us})
+            sample_start_unix=$(if ($row) {$row.sample_start_unix_seconds}); sample_end_unix=$(if ($row) {$row.sample_end_unix_seconds})
             environment=[ordered]@{engine=$report.data.engine; cpu=$report.data.cpu; gpu=$report.data.gpu; gpu_api=$report.data.gpu_api
                 rendering_driver=$report.data.rendering_driver; rendering_method=$report.data.rendering_method; window_size=$report.data.window_size; resolution=$report.data.resolution
                 palette=$report.data.palette; fps_overlay=$report.data.fps_overlay; resolution_audit=$report.data.resolution_audit
@@ -779,6 +806,7 @@ function Run-Case([string]$Label,[string]$Worktree,[string]$Revision,[bool]$Samp
             foreach ($key in @('mean_fps','p50_us','p95_us','p99_us','sample_start_unix','sample_end_unix')) { $result.Remove($key) }
             $result.comparisons = $sharedRows; $result.shared_tier = $SharedTier; $result.fixture_hashes = $sharedFixtureHashes
         }
+        if ($NavigationOnly) { $result.navigation = $report.data.active_navigation }
         $result.requested_driver = $backendName
         $result.backend_outcome = Get-BackendOutcome $result.environment $(if ($researchMode) { 'opengl3_angle' } else { $Driver })
         if ($Driver -and $result.backend_outcome -ne 'matched') {
@@ -806,7 +834,9 @@ function Run-Case([string]$Label,[string]$Worktree,[string]$Revision,[bool]$Samp
             $result.render_thread = Get-RenderThreadEvidence $logText $result.environment.engine $checkedThreadMode
             $result.render_thread.exit_code = $exitCode
             Assert-RenderThreadCase $result $checkedThreadMode $Revision
-            if ($RasterActive) {
+            if ($NavigationOnly) {
+                $result.canvas_counters = $null
+            } elseif ($RasterActive) {
                 $result.canvas_counters = [ordered]@{draw_calls=$row.root_draws_mean; child_draw_calls=$row.child_draws_mean; whole_draw_calls=$row.whole_draws_mean}
             } else {
                 $result.canvas_counters = [ordered]@{draw_calls=$row.canvas_draw_calls_mean; objects=$row.canvas_objects_mean; primitives=$row.canvas_primitives_mean}
@@ -957,7 +987,7 @@ try {
     # Export first: cancellation during cleanup must not lose the summary.
     $bundle = @{
         schema=1; protocol=$(if ($SharedTier) { 'windows-shared-shell-v1' } elseif ($CompareRenderThreads) { 'windows-comms-render-threads-v1' } elseif ($CompareBackends) { 'windows-comms-backends-v1' } else { 'windows-comms-sampler-v1' })
-        shared_tier=$SharedTier; production_comms=[bool]$ProductionComms; representation=[bool]$Representation; raster_prefix=[bool]$RasterPrefix; raster_active=[bool]$RasterActive; shared_fixture_hashes=$sharedFixtureHashes; reverse_shared_order=[bool]$ReverseSharedOrder; baked_candidate=[bool]$BakedCandidate; baked_both=($SharedTier -in @('Data','Comms','Network','NetworkQuick','NetworkProfile','Software')); comms_single=$commsSingle
+        shared_tier=$SharedTier; production_comms=[bool]$ProductionComms; representation=[bool]$Representation; raster_prefix=[bool]$RasterPrefix; raster_active=[bool]$RasterActive; navigation_only=[bool]$NavigationOnly; shared_fixture_hashes=$sharedFixtureHashes; reverse_shared_order=[bool]$ReverseSharedOrder; baked_candidate=[bool]$BakedCandidate; baked_both=($SharedTier -in @('Data','Comms','Network','NetworkQuick','NetworkProfile','Software')); comms_single=$commsSingle
         complete=$success; backend_comparison_status=$backendStatus; render_thread_comparison_status=$threadStatus; baseline_revision=$baseline; candidate_revision=$candidate
         requested_sample_seconds=$SampleSeconds; logical_processors=$logical; gpu_counter_class=$gpuClass
         gpu_class_available=($gpuSource -eq 'cim'); gpu_counter_available=$gpuSupported; gpu_counter_source=$gpuSource
@@ -978,6 +1008,12 @@ try {
     $lines = @("Windows render comparison / complete=$success / shared tier=$SharedTier / backend status=$backendStatus / thread status=$threadStatus","Baseline $baseline","Candidate $candidate","GPU counter source: $gpuSource")
     if ($failure) { $lines += "Failure: $failure" }
     foreach ($case in $results) {
+        if ($NavigationOnly) {
+            foreach ($n in $case.navigation) {
+                $lines += ('{0} {1} entry={2}: first {3:F2} ms / capture {4:F2} ms / select {5:F2} ms / leave {6:F2} ms' -f $case.label,$n.mode,$n.entry,($n.native_first_us/1000),($n.capture_us/1000),($n.pointer_first_us/1000),($n.leave_us/1000))
+            }
+            continue
+        }
         if ($SharedTier) {
             foreach ($r in $case.comparisons) {
                 if ($RasterActive) {

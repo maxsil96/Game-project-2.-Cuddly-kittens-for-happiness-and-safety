@@ -15,6 +15,7 @@ var receipts: Array[Dictionary] = []
 var navigation: Array[Dictionary] = []
 var _state_ref: Dictionary = {}
 var _command_count := 0
+var stage := "not started"
 
 func _init(fixture) -> void:
 	host = fixture
@@ -273,8 +274,7 @@ func sample(mode: String, workload: String, repeat: int) -> String:
 
 # Exact paired first/settled frames, with actual native selection command
 # delivered through Viewport.push_input, not Button signal emission.
-func _click(button: Control, pressed: bool) -> void:
-	var local := button.get_global_rect().get_center()
+func _click(local: Vector2, pressed: bool) -> void:
 	var motion := InputEventMouseMotion.new()
 	motion.position = local
 	motion.global_position = local
@@ -288,7 +288,32 @@ func _click(button: Control, pressed: bool) -> void:
 	event.button_mask = MOUSE_BUTTON_MASK_LEFT if pressed else 0
 	host.get_viewport().push_input(event,true)
 
+# Pick an interior point of the actual equipment selection polygon, not
+# its status row (which opens a sub-instrument on a single click).
+func selection_point(view: Control, id: String) -> Vector2:
+	var poly: PackedVector2Array = view._region(id,"selection_region")
+	if poly.is_empty():
+		return Vector2.INF
+	var bounds := Rect2(poly[0],Vector2.ZERO)
+	for point in poly:
+		bounds = bounds.expand(point)
+	var best := Vector2.INF
+	var clearance := -1.0
+	for y in range(1,12):
+		for x in range(1,12):
+			var point := bounds.position + bounds.size*Vector2(x,y)/12.0
+			if view._body_at(point) != id:
+				continue
+			var distance := INF
+			for i in range(poly.size()):
+				distance = minf(distance,point.distance_to(Geometry2D.get_closest_point_to_segment(point,poly[i],poly[(i+1)%poly.size()])))
+			if distance > clearance:
+				clearance = distance
+				best = point
+	return best
+
 func interaction(mode: String) -> String:
+	stage = "navigation "+mode+" prepare home"
 	release()
 	var problem: String = host.prepare_case({"page":"home","rate":1,"repeat":1,"frozen":true})
 	if not problem.is_empty():
@@ -298,16 +323,22 @@ func interaction(mode: String) -> String:
 	var before_state: Dictionary = app.station_session.state.export_state()
 	var memory_before: int = RenderingServer.get_rendering_info(RenderingServer.RENDERING_INFO_TEXTURE_MEM_USED)
 	for entry in range(2):
+		stage = "navigation "+mode+" entry "+str(entry+1)
 		var started := Time.get_ticks_usec()
 		app._switch_subsystem("communications")
+		app.station_session.set_config_paused(true)
 		if app.page != "communications":
 			return "COMMS navigation failed"
 		# Native first presented frame is retained during layout settling.
 		await RenderingServer.frame_post_draw
 		var first_us := Time.get_ticks_usec()-started
 		var view: Control = app._communications
+		if not is_instance_valid(view):
+			return "COMMS entry has no original view"
 		view.select_device("SAT-01")
 		var native: Image = await host._compact_frame(4)
+		if native == null or not _problem().is_empty():
+			return "Navigation native frame unavailable: "+_problem()
 		var settled_native_us := Time.get_ticks_usec()-started
 		var install_us := 0
 		var capture_us := 0
@@ -324,26 +355,37 @@ func interaction(mode: String) -> String:
 			if host._backing_delta(native,captured) > 1 or pilot.completed != 1:
 				return "Navigation first cached frame mismatch"
 		var ready_us := settled_native_us+capture_us
+		stage = "navigation "+mode+" pointer "+str(entry+1)
+		var point := selection_point(view,"HF-01")
+		if not point.is_finite():
+		return "No interior HF equipment selection point"
+		var local: Vector2 = view._canvas.get_global_transform_with_canvas()*point
+		# Inject only in a normal process callback, outside frame_post_draw.
+		await host.get_tree().process_frame
 		var selection_start := Time.get_ticks_usec()
 		var submitted_before: int = pilot.completed if pilot != null else 0
 		# Fixture blocks arbitrary input normally. Enable only around
 		# synthetic Viewport events; ordinary button hit-testing runs.
 		host.set_process_input(false)
 		host.get_viewport().gui_disable_input = false
-		var row: Control = view._rows["HF-01"]
-		_click(row,true)
+		_click(local,true)
 		await RenderingServer.frame_post_draw
 		var press_us := Time.get_ticks_usec()-selection_start
-		var release_start := Time.get_ticks_usec()
-		_click(row,false)
-		await RenderingServer.frame_post_draw
-		var selection_us := Time.get_ticks_usec()-release_start
+		if app.page != "communications" or not is_instance_valid(view) or app._communications != view:
+			return "Pointer unexpectedly opened another instrument"
 		var selected: Image = host._backing_read_root()
 		var first_updates: int = pilot.completed-submitted_before if pilot != null else 0
+		if view.selected_id != "HF-01" or selected == null:
+			return "Silhouette press did not select HF-01 in COMMS"
+		await host.get_tree().process_frame
+		var release_start := Time.get_ticks_usec()
+		_click(local,false)
+		await RenderingServer.frame_post_draw
+		var selection_us := Time.get_ticks_usec()-release_start
 		host.get_viewport().gui_disable_input = true
 		host.set_process_input(true)
-		if view.selected_id != "HF-01" or selected == null:
-			return "Pointer selection did not reach original native control"
+		if app.page != "communications" or not is_instance_valid(view) or view.selected_id != "HF-01":
+			return "Pointer release did not preserve original selection"
 		var settled: Image = await host._compact_frame(3)
 		var key := "entry"+str(entry)
 		var delta := 0
@@ -354,22 +396,25 @@ func interaction(mode: String) -> String:
 			delta = host._backing_delta(_state_ref[key].first,selected)
 			settled_delta = host._backing_delta(_state_ref[key].settled,settled)
 			if delta > 1 or settled_delta > 1:
+				host.environment["failed_pixels"] = host._backing_pixel_failure(_state_ref[key].first,selected) if delta > 1 else host._backing_pixel_failure(_state_ref[key].settled,settled)
 				return "Matched pointer first/settled parity rejected"
 		problem = _problem()
 		if not problem.is_empty():
 			return problem
 		var held_memory: int = RenderingServer.get_rendering_info(RenderingServer.RENDERING_INFO_TEXTURE_MEM_USED)
+		stage = "navigation "+mode+" leave "+str(entry+1)
 		var leave_start := Time.get_ticks_usec()
 		release()
 		var adapter_released_memory: int = RenderingServer.get_rendering_info(RenderingServer.RENDERING_INFO_TEXTURE_MEM_USED)
 		app._switch_subsystem("home")
+		app.station_session.set_config_paused(true)
 		await RenderingServer.frame_post_draw
 		var leave_us := Time.get_ticks_usec()-leave_start
 		var released_memory: int = RenderingServer.get_rendering_info(RenderingServer.RENDERING_INFO_TEXTURE_MEM_USED)
 		if app.page != "home" or app.station_session.state.export_state() != before_state:
 			return "Navigation or interaction changed frozen authoritative state"
 		navigation.append({"mode":mode,"entry":entry+1,"native_first_us":first_us,"install_us":install_us,"capture_us":capture_us,"ready_us":ready_us,
-			"pointer_press_us":press_us,"pointer_first_us":selection_us,"leave_us":leave_us,"selected":"HF-01","first_delta":delta,"settled_delta":settled_delta,"selection_updates":first_updates,
+			"pointer_press_us":press_us,"pointer_first_us":press_us,"pointer_release_us":selection_us,"leave_us":leave_us,"selected":"HF-01","first_delta":delta,"settled_delta":settled_delta,"selection_updates":first_updates,
 			"memory_before":memory_before,"allocation_before":allocation_before,"held_texture_memory":held_memory,"adapter_released_texture_memory":adapter_released_memory,"released_texture_memory":released_memory})
 		await host._compact_frame(3)
 	return ""
@@ -429,7 +474,9 @@ func traffic_parity() -> String:
 	release()
 	return ""
 
-func run() -> String:
+func run(navigation_only: bool = false) -> String:
+	if navigation_only:
+		return await run_navigation()
 	for i in range(ORDER.size()):
 		var mode: String = ORDER[i]
 		var repeat := 1 if i < 2 else 2
@@ -443,8 +490,12 @@ func run() -> String:
 	var parity_problem := await traffic_parity()
 	if not parity_problem.is_empty():
 		return parity_problem
+	return await run_navigation()
+
+func run_navigation() -> String:
 	for mode in ["A","C"]:
 		var problem := await interaction(mode)
 		if not problem.is_empty():
 			return problem
+	stage = "complete"
 	return ""

@@ -6,7 +6,7 @@ $tokens = $null; $errors = $null
 $ast = [System.Management.Automation.Language.Parser]::ParseFile($scriptPath,[ref]$tokens,[ref]$errors)
 if ($errors.Count -ne 0) { throw ($errors | Out-String) }
 # Load only pure functions, without executing the runner's desktop startup.
-foreach ($name in @('Assert-Report','Get-SharedPlan','Assert-SharedReport','Assert-RepresentationReport','Assert-PrefixCounts','Assert-PrefixReport','Assert-ActivePrefixReport','Summarize-Samples','Read-Interval','Find-Report','Start-OwnedProcess','Stop-OwnedProcess','Get-BackendOutcome','Get-ComparisonEnvironment','Get-RenderThreadPlan','Get-RenderThreadEvidence','Assert-RenderThreadCase','Get-ShellPolicyArgument')) {
+foreach ($name in @('Assert-Report','Get-SharedPlan','Assert-SharedReport','Assert-RepresentationReport','Assert-PrefixCounts','Assert-PrefixReport','Assert-ActivePrefixReport','Assert-ActiveNavigation','Assert-NavigationOnlyReport','Summarize-Samples','Read-Interval','Find-Report','Start-OwnedProcess','Stop-OwnedProcess','Get-BackendOutcome','Get-ComparisonEnvironment','Get-RenderThreadPlan','Get-RenderThreadEvidence','Assert-RenderThreadCase','Get-ShellPolicyArgument')) {
     $def = $ast.Find({param($node) $node -is [System.Management.Automation.Language.FunctionDefinitionAst] -and $node.Name -eq $name},$true)
     if ($null -eq $def) { throw "Missing helper: $name" }
     . ([scriptblock]::Create($def.Extent.Text))
@@ -390,7 +390,15 @@ Assert-Rejected { Assert-ActivePrefixReport $activeReport 'abc' } 'foreground ca
 $activeReport.data.active_parity[0].foreground_only_updates = 0
 $activeNavigation[3].first_delta = 2
 Assert-Rejected { Assert-ActivePrefixReport $activeReport 'abc' } 'pointer parity rejected'
-Write-Host 'Active-prefix report gates passed.'
+$activeNavigation[3].first_delta = 0
+$activeReport.data.protocol = 'comms-prefix-navigation-v1'
+$activeReport.data | Add-Member -NotePropertyName active_stage -NotePropertyValue 'complete'
+$activeReport.data.fixture.case_count = 0
+$activeReport.data.comparisons = @()
+Assert-NavigationOnlyReport $activeReport 'abc'
+$activeNavigation[3].selected = 'SAT-01'
+Assert-Rejected { Assert-NavigationOnlyReport $activeReport 'abc' } 'navigation-only wrong selection rejected'
+Write-Host 'Active-prefix and navigation-only report gates passed.'
 
 
 

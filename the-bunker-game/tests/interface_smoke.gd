@@ -5888,15 +5888,15 @@ func _test_electrical_backing_workload_setup() -> void:
 func _test_shared_graphics_comparison() -> void:
 	var policy = preload("res://ui/instrumentation/comms_retained_backing.gd")
 	var portability = preload("res://tests/retained_portability.gd")
-	var plan: Array = portability.plan()
-	check(plan.size() == 8,"P5 eight matched active blocks")
+	var portability_plan: Array = portability.plan()
+	check(portability_plan.size() == 8,"P5 eight matched active blocks")
 	for i in range(4):
-		check(plan[i].page == plan[7-i].page and plan[i].mode == plan[7-i].mode and plan[i].rate == plan[7-i].rate and plan[i].repeat == 1 and plan[7-i].repeat == 2,"P5 reversed workloads")
-	var full := Window.MODE_FULLSCREEN
-	check(policy.target_geometry_supported("opengl3_angle",Vector2i(1366,768),full,"Windows",false),"P5 accepted laptop policy unchanged")
-	check(not policy.target_geometry_supported("opengl3",Vector2i(2560,1440),full,"Windows",false) and policy.target_geometry_supported("opengl3",Vector2i(2560,1440),full,"Windows",false,true),"P5 desktop is diagnostic-only")
-	check(not policy.target_geometry_supported("opengl3_es",Vector2i(1024,600),full,"Linux",true) and policy.target_geometry_supported("opengl3_es",Vector2i(1024,600),full,"Linux",true,true),"P5 cyberdeck is diagnostic-only")
-	check(not policy.target_geometry_supported("opengl3_es",Vector2i(1024,600),full,"Linux",false,true) and not policy.target_geometry_supported("opengl3_es",Vector2i(1024,600),Window.MODE_WINDOWED,"Linux",true,true) and not policy.target_geometry_supported("opengl3",Vector2i(1920,1080),full,"Windows",false,true),"P5 wrong architecture, mode or extent stays native")
+		check(portability_plan[i].page == portability_plan[7-i].page and portability_plan[i].mode == portability_plan[7-i].mode and portability_plan[i].rate == portability_plan[7-i].rate and portability_plan[i].repeat == 1 and portability_plan[7-i].repeat == 2,"P5 reversed workloads")
+	var fullscreen_mode := Window.MODE_FULLSCREEN
+	check(policy.target_geometry_supported("opengl3_angle",Vector2i(1366,768),fullscreen_mode,"Windows",false),"P5 accepted laptop policy unchanged")
+	check(not policy.target_geometry_supported("opengl3",Vector2i(2560,1440),fullscreen_mode,"Windows",false) and policy.target_geometry_supported("opengl3",Vector2i(2560,1440),fullscreen_mode,"Windows",false,true),"P5 desktop is diagnostic-only")
+	check(not policy.target_geometry_supported("opengl3_es",Vector2i(1024,600),fullscreen_mode,"Linux",true) and policy.target_geometry_supported("opengl3_es",Vector2i(1024,600),fullscreen_mode,"Linux",true,true),"P5 cyberdeck is diagnostic-only")
+	check(not policy.target_geometry_supported("opengl3_es",Vector2i(1024,600),fullscreen_mode,"Linux",false,true) and not policy.target_geometry_supported("opengl3_es",Vector2i(1024,600),Window.MODE_WINDOWED,"Linux",true,true) and not policy.target_geometry_supported("opengl3",Vector2i(1920,1080),fullscreen_mode,"Windows",false,true),"P5 wrong architecture, mode or extent stays native")
 	var electrical_fixture: Script = load("res://tests/electrical_backing_production.gd")
 	check(electrical_fixture != null and electrical_fixture.can_instantiate(), "P4B Electrical fixture compiles")
 	if electrical_fixture != null and electrical_fixture.can_instantiate():

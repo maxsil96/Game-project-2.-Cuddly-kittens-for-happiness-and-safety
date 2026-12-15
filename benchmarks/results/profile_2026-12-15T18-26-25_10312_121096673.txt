@@ -1,0 +1,20 @@
+MERIDIAN // SHARED GRAPHICS COMPARISON
+Protocol: comms-retained-production-v1 / revision: bda1eabd2b1060d963603e9da8c059e6329115cb / host: Intel(R) Pentium(R) CPU N4200 @ 1.10GHz / GPU: ANGLE (Intel, Intel(R) HD Graphics 505 (0x00005A84) Direct3D11 vs_5_0 ps_5_0, D3D11-30.0.101.1003)
+Window: (1366, 768) / cap: 0 / VSync: 0 / palette: amber
+Interrupted: false / 
+Two reversed-order passes; 2 s warmup / 10 s measurement. Frozen suspends simulation and publications, not rendering.
+PAGE | PASS | FROZEN | FPS | p50/p95/p99/max ms | simulated s / publications | draws / primitives
+communications | 1 | false | 43.96 | 22.11 / 24.98 / 42.47 / 55.37 | 5 / 5 | 0.0 / 0.0
+communications | 1 | false | 34.32 | 26.00 / 35.97 / 96.78 / 115.24 | 5 / 9 | 0.0 / 0.0
+communications | 1 | false | 26.38 | 27.58 / 100.12 / 111.34 / 122.24 | 24 / 38 | 0.0 / 0.0
+communications | 1 | false | 58.94 | 16.65 / 17.91 / 37.71 / 52.39 | 5 / 5 | 0.0 / 0.0
+communications | 1 | false | 47.30 | 17.79 / 38.68 / 68.86 / 98.66 | 5 / 9 | 0.0 / 0.0
+communications | 1 | false | 36.99 | 18.39 / 83.22 / 99.81 / 103.00 | 24 / 38 | 0.0 / 0.0
+communications | 2 | false | 36.96 | 18.01 / 82.56 / 102.57 / 103.47 | 24 / 38 | 0.0 / 0.0
+communications | 2 | false | 48.49 | 17.90 / 28.00 / 62.24 / 99.13 | 5 / 9 | 0.0 / 0.0
+communications | 2 | false | 60.15 | 16.15 / 17.83 / 37.96 / 51.65 | 5 / 5 | 0.0 / 0.0
+communications | 2 | false | 26.39 | 26.43 / 95.86 / 114.90 / 114.96 | 24 / 38 | 0.0 / 0.0
+communications | 2 | false | 35.46 | 25.02 / 36.01 / 97.75 / 109.47 | 5 / 9 | 0.0 / 0.0
+communications | 2 | false | 42.25 | 23.14 / 25.36 / 42.28 / 56.59 | 5 / 5 | 0.0 / 0.0
+Five-second free-running station physics blocks; real radio commands on observed seconds; actual exposure recorded, not forced equal end states. Readbacks only in separate parity/lifecycle checks.
+Viewport counters are not GPU timings. Compare same page/mode and both repetitions across branches; branch-local installed equipment differs.

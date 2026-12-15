@@ -2243,7 +2243,7 @@ func restore_candidate(snapshot: Dictionary) -> String:
 # Both owners restore detached data before this cross-check. Logistics'
 # rota retains the latest receipt for scheduling; the equipment owner has
 # the identical evidence for authorization. Never infer condition from it.
-# Active BT-01 work must have a reciprocal, exact supply consignment.
+# Active field-contact work must have a reciprocal, exact supply consignment.
 # A failed returning sortie retains the lot and a matching failed outcome.
 func _restore_material_assignments(saved: Dictionary) -> bool:
 	if saved.size() > Electrical.CONTACT_TARGETS.size() + 1:

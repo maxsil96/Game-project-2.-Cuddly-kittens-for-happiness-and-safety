@@ -212,13 +212,18 @@ static func _check_parallel_contacts(check: Callable) -> void:
 	check.call(state.equipment_service_reading(pv).inspection.last.get("finding") == Electrical.TIE_WELD_FINDING and state.equipment_service_reading(pv).actions.REPAIR.available, "Received PV diagnosis enables ordinary repair")
 	check.call(not session.equipment_service_command("EMERGENCY", pv).accepted, "Electrical contact cannot request protected logistics supply")
 	check.call(state.electrical.set_tie_closed(false) and state.electrical.set_connected("PV-01", false), "Both welded contacts accept outstanding OPEN")
+	check.call(state.warehouse.set_accessible_for_scenario(Electrical.TIE_REPAIR_CATEGORY, false), "Queue both contacts behind unavailable electrical rack")
 	state.refresh_communications_power()
 	first = session.equipment_service_command(Logistics.REPAIR, tie)
 	second = session.equipment_service_command(Logistics.REPAIR, pv)
-	check.call(first.accepted and second.accepted, "Both contact replacements authorized")
+	check.call(first.accepted and second.accepted and not state.material_order.has_order(), "Both contact replacements independently authorized without early stock reservation")
 	if not first.accepted or not second.accepted:
 		session.free()
 		return
+	check.call(state.warehouse.set_accessible_for_scenario(Electrical.TIE_REPAIR_CATEGORY, true), "Restore shared electrical stock access")
+	state.refresh_communications_power()
+	var shipment := state.export_state().material_order.order as Dictionary
+	check.call(shipment.get("manifest", []).size() == 2 and shipment.get("units") == 2 * Electrical.TIE_REPAIR_UNITS, "Same-category contact jobs share one physical shipment")
 	var overlap := {}
 	for i in range(240):
 		if state.material_status_for(tie) == State.MaterialOrder.CARRIED and state.material_status_for(pv) == State.MaterialOrder.CARRIED:
@@ -231,7 +236,7 @@ static func _check_parallel_contacts(check: Callable) -> void:
 		return
 	var a: Dictionary = overlap.material_assignments[tie]
 	var b: Dictionary = overlap.material_assignments[pv]
-	check.call(a.drone != b.drone and a.service_order != b.service_order and a.serial != b.serial, "Parallel contact cargo and missions retain distinct identities")
+	check.call(a.drone != b.drone and a.service_order != b.service_order and a.serial != b.serial and a.shipment_serial == b.shipment_serial, "Parallel contact cargo and missions retain distinct identities")
 	var copy := State.new(Fixture.new())
 	var problem := copy.restore_candidate(overlap)
 	check.call(problem.is_empty() and copy.export_state() == overlap, "Restore concurrent contact work: " + problem)
@@ -245,6 +250,8 @@ static func _check_parallel_contacts(check: Callable) -> void:
 		if problem.is_empty():
 			copy.advance(1.0)
 	check.call(not both_scrap.is_empty(), "Concurrent successful replacements retain independent removed components")
+	if problem.is_empty():
+		check.call(copy.export_state() == state.export_state(), "Concurrent contact work is deterministic after restore")
 	check.call(state.electrical.contact_fault_occurrence(tie) == 0 and state.electrical.contact_fault_occurrence(pv) == 0 and not state.electrical.readings().panels[0].connected and not state.electrical.readings().tie.closed, "Each repair follows its own outstanding OPEN")
 	if not both_scrap.is_empty():
 		check.call(state.reclamation_drone_return_reading().get("rows", []).size() == 2, "Two actual reported scrap cargos")

@@ -1,0 +1,2326 @@
+{
+	"case": "shared_instruments",
+	"comparisons": [
+		{
+			"advanced_seconds": 5,
+			"canvas_draw_calls_max": 351,
+			"canvas_draw_calls_mean": 350.4375,
+			"canvas_objects_mean": 2013.4375,
+			"canvas_primitives_mean": 6252.5,
+			"canvas_samples": 16,
+			"comms_context": {
+				"page": "communications",
+				"target": ""
+			},
+			"drawn_frames": 244,
+			"frames": 244,
+			"frozen": false,
+			"max_gap_us": 48383,
+			"mean_fps": 48.6816257588049,
+			"p50_us": 19951,
+			"p95_us": 21795,
+			"p99_us": 36871,
+			"page": "communications",
+			"production_end": {
+				"comms": {
+					"acquisition": {
+						"attempts": 1,
+						"last": {
+							"matrix_loaded": true,
+							"matrix_us": 44089,
+							"static_loaded": true,
+							"static_us": 53927,
+							"total_us": 98016
+						}
+					},
+					"baked": 20,
+					"matrix": {
+						"baked": 10,
+						"foreground": true,
+						"reason": "bound",
+						"refreshes": 2,
+						"states": [
+							0,
+							0,
+							0,
+							2,
+							0,
+							0,
+							0,
+							0,
+							0,
+							0
+						],
+						"total": 10,
+						"valid": true
+					},
+					"requested": true,
+					"static": {
+						"baked": 10,
+						"roles": {
+							"HF-01": "baked",
+							"NET-01/display": "baked",
+							"NET-01/indicators": "baked",
+							"NET-02/display": "baked",
+							"NET-02/indicators": "baked",
+							"SAT-01": "baked",
+							"SAT-02": "baked",
+							"VHF-01": "baked",
+							"register": "baked",
+							"routes": "baked"
+						},
+						"total": 10
+					},
+					"total": 20
+				},
+				"compact": {
+					"baked": 0,
+					"expected": 30,
+					"native_roles": [
+						"SAT-01/off",
+						"SAT-01/anti",
+						"SAT-01/deice",
+						"SAT-01/target",
+						"SAT-01/assign",
+						"SAT-01/track",
+						"SAT-01/connect",
+						"SAT-01/upload",
+						"SAT-01/power",
+						"SAT-02/off",
+						"SAT-02/anti",
+						"SAT-02/deice",
+						"SAT-02/target",
+						"SAT-02/assign",
+						"SAT-02/track",
+						"SAT-02/connect",
+						"SAT-02/upload",
+						"SAT-02/power",
+						"HF-01/channel",
+						"HF-01/assign",
+						"HF-01/connect",
+						"HF-01/query",
+						"HF-01/power",
+						"VHF-01/channel",
+						"VHF-01/assign",
+						"VHF-01/connect",
+						"VHF-01/query",
+						"VHF-01/power",
+						"NET-01/power",
+						"NET-02/power"
+					],
+					"requested": false,
+					"total": 30,
+					"valid": true
+				},
+				"shell": {
+					"baked": 12,
+					"counts": {
+						"baked": 12
+					},
+					"requested": true,
+					"total": 12
+				},
+				"valid": true
+			},
+			"production_start": {
+				"comms": {
+					"acquisition": {
+						"attempts": 1,
+						"last": {
+							"matrix_loaded": true,
+							"matrix_us": 44089,
+							"static_loaded": true,
+							"static_us": 53927,
+							"total_us": 98016
+						}
+					},
+					"baked": 20,
+					"matrix": {
+						"baked": 10,
+						"foreground": true,
+						"reason": "bound",
+						"refreshes": 2,
+						"states": [
+							0,
+							0,
+							0,
+							2,
+							0,
+							0,
+							0,
+							0,
+							0,
+							0
+						],
+						"total": 10,
+						"valid": true
+					},
+					"requested": true,
+					"static": {
+						"baked": 10,
+						"roles": {
+							"HF-01": "baked",
+							"NET-01/display": "baked",
+							"NET-01/indicators": "baked",
+							"NET-02/display": "baked",
+							"NET-02/indicators": "baked",
+							"SAT-01": "baked",
+							"SAT-02": "baked",
+							"VHF-01": "baked",
+							"register": "baked",
+							"routes": "baked"
+						},
+						"total": 10
+					},
+					"total": 20
+				},
+				"compact": {
+					"baked": 0,
+					"expected": 30,
+					"native_roles": [
+						"SAT-01/off",
+						"SAT-01/anti",
+						"SAT-01/deice",
+						"SAT-01/target",
+						"SAT-01/assign",
+						"SAT-01/track",
+						"SAT-01/connect",
+						"SAT-01/upload",
+						"SAT-01/power",
+						"SAT-02/off",
+						"SAT-02/anti",
+						"SAT-02/deice",
+						"SAT-02/target",
+						"SAT-02/assign",
+						"SAT-02/track",
+						"SAT-02/connect",
+						"SAT-02/upload",
+						"SAT-02/power",
+						"HF-01/channel",
+						"HF-01/assign",
+						"HF-01/connect",
+						"HF-01/query",
+						"HF-01/power",
+						"VHF-01/channel",
+						"VHF-01/assign",
+						"VHF-01/connect",
+						"VHF-01/query",
+						"VHF-01/power",
+						"NET-01/power",
+						"NET-02/power"
+					],
+					"requested": false,
+					"total": 30,
+					"valid": true
+				},
+				"shell": {
+					"baked": 12,
+					"counts": {
+						"baked": 12
+					},
+					"requested": true,
+					"total": 12
+				},
+				"valid": true
+			},
+			"publications": 5,
+			"rate": 1,
+			"repeat": 1,
+			"representation": "live",
+			"sample_end_unix_seconds": 1797348919.716,
+			"sample_start_unix_seconds": 1797348914.704,
+			"sample_us": 5000000,
+			"source_parked": false,
+			"wall_us": 5012158
+		},
+		{
+			"advanced_seconds": 0,
+			"canvas_draw_calls_max": 342,
+			"canvas_draw_calls_mean": 342.0,
+			"canvas_objects_mean": 2008.0,
+			"canvas_primitives_mean": 5921.0,
+			"canvas_samples": 17,
+			"comms_context": {
+				"page": "communications",
+				"target": ""
+			},
+			"drawn_frames": 255,
+			"frames": 255,
+			"frozen": true,
+			"max_channel_delta_end": 0,
+			"max_channel_delta_start": 0,
+			"max_gap_us": 22789,
+			"mean_fps": 50.9286998202516,
+			"p50_us": 19531,
+			"p95_us": 20775,
+			"p99_us": 21270,
+			"page": "communications",
+			"production_end": {
+				"comms": {
+					"acquisition": {
+						"attempts": 1,
+						"last": {
+							"matrix_loaded": true,
+							"matrix_us": 41353,
+							"static_loaded": true,
+							"static_us": 51690,
+							"total_us": 93045
+						}
+					},
+					"baked": 20,
+					"matrix": {
+						"baked": 10,
+						"foreground": true,
+						"reason": "bound",
+						"refreshes": 2,
+						"states": [
+							0,
+							0,
+							0,
+							2,
+							0,
+							0,
+							0,
+							0,
+							0,
+							0
+						],
+						"total": 10,
+						"valid": true
+					},
+					"requested": true,
+					"static": {
+						"baked": 10,
+						"roles": {
+							"HF-01": "baked",
+							"NET-01/display": "baked",
+							"NET-01/indicators": "baked",
+							"NET-02/display": "baked",
+							"NET-02/indicators": "baked",
+							"SAT-01": "baked",
+							"SAT-02": "baked",
+							"VHF-01": "baked",
+							"register": "baked",
+							"routes": "baked"
+						},
+						"total": 10
+					},
+					"total": 20
+				},
+				"compact": {
+					"baked": 0,
+					"expected": 30,
+					"native_roles": [
+						"SAT-01/off",
+						"SAT-01/anti",
+						"SAT-01/deice",
+						"SAT-01/target",
+						"SAT-01/assign",
+						"SAT-01/track",
+						"SAT-01/connect",
+						"SAT-01/upload",
+						"SAT-01/power",
+						"SAT-02/off",
+						"SAT-02/anti",
+						"SAT-02/deice",
+						"SAT-02/target",
+						"SAT-02/assign",
+						"SAT-02/track",
+						"SAT-02/connect",
+						"SAT-02/upload",
+						"SAT-02/power",
+						"HF-01/channel",
+						"HF-01/assign",
+						"HF-01/connect",
+						"HF-01/query",
+						"HF-01/power",
+						"VHF-01/channel",
+						"VHF-01/assign",
+						"VHF-01/connect",
+						"VHF-01/query",
+						"VHF-01/power",
+						"NET-01/power",
+						"NET-02/power"
+					],
+					"requested": false,
+					"total": 30,
+					"valid": true
+				},
+				"shell": {
+					"baked": 12,
+					"counts": {
+						"baked": 12
+					},
+					"requested": true,
+					"total": 12
+				},
+				"valid": true
+			},
+			"production_start": {
+				"comms": {
+					"acquisition": {
+						"attempts": 1,
+						"last": {
+							"matrix_loaded": true,
+							"matrix_us": 41353,
+							"static_loaded": true,
+							"static_us": 51690,
+							"total_us": 93045
+						}
+					},
+					"baked": 20,
+					"matrix": {
+						"baked": 10,
+						"foreground": true,
+						"reason": "bound",
+						"refreshes": 2,
+						"states": [
+							0,
+							0,
+							0,
+							2,
+							0,
+							0,
+							0,
+							0,
+							0,
+							0
+						],
+						"total": 10,
+						"valid": true
+					},
+					"requested": true,
+					"static": {
+						"baked": 10,
+						"roles": {
+							"HF-01": "baked",
+							"NET-01/display": "baked",
+							"NET-01/indicators": "baked",
+							"NET-02/display": "baked",
+							"NET-02/indicators": "baked",
+							"SAT-01": "baked",
+							"SAT-02": "baked",
+							"VHF-01": "baked",
+							"register": "baked",
+							"routes": "baked"
+						},
+						"total": 10
+					},
+					"total": 20
+				},
+				"compact": {
+					"baked": 0,
+					"expected": 30,
+					"native_roles": [
+						"SAT-01/off",
+						"SAT-01/anti",
+						"SAT-01/deice",
+						"SAT-01/target",
+						"SAT-01/assign",
+						"SAT-01/track",
+						"SAT-01/connect",
+						"SAT-01/upload",
+						"SAT-01/power",
+						"SAT-02/off",
+						"SAT-02/anti",
+						"SAT-02/deice",
+						"SAT-02/target",
+						"SAT-02/assign",
+						"SAT-02/track",
+						"SAT-02/connect",
+						"SAT-02/upload",
+						"SAT-02/power",
+						"HF-01/channel",
+						"HF-01/assign",
+						"HF-01/connect",
+						"HF-01/query",
+						"HF-01/power",
+						"VHF-01/channel",
+						"VHF-01/assign",
+						"VHF-01/connect",
+						"VHF-01/query",
+						"VHF-01/power",
+						"NET-01/power",
+						"NET-02/power"
+					],
+					"requested": false,
+					"total": 30,
+					"valid": true
+				},
+				"shell": {
+					"baked": 12,
+					"counts": {
+						"baked": 12
+					},
+					"requested": true,
+					"total": 12
+				},
+				"valid": true
+			},
+			"publications": 0,
+			"rate": 1,
+			"repeat": 1,
+			"representation": "A",
+			"sample_end_unix_seconds": 1797348928.145,
+			"sample_start_unix_seconds": 1797348923.138,
+			"sample_us": 5000000,
+			"source_parked": false,
+			"wall_us": 5007000
+		},
+		{
+			"advanced_seconds": 0,
+			"canvas_draw_calls_max": 1,
+			"canvas_draw_calls_mean": 1.0,
+			"canvas_objects_mean": 1.0,
+			"canvas_primitives_mean": 2.0,
+			"canvas_samples": 103,
+			"comms_context": {
+				"page": "communications",
+				"target": ""
+			},
+			"drawn_frames": 1552,
+			"frames": 1552,
+			"frozen": true,
+			"max_channel_delta_end": 0,
+			"max_channel_delta_start": 0,
+			"max_gap_us": 4785,
+			"mean_fps": 310.248598683842,
+			"p50_us": 3145,
+			"p95_us": 3791,
+			"p99_us": 4132,
+			"page": "communications",
+			"production_end": {
+				"comms": {
+					"acquisition": {
+						"attempts": 1,
+						"last": {
+							"matrix_loaded": true,
+							"matrix_us": 41353,
+							"static_loaded": true,
+							"static_us": 51690,
+							"total_us": 93045
+						}
+					},
+					"baked": 20,
+					"matrix": {
+						"baked": 10,
+						"foreground": true,
+						"reason": "bound",
+						"refreshes": 2,
+						"states": [
+							0,
+							0,
+							0,
+							2,
+							0,
+							0,
+							0,
+							0,
+							0,
+							0
+						],
+						"total": 10,
+						"valid": true
+					},
+					"requested": true,
+					"static": {
+						"baked": 10,
+						"roles": {
+							"HF-01": "baked",
+							"NET-01/display": "baked",
+							"NET-01/indicators": "baked",
+							"NET-02/display": "baked",
+							"NET-02/indicators": "baked",
+							"SAT-01": "baked",
+							"SAT-02": "baked",
+							"VHF-01": "baked",
+							"register": "baked",
+							"routes": "baked"
+						},
+						"total": 10
+					},
+					"total": 20
+				},
+				"compact": {
+					"baked": 0,
+					"expected": 30,
+					"native_roles": [
+						"SAT-01/off",
+						"SAT-01/anti",
+						"SAT-01/deice",
+						"SAT-01/target",
+						"SAT-01/assign",
+						"SAT-01/track",
+						"SAT-01/connect",
+						"SAT-01/upload",
+						"SAT-01/power",
+						"SAT-02/off",
+						"SAT-02/anti",
+						"SAT-02/deice",
+						"SAT-02/target",
+						"SAT-02/assign",
+						"SAT-02/track",
+						"SAT-02/connect",
+						"SAT-02/upload",
+						"SAT-02/power",
+						"HF-01/channel",
+						"HF-01/assign",
+						"HF-01/connect",
+						"HF-01/query",
+						"HF-01/power",
+						"VHF-01/channel",
+						"VHF-01/assign",
+						"VHF-01/connect",
+						"VHF-01/query",
+						"VHF-01/power",
+						"NET-01/power",
+						"NET-02/power"
+					],
+					"requested": false,
+					"total": 30,
+					"valid": true
+				},
+				"shell": {
+					"baked": 12,
+					"counts": {
+						"baked": 12
+					},
+					"requested": true,
+					"total": 12
+				},
+				"valid": true
+			},
+			"production_start": {
+				"comms": {
+					"acquisition": {
+						"attempts": 1,
+						"last": {
+							"matrix_loaded": true,
+							"matrix_us": 41353,
+							"static_loaded": true,
+							"static_us": 51690,
+							"total_us": 93045
+						}
+					},
+					"baked": 20,
+					"matrix": {
+						"baked": 10,
+						"foreground": true,
+						"reason": "bound",
+						"refreshes": 2,
+						"states": [
+							0,
+							0,
+							0,
+							2,
+							0,
+							0,
+							0,
+							0,
+							0,
+							0
+						],
+						"total": 10,
+						"valid": true
+					},
+					"requested": true,
+					"static": {
+						"baked": 10,
+						"roles": {
+							"HF-01": "baked",
+							"NET-01/display": "baked",
+							"NET-01/indicators": "baked",
+							"NET-02/display": "baked",
+							"NET-02/indicators": "baked",
+							"SAT-01": "baked",
+							"SAT-02": "baked",
+							"VHF-01": "baked",
+							"register": "baked",
+							"routes": "baked"
+						},
+						"total": 10
+					},
+					"total": 20
+				},
+				"compact": {
+					"baked": 0,
+					"expected": 30,
+					"native_roles": [
+						"SAT-01/off",
+						"SAT-01/anti",
+						"SAT-01/deice",
+						"SAT-01/target",
+						"SAT-01/assign",
+						"SAT-01/track",
+						"SAT-01/connect",
+						"SAT-01/upload",
+						"SAT-01/power",
+						"SAT-02/off",
+						"SAT-02/anti",
+						"SAT-02/deice",
+						"SAT-02/target",
+						"SAT-02/assign",
+						"SAT-02/track",
+						"SAT-02/connect",
+						"SAT-02/upload",
+						"SAT-02/power",
+						"HF-01/channel",
+						"HF-01/assign",
+						"HF-01/connect",
+						"HF-01/query",
+						"HF-01/power",
+						"VHF-01/channel",
+						"VHF-01/assign",
+						"VHF-01/connect",
+						"VHF-01/query",
+						"VHF-01/power",
+						"NET-01/power",
+						"NET-02/power"
+					],
+					"requested": false,
+					"total": 30,
+					"valid": true
+				},
+				"shell": {
+					"baked": 12,
+					"counts": {
+						"baked": 12
+					},
+					"requested": true,
+					"total": 12
+				},
+				"valid": true
+			},
+			"publications": 0,
+			"rate": 1,
+			"repeat": 1,
+			"representation": "F",
+			"sample_end_unix_seconds": 1797348934.262,
+			"sample_start_unix_seconds": 1797348929.26,
+			"sample_us": 5000000,
+			"source_parked": true,
+			"wall_us": 5002440
+		},
+		{
+			"advanced_seconds": 0,
+			"canvas_draw_calls_max": 1,
+			"canvas_draw_calls_mean": 1.0,
+			"canvas_objects_mean": 1920.0,
+			"canvas_primitives_mean": 3840.0,
+			"canvas_samples": 82,
+			"comms_context": {
+				"page": "communications",
+				"target": ""
+			},
+			"drawn_frames": 1234,
+			"frames": 1234,
+			"frozen": true,
+			"max_channel_delta_end": 0,
+			"max_channel_delta_start": 0,
+			"max_gap_us": 7170,
+			"mean_fps": 246.751340635627,
+			"p50_us": 3957,
+			"p95_us": 4763,
+			"p99_us": 5889,
+			"page": "communications",
+			"production_end": {
+				"comms": {
+					"acquisition": {
+						"attempts": 1,
+						"last": {
+							"matrix_loaded": true,
+							"matrix_us": 41353,
+							"static_loaded": true,
+							"static_us": 51690,
+							"total_us": 93045
+						}
+					},
+					"baked": 20,
+					"matrix": {
+						"baked": 10,
+						"foreground": true,
+						"reason": "bound",
+						"refreshes": 2,
+						"states": [
+							0,
+							0,
+							0,
+							2,
+							0,
+							0,
+							0,
+							0,
+							0,
+							0
+						],
+						"total": 10,
+						"valid": true
+					},
+					"requested": true,
+					"static": {
+						"baked": 10,
+						"roles": {
+							"HF-01": "baked",
+							"NET-01/display": "baked",
+							"NET-01/indicators": "baked",
+							"NET-02/display": "baked",
+							"NET-02/indicators": "baked",
+							"SAT-01": "baked",
+							"SAT-02": "baked",
+							"VHF-01": "baked",
+							"register": "baked",
+							"routes": "baked"
+						},
+						"total": 10
+					},
+					"total": 20
+				},
+				"compact": {
+					"baked": 0,
+					"expected": 30,
+					"native_roles": [
+						"SAT-01/off",
+						"SAT-01/anti",
+						"SAT-01/deice",
+						"SAT-01/target",
+						"SAT-01/assign",
+						"SAT-01/track",
+						"SAT-01/connect",
+						"SAT-01/upload",
+						"SAT-01/power",
+						"SAT-02/off",
+						"SAT-02/anti",
+						"SAT-02/deice",
+						"SAT-02/target",
+						"SAT-02/assign",
+						"SAT-02/track",
+						"SAT-02/connect",
+						"SAT-02/upload",
+						"SAT-02/power",
+						"HF-01/channel",
+						"HF-01/assign",
+						"HF-01/connect",
+						"HF-01/query",
+						"HF-01/power",
+						"VHF-01/channel",
+						"VHF-01/assign",
+						"VHF-01/connect",
+						"VHF-01/query",
+						"VHF-01/power",
+						"NET-01/power",
+						"NET-02/power"
+					],
+					"requested": false,
+					"total": 30,
+					"valid": true
+				},
+				"shell": {
+					"baked": 12,
+					"counts": {
+						"baked": 12
+					},
+					"requested": true,
+					"total": 12
+				},
+				"valid": true
+			},
+			"production_start": {
+				"comms": {
+					"acquisition": {
+						"attempts": 1,
+						"last": {
+							"matrix_loaded": true,
+							"matrix_us": 41353,
+							"static_loaded": true,
+							"static_us": 51690,
+							"total_us": 93045
+						}
+					},
+					"baked": 20,
+					"matrix": {
+						"baked": 10,
+						"foreground": true,
+						"reason": "bound",
+						"refreshes": 2,
+						"states": [
+							0,
+							0,
+							0,
+							2,
+							0,
+							0,
+							0,
+							0,
+							0,
+							0
+						],
+						"total": 10,
+						"valid": true
+					},
+					"requested": true,
+					"static": {
+						"baked": 10,
+						"roles": {
+							"HF-01": "baked",
+							"NET-01/display": "baked",
+							"NET-01/indicators": "baked",
+							"NET-02/display": "baked",
+							"NET-02/indicators": "baked",
+							"SAT-01": "baked",
+							"SAT-02": "baked",
+							"VHF-01": "baked",
+							"register": "baked",
+							"routes": "baked"
+						},
+						"total": 10
+					},
+					"total": 20
+				},
+				"compact": {
+					"baked": 0,
+					"expected": 30,
+					"native_roles": [
+						"SAT-01/off",
+						"SAT-01/anti",
+						"SAT-01/deice",
+						"SAT-01/target",
+						"SAT-01/assign",
+						"SAT-01/track",
+						"SAT-01/connect",
+						"SAT-01/upload",
+						"SAT-01/power",
+						"SAT-02/off",
+						"SAT-02/anti",
+						"SAT-02/deice",
+						"SAT-02/target",
+						"SAT-02/assign",
+						"SAT-02/track",
+						"SAT-02/connect",
+						"SAT-02/upload",
+						"SAT-02/power",
+						"HF-01/channel",
+						"HF-01/assign",
+						"HF-01/connect",
+						"HF-01/query",
+						"HF-01/power",
+						"VHF-01/channel",
+						"VHF-01/assign",
+						"VHF-01/connect",
+						"VHF-01/query",
+						"VHF-01/power",
+						"NET-01/power",
+						"NET-02/power"
+					],
+					"requested": false,
+					"total": 30,
+					"valid": true
+				},
+				"shell": {
+					"baked": 12,
+					"counts": {
+						"baked": 12
+					},
+					"requested": true,
+					"total": 12
+				},
+				"valid": true
+			},
+			"publications": 0,
+			"rate": 1,
+			"repeat": 1,
+			"representation": "G",
+			"sample_end_unix_seconds": 1797348940.338,
+			"sample_start_unix_seconds": 1797348935.336,
+			"sample_us": 5000000,
+			"source_parked": true,
+			"wall_us": 5000986
+		},
+		{
+			"advanced_seconds": 0,
+			"canvas_draw_calls_max": 320,
+			"canvas_draw_calls_mean": 320.0,
+			"canvas_objects_mean": 1920.0,
+			"canvas_primitives_mean": 3840.0,
+			"canvas_samples": 28,
+			"comms_context": {
+				"page": "communications",
+				"target": ""
+			},
+			"drawn_frames": 425,
+			"frames": 425,
+			"frozen": true,
+			"max_channel_delta_end": 0,
+			"max_channel_delta_start": 0,
+			"max_gap_us": 13135,
+			"mean_fps": 84.8511710459853,
+			"p50_us": 11719,
+			"p95_us": 12603,
+			"p99_us": 12918,
+			"page": "communications",
+			"production_end": {
+				"comms": {
+					"acquisition": {
+						"attempts": 1,
+						"last": {
+							"matrix_loaded": true,
+							"matrix_us": 41353,
+							"static_loaded": true,
+							"static_us": 51690,
+							"total_us": 93045
+						}
+					},
+					"baked": 20,
+					"matrix": {
+						"baked": 10,
+						"foreground": true,
+						"reason": "bound",
+						"refreshes": 2,
+						"states": [
+							0,
+							0,
+							0,
+							2,
+							0,
+							0,
+							0,
+							0,
+							0,
+							0
+						],
+						"total": 10,
+						"valid": true
+					},
+					"requested": true,
+					"static": {
+						"baked": 10,
+						"roles": {
+							"HF-01": "baked",
+							"NET-01/display": "baked",
+							"NET-01/indicators": "baked",
+							"NET-02/display": "baked",
+							"NET-02/indicators": "baked",
+							"SAT-01": "baked",
+							"SAT-02": "baked",
+							"VHF-01": "baked",
+							"register": "baked",
+							"routes": "baked"
+						},
+						"total": 10
+					},
+					"total": 20
+				},
+				"compact": {
+					"baked": 0,
+					"expected": 30,
+					"native_roles": [
+						"SAT-01/off",
+						"SAT-01/anti",
+						"SAT-01/deice",
+						"SAT-01/target",
+						"SAT-01/assign",
+						"SAT-01/track",
+						"SAT-01/connect",
+						"SAT-01/upload",
+						"SAT-01/power",
+						"SAT-02/off",
+						"SAT-02/anti",
+						"SAT-02/deice",
+						"SAT-02/target",
+						"SAT-02/assign",
+						"SAT-02/track",
+						"SAT-02/connect",
+						"SAT-02/upload",
+						"SAT-02/power",
+						"HF-01/channel",
+						"HF-01/assign",
+						"HF-01/connect",
+						"HF-01/query",
+						"HF-01/power",
+						"VHF-01/channel",
+						"VHF-01/assign",
+						"VHF-01/connect",
+						"VHF-01/query",
+						"VHF-01/power",
+						"NET-01/power",
+						"NET-02/power"
+					],
+					"requested": false,
+					"total": 30,
+					"valid": true
+				},
+				"shell": {
+					"baked": 12,
+					"counts": {
+						"baked": 12
+					},
+					"requested": true,
+					"total": 12
+				},
+				"valid": true
+			},
+			"production_start": {
+				"comms": {
+					"acquisition": {
+						"attempts": 1,
+						"last": {
+							"matrix_loaded": true,
+							"matrix_us": 41353,
+							"static_loaded": true,
+							"static_us": 51690,
+							"total_us": 93045
+						}
+					},
+					"baked": 20,
+					"matrix": {
+						"baked": 10,
+						"foreground": true,
+						"reason": "bound",
+						"refreshes": 2,
+						"states": [
+							0,
+							0,
+							0,
+							2,
+							0,
+							0,
+							0,
+							0,
+							0,
+							0
+						],
+						"total": 10,
+						"valid": true
+					},
+					"requested": true,
+					"static": {
+						"baked": 10,
+						"roles": {
+							"HF-01": "baked",
+							"NET-01/display": "baked",
+							"NET-01/indicators": "baked",
+							"NET-02/display": "baked",
+							"NET-02/indicators": "baked",
+							"SAT-01": "baked",
+							"SAT-02": "baked",
+							"VHF-01": "baked",
+							"register": "baked",
+							"routes": "baked"
+						},
+						"total": 10
+					},
+					"total": 20
+				},
+				"compact": {
+					"baked": 0,
+					"expected": 30,
+					"native_roles": [
+						"SAT-01/off",
+						"SAT-01/anti",
+						"SAT-01/deice",
+						"SAT-01/target",
+						"SAT-01/assign",
+						"SAT-01/track",
+						"SAT-01/connect",
+						"SAT-01/upload",
+						"SAT-01/power",
+						"SAT-02/off",
+						"SAT-02/anti",
+						"SAT-02/deice",
+						"SAT-02/target",
+						"SAT-02/assign",
+						"SAT-02/track",
+						"SAT-02/connect",
+						"SAT-02/upload",
+						"SAT-02/power",
+						"HF-01/channel",
+						"HF-01/assign",
+						"HF-01/connect",
+						"HF-01/query",
+						"HF-01/power",
+						"VHF-01/channel",
+						"VHF-01/assign",
+						"VHF-01/connect",
+						"VHF-01/query",
+						"VHF-01/power",
+						"NET-01/power",
+						"NET-02/power"
+					],
+					"requested": false,
+					"total": 30,
+					"valid": true
+				},
+				"shell": {
+					"baked": 12,
+					"counts": {
+						"baked": 12
+					},
+					"requested": true,
+					"total": 12
+				},
+				"valid": true
+			},
+			"publications": 0,
+			"rate": 1,
+			"repeat": 1,
+			"representation": "S",
+			"sample_end_unix_seconds": 1797348946.47,
+			"sample_start_unix_seconds": 1797348941.461,
+			"sample_us": 5000000,
+			"source_parked": true,
+			"wall_us": 5008770
+		},
+		{
+			"advanced_seconds": 0,
+			"canvas_draw_calls_max": 320,
+			"canvas_draw_calls_mean": 320.0,
+			"canvas_objects_mean": 1920.0,
+			"canvas_primitives_mean": 3840.0,
+			"canvas_samples": 26,
+			"comms_context": {
+				"page": "communications",
+				"target": ""
+			},
+			"drawn_frames": 398,
+			"frames": 398,
+			"frozen": true,
+			"max_channel_delta_end": 0,
+			"max_channel_delta_start": 0,
+			"max_gap_us": 19230,
+			"mean_fps": 79.5822849833627,
+			"p50_us": 11985,
+			"p95_us": 17780,
+			"p99_us": 18710,
+			"page": "communications",
+			"production_end": {
+				"comms": {
+					"acquisition": {
+						"attempts": 1,
+						"last": {
+							"matrix_loaded": true,
+							"matrix_us": 41353,
+							"static_loaded": true,
+							"static_us": 51690,
+							"total_us": 93045
+						}
+					},
+					"baked": 20,
+					"matrix": {
+						"baked": 10,
+						"foreground": true,
+						"reason": "bound",
+						"refreshes": 2,
+						"states": [
+							0,
+							0,
+							0,
+							2,
+							0,
+							0,
+							0,
+							0,
+							0,
+							0
+						],
+						"total": 10,
+						"valid": true
+					},
+					"requested": true,
+					"static": {
+						"baked": 10,
+						"roles": {
+							"HF-01": "baked",
+							"NET-01/display": "baked",
+							"NET-01/indicators": "baked",
+							"NET-02/display": "baked",
+							"NET-02/indicators": "baked",
+							"SAT-01": "baked",
+							"SAT-02": "baked",
+							"VHF-01": "baked",
+							"register": "baked",
+							"routes": "baked"
+						},
+						"total": 10
+					},
+					"total": 20
+				},
+				"compact": {
+					"baked": 0,
+					"expected": 30,
+					"native_roles": [
+						"SAT-01/off",
+						"SAT-01/anti",
+						"SAT-01/deice",
+						"SAT-01/target",
+						"SAT-01/assign",
+						"SAT-01/track",
+						"SAT-01/connect",
+						"SAT-01/upload",
+						"SAT-01/power",
+						"SAT-02/off",
+						"SAT-02/anti",
+						"SAT-02/deice",
+						"SAT-02/target",
+						"SAT-02/assign",
+						"SAT-02/track",
+						"SAT-02/connect",
+						"SAT-02/upload",
+						"SAT-02/power",
+						"HF-01/channel",
+						"HF-01/assign",
+						"HF-01/connect",
+						"HF-01/query",
+						"HF-01/power",
+						"VHF-01/channel",
+						"VHF-01/assign",
+						"VHF-01/connect",
+						"VHF-01/query",
+						"VHF-01/power",
+						"NET-01/power",
+						"NET-02/power"
+					],
+					"requested": false,
+					"total": 30,
+					"valid": true
+				},
+				"shell": {
+					"baked": 12,
+					"counts": {
+						"baked": 12
+					},
+					"requested": true,
+					"total": 12
+				},
+				"valid": true
+			},
+			"production_start": {
+				"comms": {
+					"acquisition": {
+						"attempts": 1,
+						"last": {
+							"matrix_loaded": true,
+							"matrix_us": 41353,
+							"static_loaded": true,
+							"static_us": 51690,
+							"total_us": 93045
+						}
+					},
+					"baked": 20,
+					"matrix": {
+						"baked": 10,
+						"foreground": true,
+						"reason": "bound",
+						"refreshes": 2,
+						"states": [
+							0,
+							0,
+							0,
+							2,
+							0,
+							0,
+							0,
+							0,
+							0,
+							0
+						],
+						"total": 10,
+						"valid": true
+					},
+					"requested": true,
+					"static": {
+						"baked": 10,
+						"roles": {
+							"HF-01": "baked",
+							"NET-01/display": "baked",
+							"NET-01/indicators": "baked",
+							"NET-02/display": "baked",
+							"NET-02/indicators": "baked",
+							"SAT-01": "baked",
+							"SAT-02": "baked",
+							"VHF-01": "baked",
+							"register": "baked",
+							"routes": "baked"
+						},
+						"total": 10
+					},
+					"total": 20
+				},
+				"compact": {
+					"baked": 0,
+					"expected": 30,
+					"native_roles": [
+						"SAT-01/off",
+						"SAT-01/anti",
+						"SAT-01/deice",
+						"SAT-01/target",
+						"SAT-01/assign",
+						"SAT-01/track",
+						"SAT-01/connect",
+						"SAT-01/upload",
+						"SAT-01/power",
+						"SAT-02/off",
+						"SAT-02/anti",
+						"SAT-02/deice",
+						"SAT-02/target",
+						"SAT-02/assign",
+						"SAT-02/track",
+						"SAT-02/connect",
+						"SAT-02/upload",
+						"SAT-02/power",
+						"HF-01/channel",
+						"HF-01/assign",
+						"HF-01/connect",
+						"HF-01/query",
+						"HF-01/power",
+						"VHF-01/channel",
+						"VHF-01/assign",
+						"VHF-01/connect",
+						"VHF-01/query",
+						"VHF-01/power",
+						"NET-01/power",
+						"NET-02/power"
+					],
+					"requested": false,
+					"total": 30,
+					"valid": true
+				},
+				"shell": {
+					"baked": 12,
+					"counts": {
+						"baked": 12
+					},
+					"requested": true,
+					"total": 12
+				},
+				"valid": true
+			},
+			"publications": 0,
+			"rate": 1,
+			"repeat": 2,
+			"representation": "S",
+			"sample_end_unix_seconds": 1797348952.609,
+			"sample_start_unix_seconds": 1797348947.608,
+			"sample_us": 5000000,
+			"source_parked": true,
+			"wall_us": 5001113
+		},
+		{
+			"advanced_seconds": 0,
+			"canvas_draw_calls_max": 1,
+			"canvas_draw_calls_mean": 1.0,
+			"canvas_objects_mean": 1920.0,
+			"canvas_primitives_mean": 3840.0,
+			"canvas_samples": 87,
+			"comms_context": {
+				"page": "communications",
+				"target": ""
+			},
+			"drawn_frames": 1306,
+			"frames": 1306,
+			"frozen": true,
+			"max_channel_delta_end": 0,
+			"max_channel_delta_start": 0,
+			"max_gap_us": 5048,
+			"mean_fps": 261.009880403114,
+			"p50_us": 3784,
+			"p95_us": 4355,
+			"p99_us": 4618,
+			"page": "communications",
+			"production_end": {
+				"comms": {
+					"acquisition": {
+						"attempts": 1,
+						"last": {
+							"matrix_loaded": true,
+							"matrix_us": 41353,
+							"static_loaded": true,
+							"static_us": 51690,
+							"total_us": 93045
+						}
+					},
+					"baked": 20,
+					"matrix": {
+						"baked": 10,
+						"foreground": true,
+						"reason": "bound",
+						"refreshes": 2,
+						"states": [
+							0,
+							0,
+							0,
+							2,
+							0,
+							0,
+							0,
+							0,
+							0,
+							0
+						],
+						"total": 10,
+						"valid": true
+					},
+					"requested": true,
+					"static": {
+						"baked": 10,
+						"roles": {
+							"HF-01": "baked",
+							"NET-01/display": "baked",
+							"NET-01/indicators": "baked",
+							"NET-02/display": "baked",
+							"NET-02/indicators": "baked",
+							"SAT-01": "baked",
+							"SAT-02": "baked",
+							"VHF-01": "baked",
+							"register": "baked",
+							"routes": "baked"
+						},
+						"total": 10
+					},
+					"total": 20
+				},
+				"compact": {
+					"baked": 0,
+					"expected": 30,
+					"native_roles": [
+						"SAT-01/off",
+						"SAT-01/anti",
+						"SAT-01/deice",
+						"SAT-01/target",
+						"SAT-01/assign",
+						"SAT-01/track",
+						"SAT-01/connect",
+						"SAT-01/upload",
+						"SAT-01/power",
+						"SAT-02/off",
+						"SAT-02/anti",
+						"SAT-02/deice",
+						"SAT-02/target",
+						"SAT-02/assign",
+						"SAT-02/track",
+						"SAT-02/connect",
+						"SAT-02/upload",
+						"SAT-02/power",
+						"HF-01/channel",
+						"HF-01/assign",
+						"HF-01/connect",
+						"HF-01/query",
+						"HF-01/power",
+						"VHF-01/channel",
+						"VHF-01/assign",
+						"VHF-01/connect",
+						"VHF-01/query",
+						"VHF-01/power",
+						"NET-01/power",
+						"NET-02/power"
+					],
+					"requested": false,
+					"total": 30,
+					"valid": true
+				},
+				"shell": {
+					"baked": 12,
+					"counts": {
+						"baked": 12
+					},
+					"requested": true,
+					"total": 12
+				},
+				"valid": true
+			},
+			"production_start": {
+				"comms": {
+					"acquisition": {
+						"attempts": 1,
+						"last": {
+							"matrix_loaded": true,
+							"matrix_us": 41353,
+							"static_loaded": true,
+							"static_us": 51690,
+							"total_us": 93045
+						}
+					},
+					"baked": 20,
+					"matrix": {
+						"baked": 10,
+						"foreground": true,
+						"reason": "bound",
+						"refreshes": 2,
+						"states": [
+							0,
+							0,
+							0,
+							2,
+							0,
+							0,
+							0,
+							0,
+							0,
+							0
+						],
+						"total": 10,
+						"valid": true
+					},
+					"requested": true,
+					"static": {
+						"baked": 10,
+						"roles": {
+							"HF-01": "baked",
+							"NET-01/display": "baked",
+							"NET-01/indicators": "baked",
+							"NET-02/display": "baked",
+							"NET-02/indicators": "baked",
+							"SAT-01": "baked",
+							"SAT-02": "baked",
+							"VHF-01": "baked",
+							"register": "baked",
+							"routes": "baked"
+						},
+						"total": 10
+					},
+					"total": 20
+				},
+				"compact": {
+					"baked": 0,
+					"expected": 30,
+					"native_roles": [
+						"SAT-01/off",
+						"SAT-01/anti",
+						"SAT-01/deice",
+						"SAT-01/target",
+						"SAT-01/assign",
+						"SAT-01/track",
+						"SAT-01/connect",
+						"SAT-01/upload",
+						"SAT-01/power",
+						"SAT-02/off",
+						"SAT-02/anti",
+						"SAT-02/deice",
+						"SAT-02/target",
+						"SAT-02/assign",
+						"SAT-02/track",
+						"SAT-02/connect",
+						"SAT-02/upload",
+						"SAT-02/power",
+						"HF-01/channel",
+						"HF-01/assign",
+						"HF-01/connect",
+						"HF-01/query",
+						"HF-01/power",
+						"VHF-01/channel",
+						"VHF-01/assign",
+						"VHF-01/connect",
+						"VHF-01/query",
+						"VHF-01/power",
+						"NET-01/power",
+						"NET-02/power"
+					],
+					"requested": false,
+					"total": 30,
+					"valid": true
+				},
+				"shell": {
+					"baked": 12,
+					"counts": {
+						"baked": 12
+					},
+					"requested": true,
+					"total": 12
+				},
+				"valid": true
+			},
+			"publications": 0,
+			"rate": 1,
+			"repeat": 2,
+			"representation": "G",
+			"sample_end_unix_seconds": 1797348958.712,
+			"sample_start_unix_seconds": 1797348953.707,
+			"sample_us": 5000000,
+			"source_parked": true,
+			"wall_us": 5003642
+		},
+		{
+			"advanced_seconds": 0,
+			"canvas_draw_calls_max": 1,
+			"canvas_draw_calls_mean": 1.0,
+			"canvas_objects_mean": 1.0,
+			"canvas_primitives_mean": 2.0,
+			"canvas_samples": 111,
+			"comms_context": {
+				"page": "communications",
+				"target": ""
+			},
+			"drawn_frames": 1677,
+			"frames": 1677,
+			"frozen": true,
+			"max_channel_delta_end": 0,
+			"max_channel_delta_start": 0,
+			"max_gap_us": 4998,
+			"mean_fps": 335.260531618847,
+			"p50_us": 2942,
+			"p95_us": 3378,
+			"p99_us": 3687,
+			"page": "communications",
+			"production_end": {
+				"comms": {
+					"acquisition": {
+						"attempts": 1,
+						"last": {
+							"matrix_loaded": true,
+							"matrix_us": 41353,
+							"static_loaded": true,
+							"static_us": 51690,
+							"total_us": 93045
+						}
+					},
+					"baked": 20,
+					"matrix": {
+						"baked": 10,
+						"foreground": true,
+						"reason": "bound",
+						"refreshes": 2,
+						"states": [
+							0,
+							0,
+							0,
+							2,
+							0,
+							0,
+							0,
+							0,
+							0,
+							0
+						],
+						"total": 10,
+						"valid": true
+					},
+					"requested": true,
+					"static": {
+						"baked": 10,
+						"roles": {
+							"HF-01": "baked",
+							"NET-01/display": "baked",
+							"NET-01/indicators": "baked",
+							"NET-02/display": "baked",
+							"NET-02/indicators": "baked",
+							"SAT-01": "baked",
+							"SAT-02": "baked",
+							"VHF-01": "baked",
+							"register": "baked",
+							"routes": "baked"
+						},
+						"total": 10
+					},
+					"total": 20
+				},
+				"compact": {
+					"baked": 0,
+					"expected": 30,
+					"native_roles": [
+						"SAT-01/off",
+						"SAT-01/anti",
+						"SAT-01/deice",
+						"SAT-01/target",
+						"SAT-01/assign",
+						"SAT-01/track",
+						"SAT-01/connect",
+						"SAT-01/upload",
+						"SAT-01/power",
+						"SAT-02/off",
+						"SAT-02/anti",
+						"SAT-02/deice",
+						"SAT-02/target",
+						"SAT-02/assign",
+						"SAT-02/track",
+						"SAT-02/connect",
+						"SAT-02/upload",
+						"SAT-02/power",
+						"HF-01/channel",
+						"HF-01/assign",
+						"HF-01/connect",
+						"HF-01/query",
+						"HF-01/power",
+						"VHF-01/channel",
+						"VHF-01/assign",
+						"VHF-01/connect",
+						"VHF-01/query",
+						"VHF-01/power",
+						"NET-01/power",
+						"NET-02/power"
+					],
+					"requested": false,
+					"total": 30,
+					"valid": true
+				},
+				"shell": {
+					"baked": 12,
+					"counts": {
+						"baked": 12
+					},
+					"requested": true,
+					"total": 12
+				},
+				"valid": true
+			},
+			"production_start": {
+				"comms": {
+					"acquisition": {
+						"attempts": 1,
+						"last": {
+							"matrix_loaded": true,
+							"matrix_us": 41353,
+							"static_loaded": true,
+							"static_us": 51690,
+							"total_us": 93045
+						}
+					},
+					"baked": 20,
+					"matrix": {
+						"baked": 10,
+						"foreground": true,
+						"reason": "bound",
+						"refreshes": 2,
+						"states": [
+							0,
+							0,
+							0,
+							2,
+							0,
+							0,
+							0,
+							0,
+							0,
+							0
+						],
+						"total": 10,
+						"valid": true
+					},
+					"requested": true,
+					"static": {
+						"baked": 10,
+						"roles": {
+							"HF-01": "baked",
+							"NET-01/display": "baked",
+							"NET-01/indicators": "baked",
+							"NET-02/display": "baked",
+							"NET-02/indicators": "baked",
+							"SAT-01": "baked",
+							"SAT-02": "baked",
+							"VHF-01": "baked",
+							"register": "baked",
+							"routes": "baked"
+						},
+						"total": 10
+					},
+					"total": 20
+				},
+				"compact": {
+					"baked": 0,
+					"expected": 30,
+					"native_roles": [
+						"SAT-01/off",
+						"SAT-01/anti",
+						"SAT-01/deice",
+						"SAT-01/target",
+						"SAT-01/assign",
+						"SAT-01/track",
+						"SAT-01/connect",
+						"SAT-01/upload",
+						"SAT-01/power",
+						"SAT-02/off",
+						"SAT-02/anti",
+						"SAT-02/deice",
+						"SAT-02/target",
+						"SAT-02/assign",
+						"SAT-02/track",
+						"SAT-02/connect",
+						"SAT-02/upload",
+						"SAT-02/power",
+						"HF-01/channel",
+						"HF-01/assign",
+						"HF-01/connect",
+						"HF-01/query",
+						"HF-01/power",
+						"VHF-01/channel",
+						"VHF-01/assign",
+						"VHF-01/connect",
+						"VHF-01/query",
+						"VHF-01/power",
+						"NET-01/power",
+						"NET-02/power"
+					],
+					"requested": false,
+					"total": 30,
+					"valid": true
+				},
+				"shell": {
+					"baked": 12,
+					"counts": {
+						"baked": 12
+					},
+					"requested": true,
+					"total": 12
+				},
+				"valid": true
+			},
+			"publications": 0,
+			"rate": 1,
+			"repeat": 2,
+			"representation": "F",
+			"sample_end_unix_seconds": 1797348964.782,
+			"sample_start_unix_seconds": 1797348959.781,
+			"sample_us": 5000000,
+			"source_parked": true,
+			"wall_us": 5002080
+		},
+		{
+			"advanced_seconds": 0,
+			"canvas_draw_calls_max": 342,
+			"canvas_draw_calls_mean": 342.0,
+			"canvas_objects_mean": 2008.0,
+			"canvas_primitives_mean": 5921.0,
+			"canvas_samples": 16,
+			"comms_context": {
+				"page": "communications",
+				"target": ""
+			},
+			"drawn_frames": 252,
+			"frames": 252,
+			"frozen": true,
+			"max_channel_delta_end": 0,
+			"max_channel_delta_start": 0,
+			"max_gap_us": 23918,
+			"mean_fps": 50.2900358077029,
+			"p50_us": 19698,
+			"p95_us": 21418,
+			"p99_us": 22681,
+			"page": "communications",
+			"production_end": {
+				"comms": {
+					"acquisition": {
+						"attempts": 1,
+						"last": {
+							"matrix_loaded": true,
+							"matrix_us": 41353,
+							"static_loaded": true,
+							"static_us": 51690,
+							"total_us": 93045
+						}
+					},
+					"baked": 20,
+					"matrix": {
+						"baked": 10,
+						"foreground": true,
+						"reason": "bound",
+						"refreshes": 2,
+						"states": [
+							0,
+							0,
+							0,
+							2,
+							0,
+							0,
+							0,
+							0,
+							0,
+							0
+						],
+						"total": 10,
+						"valid": true
+					},
+					"requested": true,
+					"static": {
+						"baked": 10,
+						"roles": {
+							"HF-01": "baked",
+							"NET-01/display": "baked",
+							"NET-01/indicators": "baked",
+							"NET-02/display": "baked",
+							"NET-02/indicators": "baked",
+							"SAT-01": "baked",
+							"SAT-02": "baked",
+							"VHF-01": "baked",
+							"register": "baked",
+							"routes": "baked"
+						},
+						"total": 10
+					},
+					"total": 20
+				},
+				"compact": {
+					"baked": 0,
+					"expected": 30,
+					"native_roles": [
+						"SAT-01/off",
+						"SAT-01/anti",
+						"SAT-01/deice",
+						"SAT-01/target",
+						"SAT-01/assign",
+						"SAT-01/track",
+						"SAT-01/connect",
+						"SAT-01/upload",
+						"SAT-01/power",
+						"SAT-02/off",
+						"SAT-02/anti",
+						"SAT-02/deice",
+						"SAT-02/target",
+						"SAT-02/assign",
+						"SAT-02/track",
+						"SAT-02/connect",
+						"SAT-02/upload",
+						"SAT-02/power",
+						"HF-01/channel",
+						"HF-01/assign",
+						"HF-01/connect",
+						"HF-01/query",
+						"HF-01/power",
+						"VHF-01/channel",
+						"VHF-01/assign",
+						"VHF-01/connect",
+						"VHF-01/query",
+						"VHF-01/power",
+						"NET-01/power",
+						"NET-02/power"
+					],
+					"requested": false,
+					"total": 30,
+					"valid": true
+				},
+				"shell": {
+					"baked": 12,
+					"counts": {
+						"baked": 12
+					},
+					"requested": true,
+					"total": 12
+				},
+				"valid": true
+			},
+			"production_start": {
+				"comms": {
+					"acquisition": {
+						"attempts": 1,
+						"last": {
+							"matrix_loaded": true,
+							"matrix_us": 41353,
+							"static_loaded": true,
+							"static_us": 51690,
+							"total_us": 93045
+						}
+					},
+					"baked": 20,
+					"matrix": {
+						"baked": 10,
+						"foreground": true,
+						"reason": "bound",
+						"refreshes": 2,
+						"states": [
+							0,
+							0,
+							0,
+							2,
+							0,
+							0,
+							0,
+							0,
+							0,
+							0
+						],
+						"total": 10,
+						"valid": true
+					},
+					"requested": true,
+					"static": {
+						"baked": 10,
+						"roles": {
+							"HF-01": "baked",
+							"NET-01/display": "baked",
+							"NET-01/indicators": "baked",
+							"NET-02/display": "baked",
+							"NET-02/indicators": "baked",
+							"SAT-01": "baked",
+							"SAT-02": "baked",
+							"VHF-01": "baked",
+							"register": "baked",
+							"routes": "baked"
+						},
+						"total": 10
+					},
+					"total": 20
+				},
+				"compact": {
+					"baked": 0,
+					"expected": 30,
+					"native_roles": [
+						"SAT-01/off",
+						"SAT-01/anti",
+						"SAT-01/deice",
+						"SAT-01/target",
+						"SAT-01/assign",
+						"SAT-01/track",
+						"SAT-01/connect",
+						"SAT-01/upload",
+						"SAT-01/power",
+						"SAT-02/off",
+						"SAT-02/anti",
+						"SAT-02/deice",
+						"SAT-02/target",
+						"SAT-02/assign",
+						"SAT-02/track",
+						"SAT-02/connect",
+						"SAT-02/upload",
+						"SAT-02/power",
+						"HF-01/channel",
+						"HF-01/assign",
+						"HF-01/connect",
+						"HF-01/query",
+						"HF-01/power",
+						"VHF-01/channel",
+						"VHF-01/assign",
+						"VHF-01/connect",
+						"VHF-01/query",
+						"VHF-01/power",
+						"NET-01/power",
+						"NET-02/power"
+					],
+					"requested": false,
+					"total": 30,
+					"valid": true
+				},
+				"shell": {
+					"baked": 12,
+					"counts": {
+						"baked": 12
+					},
+					"requested": true,
+					"total": 12
+				},
+				"valid": true
+			},
+			"publications": 0,
+			"rate": 1,
+			"repeat": 2,
+			"representation": "A",
+			"sample_end_unix_seconds": 1797348970.963,
+			"sample_start_unix_seconds": 1797348965.951,
+			"sample_us": 5000000,
+			"source_parked": false,
+			"wall_us": 5010933
+		}
+	],
+	"cpu": "Intel(R) Pentium(R) CPU N4200 @ 1.10GHz",
+	"display_driver": "Windows",
+	"embedded": false,
+	"engine": "4.7.2-stable (official)",
+	"error": "",
+	"fixture": {
+		"authored_scenario": {
+			"digest": "307a405e8af5a3a1827fc41eab92eb9d8879aa2f4cf1094b4296f48a411b7dd6"
+		},
+		"case_count": 9,
+		"catalogue": {
+			"actual_ids": [
+				"orbital-001",
+				"orbital-002",
+				"orbital-003",
+				"orbital-004",
+				"orbital-005",
+				"orbital-006",
+				"orbital-007",
+				"orbital-008",
+				"orbital-009",
+				"orbital-010",
+				"orbital-011",
+				"orbital-012",
+				"orbital-013",
+				"orbital-014",
+				"orbital-015",
+				"orbital-016",
+				"orbital-017",
+				"orbital-018",
+				"orbital-019",
+				"orbital-020",
+				"orbital-021",
+				"orbital-022"
+			],
+			"known_ids": [
+				"orbital-001",
+				"orbital-002",
+				"orbital-003",
+				"orbital-004",
+				"orbital-005",
+				"orbital-006",
+				"orbital-007",
+				"orbital-008",
+				"orbital-009",
+				"orbital-010",
+				"orbital-011",
+				"orbital-012",
+				"orbital-013",
+				"orbital-014",
+				"orbital-015",
+				"orbital-016",
+				"orbital-017",
+				"orbital-018",
+				"orbital-019",
+				"orbital-020",
+				"orbital-021",
+				"orbital-022"
+			],
+			"revision": 0
+		},
+		"initial_scenario_second": 259200,
+		"sample_us": 5000000,
+		"scenario": "COMMS production live reference then same frozen picture A F G S S G F A",
+		"warmup_us": 1000000
+	},
+	"fps_limit": 60,
+	"fps_overlay": false,
+	"geometry_mode": "shapes",
+	"gpu": "ANGLE (Intel, Intel(R) HD Graphics 505 (0x00005A84) Direct3D11 vs_5_0 ps_5_0, D3D11-30.0.101.1003)",
+	"gpu_api": "OpenGL ES 3.0 (ANGLE 2.1.1 git hash: aaebda1c5a40)",
+	"gpu_driver_info": [
+		"",
+		""
+	],
+	"instrumented": false,
+	"interrupted": false,
+	"logical_cpus": 4,
+	"logistics_activity_preview": false,
+	"max_fps": 0,
+	"mesh_backend": "triangle_array",
+	"mode": "shared_graphics_compare",
+	"narrow_invalidation": false,
+	"os": "Windows",
+	"palette": "amber",
+	"power_static_cache": false,
+	"prepared_reuse": true,
+	"process_id": 8720,
+	"production_renderers": {
+		"comms": "native_grouped_instruments_ordered_equipment",
+		"distribution": "cached",
+		"electrical": "native_prepared_shapes_regions",
+		"logistics": "native_retained_logical_infrastructure",
+		"network": "native_retained_backdrop_map",
+		"reclamation": "native_grouped_mimic_grouped_lamps",
+		"remote_node": "native_retained_backdrop_context_map",
+		"service": "native_batched_regions"
+	},
+	"protocol": "comms-representation-v1",
+	"reference_counts": {
+		"draws": 342,
+		"objects": 2008,
+		"primitives": 5921
+	},
+	"reference_size": "(1366, 768)",
+	"regional_geometry": true,
+	"render_omit": "none",
+	"rendering_driver": "opengl3_angle",
+	"rendering_method": "gl_compatibility",
+	"representation_preflight": [
+		{
+			"counts": {
+				"draws": 342,
+				"objects": 2008,
+				"primitives": 5921
+			},
+			"max_channel_delta": 0,
+			"mode": "A"
+		},
+		{
+			"counts": {
+				"draws": 1,
+				"objects": 1,
+				"primitives": 2
+			},
+			"max_channel_delta": 0,
+			"mode": "F"
+		},
+		{
+			"counts": {
+				"draws": 1,
+				"objects": 1920,
+				"primitives": 3840
+			},
+			"max_channel_delta": 0,
+			"mode": "G"
+		},
+		{
+			"counts": {
+				"draws": 320,
+				"objects": 1920,
+				"primitives": 3840
+			},
+			"max_channel_delta": 0,
+			"mode": "S"
+		},
+		{
+			"counts": {
+				"draws": 320,
+				"objects": 1920,
+				"primitives": 3840
+			},
+			"max_channel_delta": 0,
+			"mode": "S"
+		},
+		{
+			"counts": {
+				"draws": 1,
+				"objects": 1920,
+				"primitives": 3840
+			},
+			"max_channel_delta": 0,
+			"mode": "G"
+		},
+		{
+			"counts": {
+				"draws": 1,
+				"objects": 1,
+				"primitives": 2
+			},
+			"max_channel_delta": 0,
+			"mode": "F"
+		},
+		{
+			"counts": {
+				"draws": 342,
+				"objects": 2008,
+				"primitives": 5921
+			},
+			"max_channel_delta": 0,
+			"mode": "A"
+		}
+	],
+	"resolution": "(1067.0, 600.0)",
+	"resolution_audit": {
+		"content_scale_aspect": 4,
+		"content_scale_factor": 1.0,
+		"content_scale_mode": 1,
+		"content_scale_size": "(1024, 600)",
+		"requested": "(1366, 768)",
+		"root_final": "[X: (1.280225, 0.0), Y: (0.0, 1.28), O: (0.0, 0.0)]",
+		"root_screen": "[X: (1.280225, 0.0), Y: (0.0, 1.28), O: (0.0, 0.0)]",
+		"root_stretch": "[X: (1.280225, 0.0), Y: (0.0, 1.28), O: (0.0, 0.0)]",
+		"root_visible_rect": "[P: (0.0, 0.0), S: (1067.0, 600.0)]",
+		"screen_dpi": 96,
+		"screen_scale": 1.0,
+		"screen_size": "(1366, 768)",
+		"window_mode": 3
+	},
+	"retained_mesh_resources": false,
+	"revision": "bb2314d9e3863c1d43f69b8498db54e6bb98d0f8",
+	"root_texture_size": "(1749.0, 984.0)",
+	"root_texture_size_note": "ViewportTexture.get_size() reported value; not physical framebuffer proof (Godot #110922)",
+	"schema": 1,
+	"section_invalidation": true,
+	"service_geometry_mode": "regional",
+	"shape_factor": "shapes",
+	"shared_tier": "comms",
+	"shell_policy": "production 12/12; COMMS 20/20; SAT eligible production coverage",
+	"time_rate": 1,
+	"timing_note": "Live context then A F G S S G F A; each 1 s settle / 5 s sample. Exact pixel preflight and endpoint checks are untimed. JSON and Windows bundle identify treatments; generic shared report heading is historical.",
+	"utc": "2026-12-15T15:35:07",
+	"vsync": false,
+	"vsync_actual": 0,
+	"vsync_reported": "0",
+	"wall_us": 58404003,
+	"window_size": "(1366, 768)"
+}

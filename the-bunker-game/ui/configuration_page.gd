@@ -151,19 +151,11 @@ func _build_debug_performance() -> void:
 	update_baked_rendering(_baked_status)
 	var frame_row := _row("PERFORMANCE")
 	_setting(frame_row, "CAP: OFF" if _graphics_uncapped else "CAP: ON", "graphics_uncapped", not _graphics_uncapped, _graphics_uncapped)
-	_action(frame_row, "LOGISTICS BENCH", "logistics_benchmark", _logistics_debug_preset.is_empty())
-	_action(frame_row, "LOGISTICS ISOL.", "logistics_isolation", _logistics_debug_preset.is_empty())
-	_action(frame_row, "LOGISTICS TIMING", "logistics_timing", _logistics_debug_preset.is_empty())
-	# Broad isolation remains accessible without another row at 1024×600.
-	_action(frame_row, "GFX ISOL.", "graphics_isolation", _logistics_debug_preset.is_empty())
-	_label("Bench/timing: current cap. Isolation: uncapped. Auto-export; ESC / right click cancels.", 12, "muted")
 
 func _build_debug_logistics() -> void:
 	var logistics_row := _row("LOGISTICS ACTIVITY")
-	_setting(logistics_row, "PREVIEW OFF", "logistics_activity_preview", false, not _logistics_activity_preview)
-	_setting(logistics_row, "PREVIEW ON", "logistics_activity_preview", true, _logistics_activity_preview)
 	_action(logistics_row, "WAREHOUSE LOOP", "test_warehouse_loop")
-	_label("Overview: visual demo only. Warehouse loop: isolated live test, END TEST to stop.", 12, "muted")
+	_label("Warehouse loop: isolated live test, END TEST to stop.", 12, "muted")
 	var service_row := _row("LOGISTICS TEST")
 	_action(service_row, "MIXED FLEET", "test_logistics_mixed")
 	_action(service_row, "FLEET LOSS", "test_logistics_fleet_loss")

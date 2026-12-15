@@ -4,15 +4,11 @@ signal action_requested(action: String, value: Variant)
 const Palettes = preload("res://ui/palettes.gd")
 const CommandButton = preload("res://ui/command_button.gd")
 const Report = preload("res://simulation/debug/profile_report.gd")
-const Workloads = preload("res://simulation/debug/profile_workloads.gd")
 var _palette: String
 var _case: String
 var _seconds: int
 var _instrumented: bool
-var _select_buttons: Array[Button] = []
 var _capture_button: Button
-var _run_button: Button
-var _cancel_button: Button
 var _export_button: Button
 var _back_button: Button
 var _status: Label
@@ -35,21 +31,6 @@ func _ready() -> void:
 	var capture := HBoxContainer.new()
 	add_child(capture)
 	_capture_button = _button(capture, "ARM / RESUME MAIN", "capture")
-	_label("CONTROLLED BENCHMARK // ISOLATED STATION", 15, "text_bright")
-	var cases := HBoxContainer.new()
-	add_child(cases)
-	for id in Workloads.CASES:
-		_select_buttons.append(_button(cases, id.to_upper(), "case", id, id == _case))
-	var durations := HBoxContainer.new()
-	add_child(durations)
-	for duration in [60, 600, 3600, 36000]:
-		var caption: String = {60: "60 S", 600: "10 MIN", 3600: "1 H", 36000: "10 H"}[duration]
-		_select_buttons.append(_button(durations, caption, "seconds", duration, duration == _seconds))
-	var actions := HBoxContainer.new()
-	add_child(actions)
-	_select_buttons.append(_button(actions, "TIMINGS: ON" if _instrumented else "TIMINGS: OFF", "instrumented", not _instrumented, _instrumented))
-	_run_button = _button(actions, "RUN", "run")
-	_cancel_button = _button(actions, "CANCEL RUN", "cancel")
 	_status = _label("READY // LIVE STATION PAUSED", 13, "accent")
 	_progress = ProgressBar.new()
 	_progress.show_percentage = true
@@ -93,14 +74,13 @@ func _button(parent: Control, caption: String, action: String, value: Variant = 
 
 func update_view(running: bool, status: String, progress: float, result: Dictionary, feedback: String) -> void:
 	_status.text = status if running else "READY // LIVE STATION PAUSED"
+	_progress.visible = running
 	_progress.value = progress
 	_capture_button.disabled = running
-	_run_button.disabled = running
-	_cancel_button.disabled = not running
 	_export_button.disabled = running or result.is_empty()
-	_back_button.disabled = running
-	for button in _select_buttons:
-		button.disabled = running
+	# The retained controller can still run a legacy benchmark for regression tests.
+	# BACK remains an escape route if that internal runner is active.
+	_back_button.disabled = false
 	if not running:
 		var next := "NO CAPTURE RECORDED" if result.is_empty() else Report.summary(result)
 		if next != _last_summary:

@@ -3318,7 +3318,8 @@ func _test_logistics_preview() -> void:
 	var before: Dictionary = app.station_session.state.export_state()
 	app._dispatch(6)
 	app._open_debug_view()
-	check(not app._logistics_activity_preview and _press_config_button(app, "PREVIEW ON"), "Explicit developer activity preview toggle")
+	check(not app._logistics_activity_preview and not _press_config_button(app, "PREVIEW ON"), "Retired preview has no interactive launcher")
+	app._configuration_setting("logistics_activity_preview", true)
 	check(app._logistics_activity_preview, "Preview enabled in controller only")
 	app._dispatch(4)
 	var overview = app._logistics_page
@@ -3375,7 +3376,8 @@ func _test_logistics_preview() -> void:
 	check(app._logistics_page.is_processing(), "Return to preview overview")
 	app._dispatch(6)
 	app._open_debug_view()
-	check(_press_config_button(app, "PREVIEW OFF"), "Disable developer preview")
+	check(not _press_config_button(app, "PREVIEW OFF"), "Retired preview has no interactive toggle")
+	app._configuration_setting("logistics_activity_preview", false)
 	app._dispatch(4)
 	check(not app._logistics_page.is_processing() and app._logistics_page._activity_layer == null, "Disabled preview has no recurring work or allocated effect layer")
 	check(app.station_session.state.export_state() == before, "Preview and navigation do not mutate station state")
@@ -6533,7 +6535,7 @@ func _test_rendering_preferences() -> void:
 	var snapshot: Dictionary = app.station_session.state.export_state()
 	check(_press_config_button(app, "DEBUG") and app._debug_view_open, "DEBUG opens from CONFIG")
 	check(app.station_session.is_config_paused() and app.station_session.state.export_state() == snapshot, "DEBUG leaves paused station unchanged")
-	for retired in ["DIRECT", "CACHED", "NATIVE", "BATCHED", "MESH", "MIXED", "GAUGE", "ARROWS", "SHAPES", "INV: REGION", "SCALE BENCH", "OMIT: NONE"]:
+	for retired in ["DIRECT", "CACHED", "NATIVE", "BATCHED", "MESH", "MIXED", "GAUGE", "ARROWS", "SHAPES", "INV: REGION", "SCALE BENCH", "OMIT: NONE", "LOGISTICS BENCH", "LOGISTICS ISOL.", "LOGISTICS TIMING", "GFX ISOL.", "PREVIEW ON", "PREVIEW OFF"]:
 		check(not _press_config_button(app, retired), "Retired experimental control absent: " + retired)
 	app._dispatch(7)
 	check(app.page == "settings" and not app._debug_view_open, "DEBUG right rail returns to CONFIG")
@@ -8721,18 +8723,28 @@ func _test_profiler_interface() -> void:
 		app.queue_free()
 		await process_frame
 		return
+	# Manual capture stays interactive; legacy controlled benchmark coverage
+	# uses the retained controller contract rather than retired launch buttons.
+	for caption in ["RUN", "CANCEL RUN", "NOMINAL", "60 S", "TIMINGS: ON"]:
+		check(not _press_config_button(app, caption), "Retired controlled benchmark button absent: " + caption)
 	for case_id in ProfileWorkloads.CASES:
-		check(_press_config_button(app, case_id.to_upper()) and app._profile_case == case_id and app._profiler_page._case == case_id, "Select profiler workload: " + case_id)
+		app._profiler_action("case", case_id)
+		check(app._profile_case == case_id and app._profiler_page._case == case_id, "Select internal profiler workload: " + case_id)
 	app._profiler_action("case", "unknown")
 	check(app._profile_case == ProfileWorkloads.CASES[-1], "Reject unknown profiler workload")
-	check(_press_config_button(app, "NOMINAL") and app._profile_case == "nominal", "Return to nominal benchmark")
+	app._profiler_action("case", "nominal")
+	check(app._profile_case == "nominal", "Return to nominal benchmark")
 	check(app.station_session.state.export_state() == baseline, "Workload selection does not change live station")
-	check(_press_config_button(app, "TIMINGS: ON") and not app._profile_instrumented, "Disable profiler timing")
-	check(_press_config_button(app, "TIMINGS: OFF") and app._profile_instrumented, "Re-enable profiler timing")
-	check(_press_config_button(app, "60 S") and _press_config_button(app, "RUN") and app._profile_benchmark.running, "Controlled benchmark begins")
+	app._profiler_action("instrumented", false)
+	check(not app._profile_instrumented, "Disable internal profiler timing")
+	app._profiler_action("instrumented", true)
+	check(app._profile_instrumented, "Re-enable internal profiler timing")
+	app._profiler_action("seconds", 60)
+	app._profiler_action("run", null)
+	check(app._profile_benchmark.running, "Internal controlled benchmark begins")
 	app._dispatch(0)
 	check(app.page == "settings" and app.station_session.is_config_paused(), "Controlled benchmark guards navigation")
-	check(_press_config_button(app, "CANCEL RUN") and not app._profile_benchmark.running, "Controlled benchmark cancels")
+	check(_press_config_button(app, "BACK / DEBUG") and not app._profile_benchmark.running, "Retained back cancels internal controlled benchmark")
 	check(app.station_session.state.export_state() == baseline, "Controlled benchmark does not change live station")
 	check(_press_config_button(app, "ARM / RESUME MAIN") and app.page == "home" and not app.station_session.is_config_paused(), "Live capture resumes MAIN")
 	app.station_session.advance(2.0)

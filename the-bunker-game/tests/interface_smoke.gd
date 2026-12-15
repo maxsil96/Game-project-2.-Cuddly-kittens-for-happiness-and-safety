@@ -35,6 +35,7 @@ const UploadConfirmation = preload("res://ui/instrumentation/upload_confirmation
 const Profiler = preload("res://simulation/debug/simulation_profiler.gd")
 const ProfileWorkloads = preload("res://simulation/debug/profile_workloads.gd")
 const SharedGraphicsCompare = preload("res://tests/shared_graphics_compare.gd")
+const RetainedBacking = preload("res://ui/instrumentation/retained_backing.gd")
 const GraphicsIsolation = preload("res://simulation/debug/graphics_isolation.gd")
 const ProfileReport = preload("res://simulation/debug/profile_report.gd")
 const Overview = preload("res://ui/station_overview.gd")
@@ -81,6 +82,7 @@ func _check_no_hover_tooltip_sources() -> void:
 			check(not source.contains(forbidden), "No floating tooltip source: " + path + " / " + forbidden)
 
 func _run() -> void:
+	await _test_retained_backing_lifecycle()
 	check(SatCompactBakeDiagnostic.CONTEXTS.size() == 6, "SAT compact generation and verification diagnostic compiles with six real contexts")
 	check(SatStaticBakeDiagnostic.CONTEXTS.size() == 6 and SatStaticProfile.ROLES.size() == 7 and SatStaticProfile.GROUPS.size() == 3, "SAT static generation and verification compile; seven regions and three independent native owners")
 	var detail_regions := 0
@@ -5629,6 +5631,119 @@ func _test_logistics_timing() -> void:
 	app.queue_free()
 	await process_frame
 
+# Headless tests exercise real CanvasItem ownership and transactional logic.
+# No fabricated GPU acknowledgement or claim of headless raster parity.
+func _test_retained_backing_lifecycle() -> void:
+	var shell := Control.new()
+	root.add_child(shell)
+	shell.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	var ground := ColorRect.new()
+	shell.add_child(ground)
+	ground.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	ground.color = Color.BLACK
+	var earlier := ColorRect.new()
+	earlier.hide()
+	shell.add_child(earlier)
+	var body := Control.new()
+	shell.add_child(body)
+	var region := Node2D.new()
+	body.add_child(region)
+	var foreground := Button.new()
+	shell.add_child(foreground)
+	var helper := RetainedBacking.new()
+	shell.add_child(helper)
+	var other := RetainedBacking.new()
+	shell.add_child(other)
+	await process_frame
+	await process_frame
+	var roots: Array[CanvasItem] = [ground,body]
+	var ready := func() -> bool: return true
+	var mask := root.canvas_cull_mask
+	var original_bits := region.visibility_layer
+	var original_shell_bits := shell.visibility_layer
+	var initial_children := root.get_child_count()
+	# Reject collisions anywhere in the participating canvas before mutation.
+	foreground.visibility_layer = RetainedBacking.BACKING
+	var issue := helper.attach(root,shell,roots,ready)
+	check(not issue.is_empty() and not helper.status().attached and root.canvas_cull_mask == mask and region.visibility_layer == original_bits and root.get_child_count() == initial_children, "Retained backing rejects foreign reserved-bit collision before mutation")
+	foreground.visibility_layer = 1
+	earlier.show()
+	issue = helper.attach(root,shell,roots,ready)
+	check(not issue.is_empty() and root.canvas_cull_mask == mask and root.get_child_count() == initial_children, "Retained backing rejects preceding visible paint before allocation")
+	earlier.hide()
+	# Third readiness read is after mask commit; force transactional rollback.
+	var calls := [0]
+	var interrupted := func() -> bool:
+		calls[0] += 1
+		return calls[0] < 3
+	issue = helper.attach(root,shell,roots,interrupted)
+	check(not issue.is_empty() and calls[0] == 3 and not helper.status().attached and root.canvas_cull_mask == mask and region.visibility_layer == original_bits and shell.visibility_layer == original_shell_bits and not root.has_meta(RetainedBacking.OWNER_META), "Retained backing interrupted mask commit rolls back synchronously: "+issue)
+	await process_frame
+	await process_frame
+	check(root.get_child_count() == initial_children, "Retained backing failed allocation leaves no viewport")
+	issue = helper.attach(root,shell,roots,ready)
+	check(issue.is_empty(), "Retained backing attaches valid opaque prefix: "+issue)
+	if issue.is_empty():
+		var lease: int = helper.status().lease
+		check(region.get_viewport() == root and helper._child.find_world_2d() == root.find_world_2d() and region.is_visible_in_tree() and foreground.get_viewport() == root, "Retained backing preserves original source and input ownership")
+		check((root.canvas_cull_mask & RetainedBacking.RESERVED) == RetainedBacking.BACKING and region.visibility_layer == RetainedBacking.BACKING, "Retained backing starts native, never unconfirmed replay")
+		check(not other.attach(root,shell,roots,ready).is_empty(), "Retained backing prevents competing owner")
+		var generation: int = helper.status().generation
+		helper.invalidate("first")
+		helper.invalidate("second")
+		check(helper.status().generation == generation+2 and helper.status().resident == -1 and not helper.status().replaying, "Retained backing coalesces generation changes without claiming a resident capture")
+		# A formerly hidden earlier sibling must force correct native output.
+		earlier.show()
+		helper._pre_draw(lease)
+		check(not helper.status().attached and region.visibility_layer == original_bits and root.canvas_cull_mask == mask, "Retained backing rejects newly visible earlier paint and restores source")
+		earlier.hide()
+		helper.release()
+		await process_frame
+		await process_frame
+		issue = helper.attach(root,shell,roots,ready)
+		check(issue.is_empty(), "Retained backing reattaches after fallback: "+issue)
+		if issue.is_empty():
+			var current: int = helper.status().lease
+			helper._post_draw(lease)
+			helper._pre_draw(lease)
+			check(helper.status().attached and helper.status().lease == current and helper.status().resident == -1, "Retained backing ignores callbacks from retired lease")
+			# Model pending submission bookkeeping, not a rendered capture.
+			helper._pending = helper.status().generation
+			helper.release("interrupted pending capture")
+			helper._post_draw(current)
+			check(helper.status().pending == -1 and helper.status().resident == -1 and not helper.status().attached and root.canvas_cull_mask == mask, "Retained backing cancels pending capture on release")
+		await process_frame
+		await process_frame
+		issue = helper.attach(root,shell,roots,ready)
+		check(issue.is_empty(), "Retained backing attaches for projection conflict: "+issue)
+		if issue.is_empty():
+			var current: int = helper.status().lease
+			shell.position += Vector2(1,0)
+			helper._pre_draw(current)
+			check(not helper.status().attached and region.visibility_layer == original_bits and root.canvas_cull_mask == mask, "Retained backing falls back on shell movement without window resize")
+			shell.position -= Vector2(1,0)
+		await process_frame
+		await process_frame
+		issue = helper.attach(root,shell,roots,ready)
+		check(issue.is_empty(), "Retained backing attaches for mask conflict: "+issue)
+		if issue.is_empty():
+			var current: int = helper.status().lease
+			# A non-owned bit changed by another participant survives rollback.
+			root.canvas_cull_mask ^= 1 << 8
+			var unrelated := root.canvas_cull_mask & ~RetainedBacking.RESERVED
+			region.visibility_layer |= 1 << 7
+			helper._pre_draw(current)
+			check(not helper.status().attached and region.visibility_layer == (original_bits | (1 << 7)) and (root.canvas_cull_mask & ~RetainedBacking.RESERVED) == unrelated and (root.canvas_cull_mask & RetainedBacking.RESERVED) == (mask & RetainedBacking.RESERVED), "Retained backing preserves unrelated mask bits on conflict")
+			region.visibility_layer = original_bits
+			root.canvas_cull_mask = mask
+	helper.release()
+	helper.release()
+	await process_frame
+	await process_frame
+	check(root.get_child_count() == initial_children and region.visibility_layer == original_bits and not root.has_meta(RetainedBacking.OWNER_META), "Retained backing idempotent release leaves no owner or orphan target")
+	shell.free()
+	await process_frame
+
 func _test_shared_graphics_comparison() -> void:
 	var quick := SharedGraphicsCompare.shared_case_plan("quick")
 	var standard := SharedGraphicsCompare.shared_case_plan("standard")
@@ -5815,6 +5930,23 @@ func _test_shared_graphics_comparison() -> void:
 			unclassified.free()
 		pilot.release()
 		check(body.visibility_layer == original_body_mask and root.canvas_cull_mask == original_root_mask and pilot.child == null and pilot.replay == null, "Opaque-prefix teardown restores original ownership and masks")
+	# Classify the actual COMMS native hierarchy with the production helper.
+	if prefix_problem.is_empty():
+		var backing := RetainedBacking.new()
+		comms_runner.add_child(backing)
+		var shell: Control = comms_runner.app.shell
+		var view: Control = comms_runner.app._communications
+		var roots: Array[CanvasItem] = [shell._background,shell.fascia,view._body_canvas]
+		var original_mask := root.canvas_cull_mask
+		var issue := backing.attach(root,shell,roots,func() -> bool: return true)
+		check(issue.is_empty(), "Production retained backing classifies real COMMS prefix: "+issue)
+		if issue.is_empty():
+			check(backing.status().source_items > 3 and view._body_canvas.get_viewport() == root, "Production backing retains real COMMS owner")
+			backing.release()
+			check(view._body_canvas.visibility_layer == 1 and root.canvas_cull_mask == original_mask, "Production backing restores real COMMS masks")
+		backing.free()
+		await process_frame
+		await process_frame
 	# Real G4 radio setup and repeated authoritative-state comparison without
 	# requiring GPU rendering. This also compiles the active diagnostic.
 	var active := preload("res://tests/comms_backing_active.gd").new(comms_runner)

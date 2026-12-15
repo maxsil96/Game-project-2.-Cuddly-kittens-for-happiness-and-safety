@@ -308,8 +308,10 @@ func interaction(mode: String) -> String:
 		var view: Control = app._communications
 		view.select_device("SAT-01")
 		var native: Image = await host._compact_frame(4)
+		var settled_native_us := Time.get_ticks_usec()-started
 		var install_us := 0
 		var capture_us := 0
+		var allocation_before: int = RenderingServer.get_rendering_info(RenderingServer.RENDERING_INFO_TEXTURE_MEM_USED)
 		if mode == "C":
 			var install_start := Time.get_ticks_usec()
 			problem = _install(mode)
@@ -321,7 +323,7 @@ func interaction(mode: String) -> String:
 			var captured: Image = host._backing_read_root()
 			if host._backing_delta(native,captured) > 1 or pilot.completed != 1:
 				return "Navigation first cached frame mismatch"
-		var ready_us := Time.get_ticks_usec()-started
+		var ready_us := settled_native_us+capture_us
 		var selection_start := Time.get_ticks_usec()
 		var submitted_before: int = pilot.completed if pilot != null else 0
 		# Fixture blocks arbitrary input normally. Enable only around
@@ -331,9 +333,11 @@ func interaction(mode: String) -> String:
 		var row: Control = view._rows["HF-01"]
 		_click(row,true)
 		await RenderingServer.frame_post_draw
+		var press_us := Time.get_ticks_usec()-selection_start
+		var release_start := Time.get_ticks_usec()
 		_click(row,false)
 		await RenderingServer.frame_post_draw
-		var selection_us := Time.get_ticks_usec()-selection_start
+		var selection_us := Time.get_ticks_usec()-release_start
 		var selected: Image = host._backing_read_root()
 		var first_updates: int = pilot.completed-submitted_before if pilot != null else 0
 		host.get_viewport().gui_disable_input = true
@@ -357,6 +361,7 @@ func interaction(mode: String) -> String:
 		var held_memory: int = RenderingServer.get_rendering_info(RenderingServer.RENDERING_INFO_TEXTURE_MEM_USED)
 		var leave_start := Time.get_ticks_usec()
 		release()
+		var adapter_released_memory: int = RenderingServer.get_rendering_info(RenderingServer.RENDERING_INFO_TEXTURE_MEM_USED)
 		app._switch_subsystem("home")
 		await RenderingServer.frame_post_draw
 		var leave_us := Time.get_ticks_usec()-leave_start
@@ -364,8 +369,8 @@ func interaction(mode: String) -> String:
 		if app.page != "home" or app.station_session.state.export_state() != before_state:
 			return "Navigation or interaction changed frozen authoritative state"
 		navigation.append({"mode":mode,"entry":entry+1,"native_first_us":first_us,"install_us":install_us,"capture_us":capture_us,"ready_us":ready_us,
-			"pointer_first_us":selection_us,"leave_us":leave_us,"selected":"HF-01","first_delta":delta,"settled_delta":settled_delta,"selection_updates":first_updates,
-			"memory_before":memory_before,"held_texture_memory":held_memory,"released_texture_memory":released_memory})
+			"pointer_press_us":press_us,"pointer_first_us":selection_us,"leave_us":leave_us,"selected":"HF-01","first_delta":delta,"settled_delta":settled_delta,"selection_updates":first_updates,
+			"memory_before":memory_before,"allocation_before":allocation_before,"held_texture_memory":held_memory,"adapter_released_texture_memory":adapter_released_memory,"released_texture_memory":released_memory})
 		await host._compact_frame(3)
 	return ""
 

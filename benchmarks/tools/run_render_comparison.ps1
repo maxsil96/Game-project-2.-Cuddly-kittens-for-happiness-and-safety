@@ -568,7 +568,7 @@ function Assert-ActivePrefixReport($Report,[string]$Revision) {
         }
         if ($workload -eq 'idle') {
             if ($r.active_frames -ne 0 -or $r.query_commands -ne 0) { throw 'Idle workload generated traffic.' }
-        } elseif ($r.active_frames -lt 5 -or $r.moving_frames -lt 2 -or $r.query_commands -lt 2 -or $r.active_gaps.count -ne $r.active_frames) {
+        } elseif ($r.active_frames -lt 5 -or $r.moving_frames -lt 2 -or $r.query_commands -lt 2 -or $r.active_gaps.count -ne $r.active_frames -or $r.pulse_frames.'HF-01' -le 0 -or $r.pulse_frames.'VHF-01' -le 0) {
             throw 'Real moving traffic not observed.'
         }
         $signature = "$($r.state_digest):$($r.publications):$($r.query_commands)"

@@ -5815,6 +5815,37 @@ func _test_shared_graphics_comparison() -> void:
 			unclassified.free()
 		pilot.release()
 		check(body.visibility_layer == original_body_mask and root.canvas_cull_mask == original_root_mask and pilot.child == null and pilot.replay == null, "Opaque-prefix teardown restores original ownership and masks")
+	# Real G4 radio setup and repeated authoritative-state comparison without
+	# requiring GPU rendering. This also compiles the active diagnostic.
+	var active := preload("res://tests/comms_backing_active.gd").new(comms_runner)
+	var matched_state: Dictionary = {}
+	for attempt in range(2):
+		var active_problem := comms_runner.prepare_case(prefix_spec)
+		check(active_problem.is_empty(), "Active prefix fixture prepares")
+		if not active_problem.is_empty():
+			break
+		comms_runner.app.station_session.set_config_paused(false)
+		active_problem = active.setup_radios()
+		check(active_problem.is_empty(), "Active prefix real dual radio setup: " + active_problem)
+		if not active_problem.is_empty():
+			break
+		active._command_count = 0
+		active_problem = active._query_ready()
+		check(active_problem.is_empty() and active._command_count == 2, "Active prefix accepts two real radio queries: " + active_problem)
+		comms_runner.app.station_session.advance(1.0)
+		var pulse_view: Control = comms_runner.app._communications
+		check(pulse_view._traffic_pulses.has("HF-01") and pulse_view._traffic_pulses.has("VHF-01"), "Active prefix publishes both real radio pulse streams")
+		for tick in range(4):
+			active_problem = active._query_ready()
+			check(active_problem.is_empty(), "Active prefix repeated query sequence")
+			comms_runner.app.station_session.advance(1.0)
+		var active_state: Dictionary = comms_runner.app.station_session.state.export_state()
+		if attempt == 0:
+			matched_state = active_state
+		else:
+			check(active_state == matched_state, "Active prefix deterministic real radio state")
+		comms_runner.app.station_session.set_config_paused(true)
+	active.release()
 	comms_runner.queue_free()
 	await process_frame
 	var network_runner := SharedGraphicsCompare.new()

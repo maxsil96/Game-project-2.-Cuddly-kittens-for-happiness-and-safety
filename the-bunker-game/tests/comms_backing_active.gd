@@ -27,6 +27,9 @@ func _problem() -> String:
 	return problem
 
 func release() -> void:
+	if is_instance_valid(host) and host.is_inside_tree() and DisplayServer.get_name() != "headless":
+		host.set_process_input(true)
+		host.get_viewport().gui_disable_input = true
 	if pilot != null:
 		pilot.release()
 		pilot = null
@@ -145,6 +148,8 @@ func sample(mode: String, workload: String, repeat: int) -> String:
 	var pub_start: int = host.publications
 	var before: int = pilot.completed if pilot != null else 0
 	var wanted_before: int = pilot.wanted if pilot != null else 0
+	if pilot != null:
+		pilot.invalidation_reasons.clear()
 	_command_count = 0
 	var updates := 0
 	var last_update := before
@@ -254,7 +259,7 @@ func sample(mode: String, workload: String, repeat: int) -> String:
 		"advanced_seconds":ticks,"publications":published,"query_commands":_command_count,"state_digest":state_digest,"max_tick_lateness_us":tick_late_max,
 		"active_frames":active_frames,"moving_frames":moving_frames,"active_gaps":_distribution(active_gaps),
 		"hit_gaps":_distribution(hit_gaps),"dirty_gaps":_distribution(dirty_gaps),"following_gaps":_distribution(following_gaps),
-		"refresh_submissions":updates,"invalidations":pilot.wanted-wanted_before if pilot != null else 0,"fallbacks":pilot.fallbacks if pilot != null else 0,
+		"refresh_submissions":updates,"invalidations":pilot.wanted-wanted_before if pilot != null else 0,"invalidation_reasons":pilot.invalidation_reasons.duplicate() if pilot != null else {},"fallbacks":pilot.fallbacks if pilot != null else 0,
 		"canvas_samples":count_samples,"canvas_draw_calls_mean":float(root_total)/count_samples,"root_draws_mean":float(root_total)/count_samples,
 		"child_draws_mean":float(child_total)/count_samples,"whole_draws_mean":float(whole_total)/count_samples,
 		"sample_start_unix_seconds":start_unix,"sample_end_unix_seconds":end_unix,"production_start":cover_start,"production_end":cover_end})
@@ -401,13 +406,13 @@ func traffic_parity() -> String:
 	await RenderingServer.frame_post_draw
 	var cached_first: Image = host._backing_read_root()
 	var first_delta: int = host._backing_delta(native_first,cached_first)
-	var before := pilot.completed
+	var before: int = pilot.completed
 	view._traffic_age = 0.35
 	view._animate_traffic()
 	await RenderingServer.frame_post_draw
 	var cached_second: Image = host._backing_read_root()
 	var second_delta: int = host._backing_delta(native_second,cached_second)
-	var updates := pilot.completed-before
+	var updates: int = pilot.completed-before
 	receipts.append({"first_delta":first_delta,"second_delta":second_delta,"motion_matched":_motion(view)==second_motion,"foreground_only_updates":updates,"real_pulses":view._traffic_pulses.keys()})
 	if first_delta > 1 or second_delta > 1 or updates != 0 or _motion(view) != second_motion or not _problem().is_empty():
 		return "Active traffic pose parity or unnecessary capture rejected"

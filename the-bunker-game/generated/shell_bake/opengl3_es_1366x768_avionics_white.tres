@@ -20,7 +20,7 @@ metadata/sources = {
 "res://ui/instrumentation/shell_compact_skin.gd": "e4d51fdc4bc29327f9260a0cfa471dbae80996581a3957de3ab66b84985c4818",
 "res://ui/maintenance_style.gd": "c8d1cf870ce88f9788c81af4b0391e8af7c709f06914afa2f8db3354e001cad8",
 "res://ui/maintenance_toggle.gd": "51c529366de73e915006c2b1ab96d5316e81f5ae040c0466f540ffd8f68f10be",
-"res://ui/mfd_shell.gd": "8243e44e90c24c65a292434b195f32280244a1abf3d7e08e0c8a4bfa9e67db82",
+"res://ui/mfd_shell.gd": "1678d9003185ccbecd244ee2716df59d1f89ddaef6b1e0dc91efce695f5a47ca",
 "res://ui/palettes.gd": "11b569c15e1247ba40353cbb3896a9eb44a37572c5f81b133866b292dca895bd"
 }
 metadata/atlas_size = Vector2i(1959, 310)

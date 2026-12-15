@@ -14,9 +14,11 @@ var _post_callback := Callable()
 var _connections: Array[Array] = []
 var _reason := "native"
 var _attempts := 0
+var _backend_ok := false
 
 func configure(app: Control) -> void:
 	_app = app
+	_backend_ok = DisplayServer.get_name() != "headless" and not Engine.is_embedded_in_editor() and RenderingServer.get_current_rendering_method() == "gl_compatibility" and RenderingServer.get_current_rendering_driver_name() == "opengl3_angle"
 	_helper = Backing.new()
 	add_child(_helper)
 
@@ -61,10 +63,10 @@ func unbind_view() -> void:
 	_bake = null
 
 func _eligible() -> bool:
-	return _requested and is_instance_valid(_app) and _app.is_inside_tree() and is_instance_valid(_view) and _view.is_inside_tree() and _view.is_visible_in_tree() and is_instance_valid(_shell) and _app.page == "communications" and _app._communications == _view and _view.authored_radios and _app._graphics_isolation == null and _app._profile_capture == null and not _app._profile_benchmark.running and target_supported(_app.get_window())
+	return _requested and is_instance_valid(_app) and _app.is_inside_tree() and is_instance_valid(_view) and _view.is_inside_tree() and _view.is_visible_in_tree() and is_instance_valid(_shell) and _app.page == "communications" and _app._communications == _view and _view.authored_radios and _app._graphics_isolation == null and _app._profile_capture == null and not _app._profile_benchmark.running and _backend_ok and _view._static_capture_group.is_empty() and _app.get_window().size == Vector2i(1366,768) and _app.get_window().mode in [Window.MODE_FULLSCREEN,Window.MODE_EXCLUSIVE_FULLSCREEN]
 
-# Pure readiness. Pending foreground matrix updates are independent; the
-# bank controller's deferred source swaps and body/layout commits are not.
+# Initial settling only: cap/matrix foreground changes must never force
+# detachment on a steady backing. Structural source swaps signal separately.
 func _ready_to_capture() -> bool:
 	return _eligible() and not _shell._fascia_layout_pending and not _shell._baked_refresh_pending and not _view._bank_refresh_pending and _view._static_capture_group.is_empty() and (not is_instance_valid(_bake) or not _bake._pending)
 
@@ -109,7 +111,7 @@ func _try_attach(epoch: int) -> void:
 			return
 	var roots: Array[CanvasItem] = [_shell._background,_shell.fascia,_view._body_canvas]
 	_attempts += 1
-	var problem := _helper.attach(_app.get_window(),_shell,roots,_ready_to_capture)
+	var problem := _helper.attach(_app.get_window(),_shell,roots,_eligible)
 	_reason = "attached" if problem.is_empty() else problem
 	# Do not spin on structural failures. A new explicit layout/skin event,
 	# re-entry or the user's diagnostic toggle can rearm the path.

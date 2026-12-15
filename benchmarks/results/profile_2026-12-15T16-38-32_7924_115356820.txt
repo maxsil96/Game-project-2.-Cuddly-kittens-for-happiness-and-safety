@@ -1,0 +1,20 @@
+MERIDIAN // SHARED GRAPHICS COMPARISON
+Protocol: comms-active-prefix-v1 / revision: de129fab6d7e535244f0ffd37eea5c7558b4d4a7 / host: Intel(R) Pentium(R) CPU N4200 @ 1.10GHz / GPU: ANGLE (Intel, Intel(R) HD Graphics 505 (0x00005A84) Direct3D11 vs_5_0 ps_5_0, D3D11-30.0.101.1003)
+Window: (1366, 768) / cap: 0 / VSync: 0 / palette: amber
+Interrupted: false / 
+Two reversed-order passes; 2 s warmup / 10 s measurement. Frozen suspends simulation and publications, not rendering.
+PAGE | PASS | FROZEN | FPS | p50/p95/p99/max ms | simulated s / publications | draws / primitives
+communications | 1 | false | 47.00 | 20.70 / 22.66 / 37.24 / 64.92 | 5 / 5 | 351.0 / 0.0
+communications | 1 | false | 36.94 | 23.22 / 32.71 / 88.85 / 110.61 | 5 / 9 | 381.2 / 0.0
+communications | 1 | false | 31.68 | 23.94 / 55.91 / 107.57 / 108.61 | 25 / 39 | 384.2 / 0.0
+communications | 1 | false | 66.30 | 14.43 / 20.41 / 29.98 / 67.44 | 5 / 5 | 205.0 / 0.0
+communications | 1 | false | 51.07 | 15.90 / 25.64 / 50.85 / 99.32 | 5 / 9 | 229.9 / 0.0
+communications | 1 | false | 44.36 | 16.08 / 44.95 / 99.76 / 101.72 | 25 / 39 | 231.1 / 0.0
+communications | 2 | false | 43.91 | 16.10 / 45.07 / 100.24 / 101.58 | 25 / 39 | 231.4 / 0.0
+communications | 2 | false | 52.20 | 15.78 / 25.18 / 48.37 / 99.72 | 5 / 9 | 230.3 / 0.0
+communications | 2 | false | 67.92 | 14.32 / 15.56 / 30.25 / 67.78 | 5 / 5 | 205.0 / 0.0
+communications | 2 | false | 32.04 | 23.01 / 53.86 / 107.42 / 107.88 | 25 / 39 | 384.2 / 0.0
+communications | 2 | false | 37.11 | 22.78 / 32.45 / 88.74 / 106.53 | 5 / 9 | 381.2 / 0.0
+communications | 2 | false | 46.14 | 21.15 / 22.57 / 36.82 / 69.09 | 5 / 5 | 351.0 / 0.0
+Actual station advance and query commands timed at fixed one-second simulated increments, wall-paced 1x/5x; automatic physics disabled for exact matching. No screenshots in timed blocks. Separate navigation and pointer parity checks.
+Viewport counters are not GPU timings. Compare same page/mode and both repetitions across branches; branch-local installed equipment differs.

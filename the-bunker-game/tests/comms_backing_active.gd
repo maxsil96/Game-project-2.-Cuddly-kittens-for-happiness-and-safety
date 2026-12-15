@@ -358,7 +358,7 @@ func interaction(mode: String) -> String:
 		stage = "navigation "+mode+" pointer "+str(entry+1)
 		var point := selection_point(view,"HF-01")
 		if not point.is_finite():
-		return "No interior HF equipment selection point"
+			return "No interior HF equipment selection point"
 		var local: Vector2 = view._canvas.get_global_transform_with_canvas()*point
 		# Inject only in a normal process callback, outside frame_post_draw.
 		await host.get_tree().process_frame

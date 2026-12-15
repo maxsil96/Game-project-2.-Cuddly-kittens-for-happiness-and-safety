@@ -172,7 +172,7 @@ func _build_debug() -> void:
 		"rendering":
 			_build_debug_rendering()
 		"electrical":
-			_label("CURRENT STATION // Changes may persist in saves.", 14, "warning")
+			_label("CURRENT STATION // Changes may persist in saves." if _logistics_debug_preset.is_empty() else "ISOLATED TEST // Changes discarded by END TEST.", 14, "warning")
 			var row := _row("FAULT INJECTION")
 			_action(row, "CLOSE + WELD BT-01", "test_weld_tie")
 			_label("Closes and welds the bus tie. Opens Electrical for inspection and recovery.", 14, "muted")
@@ -185,7 +185,7 @@ func _build_debug() -> void:
 			_action(row, "CANCEL WEATHER", "cancel_weather", _weather_debug.get("cancel", false))
 			_label("Trigger a test traversal or cancel the current weather event. Unavailable during isolated logistics tests.", 14, "muted")
 		"data":
-			_label("CURRENT STATION // Local samples may persist in saves.", 14, "warning")
+			_label("CURRENT STATION // Local samples may persist in saves." if _logistics_debug_preset.is_empty() else "ISOLATED TEST // Samples discarded by END TEST.", 14, "warning")
 			var row := _row("ARCHIVE / SOFTWARE")
 			_action(row, "DATA SAMPLES", "test_data")
 			_action(row, "DATA NARRATIVE", "test_data_narrative")

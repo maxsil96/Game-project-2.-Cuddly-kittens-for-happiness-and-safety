@@ -5521,6 +5521,7 @@ func _test_logistics_debug() -> void:
 	app._open_debug_view()
 	check(_start_debug_scenario(app, "MIXED FLEET") and app.page == "logistics_service", "Developer mixed preset opens service center")
 	check(app.station_session.logistics_debug_preset() == "mixed" and not app.station_session.is_config_paused() and app.shell.time_status.text.begins_with("TEST / "), "Developer test resumes with global marker")
+	check(app._debug_workspace.scenario == "test_logistics_mixed" and app._debug_workspace.category == "", "Launched scenario selection retained while leaving CONFIG")
 	var service: ServiceCenterPage = app._logistics_page
 	_tap_button_signals(service.hit_buttons["IBAY-01:slot:0"])
 	check(not service.hit_buttons["IBAY-01:retrieve"].disabled and not service.hit_buttons["IBAY-01:abandon"].disabled, "Developer test exposes real recovery actions")
@@ -5560,9 +5561,20 @@ func _test_logistics_debug() -> void:
 	app._configuration_action("session")
 	check(not app._session_view_open, "Developer active test rejects direct save/load navigation")
 	app._open_debug_view()
-	check(_press_config_button(app, "END TEST") and app.page == "settings" and app._debug_view_open, "Developer ends test in paused DEBUG")
+	check(_press_config_button(app, "COMMS / WEATHER"), "Active isolated test can open a different category")
+	var weather_disabled := 0
+	var end_enabled := false
+	for child in app.shell.content.find_children("*", "Button", true, false):
+		if child.text in ["TRIGGER WEATHER", "CANCEL WEATHER"] and child.disabled:
+			weather_disabled += 1
+		elif child.text == "END TEST":
+			end_enabled = not child.disabled
+	check(weather_disabled == 2 and end_enabled, "Weather unavailable in isolated test but END TEST remains enabled")
+	check(_press_config_button(app, "END TEST") and app.page == "settings" and app._debug_view_open and app._debug_workspace.category == "weather", "Developer ends test from a different category without leaving it")
 	check(app.station_session.state == original and original.export_state() == initial and not app.shell.time_status.text.begins_with("TEST / "), "Developer end restores original and removes marker")
-	app._close_debug_view()
+	app._dispatch(7)
+	check(app._debug_view_open and app._debug_workspace.category == "", "Restored test category returns to hub")
+	app._dispatch(7)
 	var save_enabled := false
 	for child in app.shell.content.find_children("*", "Button", true, false):
 		if child.text == "SAVE / LOAD":

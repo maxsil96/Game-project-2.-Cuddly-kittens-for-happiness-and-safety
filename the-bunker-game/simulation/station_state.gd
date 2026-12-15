@@ -68,6 +68,9 @@ var _reclamation_return: Dictionary = {}
 # One latest successful replacement/receipt per installed field contact.
 # Target identity bounds custody, while order and drone identify the mission.
 var _recovered_contacts: Dictionary = {}
+# Derived index of active airborne lots only, in stable installed order.
+# Rebuilt on detached restore; accepted history never incurs interval work.
+var _active_contact_returns: Array[String] = []
 # One active dock collection or its latest bounded unloading receipt.
 var _dock_scrap: Dictionary = {}
 # Separate bounded receipt for the delivery drone, so a previous fallback
@@ -460,15 +463,21 @@ func _recover_contact(target: String, mission: Dictionary, now: int) -> void:
 	assert(target in Electrical.CONTACT_TARGETS and _contact_return_slot_available(target), "Missing reserved contact return position")
 	_recovered_contacts[target] = {"order": mission.order, "drone": mission.drone, "completed_at": now,
 		"remaining": Electrical.TIE_RECOVERED_UNITS, "phase": RECOVERED_DRONE, "accepted": 0, "diverted": 0}
+	_index_active_contact_returns()
+
+func _index_active_contact_returns() -> void:
+	_active_contact_returns.clear()
+	for target in Electrical.CONTACT_TARGETS:
+		if _recovered_contacts.get(target, {}).get("phase") == RECOVERED_DRONE:
+			_active_contact_returns.append(target)
 
 func _advance_recovered_contacts() -> void:
-	if _recovered_contacts.is_empty():
+	if _active_contact_returns.is_empty():
 		return
-	# Fixed installed order makes simultaneous hopper admissions deterministic.
-	for target in Electrical.CONTACT_TARGETS:
-		var record: Dictionary = _recovered_contacts.get(target, {})
-		if record.get("phase") != RECOVERED_DRONE:
-			continue
+	# Stable installed order makes simultaneous hopper admissions deterministic.
+	var changed := false
+	for target in _active_contact_returns:
+		var record: Dictionary = _recovered_contacts[target]
 		var mission := logistics.repair_mission_for(target, Logistics.RETURN_SECONDS)
 		if mission.get("order") != record.order or mission.get("drone") != record.drone:
 			continue
@@ -481,6 +490,9 @@ func _advance_recovered_contacts() -> void:
 		record.diverted = deposited.diverted
 		record.remaining = 0
 		record.phase = RECOVERED_ACCEPTED
+		changed = true
+	if changed:
+		_index_active_contact_returns()
 
 # Collection is admitted after normal fulfillment and never reserves
 # hopper capacity. Only one sortie can claim the installed dock source.
@@ -2160,7 +2172,7 @@ func restore_candidate(snapshot: Dictionary) -> String:
 		return "INVALID LOGISTICS STATE"
 	if not warehouse.restore_state(snapshot.warehouse, now):
 		return "INVALID WAREHOUSE STATE"
-	if not material_order.restore_state(snapshot.material_order, warehouse, Electrical.TIE_SERVICE_TARGET, _reclamation_production, false, "ordinary", [Electrical.PV01_CONTACT_TARGET]):
+	if not material_order.restore_state(snapshot.material_order, warehouse, Electrical.TIE_SERVICE_TARGET, _reclamation_production, false, "ordinary", Electrical.CONTACT_TARGETS.slice(1)):
 		return "INCONSISTENT REPAIR MATERIAL ORDER OR DISPATCH"
 	if not emergency_material.restore_state(snapshot.emergency_material, warehouse, Electrical.TIE_SERVICE_TARGET, _reclamation_production, false, "emergency") or emergency_material.next_serial() > material_order.next_serial() or (emergency_material.has_order() and emergency_material.lot_serial() == material_order.lot_serial()):
 		return "INCONSISTENT EMERGENCY MATERIAL CUSTODY"
@@ -2197,6 +2209,7 @@ func restore_candidate(snapshot: Dictionary) -> String:
 	if not _valid_recovered_contacts(snapshot.recovered_contacts, snapshot.logistics, now):
 		return "INCONSISTENT RECOVERED CONTACT CUSTODY"
 	_recovered_contacts = snapshot.recovered_contacts.duplicate(true)
+	_index_active_contact_returns()
 	if not _valid_dock_scrap(snapshot.dock_scrap, snapshot.logistics, now):
 		return "INCONSISTENT DOCK SCRAP CUSTODY"
 	_dock_scrap = snapshot.dock_scrap.duplicate()

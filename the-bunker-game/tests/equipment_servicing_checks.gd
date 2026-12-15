@@ -23,7 +23,7 @@ static func run(check: Callable) -> void:
 	var state := session.state
 	var start := state.scenario_seconds()
 	var reading := state.equipment_service_reading("BT-01")
-	check.call(start == State.SCENARIO_START_SECONDS and reading.inspection.last.is_empty() and state.routine_service_targets().size() == 8 and reading.inspection.due_at == start + ceili(120.0 / 8.0) and reading.inspection.overdue_seconds == 0, "Equipment service begins with anchored due time and no fictional history")
+	check.call(start == State.SCENARIO_START_SECONDS and reading.inspection.last.is_empty() and state.routine_service_targets().size() == 20 and reading.inspection.due_at == start + ceili(120.0 / 20.0) and reading.inspection.overdue_seconds == 0, "Equipment service begins with anchored due time and no fictional history")
 	check.call(reading.actions.INSPECT.available and not reading.actions.REPAIR.available and state.equipment_service_reading("BAT-A").is_empty(), "Installed tie has supported service operations; unsupported battery does not")
 	var publications := [0]
 	session.readings_changed.connect(func() -> void: publications[0] += 1)
@@ -169,6 +169,7 @@ static func run(check: Callable) -> void:
 
 	_check_failed_material_repair(check)
 	_check_parallel_contacts(check)
+	_check_expanded_contacts(check)
 	_check_emergency_repair(check)
 
 	# Routine coverage does not require opening the contact or a manual request.
@@ -272,6 +273,83 @@ static func _check_parallel_contacts(check: Callable) -> void:
 		for target in [tie, pv]:
 			var record: Dictionary = final.recovered_contacts.get(target, {})
 			check.call(record.get("phase") == State.RECOVERED_ACCEPTED and int(record.get("accepted", 0)) + int(record.get("diverted", 0)) == Electrical.TIE_RECOVERED_UNITS, "Exactly one damaged lot deposited / " + target)
+	session.free()
+
+# Exercise all newly installed target identities with real routine
+# evidence, ordinary queue capacity and physical fulfillment. No forged
+# diagnosis, direct cargo mutation, or expanded fleet is needed.
+static func _check_expanded_contacts(check: Callable) -> void:
+	var session := Session.new(Fixture.new())
+	var state := session.state
+	check.call(state.electrical.set_generator_running_for_scenario("GT-03", true) and state.electrical.set_connected("GT-03", true) and state.electrical.set_feeder_priority("FDR-03", 1), "Expanded service fixture supplies material handling")
+	var targets: Array = Electrical.CONTACT_TARGETS.slice(2)
+	for target in targets:
+		check.call(state.electrical.weld_contact_for_scenario(target, true), "Independent installed contact weld / " + target)
+	state.refresh_communications_power()
+	for target in targets:
+		check.call(not session.equipment_service_command(Logistics.REPAIR, target).accepted and state.equipment_service_reading(target).actions.INSPECT.available, "Latent contact has inspection but no repair authorization / " + target)
+	# Fully contributing routine fleet acquires all installed findings.
+	state.advance(120.0)
+	check.call(state.warehouse.set_accessible_for_scenario(Electrical.TIE_REPAIR_CATEGORY, false), "Hold ordinary rack while authorizing all expanded contacts")
+	state.refresh_communications_power()
+	var queued := 0
+	for target in targets:
+		var reading := state.equipment_service_reading(target)
+		check.call(reading.inspection.last.get("finding") == Electrical.TIE_WELD_FINDING and reading.inspection.last.get("occurrence") == 1, "Routine received occurrence / " + target)
+		check.call(not session.equipment_service_command("EMERGENCY", target).accepted, "No protected supply for electrical contact / " + target)
+		if session.equipment_service_command(Logistics.REPAIR, target).accepted:
+			queued += 1
+	check.call(queued == targets.size() and state.repair_jobs.waiting_jobs().size() == targets.size() and not state.material_order.has_order(), "All twelve new targets queue independently without reserving stock")
+	if queued != targets.size():
+		session.free()
+		return
+	var waiting := state.export_state()
+	var copy := State.new(Fixture.new())
+	var problem := copy.restore_candidate(waiting)
+	check.call(problem.is_empty() and copy.export_state() == waiting, "Restore full expanded authorization queue: " + problem)
+	check.call(state.warehouse.set_accessible_for_scenario(Electrical.TIE_REPAIR_CATEGORY, true), "Restore ordinary rack")
+	state.refresh_communications_power()
+	var first_shipment: Dictionary = state.export_state().material_order.order
+	check.call(first_shipment.get("units") == State.MaterialOrder.MAX_UNITS and first_shipment.get("manifest", []).size() == 4, "Expanded queue respects twenty-unit shipment capacity")
+	# The first four targets are generator contacts. Keep all required
+	# supply connected while repairing them (a matching CLOSE is valid).
+	var airborne := {}
+	for second in range(240):
+		var snapshot := state.export_state()
+		var count := 0
+		for record in snapshot.recovered_contacts.values():
+			if record.phase == State.RECOVERED_DRONE:
+				count += 1
+		if count >= 4:
+			airborne = snapshot
+			break
+		state.advance(1.0)
+	check.call(not airborne.is_empty(), "Four independent field repairs share a shipment and return concurrently")
+	if not airborne.is_empty():
+		var seen := {}
+		for target in airborne.recovered_contacts:
+			var record: Dictionary = airborne.recovered_contacts[target]
+			if record.phase == State.RECOVERED_DRONE:
+				seen[record.drone] = true
+		check.call(seen.size() >= 4 and state.reclamation_drone_return_reading().rows.size() >= 4 and state.reclamation_drone_return_reading().rows.size() <= Logistics.SLOT_COUNT, "Reported active scrap is bounded by the real repair fleet")
+		var restored := State.new(Fixture.new())
+		var restore_error := restored.restore_candidate(airborne)
+		check.call(restore_error.is_empty() and restored.export_state() == airborne, "Restore expanded concurrent custody: " + restore_error)
+		if restore_error.is_empty():
+			state.advance(70.0)
+			restored.advance(70.0)
+			check.call(state.export_state() == restored.export_state(), "Rebuilt active-return index preserves exact unloading and continuation")
+	# Continue ordinary fulfillment without any emergency bypass.
+	for second in range(900):
+		if not state.repair_jobs.has_jobs():
+			break
+		state.advance(1.0)
+	check.call(not state.repair_jobs.has_jobs(), "Expanded authorized jobs drain through ordinary capacity")
+	state.advance(float(Logistics.SCRAP_RETURN_SECONDS))
+	var final := state.export_state()
+	for target in targets:
+		var record: Dictionary = final.recovered_contacts.get(target, {})
+		check.call(state.electrical.contact_fault_occurrence(target) == 0 and record.get("phase") == State.RECOVERED_ACCEPTED and int(record.get("accepted", 0)) + int(record.get("diverted", 0)) == Electrical.TIE_RECOVERED_UNITS, "One exact replacement and removed lot / " + target)
 	session.free()
 
 static func _check_repair_partitions(check: Callable, snapshot: Dictionary) -> void:

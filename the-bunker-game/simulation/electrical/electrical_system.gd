@@ -37,19 +37,17 @@ const INSTALLED_CONTACT_TARGETS := [
 	"BAT-A/AC-ISOLATOR", "BAT-B/AC-ISOLATOR",
 	"PV-02/DC-ISOLATOR", "PV-03/DC-ISOLATOR",
 ]
-# Servicing/debug admission remains limited to the commissioned slice until
-# the expanded evidence, recovery and instrument integration is verified.
-const CONTACT_TARGETS := [TIE_SERVICE_TARGET, PV01_CONTACT_TARGET]
+# All physical contacts now participate in real shared servicing.
+# The additional debug actions remain gated until instrument commissioning.
+const CONTACT_TARGETS := INSTALLED_CONTACT_TARGETS
+const DEBUG_CONTACT_TARGETS := [TIE_SERVICE_TARGET, PV01_CONTACT_TARGET]
 const TIE_REPAIR_CATEGORY := "ELECTRICAL"
 const TIE_REPAIR_UNITS := 5 # Provisional contact-assembly replacement cost.
 const TIE_RECOVERED_UNITS := 5 # Damaged electrical units from the removed assembly.
 const TIE_WELD_FINDING := "CONTACT WELDED CLOSED"
 const TIE_CLEAR_FINDING := "NO WELD DETECTED"
 # Received evidence is historical and never derived from latent condition.
-var _contact_evidence := {
-	TIE_SERVICE_TARGET: {"last": {}, "outcomes": {}},
-	PV01_CONTACT_TARGET: {"last": {}, "outcomes": {}},
-}
+var _contact_evidence: Dictionary = {}
 var _generators: Array[Dictionary] = []
 var _panels: Array[Dictionary] = []
 var _banks: Array[Dictionary] = []
@@ -104,6 +102,8 @@ func _init() -> void:
 # equipment records. Restoring detached records mutates these same objects.
 func _install_contacts() -> void:
 	_contacts[TIE_SERVICE_TARGET] = Contact.new(_network.tie_closed)
+	for target in CONTACT_TARGETS:
+		_contact_evidence[target] = {"last": {}, "outcomes": {}}
 	for target in INSTALLED_CONTACT_TARGETS:
 		if target == TIE_SERVICE_TARGET:
 			continue

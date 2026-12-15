@@ -940,11 +940,11 @@ func _test_pv01_contact_physical_slice() -> void:
 	check(restored.complete_contact_replacement(target, second), "Correct recurrence identity repairs only its own weld")
 
 # Every installed field contact uses the same physical command boundary;
-# only BT-01 and PV-01 are commissioned for servicing in this increment.
+# existing reference tests separately cover BT-01 and PV-01.
 func _test_all_field_contacts() -> void:
 	check(Electrical.INSTALLED_CONTACT_TARGETS.size() == 14, "Exactly fourteen installed switchgear identities")
 	for target in Electrical.INSTALLED_CONTACT_TARGETS:
-		if target in Electrical.CONTACT_TARGETS:
+		if target in [Electrical.TIE_SERVICE_TARGET, Electrical.PV01_CONTACT_TARGET]:
 			continue
 		var model := Electrical.new()
 		var parent: String = target.get_slice("/", 0)

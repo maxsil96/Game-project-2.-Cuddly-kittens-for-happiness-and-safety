@@ -976,8 +976,8 @@ func _line_annunciators(entry: Dictionary) -> Dictionary:
 	return {"flags": [entry.has("enabled") and not entry.enabled, entry.get("diagnosed_fault", false), entry.get("restoring_tooling", false)],
 		"known": [entry.has("enabled"), entry.has("diagnosed_fault"), entry.has("restoring_tooling")]}
 
-# Compact, observed registers. No scrollable cargo list is necessary:
-# the station owns at most four concurrent scrap-custody records.
+# Compact, observed registers. Actual active scrap cargos are bounded by
+# the six repair drones, independent of the installed target catalogue.
 func _draw_raw_contents(target: CanvasItem, raw: Dictionary) -> void:
 	var known: bool = raw.get("reporting", false)
 	var counts: Dictionary = raw.get("counts", {})
@@ -998,12 +998,33 @@ static func drone_return_rows(observation: Dictionary) -> Array:
 		result.append([str(record.drone), amount, str(record.phase), "%02d:%02d" % [floori(float(seconds) / 60.0), seconds % 60]])
 	return result
 
+# Five/six active routes use two columns of three rows, with an explicit
+# phase key. Keep the existing detailed register for ordinary loads.
+static func compact_drone_return_rows(rows: Array) -> Array:
+	var result := []
+	for row in rows:
+		var amount: String = row[1]
+		var compact_amount := amount.get_slice(" ", 0) + amount.get_slice(" ", 1).left(1)
+		# Distinguish electrical/electronics without relying on color.
+		if amount.ends_with("ELTR"):
+			compact_amount = amount.get_slice(" ", 0) + "T"
+		result.append("%s %s %s %s" % [row[0], compact_amount, "P" if row[2] == "AWAIT PICKUP" else "R", row[3]])
+	return result
+
 func _draw_drone_returns(target: CanvasItem, known: bool, rows: Array) -> void:
 	if not known:
 		_ink(target, RETURN_LABEL.position + Vector2(8, 37), "NO DATA", 12, "muted")
 		return
 	if rows.is_empty():
 		_ink(target, RETURN_LABEL.position + Vector2(8, 37), "STANDBY", 12, "muted")
+		return
+	if rows.size() > 4:
+		_right_ink(target, Vector2(RETURN_LABEL.end.x - 5, RETURN_LABEL.position.y + 13), "P PICKUP / R RETURN", 8, "muted")
+		var compact := compact_drone_return_rows(rows)
+		for i in range(compact.size()):
+			var x := RETURN_LABEL.position.x + 5.0 + (i % 2) * 98.0
+			var y := RETURN_LABEL.position.y + 29.0 + floori(float(i) / 2.0) * 14.0
+			_ink(target, Vector2(x, y), compact[i], 9, "muted" if rows[i][2] == "AWAIT PICKUP" else "accent")
 		return
 	for i in range(rows.size()):
 		var row: Array = rows[i]

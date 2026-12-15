@@ -2936,6 +2936,11 @@ func _test_logistics_navigation() -> void:
 			check(ReclamationInstrument.EQUIPMENT_PANEL.end.x == ReclamationInstrument.RECLAIM.end.x and ReclamationInstrument.EQUIPMENT_PANEL.encloses(ReclamationInstrument.EQUIPMENT_CONTROL), "Equipment control panel aligns with reclaimator right edge")
 			check(ReclamationInstrument.drone_return_rows({"reporting": true, "rows": [{"drone": "RD-01", "category": "ELECTRICAL", "units": 5, "phase": "IN TRANSIT", "remaining": 24}, {"drone": "RD-02", "category": "MECHANICAL", "units": 5, "phase": "AWAIT PICKUP", "remaining": 41}]}) == [["RD-01", "05 ELEC", "IN TRANSIT", "00:24"], ["RD-02", "05 MECH", "AWAIT PICKUP", "00:41"]], "Reclamation drone register distinguishes committed pickup and carried cargo")
 			check(ReclamationInstrument.drone_return_rows({"reporting": false}).is_empty(), "Reclamation drone register suppresses unavailable rows")
+			var full_returns: Array = []
+			for i in range(6):
+				full_returns.append({"drone": "RD-%02d" % (i + 1), "category": "MECHANICAL" if i == 5 else "ELECTRICAL", "units": 5, "phase": "AWAIT PICKUP" if i == 5 else "IN TRANSIT", "remaining": 24 + i})
+			var compact_returns: Array = ReclamationInstrument.compact_drone_return_rows(ReclamationInstrument.drone_return_rows({"reporting": true, "rows": full_returns}))
+			check(compact_returns.size() == 6 and compact_returns[0] == "RD-01 05E R 00:24" and compact_returns[5] == "RD-06 05M P 00:29", "Full repair fleet register retains every route identity, quantity, phase and ETA")
 			check(plant._hopper_polygon(0).is_empty() and plant._hopper_hatch_at(0).is_empty()
 				and not plant._hopper_hatch.is_empty(), "Reclamation empty hopper has no fill, fixed hatch prepared")
 			var hatch_before: PackedVector2Array = plant._hopper_hatch.duplicate()

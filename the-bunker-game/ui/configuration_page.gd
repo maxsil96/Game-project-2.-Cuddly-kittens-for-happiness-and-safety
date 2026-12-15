@@ -8,6 +8,39 @@ const Palettes = preload("res://ui/palettes.gd")
 const Preferences = preload("res://ui/preferences.gd")
 const CommandButton = preload("res://ui/command_button.gd")
 const StationState = preload("res://simulation/station_state.gd")
+const DEBUG_CATEGORIES := {
+	"performance": ["PERFORMANCE", "Live profiler capture and reports"],
+	"rendering": ["RENDERING", "Baked artwork and frame cap"],
+	"electrical": ["ELECTRICAL", "Current-station fault injection"],
+	"logistics": ["LOGISTICS", "Isolated facility scenarios"],
+	"weather": ["COMMS / WEATHER", "Environmental event control"],
+	"data": ["DATA / SOFTWARE", "Local document and package samples"],
+}
+# Existing controller action IDs remain the sole launch bindings.
+const DEBUG_FACILITIES := {
+	"service": ["SERVICE CENTER", [
+		["test_logistics_mixed", "MIXED FLEET", "Stranded drones and a damaged docked drone.", false],
+		["test_logistics_fleet_loss", "FLEET LOSS", "Lost drone, damaged repair bay and failed material pickup.", false],
+		["test_material_fulfillment", "MAT. TRANSFER", "Actual electrical repair material demand.", false],
+	]],
+	"warehouse": ["WAREHOUSE FACILITY", [
+		["test_warehouse", "WAREHOUSE", "Finite inbound and outbound material workload.", false],
+		["test_warehouse_loop", "WAREHOUSE LOOP", "Continuous ordinary warehouse transfers.", false],
+		["test_warehouse_recovery", "WAREHOUSE RECOVERY", "Loaded handler drive failure and recovery.", false],
+		["test_warehouse_escalation", "ESCALATION", "Loaded handler failure plus dock fault.", true],
+		["test_warehouse_reroute", "REROUTE", "Two assignments and obstructed rail access.", true],
+		["test_warehouse_cutoff", "CUT-OFF", "Interrupted transport with drive and dock faults.", true],
+		["test_warehouse_dual_recovery", "DUAL RECOVERY", "Two failed handlers and isolated dock.", true],
+		["test_handler_material_recovery", "HANDLER PARTS", "Repairable replacement and dispatch faults.", true],
+		["test_handler_depot_recovery", "DEPOT PARTS", "Depleted replacement stock and failed receiving.", true],
+	]],
+	"reclamation": ["RECLAMATION", [
+		["test_reclamation", "PRODUCTION", "Two actual return lots staged for processing.", false],
+		["test_reclamation_recovery", "RECOVERY", "Processing machinery failure and recovery.", false],
+		["test_reclamation_telemetry", "RCL TELEMETRY", "Failed telemetry with controlled electrical supply.", true],
+	]],
+}
+var _debug_workspace: Dictionary
 var palette_id: String
 var _resolution_index: int
 var _keyboard_compatibility: bool
@@ -25,7 +58,7 @@ var _logistics_activity_preview: bool
 var _logistics_debug_preset: String
 var _weather_debug: Dictionary
 
-func _init(palette: String, resolution_index: int, keyboard_compatibility: bool, time_rate: int, confirming_quit: bool = false, session_view: Dictionary = {}, vsync_enabled: bool = true, fps_limit: int = Preferences.DEFAULT_FPS_LIMIT, show_fps: bool = false, debug_open: bool = false, logistics_activity_preview: bool = false, logistics_debug_preset: String = "", graphics_uncapped: bool = false, baked_status: Dictionary = {}, weather_debug: Dictionary = {}) -> void:
+func _init(palette: String, resolution_index: int, keyboard_compatibility: bool, time_rate: int, confirming_quit: bool = false, session_view: Dictionary = {}, vsync_enabled: bool = true, fps_limit: int = Preferences.DEFAULT_FPS_LIMIT, show_fps: bool = false, debug_open: bool = false, logistics_activity_preview: bool = false, logistics_debug_preset: String = "", graphics_uncapped: bool = false, baked_status: Dictionary = {}, weather_debug: Dictionary = {}, debug_workspace: Dictionary = {}) -> void:
 	palette_id = palette
 	_resolution_index = resolution_index
 	_keyboard_compatibility = keyboard_compatibility
@@ -39,6 +72,7 @@ func _init(palette: String, resolution_index: int, keyboard_compatibility: bool,
 	_graphics_uncapped = graphics_uncapped
 	_baked_status = baked_status.duplicate(true)
 	_weather_debug = weather_debug.duplicate(true)
+	_debug_workspace = debug_workspace.duplicate(true)
 	_logistics_activity_preview = logistics_activity_preview
 	_logistics_debug_preset = logistics_debug_preset
 
@@ -125,71 +159,138 @@ func _build_configuration() -> void:
 	_action(actions, "QUIT GAME", "quit")
 
 func _build_debug() -> void:
-	# Compact row gaps preserve the debug workspace at 1024x600.
-	add_theme_constant_override("separation", 4)
-	_label("DEVELOPER / DEBUG", 25, "text_bright")
-	_label("SIMULATION PAUSED // Weather and weld affect current station.", 14, "accent")
-	# Replace the rendering heading with a compact live control; avoid a
-	# new full-height row in the constrained 1024×600 debug workspace.
+	add_theme_constant_override("separation", 6)
+	var category: String = _debug_workspace.get("category", "")
+	_label("DEVELOPER / DEBUG" if category.is_empty() else "DEBUG / " + str(DEBUG_CATEGORIES[category][0]), 25, "text_bright")
+	_label("SIMULATION PAUSED", 14, "accent")
+	match category:
+		"performance":
+			_label("MANUAL CAPTURE // Current station; no synthetic workload.", 14, "muted")
+			var row := _row("DIAGNOSTICS")
+			_action(row, "PROFILER", "profiler")
+			_label("Arm a capture, reproduce the issue, then return to CONFIG. Review and export the result from PROFILER.", 14, "muted")
+		"rendering":
+			_build_debug_rendering()
+		"electrical":
+			_label("CURRENT STATION // Changes may persist in saves." if _logistics_debug_preset.is_empty() else "ISOLATED TEST // Changes discarded by END TEST.", 14, "warning")
+			var row := _row("FAULT INJECTION")
+			_action(row, "CLOSE + WELD BT-01", "test_weld_tie")
+			_label("Closes and welds the bus tie. Opens Electrical for inspection and recovery.", 14, "muted")
+		"logistics":
+			_build_debug_logistics()
+		"weather":
+			_label("CURRENT STATION // Changes may persist in saves.", 14, "warning")
+			var row := _row("WEATHER EVENT")
+			_action(row, "TRIGGER WEATHER", "trigger_weather", _weather_debug.get("trigger", false))
+			_action(row, "CANCEL WEATHER", "cancel_weather", _weather_debug.get("cancel", false))
+			_label("Trigger a test traversal or cancel the current weather event. Unavailable during isolated logistics tests.", 14, "muted")
+		"data":
+			_label("CURRENT STATION // Local samples may persist in saves." if _logistics_debug_preset.is_empty() else "ISOLATED TEST // Samples discarded by END TEST.", 14, "warning")
+			var row := _row("ARCHIVE / SOFTWARE")
+			_action(row, "DATA SAMPLES", "test_data")
+			_action(row, "DATA NARRATIVE", "test_data_narrative")
+			_action(row, "SOFTWARE SAMPLES", "test_software")
+			_label("Adds labelled local previews, not remote receipts or installed capabilities.", 14, "muted")
+		_:
+			_build_debug_hub()
+	_build_debug_footer(category)
+
+func _build_debug_hub() -> void:
+	var ids: Array = DEBUG_CATEGORIES.keys()
+	for i in range(0, ids.size(), 2):
+		var row := HBoxContainer.new()
+		row.add_theme_constant_override("separation", 12)
+		add_child(row)
+		for j in range(i, mini(i + 2, ids.size())):
+			var id: String = ids[j]
+			var item: Array = DEBUG_CATEGORIES[id]
+			var cell := VBoxContainer.new()
+			cell.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+			cell.add_theme_constant_override("separation", 2)
+			row.add_child(cell)
+			_setting(cell, item[0], "debug_category", id, false)
+			var hint := Label.new()
+			hint.text = item[1]
+			hint.add_theme_font_size_override("font_size", 12)
+			hint.add_theme_color_override("font_color", Palettes.color(palette_id, "muted"))
+			hint.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+			cell.add_child(hint)
+
+func _build_debug_rendering() -> void:
+	_label("PRESENTATION ONLY // Saved preferences unchanged.", 14, "muted")
 	var renderer_row := _row("RENDERING")
 	_baked_toggle = CommandButton.new()
 	_baked_toggle.focus_mode = Control.FOCUS_NONE
-	_baked_toggle.custom_minimum_size.y = 24
+	_baked_toggle.custom_minimum_size.y = 34
 	_baked_toggle.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	_baked_toggle.set_command_binding(["debug_baked_rendering"])
 	_baked_toggle.command_pressed.connect(func() -> void:
-		setting_requested.emit("baked_rendering",not bool(_baked_status.get("requested",false))))
+		setting_requested.emit("baked_rendering", not bool(_baked_status.get("requested", false))))
 	renderer_row.add_child(_baked_toggle)
 	update_baked_rendering(_baked_status)
-	var frame_row := _row("PERFORMANCE")
+	var frame_row := _row("FRAME CAP")
 	_setting(frame_row, "CAP: OFF" if _graphics_uncapped else "CAP: ON", "graphics_uncapped", not _graphics_uncapped, _graphics_uncapped)
-	_action(frame_row, "LOGISTICS BENCH", "logistics_benchmark", _logistics_debug_preset.is_empty())
-	_action(frame_row, "LOGISTICS ISOL.", "logistics_isolation", _logistics_debug_preset.is_empty())
-	_action(frame_row, "LOGISTICS TIMING", "logistics_timing", _logistics_debug_preset.is_empty())
-	# Broad isolation remains accessible without another row at 1024×600.
-	_action(frame_row, "GFX ISOL.", "graphics_isolation", _logistics_debug_preset.is_empty())
-	_label("Bench/timing: current cap. Isolation: uncapped. Auto-export; ESC / right click cancels.", 12, "muted")
+	_label("The P shortcut also switches baked artwork. VSync may still limit FPS when the cap is off.", 14, "muted")
 
-	var logistics_row := _row("LOGISTICS ACTIVITY")
-	_setting(logistics_row, "PREVIEW OFF", "logistics_activity_preview", false, not _logistics_activity_preview)
-	_setting(logistics_row, "PREVIEW ON", "logistics_activity_preview", true, _logistics_activity_preview)
-	_action(logistics_row, "WAREHOUSE LOOP", "test_warehouse_loop")
-	_label("Overview: visual demo only. Warehouse loop: isolated live test, END TEST to stop.", 12, "muted")
-	var service_row := _row("LOGISTICS TEST")
-	_action(service_row, "MIXED FLEET", "test_logistics_mixed")
-	_action(service_row, "FLEET LOSS", "test_logistics_fleet_loss")
-	_action(service_row, "WAREHOUSE", "test_warehouse")
-	_action(service_row, "END TEST", "end_logistics_test", not _logistics_debug_preset.is_empty())
-	_label("Isolated station; saves/loads blocked. Select a preset to start or restart; END TEST restores the original station." if _logistics_debug_preset.is_empty() else "TEST ACTIVE: " + _logistics_debug_preset.to_upper() + " // Original station suspended. Restart or END TEST.", 12, "muted")
-	var fault_row := _row("FAULT TESTS")
-	_action(fault_row, "CLOSE + WELD BT-01", "test_weld_tie")
-	_action(fault_row, "WAREHOUSE RECOVERY", "test_warehouse_recovery")
-	_action(fault_row, "WAREHOUSE ESCALATION", "test_warehouse_escalation")
-	var rail_row := _row("RAIL / TELEMETRY")
-	_action(rail_row, "REROUTE", "test_warehouse_reroute")
-	_action(rail_row, "CUT-OFF", "test_warehouse_cutoff")
-	_action(rail_row, "DUAL RECOVERY", "test_warehouse_dual_recovery")
-	_action(rail_row, "RCL TELEMETRY", "test_reclamation_telemetry")
-	var plant_row := _row("MATERIAL TESTS")
-	_action(plant_row, "PRODUCTION", "test_reclamation")
-	_action(plant_row, "RECOVERY", "test_reclamation_recovery")
-	_action(plant_row, "MAT. TRANSFER", "test_material_fulfillment")
-	_action(plant_row, "HANDLER PARTS", "test_handler_material_recovery")
-	_action(plant_row, "DEPOT PARTS", "test_handler_depot_recovery")
-	var weather_row := _row("WEATHER TEST")
-	_action(weather_row, "TRIGGER WEATHER", "trigger_weather", _weather_debug.get("trigger",false))
-	_action(weather_row, "CANCEL WEATHER", "cancel_weather", _weather_debug.get("cancel",false))
+static func debug_scenario(facility: String, action: String) -> Array:
+	if DEBUG_FACILITIES.has(facility):
+		for spec in DEBUG_FACILITIES[facility][1]:
+			if spec[0] == action:
+				return spec
+	return []
+
+func _build_debug_logistics() -> void:
+	var facility: String = _debug_workspace.get("facility", "service")
+	var specs: Array = DEBUG_FACILITIES[facility][1]
+	var selected: String = _debug_workspace.get("scenario", specs[0][0])
+	var spec := debug_scenario(facility, selected)
+	if spec.is_empty():
+		spec = specs[0]
+		selected = spec[0]
+	var facilities := HBoxContainer.new()
+	add_child(facilities)
+	for id in DEBUG_FACILITIES:
+		_setting(facilities, DEBUG_FACILITIES[id][0], "debug_facility", id, facility == id)
+	for advanced in [false, true]:
+		var options: Array = []
+		for entry in specs:
+			if entry[3] == advanced:
+				options.append(entry)
+		if options.is_empty():
+			continue
+		_label("ADVANCED SCENARIOS" if advanced else "SCENARIO", 12, "muted")
+		for i in range(0, options.size(), 3):
+			var row := HBoxContainer.new()
+			add_child(row)
+			for j in range(i, mini(i + 3, options.size())):
+				var entry: Array = options[j]
+				_setting(row, entry[1], "debug_scenario", entry[0], selected == entry[0])
+	_label(str(spec[2]), 14, "text_bright")
+	_label("ISOLATED TEST // Fresh legacy fixture; original station suspended. Save/load locked until END TEST.", 12, "warning")
+	var launch := HBoxContainer.new()
+	add_child(launch)
+	_action(launch, "START TEST" if _logistics_debug_preset.is_empty() else "RESTART TEST", selected)
+
+func _build_debug_footer(category: String) -> void:
 	var spacer := Control.new()
 	spacer.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	add_child(spacer)
+	var active := not _logistics_debug_preset.is_empty()
+	var status := PanelContainer.new()
+	status.add_theme_stylebox_override("panel", Palettes.style(palette_id, "active_bg", "accent" if active else "muted"))
+	add_child(status)
+	var contents := VBoxContainer.new()
+	contents.add_theme_constant_override("separation", 2)
+	status.add_child(contents)
+	var indicator := Label.new()
+	indicator.text = "ISOLATED TEST // " + _logistics_debug_preset.to_upper().replace("_", " ") if active else "ISOLATED TEST // INACTIVE"
+	indicator.add_theme_font_size_override("font_size", 14)
+	indicator.add_theme_color_override("font_color", Palettes.color(palette_id, "warning" if active else "muted"))
+	contents.add_child(indicator)
 	var actions := HBoxContainer.new()
-	add_child(actions)
-	_action(actions, "PROFILER", "profiler")
-	_action(actions, "DATA SAMPLES", "test_data")
-	_action(actions, "DATA NARRATIVE", "test_data_narrative")
-	_action(actions, "SOFTWARE SAMPLES", "test_software")
-	_label("DATA previews add labelled local records; may persist in saves. No remote receipt.", 12, "muted")
-	_action(actions, "BACK TO CONFIG", "close_debug")
+	contents.add_child(actions)
+	_action(actions, "END TEST", "end_logistics_test", active)
+	_action(actions, "BACK TO CONFIG" if category.is_empty() else "BACK / DEBUG", "close_debug")
 
 func update_baked_rendering(status: Dictionary) -> void:
 	_baked_status = status.duplicate(true)

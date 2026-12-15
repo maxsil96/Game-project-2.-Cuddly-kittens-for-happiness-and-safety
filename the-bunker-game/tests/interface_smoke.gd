@@ -2119,7 +2119,7 @@ func _test_weld_tie_debug() -> void:
 	var model = session.state.electrical
 	check(not session.debug_weld_tie(), "Fault injection rejects outside paused developer boundary")
 	app._dispatch(6)
-	check(_press_config_button(app, "DEBUG") and _press_config_button(app, "CLOSE + WELD BT-01"), "Paused DEBUG exposes explicit tie weld setup")
+	check(_press_config_button(app, "DEBUG") and _press_config_button(app, "ELECTRICAL") and _press_config_button(app, "CLOSE + WELD BT-01"), "Paused DEBUG exposes explicit tie weld setup")
 	await process_frame
 	check(app.page == "electrical" and not session.is_config_paused() and model.readings().tie.closed and not model.tie_position_mismatch(), "Debug setup returns to electrical with latent welded contact")
 	if app.page == "electrical":
@@ -3318,7 +3318,8 @@ func _test_logistics_preview() -> void:
 	var before: Dictionary = app.station_session.state.export_state()
 	app._dispatch(6)
 	app._open_debug_view()
-	check(not app._logistics_activity_preview and _press_config_button(app, "PREVIEW ON"), "Explicit developer activity preview toggle")
+	check(not app._logistics_activity_preview and not _press_config_button(app, "PREVIEW ON"), "Retired preview has no interactive launcher")
+	app._configuration_setting("logistics_activity_preview", true)
 	check(app._logistics_activity_preview, "Preview enabled in controller only")
 	app._dispatch(4)
 	var overview = app._logistics_page
@@ -3375,7 +3376,8 @@ func _test_logistics_preview() -> void:
 	check(app._logistics_page.is_processing(), "Return to preview overview")
 	app._dispatch(6)
 	app._open_debug_view()
-	check(_press_config_button(app, "PREVIEW OFF"), "Disable developer preview")
+	check(not _press_config_button(app, "PREVIEW OFF"), "Retired preview has no interactive toggle")
+	app._configuration_setting("logistics_activity_preview", false)
 	app._dispatch(4)
 	check(not app._logistics_page.is_processing() and app._logistics_page._activity_layer == null, "Disabled preview has no recurring work or allocated effect layer")
 	check(app.station_session.state.export_state() == before, "Preview and navigation do not mutate station state")
@@ -4569,7 +4571,7 @@ func _test_warehouse() -> void:
 	var before_test := original.export_state()
 	app._dispatch(6)
 	app._open_debug_view()
-	check(_press_config_button(app, "WAREHOUSE") and app.page == "logistics_warehouse",
+	check(_start_debug_scenario(app, "WAREHOUSE") and app.page == "logistics_warehouse",
 		"Warehouse developer preset opens live instrument")
 	view = app._logistics_page
 	await process_frame
@@ -4675,7 +4677,7 @@ func _test_warehouse() -> void:
 	app._open_debug_view()
 	check(_press_config_button(app, "END TEST") and session.state == original
 		and original.export_state() == before_test, "Warehouse end test restores exact original station")
-	check(_press_config_button(app, "WAREHOUSE LOOP") and app.page == "logistics_warehouse",
+	check(_start_debug_scenario(app, "WAREHOUSE LOOP") and app.page == "logistics_warehouse",
 		"Warehouse continuous traversal preview opens from DEBUG")
 	await process_frame
 	view = app._logistics_page
@@ -4716,7 +4718,7 @@ func _test_warehouse() -> void:
 		"Warehouse paired traversal cycles conserve balanced stock through real accepted handoffs")
 	app._dispatch(6)
 	app._open_debug_view()
-	check(_press_config_button(app, "WAREHOUSE LOOP") and session._warehouse_traversal_preview != driver
+	check(_start_debug_scenario(app, "WAREHOUSE LOOP") and session._warehouse_traversal_preview != driver
 		and session._warehouse_traversal_preview.completed_cycles == 0,
 		"Warehouse loop restart resets workload rather than modifying suspended station")
 	app._dispatch(6)
@@ -4724,7 +4726,7 @@ func _test_warehouse() -> void:
 	check(_press_config_button(app, "END TEST") and session._warehouse_traversal_preview == null
 		and session.state == original and original.export_state() == before_test,
 		"Warehouse loop off restores exact original station and retires driver")
-	check(_press_config_button(app, "WAREHOUSE RECOVERY") and app.page == "logistics_warehouse",
+	check(_start_debug_scenario(app, "WAREHOUSE RECOVERY") and app.page == "logistics_warehouse",
 		"Warehouse recovery opens isolated debug station")
 	await process_frame
 	view = app._logistics_page
@@ -4820,7 +4822,7 @@ func _test_warehouse() -> void:
 	app._open_debug_view()
 	check(_press_config_button(app, "END TEST") and session.state == original and original.export_state() == before_test,
 		"Warehouse recovery debug restores original station exactly")
-	check(_press_config_button(app, "WAREHOUSE ESCALATION") and app.page == "logistics_warehouse",
+	check(_start_debug_scenario(app, "ESCALATION") and app.page == "logistics_warehouse",
 		"Warehouse double-fault escalation preview opens")
 	await process_frame
 	view = app._logistics_page
@@ -4870,7 +4872,7 @@ func _test_warehouse() -> void:
 	app._open_debug_view()
 	check(_press_config_button(app, "END TEST") and session.state == original and original.export_state() == before_test,
 		"Warehouse escalation preview restores exact original station")
-	check(_press_config_button(app, "REROUTE") and app.page == "logistics_warehouse",
+	check(_start_debug_scenario(app, "REROUTE") and app.page == "logistics_warehouse",
 		"Warehouse reroute fixture opens from DEBUG")
 	await process_frame
 	view = app._logistics_page
@@ -4894,7 +4896,7 @@ func _test_warehouse() -> void:
 		"Warehouse reroute stays visible throughout movement and delivers batch")
 	app._dispatch(6)
 	app._open_debug_view()
-	check(_press_config_button(app, "CUT-OFF") and app.page == "logistics_warehouse",
+	check(_start_debug_scenario(app, "CUT-OFF") and app.page == "logistics_warehouse",
 		"Warehouse cut-off fixture opens from DEBUG")
 	await process_frame
 	view = app._logistics_page
@@ -4918,7 +4920,7 @@ func _test_warehouse() -> void:
 		"Warehouse rail fixtures restore original station exactly")
 	app._dispatch(6)
 	app._open_debug_view()
-	check(_press_config_button(app, "DUAL RECOVERY") and app.page == "logistics_warehouse",
+	check(_start_debug_scenario(app, "DUAL RECOVERY") and app.page == "logistics_warehouse",
 		"Warehouse dual recovery opens isolated fixture")
 	await process_frame
 	view = app._logistics_page
@@ -4952,7 +4954,7 @@ func _test_warehouse() -> void:
 		"Warehouse dual recovery restores original station exactly")
 	# Both material presets must pass the real DEBUG action gate, not
 	# merely a direct StationSession fixture call.
-	var handler_started: bool = _press_config_button(app, "HANDLER PARTS") and app.page == WarehousePage.SERVICE and session.logistics_debug_preset() == "handler_material_recovery" and session.state != original
+	var handler_started: bool = _start_debug_scenario(app, "HANDLER PARTS") and app.page == WarehousePage.SERVICE and session.logistics_debug_preset() == "handler_material_recovery" and session.state != original
 	check(handler_started, "HANDLER PARTS button opens isolated live warehouse")
 	if handler_started:
 		await process_frame
@@ -4970,7 +4972,7 @@ func _test_warehouse() -> void:
 		app._dispatch(6)
 		app._open_debug_view()
 		check(_press_config_button(app, "END TEST") and session.state == original and original.export_state() == before_test, "HANDLER PARTS restores suspended station")
-	var depot_started: bool = _press_config_button(app, "DEPOT PARTS") and app.page == WarehousePage.SERVICE and session.logistics_debug_preset() == "handler_depot_recovery" and session.state != original
+	var depot_started: bool = _start_debug_scenario(app, "DEPOT PARTS") and app.page == WarehousePage.SERVICE and session.logistics_debug_preset() == "handler_depot_recovery" and session.state != original
 	check(depot_started, "DEPOT PARTS button opens isolated depot fallback fixture")
 	if depot_started:
 		var depot_fixture: Dictionary = session.state.warehouse.export_state()
@@ -4979,7 +4981,7 @@ func _test_warehouse() -> void:
 		app._dispatch(6)
 		app._open_debug_view()
 		check(_press_config_button(app, "END TEST") and session.state == original and original.export_state() == before_test, "DEPOT PARTS restores suspended station")
-	var material_started: bool = _press_config_button(app, "MAT. TRANSFER") and app.page == ServiceCenterPage.SERVICE and session.logistics_debug_preset() == "material_fulfillment" and session.state != original
+	var material_started: bool = _start_debug_scenario(app, "MAT. TRANSFER") and app.page == ServiceCenterPage.SERVICE and session.logistics_debug_preset() == "material_fulfillment" and session.state != original
 	check(material_started, "MAT. TRANSFER button opens isolated live material instrument")
 	if material_started:
 		await process_frame
@@ -5517,8 +5519,9 @@ func _test_logistics_debug() -> void:
 	var initial := original.export_state()
 	app._dispatch(6)
 	app._open_debug_view()
-	check(_press_config_button(app, "MIXED FLEET") and app.page == "logistics_service", "Developer mixed preset opens service center")
+	check(_start_debug_scenario(app, "MIXED FLEET") and app.page == "logistics_service", "Developer mixed preset opens service center")
 	check(app.station_session.logistics_debug_preset() == "mixed" and not app.station_session.is_config_paused() and app.shell.time_status.text.begins_with("TEST / "), "Developer test resumes with global marker")
+	check(app._debug_workspace.scenario == "test_logistics_mixed" and app._debug_workspace.category == "", "Launched scenario selection retained while leaving CONFIG")
 	var service: ServiceCenterPage = app._logistics_page
 	_tap_button_signals(service.hit_buttons["IBAY-01:slot:0"])
 	check(not service.hit_buttons["IBAY-01:retrieve"].disabled and not service.hit_buttons["IBAY-01:abandon"].disabled, "Developer test exposes real recovery actions")
@@ -5526,7 +5529,7 @@ func _test_logistics_debug() -> void:
 	check(app.station_session.state.logistics.drone_docked_state("ID-01") == "RETRIEVING", "Developer test uses real session command")
 	app._dispatch(6)
 	app._open_debug_view()
-	check(_press_config_button(app, "FLEET LOSS") and app.page == "logistics_service", "Developer switches preset")
+	check(_start_debug_scenario(app, "FLEET LOSS") and app.page == "logistics_service", "Developer switches preset")
 	service = app._logistics_page
 	check(not service._readings.bays[Logistics.REPAIR_BAY].available and not service._readings.material.operational, "Developer fleet loss exposes observed faults only")
 	check(service.hit_buttons["RBAY-01:slot:0"].disabled and not service.hit_buttons["RBAY-01:build"].visible, "Developer unavailable slot cannot expose build")
@@ -5558,9 +5561,20 @@ func _test_logistics_debug() -> void:
 	app._configuration_action("session")
 	check(not app._session_view_open, "Developer active test rejects direct save/load navigation")
 	app._open_debug_view()
-	check(_press_config_button(app, "END TEST") and app.page == "settings" and app._debug_view_open, "Developer ends test in paused DEBUG")
+	check(_press_config_button(app, "COMMS / WEATHER"), "Active isolated test can open a different category")
+	var weather_disabled := 0
+	var end_enabled := false
+	for child in app.shell.content.find_children("*", "Button", true, false):
+		if child.text in ["TRIGGER WEATHER", "CANCEL WEATHER"] and child.disabled:
+			weather_disabled += 1
+		elif child.text == "END TEST":
+			end_enabled = not child.disabled
+	check(weather_disabled == 2 and end_enabled, "Weather unavailable in isolated test but END TEST remains enabled")
+	check(_press_config_button(app, "END TEST") and app.page == "settings" and app._debug_view_open and app._debug_workspace.category == "weather", "Developer ends test from a different category without leaving it")
 	check(app.station_session.state == original and original.export_state() == initial and not app.shell.time_status.text.begins_with("TEST / "), "Developer end restores original and removes marker")
-	app._close_debug_view()
+	app._dispatch(7)
+	check(app._debug_view_open and app._debug_workspace.category == "", "Restored test category returns to hub")
+	app._dispatch(7)
 	var save_enabled := false
 	for child in app.shell.content.find_children("*", "Button", true, false):
 		if child.text == "SAVE / LOAD":
@@ -5955,6 +5969,25 @@ func _press_config_button(app: Control, caption: String) -> bool:
 			return true
 	return false
 
+# Navigate real selector controls, then launch through the single native command.
+func _start_debug_scenario(app: Control, caption: String) -> bool:
+	if app._debug_workspace.category != "logistics":
+		if not str(app._debug_workspace.category).is_empty():
+			if not _press_config_button(app, "BACK / DEBUG"):
+				return false
+		if not _press_config_button(app, "LOGISTICS"):
+			return false
+	for facility in ConfigurationPage.DEBUG_FACILITIES:
+		var definition: Array = ConfigurationPage.DEBUG_FACILITIES[facility]
+		for spec in definition[1]:
+			if spec[1] == caption:
+				if not _press_config_button(app, definition[0]) or not _press_config_button(app, caption):
+					return false
+				if app._debug_workspace.scenario != spec[0]:
+					return false
+				return _press_config_button(app, "START TEST" if app.station_session.logistics_debug_preset().is_empty() else "RESTART TEST")
+	return false
+
 func _test_execution_indicator() -> void:
 	var app = Scene.instantiate()
 	app.station_session = Session.new(TimingFixture.new())
@@ -6203,14 +6236,24 @@ func _test_configuration_layout() -> void:
 			check(shell.fps_status.get_global_rect().end.y <= shell.buttons[0].get_global_rect().position.y, "FPS indicator clears softkeys")
 			shell.content.remove_child(config)
 			config.queue_free()
-			var debug := ConfigurationPage.new(palette, 0, true, 5, false, {}, false, 120, true, true, false, "", true)
-			shell.content.add_child(debug)
-			await process_frame
-			await process_frame
-			for child in debug.find_children("*", "Button", true, false):
-				check(shell.content.get_global_rect().encloses((child as Button).get_global_rect()), "DEBUG button fits workspace: " + (child as Button).text)
-			shell.content.remove_child(debug)
-			debug.queue_free()
+			var debug_views: Array = [{"category": ""}]
+			for category in ConfigurationPage.DEBUG_CATEGORIES:
+				if category == "logistics":
+					for facility in ConfigurationPage.DEBUG_FACILITIES:
+						debug_views.append({"category": category, "facility": facility, "scenario": ConfigurationPage.DEBUG_FACILITIES[facility][1][0][0]})
+				else:
+					debug_views.append({"category": category})
+			for view in debug_views:
+				var debug := ConfigurationPage.new(palette, 0, true, 5, false, {}, false, 120, true, true, false, "handler_material_recovery", true, {}, {"trigger": false, "cancel": false}, view)
+				shell.content.add_child(debug)
+				await process_frame
+				await process_frame
+				for child in debug.find_children("*", "Button", true, false):
+					check(shell.content.get_global_rect().encloses((child as Button).get_global_rect()), "DEBUG button fits workspace: " + (child as Button).text)
+				for child in debug.find_children("*", "Label", true, false):
+					check(shell.content.get_global_rect().encloses((child as Label).get_global_rect()), "DEBUG label fits workspace: " + (child as Label).text)
+				shell.content.remove_child(debug)
+				debug.queue_free()
 			var slots: Array[Dictionary] = [
 				{"slot": 1, "status": "AVAILABLE", "saved_at": 1796036400, "playable_seconds": 128937},
 				{"slot": 2, "status": "INVALID", "error": "UNSUPPORTED SAVE VERSION"},
@@ -6533,7 +6576,28 @@ func _test_rendering_preferences() -> void:
 	var snapshot: Dictionary = app.station_session.state.export_state()
 	check(_press_config_button(app, "DEBUG") and app._debug_view_open, "DEBUG opens from CONFIG")
 	check(app.station_session.is_config_paused() and app.station_session.state.export_state() == snapshot, "DEBUG leaves paused station unchanged")
-	for retired in ["DIRECT", "CACHED", "NATIVE", "BATCHED", "MESH", "MIXED", "GAUGE", "ARROWS", "SHAPES", "INV: REGION", "SCALE BENCH", "OMIT: NONE"]:
+	for category in ConfigurationPage.DEBUG_CATEGORIES:
+		check(_press_config_button(app, ConfigurationPage.DEBUG_CATEGORIES[category][0]) and app._debug_workspace.category == category, "DEBUG category opens: " + category)
+		check(app.station_session.state.export_state() == snapshot and app.station_session.is_config_paused(), "Category navigation preserves paused station")
+		var end_found := false
+		for child in app.shell.content.find_children("*", "Button", true, false):
+			if child.text == "END TEST":
+				end_found = child.disabled
+		check(end_found, "Inactive END TEST visible and disabled in every category")
+		app._dispatch(7)
+		check(app._debug_view_open and app._debug_workspace.category == "", "Category right rail returns to hub")
+	check(_press_config_button(app, "LOGISTICS"), "Open logistics selector")
+	for facility in ConfigurationPage.DEBUG_FACILITIES:
+		var definition: Array = ConfigurationPage.DEBUG_FACILITIES[facility]
+		check(_press_config_button(app, definition[0]), "Select logistics facility")
+		for spec in definition[1]:
+			check(_press_config_button(app, spec[1]) and app._debug_workspace.scenario == spec[0], "Select isolated scenario without launching")
+			check(app.station_session.state.export_state() == snapshot and app.station_session.logistics_debug_preset().is_empty(), "Scenario selection alone never replaces station")
+	var selected: String = app._debug_workspace.scenario
+	app._configuration_setting("debug_scenario", "unknown")
+	check(app._debug_workspace.scenario == selected, "Reject unknown scenario selection")
+	app._dispatch(7)
+	for retired in ["DIRECT", "CACHED", "NATIVE", "BATCHED", "MESH", "MIXED", "GAUGE", "ARROWS", "SHAPES", "INV: REGION", "SCALE BENCH", "OMIT: NONE", "LOGISTICS BENCH", "LOGISTICS ISOL.", "LOGISTICS TIMING", "GFX ISOL.", "PREVIEW ON", "PREVIEW OFF"]:
 		check(not _press_config_button(app, retired), "Retired experimental control absent: " + retired)
 	app._dispatch(7)
 	check(app.page == "settings" and not app._debug_view_open, "DEBUG right rail returns to CONFIG")
@@ -6556,8 +6620,8 @@ func _test_rendering_preferences() -> void:
 		check(regional_service.hit_buttons.has("IBAY-01:slot:0"), "Production Service Center retains input")
 	app._dispatch(6)
 	check(not app.station_session.is_physics_processing() and app.station_session.state.export_state() == snapshot, "Production navigation preserves frozen station state")
-	check(_press_config_button(app, "DEBUG") and _press_config_button(app, "CAP: ON") and Engine.max_fps == 0 and app.preferences.fps_limit == 60, "DEBUG uncapped override leaves stored cap intact")
-	check(_press_config_button(app, "CAP: OFF") and Engine.max_fps == 60 and _press_config_button(app, "BACK TO CONFIG"), "DEBUG restores saved cap")
+	check(_press_config_button(app, "DEBUG") and _press_config_button(app, "RENDERING") and _press_config_button(app, "CAP: ON") and Engine.max_fps == 0 and app.preferences.fps_limit == 60, "DEBUG uncapped override leaves stored cap intact")
+	check(_press_config_button(app, "CAP: OFF") and Engine.max_fps == 60 and _press_config_button(app, "BACK / DEBUG") and _press_config_button(app, "BACK TO CONFIG"), "DEBUG restores saved cap")
 	check(_press_config_button(app, "VSYNC: ON") and not app.preferences.vsync_enabled, "VSync push button toggles off")
 	check(_press_config_button(app, "VSYNC: OFF") and app.preferences.vsync_enabled, "VSync push button toggles on")
 	for limit in [60, 90, 120, 30]:
@@ -8716,33 +8780,45 @@ func _test_profiler_interface() -> void:
 	await process_frame
 	app._dispatch(6)
 	var baseline: Dictionary = app.station_session.state.export_state()
-	check(_press_config_button(app, "DEBUG") and _press_config_button(app, "PROFILER") and app._profiler_open, "Profiler opens from DEBUG")
+	check(_press_config_button(app, "DEBUG") and _press_config_button(app, "PERFORMANCE") and _press_config_button(app, "PROFILER") and app._profiler_open, "Profiler opens from DEBUG")
 	if not app._profiler_open:
 		app.queue_free()
 		await process_frame
 		return
+	# Manual capture stays interactive; legacy controlled benchmark coverage
+	# uses the retained controller contract rather than retired launch buttons.
+	for caption in ["RUN", "CANCEL RUN", "NOMINAL", "60 S", "TIMINGS: ON"]:
+		check(not _press_config_button(app, caption), "Retired controlled benchmark button absent: " + caption)
 	for case_id in ProfileWorkloads.CASES:
-		check(_press_config_button(app, case_id.to_upper()) and app._profile_case == case_id and app._profiler_page._case == case_id, "Select profiler workload: " + case_id)
+		app._profiler_action("case", case_id)
+		check(app._profile_case == case_id and app._profiler_page._case == case_id, "Select internal profiler workload: " + case_id)
 	app._profiler_action("case", "unknown")
 	check(app._profile_case == ProfileWorkloads.CASES[-1], "Reject unknown profiler workload")
-	check(_press_config_button(app, "NOMINAL") and app._profile_case == "nominal", "Return to nominal benchmark")
+	app._profiler_action("case", "nominal")
+	check(app._profile_case == "nominal", "Return to nominal benchmark")
 	check(app.station_session.state.export_state() == baseline, "Workload selection does not change live station")
-	check(_press_config_button(app, "TIMINGS: ON") and not app._profile_instrumented, "Disable profiler timing")
-	check(_press_config_button(app, "TIMINGS: OFF") and app._profile_instrumented, "Re-enable profiler timing")
-	check(_press_config_button(app, "60 S") and _press_config_button(app, "RUN") and app._profile_benchmark.running, "Controlled benchmark begins")
+	app._profiler_action("instrumented", false)
+	check(not app._profile_instrumented, "Disable internal profiler timing")
+	app._profiler_action("instrumented", true)
+	check(app._profile_instrumented, "Re-enable internal profiler timing")
+	app._profiler_action("seconds", 60)
+	app._profiler_action("run", null)
+	check(app._profile_benchmark.running, "Internal controlled benchmark begins")
 	app._dispatch(0)
 	check(app.page == "settings" and app.station_session.is_config_paused(), "Controlled benchmark guards navigation")
-	check(_press_config_button(app, "CANCEL RUN") and not app._profile_benchmark.running, "Controlled benchmark cancels")
+	check(_press_config_button(app, "BACK / DEBUG") and not app._profile_benchmark.running, "Retained back cancels internal controlled benchmark")
 	check(app.station_session.state.export_state() == baseline, "Controlled benchmark does not change live station")
 	check(_press_config_button(app, "ARM / RESUME MAIN") and app.page == "home" and not app.station_session.is_config_paused(), "Live capture resumes MAIN")
 	app.station_session.advance(2.0)
 	app._dispatch(6)
 	check(app.station_session.is_config_paused() and app.station_session.state.profiler == null, "Returning to CONFIG detaches live capture")
 	check(app._profile_result.get("completed_seconds", 0) == 2, "Live capture reports elapsed simulation seconds")
-	check(_press_config_button(app, "DEBUG") and _press_config_button(app, "PROFILER"), "Reopen retained capture register")
+	check(_press_config_button(app, "DEBUG") and _press_config_button(app, "PERFORMANCE") and _press_config_button(app, "PROFILER"), "Reopen retained capture register")
 	check(not app._profile_result.is_empty() and _press_config_button(app, "BACK / DEBUG") and app._debug_view_open, "Profiler back retains DEBUG hierarchy")
 	app._dispatch(7)
-	check(not app._debug_view_open and app.page == "settings", "DEBUG back remains CONFIG")
+	check(app._debug_view_open and app._debug_workspace.category == "", "Performance back returns to DEBUG hub")
+	app._dispatch(7)
+	check(not app._debug_view_open and app.page == "settings", "DEBUG hub back remains CONFIG")
 	app.queue_free()
 	await process_frame
 	if FileAccess.file_exists(path):
@@ -11394,7 +11470,7 @@ func _test_weather_debug() -> void:
 	app._dispatch(6)
 	app._open_debug_view()
 	check(session.is_config_paused() and session.debug_weather_actions()=={"trigger":true,"cancel":false},"Idle DEBUG enables trigger only")
-	check(_press_config_button(app,"TRIGGER WEATHER"),"Weather trigger is an actual DEBUG button")
+	check(_press_config_button(app, "COMMS / WEATHER") and _press_config_button(app,"TRIGGER WEATHER"),"Weather trigger is an actual DEBUG button")
 	await process_frame
 	var plan: Dictionary = weather.exposure_reading().plan
 	check(not plan.is_empty() and plan.start==start+120 and session.state.scenario_seconds()==start,"Trigger admits test traversal at paused clock")

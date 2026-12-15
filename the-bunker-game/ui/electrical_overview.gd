@@ -2,6 +2,9 @@ extends Control
 ## Single-line instrument with direct operator command requests. All electrical values and switch states come
 ## from one detached model snapshot. Coordinates are graphical, not simulation.
 signal command_requested(action: String, target: String)
+# Presentation-only boundary for the optional shared backing.
+signal backing_paint_changed(reason: String)
+signal backing_structure_changing(reason: String)
 signal maintenance_service_requested(kind: String, target: String)
 # Injected by the active instrument controller. No query without selection.
 var maintenance_service_provider: Callable
@@ -136,6 +139,15 @@ func _create_static_cache() -> void:
 	_text_canvas.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	_text_canvas.draw.connect(_draw_direct_text)
 	_resize_static_cache()
+
+func backing_geometry_roots() -> Array[CanvasItem]:
+	var roots: Array[CanvasItem] = []
+	for region in _draw_regions:
+		roots.append(region.target)
+	return roots
+
+func backing_capture_ready() -> bool:
+	return not _static_rebuild_pending and not _geometry_resize_pending and not _size_request_pending and _regions_coherent()
 
 func _has_layered_geometry() -> bool:
 	return is_instance_valid(_static_surface)
@@ -288,6 +300,7 @@ func _region_layout_request(reason: String) -> void:
 		if capture != null:
 			capture.record_region_work("equivalent_layout_skips")
 		return
+	backing_structure_changing.emit("Electrical region layout")
 	_size_request_pending = true
 	_geometry_resize_pending = true
 	# A draw before deferred preparation must use the original source if
@@ -381,6 +394,10 @@ func _prepare_regions(capture) -> bool:
 			capture.record_region_work("source_entries_prepared", region.source.size())
 			capture.record_region_work("prepared_" + str(REGION_IDS[id]))
 	# No display submission until all plans correspond to the same snapshot.
+	# Text-only publications do not invalidate the backing; the existing
+	# regional equality guard owns the actual included paint revision.
+	if not touched.is_empty():
+		backing_paint_changed.emit("Electrical region commit")
 	for id in touched:
 		var target: Control = _draw_regions[id].target
 		target.queue_redraw()

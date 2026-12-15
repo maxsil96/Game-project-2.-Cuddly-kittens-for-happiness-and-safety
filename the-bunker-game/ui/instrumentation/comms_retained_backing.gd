@@ -1,11 +1,14 @@
 extends Node
-## Opt-in COMMS presentation policy. The generic helper owns the one target.
+## Active instrument backing policy (COMMS and Electrical).
+## The generic helper owns the one target. The original filename is retained
+## for compatibility with the accepted diagnostics.
 ## No alternative painter, input handler or simulation state.
 const Backing = preload("res://ui/instrumentation/retained_backing.gd")
 var _app: Control
 var _view: Control
 var _shell: Control
 var _bake: Node
+var _instrument := ""
 var _helper: Backing
 var _requested := false
 var _epoch := 0
@@ -36,8 +39,9 @@ func _connect(event: Signal, callback: Callable) -> void:
 	event.connect(callback)
 	_connections.append([event,callback])
 
-func bind_view(view: Control, shell: Control, bake: Node) -> void:
+func bind_view(view: Control, shell: Control, bake: Node, instrument: String = "communications") -> void:
 	unbind_view()
+	_instrument = instrument
 	_view = view
 	_shell = shell
 	_bake = bake
@@ -61,14 +65,26 @@ func unbind_view() -> void:
 	_view = null
 	_shell = null
 	_bake = null
+	_instrument = ""
 
 func _eligible() -> bool:
-	return _requested and is_instance_valid(_app) and _app.is_inside_tree() and is_instance_valid(_view) and _view.is_inside_tree() and _view.is_visible_in_tree() and is_instance_valid(_shell) and _app.page == "communications" and _app._communications == _view and _view.authored_radios and _app._graphics_isolation == null and _app._profile_capture == null and not _app._profile_benchmark.running and _backend_ok and _view._static_capture_group.is_empty() and _app.get_window().size == Vector2i(1366,768) and _app.get_window().mode in [Window.MODE_FULLSCREEN,Window.MODE_EXCLUSIVE_FULLSCREEN]
+	if not (_requested and is_instance_valid(_app) and _app.is_inside_tree() and is_instance_valid(_view) and _view.is_inside_tree() and _view.is_visible_in_tree() and is_instance_valid(_shell) and _app.page == _instrument and _app._graphics_isolation == null and _app._profile_capture == null and not _app._profile_benchmark.running and _backend_ok and _app.get_window().size == Vector2i(1366,768) and _app.get_window().mode in [Window.MODE_FULLSCREEN,Window.MODE_EXCLUSIVE_FULLSCREEN]):
+		return false
+	match _instrument:
+		"communications":
+			return _app._communications == _view and _view.authored_radios and _view._static_capture_group.is_empty()
+		"electrical":
+			return _app._electrical_overview == _view and _view._has_layered_geometry() and not _view._readings.is_empty()
+	return false
 
 # Initial settling only: cap/matrix foreground changes must never force
 # detachment on a steady backing. Structural source swaps signal separately.
 func _ready_to_capture() -> bool:
-	return _eligible() and not _shell._fascia_layout_pending and not _shell._baked_refresh_pending and not _view._bank_refresh_pending and _view._static_capture_group.is_empty() and (not is_instance_valid(_bake) or not _bake._pending)
+	if not _eligible() or _shell._fascia_layout_pending or _shell._baked_refresh_pending:
+		return false
+	if _instrument == "electrical":
+		return _view.backing_capture_ready()
+	return not _view._bank_refresh_pending and _view._static_capture_group.is_empty() and (not is_instance_valid(_bake) or not _bake._pending)
 
 func _cancel_wait() -> void:
 	_epoch += 1
@@ -109,7 +125,11 @@ func _try_attach(epoch: int) -> void:
 		if item.is_queued_for_deletion():
 			_schedule()
 			return
-	var roots: Array[CanvasItem] = [_shell._background,_shell.fascia,_view._body_canvas]
+	var roots: Array[CanvasItem] = [_shell._background,_shell.fascia]
+	if _instrument == "electrical":
+		roots.append_array(_view.backing_geometry_roots())
+	else:
+		roots.append(_view._body_canvas)
 	_attempts += 1
 	var problem := _helper.attach(_app.get_window(),_shell,roots,_eligible)
 	_reason = "attached" if problem.is_empty() else problem
@@ -132,6 +152,7 @@ func _window_changed() -> void:
 
 func status() -> Dictionary:
 	var result := _helper.status() if is_instance_valid(_helper) else {}
+	result["instrument"] = _instrument
 	result["requested"] = _requested
 	result["waiting"] = _waiting
 	result["attempts"] = _attempts

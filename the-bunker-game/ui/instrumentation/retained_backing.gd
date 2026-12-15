@@ -13,6 +13,7 @@ var _parent: CanvasItem
 var _roots: Array[CanvasItem] = []
 var _sources: Array[CanvasItem] = []
 var _ancestors: Array[CanvasItem] = []
+var _clipped_ancestors: Dictionary = {}
 var _early_hidden: Array[CanvasItem] = []
 var _ready_source: Callable
 var _child: SubViewport
@@ -61,7 +62,7 @@ func _viewport_settings() -> Array:
 		_window.canvas_item_default_texture_filter,_window.canvas_item_default_texture_repeat]
 
 func _neutral_ancestor(item: CanvasItem) -> bool:
-	return item.modulate == Color.WHITE and item.self_modulate == Color.WHITE and item.material == null and not item.use_parent_material and not item.top_level and item.z_index == 0 and not item.y_sort_enabled and not item.show_behind_parent and item.clip_children == CanvasItem.CLIP_CHILDREN_DISABLED and (not item is Control or not item.clip_contents)
+	return item.modulate == Color.WHITE and item.self_modulate == Color.WHITE and item.material == null and not item.use_parent_material and not item.top_level and item.z_index == 0 and not item.y_sort_enabled and not item.show_behind_parent and item.clip_children == CanvasItem.CLIP_CHILDREN_DISABLED and (not item is Control or not item.clip_contents or (_parent != item and _parent.is_ancestor_of(item)))
 
 func _collect_source(node: Node, result: Array[CanvasItem]) -> bool:
 	# A non-CanvasItem in this branch would break inherited canvas culling.
@@ -196,6 +197,14 @@ func attach(window: Window, replay_parent: CanvasItem, roots: Array[CanvasItem],
 		return _reject(plan.error)
 	_sources.assign(plan.sources)
 	_ancestors.assign(plan.ancestors)
+	# A paint-free descendant of the replay parent can clip its own
+	# original children. Shared canvas, identical extent/projection and
+	# preserved ancestor masks retain the renderer's original clip rect.
+	# Never allow a clip on the full-frame replay parent or above it.
+	_clipped_ancestors.clear()
+	for item in _ancestors:
+		if item is Control and item.clip_contents:
+			_clipped_ancestors[item] = [item.size,item.get_global_transform_with_canvas()]
 	_early_hidden.assign(plan.early)
 	_root_projections.clear()
 	for source_root in _roots:
@@ -350,6 +359,16 @@ func _guard() -> String:
 		return "Owned viewport/replay configuration changed"
 	if not _neutral_ancestor(_parent):
 		return "Replay parent no longer neutral"
+	# Check the bounded ancestry, not the live foreground tree. Clip
+	# property changes need not generate a source draw or rect signal.
+	for item in _ancestors:
+		if not is_instance_valid(item):
+			return "Source ancestor lost"
+		if item is Control:
+			if item.clip_contents != _clipped_ancestors.has(item):
+				return "Source ancestor clipping changed"
+			if item.clip_contents and [item.size,item.get_global_transform_with_canvas()] != _clipped_ancestors[item]:
+				return "Source ancestor clip rect changed"
 	for i in range(_roots.size()):
 		var item := _roots[i]
 		if not is_instance_valid(item) or not item.is_visible_in_tree() or _projection*item.get_global_transform_with_canvas() != _root_projections[i]:
@@ -457,6 +476,7 @@ func release(reason: String = "native") -> void:
 	_roots.clear()
 	_sources.clear()
 	_ancestors.clear()
+	_clipped_ancestors.clear()
 	_early_hidden.clear()
 	_root_projections.clear()
 	_ready_source = Callable()

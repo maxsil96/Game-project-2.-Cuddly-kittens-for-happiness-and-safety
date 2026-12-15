@@ -373,6 +373,8 @@ func _set_debug_retained_backing(enabled: bool) -> void:
 		_retained_backing.set_requested(enabled)
 		if enabled and page == "communications" and _communications is CommunicationsOverview:
 			_retained_backing.bind_view(_communications,shell,_comms_bake)
+		elif enabled and page == "electrical" and is_instance_valid(_electrical_overview):
+			_retained_backing.bind_view(_electrical_overview,shell,null,"electrical")
 		elif not enabled:
 			_retained_backing.unbind_view()
 	print("DEBUG RETAINED BACKING: ",retained_backing_status())
@@ -997,6 +999,8 @@ func _render_page() -> void:
 		if navigation_capture != null:
 			navigation_capture.end_scope()
 		_register_maintenance_instrument(_electrical_overview, retain_maintenance)
+		if _retained_backing_requested and is_instance_valid(_retained_backing):
+			_retained_backing.bind_view(_electrical_overview,shell,null,"electrical")
 		_bind(captions, 8, "AUX POWER", "auxiliary")
 		_bind(captions, 9, "DIAG", "diagnostics")
 		_bind(captions, 7, "BACK", "home")

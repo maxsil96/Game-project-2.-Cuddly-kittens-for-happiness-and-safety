@@ -12,12 +12,14 @@ param(
     [ValidateSet('Quick','Standard','Full','Data','Comms','Network','NetworkQuick','NetworkProfile','Software')][string]$SharedTier,
     [switch]$ReverseSharedOrder,
     [switch]$ProductionComms,
+    [switch]$Representation,
     [switch]$BakedCandidate,
     [ValidateRange(60,600)][int]$RunTimeoutSeconds = 120,
     [ValidateRange(60,1800)][int]$ImportTimeoutSeconds = 600
 )
 Set-StrictMode -Version Latest
 $ErrorActionPreference = 'Stop'
+if ($Representation) { $ProductionComms = $true }
 if ($SharedTier -and ($CompareBackends -or $CompareRenderThreads)) { throw 'SharedTier is separate from the COMMS diagnostics.' }
 if ($ReverseSharedOrder -and -not $SharedTier) { throw 'ReverseSharedOrder requires SharedTier.' }
 if ($BakedCandidate -and -not $SharedTier) { throw 'BakedCandidate requires SharedTier.' }
@@ -90,7 +92,7 @@ $runId = [DateTime]::UtcNow.ToString('yyyyMMddTHHmmssfffZ') + '-' + $PID
 $tempRoot = Join-Path ([IO.Path]::GetTempPath()) "meridian-render-$runId"
 $outputDir = Join-Path $repoRoot 'benchmarks\results'
 $scene = if ($SharedTier) { 'res://tests/shared_graphics_compare.tscn' } else { 'res://tests/comms_etw_capture.tscn' }
-$expectedProtocol = if ($ProductionComms) { 'comms-production-screen-v1' } elseif ($SharedTier) { 'shared-shell-compare-v1' } else { 'comms-etw-frozen-v1' }
+$expectedProtocol = if ($Representation) { 'comms-representation-v1' } elseif ($ProductionComms) { 'comms-production-screen-v1' } elseif ($SharedTier) { 'shared-shell-compare-v1' } else { 'comms-etw-frozen-v1' }
 $sharedFixtureHashes = [ordered]@{}
 $worktrees = [System.Collections.Generic.List[string]]::new()
 $results = [System.Collections.Generic.List[object]]::new()
@@ -406,6 +408,51 @@ function Assert-SharedReport($Report,[string]$Revision,[string]$Tier,[string]$Sk
     }
     return $d.comparisons
 }
+# Independent acceptance of the same-revision representation experiment.
+function Assert-RepresentationReport($Report,[string]$Revision) {
+    $d = $Report.data
+    $plan = @('live','A','F','G','S','S','G','F','A')
+    if ($d.protocol -ne 'comms-representation-v1' -or $d.revision -ne $Revision -or
+        $d.interrupted -or $d.error -or $d.max_fps -ne 0 -or $d.vsync_actual -ne 0 -or $d.embedded -or
+        $d.fps_overlay -or $d.palette -ne 'amber' -or $d.window_size -ne '(1366, 768)' -or
+        $d.rendering_driver -ne 'opengl3_angle' -or $d.rendering_method -ne 'gl_compatibility' -or
+        $d.fixture.sample_us -ne 5000000 -or $d.fixture.warmup_us -ne 1000000 -or
+        $d.fixture.case_count -ne $plan.Count -or @($d.comparisons).Count -ne $plan.Count -or @($d.representation_preflight).Count -ne 8) {
+        throw "Unexpected or incomplete representation report: $($Report.file). Error: $($d.error)"
+    }
+    for ($i=0; $i -lt $plan.Count; $i++) {
+        $r = $d.comparisons[$i]; $mode = $plan[$i]; $frozen = $i -gt 0
+        if ($r.representation -ne $mode -or $r.page -ne 'communications' -or $r.frozen -ne $frozen -or
+            $r.repeat -ne $(if ($i -le 4) { 1 } else { 2 }) -or $r.rate -ne 1 -or $r.sample_us -ne 5000000 -or
+            $r.wall_us -lt 5000000 -or $r.frames -le 0 -or $r.drawn_frames -le 0 -or $r.canvas_samples -le 0 -or
+            $r.sample_end_unix_seconds -le $r.sample_start_unix_seconds -or $r.comms_context.page -ne 'communications' -or
+            $r.source_parked -ne ($mode -in @('F','G','S'))) { throw "Representation workload mismatch at case $i" }
+        foreach ($coverage in @($r.production_start,$r.production_end)) {
+            if (-not $coverage.valid -or $coverage.shell.baked -ne 12 -or $coverage.shell.total -ne 12 -or
+                $coverage.comms.baked -ne 20 -or $coverage.comms.total -ne 20 -or -not $coverage.compact.valid) {
+                throw "Production controller coverage mismatch at representation case $i"
+            }
+        }
+        if ($frozen) {
+            $pre = $d.representation_preflight[$i-1]
+            if ($r.advanced_seconds -ne 0 -or $r.publications -ne 0 -or $r.max_channel_delta_start -ne 0 -or
+                $r.max_channel_delta_end -ne 0 -or $pre.mode -ne $mode -or $pre.max_channel_delta -ne 0) {
+                throw "Frozen state or pixel equivalence rejected at case $i"
+            }
+            $draws = switch ($mode) { A { $d.reference_counts.draws } F { 1 } G { 1 } S { 320 } }
+            $objects = switch ($mode) { A { $d.reference_counts.objects } F { 1 } default { 1920 } }
+            $primitives = switch ($mode) { A { $d.reference_counts.primitives } F { 2 } default { 3840 } }
+            if ($pre.counts.draws -ne $draws -or $pre.counts.objects -ne $objects -or $pre.counts.primitives -ne $primitives -or
+                ($mode -ne 'A' -and ($r.canvas_draw_calls_mean -ne $draws -or $r.canvas_draw_calls_max -ne $draws -or
+                $r.canvas_objects_mean -ne $objects -or $r.canvas_primitives_mean -ne $primitives))) {
+                throw "Representation draw/object/primitive counters rejected at case $i"
+            }
+        } elseif ($r.advanced_seconds -le 0 -or $r.publications -le 0) {
+            throw 'Live production context did not advance and publish.'
+        }
+    }
+    return $d.comparisons
+}
 function Summarize-Samples($Samples,$Row) {
     $inside = @($Samples | Where-Object { $_.start_unix -ge $Row.sample_start_unix_seconds -and $_.end_unix -le $Row.sample_end_unix_seconds })
     $cpuMs = 0.0; $wallMs = 0.0; $threads = @{}
@@ -516,6 +563,7 @@ function Run-Case([string]$Label,[string]$Worktree,[string]$Revision,[bool]$Samp
     $launchArgs += " -- $(Get-ShellPolicyArgument $Label ([bool]$BakedCandidate) ($SharedTier -in @('Data','Comms','Network','NetworkQuick','NetworkProfile','Software')))"
     if ($SharedTier) { $launchArgs += " --shared-tier=$($SharedTier.ToLowerInvariant())" }
     if ($ProductionComms) { $launchArgs += " --production-screening --comms-production --sat-production" }
+    if ($Representation) { $launchArgs = "--rendering-method gl_compatibility --rendering-driver opengl3_angle --render-thread safe $launchArgs --representation-compare" }
     if ($ThreadMode) {
         if ($Sample -or $Driver -or $ThreadMode -notin @('safe','separate')) { throw 'Invalid G8 case arguments.' }
         $launchArgs = "--verbose --render-thread $ThreadMode $launchArgs"
@@ -551,7 +599,9 @@ function Run-Case([string]$Label,[string]$Worktree,[string]$Revision,[bool]$Samp
         if ($null -eq $report) { throw "No completed report within timeout ($Label/$mode). Inspect local logs." }
         # Keep interrupted/invalid raw reports locally for failure diagnosis.
         try {
-            if ($SharedTier) {
+            if ($Representation) {
+                $sharedRows = @(Assert-RepresentationReport $report $Revision); $row = $sharedRows[0]
+            } elseif ($SharedTier) {
                 $skin = if ($SharedTier -eq 'Data') { 'baked' } elseif ($BakedCandidate) { if ($Label -eq 'candidate') { 'baked' } else { 'procedural' } } else { '' }
                 $sharedRows = @(Assert-SharedReport $report $Revision $SharedTier $skin); $row = $sharedRows[0]
             }
@@ -751,7 +801,7 @@ try {
     # Export first: cancellation during cleanup must not lose the summary.
     $bundle = @{
         schema=1; protocol=$(if ($SharedTier) { 'windows-shared-shell-v1' } elseif ($CompareRenderThreads) { 'windows-comms-render-threads-v1' } elseif ($CompareBackends) { 'windows-comms-backends-v1' } else { 'windows-comms-sampler-v1' })
-        shared_tier=$SharedTier; production_comms=[bool]$ProductionComms; shared_fixture_hashes=$sharedFixtureHashes; reverse_shared_order=[bool]$ReverseSharedOrder; baked_candidate=[bool]$BakedCandidate; baked_both=($SharedTier -in @('Data','Comms','Network','NetworkQuick','NetworkProfile','Software')); comms_single=$commsSingle
+        shared_tier=$SharedTier; production_comms=[bool]$ProductionComms; representation=[bool]$Representation; shared_fixture_hashes=$sharedFixtureHashes; reverse_shared_order=[bool]$ReverseSharedOrder; baked_candidate=[bool]$BakedCandidate; baked_both=($SharedTier -in @('Data','Comms','Network','NetworkQuick','NetworkProfile','Software')); comms_single=$commsSingle
         complete=$success; backend_comparison_status=$backendStatus; render_thread_comparison_status=$threadStatus; baseline_revision=$baseline; candidate_revision=$candidate
         requested_sample_seconds=$SampleSeconds; logical_processors=$logical; gpu_counter_class=$gpuClass
         gpu_class_available=($gpuSource -eq 'cim'); gpu_counter_available=$gpuSupported; gpu_counter_source=$gpuSource
@@ -774,6 +824,10 @@ try {
     foreach ($case in $results) {
         if ($SharedTier) {
             foreach ($r in $case.comparisons) {
+                if ($Representation) {
+                    $lines += ('{0} {1} pass={2}: {3:F2} FPS / p50 {4:F2} ms / p95 {5:F2} ms / p99 {6:F2} ms / max {7:F2} ms / draws {8:F1} / objects {9:F1}' -f $case.label,$r.representation,$r.repeat,$r.mean_fps,($r.p50_us/1000),($r.p95_us/1000),($r.p99_us/1000),($r.max_gap_us/1000),$r.canvas_draw_calls_mean,$r.canvas_objects_mean)
+                    continue
+                }
                 if ($SharedTier -in @('Network','NetworkQuick','NetworkProfile')) {
                     $lines += ('{0} {1} omit={2} {3}x frozen={4} repeat={5}: {6:F2} FPS / p50 {7:F2} ms / p95 {8:F2} ms / p99 {9:F2} ms / draws {10:F1} / traffic frames {11}' -f $case.label,$r.workload,$r.omit,$r.rate,$r.frozen,$r.repeat,$r.mean_fps,($r.p50_us/1000),($r.p95_us/1000),($r.p99_us/1000),$r.canvas_draw_calls_mean,$r.traffic_frames)
                     continue

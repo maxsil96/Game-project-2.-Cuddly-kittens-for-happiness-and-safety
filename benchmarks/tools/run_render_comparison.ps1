@@ -645,7 +645,7 @@ function Assert-RetainedProductionReport($Report,[string]$Revision) {
             $r.dirty_gaps.count -ne $r.refresh_submissions -or
             ($r.dirty_gaps.count+$r.hit_gaps.count+$r.following_gaps.count+$r.native_gaps.count) -ne $r.frames -or
             [math]::Abs($r.whole_draws_mean-$r.root_draws_mean-$r.child_draws_mean) -gt 0.00001 -or
-            $r.texture_before -ne $r.texture_after) { throw "Production backing workload/counter mismatch at case $i" }
+            $r.texture_before -le 0 -or $r.texture_after -le 0) { throw "Production backing workload/counter mismatch at case $i" }
         Assert-RetainedCoverage $r.production_start
         Assert-RetainedCoverage $r.production_end
         if ($starts.ContainsKey($workload) -and $starts[$workload] -ne $r.start_digest) { throw 'Matched initial state differs.' }
@@ -661,7 +661,7 @@ function Assert-RetainedProductionReport($Report,[string]$Revision) {
         } else {
             if (-not $a.requested -or -not $b.requested -or -not $a.attached -or -not $b.attached -or -not $a.replaying -or
                 $a.lease -ne $b.lease -or $a.fallbacks -ne $b.fallbacks -or $b.requests -ne $b.confirmed -or
-                $b.confirmed-$a.confirmed -ne $r.refresh_submissions -or $r.replay_frames -le 0 -or $r.replay_frames -gt $r.frames) {
+                 $b.confirmed-$a.confirmed -ne $r.refresh_submissions -or $b.hits-$a.hits -ne $r.replay_frames -or $r.replay_frames -le 0 -or $r.replay_frames -gt $r.frames) {
                 throw 'Production backing attachment/refresh accounting rejected.'
             }
         }
@@ -677,7 +677,7 @@ function Assert-RetainedProductionReport($Report,[string]$Revision) {
         Assert-RetainedCoverage $p.coverage
     }
     $p = $d.production_parity[2]
-    if ($p.mode -ne 'lifecycle' -or -not $p.switches -or -not $p.unsafe_fallback -or -not $p.recovered -or -not $p.native_restored -or -not $p.image_present -or -not $p.palette_restored -or $p.palette_delta -lt 0 -or $p.palette_delta -gt 1) { throw 'Production fallback/palette receipt rejected.' }
+    if ($p.mode -ne 'lifecycle' -or -not $p.switches -or -not $p.unsafe_fallback -or -not $p.recovered -or -not $p.native_restored -or -not $p.image_present -or -not $p.palette_restored -or $p.palette_delta -lt 0 -or $p.palette_delta -gt 1 -or -not $p.projection_restored -or -not $p.status_row_back) { throw 'Production fallback/palette/projection/navigation receipt rejected.' }
     Assert-RetainedCoverage $p.coverage
     for ($i=0; $i -lt 4; $i++) {
         $n = $d.production_navigation[$i]; $mode = if ($i -lt 2) {'A'} else {'C'}

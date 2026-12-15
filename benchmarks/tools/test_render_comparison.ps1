@@ -404,8 +404,8 @@ Write-Host 'Active-prefix and navigation-only report gates passed.'
 $productionRows = @(foreach ($r in $activeRows) {
     $cached = $r.backing_mode -eq 'C'
     $refresh = if ($cached) {1} else {0}
-    $before = @{requested=$cached;attached=$cached;replaying=$cached;lease=3;fallbacks=0;requests=1;confirmed=1}
-    $after = @{requested=$cached;attached=$cached;replaying=$cached;lease=3;fallbacks=0;requests=(1+$refresh);confirmed=(1+$refresh)}
+    $before = @{requested=$cached;attached=$cached;replaying=$cached;lease=3;fallbacks=0;requests=1;confirmed=1;hits=10}
+    $after = @{requested=$cached;attached=$cached;replaying=$cached;lease=3;fallbacks=0;requests=(1+$refresh);confirmed=(1+$refresh);hits=$(if ($cached) {259} else {10})}
     [pscustomobject]@{page=$r.page;workload=$r.workload;backing_mode=$r.backing_mode;repeat=$r.repeat;rate=$r.rate;frozen=$false;physics_free_running=$true;
         sample_us=5000000;wall_us=5000000;frames=250;drawn_frames=250;canvas_samples=16;advanced_seconds=5*$r.rate;publications=$r.publications;query_commands=$r.query_commands;
         start_digest=('a'*64);end_digest=$(if ($cached) {'b'*64} else {'c'*64});
@@ -420,7 +420,7 @@ $productionParity = @(foreach ($mode in @('A','C')) {
     @{mode=$mode;motion=$true;selected='HF-01';command='heater SAT-01 OFF';selection_us=110000;command_us=40000;foreground_updates=0;selection_updates=$(if ($mode -eq 'C') {1} else {0});command_updates=1;
       deltas=@{pose1=0;pose2=0;selection_first=0;selection_settled=0;command_first=0;command_settled=0};coverage=(New-ProductionCoverage)}
 })
-$productionParity += @{mode='lifecycle';switches=$true;unsafe_fallback=$true;recovered=$true;native_restored=$true;image_present=$true;palette_restored=$true;palette_delta=0;coverage=(New-ProductionCoverage)}
+$productionParity += @{mode='lifecycle';switches=$true;unsafe_fallback=$true;recovered=$true;native_restored=$true;image_present=$true;palette_restored=$true;palette_delta=0;projection_restored=$true;status_row_back=$true;coverage=(New-ProductionCoverage)}
 $productionNavigation = @(for ($i=0; $i -lt 4; $i++) {
     @{mode=$(if ($i -lt 2) {'A'} else {'C'});entry=($i%2+1);delta=0;native_first_us=20000;ready_us=40000;leave_us=20000;home_memory=50000000;released_memory=50000000;attached=@{replaying=($i -ge 2)}}
 })

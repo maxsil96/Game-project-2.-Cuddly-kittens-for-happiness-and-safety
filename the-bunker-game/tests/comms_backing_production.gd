@@ -110,6 +110,7 @@ func sample(spec: Dictionary) -> String:
 	var first_publication: int = host.publications
 	var before: int = initial.get("confirmed",0)
 	var confirmed := before
+	var previous_hits: int = initial.get("hits",0)
 	var gaps: Array[int] = []
 	var active_gaps: Array[int] = []
 	var dirty_gaps: Array[int] = []
@@ -157,17 +158,22 @@ func sample(spec: Dictionary) -> String:
 		if completion-confirmed > 1:
 			return "Multiple confirmations in one observed process interval"
 		confirmed = completion
+		var hits: int = s.get("hits",0)
+		var replayed := hits > previous_hits
+		if hits-previous_hits > 1 or (replayed and dirty):
+			return "Inconsistent submitted native/retained frame counts"
+		previous_hits = hits
 		gaps.append(gap)
 		if dirty:
 			dirty_gaps.append(gap)
 			updates += 1
 		elif previous_dirty:
 			following_gaps.append(gap)
-		elif s.replaying:
+		elif replayed:
 			hit_gaps.append(gap)
 		else:
 			native_gaps.append(gap)
-		if s.replaying:
+		if replayed:
 			replay_frames += 1
 		previous_dirty = dirty
 		var motion := fixture._motion(view)
@@ -209,7 +215,7 @@ func sample(spec: Dictionary) -> String:
 	var cover_end: Dictionary = host._production_coverage("communications")
 	if not cover_end.valid or count_samples <= 0 or drawn != gaps.size() or advanced <= 0 or published < fixture._command_count:
 		return "Free-running timing, publication or bank coverage rejected"
-	if cached and (final.confirmed-before != updates or final.requests != final.confirmed or replay_frames == 0):
+	if cached and (final.confirmed-before != updates or final.requests != final.confirmed or final.hits-initial.hits != replay_frames or replay_frames == 0):
 		return "Unconfirmed capture or no resident replay"
 	if traffic and (moving < 2 or pulse_frames["HF-01"] <= 0 or pulse_frames["VHF-01"] <= 0 or fixture._command_count < 2):
 		return "Both real traffic streams must move during sample"
@@ -458,6 +464,55 @@ func lifecycle(mode: String) -> String:
 		await _frames(3)
 		if not host._production_coverage("communications").valid:
 			return "Amber bank restoration rejected"
+		# Logical resize exercises real root projection/layout and bank changes
+		# without moving the owner's physical fullscreen window.
+		stage = "logical projection change"
+		var window: Window = host.get_window()
+		var original_logical := window.content_scale_size
+		var lease_before: int = _status().lease
+		await host.get_tree().process_frame
+		window.content_scale_size = original_logical + Vector2i(16,12)
+		await _frames(3)
+		var changed_logical: bool = window.content_scale_size != original_logical
+		var retired: bool = not _status().attached or _status().lease != lease_before
+		window.content_scale_size = original_logical
+		await _frames(4)
+		# Explicit B rearm after returning to the supported projection, as
+		# permitted by the opt-in policy for an unsafe attachment failure.
+		app._set_debug_retained_backing(false)
+		await _frames(2)
+		app._set_debug_retained_backing(true)
+		issue = await _ready("C")
+		if not issue.is_empty():
+			return issue
+		await _frames(3)
+		if not changed_logical or not retired or not host._production_coverage("communications").valid:
+			return "Logical projection fallback/restoration rejected"
+		stage = "status row navigation and BACK"
+		await host.get_tree().process_frame
+		var comms: Control = app._communications
+		var hf_row: Control = comms._rows["HF-01"]
+		var row_point := hf_row.get_global_rect().get_center()
+		host.set_process_input(false)
+		host.get_viewport().gui_disable_input = false
+		fixture._click(row_point,true)
+		await RenderingServer.frame_post_draw
+		await host.get_tree().process_frame
+		fixture._click(row_point,false)
+		host.get_viewport().gui_disable_input = true
+		host.set_process_input(true)
+		app.station_session.set_config_paused(true)
+		await _frames(3)
+		if app.page != "hf_link" or _status().attached or host.get_window().canvas_cull_mask != root_mask:
+			return "Actual status-row navigation retained wrong owner"
+		app._navigate_parent()
+		app.station_session.set_config_paused(true)
+		issue = await _ready("C")
+		if not issue.is_empty():
+			return issue
+		await _frames(3)
+		if app.page != "communications" or not host._production_coverage("communications").valid:
+			return "BACK failed to restore COMMS and bank coverage"
 		stage = "unsafe composition fallback"
 		# Unsafe topology is intentionally introduced outside timing.
 		var earlier := ColorRect.new()
@@ -477,7 +532,7 @@ func lifecycle(mode: String) -> String:
 		app._set_debug_retained_backing(false)
 		await _frames(3)
 		var restored: Image = host._backing_read_root()
-		receipts.append({"mode":"lifecycle","switches":true,"unsafe_fallback":true,"recovered":true,"native_restored":not _status().attached and host.get_window().canvas_cull_mask == root_mask,"coverage":host._production_coverage("communications"),"image_present":restored != null,"palette_delta":palette_delta,"palette_restored":app.preferences.palette == "amber"})
+		receipts.append({"mode":"lifecycle","switches":true,"unsafe_fallback":true,"recovered":true,"native_restored":not _status().attached and host.get_window().canvas_cull_mask == root_mask,"coverage":host._production_coverage("communications"),"image_present":restored != null,"palette_delta":palette_delta,"palette_restored":app.preferences.palette == "amber","projection_restored":changed_logical and retired,"status_row_back":true})
 	release()
 	return ""
 

@@ -5875,6 +5875,9 @@ func _test_shared_graphics_comparison() -> void:
 	comms_runner.test_mode = true
 	comms_runner._shared_tier = "comms"
 	root.add_child(comms_runner)
+	# This runner is constructed by new(), not from its full-rect scene.
+	# Establish the actual benchmark root layout before opacity validation.
+	comms_runner.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	await process_frame
 	check(not comms_runner._comms_manifest.is_empty() and comms_runner.app.station_session.state.vhf_link != null, "COMMS screening initializes the commissioned playable scenario")
 	for spec in comms:

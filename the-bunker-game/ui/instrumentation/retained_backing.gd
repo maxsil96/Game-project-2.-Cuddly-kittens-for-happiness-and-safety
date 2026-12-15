@@ -18,6 +18,7 @@ var _ready_source: Callable
 var _child: SubViewport
 var _replay: Node2D
 var _saved_masks: Dictionary = {}
+var _owned_masks: Dictionary = {}
 var _original_mask := 0
 var _expected_reserved := 0
 var _projection := Transform2D.IDENTITY
@@ -243,9 +244,11 @@ func attach(window: Window, replay_parent: CanvasItem, roots: Array[CanvasItem],
 	for item in _ancestors:
 		_saved_masks[item] = item.visibility_layer
 		item.visibility_layer |= BACKING
+		_owned_masks[item] = item.visibility_layer
 	for item in _sources:
 		_saved_masks[item] = item.visibility_layer
 		item.visibility_layer = BACKING
+		_owned_masks[item] = BACKING
 	_attached = true
 	_set_root_mode(BACKING)
 	_wanted = 1
@@ -287,7 +290,8 @@ func _reject(problem: String) -> String:
 func _set_root_mode(bits: int) -> void:
 	if not is_instance_valid(_window):
 		return
-	_window.canvas_cull_mask = (_window.canvas_cull_mask & ~RESERVED) | bits
+	if (_window.canvas_cull_mask & RESERVED) != bits:
+		_window.canvas_cull_mask = (_window.canvas_cull_mask & ~RESERVED) | bits
 	_expected_reserved = bits
 
 func _live(id: int) -> bool:
@@ -297,6 +301,9 @@ func _live(id: int) -> bool:
 ## require release/rebind by the page owner, not simply a redraw.
 func invalidate(reason: String = "paint changed") -> void:
 	if not _attached:
+		return
+	if not is_instance_valid(_window) or (_window.canvas_cull_mask & RESERVED) != _expected_reserved:
+		_fallback("Root mask conflict during invalidation")
 		return
 	_wanted += 1
 	_resident = -1
@@ -341,14 +348,16 @@ func _guard() -> String:
 		return "Root/shell projection or settings changed"
 	if _child.size != _extent or _child.find_world_2d() != _world or _child.canvas_cull_mask != BACKING or _child.global_canvas_transform != _projection or _child.canvas_transform != _canvas_transform or _replay.visibility_layer != REPLAY:
 		return "Owned viewport/replay configuration changed"
+	if not _neutral_ancestor(_parent):
+		return "Replay parent no longer neutral"
 	for i in range(_roots.size()):
 		var item := _roots[i]
 		if not is_instance_valid(item) or not item.is_visible_in_tree() or _projection*item.get_global_transform_with_canvas() != _root_projections[i]:
 			return "Source root projection or visibility changed"
 	# Small, fixed membership check, not a per-frame tree walk. Other
 	# property changes are governed by the explicit owner contract.
-	for item in _saved_masks:
-		if not is_instance_valid(item) or item.is_queued_for_deletion() or item.visibility_layer != (BACKING if item in _sources else (1|BACKING)):
+	for item in _owned_masks:
+		if not is_instance_valid(item) or item.is_queued_for_deletion() or item.visibility_layer != int(_owned_masks[item]):
 			return "Owned item mask or membership changed"
 	return ""
 
@@ -437,10 +446,14 @@ func release(reason: String = "native") -> void:
 		if is_instance_valid(item):
 			# Preserve unrelated externally owned bits.
 			item.visibility_layer = (item.visibility_layer & ~(RESERVED|1)) | (int(_saved_masks[item]) & (RESERVED|1))
+	var owned := not _saved_masks.is_empty()
 	_saved_masks.clear()
-	if is_instance_valid(_window) and _window.get_meta(OWNER_META,0) == get_instance_id():
-		_window.canvas_cull_mask = (_window.canvas_cull_mask & ~RESERVED) | (_original_mask & RESERVED)
-		_window.remove_meta(OWNER_META)
+	_owned_masks.clear()
+	if is_instance_valid(_window):
+		if owned or _window.get_meta(OWNER_META,0) == get_instance_id():
+			_window.canvas_cull_mask = (_window.canvas_cull_mask & ~RESERVED) | (_original_mask & RESERVED)
+		if _window.get_meta(OWNER_META,0) == get_instance_id():
+			_window.remove_meta(OWNER_META)
 	_roots.clear()
 	_sources.clear()
 	_ancestors.clear()

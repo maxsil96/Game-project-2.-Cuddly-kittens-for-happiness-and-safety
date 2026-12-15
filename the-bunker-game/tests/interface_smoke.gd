@@ -5782,6 +5782,39 @@ func _test_shared_graphics_comparison() -> void:
 		comms_runner.app.station_session.advance(1.0)
 		check(comms_runner.app.station_session.state.export_state() == comms_runner.baseline and comms_runner.publications == before, "COMMS frozen screening preserves authored state and publications")
 		await process_frame
+	# Real fixture ownership/mask smoke; headless cannot certify pixels or GPU time.
+	var prefix_spec := {"page":"communications","rate":1,"repeat":1,"frozen":true}
+	var prefix_problem := comms_runner.prepare_case(prefix_spec)
+	check(prefix_problem.is_empty(), "Opaque-prefix fixture prepares: " + prefix_problem)
+	if prefix_problem.is_empty():
+		comms_runner.app._communications.select_device("SAT-01")
+		await process_frame
+		await process_frame
+		var pilot := preload("res://tests/comms_backing_pilot.gd").new()
+		var view: Control = comms_runner.app._communications
+		var body: Control = view._body_canvas
+		var original_body_mask: int = body.visibility_layer
+		var original_root_mask: int = root.canvas_cull_mask
+		var installed := pilot.install(comms_runner,comms_runner.app)
+		check(installed.is_empty(), "Opaque-prefix adapter classifies original hierarchy: " + installed)
+		if installed.is_empty():
+			check(body.get_viewport() == root and pilot.child.find_world_2d() == root.find_world_2d(), "Opaque-prefix shares world without reparenting source")
+			pilot.select("O")
+			pilot._pre_draw()
+			check((root.canvas_cull_mask & pilot.BACKING) == 0 and body.is_visible_in_tree(), "Opaque-prefix omission preserves node visibility")
+			pilot.select("A")
+			pilot._pre_draw()
+			check((root.canvas_cull_mask & pilot.BACKING) != 0, "Opaque-prefix native control restores source rendering")
+			var later := Node2D.new()
+			view._traffic_canvas.add_child(later)
+			check(pilot._revalidate_structure().is_empty(), "Opaque-prefix tolerates new later foreground")
+			later.free()
+			var unclassified := Node2D.new()
+			body.add_child(unclassified)
+			check(not pilot._revalidate_structure().is_empty(), "Opaque-prefix rejects unclassified source membership")
+			unclassified.free()
+		pilot.release()
+		check(body.visibility_layer == original_body_mask and root.canvas_cull_mask == original_root_mask and pilot.child == null and pilot.replay == null, "Opaque-prefix teardown restores original ownership and masks")
 	comms_runner.queue_free()
 	await process_frame
 	var network_runner := SharedGraphicsCompare.new()

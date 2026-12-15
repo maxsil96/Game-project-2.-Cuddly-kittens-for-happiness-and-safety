@@ -19,6 +19,7 @@ const COMMS_PRODUCTION_PROTOCOL := "comms-production-screen-v1"
 const REPRESENTATION_PROTOCOL := "comms-representation-v1"
 const REPRESENTATION_ORDER := ["A","F","G","S","S","G","F","A"]
 const BACKING_PROTOCOL := "comms-opaque-prefix-v1"
+const ACTIVE_BACKING_PROTOCOL := "comms-active-prefix-v1"
 const BACKING_ORDER := ["A","O","C","R","R","C","O","A"]
 const REPRESENTATION_PARK_BIT := 1 << 19
 const QUICK_PAGES := ["home", "communications", "logistics_service"]
@@ -100,6 +101,8 @@ var _production_screen := false
 var _production_start: Dictionary = {}
 var _representation_compare := false
 var _backing_compare := false
+var _active_backing_compare := false
+var _active_backing
 var _backing
 var _representation_active := false
 var _representation_cancelled := false
@@ -369,11 +372,12 @@ func _ready() -> void:
 		_shared_tier = "comms"
 	_representation_compare = OS.get_cmdline_user_args().has("--representation-compare")
 	_backing_compare = OS.get_cmdline_user_args().has("--backing-compare")
-	if _backing_compare and _representation_compare:
+	_active_backing_compare = OS.get_cmdline_user_args().has("--active-backing-compare")
+	if int(_backing_compare)+int(_representation_compare)+int(_active_backing_compare) > 1:
 		push_error("Choose one research comparison")
 		get_tree().quit(2)
 		return
-	_production_screen = _representation_compare or _backing_compare or OS.get_cmdline_user_args().has("--production-screening")
+	_production_screen = _representation_compare or _backing_compare or _active_backing_compare or OS.get_cmdline_user_args().has("--production-screening")
 	if _production_screen and (_shared_tier != "comms" or comms_static_compare or sat_compact_compare or data_bake_compare):
 		push_error("Production screening requires the ordinary COMMS tier")
 		get_tree().quit(2)
@@ -520,6 +524,9 @@ func _ready() -> void:
 		_show_result("Uncapped / VSync OFF could not be established. Run as a standalone window.")
 		return
 	_start_us = Time.get_ticks_usec()
+	if _active_backing_compare:
+		await _run_active_backing_compare()
+		return
 	if _backing_compare:
 		await _run_backing_compare()
 		return
@@ -1058,6 +1065,28 @@ func _run_backing_compare() -> void:
 		_finish("Native prefix teardown did not restore original frame")
 		return
 	_finish("")
+
+func _run_active_backing_compare() -> void:
+	_representation_active = true
+	environment["protocol"] = ACTIVE_BACKING_PROTOCOL
+	environment.fixture["scenario"] = "Controlled real publication pacing: A/C/C/A idle, dual radio 1x and 5x; reversed workload order on repeat"
+	environment.fixture["case_count"] = 12
+	environment.fixture["sample_us"] = 5000000
+	environment.fixture["warmup_us"] = 500000
+	environment.fixture.erase("home_sample_us")
+	environment["timing_note"] = "Actual station advance and query commands timed at fixed one-second simulated increments, wall-paced 1x/5x; automatic physics disabled for exact matching. No screenshots in timed blocks. Separate navigation and pointer parity checks."
+	if get_window().size != Vector2i(1366,768) or app.preferences.palette != "amber" or RenderingServer.get_current_rendering_driver_name() != "opengl3_angle" or get_window().mode not in [Window.MODE_FULLSCREEN,Window.MODE_EXCLUSIVE_FULLSCREEN]:
+		_finish("Active prefix test requires standalone laptop ANGLE, native fullscreen 1366x768 and amber")
+		return
+	var adapter: Script = load("res://tests/comms_backing_active.gd")
+	if adapter == null:
+		_finish("Active prefix diagnostic missing")
+		return
+	_active_backing = adapter.new(self)
+	var problem: String = await _active_backing.run()
+	environment["active_navigation"] = _active_backing.navigation
+	environment["active_parity"] = _active_backing.receipts
+	_finish(problem)
 
 func _compact_frame(frames: int) -> Image:
 	for i in range(frames):
@@ -1744,6 +1773,8 @@ func _set_viewport_timing(enabled: bool) -> void:
 
 func _exit_tree() -> void:
 	_set_viewport_timing(false)
+	if _active_backing != null:
+		_active_backing.release()
 
 func _sample_viewport_cpu() -> void:
 	if not _timing_viewport.is_valid():
@@ -2060,10 +2091,13 @@ func _end_network_capture() -> Dictionary:
 	return result
 
 func _finish(reason: String) -> void:
+	if _active_backing != null:
+		_active_backing.release()
+		_active_backing = null
 	if _backing != null:
 		_backing.release()
 		_backing = null
-	if _backing_compare or _representation_compare:
+	if _backing_compare or _representation_compare or _active_backing_compare:
 		_representation_release()
 	if _network_capture != null:
 		_end_network_capture()

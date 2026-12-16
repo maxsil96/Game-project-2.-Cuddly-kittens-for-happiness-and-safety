@@ -7792,7 +7792,7 @@ func _test_alert_instruments() -> void:
 	app._dispatch(9)
 	check(app.page == "home", "ALERTS BACK always returns to MAIN")
 	app._dispatch(1)
-	app._dispatch(9)
+	_click_balance(app)
 	check(app._diagnostics_page.position() == position, "Explicit diagnostics revisit preserves reading position")
 	app._dispatch(9)
 	var hit: Rect2 = bar._hits[0].rect

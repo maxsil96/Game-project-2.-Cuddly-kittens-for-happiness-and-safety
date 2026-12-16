@@ -92,6 +92,14 @@ func _run() -> void:
 		var first: Dictionary = production_plan[i]
 		var last: Dictionary = production_plan[production_plan.size()-1-i]
 		check(first.mode == last.mode and first.rate == last.rate and first.workload == last.workload and first.repeat == 1 and last.repeat == 2, "Production backing plan reverses matched treatments")
+	# Retained reports use their measured fixture and whole/root/child counters,
+	# not the historical shared-shell duration/draw/primitive template.
+	var bank_summary := ProfileReport.summary({"mode":"shared_graphics_compare","protocol":"comms-retained-bank-policy-v1",
+		"fixture":{"case_count":8,"warmup_us":0,"sample_us":5000000},
+		"comparisons":[{"page":"communications","workload":"traffic1","treatment":"D","backing_mode":"C","repeat":1,"frozen":false,"mean_fps":42.0,
+			"p50_us":20000,"p95_us":30000,"p99_us":60000,"max_gap_us":100000,"advanced_seconds":5,"publications":9,"canvas_samples":1,
+			"root_draws_mean":276.0,"child_draws_mean":0.0,"whole_draws_mean":276.0}]})
+	check(bank_summary.contains("8 planned cases; 0.0 s warmup / 5.0 s sample") and bank_summary.contains("communications/traffic1/D") and bank_summary.contains("276.0 / 0.0 / 276.0") and not bank_summary.contains("10 s measurement"), "Retained TXT reports actual fixture, treatment and sampled draws")
 	check(SatCompactBakeDiagnostic.CONTEXTS.size() == 6, "SAT compact generation and verification diagnostic compiles with six real contexts")
 	check(SatStaticBakeDiagnostic.CONTEXTS.size() == 6 and SatStaticProfile.ROLES.size() == 7 and SatStaticProfile.GROUPS.size() == 3, "SAT static generation and verification compile; seven regions and three independent native owners")
 	var detail_regions := 0

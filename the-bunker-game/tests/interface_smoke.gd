@@ -1093,7 +1093,7 @@ func _run() -> void:
 	var reserve_row: Dictionary = app._power_management._field_rows[0]
 	app._power_management._drag_start(0)
 	reserve_row.slider.value = 17.0
-	check(app.station_session.state.electrical.readings().banks[0].reserve_pct == 0.0, "Slider preview nonmutating")
+	check(app.station_session.state.electrical.readings().banks[0].reserve_pct == 1.0, "Slider preview preserves committed reserve")
 	check(is_equal_approx(app._power_management._policy_meter.reserve, 0.17), "Reserve meter previews slider")
 	app._refresh_overview()
 	check(is_equal_approx(app._power_management._policy_meter.reserve, 0.17), "Mixed slider and toggle rows refresh during drag")
@@ -6735,28 +6735,24 @@ func _click_schematic(schematic: Control, point: Vector2, double_click: bool = f
 	schematic._gui_input(event)
 
 func _click_balance(app: Control) -> void:
-	var header: Control = app._balance_header
 	var event := InputEventMouseButton.new()
 	event.button_index = MOUSE_BUTTON_LEFT
-	event.position = ElectricalOverview.diagnostic_rect(header.size.x).get_center() * ElectricalOverview.header_scale(header.size.x)
 	event.pressed = true
-	header.gui_input.emit(event)
-	event.pressed = false
-	header.gui_input.emit(event)
-
-# The root Electrical overview owns its diagnostics hit region on the schematic.
-# Detail instruments use _balance_header; MAIN -> ELECTRICAL does not create one.
-func _click_electrical_diagnostics(app: Control) -> void:
-	var schematic: Control = app._electrical_overview
-	if not is_instance_valid(schematic):
+	# Detail instruments expose the shared annunciator as a separate header.
+	# The root Electrical overview owns the same hit region on its schematic.
+	if is_instance_valid(app._balance_header):
+		var header: Control = app._balance_header
+		event.position = ElectricalOverview.diagnostic_rect(header.size.x).get_center() * ElectricalOverview.header_scale(header.size.x)
+		header.gui_input.emit(event)
+		event.pressed = false
+		header.gui_input.emit(event)
 		return
-	var event := InputEventMouseButton.new()
-	event.button_index = MOUSE_BUTTON_LEFT
-	event.position = ElectricalOverview.diagnostic_rect(schematic.size.x).get_center() * ElectricalOverview.header_scale(schematic.size.x)
-	event.pressed = true
-	schematic._gui_input(event)
-	event.pressed = false
-	schematic._gui_input(event)
+	if is_instance_valid(app._electrical_overview):
+		var schematic: Control = app._electrical_overview
+		event.position = ElectricalOverview.diagnostic_rect(schematic.size.x).get_center() * ElectricalOverview.header_scale(schematic.size.x)
+		schematic._gui_input(event)
+		event.pressed = false
+		schematic._gui_input(event)
 
 # Exercise the actual shared container geometry independently of the headless
 # window size. The two logical aspect ratios cover all three target displays.
@@ -7813,14 +7809,18 @@ func _test_alert_instruments() -> void:
 	app._dispatch(9)
 	check(app.page == "home" and state.electrical.readings() == power_before, "Parent navigation does not issue equipment command")
 	app._dispatch(1)
-	_click_electrical_diagnostics(app)
+	app._dispatch(1) # The active subsystem shortcut returns a remembered child to its overview.
+	check(app.page == "electrical", "ELECTRICAL shortcut returns to its overview")
+	_click_balance(app)
 	var position: Dictionary = app._diagnostics_page.position()
 	bar.open_requested.emit("")
 	check(app.page == "alerts", "Persistent bar opens over diagnostics")
 	app._dispatch(9)
 	check(app.page == "home", "ALERTS BACK always returns to MAIN")
 	app._dispatch(1)
-	_click_electrical_diagnostics(app)
+	app._dispatch(1) # Resolve any remembered child before testing the overview annunciator.
+	check(app.page == "electrical", "ELECTRICAL shortcut restores its overview after ALERTS")
+	_click_balance(app)
 	check(app._diagnostics_page.position() == position, "Explicit diagnostics revisit preserves reading position")
 	app._dispatch(9)
 	var hit: Rect2 = bar._hits[0].rect

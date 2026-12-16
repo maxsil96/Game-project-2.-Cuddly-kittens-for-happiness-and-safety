@@ -710,19 +710,19 @@ func _cancel_back_preview() -> bool:
 	if page == "data_software" and is_instance_valid(_archive_page) and _archive_page._software.confirming():
 		_archive_page._software.cancel_confirmation()
 		return true
-	if is_instance_valid(_distribution) and _distribution.assigning:
+	if page == "distribution" and is_instance_valid(_distribution) and _distribution.assigning:
 		_distribution.set_assigning(false)
 		return true
-	if is_instance_valid(_auxiliary_page) and not _auxiliary_page._pending_route.is_empty():
+	if page == "auxiliary" and is_instance_valid(_auxiliary_page) and not _auxiliary_page._pending_route.is_empty():
 		_auxiliary_page._cancel_preview()
 		return true
-	if is_instance_valid(_hf_link) and _hf_link.cancel_preview():
+	if page in ["hf_link", "vhf_link"] and is_instance_valid(_hf_link) and _hf_link.cancel_preview():
 		return true
-	if is_instance_valid(_satellite) and _satellite.cancel_preview():
+	if page == "satellite" and is_instance_valid(_satellite) and _satellite.cancel_preview():
 		return true
-	if is_instance_valid(_satellite_data) and _satellite_data.cancel_preview():
+	if page == "satellite_data" and is_instance_valid(_satellite_data) and _satellite_data.cancel_preview():
 		return true
-	if is_instance_valid(_communications) and _communications is CommunicationsOverview:
+	if page == "communications" and is_instance_valid(_communications) and _communications is CommunicationsOverview:
 		var overview := _communications as CommunicationsOverview
 		if not overview._assignment.is_empty():
 			overview._cancel_assignment()

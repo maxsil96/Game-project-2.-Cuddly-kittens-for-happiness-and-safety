@@ -6967,7 +6967,7 @@ func _test_configuration_layout() -> void:
 	shell.time_status.show()
 	shell.status.text = "PREFERENCES SAVED"
 	shell.station_clock.set_datetime({"year": 2042, "month": 6, "day": 21, "hour": 12, "minute": 34, "second": 56})
-	var captions: Array[String] = ["MAIN", "ELECTRICAL", "COMMS", "", "LOGISTICS", "DATA", "CONFIG", "BACK", "", ""]
+	var captions: Array[String] = ["MAIN", "ELECTRICAL", "COMMS", "TECHNICAL", "LOGISTICS", "DATA", "TACTICAL", "CONFIG", "NETWORK", "BACK"]
 	for viewport_size in [Vector2(1024, 600), Vector2(1366.0 * 600.0 / 768.0, 600), Vector2(2560.0 * 600.0 / 1440.0, 600)]:
 		shell.size = viewport_size
 		for palette in Palettes.IDS:

@@ -190,6 +190,8 @@ func _run() -> void:
 		check(Keys.slot_for(native[slot], true) == slot, "Native mapping in compatibility mode")
 		check(Keys.slot_for(regular[slot], true) == slot, "Regular mapping")
 		check(Keys.slot_for(regular[slot], false) == -1, "Regular alias disabled")
+		check(Keys.caption_for(slot, true) == regular[slot] as Key, "Alias caption follows enabled preference")
+		check(Keys.caption_for(slot, false) == native[slot] as Key, "Native caption follows disabled preference")
 	check(Keys.slot_for(KEY_A, true) == -1, "Unrelated key")
 	var path := "user://interface_test_%d.cfg" % OS.get_process_id()
 	var prefs = Preferences.new(path)
@@ -417,6 +419,7 @@ func _run() -> void:
 	check(app.preferences.resolution_index == 1, "Cycle resolution through dispatch")
 	check(_press_config_button(app, "DISABLED"), "Direct keyboard alias control")
 	check(not app.preferences.keyboard_compatibility, "Toggle keyboard through dispatch")
+	check(app.shell.buttons[0].key_hint == "F15" and app.shell.buttons[7].key_hint == "F24" and app.shell.buttons[8].key_hint == "F23" and app.shell.buttons[9].key_hint == "F22", "Disabled aliases display native key hints without changing the slots")
 	var disabled_network_alias := InputEventKey.new()
 	disabled_network_alias.keycode = KEY_F9
 	disabled_network_alias.pressed = true
@@ -7743,7 +7746,7 @@ func _test_alert_instruments() -> void:
 	state.alerts = Alerts.new()
 	app._refresh_overview()
 	check(bar._items.is_empty(), "Empty synthetic fixture")
-	check(app.shell.buttons[5].command == "DATA" and app.shell.buttons[4].command == "LOGISTICS" and app.shell.buttons[3].disabled, "MAIN contextual logistics and DATA shortcuts")
+	check(app.shell.buttons[5].command == "DATA" and app.shell.buttons[4].command == "LOGISTICS" and not app.shell.buttons[3].disabled and not app.shell.buttons[6].disabled, "MAIN fixed subsystem shortcuts include live TECHNICAL and TACTICAL placeholders")
 	var empty_link: Rect2 = bar._hits[-1].rect
 	await process_frame
 	await process_frame

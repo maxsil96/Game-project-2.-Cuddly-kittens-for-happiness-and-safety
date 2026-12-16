@@ -3089,7 +3089,9 @@ func _update_network_slots() -> void:
 	_configure_side_slots(captions)
 
 func _cancel_network_preview() -> bool:
-	if page != "network" or not is_instance_valid(_network):
+	# During explicit navigation, page may already contain the destination;
+	# the outgoing map is still alive until _render_page detaches it.
+	if not is_instance_valid(_network):
 		return false
 	# Refresh the exact command descriptor before dispatch so the same
 	# validation/identity rules apply as they do to a visible map command.

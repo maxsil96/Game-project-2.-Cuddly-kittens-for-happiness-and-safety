@@ -50,7 +50,7 @@ func _ready() -> void:
 	_shell = Shell.new()
 	_layout_view.add_child(_shell)
 	_shell.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
-	_shell.configure_slots(["MAIN","ELECTRICAL","COMMS","LOGISTICS","SERVICE","DATA","CONFIG","BACK","NEXT","DIAG"],true,0)
+	_shell.configure_slots(["MAIN","ELECTRICAL","COMMS","TECHNICAL","LOGISTICS","DATA","TACTICAL","CONFIG","NETWORK","BACK"],true,0)
 	_shell.configure_time_rate("TIME / 1X",1,true)
 	_shell.set_fps_overlay_enabled(true)
 	_capture_view = SubViewport.new()

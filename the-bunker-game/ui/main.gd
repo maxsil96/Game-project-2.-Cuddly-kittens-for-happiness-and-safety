@@ -110,7 +110,7 @@ var _control_selection := ""
 var _control_commands: Dictionary = {}
 # Instrument ownership, not visit history. Feeder detail shares the
 # distribution page script but has the selector as its immediate parent.
-const PARENTS := {"logistics": "home", "logistics_warehouse": "logistics", "logistics_reclamation": "logistics", "logistics_service": "logistics", "logistics_diagnostics": "logistics_service", "logistics_schedule": "logistics_service", "data": "home", "data_record": "data", "data_software": "data", "alerts": "home", "settings": "home", "electrical": "home",
+const PARENTS := {"logistics": "home", "logistics_warehouse": "logistics", "logistics_reclamation": "logistics", "logistics_service": "logistics", "logistics_diagnostics": "logistics_service", "logistics_schedule": "logistics_service", "data": "home", "data_record": "data", "data_software": "data", "alerts": "home", "settings": "home", "technical": "home", "tactical": "home", "electrical": "home",
 	"communications": "home", "equipment": "communications", "diagnostics": "electrical", "auxiliary": "electrical",
 	"power_management": "electrical", "electrical_control": "electrical",
 	"distribution": "electrical", "hf_link": "communications", "vhf_link": "communications",
@@ -119,9 +119,9 @@ var page := "home"
 var _notice := ""
 var _resolution_notice := ""
 var _resolution_generation := 0
-# Bottom slots are permanent subsystem shortcuts; only the right rail is contextual.
-const SUBSYSTEM_PAGES := ["home", "electrical", "communications", "", "logistics", "data", "settings"]
-const SUBSYSTEM_CAPTIONS := ["MAIN", "ELECTRICAL", "COMMS", "", "LOGISTICS", "DATA", "CONFIG"]
+# Seven fixed subsystem shortcuts; the side rail is global navigation, never page commands.
+const SUBSYSTEM_PAGES := ["home", "electrical", "communications", "technical", "logistics", "data", "tactical"]
+const SUBSYSTEM_CAPTIONS := ["MAIN", "ELECTRICAL", "COMMS", "TECHNICAL", "LOGISTICS", "DATA", "TACTICAL"]
 var _side_actions: Array[String] = []
 var _side_captions: Array[String] = ["", "", "", "", "", "", "", "", "", ""]
 var _rendered_page := ""
@@ -313,19 +313,19 @@ func _input(event: InputEvent) -> void:
 		get_viewport().set_input_as_handled()
 		if event is InputEventKey and event.pressed and not event.echo:
 			var code: Key = event.keycode if event.keycode != KEY_NONE else event.physical_keycode
-			if code == KEY_ESCAPE or Keys.slot_for(code, preferences.keyboard_compatibility) == 7:
+			if code == KEY_ESCAPE or Keys.slot_for(code, preferences.keyboard_compatibility) == 9:
 				_finish_graphics_isolation("CANCELLED")
 		elif event is InputEventMouseButton and event.pressed and event.button_index == MOUSE_BUTTON_RIGHT:
 			_finish_graphics_isolation("CANCELLED")
 		return
-	# Right-click is a pointer alias for the contextual top-right softkey.
+	# Right-click is an alternate input for the fixed F10 / BACK function.
 	# Consume both edges before GUI controls receive them; dispatch only on press.
 	if event is InputEventMouseButton and event.button_index == MOUSE_BUTTON_RIGHT:
 		get_viewport().set_input_as_handled()
 		if event.pressed and is_instance_valid(shell):
-			var back := shell.buttons[7]
-			if not back.disabled and back.command in ["BACK", "CANCEL"]:
-				_dispatch(7)
+			var back := shell.buttons[9]
+			if not back.disabled and back.command == "BACK":
+				_dispatch(9)
 		return
 	if not event is InputEventKey:
 		return
@@ -462,6 +462,8 @@ func _report_baked_switch(generation: int) -> void:
 	_update_status()
 
 func _subsystem_for(instrument: String) -> String:
+	if instrument == "settings":
+		return "settings"
 	while PARENTS.has(instrument) and PARENTS[instrument] != "home":
 		instrument = PARENTS[instrument]
 	return instrument if instrument == "alerts" or (instrument in SUBSYSTEM_PAGES and not instrument.is_empty()) else "home"
@@ -471,12 +473,18 @@ func _configure_side_slots(captions: Array[String]) -> void:
 	var displayed := _side_captions.duplicate()
 	for slot in range(7):
 		displayed[slot] = SUBSYSTEM_CAPTIONS[slot]
+	displayed[7] = "CONFIG"
+	displayed[8] = "NETWORK"
+	displayed[9] = "BACK"
 	_sync_softkey_bindings()
-	shell.configure_slots(displayed, preferences.keyboard_compatibility, SUBSYSTEM_PAGES.find(_subsystem_for(page)))
+	var active_slot := 7 if page == "settings" else SUBSYSTEM_PAGES.find(_subsystem_for(page))
+	shell.configure_slots(displayed, preferences.keyboard_compatibility, active_slot)
+	# Keep the root key visibly identified as BACK but inert when no parent exists.
+	shell.buttons[9].disabled = PARENTS.get(page, "").is_empty()
 	_update_data_indicator()
 
-# Physical bottom keys never consult a page command. Side bindings retain
-# exact command/target identity across independent telemetry refreshes.
+# Bottom slots always navigate to their subsystem. Side slots always retain
+# the same global command identity, regardless of instrument-local legacy hints.
 func _sync_softkey_bindings() -> void:
 	for slot in range(10):
 		var binding: Array = []
@@ -485,9 +493,10 @@ func _sync_softkey_bindings() -> void:
 			if not destination.is_empty():
 				binding = ["subsystem", destination]
 		else:
-			var action := _side_actions[slot]
-			if not action.is_empty() and not _side_captions[slot].is_empty():
-				binding = [page, action, _side_captions[slot], _command_context(slot, action)]
+			match slot:
+				7: binding = ["navigation", "config"]
+				8: binding = ["navigation", "network"]
+				9: binding = ["navigation", "back", page]
 		shell.buttons[slot].set_command_binding(binding)
 
 # Local controls may share command descriptors with the right rail. Only
@@ -583,7 +592,7 @@ func _remember_workspace() -> void:
 func _switch_subsystem(destination: String) -> void:
 	if _profile_benchmark.running:
 		return
-	if destination.is_empty() or destination not in SUBSYSTEM_PAGES:
+	if destination.is_empty() or (destination not in SUBSYSTEM_PAGES and destination != "settings"):
 		return
 	var current := _subsystem_for(page)
 	if current == destination and page == destination:
@@ -639,7 +648,7 @@ func _switch_subsystem(destination: String) -> void:
 
 func _dispatch(slot: int) -> void:
 	if _graphics_isolation != null:
-		if slot == 7:
+		if slot == 9:
 			_finish_graphics_isolation("CANCELLED")
 		return
 	if slot < 0 or slot >= 10:
@@ -650,91 +659,79 @@ func _dispatch(slot: int) -> void:
 			_switch_subsystem(destination)
 			shell.flash(slot)
 		return
-	_dispatch_side(slot)
-
-func _dispatch_side(slot: int) -> void:
-	if slot < 7 or slot >= 10:
-		return
-	if page == "settings" and _profiler_open:
-		if slot == 7:
-			_profiler_action("back", null)
-		return
-	if slot < 0 or slot >= _side_actions.size() or _side_actions[slot].is_empty():
-		return
-	var action := _side_actions[slot]
-	# All three input routes use the same cancellation and parent navigation.
-	if slot == 7 and shell.buttons[7].command in ["BACK", "CANCEL"]:
-		if _cancel_active_drag():
-			shell.flash(slot)
-			return
-		if shell.buttons[7].command == "BACK":
-			if _maintenance_mode and _maintenance_available():
-				if bool(_maintenance_instrument.call("close_maintenance_popup")):
-					shell.flash(slot)
-					return
-				if page in SUBSYSTEM_PAGES:
-					_set_maintenance_mode(false)
-					shell.flash(slot)
-					return
-			_navigate_parent()
-			shell.flash(slot)
-			return
-		# CANCEL remains a page-owned operation (assignment or route preview).
-	if action == "network_command":
-		_dispatch_network(slot)
-		shell.flash(slot)
-		return
-	if action == "satellite_data_command":
-		_dispatch_satellite_data(slot)
-		shell.flash(slot)
-		return
-	if action == "satellite_command":
-		_dispatch_satellite(slot)
-		shell.flash(slot)
-		return
-	if action == "hf_command":
-		_dispatch_hf(slot)
-		shell.flash(slot)
-		return
-	if action == "communications_command":
-		_dispatch_communications(slot)
-		shell.flash(slot)
-		return
-	if action == "distribution_command":
-		_dispatch_distribution(slot)
-		shell.flash(slot)
-		return
-	if action == "aux_command":
-		if is_instance_valid(_auxiliary_page) and _aux_commands.has(slot):
-			_auxiliary_page.execute_slot(slot)
-		shell.flash(slot)
-		return
-	if action == "power_command":
-		_dispatch_power_management(slot)
-		shell.flash(slot)
-		return
-	if action == "control":
-		_dispatch_electrical_control(slot)
-		shell.flash(slot)
-		return
-	match action:
-		"settings":
+	match slot:
+		7:
 			_switch_subsystem("settings")
-		"auxiliary":
-			page = "auxiliary"
-			_render()
-		"diagnostics":
-			_open_diagnostics()
-		"cancel_quit":
-			_cancel_quit()
-		"cancel_session":
-			_cancel_session()
-		"close_debug":
-			_close_debug_view()
-		"data_cancel":
-			if page == "data_software" and is_instance_valid(_archive_page):
-				_archive_page._software.cancel_confirmation()
+		8:
+			_open_network_map()
+		9:
+			_dispatch_back()
 	shell.flash(slot)
+
+func _open_network_map() -> void:
+	if _profile_benchmark.running or page == "network":
+		return
+	# This is an explicit NETWORK destination, not a return-to-COMMS action.
+	# Rendering remembers the prior workspace, then records NETWORK as the
+	# current COMMS workspace without introducing a navigation history stack.
+	page = "network"
+	_render()
+	_remember_workspace()
+
+func _dispatch_back() -> void:
+	if _cancel_active_drag() or _cancel_back_preview():
+		return
+	if _maintenance_mode and _maintenance_available():
+		if bool(_maintenance_instrument.call("close_maintenance_popup")):
+			return
+		if page in SUBSYSTEM_PAGES or page == "settings":
+			_set_maintenance_mode(false)
+			return
+	_navigate_parent()
+
+func _cancel_back_preview() -> bool:
+	# NETWORK construction and target-choice previews have their own
+	# validated CANCEL command; keep them on the map for the first BACK.
+	if page == "network" and _cancel_network_preview():
+		return true
+	# Configuration overlays own their own in-place cancellation.
+	if page == "settings":
+		if _profiler_open:
+			_profiler_action("back", null)
+			return true
+		if _quit_confirmation:
+			_cancel_quit()
+			return true
+		if _session_view_open:
+			_cancel_session()
+			return true
+		if _debug_view_open:
+			_close_debug_view()
+			return true
+	if page == "data_software" and is_instance_valid(_archive_page) and _archive_page._software.confirming():
+		_archive_page._software.cancel_confirmation()
+		return true
+	if page == "distribution" and is_instance_valid(_distribution) and _distribution.assigning:
+		_distribution.set_assigning(false)
+		return true
+	if page == "auxiliary" and is_instance_valid(_auxiliary_page) and not _auxiliary_page._pending_route.is_empty():
+		_auxiliary_page._cancel_preview()
+		return true
+	if page in ["hf_link", "vhf_link"] and is_instance_valid(_hf_link) and _hf_link.cancel_preview():
+		return true
+	if page == "satellite" and is_instance_valid(_satellite) and _satellite.cancel_preview():
+		return true
+	if page == "satellite_data" and is_instance_valid(_satellite_data) and _satellite_data.cancel_preview():
+		return true
+	if page == "communications" and is_instance_valid(_communications) and _communications is CommunicationsOverview:
+		var overview := _communications as CommunicationsOverview
+		if not overview._assignment.is_empty():
+			overview._cancel_assignment()
+			return true
+		if not overview._choice_source.is_empty():
+			overview._cancel_choice()
+			return true
+	return false
 
 func _save_and_render() -> void:
 	var error: Error = preferences.save_settings()
@@ -1069,6 +1066,8 @@ func _render_page() -> void:
 		_network.upload_provider = station_session.weather_upload_preview
 		_network.command_requested.connect(_dispatch_network_pointer.bind(_network))
 		_network.open_requested.connect(_open_remote_node.bind(_network))
+		# Establish the fixed side rail even when NETWORK is entered directly.
+		_update_network_slots()
 		_refresh_overview()
 		_update_status()
 		return
@@ -1107,7 +1106,7 @@ func _render_page() -> void:
 		map_back.text = "RETURN TO NETWORK"
 		map_back.focus_mode = Control.FOCUS_NONE
 		map_back.add_theme_font_size_override("font_size", 11)
-		map_back.pressed.connect(_dispatch_side.bind(7))
+		map_back.pressed.connect(_open_network_map)
 		context.add_child(map_back)
 		_remote_node = RemoteNodePage.new(preferences.palette, _remote_target, _remote_positions.get(_remote_target, {}))
 		_remote_node.size_flags_vertical = Control.SIZE_EXPAND_FILL
@@ -1217,6 +1216,10 @@ func _render_page() -> void:
 		_update_control_slots()
 		_update_status()
 		return
+	elif page in ["technical", "tactical"]:
+		# Reserved top-level workspaces. Their slot is live and navigable, but
+		# no instrument or gameplay is assigned until the owner defines one.
+		pass
 	else:
 		_overview = Overview.new(preferences.palette)
 		_overview.size_flags_vertical = Control.SIZE_EXPAND_FILL
@@ -1506,6 +1509,7 @@ func _cancel_active_drag() -> bool:
 # Unlike BACK/CANCEL, an explicit navigation still completes on this activation.
 func _cancel_navigation_previews() -> void:
 	_cancel_active_drag()
+	_cancel_network_preview()
 	if is_instance_valid(_distribution) and _distribution.assigning:
 		_distribution.set_assigning(false)
 	if is_instance_valid(_auxiliary_page) and not _auxiliary_page._pending_route.is_empty():
@@ -3084,6 +3088,22 @@ func _update_network_slots() -> void:
 	if not commands.has(7):
 		_bind(captions,7,"BACK","communications")
 	_configure_side_slots(captions)
+
+func _cancel_network_preview() -> bool:
+	# During explicit navigation, page may already contain the destination;
+	# the outgoing map is still alive until _render_page detaches it.
+	if not is_instance_valid(_network):
+		return false
+	# Refresh the exact command descriptor before dispatch so the same
+	# validation/identity rules apply as they do to a visible map command.
+	_update_network_slots()
+	if not _network_commands.has(7):
+		return false
+	var action: String = _network_commands[7].get("action", "")
+	if action not in ["clear", "clear_choice", "cancel_upload"]:
+		return false
+	_dispatch_network(7)
+	return true
 
 func _dispatch_network_pointer(slot: int, source: NetworkPage) -> void:
 	if page == "network" and source == _network and is_instance_valid(source):

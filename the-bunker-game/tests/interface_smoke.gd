@@ -1863,7 +1863,7 @@ func _run() -> void:
 	app._distribution.set_assigning(true)
 	check(app._distribution.assigning and not app._distribution.command_slots().has(0), "Assignment mode excludes current feeder")
 	var before_cancel: Dictionary = model.readings()
-	check(app.shell.buttons[9].command == "BACK", "Contextual CANCEL displayed")
+	check(app.shell.buttons[9].command == "BACK", "Fixed BACK caption displayed during assignment")
 	_right_button(true, Vector2(300, 200))
 	check(app.page == "distribution" and not app._distribution.assigning and app._distribution.feeder_id == "FDR-01" and app._distribution.selected_id == "TEST-C", "Right press cancels assignment and preserves selection")
 	_right_button(false, Vector2(300, 200))

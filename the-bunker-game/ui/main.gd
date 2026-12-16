@@ -689,6 +689,10 @@ func _dispatch_back() -> void:
 	_navigate_parent()
 
 func _cancel_back_preview() -> bool:
+	# NETWORK construction and target-choice previews have their own
+	# validated CANCEL command; keep them on the map for the first BACK.
+	if _cancel_network_preview():
+		return true
 	# Configuration overlays own their own in-place cancellation.
 	if page == "settings":
 		if _profiler_open:
@@ -1061,6 +1065,8 @@ func _render_page() -> void:
 		_network.upload_provider = station_session.weather_upload_preview
 		_network.command_requested.connect(_dispatch_network_pointer.bind(_network))
 		_network.open_requested.connect(_open_remote_node.bind(_network))
+		# Establish the fixed side rail even when NETWORK is entered directly.
+		_update_network_slots()
 		_refresh_overview()
 		_update_status()
 		return
@@ -1502,6 +1508,7 @@ func _cancel_active_drag() -> bool:
 # Unlike BACK/CANCEL, an explicit navigation still completes on this activation.
 func _cancel_navigation_previews() -> void:
 	_cancel_active_drag()
+	_cancel_network_preview()
 	if is_instance_valid(_distribution) and _distribution.assigning:
 		_distribution.set_assigning(false)
 	if is_instance_valid(_auxiliary_page) and not _auxiliary_page._pending_route.is_empty():
@@ -3080,6 +3087,19 @@ func _update_network_slots() -> void:
 	if not commands.has(7):
 		_bind(captions,7,"BACK","communications")
 	_configure_side_slots(captions)
+
+func _cancel_network_preview() -> bool:
+	if page != "network" or not is_instance_valid(_network):
+		return false
+	var commands := _network.command_slots()
+	if not commands.has(7):
+		return false
+	var action: String = commands[7].get("action", "")
+	if action not in ["clear", "clear_choice", "cancel_upload"]:
+		return false
+	# Reuse the same validated network command path as the former page key.
+	_dispatch_network(7)
+	return true
 
 func _dispatch_network_pointer(slot: int, source: NetworkPage) -> void:
 	if page == "network" and source == _network and is_instance_valid(source):

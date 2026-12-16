@@ -323,9 +323,10 @@ func _run() -> void:
 		check(app.shell.buttons[slot].vertical == (slot >= 7), "Softkey orientation")
 		check(app.shell.buttons[slot].key_hint == Keys.caption_for(slot, true), "Softkey hint")
 		check(app.shell.buttons[slot].tooltip_text.is_empty(), "Shared softkey has no floating tooltip")
-	check(app.shell.buttons[3].disabled and not app.shell.buttons[1].disabled and not app.shell.buttons[0].disabled and not app.shell.buttons[6].disabled, "Inactive and active subsystem tiles")
-	check(app.shell.buttons[0].command == "MAIN" and app.shell.buttons[1].command == "ELECTRICAL", "Fixed subsystem captions")
-	check(app.shell.buttons[6].command == "CONFIG", "Command caption")
+	check(not app.shell.buttons[3].disabled and not app.shell.buttons[6].disabled and not app.shell.buttons[1].disabled and not app.shell.buttons[0].disabled, "All subsystem destinations enabled")
+	check(app.shell.buttons[0].command == "MAIN" and app.shell.buttons[1].command == "ELECTRICAL" and app.shell.buttons[2].command == "COMMS" and app.shell.buttons[3].command == "TECHNICAL" and app.shell.buttons[4].command == "LOGISTICS" and app.shell.buttons[5].command == "DATA" and app.shell.buttons[6].command == "TACTICAL", "Fixed bottom subsystem captions")
+	check(app.shell.buttons[7].command == "CONFIG" and app.shell.buttons[8].command == "NETWORK" and app.shell.buttons[9].command == "BACK" and app.shell.buttons[9].disabled, "Fixed side navigation captions")
+	check(app.shell.buttons[0].key_hint == "F1" and app.shell.buttons[7].key_hint == "F8" and app.shell.buttons[8].key_hint == "F9" and app.shell.buttons[9].key_hint == "F10", "Keyboard aliases are displayed when enabled")
 	app.station_session.set_physics_process(false)
 	check(is_equal_approx(app.station_session.state.electrical.readings().demand_kw, 122.0), "New game heater and docked charging demand")
 	for unit in app.station_session.state.communications.readings():

@@ -398,7 +398,7 @@ func _run() -> void:
 	app.station_session.advance(1.0)
 	check(app._overview._clock.text != previous_clock, "Clock updates without rebuilding page")
 	_tap_button_signals(app.shell.buttons[7])
-	check(app.page == "settings", "Pointer CONFIG side-key dispatch")
+	check(app.page == "settings" and app.shell.buttons[7].subsystem_active, "Pointer CONFIG side-key dispatch and active key state")
 	var before_settings: int = app.station_session.state.elapsed_seconds()
 	var stored_before_settings: float = app.station_session.state.electrical.readings().banks[0].stored_kwh
 	app.station_session.advance(60.0)
@@ -2951,7 +2951,7 @@ func _test_subsystem_navigation() -> void:
 	check(app.page == "home", "Hierarchical BACK in subsystem mode")
 	check(app.station_session.state.electrical.readings() == before, "Navigation and selection changes issue no electrical command")
 	app._dispatch(7)
-	check(app.page == "settings" and app.shell.buttons[7].command == "CONFIG", "CONFIG global entry")
+	check(app.page == "settings" and app.shell.buttons[7].command == "CONFIG" and app.shell.buttons[7].subsystem_active, "CONFIG global entry and active side-key state")
 	var alias := InputEventKey.new()
 	alias.keycode = KEY_F1
 	alias.pressed = true

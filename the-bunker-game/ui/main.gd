@@ -477,7 +477,8 @@ func _configure_side_slots(captions: Array[String]) -> void:
 	displayed[8] = "NETWORK"
 	displayed[9] = "BACK"
 	_sync_softkey_bindings()
-	shell.configure_slots(displayed, preferences.keyboard_compatibility, SUBSYSTEM_PAGES.find(_subsystem_for(page)))
+	var active_slot := 7 if page == "settings" else SUBSYSTEM_PAGES.find(_subsystem_for(page))
+	shell.configure_slots(displayed, preferences.keyboard_compatibility, active_slot)
 	# Keep the root key visibly identified as BACK but inert when no parent exists.
 	shell.buttons[9].disabled = PARENTS.get(page, "").is_empty()
 	_update_data_indicator()
@@ -683,7 +684,7 @@ func _dispatch_back() -> void:
 	if _maintenance_mode and _maintenance_available():
 		if bool(_maintenance_instrument.call("close_maintenance_popup")):
 			return
-		if page in SUBSYSTEM_PAGES:
+		if page in SUBSYSTEM_PAGES or page == "settings":
 			_set_maintenance_mode(false)
 			return
 	_navigate_parent()

@@ -1107,6 +1107,7 @@ func _run_active_backing_compare() -> void:
 
 func _run_production_backing_compare() -> void:
 	_representation_active = true
+	var resize_only: bool = _portability_backing_compare and OS.get_cmdline_user_args().has("--retained-portability-resize-only")
 	environment["protocol"] = "retained-portability-v1" if _portability_backing_compare else ("electrical-retained-production-v1" if _electrical_backing_compare else PRODUCTION_BACKING_PROTOCOL)
 	environment.fixture["scenario"] = "Actual opt-in COMMS backing; matched initial states; ordinary physics at 1x/5x; A/C/C/A"
 	environment.fixture["case_count"] = 8 if _electrical_backing_compare or _portability_backing_compare else 12
@@ -1119,8 +1120,15 @@ func _run_production_backing_compare() -> void:
 		var target: String = policy.portability_target(RenderingServer.get_current_rendering_driver_name(),get_window().size,OS.get_name(),OS.has_feature("arm64"))
 		environment["portability_target"] = target
 		environment["portability_arm64"] = OS.has_feature("arm64")
+		environment["shell_policy"] = "production 12/12; COMMS native 0/20; native caps"
 		environment.fixture["scenario"] = "P5 actual COMMS traffic1 / Electrical fault5, free-running A/C/C/A and physical window transition"
 		environment["timing_note"] = "Matched active workloads, ordinary physics, no timed readbacks; exact frozen comparisons and real OS window geometry transition outside timing."
+		if resize_only:
+			environment["protocol"] = "retained-portability-resize-v1"
+			environment.fixture["case_count"] = 0
+			environment.fixture["sample_us"] = 0
+			environment.fixture["scenario"] = "P5 native-only control and retained physical resize; no timed samples"
+			environment["timing_note"] = "Supplemental untimed exact native endpoint control; preserve original timing reports."
 		if target.is_empty() or app.preferences.palette != "amber" or not policy.target_supported(get_window(),true):
 			_finish("P5 requires standalone native fullscreen desktop Windows OpenGL 2560x1440 or Linux ARM64 GLES 1024x600, amber")
 			return
@@ -1139,12 +1147,19 @@ func _run_production_backing_compare() -> void:
 		_finish("Production backing diagnostic could not instantiate")
 		return
 	print("P5 diagnostic started: actual production policy" if _portability_backing_compare else ("P4B diagnostic started: actual production policy" if _electrical_backing_compare else "P3 diagnostic started: actual production policy"))
-	var outcome: Variant = await _production_backing.run()
+	var outcome: Variant
+	if resize_only:
+		outcome = await _production_backing.run_resize_only()
+	else:
+		outcome = await _production_backing.run()
 	var problem: String = str(outcome) if outcome is String else "Production diagnostic aborted without a result"
 	environment["production_stage"] = _production_backing.stage
 	environment["production_parity"] = _production_backing.receipts
 	environment["production_navigation"] = _production_backing.navigation
-	if problem.is_empty() and (rows.size() != (8 if _electrical_backing_compare or _portability_backing_compare else 12) or _production_backing.receipts.size() != (6 if _portability_backing_compare else 3) or _production_backing.navigation.size() != 4 or _production_backing.stage != "complete"):
+	var expected_rows := 0 if resize_only else (8 if _electrical_backing_compare or _portability_backing_compare else 12)
+	var expected_receipts := 2 if resize_only else (6 if _portability_backing_compare else 3)
+	var expected_navigation := 0 if resize_only else 4
+	if problem.is_empty() and (rows.size() != expected_rows or _production_backing.receipts.size() != expected_receipts or _production_backing.navigation.size() != expected_navigation or _production_backing.stage != "complete"):
 		problem = "Incomplete production diagnostic at "+_production_backing.stage
 	_finish(problem)
 

@@ -118,6 +118,29 @@ godot --path the-bunker-game --rendering-method gl_compatibility --rendering-dri
 ```
 Keep focus, no other input until complete/interrupted result, ESC to exit; commit the profile JSON/TXT pair from benchmarks/results. Preserve engine errors if run fails before a report. Direct scene reports are validated in the fixture, reviewed from raw JSON; they do not have a separate Windows sampler receipt. Hosted CI verifies compilation and pure admission/plan logic, not GPU pixels.
 
+### P5 measured portability — cyberdeck complete; desktop resize follow-up
+
+Both source runs tested `84646be` (Godot 4.7.2 Compatibility, native fullscreen amber, uncapped). [Desktop raw JSON](https://github.com/maxsil96/Game-project-2.-Cuddly-kittens-for-happiness-and-safety/blob/0bd2737630e81ccb703a5667ff65cb8c50445325/benchmarks/results/profile_2026-12-16T00-01-23_4208_52057819.json) (RX 9070 Windows GL 2560×1440, Intel i5-12400F) and [cyberdeck raw JSON](https://github.com/maxsil96/Game-project-2.-Cuddly-kittens-for-happiness-and-safety/blob/0bd2737630e81ccb703a5667ff65cb8c50445325/benchmarks/results/profile_2026-12-16T00-09-50_2647_101080472.json) (RK3399-T / Mali-T860 Panfrost GLES 1024×600, ARM64 X11). Both completed eight timing blocks and all six parity/lifecycle receipts. Desktop is formally interrupted only at the physical resize gate; cyberdeck is complete.
+
+| Target / workload | Native → retained FPS | Mean interval reduction | Mean p95 ms | Mean p99 ms | Sampled whole draws |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Desktop traffic1 | 926.38 → 1373.86 | 32.60% | 1.619 → 1.057 | 2.081 → 1.343 | 465.38 → 278.36 |
+| Desktop fault5 | 1578.50 → 1838.74 | 14.15% | 0.938 → 0.780 | 1.243 → 1.021 | 270 → 196 |
+| Cyberdeck traffic1 | 60.28 → 75.09 | 19.71% | 18.914 → 16.460 | 48.205 → 44.233 | 465.28 → 277.65 |
+| Cyberdeck fault5 | 58.38 → 72.24 | 19.18% | 36.666 → 33.066 | 37.794 → 35.003 | 305 → 196 |
+
+Arithmetic means of two per-block metrics, not pooled quantiles. All actual start states equal per workload, shell 12/12 and COMMS native 0/20 with 30 native caps throughout (original top-level shell_policy label incorrectly says 20/20; actual coverage receipts are authoritative). COMMS desktop 5 simulated seconds/9 publications and cyberdeck 4/8 for all four respective blocks, four query commands and similar active time (~1.27/1.32 s); Electrical 25 seconds/publications except second desktop native block 24; all exposed fault frames, ten blink transitions and 41 maximum particles. Live end digests not universally equal. No timed COMMS refreshes, one confirmed Electrical fault5 refresh per C block, replay >99%, no timed fallback/lease change. All matched normal scene pixels exact, including command/selection/flow/fault/maintenance/entry and same-helper transfer. Matching release and owner-mask recovery; extra engine texture accounting +28.125 MiB desktop / +4.6875 MiB cyberdeck, fully released. Dirty Electrical intervals 0.749–0.783 ms desktop / 17.807–25.659 ms cyberdeck; not isolated capture cost. Cyberdeck COMMS max intervals increased in both retained repeats (~125.5–128.5 ms vs 116.7–118.2 ms), despite improved p95/p99 and zero timed refresh; avoid claiming all hitches resolved. Electrical maximum improved on cyberdeck and varied on desktop. Gains are material but both cyberdeck workloads and desktop Electrical fall short of strict 20% frame-interval reduction; retention decision remains owner-approved stage-specific judgment, not a threshold redefinition.
+
+Physical window test: cyberdeck 1024×600 → 864×510 → 1024×600, all zero deltas, requested-but-unsupported native, original mask restored, new lease and replay on recovery, memory and state recovered. Desktop 2560×1440 → 2400×1350 → 2560×1440, all same gates including **exact unsupported-window native output and exact post-restore retained/native output**, but pre-resize retained vs post-resize native max channel delta = 1 (not necessarily one pixel). No confirmed backing-specific mismatch; native resize drift is not yet isolated. Do not waive strict same-geometry parity, claim complete desktop acceptance or rerun successful timing. No cyberdeck/laptop rerun warranted.
+
+Supplemental existing-scene diagnostic (desktop only needed; no timed rows, distinct `retained-portability-resize-v1` protocol) sets `--retained-portability-resize-only` in addition to original P5 arg. Native-only round trip first records identical frozen fixture before, windowed, and after; then original retained round trip must match **all three native-only endpoints exactly**, actual extents and authoritative state equal, plus unchanged fallback/mask/lease/restored parity/release gates. Retains original full P5 strict cross-resize gate and reports difference extent/location. This distinguishes reproducible ordinary native resize drift from a retention-specific difference, rather than blindly accepting delta 1. If endpoint comparisons fail, report unresolved and defer desktop activation. Source-run only; normal B still laptop-only default off, no export acceptance.
+
+```powershell
+& $godot --path the-bunker-game --rendering-method gl_compatibility --rendering-driver opengl3 --render-thread safe res://tests/shared_graphics_compare.tscn -- --shared-tier=comms --retained-portability-compare --retained-portability-resize-only
+```
+
+Commit supplemental JSON/TXT pair. Use CI green fixture head. Proceed to P6 after owner portability disposition; no unrelated optimization or bake retirement.
+
 ## Acceptance and rollout
 
 - P1 headless tests: lease/release idempotence; validate before mutation; rollback partial install, mask conflict, order conflict, changed transform/visibility, stale callback/attachment and pending capture cancellation. Headless checks ownership and logic, not GPU pixels.

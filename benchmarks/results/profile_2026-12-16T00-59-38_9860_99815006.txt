@@ -1,0 +1,16 @@
+MERIDIAN // SHARED GRAPHICS COMPARISON
+Protocol: comms-retained-bank-policy-v1 / revision: ef4cba66472b9a045c3900516ba27aeec5963e3b / host: Intel(R) Pentium(R) CPU N4200 @ 1.10GHz / GPU: ANGLE (Intel, Intel(R) HD Graphics 505 (0x00005A84) Direct3D11 vs_5_0 ps_5_0, D3D11-30.0.101.1003)
+Window: (1366, 768) / cap: 0 / VSync: 0 / palette: amber
+Interrupted: false / 
+Two reversed-order passes; 2 s warmup / 10 s measurement. Frozen suspends simulation and publications, not rendering.
+PAGE | PASS | FROZEN | FPS | p50/p95/p99/max ms | simulated s / publications | draws / primitives
+communications | 1 | false | 36.40 | 23.69 / 35.63 / 85.39 / 113.17 | 5 / 9 | 0.0 / 0.0
+communications | 1 | false | 29.91 | 29.45 / 42.97 / 90.98 / 114.61 | 5 / 9 | 0.0 / 0.0
+communications | 1 | false | 50.27 | 16.61 / 29.56 / 62.82 / 104.81 | 5 / 9 | 0.0 / 0.0
+communications | 1 | false | 42.75 | 19.83 / 32.93 / 68.98 / 109.78 | 5 / 9 | 0.0 / 0.0
+communications | 2 | false | 42.94 | 19.68 / 32.34 / 67.31 / 105.68 | 5 / 9 | 0.0 / 0.0
+communications | 2 | false | 45.82 | 18.49 / 35.91 / 61.48 / 116.80 | 5 / 9 | 0.0 / 0.0
+communications | 2 | false | 26.70 | 34.11 / 45.58 / 103.38 / 121.67 | 4 / 8 | 0.0 / 0.0
+communications | 2 | false | 31.32 | 27.62 / 49.16 / 94.57 / 121.00 | 5 / 9 | 0.0 / 0.0
+Eight five-second live blocks; original fixture and identical starting states; separate actual selection/command and entry/reentry checks. Both COMMS banks switch together before construction; shared shell remains baked.
+Viewport counters are not GPU timings. Compare same page/mode and both repetitions across branches; branch-local installed equipment differs.

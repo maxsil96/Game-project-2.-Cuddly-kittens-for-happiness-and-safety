@@ -1,0 +1,3 @@
+# Retained backing handoff — superseded
+
+The temporary P0–P5 checkpoint is retired. Start with the [consolidated instrument rendering playbook](RETAINED_BACKING_INTEGRATION.md), in particular the fast path, actual helper API and current target disposition. All previous checkpoint detail, raw evidence and decisions remain in the [pinned historical handoff](https://github.com/maxsil96/Game-project-2.-Cuddly-kittens-for-happiness-and-safety/blob/c2640a11d515ff4185d354afc2caf8a01952dcf6/docs/engineering/RETAINED_BACKING_HANDOFF.md) and [PR #101](https://github.com/maxsil96/Game-project-2.-Cuddly-kittens-for-happiness-and-safety/pull/101). Old next steps are not current instructions. No merge or activation expansion implied.

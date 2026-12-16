@@ -35,6 +35,8 @@ const UploadConfirmation = preload("res://ui/instrumentation/upload_confirmation
 const Profiler = preload("res://simulation/debug/simulation_profiler.gd")
 const ProfileWorkloads = preload("res://simulation/debug/profile_workloads.gd")
 const SharedGraphicsCompare = preload("res://tests/shared_graphics_compare.gd")
+const RetainedBacking = preload("res://ui/instrumentation/retained_backing.gd")
+const ProductionBackingFixture = preload("res://tests/comms_backing_production.gd")
 const GraphicsIsolation = preload("res://simulation/debug/graphics_isolation.gd")
 const ProfileReport = preload("res://simulation/debug/profile_report.gd")
 const Overview = preload("res://ui/station_overview.gd")
@@ -81,6 +83,23 @@ func _check_no_hover_tooltip_sources() -> void:
 			check(not source.contains(forbidden), "No floating tooltip source: " + path + " / " + forbidden)
 
 func _run() -> void:
+	await _test_retained_backing_lifecycle()
+	await _test_electrical_retained_backing()
+	await _test_electrical_backing_workload_setup()
+	var production_plan := ProductionBackingFixture.plan()
+	check(production_plan.size() == 12, "Production backing fixture covers twelve free-running treatments")
+	for i in range(production_plan.size()/2):
+		var first: Dictionary = production_plan[i]
+		var last: Dictionary = production_plan[production_plan.size()-1-i]
+		check(first.mode == last.mode and first.rate == last.rate and first.workload == last.workload and first.repeat == 1 and last.repeat == 2, "Production backing plan reverses matched treatments")
+	# Retained reports use their measured fixture and whole/root/child counters,
+	# not the historical shared-shell duration/draw/primitive template.
+	var bank_summary := ProfileReport.summary({"mode":"shared_graphics_compare","protocol":"comms-retained-bank-policy-v1",
+		"fixture":{"case_count":8,"warmup_us":0,"sample_us":5000000},
+		"comparisons":[{"page":"communications","workload":"traffic1","treatment":"D","backing_mode":"C","repeat":1,"frozen":false,"mean_fps":42.0,
+			"p50_us":20000,"p95_us":30000,"p99_us":60000,"max_gap_us":100000,"advanced_seconds":5,"publications":9,"canvas_samples":1,
+			"root_draws_mean":276.0,"child_draws_mean":0.0,"whole_draws_mean":276.0}]})
+	check(bank_summary.contains("8 planned cases; 0.0 s warmup / 5.0 s sample") and bank_summary.contains("communications/traffic1/D") and bank_summary.contains("276.0 / 0.0 / 276.0") and not bank_summary.contains("10 s measurement"), "Retained TXT reports actual fixture, treatment and sampled draws")
 	check(SatCompactBakeDiagnostic.CONTEXTS.size() == 6, "SAT compact generation and verification diagnostic compiles with six real contexts")
 	check(SatStaticBakeDiagnostic.CONTEXTS.size() == 6 and SatStaticProfile.ROLES.size() == 7 and SatStaticProfile.GROUPS.size() == 3, "SAT static generation and verification compile; seven regions and three independent native owners")
 	var detail_regions := 0
@@ -5629,7 +5648,270 @@ func _test_logistics_timing() -> void:
 	app.queue_free()
 	await process_frame
 
+# Headless tests exercise real CanvasItem ownership and transactional logic.
+# No fabricated GPU acknowledgement or claim of headless raster parity.
+func _test_retained_backing_lifecycle() -> void:
+	var shell := Control.new()
+	root.add_child(shell)
+	shell.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	var ground := ColorRect.new()
+	shell.add_child(ground)
+	ground.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	ground.color = Color.BLACK
+	var earlier := ColorRect.new()
+	earlier.hide()
+	shell.add_child(earlier)
+	var body := Control.new()
+	shell.add_child(body)
+	var region := Node2D.new()
+	body.add_child(region)
+	var foreground := Button.new()
+	shell.add_child(foreground)
+	var helper := RetainedBacking.new()
+	shell.add_child(helper)
+	var other := RetainedBacking.new()
+	shell.add_child(other)
+	await process_frame
+	await process_frame
+	var roots: Array[CanvasItem] = [ground,body]
+	var ready := func() -> bool: return true
+	var mask := root.canvas_cull_mask
+	var original_bits := region.visibility_layer
+	var original_shell_bits := shell.visibility_layer
+	var initial_children := root.get_child_count()
+	# Reject collisions anywhere in the participating canvas before mutation.
+	foreground.visibility_layer = RetainedBacking.BACKING
+	var issue := helper.attach(root,shell,roots,ready)
+	check(not issue.is_empty() and not helper.status().attached and root.canvas_cull_mask == mask and region.visibility_layer == original_bits and root.get_child_count() == initial_children, "Retained backing rejects foreign reserved-bit collision before mutation")
+	foreground.visibility_layer = 1
+	# Full-frame replay cannot itself inherit a partial clip.
+	shell.clip_contents = true
+	issue = helper.attach(root,shell,roots,ready)
+	check(not issue.is_empty() and root.canvas_cull_mask == mask and root.get_child_count() == initial_children, "Retained backing still rejects a clipped replay ancestor")
+	shell.clip_contents = false
+	earlier.show()
+	issue = helper.attach(root,shell,roots,ready)
+	check(not issue.is_empty() and root.canvas_cull_mask == mask and root.get_child_count() == initial_children, "Retained backing rejects preceding visible paint before allocation")
+	earlier.hide()
+	# Third readiness read is after mask commit; force transactional rollback.
+	var calls := [0]
+	var interrupted := func() -> bool:
+		calls[0] += 1
+		return calls[0] < 3
+	issue = helper.attach(root,shell,roots,interrupted)
+	check(not issue.is_empty() and calls[0] == 3 and not helper.status().attached and root.canvas_cull_mask == mask and region.visibility_layer == original_bits and shell.visibility_layer == original_shell_bits and not root.has_meta(RetainedBacking.OWNER_META), "Retained backing interrupted mask commit rolls back synchronously: "+issue)
+	await process_frame
+	await process_frame
+	check(root.get_child_count() == initial_children, "Retained backing failed allocation leaves no viewport")
+	issue = helper.attach(root,shell,roots,ready)
+	check(issue.is_empty(), "Retained backing attaches valid opaque prefix: "+issue)
+	if issue.is_empty():
+		var lease: int = helper.status().lease
+		check(region.get_viewport() == root and helper._child.find_world_2d() == root.find_world_2d() and region.is_visible_in_tree() and foreground.get_viewport() == root, "Retained backing preserves original source and input ownership")
+		check((root.canvas_cull_mask & RetainedBacking.RESERVED) == RetainedBacking.BACKING and region.visibility_layer == RetainedBacking.BACKING, "Retained backing starts native, never unconfirmed replay")
+		check(not other.attach(root,shell,roots,ready).is_empty(), "Retained backing prevents competing owner")
+		var generation: int = helper.status().generation
+		helper.invalidate("first")
+		helper.invalidate("second")
+		check(helper.status().generation == generation+2 and helper.status().resident == -1 and not helper.status().replaying, "Retained backing coalesces generation changes without claiming a resident capture")
+		# A formerly hidden earlier sibling must force correct native output.
+		earlier.show()
+		helper._pre_draw(lease)
+		check(not helper.status().attached and region.visibility_layer == original_bits and root.canvas_cull_mask == mask, "Retained backing rejects newly visible earlier paint and restores source")
+		earlier.hide()
+		helper.release()
+		await process_frame
+		await process_frame
+		issue = helper.attach(root,shell,roots,ready)
+		check(issue.is_empty(), "Retained backing reattaches after fallback: "+issue)
+		if issue.is_empty():
+			var current: int = helper.status().lease
+			helper._post_draw(lease)
+			helper._pre_draw(lease)
+			check(helper.status().attached and helper.status().lease == current and helper.status().resident == -1, "Retained backing ignores callbacks from retired lease")
+			# Model pending submission bookkeeping, not a rendered capture.
+			helper._pending = helper.status().generation
+			helper.release("interrupted pending capture")
+			helper._post_draw(current)
+			check(helper.status().pending == -1 and helper.status().resident == -1 and not helper.status().attached and root.canvas_cull_mask == mask, "Retained backing cancels pending capture on release")
+		await process_frame
+		await process_frame
+		issue = helper.attach(root,shell,roots,ready)
+		check(issue.is_empty(), "Retained backing attaches for projection conflict: "+issue)
+		if issue.is_empty():
+			var current: int = helper.status().lease
+			shell.position += Vector2(1,0)
+			helper._pre_draw(current)
+			check(not helper.status().attached and region.visibility_layer == original_bits and root.canvas_cull_mask == mask, "Retained backing falls back on shell movement without window resize")
+			shell.position -= Vector2(1,0)
+		await process_frame
+		await process_frame
+		issue = helper.attach(root,shell,roots,ready)
+		check(issue.is_empty(), "Retained backing attaches for mask conflict: "+issue)
+		if issue.is_empty():
+			var current: int = helper.status().lease
+			# A non-owned bit changed by another participant survives rollback.
+			root.canvas_cull_mask ^= 1 << 8
+			var unrelated := root.canvas_cull_mask & ~RetainedBacking.RESERVED
+			region.visibility_layer |= 1 << 7
+			helper._pre_draw(current)
+			check(not helper.status().attached and region.visibility_layer == (original_bits | (1 << 7)) and (root.canvas_cull_mask & ~RetainedBacking.RESERVED) == unrelated and (root.canvas_cull_mask & RetainedBacking.RESERVED) == (mask & RetainedBacking.RESERVED), "Retained backing preserves unrelated mask bits on conflict")
+			region.visibility_layer = original_bits
+			root.canvas_cull_mask = mask
+	helper.release()
+	helper.release()
+	await process_frame
+	await process_frame
+	check(root.get_child_count() == initial_children and region.visibility_layer == original_bits and not root.has_meta(RetainedBacking.OWNER_META), "Retained backing idempotent release leaves no owner or orphan target")
+	shell.free()
+	await process_frame
+
+# Real Electrical composition, explicit commit hooks and retained motion.
+# This checks source ownership, not headless GPU capture or pixel parity.
+func _test_electrical_retained_backing() -> void:
+	var app = Scene.instantiate()
+	app.station_session = Session.new(TimingFixture.new())
+	root.add_child(app)
+	await process_frame
+	app.station_session.set_physics_process(false)
+	app._dispatch(1)
+	app.station_session.set_config_paused(true)
+	await process_frame
+	await process_frame
+	var view: Control = app._electrical_overview
+	var shell: Control = app.shell
+	var mask := root.canvas_cull_mask
+	var original_bake: bool = app._baked_rendering_requested
+	check(view.backing_capture_ready() and view.clip_contents and view.backing_geometry_roots().size() == 4, "Electrical backing exposes four coherent original geometry roots")
+	app._set_debug_retained_backing(true)
+	var policy = app._retained_backing
+	var helper = policy._helper
+	check(policy._view == view and policy.status().instrument == "electrical" and policy.status().requested and not policy.status().attached, "Electrical opt-in selects same application helper, stays native headlessly")
+	var roots: Array[CanvasItem] = [shell._background,shell.fascia]
+	roots.append_array(view.backing_geometry_roots())
+	var issue: String = helper.attach(root,shell,roots,func() -> bool: return true)
+	check(issue.is_empty(), "Shared backing classifies clipped Electrical prefix: "+issue)
+	if issue.is_empty():
+		var lease: int = helper.status().lease
+		check(helper._clipped_ancestors.has(view) and view.visibility_layer == (1|RetainedBacking.BACKING) and view.clip_contents and view._effects.visibility_layer == 1 and view._text_canvas.visibility_layer == 1 and view._interaction_canvas.visibility_layer == 1, "Original clip remains active; text and effects are native")
+		for target in view.backing_geometry_roots():
+			check(target.visibility_layer == RetainedBacking.BACKING and target.get_viewport() == root, "Electrical geometry retains original canvas ownership")
+		var before: int = helper.status().generation
+		view.show_result({"accepted":true,"message":"RETAINED BACKING TEST"})
+		await process_frame
+		await process_frame
+		check(helper.status().attached and helper.status().generation == before, "Electrical text-only footer does not invalidate backing")
+		var geometry: Array = view._geometry_commands
+		var state: Dictionary = app.station_session.state.export_state()
+		var phase: float = view._effects.phase
+		view._effects._process(0.25)
+		check(view._effects.phase != phase and is_same(geometry,view._geometry_commands) and helper.status().generation == before and app.station_session.state.export_state() == state, "Electrical continuous flow motion leaves backing and simulation unchanged")
+		app.station_session.set_config_paused(false)
+		var outcome: Dictionary = app.station_session.electrical_command("close","BT-01")
+		app.station_session.set_config_paused(true)
+		await process_frame
+		await process_frame
+		check(outcome.accepted and app.station_session.state.electrical.readings().tie.closed and helper.status().attached and helper.status().generation > before, "Real Electrical contact command invalidates included geometry")
+		check(app.station_session.debug_weld_tie(), "Electrical backing latent weld uses existing developer admission")
+		app.station_session.set_config_paused(false)
+		_click_schematic(view,Vector2(480,157))
+		app.station_session.set_config_paused(true)
+		await process_frame
+		await process_frame
+		var effect = view._contact_fault_effects.get("BT-01")
+		check(app.station_session.state.electrical.tie_position_mismatch() and is_instance_valid(effect), "Electrical backing keeps actual failed switch operation and fault overlay")
+		if is_instance_valid(effect):
+			var inspected: Dictionary = helper._inspect(true)
+			check(inspected.error.is_empty() and inspected.sources == helper._sources and effect.visibility_layer == 1, "Late fault overlay stays outside original clipped prefix")
+			var prior: int = helper.status().generation
+			var saved: Dictionary = app.station_session.state.export_state()
+			effect.phase = 0.0
+			effect._update_pose()
+			effect._process(0.5)
+			check(effect._applied_pose == 0 and helper.status().generation == prior and app.station_session.state.export_state() == saved, "Fault blink does not invalidate geometry or alter authoritative state")
+		# Property-only clipping change: must not depend on a draw callback.
+		view.clip_contents = false
+		helper._pre_draw(lease)
+		check(not helper.status().attached and view.visibility_layer == 1 and root.canvas_cull_mask == mask, "Electrical clip mutation falls back to native")
+		view.clip_contents = true
+	await process_frame
+	await process_frame
+	issue = helper.attach(root,shell,roots,func() -> bool: return true)
+	check(issue.is_empty(), "Electrical reattach after clip restoration: "+issue)
+	if issue.is_empty():
+		app._dispatch(0)
+		check(app.page == "home", "Electrical departure reaches MAIN")
+		check(not helper.status().attached and root.canvas_cull_mask == mask and not root.has_meta(RetainedBacking.OWNER_META), "Electrical departure restores the only window owner")
+		# Explicit destination, independent of physical slot mappings.
+		app._switch_subsystem("communications")
+		check(policy._view == app._communications and policy._helper == helper and policy.status().instrument == "communications", "Electrical to COMMS uses the same helper instance")
+	app._set_debug_retained_backing(false)
+	check(not policy.status().requested and policy._view == null and app._baked_rendering_requested == original_bake, "Electrical transfer leaves P independent")
+	app.queue_free()
+	await process_frame
+	await process_frame
+
+# Exercise the exact laptop workload setup (including developer admission)
+# with a fresh commissioned station and the actual Electrical command route.
+func _test_electrical_backing_workload_setup() -> void:
+	var fixture: Script = load("res://tests/electrical_backing_production.gd")
+	if fixture == null or not fixture.can_instantiate():
+		check(false, "P4B workload setup fixture compiles")
+		return
+	var manifest: Dictionary = JSON.parse_string(FileAccess.get_file_as_string("res://simulation/communications/authored_network.json"))
+	var app = Scene.instantiate()
+	app.station_session = Session.new(null, false, manifest)
+	app.station_session.set_physics_process(false)
+	root.add_child(app)
+	await process_frame
+	app.station_session.set_config_paused(true)
+	var initial: Dictionary = app.station_session.state.export_state()
+	var starts: Dictionary = {}
+	for workload in ["healthy1","latent","fault5","fault5"]:
+		var candidate := State.new(null, true, manifest)
+		var restore_error := candidate.restore_candidate(initial)
+		check(restore_error.is_empty() and candidate.export_state() == initial, "P4B fresh commissioned workload restores exactly")
+		if not restore_error.is_empty():
+			break
+		app.station_session.state = candidate
+		app._switch_subsystem("home")
+		app._switch_subsystem("electrical")
+		app.station_session.set_config_paused(true)
+		var issue: String = fixture.prepare_workload(app,workload)
+		check(issue.is_empty() and app.station_session.is_config_paused(), "P4B actual "+workload+" setup: "+issue)
+		await process_frame
+		await process_frame
+		var view: Control = app._electrical_overview
+		var effect = view._contact_fault_effects.get("BT-01")
+		check(candidate.electrical.tie_position_mismatch() == (workload == "fault5") and (is_instance_valid(effect) and effect.visible) == (workload == "fault5"), "P4B real model and visible fault exposure "+workload)
+		check(view._effects._particles.dot_count > 0, "P4B actual flow particles present "+workload)
+		var state: Dictionary = candidate.export_state()
+		if starts.has(workload):
+			check(starts[workload] == state, "P4B repeated fault setup matches authoritative state")
+		starts[workload] = state
+	app.queue_free()
+	await process_frame
+	await process_frame
+
 func _test_shared_graphics_comparison() -> void:
+	var portability_policy = preload("res://ui/instrumentation/comms_retained_backing.gd")
+	var portability = preload("res://tests/retained_portability.gd")
+	var portability_plan: Array = portability.plan()
+	check(portability_plan.size() == 8,"P5 eight matched active blocks")
+	for i in range(4):
+		check(portability_plan[i].page == portability_plan[7-i].page and portability_plan[i].mode == portability_plan[7-i].mode and portability_plan[i].rate == portability_plan[7-i].rate and portability_plan[i].repeat == 1 and portability_plan[7-i].repeat == 2,"P5 reversed workloads")
+	var fullscreen_mode := Window.MODE_FULLSCREEN
+	check(portability_policy.target_geometry_supported("opengl3_angle",Vector2i(1366,768),fullscreen_mode,"Windows",false),"P5 accepted laptop policy unchanged")
+	check(not portability_policy.target_geometry_supported("opengl3",Vector2i(2560,1440),fullscreen_mode,"Windows",false) and portability_policy.target_geometry_supported("opengl3",Vector2i(2560,1440),fullscreen_mode,"Windows",false,true),"P5 desktop is diagnostic-only")
+	check(not portability_policy.target_geometry_supported("opengl3_es",Vector2i(1024,600),fullscreen_mode,"Linux",true) and portability_policy.target_geometry_supported("opengl3_es",Vector2i(1024,600),fullscreen_mode,"Linux",true,true),"P5 cyberdeck is diagnostic-only")
+	check(not portability_policy.target_geometry_supported("opengl3_es",Vector2i(1024,600),fullscreen_mode,"Linux",false,true) and not portability_policy.target_geometry_supported("opengl3_es",Vector2i(1024,600),Window.MODE_WINDOWED,"Linux",true,true) and not portability_policy.target_geometry_supported("opengl3",Vector2i(1920,1080),fullscreen_mode,"Windows",false,true),"P5 wrong architecture, mode or extent stays native")
+	var electrical_fixture: Script = load("res://tests/electrical_backing_production.gd")
+	check(electrical_fixture != null and electrical_fixture.can_instantiate(), "P4B Electrical fixture compiles")
+	if electrical_fixture != null and electrical_fixture.can_instantiate():
+		var electrical_plan: Array = electrical_fixture.plan()
+		check(electrical_plan.size() == 8, "P4B eight timed blocks")
+		for i in range(4):
+			check(electrical_plan[i].mode == electrical_plan[7-i].mode and electrical_plan[i].workload == electrical_plan[7-i].workload, "P4B reversed native/retained workloads")
 	var quick := SharedGraphicsCompare.shared_case_plan("quick")
 	var standard := SharedGraphicsCompare.shared_case_plan("standard")
 	var full := SharedGraphicsCompare.shared_case_plan("full")
@@ -5760,6 +6042,9 @@ func _test_shared_graphics_comparison() -> void:
 	comms_runner.test_mode = true
 	comms_runner._shared_tier = "comms"
 	root.add_child(comms_runner)
+	# This runner is constructed by new(), not from its full-rect scene.
+	# Establish the actual benchmark root layout before opacity validation.
+	comms_runner.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	await process_frame
 	check(not comms_runner._comms_manifest.is_empty() and comms_runner.app.station_session.state.vhf_link != null, "COMMS screening initializes the commissioned playable scenario")
 	for spec in comms:
@@ -5782,6 +6067,132 @@ func _test_shared_graphics_comparison() -> void:
 		comms_runner.app.station_session.advance(1.0)
 		check(comms_runner.app.station_session.state.export_state() == comms_runner.baseline and comms_runner.publications == before, "COMMS frozen screening preserves authored state and publications")
 		await process_frame
+	# Real fixture ownership/mask smoke; headless cannot certify pixels or GPU time.
+	var prefix_spec := {"page":"communications","rate":1,"repeat":1,"frozen":true}
+	var prefix_problem := comms_runner.prepare_case(prefix_spec)
+	check(prefix_problem.is_empty(), "Opaque-prefix fixture prepares: " + prefix_problem)
+	if prefix_problem.is_empty():
+		comms_runner.app._communications.select_device("SAT-01")
+		await process_frame
+		await process_frame
+		var pilot := preload("res://tests/comms_backing_pilot.gd").new()
+		var view: Control = comms_runner.app._communications
+		var body: Control = view._body_canvas
+		var original_body_mask: int = body.visibility_layer
+		var original_root_mask: int = root.canvas_cull_mask
+		var installed := pilot.install(comms_runner,comms_runner.app)
+		check(installed.is_empty(), "Opaque-prefix adapter classifies original hierarchy: " + installed)
+		if installed.is_empty():
+			check(body.get_viewport() == root and pilot.child.find_world_2d() == root.find_world_2d(), "Opaque-prefix shares world without reparenting source")
+			pilot.select("O")
+			pilot._pre_draw()
+			check((root.canvas_cull_mask & pilot.BACKING) == 0 and body.is_visible_in_tree(), "Opaque-prefix omission preserves node visibility")
+			pilot.select("A")
+			pilot._pre_draw()
+			check((root.canvas_cull_mask & pilot.BACKING) != 0, "Opaque-prefix native control restores source rendering")
+			var later := Node2D.new()
+			view._traffic_canvas.add_child(later)
+			check(pilot._revalidate_structure().is_empty(), "Opaque-prefix tolerates new later foreground")
+			later.free()
+			var unclassified := Node2D.new()
+			body.add_child(unclassified)
+			check(not pilot._revalidate_structure().is_empty(), "Opaque-prefix rejects unclassified source membership")
+			unclassified.free()
+		pilot.release()
+		check(body.visibility_layer == original_body_mask and root.canvas_cull_mask == original_root_mask and pilot.child == null and pilot.replay == null, "Opaque-prefix teardown restores original ownership and masks")
+	# Classify the actual COMMS native hierarchy with the production helper.
+	if prefix_problem.is_empty():
+		var backing := RetainedBacking.new()
+		comms_runner.add_child(backing)
+		var shell: Control = comms_runner.app.shell
+		var view: Control = comms_runner.app._communications
+		var roots: Array[CanvasItem] = [shell._background,shell.fascia,view._body_canvas]
+		var original_mask := root.canvas_cull_mask
+		var issue := backing.attach(root,shell,roots,func() -> bool: return true)
+		check(issue.is_empty(), "Production retained backing classifies real COMMS prefix: "+issue)
+		if issue.is_empty():
+			check(backing.status().source_items > 3 and view._body_canvas.get_viewport() == root, "Production backing retains real COMMS owner")
+			backing.release()
+			check(view._body_canvas.visibility_layer == 1 and root.canvas_cull_mask == original_mask, "Production backing restores real COMMS masks")
+		backing.free()
+		await process_frame
+		await process_frame
+	# Actual application policy/wiring. Headless never enables ordinary GPU
+	# backing; explicitly exercise the already-tested helper's ownership
+	# transaction through the real production signals, without faking a draw.
+	if prefix_problem.is_empty():
+		var fixture_app: Control = comms_runner.app
+		var view: Control = fixture_app._communications
+		var shell: Control = fixture_app.shell
+		var original_mask := root.canvas_cull_mask
+		var original_bake: bool = fixture_app._baked_rendering_requested
+		check(not fixture_app.retained_backing_status().requested, "Production backing defaults off")
+		fixture_app._set_debug_retained_backing(true)
+		var policy = fixture_app._retained_backing
+		check(fixture_app.retained_backing_status().requested and not fixture_app.retained_backing_status().attached and policy._view == view and fixture_app._baked_rendering_requested == original_bake, "Production opt-in binds COMMS but stays native on headless; P independent")
+		var roots: Array[CanvasItem] = [shell._background,shell.fascia,view._body_canvas]
+		var issue: String = policy._helper.attach(root,shell,roots,func() -> bool: return true)
+		check(issue.is_empty(), "Production policy helper can classify current COMMS source: "+issue)
+		if issue.is_empty():
+			var before: int = policy._helper.status().generation
+			view.select_device("HF-01")
+			var changed: int = policy._helper.status().generation
+			check(changed > before and view.selected_id == "HF-01" and not policy._helper.status().replaying, "Actual selection commits invalidate included body before draw")
+			view._invalidate_diagram_if_changed()
+			check(policy._helper.status().generation == changed, "Unchanged COMMS keys do not invalidate backing")
+			view.set_static_bake_profile(null)
+			check(not policy._helper.status().attached and root.canvas_cull_mask == original_mask and view._body_canvas.visibility_layer == 1, "Static skin replacement synchronously restores native source")
+		await process_frame
+		await process_frame
+		issue = policy._helper.attach(root,shell,roots,func() -> bool: return true)
+		check(issue.is_empty(), "Production policy reattaches after skin change: "+issue)
+		if issue.is_empty():
+			fixture_app._set_debug_baked_rendering(not original_bake)
+			check(not policy._helper.status().attached and fixture_app.retained_backing_status().requested and root.canvas_cull_mask == original_mask, "Offline bank switch releases backing without changing its requested policy")
+			fixture_app._set_debug_baked_rendering(original_bake)
+		await process_frame
+		await process_frame
+		issue = policy._helper.attach(root,shell,roots,func() -> bool: return true)
+		check(issue.is_empty(), "Production policy reattaches before navigation: "+issue)
+		fixture_app._switch_subsystem("home")
+		check(not policy._helper.status().attached and policy._view == null and root.canvas_cull_mask == original_mask and not root.has_meta(RetainedBacking.OWNER_META), "Production navigation releases backing before old owner destruction")
+		fixture_app._switch_subsystem("communications")
+		check(policy._view == fixture_app._communications and fixture_app.retained_backing_status().requested and not policy._helper.status().attached, "Production re-entry binds fresh view and respects unsupported-target fallback")
+		fixture_app._set_debug_retained_backing(false)
+		check(not fixture_app.retained_backing_status().requested and policy._view == null and fixture_app._baked_rendering_requested == original_bake, "Independent disable releases policy, preserves offline bank request")
+		await process_frame
+		await process_frame
+	# Real G4 radio setup and repeated authoritative-state comparison without
+	# requiring GPU rendering. This also compiles the active diagnostic.
+	var active := preload("res://tests/comms_backing_active.gd").new(comms_runner)
+	var matched_state: Dictionary = {}
+	for attempt in range(2):
+		var active_problem := comms_runner.prepare_case(prefix_spec)
+		check(active_problem.is_empty(), "Active prefix fixture prepares")
+		if not active_problem.is_empty():
+			break
+		comms_runner.app.station_session.set_config_paused(false)
+		active_problem = active.setup_radios()
+		check(active_problem.is_empty(), "Active prefix real dual radio setup: " + active_problem)
+		if not active_problem.is_empty():
+			break
+		active._command_count = 0
+		active_problem = active._query_ready()
+		check(active_problem.is_empty() and active._command_count == 2, "Active prefix accepts two real radio queries: " + active_problem)
+		comms_runner.app.station_session.advance(1.0)
+		var pulse_view: Control = comms_runner.app._communications
+		check(pulse_view._traffic_pulses.has("HF-01") and pulse_view._traffic_pulses.has("VHF-01"), "Active prefix publishes both real radio pulse streams")
+		for tick in range(4):
+			active_problem = active._query_ready()
+			check(active_problem.is_empty(), "Active prefix repeated query sequence")
+			comms_runner.app.station_session.advance(1.0)
+		var active_state: Dictionary = comms_runner.app.station_session.state.export_state()
+		if attempt == 0:
+			matched_state = active_state
+		else:
+			check(active_state == matched_state, "Active prefix deterministic real radio state")
+		comms_runner.app.station_session.set_config_paused(true)
+	active.release()
 	comms_runner.queue_free()
 	await process_frame
 	var network_runner := SharedGraphicsCompare.new()

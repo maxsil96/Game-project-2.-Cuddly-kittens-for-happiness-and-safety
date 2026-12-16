@@ -3,6 +3,9 @@ extends Control
 signal slot_pressed(slot: int)
 signal maintenance_mode_requested
 signal time_rate_requested(rate: int)
+# Presentation-only commits; ordinary paint and input remain unchanged.
+signal backing_paint_changed(reason: String)
+signal backing_structure_changing(reason: String)
 const CommandButton = preload("res://ui/command_button.gd")
 const StationClock = preload("res://ui/instrumentation/station_clock.gd")
 const Keys = preload("res://ui/mfd_keys.gd")
@@ -286,6 +289,7 @@ func _sync_fascia_layout() -> void:
 	alert_strip.offset_top = -ConsoleFascia.HEIGHT + alert_y
 	alert_strip.offset_bottom = alert_strip.offset_top + ALERT_STRIP_HEIGHT
 	if recess != _status_recess or fascia.size != _fascia_extent:
+		backing_paint_changed.emit("shell fascia layout")
 		_status_recess = recess
 		_fascia_extent = fascia.size
 		fascia.queue_redraw()
@@ -343,6 +347,7 @@ func apply_palette(id: String) -> void:
 	# Navigation still invalidates commands and refreshes readings separately.
 	if _palette_applied and id == _palette:
 		return
+	backing_structure_changing.emit("shell palette")
 	_palette = id
 	_palette_applied = true
 	theme = Palettes.make_theme(id)

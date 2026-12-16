@@ -1,0 +1,241 @@
+{
+	"case": "shared_instruments",
+	"comparisons": [
+		{
+			"active_frames": 301,
+			"active_gaps": {
+				"count": 301,
+				"max_us": 33169,
+				"mean_us": 16642.1926910299,
+				"p50_us": 16267,
+				"p95_us": 18270,
+				"p99_us": 29252
+			},
+			"active_us": 5009300,
+			"advanced_seconds": 5,
+			"backing_mode": "A",
+			"canvas_samples": 20,
+			"child_draws_mean": 0.0,
+			"dirty_gaps": {
+				"count": 0
+			},
+			"drawn_frames": 301,
+			"end_digest": "1826060a980cea5fc92e23f4247b8255ec88f64f77212a5b347403591690818a",
+			"fault_frames": 0,
+			"fault_transitions": 0,
+			"final_backing": {
+				"attached": false,
+				"replaying": false,
+				"requested": false
+			},
+			"following_gaps": {
+				"count": 0
+			},
+			"frames": 301,
+			"frozen": false,
+			"hit_gaps": {
+				"count": 0
+			},
+			"initial_backing": {
+				"attached": false,
+				"replaying": false,
+				"requested": false
+			},
+			"max_gap_us": 33169,
+			"mean_fps": 60.0882358812609,
+			"mean_gap_us": 16642.1926910299,
+			"moving_frames": 300,
+			"native_gaps": {
+				"count": 301,
+				"max_us": 33169,
+				"mean_us": 16642.1926910299,
+				"p50_us": 16267,
+				"p95_us": 18270,
+				"p99_us": 29252
+			},
+			"p50_us": 16267,
+			"p95_us": 18270,
+			"p99_us": 29252,
+			"page": "electrical",
+			"particle_max": 34,
+			"physics_free_running": true,
+			"production_end": {
+				"shell": {
+					"baked": 12,
+					"counts": {
+						"baked": 12
+					},
+					"requested": true,
+					"total": 12
+				},
+				"valid": true
+			},
+			"production_start": {
+				"shell": {
+					"baked": 12,
+					"counts": {
+						"baked": 12
+					},
+					"requested": true,
+					"total": 12
+				},
+				"valid": true
+			},
+			"publications": 5,
+			"rate": 1,
+			"refresh_submissions": 0,
+			"repeat": 1,
+			"replay_frames": 0,
+			"root_draws_mean": 263.0,
+			"sample_end_unix_seconds": 1797375433.318,
+			"sample_start_unix_seconds": 1797375428.308,
+			"sample_us": 5000000,
+			"start_digest": "7461c8934d385cf6b9b09a20e51de027109ee7e6130b6131e1bbd8387a5c8c34",
+			"texture_after": 49467971,
+			"texture_before": 49467971,
+			"wall_us": 5009300,
+			"whole_draws_mean": 263.0,
+			"workload": "healthy1"
+		}
+	],
+	"cpu": "Intel(R) Pentium(R) CPU N4200 @ 1.10GHz",
+	"display_driver": "Windows",
+	"embedded": false,
+	"engine": "4.7.2-stable (official)",
+	"error": "Latent tie weld rejected",
+	"fixture": {
+		"authored_scenario": {
+			"digest": "307a405e8af5a3a1827fc41eab92eb9d8879aa2f4cf1094b4296f48a411b7dd6"
+		},
+		"case_count": 8,
+		"catalogue": {
+			"actual_ids": [
+				"orbital-001",
+				"orbital-002",
+				"orbital-003",
+				"orbital-004",
+				"orbital-005",
+				"orbital-006",
+				"orbital-007",
+				"orbital-008",
+				"orbital-009",
+				"orbital-010",
+				"orbital-011",
+				"orbital-012",
+				"orbital-013",
+				"orbital-014",
+				"orbital-015",
+				"orbital-016",
+				"orbital-017",
+				"orbital-018",
+				"orbital-019",
+				"orbital-020",
+				"orbital-021",
+				"orbital-022"
+			],
+			"known_ids": [
+				"orbital-001",
+				"orbital-002",
+				"orbital-003",
+				"orbital-004",
+				"orbital-005",
+				"orbital-006",
+				"orbital-007",
+				"orbital-008",
+				"orbital-009",
+				"orbital-010",
+				"orbital-011",
+				"orbital-012",
+				"orbital-013",
+				"orbital-014",
+				"orbital-015",
+				"orbital-016",
+				"orbital-017",
+				"orbital-018",
+				"orbital-019",
+				"orbital-020",
+				"orbital-021",
+				"orbital-022"
+			],
+			"revision": 0
+		},
+		"initial_scenario_second": 259200,
+		"sample_us": 5000000,
+		"scenario": "Actual Electrical B policy; healthy 1x and exposed BT-01 fault 5x; A/C/C/A",
+		"warmup_us": 0
+	},
+	"fps_limit": 60,
+	"fps_overlay": false,
+	"geometry_mode": "shapes",
+	"gpu": "ANGLE (Intel, Intel(R) HD Graphics 505 (0x00005A84) Direct3D11 vs_5_0 ps_5_0, D3D11-30.0.101.1003)",
+	"gpu_api": "OpenGL ES 3.0 (ANGLE 2.1.1 git hash: aaebda1c5a40)",
+	"gpu_driver_info": [
+		"",
+		""
+	],
+	"instrumented": false,
+	"interrupted": true,
+	"logical_cpus": 4,
+	"logistics_activity_preview": false,
+	"max_fps": 0,
+	"mesh_backend": "triangle_array",
+	"mode": "shared_graphics_compare",
+	"narrow_invalidation": false,
+	"os": "Windows",
+	"palette": "amber",
+	"power_static_cache": false,
+	"prepared_reuse": true,
+	"process_id": 8948,
+	"production_navigation": [],
+	"production_parity": [],
+	"production_renderers": {
+		"comms": "native_grouped_instruments_ordered_equipment",
+		"distribution": "cached",
+		"electrical": "native_prepared_shapes_regions",
+		"logistics": "native_retained_logical_infrastructure",
+		"network": "native_retained_backdrop_map",
+		"reclamation": "native_grouped_mimic_grouped_lamps",
+		"remote_node": "native_retained_backdrop_context_map",
+		"service": "native_batched_regions"
+	},
+	"production_stage": "sample { \"mode\": \"A\", \"workload\": \"fault5\", \"repeat\": 1, \"rate\": 5 }",
+	"protocol": "electrical-retained-production-v1",
+	"regional_geometry": true,
+	"render_omit": "none",
+	"rendering_driver": "opengl3_angle",
+	"rendering_method": "gl_compatibility",
+	"resolution": "(1067.0, 600.0)",
+	"resolution_audit": {
+		"content_scale_aspect": 4,
+		"content_scale_factor": 1.0,
+		"content_scale_mode": 1,
+		"content_scale_size": "(1024, 600)",
+		"requested": "(1366, 768)",
+		"root_final": "[X: (1.280225, 0.0), Y: (0.0, 1.28), O: (0.0, 0.0)]",
+		"root_screen": "[X: (1.280225, 0.0), Y: (0.0, 1.28), O: (0.0, 0.0)]",
+		"root_stretch": "[X: (1.280225, 0.0), Y: (0.0, 1.28), O: (0.0, 0.0)]",
+		"root_visible_rect": "[P: (0.0, 0.0), S: (1067.0, 600.0)]",
+		"screen_dpi": 96,
+		"screen_scale": 1.0,
+		"screen_size": "(1366, 768)",
+		"window_mode": 3
+	},
+	"retained_mesh_resources": false,
+	"revision": "4a2f76ea986a67b7243c60de4e60cee8dd168e7f",
+	"root_texture_size": "(1749.0, 984.0)",
+	"root_texture_size_note": "ViewportTexture.get_size() reported value; not physical framebuffer proof (Godot #110922)",
+	"schema": 1,
+	"section_invalidation": true,
+	"service_geometry_mode": "regional",
+	"shape_factor": "shapes",
+	"shared_tier": "comms",
+	"shell_policy": "production 12/12; COMMS 20/20; SAT eligible production coverage",
+	"time_rate": 1,
+	"timing_note": "Free-running physics, actual flow/fault exposure and natural regenerations; separate untimed pixel checks.",
+	"utc": "2026-12-15T22:57:01",
+	"vsync": false,
+	"vsync_actual": 0,
+	"vsync_reported": "0",
+	"wall_us": 7667738,
+	"window_size": "(1366, 768)"
+}

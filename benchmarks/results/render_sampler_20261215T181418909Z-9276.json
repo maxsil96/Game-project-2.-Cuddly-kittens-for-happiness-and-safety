@@ -1,0 +1,52 @@
+﻿{
+    "gpu_probe_error":  null,
+    "backend_comparison_status":  "not_requested",
+    "complete":  false,
+    "cases":  [
+
+              ],
+    "comms_single":  true,
+    "requested_sample_seconds":  1,
+    "protocol":  "windows-shared-shell-v1",
+    "shared_tier":  "Comms",
+    "raster_prefix":  false,
+    "shared_fixture_hashes":  {
+                                  "tests/shared_graphics_compare.tscn":  "00FC1A9A282CC94FF65C6310B8650087C740A328151ACD9F1A0F02845B63BE6A",
+                                  "tests/shared_graphics_compare.gd":  "B909A9CB9CB60CDEF8D7F284D653B6C9AC6A71AA7E52B28701D0873FFE59D83A",
+                                  "simulation/debug/profile_report.gd":  "2EBE497EEB4FB0AF6FE495B389942BAF454B3C1180B0116ECD761D0E2D3A9385",
+                                  "tests/comms_backing_active.gd":  "B488D6F4ADF67B01D61C3191D034818FF89ED81F8C05396CD9F9847DEF9C0D38",
+                                  "tests/comms_backing_production.gd":  "F09C38D18C7CD56E9B9ADF9A5139F877D5C702679CD6FD120B2EB3F9AA4A1701",
+                                  "tests/comms_backing_pilot.gd":  "FF0E394FD60CA64B2AD4876FB2E33B887678F0E6987506F2C19A6ECD9F0807D1",
+                                  "ui/instrumentation/retained_backing.gd":  "68C65F25D8627E1DD89A5BF22068661DF0E09F5EC1D0A1486C482156FF78BE3B",
+                                  "ui/instrumentation/comms_retained_backing.gd":  "CB028AA3CA67A5D8FCF96E2E8B49B6AFC502C0BD69785E8F5BCF353018B620DC"
+                              },
+    "representation":  false,
+    "raster_active":  false,
+    "retained_production":  true,
+    "baked_candidate":  false,
+    "reverse_shared_order":  false,
+    "baseline_revision":  "de79dac598f1374053b93bfd63565a13d34b8522",
+    "candidate_revision":  "de79dac598f1374053b93bfd63565a13d34b8522",
+    "gpu_counter_source":  "none",
+    "notes":  [
+                  "CPU percentages are process CPU time per wall interval: 100% = one logical core; machine percentage divides by logical processor count.",
+                  "Thread percentages use only observed intervals; missing/exited threads are not zero. GPU formatted engine counters are delayed estimates, not execution timestamps.",
+                  "GPU engine instances are separate; do not sum different engines or infer total GPU saturation from process utilization.",
+                  "Controls use the same launch/report polling but no in-run CPU/GPU sampling. Compare control vs sampled FPS before interpreting telemetry.",
+                  "One run per mode; repeat close/anomalous results. No exclusive CPU/GPU decomposition, no ETW or function attribution.",
+                  "COMMS without explicit BaselineRef is a single-revision screening; with a baseline it is paired. Production shell baking requested; actual coverage recorded, native fallback allowed.",
+                  "Shared tiers are unsampled paired controls except COMMS screening; raw rows and fixture hashes are authoritative. QUICK is screening, FULL is steady-state only. Repeat with ReverseSharedOrder for close results. Diagnostic files injected into the detached baseline only; production files unchanged.",
+                  "Backend mode probes native first and preserves automatic engine fallback; group order not counterbalanced across drivers. A fallback probe is not a complete comparison.",
+                  "G8 uses the same revision and four unsampled verbose controls in Safe/Separate/Separate/Safe order; effective mode is inferred from pinned startup log evidence and clean completion, not a direct thread measurement. No clock/thermal control."
+              ],
+    "logical_processors":  4,
+    "render_thread_comparison_status":  "not_requested",
+    "baked_both":  true,
+    "failure":  "Godot exited before report (candidate/control): 0.",
+    "gpu_class_available":  false,
+    "production_comms":  true,
+    "navigation_only":  false,
+    "gpu_counter_class":  "Win32_PerfFormattedData_GPUPerformanceCounters_GPUEngine",
+    "gpu_counter_available":  false,
+    "schema":  1
+}

@@ -1,0 +1,13 @@
+﻿Windows render comparison / complete=True / shared tier=Comms / backend status=not_requested / thread status=not_requested
+Baseline bb2314d9e3863c1d43f69b8498db54e6bb98d0f8
+Candidate bb2314d9e3863c1d43f69b8498db54e6bb98d0f8
+GPU counter source: none
+candidate live pass=1: 48,68 FPS / p50 19,95 ms / p95 21,80 ms / p99 36,87 ms / max 48,38 ms / draws 350,4 / objects 2013,4
+candidate A pass=1: 50,93 FPS / p50 19,53 ms / p95 20,78 ms / p99 21,27 ms / max 22,79 ms / draws 342,0 / objects 2008,0
+candidate F pass=1: 310,25 FPS / p50 3,15 ms / p95 3,79 ms / p99 4,13 ms / max 4,79 ms / draws 1,0 / objects 1,0
+candidate G pass=1: 246,75 FPS / p50 3,96 ms / p95 4,76 ms / p99 5,89 ms / max 7,17 ms / draws 1,0 / objects 1920,0
+candidate S pass=1: 84,85 FPS / p50 11,72 ms / p95 12,60 ms / p99 12,92 ms / max 13,14 ms / draws 320,0 / objects 1920,0
+candidate S pass=2: 79,58 FPS / p50 11,99 ms / p95 17,78 ms / p99 18,71 ms / max 19,23 ms / draws 320,0 / objects 1920,0
+candidate G pass=2: 261,01 FPS / p50 3,78 ms / p95 4,36 ms / p99 4,62 ms / max 5,05 ms / draws 1,0 / objects 1920,0
+candidate F pass=2: 335,26 FPS / p50 2,94 ms / p95 3,38 ms / p99 3,69 ms / max 5,00 ms / draws 1,0 / objects 1,0
+candidate A pass=2: 50,29 FPS / p50 19,70 ms / p95 21,42 ms / p99 22,68 ms / max 23,92 ms / draws 342,0 / objects 2008,0

@@ -6,7 +6,7 @@ $tokens = $null; $errors = $null
 $ast = [System.Management.Automation.Language.Parser]::ParseFile($scriptPath,[ref]$tokens,[ref]$errors)
 if ($errors.Count -ne 0) { throw ($errors | Out-String) }
 # Load only pure functions, without executing the runner's desktop startup.
-foreach ($name in @('Assert-Report','Get-SharedPlan','Assert-SharedReport','Summarize-Samples','Read-Interval','Find-Report','Start-OwnedProcess','Stop-OwnedProcess','Get-BackendOutcome','Get-ComparisonEnvironment','Get-RenderThreadPlan','Get-RenderThreadEvidence','Assert-RenderThreadCase','Get-ShellPolicyArgument')) {
+foreach ($name in @('Assert-Report','Get-SharedPlan','Assert-SharedReport','Assert-RepresentationReport','Assert-PrefixCounts','Assert-PrefixReport','Assert-ActivePrefixReport','Assert-ActiveNavigation','Assert-NavigationOnlyReport','Assert-RetainedCoverage','Assert-RetainedProductionReport','Assert-ElectricalCoverage','Assert-RetainedElectricalReport','Get-ProductionDiagnostic','Summarize-Samples','Read-Interval','Find-Report','Start-OwnedProcess','Stop-OwnedProcess','Get-BackendOutcome','Get-ComparisonEnvironment','Get-RenderThreadPlan','Get-RenderThreadEvidence','Assert-RenderThreadCase','Get-ShellPolicyArgument')) {
     $def = $ast.Find({param($node) $node -is [System.Management.Automation.Language.FunctionDefinitionAst] -and $node.Name -eq $name},$true)
     if ($null -eq $def) { throw "Missing helper: $name" }
     . ([scriptblock]::Create($def.Extent.Text))
@@ -241,6 +241,260 @@ Assert-Rejected { Assert-SharedReport $commsReport 'abc' 'Comms' } 'short HOME r
 $commsRows[0].wall_us = 5000000
 $commsRows[3].comms_context.target = 'SAT-02'
 Assert-Rejected { Assert-SharedReport $commsReport 'abc' 'Comms' } 'incorrect COMMS terminal rejected'
+
+$commsRows[3].comms_context.target = 'SAT-01'
+$commsReport.data.protocol = 'comms-production-screen-v1'
+function New-ProductionCoverage {
+    return @{valid=$true;shell=@{baked=12;total=12};comms=@{baked=20;total=20};compact=@{valid=$true};sat=@{baked=16;total=16}}
+}
+foreach ($r in $commsRows) {
+    $r | Add-Member -NotePropertyName production_start -NotePropertyValue (New-ProductionCoverage)
+    $r | Add-Member -NotePropertyName production_end -NotePropertyValue (New-ProductionCoverage)
+}
+Assert-Equal @(Assert-SharedReport $commsReport 'abc' 'Comms' '' $true).Count 12 'production COMMS screening report'
+Assert-Rejected { Assert-SharedReport $commsReport 'abc' 'Comms' } 'production report not legacy protocol'
+$commsRow = $commsRows | Where-Object { $_.page -eq 'communications' } | Select-Object -First 1
+$commsRow.production_end.comms.baked = 10
+Assert-Rejected { Assert-SharedReport $commsReport 'abc' 'Comms' '' $true } 'missing COMMS bank at end'
+$commsRow.production_end.comms.baked = 20
+
+# Same-picture protocol: all eight frozen treatments and a live context.
+$repModes = @('live','A','F','G','S','S','G','F','A')
+$repPreflight = @()
+$repRows = @(for ($i=0; $i -lt $repModes.Count; $i++) {
+    $mode = $repModes[$i]
+    $frozen = $i -gt 0
+    $draws = switch ($mode) { A { 345 } F { 1 } G { 1 } S { 320 } default { 345 } }
+    $objects = switch ($mode) { A { 2000 } F { 1 } live { 2000 } default { 1920 } }
+    $primitives = switch ($mode) { A { 6000 } F { 2 } live { 6000 } default { 3840 } }
+    if ($frozen) { $repPreflight += @{mode=$mode;max_channel_delta=0;counts=@{draws=$draws;objects=$objects;primitives=$primitives}} }
+    [pscustomobject]@{page='communications';representation=$mode;frozen=$frozen;rate=1;repeat=$(if ($i -le 4) { 1 } else { 2 });
+        sample_us=5000000;wall_us=5000000;frames=100;drawn_frames=100;canvas_samples=6;
+        advanced_seconds=$(if ($frozen) { 0 } else { 5 });publications=$(if ($frozen) { 0 } else { 5 });
+        sample_start_unix_seconds=100;sample_end_unix_seconds=105;source_parked=($mode -in @('F','G','S'));
+        comms_context=@{page='communications';target=''};production_start=(New-ProductionCoverage);production_end=(New-ProductionCoverage);
+        max_channel_delta_start=0;max_channel_delta_end=0;canvas_draw_calls_mean=$draws;canvas_draw_calls_max=$draws;
+        canvas_objects_mean=$objects;canvas_primitives_mean=$primitives}
+})
+$repReport = @{file='representation.json';data=[pscustomobject]@{
+    protocol='comms-representation-v1';revision='abc';interrupted=$false;error='';max_fps=0;vsync_actual=0;embedded=$false;
+    fps_overlay=$false;palette='amber';window_size='(1366, 768)';rendering_driver='opengl3_angle';rendering_method='gl_compatibility';
+    gpu='ANGLE (Intel, HD Graphics 505 Direct3D11)';engine='4.7.2-stable (official)';
+    fixture=@{sample_us=5000000;warmup_us=1000000;case_count=9};comparisons=$repRows;representation_preflight=$repPreflight;
+    reference_counts=@{draws=345;objects=2000;primitives=6000}}}
+Assert-Equal @(Assert-RepresentationReport $repReport 'abc').Count 9 'complete representation report'
+$repRows[3].canvas_draw_calls_mean = 2
+Assert-Rejected { Assert-RepresentationReport $repReport 'abc' } 'grouped draw fragmentation rejected'
+$repRows[3].canvas_draw_calls_mean = 1
+$repRows[4].max_channel_delta_end = 1
+Assert-Rejected { Assert-RepresentationReport $repReport 'abc' } 'split image difference rejected'
+$repRows[4].max_channel_delta_end = 0
+$repRows[8].production_end.shell.baked = 11
+Assert-Rejected { Assert-RepresentationReport $repReport 'abc' } 'restored A bake coverage rejected'
+$repRows[8].production_end.shell.baked = 12
+$repRows[2].source_parked = $false
+Assert-Rejected { Assert-RepresentationReport $repReport 'abc' } 'flat source not parked rejected'
+Write-Host 'Production COMMS and representation report gates passed.'
+
+# Synthetic receipts exercise validation, not hardware performance.
+$prefixRef = @{root=@{draws=342;objects=2008;primitives=5921};whole=@{draws=342;objects=2008;primitives=5921}}
+$prefixOmit = @{draws=180;objects=1000;primitives=3000}
+$prefixChild = @{draws=162;objects=1008;primitives=2921}
+function New-PrefixCounters([string]$Mode,[bool]$Updated) {
+    $root = if ($Mode -eq 'A') { $prefixRef.root } elseif ($Mode -eq 'O') { $prefixOmit } else { @{draws=181;objects=1001;primitives=3002} }
+    $extra = if ($Updated) { $prefixChild } else { @{draws=0;objects=0;primitives=0} }
+    return @{root=$root;child=$extra;updated=$Updated;whole=@{draws=$root.draws+$extra.draws;objects=$root.objects+$extra.objects;primitives=$root.primitives+$extra.primitives}}
+}
+$prefixModes = @('A','O','C','R','R','C','O','A')
+$prefixPreflight = @()
+$prefixRows = @(for ($i=0; $i -lt 8; $i++) {
+    $mode = $prefixModes[$i]; $refresh = $mode -eq 'R'
+    $first = $mode -in @('C','R')
+    $delta = if ($mode -eq 'O') { 100 } elseif ($mode -in @('C','R')) { 1 } else { 0 }
+    $count = New-PrefixCounters $mode $refresh
+    $prefixPreflight += @{mode=$mode;first_delta=$delta;first_counts=(New-PrefixCounters $mode $first);updates=$(if ($first) {1} else {0})}
+    [pscustomobject]@{page='communications';backing_mode=$mode;repeat=$(if ($i -lt 4) {1} else {2});rate=1;frozen=$true;
+        sample_us=5000000;wall_us=5000000;frames=250;drawn_frames=250;canvas_samples=16;advanced_seconds=0;publications=0;
+        sample_start_unix_seconds=100;sample_end_unix_seconds=105;comms_context=@{page='communications'};
+        production_start=(New-ProductionCoverage);production_end=(New-ProductionCoverage);fallbacks=0;
+        refresh_requests=$(if ($refresh) {250} else {0});refresh_submissions=$(if ($refresh) {250} else {0});
+        generation_start=1;generation_end=$(if ($refresh) {251} else {1});max_channel_delta_start=$delta;max_channel_delta_end=$delta;
+        root_mean=$count.root;child_mean=$count.child;whole_mean=$count.whole}
+})
+$prefixReport = @{file='prefix.json';data=[pscustomobject]@{
+    protocol='comms-opaque-prefix-v1';revision='abc';interrupted=$false;error='';max_fps=0;vsync_actual=0;embedded=$false;
+    fps_overlay=$false;palette='amber';window_size='(1366, 768)';rendering_driver='opengl3_angle';rendering_method='gl_compatibility';
+    gpu='ANGLE (Intel, HD Graphics 505 Direct3D11)';engine='4.7.2-stable (official)';
+    fixture=@{sample_us=5000000;warmup_us=1000000;case_count=8};comparisons=$prefixRows;backing_preflight=$prefixPreflight;
+    backing_reference=$prefixRef;backing_omitted_root=$prefixOmit;backing_child_counts=$prefixChild;
+    backing_source=@{shared_world=$true;child_size='(1366, 768)';roots=@('background','fascia','body');items=20};
+    isolated_refresh=@{submissions=1;max_delta=0;first_gap_us=20000;following_gap_us=14000;counts=(New-PrefixCounters 'C' $true)};
+    selection_check=@{target='HF-01';first_delta=0;settled_delta=0;prefix_delta=25;prefix_changed=$true;first_submissions=1};
+    backing_restore=@{max_delta=0;fallbacks=0;mask_restored=$true;child_released=$true;replay_released=$true;root=$prefixRef.root;whole=$prefixRef.whole}}}
+Assert-Equal @(Assert-PrefixReport $prefixReport 'abc').Count 8 'complete prefix receipt'
+$prefixRows[2].refresh_submissions = 1
+Assert-Rejected { Assert-PrefixReport $prefixReport 'abc' } 'unexpected warm-hit refresh rejected'
+$prefixRows[2].refresh_submissions = 0
+$prefixRows[3].whole_mean.draws -= 1
+Assert-Rejected { Assert-PrefixReport $prefixReport 'abc' } 'child work omitted from whole-frame counters rejected'
+$prefixRows[3].whole_mean.draws += 1
+$prefixRows[3].max_channel_delta_end = 2
+Assert-Rejected { Assert-PrefixReport $prefixReport 'abc' } 'refresh pixel mismatch rejected'
+$prefixRows[3].max_channel_delta_end = 1
+$prefixReport.data.selection_check.first_submissions = 0
+Assert-Rejected { Assert-PrefixReport $prefixReport 'abc' } 'stale selection rejected'
+$prefixReport.data.selection_check.first_submissions = 1
+$prefixReport.data.backing_restore.mask_restored = $false
+Assert-Rejected { Assert-PrefixReport $prefixReport 'abc' } 'mask teardown mismatch rejected'
+Write-Host 'Opaque-prefix report gates passed.'
+
+# G4 controlled receipt; synthetic data only for acceptance logic.
+$activeRows = @(for ($group=0; $group -lt 4; $group++) {
+    $mode = @('A','C','C','A')[$group]
+    $repeat = if ($group -lt 2) {1} else {2}
+    $workloads = if ($repeat -eq 1) { @('idle','traffic1','traffic5') } else { @('traffic5','traffic1','idle') }
+    foreach ($workload in $workloads) {
+        $rate = if ($workload -eq 'traffic5') {5} else {1}
+        $traffic = $workload -ne 'idle'
+        $refresh = if ($mode -eq 'C') {5} else {0}
+        $queries = if ($traffic) {2} else {0}
+        [pscustomobject]@{page='communications';backing_mode=$mode;workload=$workload;repeat=$repeat;rate=$rate;frozen=$false;
+            sample_us=5000000;wall_us=5000000;frames=250;drawn_frames=250;canvas_samples=16;advanced_seconds=5*$rate;
+            publications=5*$rate+$queries;query_commands=$queries;state_digest=('a'*64);fallbacks=0;
+            refresh_submissions=$refresh;dirty_gaps=@{count=$refresh};following_gaps=@{count=$refresh};hit_gaps=@{count=250-2*$refresh};
+            active_frames=$(if ($traffic) {100} else {0});moving_frames=$(if ($traffic) {99} else {0});
+            active_gaps=@{count=$(if ($traffic) {100} else {0})};pulse_frames=@{'HF-01'=40;'VHF-01'=40};
+            root_draws_mean=205;child_draws_mean=$(if ($mode -eq 'C') {10} else {0});whole_draws_mean=$(if ($mode -eq 'C') {215} else {205});
+            production_start=(New-ProductionCoverage);production_end=(New-ProductionCoverage)}
+    }
+})
+$activeNavigation = @(for ($i=0; $i -lt 4; $i++) {
+    @{mode=$(if ($i -lt 2) {'A'} else {'C'});entry=($i%2+1);selected='HF-01';native_first_us=20000;ready_us=30000;
+      pointer_first_us=25000;leave_us=20000;first_delta=0;settled_delta=0;capture_us=23000;selection_updates=1}
+})
+$activeReport = @{file='active.json';data=[pscustomobject]@{
+    protocol='comms-active-prefix-v1';revision='abc';interrupted=$false;error='';max_fps=0;vsync_actual=0;embedded=$false;
+    fps_overlay=$false;palette='amber';window_size='(1366, 768)';rendering_driver='opengl3_angle';rendering_method='gl_compatibility';
+    gpu='ANGLE (Intel, HD Graphics 505 Direct3D11)';engine='4.7.2-stable (official)';
+    fixture=@{sample_us=5000000;case_count=12};comparisons=$activeRows;active_navigation=$activeNavigation;
+    active_parity=@(@{first_delta=0;second_delta=0;motion_matched=$true;foreground_only_updates=0;real_pulses=@('HF-01','VHF-01')})}}
+Assert-Equal @(Assert-ActivePrefixReport $activeReport 'abc').Count 12 'complete active receipt'
+$activeRows[4].state_digest = ('b'*64)
+Assert-Rejected { Assert-ActivePrefixReport $activeReport 'abc' } 'mismatched active state rejected'
+$activeRows[4].state_digest = ('a'*64)
+$activeRows[4].moving_frames = 0
+Assert-Rejected { Assert-ActivePrefixReport $activeReport 'abc' } 'stationary traffic rejected'
+$activeRows[4].moving_frames = 99
+$activeReport.data.active_parity[0].foreground_only_updates = 1
+Assert-Rejected { Assert-ActivePrefixReport $activeReport 'abc' } 'foreground capture rejected'
+$activeReport.data.active_parity[0].foreground_only_updates = 0
+$activeNavigation[3].first_delta = 2
+Assert-Rejected { Assert-ActivePrefixReport $activeReport 'abc' } 'pointer parity rejected'
+$activeNavigation[3].first_delta = 0
+$activeReport.data.protocol = 'comms-prefix-navigation-v1'
+$activeReport.data | Add-Member -NotePropertyName active_stage -NotePropertyValue 'complete'
+$activeReport.data.fixture.case_count = 0
+$activeReport.data.comparisons = @()
+Assert-NavigationOnlyReport $activeReport 'abc'
+$activeNavigation[3].selected = 'SAT-01'
+Assert-Rejected { Assert-NavigationOnlyReport $activeReport 'abc' } 'navigation-only wrong selection rejected'
+Write-Host 'Active-prefix and navigation-only report gates passed.'
+
+# P3 synthetic receipts exercise the independent gate, not hardware results.
+$productionRows = @(foreach ($r in $activeRows) {
+    $cached = $r.backing_mode -eq 'C'
+    $refresh = if ($cached) {1} else {0}
+    $before = @{requested=$cached;attached=$cached;replaying=$cached;lease=3;fallbacks=0;requests=1;confirmed=1;hits=10}
+    $after = @{requested=$cached;attached=$cached;replaying=$cached;lease=3;fallbacks=0;requests=(1+$refresh);confirmed=(1+$refresh);hits=$(if ($cached) {259} else {10})}
+    [pscustomobject]@{page=$r.page;workload=$r.workload;backing_mode=$r.backing_mode;repeat=$r.repeat;rate=$r.rate;frozen=$false;physics_free_running=$true;
+        sample_us=5000000;wall_us=5000000;frames=250;drawn_frames=250;canvas_samples=16;advanced_seconds=5*$r.rate;publications=$r.publications;query_commands=$r.query_commands;
+        start_digest=('a'*64);end_digest=$(if ($cached) {'b'*64} else {'c'*64});
+        active_us=$(if ($r.workload -eq 'idle') {0} else {2000000});active_frames=$r.active_frames;active_gaps=$r.active_gaps;moving_frames=$r.moving_frames;pulse_frames=$r.pulse_frames;
+        refresh_submissions=$refresh;replay_frames=$(if ($cached) {249} else {0});dirty_gaps=@{count=$refresh};following_gaps=@{count=$refresh};
+        hit_gaps=@{count=$(if ($cached) {248} else {0})};native_gaps=@{count=$(if ($cached) {0} else {250})};
+        root_draws_mean=$r.root_draws_mean;child_draws_mean=$r.child_draws_mean;whole_draws_mean=$r.whole_draws_mean;
+        texture_before=50000000;texture_after=50000000;initial_backing=$before;final_backing=$after;
+        production_start=(New-ProductionCoverage);production_end=(New-ProductionCoverage)}
+})
+$productionParity = @(foreach ($mode in @('A','C')) {
+    @{mode=$mode;motion=$true;selected='HF-01';command='heater SAT-01 OFF';selection_us=110000;command_us=40000;foreground_updates=0;selection_updates=$(if ($mode -eq 'C') {1} else {0});command_updates=1;
+      deltas=@{pose1=0;pose2=0;selection_first=0;selection_settled=0;command_first=0;command_settled=0};coverage=(New-ProductionCoverage)}
+})
+$productionParity += @{mode='lifecycle';switches=$true;unsafe_fallback=$true;recovered=$true;native_restored=$true;image_present=$true;palette_restored=$true;palette_delta=0;projection_restored=$true;status_row_back=$true;coverage=(New-ProductionCoverage)}
+$productionNavigation = @(for ($i=0; $i -lt 4; $i++) {
+    @{mode=$(if ($i -lt 2) {'A'} else {'C'});entry=($i%2+1);delta=0;native_first_us=20000;ready_us=40000;leave_us=20000;home_memory=50000000;released_memory=50000000;attached=@{replaying=($i -ge 2)}}
+})
+$productionReport = @{file='production.json';data=[pscustomobject]@{
+    protocol='comms-retained-production-v1';revision='abc';interrupted=$false;error='';production_stage='complete';max_fps=0;vsync_actual=0;embedded=$false;
+    fps_overlay=$false;palette='amber';window_size='(1366, 768)';rendering_driver='opengl3_angle';rendering_method='gl_compatibility';
+    gpu='ANGLE (Intel, HD Graphics 505 Direct3D11)';engine='4.7.2-stable (official)';
+    fixture=@{sample_us=5000000;case_count=12};comparisons=$productionRows;production_navigation=$productionNavigation;production_parity=$productionParity}}
+Assert-Equal @(Assert-RetainedProductionReport $productionReport 'abc').Count 12 'complete free-running production receipt with different end states'
+$productionRows[4].physics_free_running = $false
+Assert-Rejected { Assert-RetainedProductionReport $productionReport 'abc' } 'manual timing rejected'
+$productionRows[4].physics_free_running = $true
+$productionRows[4].final_backing.lease = 4
+Assert-Rejected { Assert-RetainedProductionReport $productionReport 'abc' } 'silent reattachment rejected'
+$productionRows[4].final_backing.lease = 3
+$productionRows[4].start_digest = ('d'*64)
+Assert-Rejected { Assert-RetainedProductionReport $productionReport 'abc' } 'unmatched initial state rejected'
+$productionRows[4].start_digest = ('a'*64)
+$productionParity[1].deltas.command_first = 2
+Assert-Rejected { Assert-RetainedProductionReport $productionReport 'abc' } 'first changed frame mismatch rejected'
+$productionParity[1].deltas.command_first = 0
+$productionParity[2].native_restored = $false
+Assert-Rejected { Assert-RetainedProductionReport $productionReport 'abc' } 'unsafe fallback rejected'
+$productionParity[2].native_restored = $true
+$productionNavigation[3].released_memory++
+Assert-Rejected { Assert-RetainedProductionReport $productionReport 'abc' } 'unreleased memory rejected'
+$productionNavigation[3].released_memory--
+Write-Host 'Production backing report gates passed.'
+$electricalReport = $productionReport | ConvertTo-Json -Depth 30 | ConvertFrom-Json
+$ed = $electricalReport.data
+$ed.protocol = 'electrical-retained-production-v1'
+$ed.fixture.case_count = 8
+$ed.comparisons = @(for ($i=0; $i -lt 8; $i++) {
+    $g = [int][math]::Floor($i/2)
+    $repeat = if ($g -lt 2) {1} else {2}
+    $w = if ($repeat -eq 1) { @('healthy1','fault5')[$i%2] } else { @('fault5','healthy1')[$i%2] }
+    $sourceIndex = 3*$g + $(if ($repeat -eq 1) {if ($w -eq 'healthy1') {1} else {2}} else {if ($w -eq 'healthy1') {1} else {0}})
+    $r = $productionRows[$sourceIndex] | ConvertTo-Json -Depth 30 | ConvertFrom-Json
+    $r.page = 'electrical'; $r.workload = $w; $r.rate = if ($w -eq 'fault5') {5} else {1}
+    $r.start_digest = if ($w -eq 'fault5') {'f'*64} else {'a'*64}
+    $r | Add-Member -NotePropertyName particle_max -NotePropertyValue 12
+    $r | Add-Member -NotePropertyName fault_frames -NotePropertyValue $(if ($w -eq 'fault5') {50} else {0})
+    $r | Add-Member -NotePropertyName fault_transitions -NotePropertyValue $(if ($w -eq 'fault5') {8} else {0})
+    $r
+})
+$ed.production_parity = @(
+    @{mode='A';fault_exposed=$true;maintenance=$true;command_us=20000;foreground_updates=0;fault_updates=0;command_updates=0;coverage=$productionParity[0].coverage;deltas=@{flow1=0;flow2=0;command_first=0;command_settled=0;fault_blink=0;maintenance=0}},
+    @{mode='C';fault_exposed=$true;maintenance=$true;command_us=20000;foreground_updates=0;fault_updates=0;command_updates=1;coverage=$productionParity[1].coverage;deltas=@{flow1=0;flow2=0;command_first=0;command_settled=0;fault_blink=0;maintenance=0}},
+    @{mode='transfer';same_helper=$true;native_restored=$true;delta=0;hits=3;coverage=$productionParity[2].coverage}
+)
+Assert-Equal @(Assert-RetainedElectricalReport $electricalReport 'abc').Count 8 'complete Electrical production receipt'
+$ed.comparisons[1].fault_transitions = 0
+Assert-Rejected { Assert-RetainedElectricalReport $electricalReport 'abc' } 'static fault pose rejected'
+$ed.comparisons[1].fault_transitions = 8
+$ed.production_parity[1].deltas.maintenance = 2
+Assert-Rejected { Assert-RetainedElectricalReport $electricalReport 'abc' } 'Electrical maintenance pixel mismatch rejected'
+$ed.production_parity[1].deltas.maintenance = 0
+$ed.production_parity[2].same_helper = $false
+Assert-Rejected { Assert-RetainedElectricalReport $electricalReport 'abc' } 'different helper transfer rejected'
+Write-Host 'Electrical backing report gates passed.'
+$diagnosticPath = Join-Path ([System.IO.Path]::GetTempPath()) ("p3-log-"+[guid]::NewGuid().ToString()+".txt")
+try {
+    Assert-Equal @(Get-ProductionDiagnostic $diagnosticPath).Count 0 'absent startup log'
+    @('Godot startup','P3 starting timed block: A') | Set-Content -LiteralPath $diagnosticPath
+    Assert-Equal @(Get-ProductionDiagnostic $diagnosticPath).Count 0 'normal stage log'
+    @('Godot startup','SCRIPT ERROR: Parse Error: Cannot infer type','    at: reload (fixture.gd:404)') | Set-Content -LiteralPath $diagnosticPath
+    $diagnostics = @(Get-ProductionDiagnostic $diagnosticPath)
+    Assert-Equal $diagnostics.Count 1 'script startup error detected'
+    if ($diagnostics[0] -notmatch 'fixture.gd:404') { throw 'Missing stack context in diagnostic' }
+} finally { Remove-Item -LiteralPath $diagnosticPath -ErrorAction SilentlyContinue }
+Write-Host 'Production startup diagnostic gates passed.'
+
+
+
 
 # Offline baking runner: parse in Windows PowerShell 5.1 and exercise the
 # pure manifest gate without launching Godot or requiring a physical display.

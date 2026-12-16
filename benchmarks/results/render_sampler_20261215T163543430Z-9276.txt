@@ -1,0 +1,5 @@
+﻿Windows render comparison / complete=False / shared tier=Comms / backend status=not_requested / thread status=not_requested
+Baseline de129fab6d7e535244f0ffd37eea5c7558b4d4a7
+Candidate de129fab6d7e535244f0ffd37eea5c7558b4d4a7
+GPU counter source: none
+Failure: Unexpected or incomplete active-prefix report: C:\Users\Max\AppData\Local\Temp\meridian-render-20261215T163543430Z-9276\candidate\benchmarks\results\profile_2026-12-15T16-38-32_7924_115356820.json. Error: 

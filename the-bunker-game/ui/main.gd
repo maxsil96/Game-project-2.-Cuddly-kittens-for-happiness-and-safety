@@ -26,6 +26,7 @@ const AuxiliaryPage = preload("res://ui/auxiliary_page.gd")
 const CommunicationsPage = preload("res://ui/communications_page.gd")
 const CommunicationsOverview = preload("res://ui/communications_overview.gd")
 const CommsBakeController = preload("res://ui/instrumentation/comms_bake_controller.gd")
+const CommsRetainedBacking = preload("res://ui/instrumentation/comms_retained_backing.gd")
 const HFLinkPage = preload("res://ui/hf_link_page.gd")
 const SatellitePage = preload("res://ui/satellite_page.gd")
 const SatelliteDataPage = preload("res://ui/satellite_data_page.gd")
@@ -152,6 +153,8 @@ var _data_compact_pilot := false
 var _sat_baking_pilot := false
 var _comms_baking_pilot := false
 var _comms_bake: CommsBakeController
+var _retained_backing: CommsRetainedBacking
+var _retained_backing_requested := false
 var _baked_switch_generation := 0
 var _baked_rendering_notice := ""
 var _graphics_isolation: GraphicsIsolation
@@ -257,6 +260,8 @@ func _ready() -> void:
 	station_session.config_pause_changed.connect(_sync_execution_timer)
 	visibility_changed.connect(_sync_execution_timer)
 	_apply_rendering_preferences()
+	if OS.get_cmdline_user_args().has("--retained-backing"):
+		_set_debug_retained_backing(true)
 	_render()
 	_sync_execution_timer()
 	_apply_resolution()
@@ -290,6 +295,8 @@ func _sample_execution() -> void:
 		_execution_timer.start()
 
 func _exit_tree() -> void:
+	if is_instance_valid(_retained_backing):
+		_retained_backing.unbind_view()
 	if _graphics_isolation != null and _graphics_isolation.logistics_timing and is_instance_valid(station_session):
 		station_session.state.set_profiler(null)
 	if _profile_capture != null and is_instance_valid(station_session):
@@ -333,6 +340,14 @@ func _input(event: InputEvent) -> void:
 		if event.pressed and not event.echo:
 			_set_debug_baked_rendering(not _baked_rendering_requested)
 		return
+	if key == KEY_B:
+		var focus := get_viewport().gui_get_focus_owner()
+		if focus is LineEdit or focus is TextEdit:
+			return
+		get_viewport().set_input_as_handled()
+		if event.pressed and not event.echo:
+			_set_debug_retained_backing(not _retained_backing_requested)
+		return
 	var slot := Keys.slot_for(key, preferences.keyboard_compatibility)
 	if slot < 0:
 		return
@@ -343,11 +358,37 @@ func _input(event: InputEvent) -> void:
 # Single application-level selector for migrated instruments. New baked
 # renderers should receive this policy here and at construction, not own
 # competing hotkeys or preferences. DATA banks use the same requested switch.
+# Independent session-only backing switch. P remains the offline bank switch.
+func _set_debug_retained_backing(enabled: bool) -> void:
+	if not is_instance_valid(shell) or _graphics_isolation != null or _profile_benchmark.running or _profile_capture != null:
+		return
+	if enabled == _retained_backing_requested:
+		return
+	_retained_backing_requested = enabled
+	if enabled and not is_instance_valid(_retained_backing):
+		_retained_backing = CommsRetainedBacking.new()
+		add_child(_retained_backing)
+		_retained_backing.configure(self)
+	if is_instance_valid(_retained_backing):
+		_retained_backing.set_requested(enabled)
+		if enabled and page == "communications" and _communications is CommunicationsOverview:
+			_retained_backing.bind_view(_communications,shell,_comms_bake)
+		elif enabled and page == "electrical" and is_instance_valid(_electrical_overview):
+			_retained_backing.bind_view(_electrical_overview,shell,null,"electrical")
+		elif not enabled:
+			_retained_backing.unbind_view()
+	print("DEBUG RETAINED BACKING: ",retained_backing_status())
+
+func retained_backing_status() -> Dictionary:
+	return _retained_backing.status() if is_instance_valid(_retained_backing) else {"requested":false,"attached":false,"replaying":false}
+
 func _set_debug_baked_rendering(enabled: bool) -> void:
 	if not is_instance_valid(shell) or _graphics_isolation != null or _profile_benchmark.running or _profile_capture != null:
 		return
 	if enabled == _baked_rendering_requested:
 		return
+	if is_instance_valid(_retained_backing):
+		_retained_backing._structure_changing("offline bake switch")
 	_baked_rendering_requested = enabled
 	shell.set_baked_pilot_enabled(enabled)
 	if is_instance_valid(_archive_page):
@@ -716,6 +757,8 @@ func _render() -> void:
 	capture.end_scope()
 
 func _render_page() -> void:
+	if is_instance_valid(_retained_backing):
+		_retained_backing.unbind_view()
 	# A compatible destination registers its instrument during construction.
 	# Unsupported destinations exit effective mode; restoration is deferred.
 	var retain_maintenance := _maintenance_mode
@@ -956,6 +999,8 @@ func _render_page() -> void:
 		if navigation_capture != null:
 			navigation_capture.end_scope()
 		_register_maintenance_instrument(_electrical_overview, retain_maintenance)
+		if _retained_backing_requested and is_instance_valid(_retained_backing):
+			_retained_backing.bind_view(_electrical_overview,shell,null,"electrical")
 		_bind(captions, 8, "AUX POWER", "auxiliary")
 		_bind(captions, 9, "DIAG", "diagnostics")
 		_bind(captions, 7, "BACK", "home")
@@ -993,6 +1038,8 @@ func _render_page() -> void:
 			_communications.add_child(_comms_bake)
 			_comms_bake.configure(_communications)
 			_comms_bake.set_requested(_baked_rendering_requested)
+		if _retained_backing_requested and is_instance_valid(_retained_backing) and _communications is CommunicationsOverview:
+			_retained_backing.bind_view(_communications,shell,_comms_bake)
 		_update_status()
 		return
 	elif page == "catalogue":

@@ -1,6 +1,9 @@
 extends "res://ui/communications_page.gd"
 ## First graphical operations instrument; reuses the established equipment readings.
 signal command_requested(command: Dictionary)
+# The native visual signatures remain the sole body dependency keys.
+signal backing_paint_changed(reason: String)
+signal backing_structure_changing(reason: String)
 const ArtGeometry = preload("res://ui/comms_asset_geometry.gd")
 const RadioControls = preload("res://ui/terrestrial_radio_controls.gd")
 # Composition flag is set before _ready. Legacy fixture keeps its original
@@ -526,6 +529,8 @@ func _fit_canvas() -> void:
 	var next_scale := Vector2.ONE * factor
 	var next_position := Vector2((_holder.size.x - CANVAS.x * factor) * 0.5,
 		header_pixels + (available - body_height * factor) * 0.5 - HEADER_HEIGHT * factor)
+	if _canvas.scale != next_scale or _canvas.position != next_position:
+		backing_structure_changing.emit("COMMS body projection")
 	if _canvas.scale != next_scale:
 		_canvas.scale = next_scale
 	if _canvas.position != next_position:
@@ -2638,6 +2643,7 @@ func _sync_equipment_layers() -> void:
 		order.append(str(unit.id))
 	if order == _equipment_order:
 		return
+	backing_structure_changing.emit("COMMS equipment membership")
 	for id in _equipment_canvases.keys():
 		if id not in order:
 			var old: Control = _equipment_canvases[id]
@@ -2689,6 +2695,7 @@ func _equipment_signature(unit: Dictionary) -> Array:
 
 func _invalidate_body_layer(id: String, target: Control, key: Array) -> void:
 	if not _body_keys.has(id) or _body_keys[id] != key:
+		backing_paint_changed.emit("COMMS body/"+id)
 		_body_keys[id] = key
 		target.queue_redraw()
 
@@ -2812,6 +2819,7 @@ func _draw_static_bake_layer(group: String,layer: Control) -> void:
 	layer.draw_set_transform_matrix(Transform2D.IDENTITY)
 
 func set_static_bake_profile(profile: Resource,groups: Array = []) -> void:
+	backing_structure_changing.emit("COMMS static skin replacement")
 	for layer in _static_bake_layers.values():
 		if is_instance_valid(layer):
 			layer.set_notify_transform(false)
@@ -2845,6 +2853,7 @@ func set_static_bake_profile(profile: Resource,groups: Array = []) -> void:
 	_invalidate_static_bake()
 
 func _invalidate_static_bake() -> void:
+	backing_paint_changed.emit("COMMS static skin paint")
 	for group in StaticBake.GROUPS:
 		var owner := StaticBake.owner(self,group)
 		if is_instance_valid(owner):
@@ -2866,9 +2875,12 @@ func static_bake_status() -> Dictionary:
 	return {"baked":baked,"total":roles.size(),"roles":roles}
 
 func set_static_capture(group: String,blank: bool = false) -> void:
+	backing_structure_changing.emit("COMMS offline capture")
 	_static_capture_group = group
 	_static_capture_blank = blank
 	_invalidate_static_bake()
+	if group.is_empty():
+		backing_structure_changing.emit("COMMS offline capture ended")
 
 func _draw_equipment(target: Control, unit: Dictionary) -> void:
 	var bright := _ink("text_bright")

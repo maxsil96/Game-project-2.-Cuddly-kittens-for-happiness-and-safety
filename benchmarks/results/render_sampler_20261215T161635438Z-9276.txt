@@ -1,0 +1,12 @@
+﻿Windows render comparison / complete=True / shared tier=Comms / backend status=not_requested / thread status=not_requested
+Baseline ba7450b8408c061fff892f2118c4ed73f2218535
+Candidate ba7450b8408c061fff892f2118c4ed73f2218535
+GPU counter source: none
+candidate A pass=1: 49,37 FPS / p50 20,23 ms / p95 21,61 ms / p99 22,01 ms / max 22,96 ms / draws root 342,0, child 0,0, whole 342,0 / refreshes 0
+candidate O pass=1: 70,82 FPS / p50 14,12 ms / p95 15,37 ms / p99 16,56 ms / max 16,99 ms / draws root 204,0, child 0,0, whole 204,0 / refreshes 0
+candidate C pass=1: 70,85 FPS / p50 14,08 ms / p95 15,32 ms / p99 16,70 ms / max 22,54 ms / draws root 205,0, child 0,0, whole 205,0 / refreshes 0
+candidate R pass=1: 44,78 FPS / p50 22,49 ms / p95 23,97 ms / p99 25,07 ms / max 26,35 ms / draws root 205,0, child 138,0, whole 343,0 / refreshes 224
+candidate R pass=2: 44,56 FPS / p50 22,49 ms / p95 24,10 ms / p99 24,75 ms / max 25,03 ms / draws root 205,0, child 138,0, whole 343,0 / refreshes 223
+candidate C pass=2: 68,91 FPS / p50 14,54 ms / p95 15,43 ms / p99 15,82 ms / max 16,67 ms / draws root 205,0, child 0,0, whole 205,0 / refreshes 0
+candidate O pass=2: 69,60 FPS / p50 14,40 ms / p95 15,32 ms / p99 16,31 ms / max 16,74 ms / draws root 204,0, child 0,0, whole 204,0 / refreshes 0
+candidate A pass=2: 47,74 FPS / p50 20,96 ms / p95 22,14 ms / p99 23,14 ms / max 27,67 ms / draws root 342,0, child 0,0, whole 342,0 / refreshes 0

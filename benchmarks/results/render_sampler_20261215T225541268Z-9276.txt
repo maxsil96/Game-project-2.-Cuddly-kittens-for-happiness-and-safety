@@ -1,0 +1,5 @@
+﻿Windows render comparison / complete=False / shared tier=Comms / backend status=not_requested / thread status=not_requested
+Baseline 4a2f76ea986a67b7243c60de4e60cee8dd168e7f
+Candidate 4a2f76ea986a67b7243c60de4e60cee8dd168e7f
+GPU counter source: none
+Failure: Incomplete production backing report at sample { "mode": "A", "workload": "fault5", "repeat": 1, "rate": 5 }: Latent tie weld rejected

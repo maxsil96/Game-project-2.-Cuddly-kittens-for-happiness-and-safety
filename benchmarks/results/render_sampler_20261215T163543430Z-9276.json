@@ -1,0 +1,47 @@
+﻿{
+    "schema":  1,
+    "baked_candidate":  false,
+    "gpu_counter_available":  false,
+    "raster_prefix":  false,
+    "baked_both":  true,
+    "cases":  [
+
+              ],
+    "gpu_counter_source":  "none",
+    "render_thread_comparison_status":  "not_requested",
+    "failure":  "Unexpected or incomplete active-prefix report: C:\\Users\\Max\\AppData\\Local\\Temp\\meridian-render-20261215T163543430Z-9276\\candidate\\benchmarks\\results\\profile_2026-12-15T16-38-32_7924_115356820.json. Error: ",
+    "requested_sample_seconds":  1,
+    "complete":  false,
+    "representation":  false,
+    "candidate_revision":  "de129fab6d7e535244f0ffd37eea5c7558b4d4a7",
+    "shared_fixture_hashes":  {
+                                  "tests/shared_graphics_compare.tscn":  "00FC1A9A282CC94FF65C6310B8650087C740A328151ACD9F1A0F02845B63BE6A",
+                                  "tests/shared_graphics_compare.gd":  "17B077AF477A9A6184F5CC3691DE588D7859D8D02FAD9783E61A411408D89902",
+                                  "simulation/debug/profile_report.gd":  "2EBE497EEB4FB0AF6FE495B389942BAF454B3C1180B0116ECD761D0E2D3A9385",
+                                  "tests/comms_backing_pilot.gd":  "FF0E394FD60CA64B2AD4876FB2E33B887678F0E6987506F2C19A6ECD9F0807D1",
+                                  "tests/comms_backing_active.gd":  "871972980A52528752E4FA12695C026E8E25AAA2CCA51B111C3B5725E625BC42"
+                              },
+    "baseline_revision":  "de129fab6d7e535244f0ffd37eea5c7558b4d4a7",
+    "gpu_probe_error":  null,
+    "shared_tier":  "Comms",
+    "reverse_shared_order":  false,
+    "gpu_class_available":  false,
+    "gpu_counter_class":  "Win32_PerfFormattedData_GPUPerformanceCounters_GPUEngine",
+    "raster_active":  true,
+    "comms_single":  true,
+    "backend_comparison_status":  "not_requested",
+    "notes":  [
+                  "CPU percentages are process CPU time per wall interval: 100% = one logical core; machine percentage divides by logical processor count.",
+                  "Thread percentages use only observed intervals; missing/exited threads are not zero. GPU formatted engine counters are delayed estimates, not execution timestamps.",
+                  "GPU engine instances are separate; do not sum different engines or infer total GPU saturation from process utilization.",
+                  "Controls use the same launch/report polling but no in-run CPU/GPU sampling. Compare control vs sampled FPS before interpreting telemetry.",
+                  "One run per mode; repeat close/anomalous results. No exclusive CPU/GPU decomposition, no ETW or function attribution.",
+                  "COMMS without explicit BaselineRef is a single-revision screening; with a baseline it is paired. Production shell baking requested; actual coverage recorded, native fallback allowed.",
+                  "Shared tiers are unsampled paired controls except COMMS screening; raw rows and fixture hashes are authoritative. QUICK is screening, FULL is steady-state only. Repeat with ReverseSharedOrder for close results. Diagnostic files injected into the detached baseline only; production files unchanged.",
+                  "Backend mode probes native first and preserves automatic engine fallback; group order not counterbalanced across drivers. A fallback probe is not a complete comparison.",
+                  "G8 uses the same revision and four unsampled verbose controls in Safe/Separate/Separate/Safe order; effective mode is inferred from pinned startup log evidence and clean completion, not a direct thread measurement. No clock/thermal control."
+              ],
+    "logical_processors":  4,
+    "protocol":  "windows-shared-shell-v1",
+    "production_comms":  true
+}

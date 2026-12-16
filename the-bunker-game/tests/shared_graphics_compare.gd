@@ -15,6 +15,15 @@ const TIMING_PROTOCOL := "comms-viewport-cpu-v1"
 const TRACE_PROTOCOL := "comms-etw-frozen-v1"
 const TRACE_SAMPLE_US := 30000000
 const SHARED_PROTOCOL := "shared-shell-compare-v1"
+const COMMS_PRODUCTION_PROTOCOL := "comms-production-screen-v1"
+const REPRESENTATION_PROTOCOL := "comms-representation-v1"
+const REPRESENTATION_ORDER := ["A","F","G","S","S","G","F","A"]
+const BACKING_PROTOCOL := "comms-opaque-prefix-v1"
+const ACTIVE_BACKING_PROTOCOL := "comms-active-prefix-v1"
+const NAVIGATION_BACKING_PROTOCOL := "comms-prefix-navigation-v1"
+const PRODUCTION_BACKING_PROTOCOL := "comms-retained-production-v1"
+const BACKING_ORDER := ["A","O","C","R","R","C","O","A"]
+const REPRESENTATION_PARK_BIT := 1 << 19
 const QUICK_PAGES := ["home", "communications", "logistics_service"]
 const COMMS_PAGES := ["home", "communications", "equipment", "sat_ctrl_01", "sat_ctrl_02", "hf_link", "vhf_link", "sat_data_01", "sat_data_02", "catalogue", "network", "remote_node"]
 const DATA_PAGES := ["data_dashboard", "data_browser", "data_reader"]
@@ -90,6 +99,28 @@ var _cpu_duplicates := 0
 var _last_drawn_frame := -1
 var _sample_start_unix := 0.0
 var _shared_tier := ""
+var _production_screen := false
+var _production_start: Dictionary = {}
+var _representation_compare := false
+var _backing_compare := false
+var _active_backing_compare := false
+var _production_backing_compare := false
+var _bank_policy_compare := false
+var _bank_policy_baked := true
+var _electrical_backing_compare := false
+var _portability_backing_compare := false
+var _production_backing
+var _active_backing
+var _backing
+var _representation_active := false
+var _representation_cancelled := false
+var _representation_replay: Node2D
+var _representation_flat: Node2D
+var _representation_groups: Node2D
+var _representation_texture: ImageTexture
+var _representation_split := false
+var _representation_source_mask := 0
+var _representation_root_mask := 0
 var _comms_manifest: Dictionary = {}
 var _shell_geometry: Dictionary = {}
 var _data_bake_start: Dictionary = {}
@@ -347,6 +378,26 @@ func _ready() -> void:
 			get_tree().quit(2)
 			return
 		_shared_tier = "comms"
+	_representation_compare = OS.get_cmdline_user_args().has("--representation-compare")
+	_backing_compare = OS.get_cmdline_user_args().has("--backing-compare")
+	_active_backing_compare = OS.get_cmdline_user_args().has("--active-backing-compare")
+	_production_backing_compare = OS.get_cmdline_user_args().has("--production-backing-compare")
+	_bank_policy_compare = OS.get_cmdline_user_args().has("--retained-bank-policy-compare")
+	if _bank_policy_compare and not _production_backing_compare:
+		push_error("Bank policy comparison requires --production-backing-compare")
+		get_tree().quit(2)
+		return
+	_electrical_backing_compare = OS.get_cmdline_user_args().has("--electrical-backing-compare")
+	_portability_backing_compare = OS.get_cmdline_user_args().has("--retained-portability-compare")
+	if int(_backing_compare)+int(_representation_compare)+int(_active_backing_compare)+int(_production_backing_compare)+int(_electrical_backing_compare)+int(_portability_backing_compare) > 1:
+		push_error("Choose one research comparison")
+		get_tree().quit(2)
+		return
+	_production_screen = _representation_compare or _backing_compare or _active_backing_compare or _production_backing_compare or _electrical_backing_compare or _portability_backing_compare or OS.get_cmdline_user_args().has("--production-screening")
+	if _production_screen and (_shared_tier != "comms" or comms_static_compare or sat_compact_compare or data_bake_compare):
+		push_error("Production screening requires the ordinary COMMS tier")
+		get_tree().quit(2)
+		return
 	# COMMS and NETWORK use the commissioned playable network.
 	# Preserve all historical legacy fixtures and their empty archives.
 	if _shared_tier in ["comms","network","networkquick","networkprofile"]:
@@ -365,10 +416,10 @@ func _ready() -> void:
 	# Dedicated DATA comparisons explicitly select their treatment per case.
 	app._data_baking_pilot = false
 	app._data_compact_pilot = false
-	app._comms_baking_pilot = not test_mode and not comms_static_compare and _shared_tier == "comms" and OS.get_cmdline_user_args().has("--comms-production")
+	app._comms_baking_pilot = not test_mode and not comms_static_compare and _shared_tier == "comms" and (_production_screen or OS.get_cmdline_user_args().has("--comms-production"))
 	# Preserve explicitly controlled SAT captures; production COMMS screening
 	# opts in via a user argument instead of silently changing old treatments.
-	app._sat_baking_pilot = not test_mode and not sat_compact_compare and not comms_static_compare and _shared_tier == "comms" and OS.get_cmdline_user_args().has("--sat-production")
+	app._sat_baking_pilot = not test_mode and not sat_compact_compare and not comms_static_compare and _shared_tier == "comms" and (_production_screen or OS.get_cmdline_user_args().has("--sat-production"))
 	app.station_session.set_config_paused(true)
 	app.station_session.readings_changed.connect(_published)
 	app.station_session.set_time_rate(1)
@@ -391,7 +442,7 @@ func _ready() -> void:
 	app.preferences.vsync_enabled = false
 	if _shared_tier in ["network","networkquick","networkprofile","software"]:
 		get_viewport().gui_disable_input = true
-	if data_bake_compare or sat_compact_compare or comms_static_compare:
+	if data_bake_compare or sat_compact_compare or comms_static_compare or _production_screen:
 		app.preferences.show_fps = false
 		app._baked_rendering_requested = true
 		app.shell.set_baked_pilot_enabled(true)
@@ -412,6 +463,9 @@ func _ready() -> void:
 		environment["protocol"] = SHARED_PROTOCOL
 		environment["shared_tier"] = _shared_tier
 		environment["process_id"] = OS.get_process_id()
+	if _production_screen:
+		environment["protocol"] = COMMS_PRODUCTION_PROTOCOL
+		environment["shell_policy"] = "production 12/12; COMMS 20/20; SAT eligible production coverage"
 	if diagnostic_mode != 0:
 		environment["process_id"] = OS.get_process_id()
 		environment["timing_note"] = "Viewport CPU elapsed (may include driver waits); delayed completed-frame observations, not exclusive CPU work. GPU timing deliberately not queried: ANGLE unsupported. No CPU/GPU subtraction."
@@ -486,6 +540,18 @@ func _ready() -> void:
 		_show_result("Uncapped / VSync OFF could not be established. Run as a standalone window.")
 		return
 	_start_us = Time.get_ticks_usec()
+	if _production_backing_compare or _electrical_backing_compare or _portability_backing_compare:
+		await _run_production_backing_compare()
+		return
+	if _active_backing_compare:
+		await _run_active_backing_compare()
+		return
+	if _backing_compare:
+		await _run_backing_compare()
+		return
+	if _representation_compare:
+		await _run_representation_compare()
+		return
 	if comms_annunciator_compare:
 		if not await _comms_annunciator_raster_preflight():
 			_finish("COMMS annunciator benchmark adapter preflight rejected")
@@ -494,6 +560,624 @@ func _ready() -> void:
 	_running = true
 	_start_case()
 	set_process(_running)
+
+# Research-only representation test. Keep the actual production UI alive;
+# park its render subtree only, rather than hiding/reparenting its controls.
+func _representation_problem() -> String:
+	if _representation_cancelled:
+		return "cancelled"
+	if not get_window().has_focus():
+		return "window focus lost"
+	if str(get_window().size) != environment.window_size or str(app.get_viewport_rect().size) != environment.resolution:
+		return "window geometry changed"
+	if Engine.max_fps != 0 or DisplayServer.window_get_vsync_mode() != DisplayServer.VSYNC_DISABLED:
+		return "timing settings changed"
+	return ""
+
+func _representation_counters() -> Dictionary:
+	var viewport := get_viewport()
+	return {
+		"draws":viewport.get_render_info(Viewport.RENDER_INFO_TYPE_CANVAS,Viewport.RENDER_INFO_DRAW_CALLS_IN_FRAME),
+		"objects":viewport.get_render_info(Viewport.RENDER_INFO_TYPE_CANVAS,Viewport.RENDER_INFO_OBJECTS_IN_FRAME),
+		"primitives":viewport.get_render_info(Viewport.RENDER_INFO_TYPE_CANVAS,Viewport.RENDER_INFO_PRIMITIVES_IN_FRAME)}
+
+func _representation_expected(mode: String, counts: Dictionary) -> bool:
+	match mode:
+		"F":
+			return counts.draws == 1 and counts.objects == 1 and counts.primitives == 2
+		"G", "S":
+			return counts.draws == (1 if mode == "G" else 320) and counts.objects == 1920 and counts.primitives == 3840
+	return counts.draws > 1 and counts == environment.get("reference_counts",{})
+
+func _representation_select(mode: String) -> void:
+	app.visibility_layer = _representation_source_mask if mode == "A" else REPRESENTATION_PARK_BIT
+	_representation_replay.visible = mode != "A"
+	_representation_flat.visible = mode == "F"
+	_representation_groups.visible = mode in ["G","S"]
+	_representation_split = mode == "S"
+	for i in range(_representation_groups.get_child_count()):
+		var group := _representation_groups.get_child(i) as Node2D
+		group.self_modulate = Color(0.5,1,1,1) if _representation_split and i % 2 == 1 else Color.WHITE
+		group.queue_redraw()
+
+func _representation_draw_flat() -> void:
+	_representation_flat.draw_texture(_representation_texture,Vector2.ZERO)
+
+func _representation_draw_group(group: Node2D, group_index: int, extent: Vector2i) -> void:
+	var gx := group_index % 20
+	var gy := floori(float(group_index)/20.0)
+	var tint := Color(2,1,1,1) if _representation_split and group_index % 2 == 1 else Color.WHITE
+	for y in range(gy*2,gy*2+2):
+		for x in range(gx*3,gx*3+3):
+			var first := Vector2(floori(float(x*extent.x)/60.0),floori(float(y*extent.y)/32.0))
+			var last := Vector2(floori(float((x+1)*extent.x)/60.0),floori(float((y+1)*extent.y)/32.0))
+			var cell := Rect2(first,last-first)
+			group.draw_texture_rect_region(_representation_texture,cell,cell,tint)
+
+func _representation_install(image: Image) -> void:
+	_representation_texture = ImageTexture.create_from_image(image)
+	_representation_source_mask = app.visibility_layer
+	_representation_root_mask = get_viewport().canvas_cull_mask
+	get_viewport().canvas_cull_mask = _representation_root_mask & ~REPRESENTATION_PARK_BIT
+	_representation_replay = Node2D.new()
+	_representation_replay.name = "RepresentationReplay"
+	_representation_replay.texture_filter = CanvasItem.TEXTURE_FILTER_NEAREST
+	add_child(_representation_replay)
+	_representation_replay.transform = (get_viewport().get_final_transform()*get_global_transform_with_canvas()).affine_inverse()
+	_representation_flat = Node2D.new()
+	_representation_replay.add_child(_representation_flat)
+	_representation_flat.draw.connect(_representation_draw_flat)
+	_representation_groups = Node2D.new()
+	_representation_replay.add_child(_representation_groups)
+	for i in range(320):
+		var group := Node2D.new()
+		_representation_groups.add_child(group)
+		group.draw.connect(_representation_draw_group.bind(group,i,image.get_size()))
+	_representation_select("A")
+
+func _representation_release() -> void:
+	if is_instance_valid(_representation_replay):
+		app.visibility_layer = _representation_source_mask
+		get_viewport().canvas_cull_mask = _representation_root_mask
+		_representation_replay.hide()
+		_representation_replay.queue_free()
+		_representation_replay = null
+	_representation_texture = null
+	_representation_active = false
+
+func _representation_pixel_delta(reference: Image, actual: Image) -> int:
+	if actual == null or actual.get_size() != reference.get_size():
+		return 256
+	return CompactPixels.byte_delta(reference.get_data(),actual.get_data(),true)
+
+# Sampling uses the existing report shape, process-frame intervals and canvas
+# counters. Readbacks and state comparisons occur only outside timed blocks.
+func _representation_sample(mode: String, repeat: int, frozen: bool) -> String:
+	var until := Time.get_ticks_usec()+1000000
+	while Time.get_ticks_usec() < until:
+		await get_tree().process_frame
+		var issue := _representation_problem()
+		if not issue.is_empty():
+			return issue
+	var before := _production_coverage("communications")
+	if not bool(before.valid):
+		environment["failed_coverage"] = before
+		return "Production coverage missing before representation sample"
+	var state_before: Dictionary = app.station_session.state.export_state() if frozen else {}
+	var seconds_before: int = app.station_session.state.elapsed_seconds()
+	var publications_before := publications
+	var gaps: Array[int] = []
+	var draw_sum := 0
+	var object_sum := 0
+	var primitive_sum := 0
+	var max_draws := 0
+	var samples := 0
+	var drawn_before := Engine.get_frames_drawn()
+	var start_unix := Time.get_unix_time_from_system()
+	var start := Time.get_ticks_usec()
+	var last := start
+	while last-start < 5000000:
+		await get_tree().process_frame
+		var now := Time.get_ticks_usec()
+		var issue := _representation_problem()
+		if not issue.is_empty():
+			return issue
+		gaps.append(now-last)
+		last = now
+		if gaps.size() % 15 == 0:
+			var counts := _representation_counters()
+			if mode != "live" and not _representation_expected(mode,counts):
+				environment["failed_counters"] = {"mode":mode,"counts":counts}
+				return "Representation counters disagree with intended treatment"
+			draw_sum += int(counts.draws)
+			object_sum += int(counts.objects)
+			primitive_sum += int(counts.primitives)
+			max_draws = maxi(max_draws,int(counts.draws))
+			samples += 1
+	var end_unix := Time.get_unix_time_from_system()
+	var drawn := Engine.get_frames_drawn()-drawn_before
+	var after := _production_coverage("communications")
+	var advanced: int = app.station_session.state.elapsed_seconds()-seconds_before
+	var published := publications-publications_before
+	if not bool(after.valid) or samples == 0 or drawn <= 0 or not _comms_case_matches("communications"):
+		environment["failed_coverage"] = after
+		return "Representation sample coverage/counters/context mismatch"
+	if frozen and (advanced != 0 or published != 0 or app.station_session.state.export_state() != state_before):
+		return "Frozen representation changed station state"
+	if not frozen and (advanced <= 0 or published <= 0):
+		return "Live context did not advance and publish"
+	gaps.sort()
+	rows.append({"page":"communications","representation":mode,"repeat":repeat,"frozen":frozen,"rate":1,"sample_us":5000000,
+		"wall_us":last-start,"frames":gaps.size(),"drawn_frames":drawn,"mean_fps":float(gaps.size())*1000000.0/float(last-start),
+		"p50_us":_percentile(gaps,0.5),"p95_us":_percentile(gaps,0.95),"p99_us":_percentile(gaps,0.99),"max_gap_us":gaps[-1],
+		"advanced_seconds":advanced,"publications":published,"canvas_samples":samples,
+		"canvas_draw_calls_mean":float(draw_sum)/samples,"canvas_draw_calls_max":max_draws,"canvas_objects_mean":float(object_sum)/samples,"canvas_primitives_mean":float(primitive_sum)/samples,
+		"sample_start_unix_seconds":start_unix,"sample_end_unix_seconds":end_unix,"production_start":before,"production_end":after,
+		"source_parked":mode in ["F","G","S"],"comms_context":_comms_context()})
+	return ""
+
+func _run_representation_compare() -> void:
+	_representation_active = true
+	environment["protocol"] = REPRESENTATION_PROTOCOL
+	environment["fixture"]["scenario"] = "COMMS production live reference then same frozen picture A F G S S G F A"
+	environment.fixture["case_count"] = 9
+	environment.fixture["sample_us"] = 5000000
+	environment.fixture.erase("home_sample_us")
+	environment["representation_preflight"] = []
+	environment["timing_note"] = "Live context then A F G S S G F A; each 1 s settle / 5 s sample. Exact pixel preflight and endpoint checks are untimed. JSON and Windows bundle identify treatments; generic shared report heading is historical."
+	if get_window().size != Vector2i(1366,768) or app.preferences.palette != "amber" or RenderingServer.get_current_rendering_driver_name() != "opengl3_angle" or get_window().mode not in [Window.MODE_FULLSCREEN,Window.MODE_EXCLUSIVE_FULLSCREEN] or OS.has_feature("editor") and Engine.is_embedded_in_editor():
+		_finish("Representation test requires standalone laptop ANGLE, native fullscreen 1366x768 and amber")
+		return
+	var spec := {"page":"communications","rate":1,"repeat":1,"frozen":false}
+	var issue := prepare_case(spec)
+	if issue.is_empty():
+		app._communications.select_device("SAT-01")
+		issue = await _representation_sample("live",1,false)
+	if not issue.is_empty():
+		_finish(issue)
+		return
+	spec.frozen = true
+	index = 1
+	issue = prepare_case(spec)
+	if not issue.is_empty():
+		_finish(issue)
+		return
+	app._communications.select_device("SAT-01")
+	# The normal config pause stops COMP ACT, while idle COMMS has no traffic.
+	# Two separated captures and the final A control additionally prove stability.
+	var reference := await _compact_frame(8)
+	await get_tree().create_timer(0.5).timeout
+	var second := await _compact_frame(4)
+	if reference == null or reference.detect_alpha() != Image.ALPHA_NONE or _representation_pixel_delta(reference,second) != 0:
+		_finish("Frozen production reference not opaque or pixel-stable")
+		return
+	if (int(app.visibility_layer) & REPRESENTATION_PARK_BIT) != 0:
+		_finish("Reserved representation visibility bit already in use")
+		return
+	var original_counts := _representation_counters()
+	environment["reference_counts"] = original_counts
+	environment["reference_size"] = str(reference.get_size())
+	_representation_install(reference)
+	for i in range(REPRESENTATION_ORDER.size()):
+		var mode: String = REPRESENTATION_ORDER[i]
+		_representation_select(mode)
+		var frame := await _compact_frame(5)
+		var delta := _representation_pixel_delta(reference,frame)
+		var counts := _representation_counters()
+		environment.representation_preflight.append({"mode":mode,"max_channel_delta":delta,"counts":counts})
+		issue = _representation_problem()
+		if not issue.is_empty() or delta != 0 or not _representation_expected(mode,counts) or (mode == "A" and counts != original_counts):
+			_finish(issue if not issue.is_empty() else "Representation pixel/counter preflight rejected: "+mode)
+			return
+		issue = await _representation_sample(mode,1 if i < 4 else 2,true)
+		if not issue.is_empty():
+			_finish(issue)
+			return
+		frame = await _compact_frame(2)
+		delta = _representation_pixel_delta(reference,frame)
+		rows[-1]["max_channel_delta_start"] = int(environment.representation_preflight[-1].max_channel_delta)
+		rows[-1]["max_channel_delta_end"] = delta
+		if delta != 0 or not _representation_problem().is_empty():
+			_finish("Representation changed pixels or window after sample: "+mode)
+			return
+	_finish("")
+
+# G3: compare one actual ordered prefix, not another synthetic screenshot.
+# Loading only for this mode preserves historical fixture injection.
+func _backing_problem() -> String:
+	var problem := _representation_problem()
+	if problem.is_empty() and _backing != null:
+		problem = _backing.error
+	return problem
+
+func _backing_read_root() -> Image:
+	var image := get_viewport().get_texture().get_image()
+	if image == null or image.is_empty() or image.get_size() != get_window().size:
+		return null
+	image.convert(Image.FORMAT_RGBA8)
+	return image
+
+func _backing_read_child() -> Image:
+	var image: Image = _backing.child.get_texture().get_image()
+	if image == null or image.is_empty() or image.get_size() != get_window().size:
+		return null
+	image.convert(Image.FORMAT_RGBA8)
+	return image
+
+func _backing_delta(reference: Image, actual: Image) -> int:
+	if reference == null:
+		return 256
+	return _representation_pixel_delta(reference,actual)
+
+func _backing_pixel_failure(reference: Image, actual: Image) -> Dictionary:
+	if reference == null or actual == null or reference.get_size() != actual.get_size():
+		return {"reason":"missing or differently sized image"}
+	var a := reference.get_data()
+	var b := actual.get_data()
+	var first := -1
+	var pixels := 0
+	var worst := 0
+	var over_tolerance := 0
+	for i in range(0,a.size(),4):
+		var delta := 0
+		for c in range(4):
+			delta = maxi(delta,absi(int(a[i+c])-int(b[i+c])))
+		if delta > 0:
+			if first < 0:
+				first = i/4
+			pixels += 1
+			worst = maxi(worst,delta)
+			if delta > 1:
+				over_tolerance += 1
+	return {"different_pixels":pixels,"over_tolerance":over_tolerance,"max_delta":worst,
+		"first_xy":[first % reference.get_width(),floori(float(first)/reference.get_width())] if first >= 0 else []}
+
+func _backing_counts_valid(mode: String, counts: Dictionary) -> bool:
+	var original: Dictionary = environment.backing_reference
+	var current: Dictionary = counts.root
+	var extra: Dictionary = counts.child
+	for key in ["draws","objects","primitives"]:
+		if int(counts.whole[key]) != int(current[key])+int(extra[key])+int(original.whole[key])-int(original.root[key]):
+			return false
+	if mode == "A":
+		return not counts.updated and current == original.root
+	if mode == "O":
+		return not counts.updated and int(current.draws) < int(original.root.draws) and int(current.objects) < int(original.root.objects)
+	var omitted: Dictionary = environment.get("backing_omitted_root",{})
+	if omitted.is_empty():
+		return false
+	# Exactly one quad replaces the omitted prefix; it may add one batch.
+	if int(current.objects) != int(omitted.objects)+1 or int(current.primitives) != int(omitted.primitives)+2 or int(current.draws) > int(omitted.draws)+1:
+		return false
+	if counts.updated:
+		if int(extra.draws) <= 0 or int(extra.objects) <= 0:
+			return false
+		var known: Dictionary = environment.get("backing_child_counts",{})
+		if not known.is_empty() and extra != known:
+			return false
+	return true
+
+func _backing_sample(mode: String, repeat: int) -> String:
+	var until := Time.get_ticks_usec()+1000000
+	while Time.get_ticks_usec() < until:
+		await get_tree().process_frame
+		var problem := _backing_problem()
+		if not problem.is_empty():
+			return problem
+	var coverage := _production_coverage("communications")
+	if not bool(coverage.valid):
+		environment["failed_coverage"] = coverage
+		return "Production coverage missing before prefix sample"
+	var before: Dictionary = app.station_session.state.export_state()
+	var seconds_before: int = app.station_session.state.elapsed_seconds()
+	var publications_before := publications
+	var completed_before: int = _backing.completed
+	var submitted_before: int = _backing.submitted
+	var generation_before: int = _backing.wanted
+	var drawn_before := Engine.get_frames_drawn()
+	var gaps: Array[int] = []
+	var samples := 0
+	var root_sums := {"draws":0,"objects":0,"primitives":0}
+	var child_sums := {"draws":0,"objects":0,"primitives":0}
+	var whole_sums := {"draws":0,"objects":0,"primitives":0}
+	var max_draws := 0
+	var start_unix := Time.get_unix_time_from_system()
+	var start := Time.get_ticks_usec()
+	var last := start
+	while last-start < 5000000:
+		await get_tree().process_frame
+		var now := Time.get_ticks_usec()
+		var problem := _backing_problem()
+		if not problem.is_empty():
+			return problem
+		gaps.append(now-last)
+		last = now
+		if gaps.size() % 15 == 0:
+			var counts: Dictionary = _backing.counters_for_frame(mode == "R")
+			if not _backing_counts_valid(mode,counts):
+				environment["failed_counters"] = {"mode":mode,"counts":counts}
+				return "Prefix counter accounting rejected during sample"
+			for key in root_sums:
+				root_sums[key] += int(counts.root[key])
+				child_sums[key] += int(counts.child[key])
+				whole_sums[key] += int(counts.whole[key])
+			max_draws = maxi(max_draws,int(counts.root.draws))
+			samples += 1
+	var end_unix := Time.get_unix_time_from_system()
+	var drawn := Engine.get_frames_drawn()-drawn_before
+	var updates: int = _backing.completed-completed_before
+	var requests: int = _backing.submitted-submitted_before
+	var after := _production_coverage("communications")
+	var advanced: int = app.station_session.state.elapsed_seconds()-seconds_before
+	var published := publications-publications_before
+	if not bool(after.valid) or samples == 0 or drawn <= 0 or not _comms_case_matches("communications"):
+		return "Prefix coverage/counters/context mismatch"
+	if advanced != 0 or published != 0 or app.station_session.state.export_state() != before:
+		return "Frozen prefix sample changed authoritative state"
+	if requests != updates or updates != (drawn if mode == "R" else 0) or (mode != "R" and _backing.wanted != generation_before):
+		environment["failed_update_counts"] = {"mode":mode,"requests":requests,"updates":updates,"drawn":drawn,"generation_start":generation_before,"generation_end":_backing.wanted}
+		return "Prefix hit/refresh invariant rejected"
+	for key in root_sums:
+		root_sums[key] = float(root_sums[key])/samples
+		child_sums[key] = float(child_sums[key])/samples
+		whole_sums[key] = float(whole_sums[key])/samples
+	gaps.sort()
+	rows.append({"page":"communications","backing_mode":mode,"repeat":repeat,"frozen":true,"rate":1,"sample_us":5000000,
+		"wall_us":last-start,"frames":gaps.size(),"drawn_frames":drawn,"mean_fps":float(gaps.size())*1000000.0/float(last-start),"mean_gap_us":float(last-start)/gaps.size(),
+		"p50_us":_percentile(gaps,0.5),"p95_us":_percentile(gaps,0.95),"p99_us":_percentile(gaps,0.99),"max_gap_us":gaps[-1],
+		"advanced_seconds":advanced,"publications":published,"canvas_samples":samples,
+		"canvas_draw_calls_mean":root_sums.draws,"canvas_draw_calls_max":max_draws,"canvas_objects_mean":root_sums.objects,"canvas_primitives_mean":root_sums.primitives,
+		"root_mean":root_sums,"child_mean":child_sums,"whole_mean":whole_sums,
+		"refresh_requests":requests,"refresh_submissions":updates,"generation_start":generation_before,"generation_end":_backing.wanted,"fallbacks":_backing.fallbacks,
+		"sample_start_unix_seconds":start_unix,"sample_end_unix_seconds":end_unix,"production_start":coverage,"production_end":after,"comms_context":_comms_context()})
+	return ""
+
+func _run_backing_compare() -> void:
+	_representation_active = true
+	environment["protocol"] = BACKING_PROTOCOL
+	environment.fixture["scenario"] = "Frozen production COMMS opaque prefix A O C R R C O A; same-frame selection check"
+	environment.fixture["case_count"] = 8
+	environment.fixture["sample_us"] = 5000000
+	environment.fixture.erase("home_sample_us")
+	environment["timing_note"] = "A native; O omitted (not pixel-equivalent); C warm hit; R UPDATE_ONCE every frame. Reversed passes, each 1 s settle / 5 s sample. Readbacks outside timing. Whole-frame totals exclude stale child counters. Post-draw submissions are not GPU completion."
+	environment["backing_preflight"] = []
+	if get_window().size != Vector2i(1366,768) or app.preferences.palette != "amber" or RenderingServer.get_current_rendering_driver_name() != "opengl3_angle" or get_window().mode not in [Window.MODE_FULLSCREEN,Window.MODE_EXCLUSIVE_FULLSCREEN]:
+		_finish("Prefix test requires standalone laptop ANGLE, native fullscreen 1366x768 and amber")
+		return
+	var spec := {"page":"communications","rate":1,"repeat":1,"frozen":true}
+	var issue := prepare_case(spec)
+	if not issue.is_empty():
+		_finish(issue)
+		return
+	app._communications.select_device("SAT-01")
+	var reference := await _compact_frame(8)
+	await get_tree().create_timer(0.5).timeout
+	var second := await _compact_frame(4)
+	if reference == null or reference.detect_alpha() != Image.ALPHA_NONE or _backing_delta(reference,second) != 0 or not bool(_production_coverage("communications").valid):
+		_finish("Frozen production prefix reference not opaque, stable or fully baked")
+		return
+	var adapter: Script = load("res://tests/comms_backing_pilot.gd")
+	if adapter == null:
+		_finish("Prefix diagnostic adapter missing")
+		return
+	_backing = adapter.new()
+	environment["backing_reference"] = {"root":_backing.counters(get_viewport()),"whole":_backing.whole_counters(),"size":str(reference.get_size())}
+	environment["backing_memory"] = {"before":_backing.memory(),"note":"Engine-reported memory, not driver residency; may be unavailable in Compatibility"}
+	var allocate_start := Time.get_ticks_usec()
+	issue = _backing.install(self,app)
+	environment["backing_install_us"] = Time.get_ticks_usec()-allocate_start
+	if not issue.is_empty():
+		_finish(issue)
+		return
+	environment["backing_source"] = {"roots":_backing.prefix_paths.duplicate(),"items":_backing.source_count,"projection":str(_backing.projection),
+		"child_size":str(_backing.child.size),"child_final":str(_backing.child.get_final_transform()),"shared_world":_backing.child.find_world_2d() == get_viewport().find_world_2d()}
+	environment.backing_memory["after_install"] = _backing.memory()
+	for i in range(BACKING_ORDER.size()):
+		var mode: String = BACKING_ORDER[i]
+		var before: int = _backing.completed
+		var started := Time.get_ticks_usec()
+		_backing.select(mode)
+		await RenderingServer.frame_post_draw
+		var first_submission_us := Time.get_ticks_usec()-started
+		var updates: int = _backing.completed-before
+		var first_counts: Dictionary = _backing.counters_for_frame(updates > 0)
+		var first := _backing_read_root()
+		var delta := _backing_delta(reference,first)
+		var receipt := {"mode":mode,"first_delta":delta,"first_submission_us":first_submission_us,"updates":updates,"first_counts":first_counts}
+		environment.backing_preflight.append(receipt)
+		issue = _backing_problem()
+		if mode == "O" and not environment.has("backing_omitted_root"):
+			environment["backing_omitted_root"] = first_counts.root
+		if mode in ["C","R"] and not environment.has("backing_child_counts"):
+			environment["backing_child_counts"] = first_counts.child
+			environment.backing_memory["after_first_capture"] = _backing.memory()
+			var child_image := _backing_read_child()
+			if child_image == null or child_image.detect_alpha() != Image.ALPHA_NONE:
+				_finish("Child prefix texture missing or nonopaque")
+				return
+		var pixels_valid := (delta == 0 if mode == "A" else (delta > 1 and delta < 256 if mode == "O" else delta <= 1))
+		if not issue.is_empty() or not pixels_valid or updates != (1 if mode in ["C","R"] else 0) or not _backing_counts_valid(mode,first_counts):
+			if not pixels_valid:
+				environment["failed_pixels"] = _backing_pixel_failure(reference,first)
+			_finish(issue if not issue.is_empty() else "Prefix first-frame parity or counters rejected: "+mode)
+			return
+		issue = await _backing_sample(mode,1 if i < 4 else 2)
+		if not issue.is_empty():
+			_finish(issue)
+			return
+		var settled := await _compact_frame(2)
+		delta = _backing_delta(reference,settled)
+		rows[-1]["max_channel_delta_start"] = receipt.first_delta
+		rows[-1]["max_channel_delta_end"] = delta
+		if (mode == "A" and delta != 0) or (mode == "O" and (delta <= 1 or delta >= 256)) or (mode in ["C","R"] and delta > 1) or not _backing_problem().is_empty():
+			environment["failed_pixels"] = _backing_pixel_failure(reference,settled)
+			_finish("Prefix settled pixel or window check rejected: "+mode)
+			return
+	# A single unchanged refresh, including the following process interval.
+	_backing.select("C")
+	var warm := await _compact_frame(3)
+	if _backing_delta(reference,warm) > 1 or not _backing_problem().is_empty():
+		_finish("Prefix could not reacquire for isolated refresh")
+		return
+	await get_tree().process_frame
+	var refresh_before: int = _backing.completed
+	var refresh_start := Time.get_ticks_usec()
+	_backing.invalidate()
+	await get_tree().process_frame
+	var first_gap := Time.get_ticks_usec()-refresh_start
+	var refresh_counts: Dictionary = _backing.counters_for_frame(true)
+	var following_start := Time.get_ticks_usec()
+	await get_tree().process_frame
+	var next_gap := Time.get_ticks_usec()-following_start
+	var refresh_after: int = _backing.completed-refresh_before
+	var refresh_image := await _compact_frame(1)
+	var refresh_delta := _backing_delta(reference,refresh_image)
+	environment["isolated_refresh"] = {"first_gap_us":first_gap,"following_gap_us":next_gap,"submissions":refresh_after,"counts":refresh_counts,"max_delta":refresh_delta}
+	if refresh_after != 1 or refresh_delta > 1 or not _backing_counts_valid("C",refresh_counts):
+		_finish("Isolated unchanged refresh rejected")
+		return
+	# G3 freshness proof, separate from timed blocks. Native first/settled
+	# selection images are the reference, not a guessed new cache image.
+	_backing.select("A")
+	await _compact_frame(2)
+	var view: Control = app._communications
+	view.select_device("HF-01")
+	await RenderingServer.frame_post_draw
+	var native_first := _backing_read_root()
+	var native_hf := await _compact_frame(4)
+	view.select_device("SAT-01")
+	var native_sat := await _compact_frame(4)
+	if _backing_delta(reference,native_sat) != 0 or _backing_delta(reference,native_hf) <= 1 or not _backing_problem().is_empty():
+		_finish("Native selection reference not reproducible")
+		return
+	_backing.select("C")
+	await _compact_frame(4)
+	var sat_prefix := _backing_read_child()
+	var selection_before: int = _backing.completed
+	view.select_device("HF-01")
+	await RenderingServer.frame_post_draw
+	var selected_first := _backing_read_root()
+	var first_updates: int = _backing.completed-selection_before
+	var selected_settled := await _compact_frame(4)
+	var hf_prefix := _backing_read_child()
+	var selection_delta := _backing_delta(native_first,selected_first)
+	var selection_settled_delta := _backing_delta(native_hf,selected_settled)
+	var prefix_delta := _backing_delta(sat_prefix,hf_prefix)
+	environment["selection_check"] = {"target":view.selected_id,"first_delta":selection_delta,"settled_delta":selection_settled_delta,
+		"prefix_changed":prefix_delta > 1 and prefix_delta < 256,"prefix_delta":prefix_delta,"first_submissions":first_updates,"total_submissions":_backing.completed-selection_before}
+	if view.selected_id != "HF-01" or selection_delta > 1 or selection_settled_delta > 1 or prefix_delta >= 256 or (prefix_delta > 1 and first_updates != 1) or not _backing_problem().is_empty():
+		environment["failed_pixels"] = _backing_pixel_failure(native_first,selected_first) if selection_delta > 1 else _backing_pixel_failure(native_hf,selected_settled)
+		_finish("Prefix selection freshness rejected")
+		return
+	_backing.select("A")
+	view.select_device("SAT-01")
+	await _compact_frame(4)
+	_backing.release()
+	var restored := await _compact_frame(4)
+	var restore_delta := _backing_delta(reference,restored)
+	var restore_counts := _representation_counters()
+	environment.backing_memory["after_release"] = _backing.memory()
+	environment["backing_restore"] = {"max_delta":restore_delta,"root":restore_counts,"whole":_backing.whole_counters(),"fallbacks":_backing.fallbacks,
+		"mask_restored":get_viewport().canvas_cull_mask == _backing.original_root_mask,"child_released":_backing.child == null,"replay_released":_backing.replay == null}
+	_backing = null
+	if restore_delta != 0 or restore_counts != environment.backing_reference.root or environment.backing_restore.whole != environment.backing_reference.whole or not bool(environment.backing_restore.mask_restored) or not bool(_production_coverage("communications").valid):
+		_finish("Native prefix teardown did not restore original frame")
+		return
+	_finish("")
+
+func _run_active_backing_compare() -> void:
+	_representation_active = true
+	var navigation_only := OS.get_cmdline_user_args().has("--backing-navigation-only")
+	environment["protocol"] = NAVIGATION_BACKING_PROTOCOL if navigation_only else ACTIVE_BACKING_PROTOCOL
+	environment.fixture["scenario"] = "Controlled real publication pacing: A/C/C/A idle, dual radio 1x and 5x; reversed workload order on repeat"
+	environment.fixture["case_count"] = 0 if navigation_only else 12
+	environment.fixture["sample_us"] = 0 if navigation_only else 5000000
+	environment.fixture["warmup_us"] = 500000
+	environment.fixture.erase("home_sample_us")
+	environment["timing_note"] = "Actual station advance and query commands timed at fixed one-second simulated increments, wall-paced 1x/5x; automatic physics disabled for exact matching. No screenshots in timed blocks. Separate navigation and pointer parity checks."
+	if get_window().size != Vector2i(1366,768) or app.preferences.palette != "amber" or RenderingServer.get_current_rendering_driver_name() != "opengl3_angle" or get_window().mode not in [Window.MODE_FULLSCREEN,Window.MODE_EXCLUSIVE_FULLSCREEN]:
+		_finish("Active prefix test requires standalone laptop ANGLE, native fullscreen 1366x768 and amber")
+		return
+	var adapter: Script = load("res://tests/comms_backing_active.gd")
+	if adapter == null:
+		_finish("Active prefix diagnostic missing")
+		return
+	_active_backing = adapter.new(self)
+	var outcome: Variant = await _active_backing.run(navigation_only)
+	var problem: String = str(outcome) if outcome is String else "Active diagnostic aborted without a result"
+	environment["active_stage"] = _active_backing.stage
+	if problem.is_empty() and (_active_backing.navigation.size() != 4 or (not navigation_only and (rows.size() != 12 or _active_backing.receipts.size() != 1))):
+		problem = "Incomplete active diagnostic at "+_active_backing.stage
+	environment["active_navigation"] = _active_backing.navigation
+	environment["active_parity"] = _active_backing.receipts
+	_finish(problem)
+
+func _run_production_backing_compare() -> void:
+	_representation_active = true
+	var resize_only: bool = _portability_backing_compare and OS.get_cmdline_user_args().has("--retained-portability-resize-only")
+	environment["protocol"] = "retained-portability-v1" if _portability_backing_compare else ("electrical-retained-production-v1" if _electrical_backing_compare else PRODUCTION_BACKING_PROTOCOL)
+	environment.fixture["scenario"] = "Actual opt-in COMMS backing; matched initial states; ordinary physics at 1x/5x; A/C/C/A"
+	environment.fixture["case_count"] = 8 if _electrical_backing_compare or _portability_backing_compare else 12
+	environment.fixture["sample_us"] = 5000000
+	environment.fixture["warmup_us"] = 0
+	environment.fixture.erase("home_sample_us")
+	environment["timing_note"] = "Five-second free-running station physics blocks; real radio commands on observed seconds; actual exposure recorded, not forced equal end states. Readbacks only in separate parity/lifecycle checks."
+	if _portability_backing_compare:
+		var policy = preload("res://ui/instrumentation/comms_retained_backing.gd")
+		var target: String = policy.portability_target(RenderingServer.get_current_rendering_driver_name(),get_window().size,OS.get_name(),OS.has_feature("arm64"))
+		environment["portability_target"] = target
+		environment["portability_arm64"] = OS.has_feature("arm64")
+		environment["shell_policy"] = "production 12/12; COMMS native 0/20; native caps"
+		environment.fixture["scenario"] = "P5 actual COMMS traffic1 / Electrical fault5, free-running A/C/C/A and physical window transition"
+		environment["timing_note"] = "Matched active workloads, ordinary physics, no timed readbacks; exact frozen comparisons and real OS window geometry transition outside timing."
+		if resize_only:
+			environment["protocol"] = "retained-portability-resize-v1"
+			environment.fixture["case_count"] = 0
+			environment.fixture["sample_us"] = 0
+			environment.fixture["scenario"] = "P5 native-only control and retained physical resize; no timed samples"
+			environment["timing_note"] = "Supplemental untimed exact native endpoint control; preserve original timing reports."
+		if target.is_empty() or app.preferences.palette != "amber" or not policy.target_supported(get_window(),true):
+			_finish("P5 requires standalone native fullscreen desktop Windows OpenGL 2560x1440 or Linux ARM64 GLES 1024x600, amber")
+			return
+	elif get_window().size != Vector2i(1366,768) or app.preferences.palette != "amber" or RenderingServer.get_current_rendering_driver_name() != "opengl3_angle" or get_window().mode not in [Window.MODE_FULLSCREEN,Window.MODE_EXCLUSIVE_FULLSCREEN]:
+		_finish("Production backing comparison requires standalone laptop ANGLE, native fullscreen 1366x768 and amber")
+		return
+	if _bank_policy_compare:
+		environment["protocol"] = "comms-retained-bank-policy-v1"
+		environment["shell_policy"] = "production 12/12 fixed; COMMS 20/20 vs no controller 0/20; native caps"
+		environment.fixture["scenario"] = "COMMS traffic1; direct/retained x COMMS baked/native; A/B/C/D/D/C/B/A"
+		environment.fixture["case_count"] = 8
+		environment["bank_policy_treatments"] = {"A":"direct baked","B":"direct native","C":"retained baked","D":"retained native"}
+		environment["timing_note"] = "Eight five-second live blocks; original fixture and identical starting states; separate actual selection/command and entry/reentry checks. Both COMMS banks switch together before construction; shared shell remains baked."
+	if _electrical_backing_compare:
+		environment.fixture["scenario"] = "Actual Electrical B policy; healthy 1x and exposed BT-01 fault 5x; A/C/C/A"
+		environment["timing_note"] = "Free-running physics, actual flow/fault exposure and natural regenerations; separate untimed pixel checks."
+	var adapter: Script = load("res://tests/retained_portability.gd" if _portability_backing_compare else ("res://tests/electrical_backing_production.gd" if _electrical_backing_compare else "res://tests/comms_backing_production.gd"))
+	if adapter == null or not adapter.can_instantiate():
+		_finish("Production backing diagnostic missing or cannot compile")
+		return
+	_production_backing = adapter.new(self)
+	if _production_backing == null:
+		_finish("Production backing diagnostic could not instantiate")
+		return
+	print("P5 diagnostic started: actual production policy" if _portability_backing_compare else ("P4B diagnostic started: actual production policy" if _electrical_backing_compare else "P3 diagnostic started: actual production policy"))
+	var outcome: Variant
+	if resize_only:
+		outcome = await _production_backing.run_resize_only()
+	elif _bank_policy_compare:
+		outcome = await _production_backing.run_bank_policy()
+	else:
+		outcome = await _production_backing.run()
+	var problem: String = str(outcome) if outcome is String else "Production diagnostic aborted without a result"
+	environment["production_stage"] = _production_backing.stage
+	environment["production_parity"] = _production_backing.receipts
+	environment["production_navigation"] = _production_backing.navigation
+	var expected_rows := 0 if resize_only else (8 if _bank_policy_compare or _electrical_backing_compare or _portability_backing_compare else 12)
+	var expected_receipts := 2 if resize_only else (4 if _bank_policy_compare else (6 if _portability_backing_compare else 3))
+	var expected_navigation := 0 if resize_only else (8 if _bank_policy_compare else 4)
+	if problem.is_empty() and (rows.size() != expected_rows or _production_backing.receipts.size() != expected_receipts or _production_backing.navigation.size() != expected_navigation or _production_backing.stage != "complete"):
+		problem = "Incomplete production diagnostic at "+_production_backing.stage
+	_finish(problem)
 
 func _compact_frame(frames: int) -> Image:
 	for i in range(frames):
@@ -1023,6 +1707,64 @@ func _sat_compact_coverage(spec: Dictionary) -> Dictionary:
 		result["valid"] = bool(result.valid) and binding_valid and int(detail_status.total) == detail_expected and int(detail_status.baked) == (detail_expected if detail_requested else 0)
 	return result
 
+# Diagnostic-only switch set before prepare_case or actual page entry.
+# Do not call P: that would also change the fixed shared-shell bank.
+func set_bank_policy_treatment(baked: bool) -> void:
+	if not _bank_policy_compare:
+		return
+	_bank_policy_baked = baked
+	app._comms_baking_pilot = baked
+
+# Observe the ordinary production controller, never a bank-local test adapter.
+func _production_coverage(page: String) -> Dictionary:
+	var shell: Dictionary = app._baked_rendering_status()
+	var valid: bool = bool(shell.requested) and int(shell.baked) == 12 and int(shell.total) == 12
+	var result := {"valid":valid,"shell":shell}
+	if page == "communications":
+		var view: Control = app._communications
+		if _bank_policy_compare:
+			result["controller_present"] = is_instance_valid(app._comms_bake)
+			result["pilot_requested"] = app._comms_baking_pilot
+			if not _bank_policy_baked and is_instance_valid(view):
+				var static_status: Dictionary = view.static_bake_status()
+				var static_native: bool = int(static_status.baked) == 0 and view._static_bake_profile == null and view._static_bake_layers.is_empty() and view._static_bake_groups.is_empty()
+				var matrix: Dictionary = _comms_annunciator_coverage(view,false)
+				# The normal production replay is not the host's bank-local
+				# adapter. Independently exclude a production replay child.
+				var replay_present := false
+				for child in view.get_children():
+					if child.get_script() == preload("res://ui/instrumentation/comms_annunciator_replay.gd"):
+						replay_present = true
+				matrix["valid"] = bool(matrix.valid) and not replay_present
+				var caps := _comms_native_cap_coverage(view,28 if bool(view._coupled()) else 30)
+				result["comms"] = {"requested":false,"baked":0,"total":20,"static":static_status,"matrix":matrix,"acquisition":{"attempts":0,"last":{}}}
+				result["compact"] = caps
+				result["valid"] = valid and not bool(result.controller_present) and not bool(result.pilot_requested) and static_native and bool(matrix.valid) and bool(caps.valid)
+				return result
+		if not is_instance_valid(view) or not is_instance_valid(app._comms_bake):
+			result["valid"] = false
+			result["reason"] = "Production COMMS controller missing"
+			return result
+		var comms: Dictionary = app._comms_bake.coverage()
+		var caps := _comms_native_cap_coverage(view,28 if bool(view._coupled()) else 30)
+		result["comms"] = comms
+		result["compact"] = caps
+		# Both P5 targets have verified shell profiles but no committed
+		# COMMS static/matrix profiles. Require actual native fallback in
+		# both treatments; do not generate or disable banks for the test.
+		var expected_comms := 0 if _portability_backing_compare else 20
+		result["valid"] = valid and bool(comms.requested) and int(comms.baked) == expected_comms and int(comms.total) == 20 and bool(caps.valid)
+		if _bank_policy_compare:
+			result["valid"] = bool(result.valid) and _bank_policy_baked and bool(result.pilot_requested) and bool(result.controller_present) and int(comms.static.baked) == 10 and int(comms.matrix.baked) == 10 and bool(comms.matrix.valid)
+	elif page.begins_with("sat_ctrl_"):
+		if not is_instance_valid(app._satellite):
+			result["valid"] = false
+			return result
+		var sat: Dictionary = app._satellite.sat_bake_status()
+		result["sat"] = sat
+		result["valid"] = valid and int(sat.total) > 0 and int(sat.baked) == int(sat.total)
+	return result
+
 func _comms_static_coverage(spec: Dictionary) -> Dictionary:
 	var shell_status: Dictionary = app._baked_rendering_status()
 	var view: Control = app._communications
@@ -1155,6 +1897,10 @@ func _set_viewport_timing(enabled: bool) -> void:
 
 func _exit_tree() -> void:
 	_set_viewport_timing(false)
+	if _production_backing != null:
+		_production_backing.release()
+	if _active_backing != null:
+		_active_backing.release()
 
 func _sample_viewport_cpu() -> void:
 	if not _timing_viewport.is_valid():
@@ -1187,7 +1933,9 @@ func _input(event: InputEvent) -> void:
 	# Block all gameplay input, including while preparing and after results.
 	get_viewport().set_input_as_handled()
 	if event is InputEventKey and event.pressed and not event.echo and (event.keycode == KEY_ESCAPE or event.physical_keycode == KEY_ESCAPE):
-		if _running:
+		if _representation_active:
+			_representation_cancelled = true
+		elif _running:
 			_finish("cancelled")
 		elif not _result_visible or _result_escape_armed:
 			get_tree().quit()
@@ -1266,6 +2014,12 @@ func _process(_delta: float) -> void:
 			if not bool(_data_bake_start.valid):
 				environment["failed_coverage"] = _data_bake_start
 				_finish("DATA bake activation mismatch at sample start")
+				return
+		if _production_screen:
+			_production_start = _production_coverage(_cases[index].page)
+			if not bool(_production_start.valid):
+				environment["failed_coverage"] = _production_start
+				_finish("Production bake coverage mismatch at sample start")
 				return
 		_first_second = app.station_session.state.elapsed_seconds()
 		_first_publications = publications
@@ -1413,6 +2167,13 @@ func _process(_delta: float) -> void:
 			environment["failed_coverage"] = end_coverage
 			_finish("DATA bake activation mismatch at sample end")
 			return
+	if _production_screen:
+		row["production_start"] = _production_start
+		row["production_end"] = _production_coverage(row.page)
+		if not bool(row.production_end.valid):
+			environment["failed_coverage"] = row.production_end
+			_finish("Production bake coverage mismatch at sample end")
+			return
 	if not _shared_tier.is_empty():
 		row["shell_geometry"] = _shell_geometry
 		row["shell_geometry_end"] = _capture_shell_geometry()
@@ -1456,6 +2217,17 @@ func _end_network_capture() -> Dictionary:
 	return result
 
 func _finish(reason: String) -> void:
+	if _production_backing != null:
+		_production_backing.release()
+		_production_backing = null
+	if _active_backing != null:
+		_active_backing.release()
+		_active_backing = null
+	if _backing != null:
+		_backing.release()
+		_backing = null
+	if _backing_compare or _representation_compare or _active_backing_compare:
+		_representation_release()
 	if _network_capture != null:
 		_end_network_capture()
 	_running = false
@@ -1484,7 +2256,7 @@ func _show_result(status: String) -> void:
 	# The DATA comparison disables viewport GUI input for the capture.
 	# Restore input after the final report is written. Keep the fixture's
 	# application input disabled, and wait for a fresh Escape after cancel.
-	if data_bake_compare or sat_compact_compare or comms_static_compare:
+	if data_bake_compare or sat_compact_compare or comms_static_compare or _production_screen:
 		get_viewport().gui_disable_input = false
 	_result_visible = true
 	_result_escape_armed = not (Input.is_physical_key_pressed(KEY_ESCAPE) or Input.is_key_pressed(KEY_ESCAPE))

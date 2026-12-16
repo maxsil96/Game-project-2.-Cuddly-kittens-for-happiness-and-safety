@@ -6551,10 +6551,10 @@ func _test_satellite_command_holds() -> void:
 	# Same command stays bound to the exact target and processor.
 	var ctrl_connect: Button = antenna._session_button
 	ctrl_connect.button_down.emit()
-	check(session.satellite_data_command("rack", "SAT-01", "NET-02").accepted, "Replace processor while CONNECT is held")
+	check(session.satellite_data_command("rack", "SAT-01", "NET-01").accepted, "Replace processor while CONNECT is held")
 	ctrl_connect.pressed.emit()
 	check(not data.active(), "Held CTRL CONNECT rejects a changed processor")
-	check(session.satellite_data_command("rack", "SAT-01", "NET-01").accepted, "Restore processor without leaving SAT CTRL")
+	check(session.satellite_data_command("rack", "SAT-01", "NET-02").accepted, "Restore processor without leaving SAT CTRL")
 	_comms_button(ctrl_connect)
 	check(data.active() and antenna._session_button.text == "DROP" and app.page == "satellite", "Direct SAT CTRL CONNECT starts timed registration in place")
 	_comms_button(ctrl_connect)
@@ -6567,8 +6567,8 @@ func _test_satellite_command_holds() -> void:
 	point = connect_tile.get_global_rect().get_center()
 	_left_button(point, true)
 	check(connect_tile.button_pressed, "Viewport captures SAT DATA CONNECT")
-	check(session.satellite_data_command("rack", "SAT-01", "NET-02").accepted, "Replace the rack during held CONNECT")
-	check(data.rack == "NET-02" and connect_tile.text == "CONNECT", "Native NET-02 preserves CONNECT eligibility")
+	check(session.satellite_data_command("rack", "SAT-01", "NET-01").accepted, "Replace the rack during held CONNECT")
+	check(data.rack == "NET-01" and connect_tile.text == "CONNECT", "Native NET-01 preserves CONNECT eligibility")
 	_left_button(point, false)
 	check(not data.active(), "UI-001 held SAT DATA CONNECT cannot register on a replacement processor")
 	if data.active():
@@ -6578,8 +6578,8 @@ func _test_satellite_command_holds() -> void:
 	point = connect_button.get_global_rect().get_center()
 	_left_button(point, true)
 	check(connect_button.button_pressed, "Viewport captures the direct CONNECT button")
-	check(session.satellite_data_command("rack", "SAT-01", "NET-01").accepted, "Restore first rack while CONNECT is held")
-	check(data.rack == "NET-01" and not connect_button.disabled, "Native NET-01 keeps direct CONNECT enabled")
+	check(session.satellite_data_command("rack", "SAT-01", "NET-02").accepted, "Replace with the alternate rack while CONNECT is held")
+	check(data.rack == "NET-02" and not connect_button.disabled, "Native NET-02 keeps direct CONNECT enabled")
 	_left_button(point, false)
 	check(not data.active(), "UI-001 direct SAT DATA CONNECT rejects a replacement processor")
 	if data.active():
@@ -6588,7 +6588,7 @@ func _test_satellite_command_holds() -> void:
 	check(session.satellite_command("heater", "SAT-01", "ANTI-ICE").accepted, "Change a heater setting without changing the connection path")
 	session.advance(1.0)
 	_left_button(point, false)
-	check(data.readings().state == "REGISTERING" and data.rack == "NET-01", "Direct CONNECT survives unrelated heater and telemetry changes")
+	check(data.readings().state == "REGISTERING" and data.rack == "NET-02", "Direct CONNECT survives unrelated heater and telemetry changes")
 	session.advance(3.0)
 	check(data.readings().state == "LINKED" and app._satellite_data._rate.text.ends_with("KiB/s"), "COMMS-001 SAT DATA displays capacity as soon as registration completes")
 	app.queue_free()

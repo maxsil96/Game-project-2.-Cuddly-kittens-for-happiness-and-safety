@@ -1,0 +1,212 @@
+{
+	"case": "shared_instruments",
+	"comparisons": [],
+	"cpu": "12th Gen Intel(R) Core(TM) i5-12400F",
+	"display_driver": "Windows",
+	"embedded": false,
+	"engine": "4.7.2-stable (official)",
+	"error": "P5 physical resize rejected: { \"original\": \"(2560, 1440)\", \"windowed\": \"(2400, 1350)\", \"restored\": \"(2560, 1440)\", \"retired\": true, \"mask_restored\": true, \"unsupported_delta\": 0, \"restored_delta\": 0, \"native_delta\": 0, \"reacquired\": true, \"state_equal\": true, \"memory_released\": true, \"control_before_delta\": 1, \"control_state_equal\": true, \"control_windowed_delta\": 0, \"control_after_delta\": 0, \"control_extent_equal\": true, \"native_delta_details\": { \"different_pixels\": 0, \"over_tolerance\": 0, \"max_delta\": 0, \"first_xy\": [] }, \"mode\": \"physical_resize\", \"coverage\": { \"valid\": true, \"shell\": { \"requested\": true, \"baked\": 12, \"total\": 12, \"counts\": { \"baked\": 12 } } } } / ",
+	"fixture": {
+		"authored_scenario": {
+			"digest": "307a405e8af5a3a1827fc41eab92eb9d8879aa2f4cf1094b4296f48a411b7dd6"
+		},
+		"case_count": 0,
+		"catalogue": {
+			"actual_ids": [
+				"orbital-001",
+				"orbital-002",
+				"orbital-003",
+				"orbital-004",
+				"orbital-005",
+				"orbital-006",
+				"orbital-007",
+				"orbital-008",
+				"orbital-009",
+				"orbital-010",
+				"orbital-011",
+				"orbital-012",
+				"orbital-013",
+				"orbital-014",
+				"orbital-015",
+				"orbital-016",
+				"orbital-017",
+				"orbital-018",
+				"orbital-019",
+				"orbital-020",
+				"orbital-021",
+				"orbital-022"
+			],
+			"known_ids": [
+				"orbital-001",
+				"orbital-002",
+				"orbital-003",
+				"orbital-004",
+				"orbital-005",
+				"orbital-006",
+				"orbital-007",
+				"orbital-008",
+				"orbital-009",
+				"orbital-010",
+				"orbital-011",
+				"orbital-012",
+				"orbital-013",
+				"orbital-014",
+				"orbital-015",
+				"orbital-016",
+				"orbital-017",
+				"orbital-018",
+				"orbital-019",
+				"orbital-020",
+				"orbital-021",
+				"orbital-022"
+			],
+			"revision": 0
+		},
+		"initial_scenario_second": 259200,
+		"sample_us": 0,
+		"scenario": "P5 native-only control and retained physical resize; no timed samples",
+		"warmup_us": 0
+	},
+	"fps_limit": 90,
+	"fps_overlay": false,
+	"geometry_mode": "shapes",
+	"gpu": "AMD Radeon RX 9070",
+	"gpu_api": "3.3.0 Core Profile Context 26.11.2.261114",
+	"gpu_driver_info": [
+		"Advanced Micro Devices, Inc.",
+		"32.0.32029.2010"
+	],
+	"instrumented": false,
+	"interrupted": true,
+	"logical_cpus": 12,
+	"logistics_activity_preview": false,
+	"max_fps": 0,
+	"mesh_backend": "triangle_array",
+	"mode": "shared_graphics_compare",
+	"narrow_invalidation": false,
+	"os": "Windows",
+	"palette": "amber",
+	"portability_arm64": false,
+	"portability_target": "desktop",
+	"power_static_cache": false,
+	"prepared_reuse": true,
+	"process_id": 11868,
+	"production_navigation": [],
+	"production_parity": [
+		{
+			"coverage": {
+				"shell": {
+					"baked": 12,
+					"counts": {
+						"baked": 12
+					},
+					"requested": true,
+					"total": 12
+				},
+				"valid": true
+			},
+			"details": {
+				"different_pixels": 56,
+				"first_xy": [
+					2370,
+					53
+				],
+				"max_delta": 1,
+				"over_tolerance": 0
+			},
+			"mode": "native_resize_control",
+			"native_delta": 1,
+			"native_only": true,
+			"original": "(2560, 1440)",
+			"restored": "(2560, 1440)",
+			"state_equal": true,
+			"windowed": "(2400, 1350)"
+		},
+		{
+			"control_after_delta": 0,
+			"control_before_delta": 1,
+			"control_extent_equal": true,
+			"control_state_equal": true,
+			"control_windowed_delta": 0,
+			"coverage": {
+				"shell": {
+					"baked": 12,
+					"counts": {
+						"baked": 12
+					},
+					"requested": true,
+					"total": 12
+				},
+				"valid": true
+			},
+			"mask_restored": true,
+			"memory_released": true,
+			"mode": "physical_resize",
+			"native_delta": 0,
+			"native_delta_details": {
+				"different_pixels": 0,
+				"first_xy": [],
+				"max_delta": 0,
+				"over_tolerance": 0
+			},
+			"original": "(2560, 1440)",
+			"reacquired": true,
+			"restored": "(2560, 1440)",
+			"restored_delta": 0,
+			"retired": true,
+			"state_equal": true,
+			"unsupported_delta": 0,
+			"windowed": "(2400, 1350)"
+		}
+	],
+	"production_renderers": {
+		"comms": "native_grouped_instruments_ordered_equipment",
+		"distribution": "cached",
+		"electrical": "native_prepared_shapes_regions",
+		"logistics": "native_retained_logical_infrastructure",
+		"network": "native_retained_backdrop_map",
+		"reclamation": "native_grouped_mimic_grouped_lamps",
+		"remote_node": "native_retained_backdrop_context_map",
+		"service": "native_batched_regions"
+	},
+	"production_stage": "P5 physical window transition",
+	"protocol": "retained-portability-resize-v1",
+	"regional_geometry": true,
+	"render_omit": "none",
+	"rendering_driver": "opengl3",
+	"rendering_method": "gl_compatibility",
+	"resolution": "(1066.0, 600.0)",
+	"resolution_audit": {
+		"content_scale_aspect": 4,
+		"content_scale_factor": 1.0,
+		"content_scale_mode": 1,
+		"content_scale_size": "(1024, 600)",
+		"requested": "(2560, 1440)",
+		"root_final": "[X: (2.401501, 0.0), Y: (0.0, 2.4), O: (0.0, 0.0)]",
+		"root_screen": "[X: (2.401501, 0.0), Y: (0.0, 2.4), O: (0.0, 0.0)]",
+		"root_stretch": "[X: (2.401501, 0.0), Y: (0.0, 2.4), O: (0.0, 0.0)]",
+		"root_visible_rect": "[P: (0.0, 0.0), S: (1066.0, 600.0)]",
+		"screen_dpi": 96,
+		"screen_scale": 1.0,
+		"screen_size": "(2560, 1440)",
+		"window_mode": 3
+	},
+	"retained_mesh_resources": false,
+	"revision": "9d419c46e85a32d4c0487365512ab2ddd23ed783",
+	"root_texture_size": "(6148.0, 3457.0)",
+	"root_texture_size_note": "ViewportTexture.get_size() reported value; not physical framebuffer proof (Godot #110922)",
+	"schema": 1,
+	"section_invalidation": true,
+	"service_geometry_mode": "regional",
+	"shape_factor": "shapes",
+	"shared_tier": "comms",
+	"shell_policy": "production 12/12; COMMS native 0/20; native caps",
+	"time_rate": 1,
+	"timing_note": "Supplemental untimed exact native endpoint control; preserve original timing reports.",
+	"utc": "2026-12-16T00:33:55",
+	"vsync": false,
+	"vsync_actual": 0,
+	"vsync_reported": "0",
+	"wall_us": 2553954,
+	"window_size": "(2560, 1440)"
+}

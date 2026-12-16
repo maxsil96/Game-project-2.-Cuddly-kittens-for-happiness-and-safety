@@ -1,0 +1,8 @@
+MERIDIAN // SHARED GRAPHICS COMPARISON
+Protocol: retained-portability-resize-v1 / revision: 9d419c46e85a32d4c0487365512ab2ddd23ed783 / host: 12th Gen Intel(R) Core(TM) i5-12400F / GPU: AMD Radeon RX 9070
+Window: (2560, 1440) / cap: 0 / VSync: 0 / palette: amber
+Interrupted: true / P5 physical resize rejected: { "original": "(2560, 1440)", "windowed": "(2400, 1350)", "restored": "(2560, 1440)", "retired": true, "mask_restored": true, "unsupported_delta": 0, "restored_delta": 0, "native_delta": 0, "reacquired": true, "state_equal": true, "memory_released": true, "control_before_delta": 1, "control_state_equal": true, "control_windowed_delta": 0, "control_after_delta": 0, "control_extent_equal": true, "native_delta_details": { "different_pixels": 0, "over_tolerance": 0, "max_delta": 0, "first_xy": [] }, "mode": "physical_resize", "coverage": { "valid": true, "shell": { "requested": true, "baked": 12, "total": 12, "counts": { "baked": 12 } } } } / 
+Two reversed-order passes; 2 s warmup / 10 s measurement. Frozen suspends simulation and publications, not rendering.
+PAGE | PASS | FROZEN | FPS | p50/p95/p99/max ms | simulated s / publications | draws / primitives
+Supplemental untimed exact native endpoint control; preserve original timing reports.
+Viewport counters are not GPU timings. Compare same page/mode and both repetitions across branches; branch-local installed equipment differs.

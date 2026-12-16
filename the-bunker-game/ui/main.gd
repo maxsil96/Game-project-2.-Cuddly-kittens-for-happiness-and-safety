@@ -691,7 +691,7 @@ func _dispatch_back() -> void:
 func _cancel_back_preview() -> bool:
 	# NETWORK construction and target-choice previews have their own
 	# validated CANCEL command; keep them on the map for the first BACK.
-	if _cancel_network_preview():
+	if page == "network" and _cancel_network_preview():
 		return true
 	# Configuration overlays own their own in-place cancellation.
 	if page == "settings":

@@ -6073,6 +6073,15 @@ func _test_shared_graphics_comparison() -> void:
 		await process_frame
 	runner.queue_free()
 	await process_frame
+	# The prefix helper audits the entire Window. When this smoke suite runs
+	# inside an already-open application, that unrelated sibling is not part
+	# of the isolated benchmark fixture and must not paint before its prefix.
+	# Park it only for this one-window ownership audit; the helper's strict
+	# production scan remains unchanged.
+	var unrelated_app := root.get_node_or_null("BunkerInterface") as CanvasItem
+	var unrelated_app_was_visible := is_instance_valid(unrelated_app) and unrelated_app.visible
+	if unrelated_app_was_visible:
+		unrelated_app.hide()
 	# Start a separate authored fixture through the same setup as the actual
 	# graphical benchmark, rather than relabeling the legacy session.
 	var comms_runner := SharedGraphicsCompare.new()
@@ -6292,6 +6301,8 @@ func _test_shared_graphics_comparison() -> void:
 		check(quick_runner.app.station_session.state.profiler==null and quick_runner._network_capture==null,"NETWORK profile detaches after sample")
 	quick_runner.queue_free()
 	await process_frame
+	if is_instance_valid(unrelated_app) and unrelated_app_was_visible:
+		unrelated_app.show()
 
 func _test_logistics_debug() -> void:
 	var app = Scene.instantiate()

@@ -1093,7 +1093,7 @@ func _run() -> void:
 	app._refresh_overview()
 	check(is_equal_approx(app._power_management._policy_meter.target, 0.8) and app.station_session.state.electrical.readings().banks[0].target_pct == 100.0, "Target preview survives refresh without commit")
 	var native_cancel := InputEventKey.new()
-	native_cancel.keycode = KEY_F24
+	native_cancel.keycode = KEY_F22
 	native_cancel.pressed = true
 	app._input(native_cancel)
 	check(app.page == "power_management" and is_equal_approx(app._power_management._policy_meter.target, 1.0) and target_row.slider.value == 100.0, "Native BACK cancels slider preview in place")

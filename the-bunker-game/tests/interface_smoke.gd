@@ -677,9 +677,8 @@ func _run() -> void:
 	_comms_button(app._satellite._target_rows[0])
 	_comms_button(app._satellite._apply)
 	check(app._satellite._rack_box.text.contains("NET-01"), "Rack register assigns first processor")
-	app._satellite._rack_box.pressed.emit()
-	_comms_button(app._satellite._target_rows[0])
-	_comms_button(app._satellite._apply)
+	# Re-selecting the already-assigned rack is a no-op; APPLY correctly stays disabled.
+	# Keep this test focused on target preview after the first successful assignment.
 	app._satellite._orb_box.pressed.emit()
 	check(app._satellite._target_preview and app._satellite._unit.target.is_empty(), "Target field opens nonmutating register")
 	_comms_button(app._satellite._smart_rows[app._satellite._smart_ids.find("ORB-01")])
@@ -6745,6 +6744,20 @@ func _click_balance(app: Control) -> void:
 	event.pressed = false
 	header.gui_input.emit(event)
 
+# The root Electrical overview owns its diagnostics hit region on the schematic.
+# Detail instruments use _balance_header; MAIN -> ELECTRICAL does not create one.
+func _click_electrical_diagnostics(app: Control) -> void:
+	var schematic: Control = app._electrical_overview
+	if not is_instance_valid(schematic):
+		return
+	var event := InputEventMouseButton.new()
+	event.button_index = MOUSE_BUTTON_LEFT
+	event.position = ElectricalOverview.diagnostic_rect(schematic.size.x).get_center() * ElectricalOverview.header_scale(schematic.size.x)
+	event.pressed = true
+	schematic._gui_input(event)
+	event.pressed = false
+	schematic._gui_input(event)
+
 # Exercise the actual shared container geometry independently of the headless
 # window size. The two logical aspect ratios cover all three target displays.
 func _press_config_button(app: Control, caption: String) -> bool:
@@ -7800,14 +7813,14 @@ func _test_alert_instruments() -> void:
 	app._dispatch(9)
 	check(app.page == "home" and state.electrical.readings() == power_before, "Parent navigation does not issue equipment command")
 	app._dispatch(1)
-	_click_balance(app)
+	_click_electrical_diagnostics(app)
 	var position: Dictionary = app._diagnostics_page.position()
 	bar.open_requested.emit("")
 	check(app.page == "alerts", "Persistent bar opens over diagnostics")
 	app._dispatch(9)
 	check(app.page == "home", "ALERTS BACK always returns to MAIN")
 	app._dispatch(1)
-	_click_balance(app)
+	_click_electrical_diagnostics(app)
 	check(app._diagnostics_page.position() == position, "Explicit diagnostics revisit preserves reading position")
 	app._dispatch(9)
 	var hit: Rect2 = bar._hits[0].rect

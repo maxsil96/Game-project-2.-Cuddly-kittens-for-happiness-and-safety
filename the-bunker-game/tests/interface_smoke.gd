@@ -1140,6 +1140,7 @@ func _run() -> void:
 	check(app.page == "electrical", "Management back")
 	check(app.shell.buttons[7].command == "CONFIG" and app.shell.buttons[8].command == "NETWORK" and app.shell.buttons[9].command == "BACK", "All three side positions retain fixed global navigation")
 	var diag_before: Dictionary = app.station_session.state.electrical.readings()
+	await process_frame # Let the root schematic receive its fitted hit geometry.
 	_click_balance(app)
 	check(app.page == "diagnostics" and app._diagnostics_page._report == app.station_session.state.electrical_report(), "Pointer annunciator opens model diagnostics")
 	check(ElectricalOverview.balance_metrics(app._balance_snapshot)[1].value == "%.1f / %.1f kW" % [diag_before.served_kw, diag_before.demand_kw], "Diagnostic header reports actual station demand")
@@ -1202,11 +1203,13 @@ func _run() -> void:
 		check(app.page == "auxiliary" and app._auxiliary_page._local_view and app._auxiliary_page._local_id == "AUX-DG", "Event opens exact local reserve")
 		_right_click()
 		check(app.page == "electrical" and link_before == ux_model.readings(), "Event inspection BACK follows electrical parent")
+		await process_frame
 		_click_balance(app)
 		check(app._diagnostics_page.selected_target() == "AUX-DG", "Reopened diagnostics retains event selection")
 		app._diagnostics_page.inspect_selected()
 		check(app.page == "auxiliary", "Pointer inspect opens selected event")
 		app._dispatch(9)
+		await process_frame
 		_click_balance(app)
 	app._dispatch(9)
 	await process_frame
@@ -1218,8 +1221,8 @@ func _run() -> void:
 	header_hit.pressed = false
 	app._electrical_overview._gui_input(header_hit)
 	check(app.page == "diagnostics", "Pointer opens diagnostics")
-	_click_balance(app)
 	await process_frame
+	_click_balance(app)
 	if link_row >= 0:
 		app._diagnostics_page._rows[link_row].pressed.emit()
 	check(app.page == "auxiliary" and app._auxiliary_page._aux.mode == "ISOLATED", "Pointer diagnostic link opens the auxiliary instrument")
@@ -2825,6 +2828,7 @@ func _test_electrical_pointer_access() -> void:
 	check(app.shell.buttons[1].subsystem_active, "Electrical pointer operations preserve SYS")
 	app.station_session.state.electrical.set_geothermal_factor(0.0)
 	app._refresh_overview()
+	await process_frame
 	_click_balance(app)
 	var diagnostics = app._diagnostics_page
 	check(diagnostics._finding_list.item_count == diagnostics.finding_count() and diagnostics.finding_count() > 1, "Current findings have direct rows in SYS")
@@ -7811,6 +7815,7 @@ func _test_alert_instruments() -> void:
 	app._dispatch(1)
 	app._dispatch(1) # The active subsystem shortcut returns a remembered child to its overview.
 	check(app.page == "electrical", "ELECTRICAL shortcut returns to its overview")
+	await process_frame
 	_click_balance(app)
 	var position: Dictionary = app._diagnostics_page.position()
 	bar.open_requested.emit("")
@@ -7820,6 +7825,7 @@ func _test_alert_instruments() -> void:
 	app._dispatch(1)
 	app._dispatch(1) # Resolve any remembered child before testing the overview annunciator.
 	check(app.page == "electrical", "ELECTRICAL shortcut restores its overview after ALERTS")
+	await process_frame
 	_click_balance(app)
 	check(app._diagnostics_page.position() == position, "Explicit diagnostics revisit preserves reading position")
 	app._dispatch(9)

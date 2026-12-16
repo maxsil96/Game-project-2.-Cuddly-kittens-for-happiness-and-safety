@@ -446,6 +446,16 @@ func _run() -> void:
 	back_key.pressed = true
 	app._input(back_key)
 	check(app.page == "home", "Native F22 always invokes BACK")
+	var network_key := InputEventKey.new()
+	network_key.keycode = KEY_F23
+	network_key.pressed = true
+	app._input(network_key)
+	check(app.page == "network", "Native F23 always opens NETWORK directly")
+	var network_back := InputEventKey.new()
+	network_back.keycode = KEY_F22
+	network_back.pressed = true
+	app._input(network_back)
+	check(app.page == "communications", "BACK from NETWORK uses its fixed COMMS parent")
 	_tap_button_signals(app.shell.buttons[7])
 	check(app.page == "settings", "Pointer can open CONFIG from MAIN")
 	app._dispatch(9)
@@ -1907,7 +1917,7 @@ func _run() -> void:
 	app._distribution._drag_id = "TEST-P00"
 	app._distribution._drag_kind = "consumer"
 	app._distribution._drag_active = true
-	_tap_button_signals(app.shell.buttons[7])
+	_tap_button_signals(app.shell.buttons[9])
 	check(app.page == "distribution" and app._distribution._drag_id.is_empty() and before_drag_cancel == model.readings(), "On-screen BACK cancels active feeder drag in place")
 	for i in range(7):
 		app._distribution.select_consumer("TEST-P%02d" % (i + 1))

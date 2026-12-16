@@ -1158,6 +1158,7 @@ func _run() -> void:
 		check(app.page == "auxiliary" and not app._auxiliary_page._local_view, "Native finding inspection opens buffer")
 		_right_click()
 		check(app.page == "electrical" and diag_before == ux_model.readings(), "Finding inspection BACK follows electrical parent")
+		await process_frame
 		_click_balance(app)
 		check(app._diagnostics_page.selected_finding_target() == "AUX-01", "Reopened diagnostics retains finding selection")
 	if app._diagnostics_page.can_page(1):

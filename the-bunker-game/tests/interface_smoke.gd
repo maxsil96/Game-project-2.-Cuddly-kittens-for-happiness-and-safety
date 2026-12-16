@@ -2826,8 +2826,6 @@ func _test_electrical_pointer_access() -> void:
 	check(app.shell.buttons[1].subsystem_active, "Electrical pointer operations preserve SYS")
 	app.station_session.state.electrical.set_geothermal_factor(0.0)
 	app._refresh_overview()
-	app._dispatch(9)
-	await process_frame
 	_click_balance(app)
 	var diagnostics = app._diagnostics_page
 	check(diagnostics._finding_list.item_count == diagnostics.finding_count() and diagnostics.finding_count() > 1, "Current findings have direct rows in SYS")
@@ -3135,7 +3133,9 @@ func _test_logistics_navigation() -> void:
 	app.station_session.set_physics_process(false)
 	var before: Dictionary = app.station_session.state.export_state()
 	_press_native(KEY_F18)
-	check(app.page == "home", "Reserved TECHNICAL key has no destination")
+	check(app.page == "technical" and app.shell.content.get_child_count() == 0, "TECHNICAL key opens blank placeholder")
+	_press_native(KEY_F22)
+	check(app.page == "home", "BACK leaves TECHNICAL placeholder")
 	_press_native(KEY_F19)
 	check(app.page == "logistics" and app.shell.buttons[4].subsystem_active, "LOGISTICS subsystem entry")
 	for destination in ["logistics_reclamation", "logistics_warehouse", "logistics_service"]:
@@ -6538,8 +6538,8 @@ func _test_satellite_command_holds() -> void:
 	check(session.satellite_command("target", "SAT-01", "ORB-01").accepted, "Select first orbital target")
 	point = track_button.get_global_rect().get_center()
 	_left_button(point, true)
-	_press_native(KEY_F23)
-	check(data.rack == "NET-01", "Native processor assignment leaves the orbital target in place")
+	check(session.satellite_data_command("rack", "SAT-01", "NET-02").accepted, "Change processor through its model command while TRACK is held")
+	check(data.rack == "NET-02", "Processor assignment leaves the orbital target in place")
 	session.advance(1.0)
 	_left_button(point, false)
 	check(antenna._unit.track_requested and antenna._unit.target == "ORB-01", "TRACK survives an unrelated processor assignment and telemetry refresh")
@@ -6551,10 +6551,10 @@ func _test_satellite_command_holds() -> void:
 	# Same command stays bound to the exact target and processor.
 	var ctrl_connect: Button = antenna._session_button
 	ctrl_connect.button_down.emit()
-	_press_native(KEY_F23)
+	check(session.satellite_data_command("rack", "SAT-01", "NET-02").accepted, "Replace processor while CONNECT is held")
 	ctrl_connect.pressed.emit()
 	check(not data.active(), "Held CTRL CONNECT rejects a changed processor")
-	_press_native(KEY_F23)
+	check(session.satellite_data_command("rack", "SAT-01", "NET-01").accepted, "Restore processor without leaving SAT CTRL")
 	_comms_button(ctrl_connect)
 	check(data.active() and antenna._session_button.text == "DROP" and app.page == "satellite", "Direct SAT CTRL CONNECT starts timed registration in place")
 	_comms_button(ctrl_connect)

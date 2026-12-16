@@ -3091,13 +3091,14 @@ func _update_network_slots() -> void:
 func _cancel_network_preview() -> bool:
 	if page != "network" or not is_instance_valid(_network):
 		return false
-	var commands := _network.command_slots()
-	if not commands.has(7):
+	# Refresh the exact command descriptor before dispatch so the same
+	# validation/identity rules apply as they do to a visible map command.
+	_update_network_slots()
+	if not _network_commands.has(7):
 		return false
-	var action: String = commands[7].get("action", "")
+	var action: String = _network_commands[7].get("action", "")
 	if action not in ["clear", "clear_choice", "cancel_upload"]:
 		return false
-	# Reuse the same validated network command path as the former page key.
 	_dispatch_network(7)
 	return true
 

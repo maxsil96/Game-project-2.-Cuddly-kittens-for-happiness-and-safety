@@ -29,6 +29,17 @@ static func plan() -> Array[Dictionary]:
 			result.append({"mode":ORDER[i],"workload":workload,"repeat":1 if i < 2 else 2,"rate":5 if workload == "traffic5" else 1})
 	return result
 
+# A/B/C/D: direct baked / direct native / retained baked / retained native.
+# The reverse pass balances ordering; only one representative active workload.
+static func bank_policy_plan() -> Array[Dictionary]:
+	var result: Array[Dictionary] = []
+	var order := ["A","B","C","D","D","C","B","A"]
+	for i in range(order.size()):
+		var treatment: String = order[i]
+		result.append({"treatment":treatment,"banks":treatment in ["A","C"],
+			"mode":"C" if treatment in ["C","D"] else "A","workload":"traffic1","repeat":1 if i < 4 else 2,"rate":1})
+	return result
+
 func release() -> void:
 	if not is_instance_valid(app) or not app.is_inside_tree():
 		return
@@ -60,6 +71,8 @@ func _ready(mode: String) -> String:
 		if not issue.is_empty():
 			return issue
 		var s := _status()
+		if host._bank_policy_compare and app.page == "communications" and not host._production_coverage("communications").valid:
+			continue
 		if mode == "A" and not s.requested and not s.attached:
 			return ""
 		if mode == "C" and s.requested and s.attached and s.replaying and s.resident == s.generation and s.confirmed > 0:
@@ -310,6 +323,7 @@ func parity(mode: String) -> String:
 	issue = await _ready(mode)
 	if not issue.is_empty():
 		return issue
+	var selection_ready_us := Time.get_ticks_usec()-started
 	await _frames(3)
 	var selection_settled: Image = host._backing_read_root()
 	var selection_updates: int = _status().get("confirmed",0)-select_before.get("confirmed",0)
@@ -333,6 +347,7 @@ func parity(mode: String) -> String:
 	issue = await _ready(mode)
 	if not issue.is_empty():
 		return issue
+	var command_ready_us := Time.get_ticks_usec()-started
 	await _frames(3)
 	var command_settled: Image = host._backing_read_root()
 	var command_updates: int = _status().get("confirmed",0)-command_before.get("confirmed",0)
@@ -353,6 +368,9 @@ func parity(mode: String) -> String:
 		return "Matched parity command state differs"
 	receipts.append({"mode":mode,"deltas":deltas,"motion":true,"foreground_updates":after.get("confirmed",0)-before.get("confirmed",0),
 		"selection_updates":selection_updates,"command_updates":command_updates,"selection_us":selected_us,"command_us":command_us,"selected":"HF-01","command":"heater SAT-01 OFF","coverage":host._production_coverage("communications")})
+	if host._bank_policy_compare:
+		receipts[-1]["selection_ready_us"] = selection_ready_us
+		receipts[-1]["command_ready_us"] = command_ready_us
 	for key in deltas:
 		if deltas[key] > 1:
 			return "Production pixel parity rejected: "+key
@@ -361,7 +379,7 @@ func parity(mode: String) -> String:
 	release()
 	return ""
 
-func lifecycle(mode: String) -> String:
+func lifecycle(mode: String, extended: bool = true) -> String:
 	stage = "entry / reentry "+mode
 	release()
 	var issue: String = host.prepare_case({"page":"home","rate":1,"repeat":1,"frozen":true})
@@ -393,7 +411,8 @@ func lifecycle(mode: String) -> String:
 			_references[key] = image
 		else:
 			delta = _compare(key,image)
-		if image == null or delta > 1 or not host._production_coverage("communications").valid:
+		var coverage: Dictionary = host._production_coverage("communications")
+		if image == null or delta > 1 or not coverage.valid:
 			return "Entry parity/coverage rejected"
 		var held := _memory()
 		var attached := _status()
@@ -410,9 +429,11 @@ func lifecycle(mode: String) -> String:
 			return "Navigation release/memory/state rejected"
 		navigation.append({"mode":mode,"entry":entry+1,"native_first_us":first_us,"ready_us":ready_us,"leave_us":leave_us,"delta":delta,
 			"home_memory":home_memory,"held_memory":held,"released_memory":released_memory,"attached":attached})
+		if host._bank_policy_compare:
+			navigation[-1]["coverage"] = coverage
 	# Re-enter and exercise both independent application switches. Preserve
 	# actual bake coverage on restoration; no persistence of preferences.
-	if mode == "C":
+	if mode == "C" and extended:
 		stage = "B/P and unsafe composition fallback"
 		await host.get_tree().process_frame
 		app._switch_subsystem("communications")
@@ -552,5 +573,55 @@ func run() -> String:
 		var issue := await lifecycle(mode)
 		if not issue.is_empty():
 			return issue
+	stage = "complete"
+	return ""
+
+# Diagnostic-only policy factorial; no global P toggles or game policy mutations.
+func run_bank_policy() -> String:
+	for spec in bank_policy_plan():
+		host.set_bank_policy_treatment(spec.banks)
+		print("COMMS bank policy timed block: ",spec)
+		var issue := await sample(spec)
+		if not issue.is_empty():
+			return issue
+		host.rows[-1]["treatment"] = spec.treatment
+		host.rows[-1]["comms_banks_requested"] = spec.banks
+	var baked_references: Dictionary = {}
+	for banks in [true,false]:
+		host.set_bank_policy_treatment(banks)
+		for mode in ["A","C"]:
+			var treatment := ("A" if banks else "B") if mode == "A" else ("C" if banks else "D")
+			print("COMMS bank policy parity and entry: ",treatment)
+			# Native reference within each bank state, then actual retained path.
+			var issue := await parity(mode)
+			if not issue.is_empty():
+				return issue
+			receipts[-1]["treatment"] = treatment
+			receipts[-1]["comms_banks_requested"] = banks
+			issue = await lifecycle(mode,false)
+			if not issue.is_empty():
+				return issue
+			for i in range(navigation.size()-2,navigation.size()):
+				navigation[i]["treatment"] = treatment
+				navigation[i]["comms_banks_requested"] = banks
+			if mode == "A" and banks:
+				baked_references = _references.duplicate()
+	# Cross-bank native references also compare the actual source artwork.
+	# Keep the established 1/255 whole-frame screen; not bank recertification.
+	stage = "cross-bank native parity"
+	var cross := {}
+	var rejected := false
+	for key in ["pose1","pose2","selection_first","selection_settled","command_first","command_settled","entry0","entry1"]:
+		var reference: Image = baked_references.get(key)
+		var current: Image = _references.get(key)
+		var delta: int = host._backing_delta(reference,current) if current != null else 256
+		cross[key] = {"max_delta":delta}
+		if delta > 1:
+			rejected = true
+			cross[key]["failure"] = host._backing_pixel_failure(reference,current)
+	var same_state: bool = baked_references.get("state") == _references.get("state")
+	host.environment["bank_cross_parity"] = {"reference":"A","comparison":"B","images":cross,"state_equal":same_state}
+	if rejected or not same_state:
+		return "Cross-bank native image/state parity rejected"
 	stage = "complete"
 	return ""

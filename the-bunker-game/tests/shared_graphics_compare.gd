@@ -105,6 +105,8 @@ var _representation_compare := false
 var _backing_compare := false
 var _active_backing_compare := false
 var _production_backing_compare := false
+var _bank_policy_compare := false
+var _bank_policy_baked := true
 var _electrical_backing_compare := false
 var _portability_backing_compare := false
 var _production_backing
@@ -380,6 +382,11 @@ func _ready() -> void:
 	_backing_compare = OS.get_cmdline_user_args().has("--backing-compare")
 	_active_backing_compare = OS.get_cmdline_user_args().has("--active-backing-compare")
 	_production_backing_compare = OS.get_cmdline_user_args().has("--production-backing-compare")
+	_bank_policy_compare = OS.get_cmdline_user_args().has("--retained-bank-policy-compare")
+	if _bank_policy_compare and not _production_backing_compare:
+		push_error("Bank policy comparison requires --production-backing-compare")
+		get_tree().quit(2)
+		return
 	_electrical_backing_compare = OS.get_cmdline_user_args().has("--electrical-backing-compare")
 	_portability_backing_compare = OS.get_cmdline_user_args().has("--retained-portability-compare")
 	if int(_backing_compare)+int(_representation_compare)+int(_active_backing_compare)+int(_production_backing_compare)+int(_electrical_backing_compare)+int(_portability_backing_compare) > 1:
@@ -1135,6 +1142,13 @@ func _run_production_backing_compare() -> void:
 	elif get_window().size != Vector2i(1366,768) or app.preferences.palette != "amber" or RenderingServer.get_current_rendering_driver_name() != "opengl3_angle" or get_window().mode not in [Window.MODE_FULLSCREEN,Window.MODE_EXCLUSIVE_FULLSCREEN]:
 		_finish("Production backing comparison requires standalone laptop ANGLE, native fullscreen 1366x768 and amber")
 		return
+	if _bank_policy_compare:
+		environment["protocol"] = "comms-retained-bank-policy-v1"
+		environment["shell_policy"] = "production 12/12 fixed; COMMS 20/20 vs no controller 0/20; native caps"
+		environment.fixture["scenario"] = "COMMS traffic1; direct/retained x COMMS baked/native; A/B/C/D/D/C/B/A"
+		environment.fixture["case_count"] = 8
+		environment["bank_policy_treatments"] = {"A":"direct baked","B":"direct native","C":"retained baked","D":"retained native"}
+		environment["timing_note"] = "Eight five-second live blocks; original fixture and identical starting states; separate actual selection/command and entry/reentry checks. Both COMMS banks switch together before construction; shared shell remains baked."
 	if _electrical_backing_compare:
 		environment.fixture["scenario"] = "Actual Electrical B policy; healthy 1x and exposed BT-01 fault 5x; A/C/C/A"
 		environment["timing_note"] = "Free-running physics, actual flow/fault exposure and natural regenerations; separate untimed pixel checks."
@@ -1150,15 +1164,17 @@ func _run_production_backing_compare() -> void:
 	var outcome: Variant
 	if resize_only:
 		outcome = await _production_backing.run_resize_only()
+	elif _bank_policy_compare:
+		outcome = await _production_backing.run_bank_policy()
 	else:
 		outcome = await _production_backing.run()
 	var problem: String = str(outcome) if outcome is String else "Production diagnostic aborted without a result"
 	environment["production_stage"] = _production_backing.stage
 	environment["production_parity"] = _production_backing.receipts
 	environment["production_navigation"] = _production_backing.navigation
-	var expected_rows := 0 if resize_only else (8 if _electrical_backing_compare or _portability_backing_compare else 12)
-	var expected_receipts := 2 if resize_only else (6 if _portability_backing_compare else 3)
-	var expected_navigation := 0 if resize_only else 4
+	var expected_rows := 0 if resize_only else (8 if _bank_policy_compare or _electrical_backing_compare or _portability_backing_compare else 12)
+	var expected_receipts := 2 if resize_only else (4 if _bank_policy_compare else (6 if _portability_backing_compare else 3))
+	var expected_navigation := 0 if resize_only else (8 if _bank_policy_compare else 4)
 	if problem.is_empty() and (rows.size() != expected_rows or _production_backing.receipts.size() != expected_receipts or _production_backing.navigation.size() != expected_navigation or _production_backing.stage != "complete"):
 		problem = "Incomplete production diagnostic at "+_production_backing.stage
 	_finish(problem)
@@ -1691,6 +1707,14 @@ func _sat_compact_coverage(spec: Dictionary) -> Dictionary:
 		result["valid"] = bool(result.valid) and binding_valid and int(detail_status.total) == detail_expected and int(detail_status.baked) == (detail_expected if detail_requested else 0)
 	return result
 
+# Diagnostic-only switch set before prepare_case or actual page entry.
+# Do not call P: that would also change the fixed shared-shell bank.
+func set_bank_policy_treatment(baked: bool) -> void:
+	if not _bank_policy_compare:
+		return
+	_bank_policy_baked = baked
+	app._comms_baking_pilot = baked
+
 # Observe the ordinary production controller, never a bank-local test adapter.
 func _production_coverage(page: String) -> Dictionary:
 	var shell: Dictionary = app._baked_rendering_status()
@@ -1698,6 +1722,25 @@ func _production_coverage(page: String) -> Dictionary:
 	var result := {"valid":valid,"shell":shell}
 	if page == "communications":
 		var view: Control = app._communications
+		if _bank_policy_compare:
+			result["controller_present"] = is_instance_valid(app._comms_bake)
+			result["pilot_requested"] = app._comms_baking_pilot
+			if not _bank_policy_baked and is_instance_valid(view):
+				var static_status: Dictionary = view.static_bake_status()
+				var static_native: bool = int(static_status.baked) == 0 and view._static_bake_profile == null and view._static_bake_layers.is_empty() and view._static_bake_groups.is_empty()
+				var matrix: Dictionary = _comms_annunciator_coverage(view,false)
+				# The normal production replay is not the host's bank-local
+				# adapter. Independently exclude a production replay child.
+				var replay_present := false
+				for child in view.get_children():
+					if child.get_script() == preload("res://ui/instrumentation/comms_annunciator_replay.gd"):
+						replay_present = true
+				matrix["valid"] = bool(matrix.valid) and not replay_present
+				var caps := _comms_native_cap_coverage(view,28 if bool(view._coupled()) else 30)
+				result["comms"] = {"requested":false,"baked":0,"total":20,"static":static_status,"matrix":matrix,"acquisition":{"attempts":0,"last":{}}}
+				result["compact"] = caps
+				result["valid"] = valid and not bool(result.controller_present) and not bool(result.pilot_requested) and static_native and bool(matrix.valid) and bool(caps.valid)
+				return result
 		if not is_instance_valid(view) or not is_instance_valid(app._comms_bake):
 			result["valid"] = false
 			result["reason"] = "Production COMMS controller missing"
@@ -1711,6 +1754,8 @@ func _production_coverage(page: String) -> Dictionary:
 		# both treatments; do not generate or disable banks for the test.
 		var expected_comms := 0 if _portability_backing_compare else 20
 		result["valid"] = valid and bool(comms.requested) and int(comms.baked) == expected_comms and int(comms.total) == 20 and bool(caps.valid)
+		if _bank_policy_compare:
+			result["valid"] = bool(result.valid) and _bank_policy_baked and bool(result.pilot_requested) and bool(result.controller_present) and int(comms.static.baked) == 10 and int(comms.matrix.baked) == 10 and bool(comms.matrix.valid)
 	elif page.begins_with("sat_ctrl_"):
 		if not is_instance_valid(app._satellite):
 			result["valid"] = false

@@ -7525,7 +7525,7 @@ func _test_compact_shell_layout() -> void:
 	var shell := Shell.new()
 	root.add_child(shell)
 	shell.status.text = "GT-01 / START / ACCEPTED"
-	var captions: Array[String] = ["ELECTRICAL", "SWITCHGEAR", "POWER MGT", "START RESERVE", "DISTRIB.", "FIND INFO", "", "BACK", "AUX POWER", "DIAG"]
+	var captions: Array[String] = ["MAIN", "ELECTRICAL", "COMMS", "TECHNICAL", "LOGISTICS", "DATA", "TACTICAL", "CONFIG", "NETWORK", "BACK"]
 	for viewport_size in [Vector2(1024, 600), Vector2(1366.0 * 600.0 / 768.0, 600), Vector2(2560.0 * 600.0 / 1440.0, 600)]:
 		shell.size = viewport_size
 		for palette in Palettes.IDS:

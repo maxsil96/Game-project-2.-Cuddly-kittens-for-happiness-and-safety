@@ -1,0 +1,2147 @@
+{
+	"case": "shared_instruments",
+	"comparisons": [
+		{
+			"active_frames": 1163,
+			"active_gaps": {
+				"count": 1163,
+				"max_us": 11989,
+				"mean_us": 1090.21238177128,
+				"p50_us": 1015,
+				"p95_us": 1554,
+				"p99_us": 2008
+			},
+			"active_us": 1267917,
+			"advanced_seconds": 5,
+			"backing_mode": "A",
+			"canvas_samples": 302,
+			"child_draws_mean": 0.0,
+			"dirty_gaps": {
+				"count": 0
+			},
+			"drawn_frames": 4541,
+			"end_digest": "5add4b6f7b4852e588d4738bac29b5e753b3c9e89e63349820089b57256d17e8",
+			"final_backing": {
+				"attached": false,
+				"replaying": false,
+				"requested": false
+			},
+			"following_gaps": {
+				"count": 0
+			},
+			"frames": 4541,
+			"frozen": false,
+			"hit_gaps": {
+				"count": 0
+			},
+			"initial_backing": {
+				"attached": false,
+				"replaying": false,
+				"requested": false
+			},
+			"max_gap_us": 11989,
+			"mean_fps": 907.319718409199,
+			"mean_gap_us": 1102.14732437789,
+			"moving_frames": 1160,
+			"native_gaps": {
+				"count": 4541,
+				"max_us": 11989,
+				"mean_us": 1102.14732437789,
+				"p50_us": 1000,
+				"p95_us": 1705,
+				"p99_us": 2269
+			},
+			"p50_us": 1000,
+			"p95_us": 1705,
+			"p99_us": 2269,
+			"page": "communications",
+			"physics_free_running": true,
+			"production_end": {
+				"comms": {
+					"acquisition": {
+						"attempts": 1,
+						"last": {
+							"matrix_loaded": false,
+							"matrix_us": 98,
+							"static_loaded": false,
+							"static_us": 231,
+							"total_us": 329
+						}
+					},
+					"baked": 0,
+					"matrix": {
+						"baked": 0,
+						"reason": "native",
+						"total": 10,
+						"valid": false
+					},
+					"requested": true,
+					"static": {
+						"baked": 0,
+						"roles": {},
+						"total": 0
+					},
+					"total": 20
+				},
+				"compact": {
+					"baked": 0,
+					"expected": 30,
+					"native_roles": [
+						"SAT-01/off",
+						"SAT-01/anti",
+						"SAT-01/deice",
+						"SAT-01/target",
+						"SAT-01/assign",
+						"SAT-01/track",
+						"SAT-01/connect",
+						"SAT-01/upload",
+						"SAT-01/power",
+						"SAT-02/off",
+						"SAT-02/anti",
+						"SAT-02/deice",
+						"SAT-02/target",
+						"SAT-02/assign",
+						"SAT-02/track",
+						"SAT-02/connect",
+						"SAT-02/upload",
+						"SAT-02/power",
+						"HF-01/channel",
+						"HF-01/assign",
+						"HF-01/connect",
+						"HF-01/query",
+						"HF-01/power",
+						"VHF-01/channel",
+						"VHF-01/assign",
+						"VHF-01/connect",
+						"VHF-01/query",
+						"VHF-01/power",
+						"NET-01/power",
+						"NET-02/power"
+					],
+					"requested": false,
+					"total": 30,
+					"valid": true
+				},
+				"shell": {
+					"baked": 12,
+					"counts": {
+						"baked": 12
+					},
+					"requested": true,
+					"total": 12
+				},
+				"valid": true
+			},
+			"production_start": {
+				"comms": {
+					"acquisition": {
+						"attempts": 1,
+						"last": {
+							"matrix_loaded": false,
+							"matrix_us": 98,
+							"static_loaded": false,
+							"static_us": 231,
+							"total_us": 329
+						}
+					},
+					"baked": 0,
+					"matrix": {
+						"baked": 0,
+						"reason": "native",
+						"total": 10,
+						"valid": false
+					},
+					"requested": true,
+					"static": {
+						"baked": 0,
+						"roles": {},
+						"total": 0
+					},
+					"total": 20
+				},
+				"compact": {
+					"baked": 0,
+					"expected": 30,
+					"native_roles": [
+						"SAT-01/off",
+						"SAT-01/anti",
+						"SAT-01/deice",
+						"SAT-01/target",
+						"SAT-01/assign",
+						"SAT-01/track",
+						"SAT-01/connect",
+						"SAT-01/upload",
+						"SAT-01/power",
+						"SAT-02/off",
+						"SAT-02/anti",
+						"SAT-02/deice",
+						"SAT-02/target",
+						"SAT-02/assign",
+						"SAT-02/track",
+						"SAT-02/connect",
+						"SAT-02/upload",
+						"SAT-02/power",
+						"HF-01/channel",
+						"HF-01/assign",
+						"HF-01/connect",
+						"HF-01/query",
+						"HF-01/power",
+						"VHF-01/channel",
+						"VHF-01/assign",
+						"VHF-01/connect",
+						"VHF-01/query",
+						"VHF-01/power",
+						"NET-01/power",
+						"NET-02/power"
+					],
+					"requested": false,
+					"total": 30,
+					"valid": true
+				},
+				"shell": {
+					"baked": 12,
+					"counts": {
+						"baked": 12
+					},
+					"requested": true,
+					"total": 12
+				},
+				"valid": true
+			},
+			"publications": 9,
+			"pulse_frames": {
+				"HF-01": 1163,
+				"VHF-01": 1163
+			},
+			"query_commands": 4,
+			"rate": 1,
+			"refresh_submissions": 0,
+			"repeat": 1,
+			"replay_frames": 0,
+			"root_draws_mean": 465.476821192053,
+			"sample_end_unix_seconds": 1797379243.469,
+			"sample_start_unix_seconds": 1797379238.464,
+			"sample_us": 5000000,
+			"start_digest": "76c178568a618e0ea44c89338afbfd6b56a7db7765ebb2cdcc5af91c55778749",
+			"texture_after": 80245999,
+			"texture_before": 80245999,
+			"wall_us": 5004851,
+			"whole_draws_mean": 465.476821192053,
+			"workload": "traffic1"
+		},
+		{
+			"active_frames": 7889,
+			"active_gaps": {
+				"count": 7889,
+				"max_us": 6552,
+				"mean_us": 633.845861325897,
+				"p50_us": 600,
+				"p95_us": 933,
+				"p99_us": 1238
+			},
+			"active_us": 5000410,
+			"advanced_seconds": 25,
+			"backing_mode": "A",
+			"canvas_samples": 525,
+			"child_draws_mean": 0.0,
+			"dirty_gaps": {
+				"count": 0
+			},
+			"drawn_frames": 7889,
+			"end_digest": "a439b774cfb855d5578003306e75751d5ae2294354caac92296025929ab8fbf0",
+			"fault_frames": 7889,
+			"fault_transitions": 10,
+			"final_backing": {
+				"attached": false,
+				"replaying": false,
+				"requested": false
+			},
+			"following_gaps": {
+				"count": 0
+			},
+			"frames": 7889,
+			"frozen": false,
+			"hit_gaps": {
+				"count": 0
+			},
+			"initial_backing": {
+				"attached": false,
+				"replaying": false,
+				"requested": false
+			},
+			"max_gap_us": 6552,
+			"mean_fps": 1577.67063100826,
+			"mean_gap_us": 633.845861325897,
+			"moving_frames": 7888,
+			"native_gaps": {
+				"count": 7889,
+				"max_us": 6552,
+				"mean_us": 633.845861325897,
+				"p50_us": 600,
+				"p95_us": 933,
+				"p99_us": 1238
+			},
+			"p50_us": 600,
+			"p95_us": 933,
+			"p99_us": 1238,
+			"page": "electrical",
+			"particle_max": 41,
+			"physics_free_running": true,
+			"production_end": {
+				"shell": {
+					"baked": 12,
+					"counts": {
+						"baked": 12
+					},
+					"requested": true,
+					"total": 12
+				},
+				"valid": true
+			},
+			"production_start": {
+				"shell": {
+					"baked": 12,
+					"counts": {
+						"baked": 12
+					},
+					"requested": true,
+					"total": 12
+				},
+				"valid": true
+			},
+			"publications": 25,
+			"rate": 5,
+			"refresh_submissions": 0,
+			"repeat": 1,
+			"replay_frames": 0,
+			"root_draws_mean": 270.0,
+			"sample_end_unix_seconds": 1797379248.686,
+			"sample_start_unix_seconds": 1797379243.686,
+			"sample_us": 5000000,
+			"start_digest": "01493e6c232becf025a10c538537244a909a6c5a317b04487359937cf4d37110",
+			"texture_after": 80252679,
+			"texture_before": 80252679,
+			"wall_us": 5000410,
+			"whole_draws_mean": 270.0,
+			"workload": "fault5"
+		},
+		{
+			"active_frames": 1576,
+			"active_gaps": {
+				"count": 1576,
+				"max_us": 11270,
+				"mean_us": 804.100888324873,
+				"p50_us": 749,
+				"p95_us": 1110,
+				"p99_us": 1481
+			},
+			"active_us": 1267263,
+			"advanced_seconds": 5,
+			"backing_mode": "C",
+			"canvas_samples": 456,
+			"child_draws_mean": 0.0,
+			"dirty_gaps": {
+				"count": 0
+			},
+			"drawn_frames": 6848,
+			"end_digest": "5add4b6f7b4852e588d4738bac29b5e753b3c9e89e63349820089b57256d17e8",
+			"final_backing": {
+				"attached": true,
+				"attempts": 1,
+				"confirmed": 1,
+				"fallbacks": 0,
+				"generation": 1,
+				"hits": 6851,
+				"instrument": "communications",
+				"lease": 2,
+				"pending": -1,
+				"policy_reason": "attached",
+				"reason": "resident",
+				"replaying": true,
+				"requested": true,
+				"requests": 1,
+				"resident": 1,
+				"size": "(2560, 1440)",
+				"source_items": 13,
+				"waiting": false
+			},
+			"following_gaps": {
+				"count": 0
+			},
+			"frames": 6848,
+			"frozen": false,
+			"hit_gaps": {
+				"count": 6847,
+				"max_us": 11270,
+				"mean_us": 730.218927997663,
+				"p50_us": 688,
+				"p95_us": 1063,
+				"p99_us": 1348
+			},
+			"initial_backing": {
+				"attached": true,
+				"attempts": 1,
+				"confirmed": 1,
+				"fallbacks": 0,
+				"generation": 1,
+				"hits": 4,
+				"instrument": "communications",
+				"lease": 2,
+				"pending": -1,
+				"policy_reason": "attached",
+				"reason": "resident",
+				"replaying": true,
+				"requested": true,
+				"requests": 1,
+				"resident": 1,
+				"size": "(2560, 1440)",
+				"source_items": 13,
+				"waiting": false
+			},
+			"max_gap_us": 11270,
+			"mean_fps": 1368.22028666293,
+			"mean_gap_us": 730.876460280374,
+			"moving_frames": 1573,
+			"native_gaps": {
+				"count": 1,
+				"max_us": 5233,
+				"mean_us": 5233.0,
+				"p50_us": 5233,
+				"p95_us": 5233,
+				"p99_us": 5233
+			},
+			"p50_us": 688,
+			"p95_us": 1063,
+			"p99_us": 1349,
+			"page": "communications",
+			"physics_free_running": true,
+			"production_end": {
+				"comms": {
+					"acquisition": {
+						"attempts": 1,
+						"last": {
+							"matrix_loaded": false,
+							"matrix_us": 105,
+							"static_loaded": false,
+							"static_us": 240,
+							"total_us": 346
+						}
+					},
+					"baked": 0,
+					"matrix": {
+						"baked": 0,
+						"reason": "native",
+						"total": 10,
+						"valid": false
+					},
+					"requested": true,
+					"static": {
+						"baked": 0,
+						"roles": {},
+						"total": 0
+					},
+					"total": 20
+				},
+				"compact": {
+					"baked": 0,
+					"expected": 30,
+					"native_roles": [
+						"SAT-01/off",
+						"SAT-01/anti",
+						"SAT-01/deice",
+						"SAT-01/target",
+						"SAT-01/assign",
+						"SAT-01/track",
+						"SAT-01/connect",
+						"SAT-01/upload",
+						"SAT-01/power",
+						"SAT-02/off",
+						"SAT-02/anti",
+						"SAT-02/deice",
+						"SAT-02/target",
+						"SAT-02/assign",
+						"SAT-02/track",
+						"SAT-02/connect",
+						"SAT-02/upload",
+						"SAT-02/power",
+						"HF-01/channel",
+						"HF-01/assign",
+						"HF-01/connect",
+						"HF-01/query",
+						"HF-01/power",
+						"VHF-01/channel",
+						"VHF-01/assign",
+						"VHF-01/connect",
+						"VHF-01/query",
+						"VHF-01/power",
+						"NET-01/power",
+						"NET-02/power"
+					],
+					"requested": false,
+					"total": 30,
+					"valid": true
+				},
+				"shell": {
+					"baked": 12,
+					"counts": {
+						"baked": 12
+					},
+					"requested": true,
+					"total": 12
+				},
+				"valid": true
+			},
+			"production_start": {
+				"comms": {
+					"acquisition": {
+						"attempts": 1,
+						"last": {
+							"matrix_loaded": false,
+							"matrix_us": 105,
+							"static_loaded": false,
+							"static_us": 240,
+							"total_us": 346
+						}
+					},
+					"baked": 0,
+					"matrix": {
+						"baked": 0,
+						"reason": "native",
+						"total": 10,
+						"valid": false
+					},
+					"requested": true,
+					"static": {
+						"baked": 0,
+						"roles": {},
+						"total": 0
+					},
+					"total": 20
+				},
+				"compact": {
+					"baked": 0,
+					"expected": 30,
+					"native_roles": [
+						"SAT-01/off",
+						"SAT-01/anti",
+						"SAT-01/deice",
+						"SAT-01/target",
+						"SAT-01/assign",
+						"SAT-01/track",
+						"SAT-01/connect",
+						"SAT-01/upload",
+						"SAT-01/power",
+						"SAT-02/off",
+						"SAT-02/anti",
+						"SAT-02/deice",
+						"SAT-02/target",
+						"SAT-02/assign",
+						"SAT-02/track",
+						"SAT-02/connect",
+						"SAT-02/upload",
+						"SAT-02/power",
+						"HF-01/channel",
+						"HF-01/assign",
+						"HF-01/connect",
+						"HF-01/query",
+						"HF-01/power",
+						"VHF-01/channel",
+						"VHF-01/assign",
+						"VHF-01/connect",
+						"VHF-01/query",
+						"VHF-01/power",
+						"NET-01/power",
+						"NET-02/power"
+					],
+					"requested": false,
+					"total": 30,
+					"valid": true
+				},
+				"shell": {
+					"baked": 12,
+					"counts": {
+						"baked": 12
+					},
+					"requested": true,
+					"total": 12
+				},
+				"valid": true
+			},
+			"publications": 9,
+			"pulse_frames": {
+				"HF-01": 1576,
+				"VHF-01": 1576
+			},
+			"query_commands": 4,
+			"rate": 1,
+			"refresh_submissions": 0,
+			"repeat": 1,
+			"replay_frames": 6847,
+			"root_draws_mean": 278.399122807018,
+			"sample_end_unix_seconds": 1797379253.969,
+			"sample_start_unix_seconds": 1797379248.964,
+			"sample_us": 5000000,
+			"start_digest": "76c178568a618e0ea44c89338afbfd6b56a7db7765ebb2cdcc5af91c55778749",
+			"texture_after": 109743879,
+			"texture_before": 109743879,
+			"wall_us": 5005042,
+			"whole_draws_mean": 278.399122807018,
+			"workload": "traffic1"
+		},
+		{
+			"active_frames": 9187,
+			"active_gaps": {
+				"count": 9187,
+				"max_us": 6931,
+				"mean_us": 544.305322738652,
+				"p50_us": 516,
+				"p95_us": 786,
+				"p99_us": 1033
+			},
+			"active_us": 5000533,
+			"advanced_seconds": 25,
+			"backing_mode": "C",
+			"canvas_samples": 612,
+			"child_draws_mean": 0.0,
+			"dirty_gaps": {
+				"count": 1,
+				"max_us": 783,
+				"mean_us": 783.0,
+				"p50_us": 783,
+				"p95_us": 783,
+				"p99_us": 783
+			},
+			"drawn_frames": 9187,
+			"end_digest": "a439b774cfb855d5578003306e75751d5ae2294354caac92296025929ab8fbf0",
+			"fault_frames": 9187,
+			"fault_transitions": 10,
+			"final_backing": {
+				"attached": true,
+				"attempts": 2,
+				"confirmed": 2,
+				"fallbacks": 0,
+				"generation": 3,
+				"hits": 9189,
+				"instrument": "electrical",
+				"lease": 8,
+				"pending": -1,
+				"policy_reason": "attached",
+				"reason": "resident",
+				"replaying": true,
+				"requested": true,
+				"requests": 2,
+				"resident": 3,
+				"size": "(2560, 1440)",
+				"source_items": 6,
+				"waiting": false
+			},
+			"following_gaps": {
+				"count": 1,
+				"max_us": 421,
+				"mean_us": 421.0,
+				"p50_us": 421,
+				"p95_us": 421,
+				"p99_us": 421
+			},
+			"frames": 9187,
+			"frozen": false,
+			"hit_gaps": {
+				"count": 9184,
+				"max_us": 6931,
+				"mean_us": 544.344294425087,
+				"p50_us": 516,
+				"p95_us": 786,
+				"p99_us": 1033
+			},
+			"initial_backing": {
+				"attached": true,
+				"attempts": 2,
+				"confirmed": 1,
+				"fallbacks": 0,
+				"generation": 1,
+				"hits": 4,
+				"instrument": "electrical",
+				"lease": 8,
+				"pending": -1,
+				"policy_reason": "attached",
+				"reason": "resident",
+				"replaying": true,
+				"requested": true,
+				"requests": 1,
+				"resident": 1,
+				"size": "(2560, 1440)",
+				"source_items": 6,
+				"waiting": false
+			},
+			"max_gap_us": 6931,
+			"mean_fps": 1837.20415403718,
+			"mean_gap_us": 544.305322738652,
+			"moving_frames": 9186,
+			"native_gaps": {
+				"count": 1,
+				"max_us": 71,
+				"mean_us": 71.0,
+				"p50_us": 71,
+				"p95_us": 71,
+				"p99_us": 71
+			},
+			"p50_us": 516,
+			"p95_us": 786,
+			"p99_us": 1033,
+			"page": "electrical",
+			"particle_max": 41,
+			"physics_free_running": true,
+			"production_end": {
+				"shell": {
+					"baked": 12,
+					"counts": {
+						"baked": 12
+					},
+					"requested": true,
+					"total": 12
+				},
+				"valid": true
+			},
+			"production_start": {
+				"shell": {
+					"baked": 12,
+					"counts": {
+						"baked": 12
+					},
+					"requested": true,
+					"total": 12
+				},
+				"valid": true
+			},
+			"publications": 25,
+			"rate": 5,
+			"refresh_submissions": 1,
+			"repeat": 1,
+			"replay_frames": 9185,
+			"root_draws_mean": 196.0,
+			"sample_end_unix_seconds": 1797379259.188,
+			"sample_start_unix_seconds": 1797379254.188,
+			"sample_us": 5000000,
+			"start_digest": "01493e6c232becf025a10c538537244a909a6c5a317b04487359937cf4d37110",
+			"texture_after": 109743879,
+			"texture_before": 109743879,
+			"wall_us": 5000533,
+			"whole_draws_mean": 196.0,
+			"workload": "fault5"
+		},
+		{
+			"active_frames": 9202,
+			"active_gaps": {
+				"count": 9202,
+				"max_us": 6082,
+				"mean_us": 543.397739621821,
+				"p50_us": 521,
+				"p95_us": 773,
+				"p99_us": 1009
+			},
+			"active_us": 5000346,
+			"advanced_seconds": 25,
+			"backing_mode": "C",
+			"canvas_samples": 613,
+			"child_draws_mean": 0.0,
+			"dirty_gaps": {
+				"count": 1,
+				"max_us": 749,
+				"mean_us": 749.0,
+				"p50_us": 749,
+				"p95_us": 749,
+				"p99_us": 749
+			},
+			"drawn_frames": 9202,
+			"end_digest": "a439b774cfb855d5578003306e75751d5ae2294354caac92296025929ab8fbf0",
+			"fault_frames": 9202,
+			"fault_transitions": 10,
+			"final_backing": {
+				"attached": true,
+				"attempts": 3,
+				"confirmed": 2,
+				"fallbacks": 0,
+				"generation": 3,
+				"hits": 9204,
+				"instrument": "electrical",
+				"lease": 14,
+				"pending": -1,
+				"policy_reason": "attached",
+				"reason": "resident",
+				"replaying": true,
+				"requested": true,
+				"requests": 2,
+				"resident": 3,
+				"size": "(2560, 1440)",
+				"source_items": 6,
+				"waiting": false
+			},
+			"following_gaps": {
+				"count": 1,
+				"max_us": 453,
+				"mean_us": 453.0,
+				"p50_us": 453,
+				"p95_us": 453,
+				"p99_us": 453
+			},
+			"frames": 9202,
+			"frozen": false,
+			"hit_gaps": {
+				"count": 9199,
+				"max_us": 6082,
+				"mean_us": 543.437656266986,
+				"p50_us": 521,
+				"p95_us": 773,
+				"p99_us": 1011
+			},
+			"initial_backing": {
+				"attached": true,
+				"attempts": 3,
+				"confirmed": 1,
+				"fallbacks": 0,
+				"generation": 1,
+				"hits": 4,
+				"instrument": "electrical",
+				"lease": 14,
+				"pending": -1,
+				"policy_reason": "attached",
+				"reason": "resident",
+				"replaying": true,
+				"requested": true,
+				"requests": 1,
+				"resident": 1,
+				"size": "(2560, 1440)",
+				"source_items": 6,
+				"waiting": false
+			},
+			"max_gap_us": 6082,
+			"mean_fps": 1840.2726531324,
+			"mean_gap_us": 543.397739621821,
+			"moving_frames": 9201,
+			"native_gaps": {
+				"count": 1,
+				"max_us": 61,
+				"mean_us": 61.0,
+				"p50_us": 61,
+				"p95_us": 61,
+				"p99_us": 61
+			},
+			"p50_us": 521,
+			"p95_us": 773,
+			"p99_us": 1009,
+			"page": "electrical",
+			"particle_max": 41,
+			"physics_free_running": true,
+			"production_end": {
+				"shell": {
+					"baked": 12,
+					"counts": {
+						"baked": 12
+					},
+					"requested": true,
+					"total": 12
+				},
+				"valid": true
+			},
+			"production_start": {
+				"shell": {
+					"baked": 12,
+					"counts": {
+						"baked": 12
+					},
+					"requested": true,
+					"total": 12
+				},
+				"valid": true
+			},
+			"publications": 25,
+			"rate": 5,
+			"refresh_submissions": 1,
+			"repeat": 2,
+			"replay_frames": 9200,
+			"root_draws_mean": 196.0,
+			"sample_end_unix_seconds": 1797379264.402,
+			"sample_start_unix_seconds": 1797379259.402,
+			"sample_us": 5000000,
+			"start_digest": "01493e6c232becf025a10c538537244a909a6c5a317b04487359937cf4d37110",
+			"texture_after": 109743879,
+			"texture_before": 109743879,
+			"wall_us": 5000346,
+			"whole_draws_mean": 196.0,
+			"workload": "fault5"
+		},
+		{
+			"active_frames": 1560,
+			"active_gaps": {
+				"count": 1560,
+				"max_us": 11464,
+				"mean_us": 813.332692307692,
+				"p50_us": 756,
+				"p95_us": 1095,
+				"p99_us": 1332
+			},
+			"active_us": 1268799,
+			"advanced_seconds": 5,
+			"backing_mode": "C",
+			"canvas_samples": 459,
+			"child_draws_mean": 0.0,
+			"dirty_gaps": {
+				"count": 0
+			},
+			"drawn_frames": 6898,
+			"end_digest": "5add4b6f7b4852e588d4738bac29b5e753b3c9e89e63349820089b57256d17e8",
+			"final_backing": {
+				"attached": true,
+				"attempts": 4,
+				"confirmed": 1,
+				"fallbacks": 0,
+				"generation": 1,
+				"hits": 6901,
+				"instrument": "communications",
+				"lease": 19,
+				"pending": -1,
+				"policy_reason": "attached",
+				"reason": "resident",
+				"replaying": true,
+				"requested": true,
+				"requests": 1,
+				"resident": 1,
+				"size": "(2560, 1440)",
+				"source_items": 13,
+				"waiting": false
+			},
+			"following_gaps": {
+				"count": 0
+			},
+			"frames": 6898,
+			"frozen": false,
+			"hit_gaps": {
+				"count": 6897,
+				"max_us": 11464,
+				"mean_us": 723.42598231115,
+				"p50_us": 683,
+				"p95_us": 1051,
+				"p99_us": 1332
+			},
+			"initial_backing": {
+				"attached": true,
+				"attempts": 4,
+				"confirmed": 1,
+				"fallbacks": 0,
+				"generation": 1,
+				"hits": 4,
+				"instrument": "communications",
+				"lease": 19,
+				"pending": -1,
+				"policy_reason": "attached",
+				"reason": "resident",
+				"replaying": true,
+				"requested": true,
+				"requests": 1,
+				"resident": 1,
+				"size": "(2560, 1440)",
+				"source_items": 13,
+				"waiting": false
+			},
+			"max_gap_us": 11464,
+			"mean_fps": 1379.5078488757,
+			"mean_gap_us": 724.896201797623,
+			"moving_frames": 1557,
+			"native_gaps": {
+				"count": 1,
+				"max_us": 10865,
+				"mean_us": 10865.0,
+				"p50_us": 10865,
+				"p95_us": 10865,
+				"p99_us": 10865
+			},
+			"p50_us": 683,
+			"p95_us": 1051,
+			"p99_us": 1337,
+			"page": "communications",
+			"physics_free_running": true,
+			"production_end": {
+				"comms": {
+					"acquisition": {
+						"attempts": 1,
+						"last": {
+							"matrix_loaded": false,
+							"matrix_us": 98,
+							"static_loaded": false,
+							"static_us": 217,
+							"total_us": 315
+						}
+					},
+					"baked": 0,
+					"matrix": {
+						"baked": 0,
+						"reason": "native",
+						"total": 10,
+						"valid": false
+					},
+					"requested": true,
+					"static": {
+						"baked": 0,
+						"roles": {},
+						"total": 0
+					},
+					"total": 20
+				},
+				"compact": {
+					"baked": 0,
+					"expected": 30,
+					"native_roles": [
+						"SAT-01/off",
+						"SAT-01/anti",
+						"SAT-01/deice",
+						"SAT-01/target",
+						"SAT-01/assign",
+						"SAT-01/track",
+						"SAT-01/connect",
+						"SAT-01/upload",
+						"SAT-01/power",
+						"SAT-02/off",
+						"SAT-02/anti",
+						"SAT-02/deice",
+						"SAT-02/target",
+						"SAT-02/assign",
+						"SAT-02/track",
+						"SAT-02/connect",
+						"SAT-02/upload",
+						"SAT-02/power",
+						"HF-01/channel",
+						"HF-01/assign",
+						"HF-01/connect",
+						"HF-01/query",
+						"HF-01/power",
+						"VHF-01/channel",
+						"VHF-01/assign",
+						"VHF-01/connect",
+						"VHF-01/query",
+						"VHF-01/power",
+						"NET-01/power",
+						"NET-02/power"
+					],
+					"requested": false,
+					"total": 30,
+					"valid": true
+				},
+				"shell": {
+					"baked": 12,
+					"counts": {
+						"baked": 12
+					},
+					"requested": true,
+					"total": 12
+				},
+				"valid": true
+			},
+			"production_start": {
+				"comms": {
+					"acquisition": {
+						"attempts": 1,
+						"last": {
+							"matrix_loaded": false,
+							"matrix_us": 98,
+							"static_loaded": false,
+							"static_us": 217,
+							"total_us": 315
+						}
+					},
+					"baked": 0,
+					"matrix": {
+						"baked": 0,
+						"reason": "native",
+						"total": 10,
+						"valid": false
+					},
+					"requested": true,
+					"static": {
+						"baked": 0,
+						"roles": {},
+						"total": 0
+					},
+					"total": 20
+				},
+				"compact": {
+					"baked": 0,
+					"expected": 30,
+					"native_roles": [
+						"SAT-01/off",
+						"SAT-01/anti",
+						"SAT-01/deice",
+						"SAT-01/target",
+						"SAT-01/assign",
+						"SAT-01/track",
+						"SAT-01/connect",
+						"SAT-01/upload",
+						"SAT-01/power",
+						"SAT-02/off",
+						"SAT-02/anti",
+						"SAT-02/deice",
+						"SAT-02/target",
+						"SAT-02/assign",
+						"SAT-02/track",
+						"SAT-02/connect",
+						"SAT-02/upload",
+						"SAT-02/power",
+						"HF-01/channel",
+						"HF-01/assign",
+						"HF-01/connect",
+						"HF-01/query",
+						"HF-01/power",
+						"VHF-01/channel",
+						"VHF-01/assign",
+						"VHF-01/connect",
+						"VHF-01/query",
+						"VHF-01/power",
+						"NET-01/power",
+						"NET-02/power"
+					],
+					"requested": false,
+					"total": 30,
+					"valid": true
+				},
+				"shell": {
+					"baked": 12,
+					"counts": {
+						"baked": 12
+					},
+					"requested": true,
+					"total": 12
+				},
+				"valid": true
+			},
+			"publications": 9,
+			"pulse_frames": {
+				"HF-01": 1560,
+				"VHF-01": 1560
+			},
+			"query_commands": 4,
+			"rate": 1,
+			"refresh_submissions": 0,
+			"repeat": 2,
+			"replay_frames": 6897,
+			"root_draws_mean": 278.320261437908,
+			"sample_end_unix_seconds": 1797379269.67,
+			"sample_start_unix_seconds": 1797379264.67,
+			"sample_us": 5000000,
+			"start_digest": "76c178568a618e0ea44c89338afbfd6b56a7db7765ebb2cdcc5af91c55778749",
+			"texture_after": 109743879,
+			"texture_before": 109743879,
+			"wall_us": 5000334,
+			"whole_draws_mean": 278.320261437908,
+			"workload": "traffic1"
+		},
+		{
+			"active_frames": 7897,
+			"active_gaps": {
+				"count": 7897,
+				"max_us": 5921,
+				"mean_us": 633.183993921742,
+				"p50_us": 595,
+				"p95_us": 942,
+				"p99_us": 1247
+			},
+			"active_us": 5000254,
+			"advanced_seconds": 24,
+			"backing_mode": "A",
+			"canvas_samples": 526,
+			"child_draws_mean": 0.0,
+			"dirty_gaps": {
+				"count": 0
+			},
+			"drawn_frames": 7897,
+			"end_digest": "8c654f09fad154f353a2497a42f64aca495f8480d9c42af2eca483b776ce5092",
+			"fault_frames": 7897,
+			"fault_transitions": 10,
+			"final_backing": {
+				"attached": false,
+				"attempts": 4,
+				"confirmed": 1,
+				"fallbacks": 0,
+				"generation": 1,
+				"hits": 6901,
+				"instrument": "",
+				"lease": 23,
+				"pending": -1,
+				"policy_reason": "page departure",
+				"reason": "page departure",
+				"replaying": false,
+				"requested": false,
+				"requests": 1,
+				"resident": -1,
+				"size": "(0, 0)",
+				"source_items": 0,
+				"waiting": false
+			},
+			"following_gaps": {
+				"count": 0
+			},
+			"frames": 7897,
+			"frozen": false,
+			"hit_gaps": {
+				"count": 0
+			},
+			"initial_backing": {
+				"attached": false,
+				"attempts": 4,
+				"confirmed": 1,
+				"fallbacks": 0,
+				"generation": 1,
+				"hits": 6901,
+				"instrument": "",
+				"lease": 23,
+				"pending": -1,
+				"policy_reason": "page departure",
+				"reason": "page departure",
+				"replaying": false,
+				"requested": false,
+				"requests": 1,
+				"resident": -1,
+				"size": "(0, 0)",
+				"source_items": 0,
+				"waiting": false
+			},
+			"max_gap_us": 5921,
+			"mean_fps": 1579.31977055566,
+			"mean_gap_us": 633.183993921742,
+			"moving_frames": 7896,
+			"native_gaps": {
+				"count": 7897,
+				"max_us": 5921,
+				"mean_us": 633.183993921742,
+				"p50_us": 595,
+				"p95_us": 942,
+				"p99_us": 1247
+			},
+			"p50_us": 595,
+			"p95_us": 942,
+			"p99_us": 1247,
+			"page": "electrical",
+			"particle_max": 41,
+			"physics_free_running": true,
+			"production_end": {
+				"shell": {
+					"baked": 12,
+					"counts": {
+						"baked": 12
+					},
+					"requested": true,
+					"total": 12
+				},
+				"valid": true
+			},
+			"production_start": {
+				"shell": {
+					"baked": 12,
+					"counts": {
+						"baked": 12
+					},
+					"requested": true,
+					"total": 12
+				},
+				"valid": true
+			},
+			"publications": 24,
+			"rate": 5,
+			"refresh_submissions": 0,
+			"repeat": 2,
+			"replay_frames": 0,
+			"root_draws_mean": 270.0,
+			"sample_end_unix_seconds": 1797379274.877,
+			"sample_start_unix_seconds": 1797379269.877,
+			"sample_us": 5000000,
+			"start_digest": "01493e6c232becf025a10c538537244a909a6c5a317b04487359937cf4d37110",
+			"texture_after": 80252679,
+			"texture_before": 80252679,
+			"wall_us": 5000254,
+			"whole_draws_mean": 270.0,
+			"workload": "fault5"
+		},
+		{
+			"active_frames": 1126,
+			"active_gaps": {
+				"count": 1126,
+				"max_us": 13644,
+				"mean_us": 1132.04529307282,
+				"p50_us": 1032,
+				"p95_us": 1643,
+				"p99_us": 1962
+			},
+			"active_us": 1274683,
+			"advanced_seconds": 5,
+			"backing_mode": "A",
+			"canvas_samples": 315,
+			"child_draws_mean": 0.0,
+			"dirty_gaps": {
+				"count": 0
+			},
+			"drawn_frames": 4728,
+			"end_digest": "5add4b6f7b4852e588d4738bac29b5e753b3c9e89e63349820089b57256d17e8",
+			"final_backing": {
+				"attached": false,
+				"attempts": 4,
+				"confirmed": 1,
+				"fallbacks": 0,
+				"generation": 1,
+				"hits": 6901,
+				"instrument": "",
+				"lease": 24,
+				"pending": -1,
+				"policy_reason": "page departure",
+				"reason": "page departure",
+				"replaying": false,
+				"requested": false,
+				"requests": 1,
+				"resident": -1,
+				"size": "(0, 0)",
+				"source_items": 0,
+				"waiting": false
+			},
+			"following_gaps": {
+				"count": 0
+			},
+			"frames": 4728,
+			"frozen": false,
+			"hit_gaps": {
+				"count": 0
+			},
+			"initial_backing": {
+				"attached": false,
+				"attempts": 4,
+				"confirmed": 1,
+				"fallbacks": 0,
+				"generation": 1,
+				"hits": 6901,
+				"instrument": "",
+				"lease": 24,
+				"pending": -1,
+				"policy_reason": "page departure",
+				"reason": "page departure",
+				"replaying": false,
+				"requested": false,
+				"requests": 1,
+				"resident": -1,
+				"size": "(0, 0)",
+				"source_items": 0,
+				"waiting": false
+			},
+			"max_gap_us": 13644,
+			"mean_fps": 945.442867395439,
+			"mean_gap_us": 1057.70537225042,
+			"moving_frames": 1123,
+			"native_gaps": {
+				"count": 4728,
+				"max_us": 13644,
+				"mean_us": 1057.70537225042,
+				"p50_us": 986,
+				"p95_us": 1532,
+				"p99_us": 1893
+			},
+			"p50_us": 986,
+			"p95_us": 1532,
+			"p99_us": 1893,
+			"page": "communications",
+			"physics_free_running": true,
+			"production_end": {
+				"comms": {
+					"acquisition": {
+						"attempts": 1,
+						"last": {
+							"matrix_loaded": false,
+							"matrix_us": 101,
+							"static_loaded": false,
+							"static_us": 223,
+							"total_us": 324
+						}
+					},
+					"baked": 0,
+					"matrix": {
+						"baked": 0,
+						"reason": "native",
+						"total": 10,
+						"valid": false
+					},
+					"requested": true,
+					"static": {
+						"baked": 0,
+						"roles": {},
+						"total": 0
+					},
+					"total": 20
+				},
+				"compact": {
+					"baked": 0,
+					"expected": 30,
+					"native_roles": [
+						"SAT-01/off",
+						"SAT-01/anti",
+						"SAT-01/deice",
+						"SAT-01/target",
+						"SAT-01/assign",
+						"SAT-01/track",
+						"SAT-01/connect",
+						"SAT-01/upload",
+						"SAT-01/power",
+						"SAT-02/off",
+						"SAT-02/anti",
+						"SAT-02/deice",
+						"SAT-02/target",
+						"SAT-02/assign",
+						"SAT-02/track",
+						"SAT-02/connect",
+						"SAT-02/upload",
+						"SAT-02/power",
+						"HF-01/channel",
+						"HF-01/assign",
+						"HF-01/connect",
+						"HF-01/query",
+						"HF-01/power",
+						"VHF-01/channel",
+						"VHF-01/assign",
+						"VHF-01/connect",
+						"VHF-01/query",
+						"VHF-01/power",
+						"NET-01/power",
+						"NET-02/power"
+					],
+					"requested": false,
+					"total": 30,
+					"valid": true
+				},
+				"shell": {
+					"baked": 12,
+					"counts": {
+						"baked": 12
+					},
+					"requested": true,
+					"total": 12
+				},
+				"valid": true
+			},
+			"production_start": {
+				"comms": {
+					"acquisition": {
+						"attempts": 1,
+						"last": {
+							"matrix_loaded": false,
+							"matrix_us": 101,
+							"static_loaded": false,
+							"static_us": 223,
+							"total_us": 324
+						}
+					},
+					"baked": 0,
+					"matrix": {
+						"baked": 0,
+						"reason": "native",
+						"total": 10,
+						"valid": false
+					},
+					"requested": true,
+					"static": {
+						"baked": 0,
+						"roles": {},
+						"total": 0
+					},
+					"total": 20
+				},
+				"compact": {
+					"baked": 0,
+					"expected": 30,
+					"native_roles": [
+						"SAT-01/off",
+						"SAT-01/anti",
+						"SAT-01/deice",
+						"SAT-01/target",
+						"SAT-01/assign",
+						"SAT-01/track",
+						"SAT-01/connect",
+						"SAT-01/upload",
+						"SAT-01/power",
+						"SAT-02/off",
+						"SAT-02/anti",
+						"SAT-02/deice",
+						"SAT-02/target",
+						"SAT-02/assign",
+						"SAT-02/track",
+						"SAT-02/connect",
+						"SAT-02/upload",
+						"SAT-02/power",
+						"HF-01/channel",
+						"HF-01/assign",
+						"HF-01/connect",
+						"HF-01/query",
+						"HF-01/power",
+						"VHF-01/channel",
+						"VHF-01/assign",
+						"VHF-01/connect",
+						"VHF-01/query",
+						"VHF-01/power",
+						"NET-01/power",
+						"NET-02/power"
+					],
+					"requested": false,
+					"total": 30,
+					"valid": true
+				},
+				"shell": {
+					"baked": 12,
+					"counts": {
+						"baked": 12
+					},
+					"requested": true,
+					"total": 12
+				},
+				"valid": true
+			},
+			"publications": 9,
+			"pulse_frames": {
+				"HF-01": 1126,
+				"VHF-01": 1126
+			},
+			"query_commands": 4,
+			"rate": 1,
+			"refresh_submissions": 0,
+			"repeat": 2,
+			"replay_frames": 0,
+			"root_draws_mean": 465.279365079365,
+			"sample_end_unix_seconds": 1797379280.141,
+			"sample_start_unix_seconds": 1797379275.141,
+			"sample_us": 5000000,
+			"start_digest": "76c178568a618e0ea44c89338afbfd6b56a7db7765ebb2cdcc5af91c55778749",
+			"texture_after": 80252679,
+			"texture_before": 80252679,
+			"wall_us": 5000831,
+			"whole_draws_mean": 465.279365079365,
+			"workload": "traffic1"
+		}
+	],
+	"cpu": "12th Gen Intel(R) Core(TM) i5-12400F",
+	"display_driver": "Windows",
+	"embedded": false,
+	"engine": "4.7.2-stable (official)",
+	"error": "P5 physical resize rejected: { \"original\": \"(2560, 1440)\", \"windowed\": \"(2400, 1350)\", \"restored\": \"(2560, 1440)\", \"retired\": true, \"mask_restored\": true, \"unsupported_delta\": 0, \"restored_delta\": 0, \"native_delta\": 1, \"reacquired\": true, \"state_equal\": true, \"memory_released\": true, \"mode\": \"physical_resize\", \"coverage\": { \"valid\": true, \"shell\": { \"requested\": true, \"baked\": 12, \"total\": 12, \"counts\": { \"baked\": 12 } } } } / ",
+	"fixture": {
+		"authored_scenario": {
+			"digest": "307a405e8af5a3a1827fc41eab92eb9d8879aa2f4cf1094b4296f48a411b7dd6"
+		},
+		"case_count": 8,
+		"catalogue": {
+			"actual_ids": [
+				"orbital-001",
+				"orbital-002",
+				"orbital-003",
+				"orbital-004",
+				"orbital-005",
+				"orbital-006",
+				"orbital-007",
+				"orbital-008",
+				"orbital-009",
+				"orbital-010",
+				"orbital-011",
+				"orbital-012",
+				"orbital-013",
+				"orbital-014",
+				"orbital-015",
+				"orbital-016",
+				"orbital-017",
+				"orbital-018",
+				"orbital-019",
+				"orbital-020",
+				"orbital-021",
+				"orbital-022"
+			],
+			"known_ids": [
+				"orbital-001",
+				"orbital-002",
+				"orbital-003",
+				"orbital-004",
+				"orbital-005",
+				"orbital-006",
+				"orbital-007",
+				"orbital-008",
+				"orbital-009",
+				"orbital-010",
+				"orbital-011",
+				"orbital-012",
+				"orbital-013",
+				"orbital-014",
+				"orbital-015",
+				"orbital-016",
+				"orbital-017",
+				"orbital-018",
+				"orbital-019",
+				"orbital-020",
+				"orbital-021",
+				"orbital-022"
+			],
+			"revision": 0
+		},
+		"initial_scenario_second": 259200,
+		"sample_us": 5000000,
+		"scenario": "P5 actual COMMS traffic1 / Electrical fault5, free-running A/C/C/A and physical window transition",
+		"warmup_us": 0
+	},
+	"fps_limit": 90,
+	"fps_overlay": false,
+	"geometry_mode": "shapes",
+	"gpu": "AMD Radeon RX 9070",
+	"gpu_api": "3.3.0 Core Profile Context 26.11.2.261114",
+	"gpu_driver_info": [
+		"Advanced Micro Devices, Inc.",
+		"32.0.32029.2010"
+	],
+	"instrumented": false,
+	"interrupted": true,
+	"logical_cpus": 12,
+	"logistics_activity_preview": false,
+	"max_fps": 0,
+	"mesh_backend": "triangle_array",
+	"mode": "shared_graphics_compare",
+	"narrow_invalidation": false,
+	"os": "Windows",
+	"palette": "amber",
+	"portability_arm64": false,
+	"portability_target": "desktop",
+	"power_static_cache": false,
+	"prepared_reuse": true,
+	"process_id": 4208,
+	"production_navigation": [
+		{
+			"attached": {
+				"attached": false,
+				"attempts": 6,
+				"confirmed": 2,
+				"fallbacks": 0,
+				"generation": 3,
+				"hits": 21,
+				"instrument": "",
+				"lease": 40,
+				"pending": -1,
+				"policy_reason": "page departure",
+				"reason": "page departure",
+				"replaying": false,
+				"requested": false,
+				"requests": 2,
+				"resident": -1,
+				"size": "(0, 0)",
+				"source_items": 0,
+				"waiting": false
+			},
+			"delta": 0,
+			"entry": 1,
+			"held_memory": 80252679,
+			"home_memory": 80252679,
+			"leave_us": 5639,
+			"mode": "A",
+			"native_first_us": 8578,
+			"ready_us": 9132,
+			"released_memory": 80252679
+		},
+		{
+			"attached": {
+				"attached": false,
+				"attempts": 6,
+				"confirmed": 2,
+				"fallbacks": 0,
+				"generation": 3,
+				"hits": 21,
+				"instrument": "",
+				"lease": 42,
+				"pending": -1,
+				"policy_reason": "page departure",
+				"reason": "page departure",
+				"replaying": false,
+				"requested": false,
+				"requests": 2,
+				"resident": -1,
+				"size": "(0, 0)",
+				"source_items": 0,
+				"waiting": false
+			},
+			"delta": 0,
+			"entry": 2,
+			"held_memory": 80252679,
+			"home_memory": 80252679,
+			"leave_us": 5858,
+			"mode": "A",
+			"native_first_us": 8846,
+			"ready_us": 9557,
+			"released_memory": 80252679
+		},
+		{
+			"attached": {
+				"attached": true,
+				"attempts": 7,
+				"confirmed": 1,
+				"fallbacks": 0,
+				"generation": 1,
+				"hits": 4,
+				"instrument": "electrical",
+				"lease": 48,
+				"pending": -1,
+				"policy_reason": "attached",
+				"reason": "resident",
+				"replaying": true,
+				"requested": true,
+				"requests": 1,
+				"resident": 1,
+				"size": "(2560, 1440)",
+				"source_items": 6,
+				"waiting": false
+			},
+			"delta": 0,
+			"entry": 1,
+			"held_memory": 109743879,
+			"home_memory": 80252679,
+			"leave_us": 5429,
+			"mode": "C",
+			"native_first_us": 8279,
+			"ready_us": 10306,
+			"released_memory": 80252679
+		},
+		{
+			"attached": {
+				"attached": true,
+				"attempts": 8,
+				"confirmed": 1,
+				"fallbacks": 0,
+				"generation": 1,
+				"hits": 4,
+				"instrument": "electrical",
+				"lease": 53,
+				"pending": -1,
+				"policy_reason": "attached",
+				"reason": "resident",
+				"replaying": true,
+				"requested": true,
+				"requests": 1,
+				"resident": 1,
+				"size": "(2560, 1440)",
+				"source_items": 6,
+				"waiting": false
+			},
+			"delta": 0,
+			"entry": 2,
+			"held_memory": 109743879,
+			"home_memory": 80252679,
+			"leave_us": 5386,
+			"mode": "C",
+			"native_first_us": 7459,
+			"ready_us": 9163,
+			"released_memory": 80252679
+		}
+	],
+	"production_parity": [
+		{
+			"command": "heater SAT-01 OFF",
+			"command_updates": 0,
+			"command_us": 11171,
+			"coverage": {
+				"comms": {
+					"acquisition": {
+						"attempts": 1,
+						"last": {
+							"matrix_loaded": false,
+							"matrix_us": 102,
+							"static_loaded": false,
+							"static_us": 214,
+							"total_us": 316
+						}
+					},
+					"baked": 0,
+					"matrix": {
+						"baked": 0,
+						"reason": "native",
+						"total": 10,
+						"valid": false
+					},
+					"requested": true,
+					"static": {
+						"baked": 0,
+						"roles": {},
+						"total": 0
+					},
+					"total": 20
+				},
+				"compact": {
+					"baked": 0,
+					"expected": 30,
+					"native_roles": [
+						"SAT-01/off",
+						"SAT-01/anti",
+						"SAT-01/deice",
+						"SAT-01/target",
+						"SAT-01/assign",
+						"SAT-01/track",
+						"SAT-01/connect",
+						"SAT-01/upload",
+						"SAT-01/power",
+						"SAT-02/off",
+						"SAT-02/anti",
+						"SAT-02/deice",
+						"SAT-02/target",
+						"SAT-02/assign",
+						"SAT-02/track",
+						"SAT-02/connect",
+						"SAT-02/upload",
+						"SAT-02/power",
+						"HF-01/channel",
+						"HF-01/assign",
+						"HF-01/connect",
+						"HF-01/query",
+						"HF-01/power",
+						"VHF-01/channel",
+						"VHF-01/assign",
+						"VHF-01/connect",
+						"VHF-01/query",
+						"VHF-01/power",
+						"NET-01/power",
+						"NET-02/power"
+					],
+					"requested": false,
+					"total": 30,
+					"valid": true
+				},
+				"shell": {
+					"baked": 12,
+					"counts": {
+						"baked": 12
+					},
+					"requested": true,
+					"total": 12
+				},
+				"valid": true
+			},
+			"deltas": {
+				"command_first": 0,
+				"command_settled": 0,
+				"pose1": 0,
+				"pose2": 0,
+				"selection_first": 0,
+				"selection_settled": 0
+			},
+			"foreground_updates": 0,
+			"instrument": "communications",
+			"mode": "A",
+			"motion": true,
+			"selected": "HF-01",
+			"selection_updates": 0,
+			"selection_us": 6048
+		},
+		{
+			"command_updates": 0,
+			"command_us": 6901,
+			"coverage": {
+				"shell": {
+					"baked": 12,
+					"counts": {
+						"baked": 12
+					},
+					"requested": true,
+					"total": 12
+				},
+				"valid": true
+			},
+			"deltas": {
+				"command_first": 0,
+				"command_settled": 0,
+				"fault_blink": 0,
+				"flow1": 0,
+				"flow2": 0,
+				"maintenance": 0
+			},
+			"fault_exposed": true,
+			"fault_updates": 0,
+			"foreground_updates": 0,
+			"instrument": "electrical",
+			"maintenance": true,
+			"mode": "A"
+		},
+		{
+			"command": "heater SAT-01 OFF",
+			"command_updates": 0,
+			"command_us": 9645,
+			"coverage": {
+				"comms": {
+					"acquisition": {
+						"attempts": 1,
+						"last": {
+							"matrix_loaded": false,
+							"matrix_us": 110,
+							"static_loaded": false,
+							"static_us": 247,
+							"total_us": 359
+						}
+					},
+					"baked": 0,
+					"matrix": {
+						"baked": 0,
+						"reason": "native",
+						"total": 10,
+						"valid": false
+					},
+					"requested": true,
+					"static": {
+						"baked": 0,
+						"roles": {},
+						"total": 0
+					},
+					"total": 20
+				},
+				"compact": {
+					"baked": 0,
+					"expected": 30,
+					"native_roles": [
+						"SAT-01/off",
+						"SAT-01/anti",
+						"SAT-01/deice",
+						"SAT-01/target",
+						"SAT-01/assign",
+						"SAT-01/track",
+						"SAT-01/connect",
+						"SAT-01/upload",
+						"SAT-01/power",
+						"SAT-02/off",
+						"SAT-02/anti",
+						"SAT-02/deice",
+						"SAT-02/target",
+						"SAT-02/assign",
+						"SAT-02/track",
+						"SAT-02/connect",
+						"SAT-02/upload",
+						"SAT-02/power",
+						"HF-01/channel",
+						"HF-01/assign",
+						"HF-01/connect",
+						"HF-01/query",
+						"HF-01/power",
+						"VHF-01/channel",
+						"VHF-01/assign",
+						"VHF-01/connect",
+						"VHF-01/query",
+						"VHF-01/power",
+						"NET-01/power",
+						"NET-02/power"
+					],
+					"requested": false,
+					"total": 30,
+					"valid": true
+				},
+				"shell": {
+					"baked": 12,
+					"counts": {
+						"baked": 12
+					},
+					"requested": true,
+					"total": 12
+				},
+				"valid": true
+			},
+			"deltas": {
+				"command_first": 0,
+				"command_settled": 0,
+				"pose1": 0,
+				"pose2": 0,
+				"selection_first": 0,
+				"selection_settled": 0
+			},
+			"foreground_updates": 0,
+			"instrument": "communications",
+			"mode": "C",
+			"motion": true,
+			"selected": "HF-01",
+			"selection_updates": 1,
+			"selection_us": 7819
+		},
+		{
+			"command_updates": 1,
+			"command_us": 5933,
+			"coverage": {
+				"shell": {
+					"baked": 12,
+					"counts": {
+						"baked": 12
+					},
+					"requested": true,
+					"total": 12
+				},
+				"valid": true
+			},
+			"deltas": {
+				"command_first": 0,
+				"command_settled": 0,
+				"fault_blink": 0,
+				"flow1": 0,
+				"flow2": 0,
+				"maintenance": 0
+			},
+			"fault_exposed": true,
+			"fault_updates": 0,
+			"foreground_updates": 0,
+			"instrument": "electrical",
+			"maintenance": true,
+			"mode": "C"
+		},
+		{
+			"coverage": {
+				"comms": {
+					"acquisition": {
+						"attempts": 1,
+						"last": {
+							"matrix_loaded": false,
+							"matrix_us": 303,
+							"static_loaded": false,
+							"static_us": 266,
+							"total_us": 570
+						}
+					},
+					"baked": 0,
+					"matrix": {
+						"baked": 0,
+						"reason": "native",
+						"total": 10,
+						"valid": false
+					},
+					"requested": true,
+					"static": {
+						"baked": 0,
+						"roles": {},
+						"total": 0
+					},
+					"total": 20
+				},
+				"compact": {
+					"baked": 0,
+					"expected": 30,
+					"native_roles": [
+						"SAT-01/off",
+						"SAT-01/anti",
+						"SAT-01/deice",
+						"SAT-01/target",
+						"SAT-01/assign",
+						"SAT-01/track",
+						"SAT-01/connect",
+						"SAT-01/upload",
+						"SAT-01/power",
+						"SAT-02/off",
+						"SAT-02/anti",
+						"SAT-02/deice",
+						"SAT-02/target",
+						"SAT-02/assign",
+						"SAT-02/track",
+						"SAT-02/connect",
+						"SAT-02/upload",
+						"SAT-02/power",
+						"HF-01/channel",
+						"HF-01/assign",
+						"HF-01/connect",
+						"HF-01/query",
+						"HF-01/power",
+						"VHF-01/channel",
+						"VHF-01/assign",
+						"VHF-01/connect",
+						"VHF-01/query",
+						"VHF-01/power",
+						"NET-01/power",
+						"NET-02/power"
+					],
+					"requested": false,
+					"total": 30,
+					"valid": true
+				},
+				"shell": {
+					"baked": 12,
+					"counts": {
+						"baked": 12
+					},
+					"requested": true,
+					"total": 12
+				},
+				"valid": true
+			},
+			"delta": 0,
+			"hits": 3,
+			"mode": "transfer",
+			"native_restored": true,
+			"same_helper": true
+		},
+		{
+			"coverage": {
+				"shell": {
+					"baked": 12,
+					"counts": {
+						"baked": 12
+					},
+					"requested": true,
+					"total": 12
+				},
+				"valid": true
+			},
+			"mask_restored": true,
+			"memory_released": true,
+			"mode": "physical_resize",
+			"native_delta": 1,
+			"original": "(2560, 1440)",
+			"reacquired": true,
+			"restored": "(2560, 1440)",
+			"restored_delta": 0,
+			"retired": true,
+			"state_equal": true,
+			"unsupported_delta": 0,
+			"windowed": "(2400, 1350)"
+		}
+	],
+	"production_renderers": {
+		"comms": "native_grouped_instruments_ordered_equipment",
+		"distribution": "cached",
+		"electrical": "native_prepared_shapes_regions",
+		"logistics": "native_retained_logical_infrastructure",
+		"network": "native_retained_backdrop_map",
+		"reclamation": "native_grouped_mimic_grouped_lamps",
+		"remote_node": "native_retained_backdrop_context_map",
+		"service": "native_batched_regions"
+	},
+	"production_stage": "P5 physical window transition",
+	"protocol": "retained-portability-v1",
+	"regional_geometry": true,
+	"render_omit": "none",
+	"rendering_driver": "opengl3",
+	"rendering_method": "gl_compatibility",
+	"resolution": "(1066.0, 600.0)",
+	"resolution_audit": {
+		"content_scale_aspect": 4,
+		"content_scale_factor": 1.0,
+		"content_scale_mode": 1,
+		"content_scale_size": "(1024, 600)",
+		"requested": "(2560, 1440)",
+		"root_final": "[X: (2.401501, 0.0), Y: (0.0, 2.4), O: (0.0, 0.0)]",
+		"root_screen": "[X: (2.401501, 0.0), Y: (0.0, 2.4), O: (0.0, 0.0)]",
+		"root_stretch": "[X: (2.401501, 0.0), Y: (0.0, 2.4), O: (0.0, 0.0)]",
+		"root_visible_rect": "[P: (0.0, 0.0), S: (1066.0, 600.0)]",
+		"screen_dpi": 96,
+		"screen_scale": 1.0,
+		"screen_size": "(2560, 1440)",
+		"window_mode": 3
+	},
+	"retained_mesh_resources": false,
+	"revision": "84646bec6b069dc3ed08e31678c41813a353799f",
+	"root_texture_size": "(6148.0, 3457.0)",
+	"root_texture_size_note": "ViewportTexture.get_size() reported value; not physical framebuffer proof (Godot #110922)",
+	"schema": 1,
+	"section_invalidation": true,
+	"service_geometry_mode": "regional",
+	"shape_factor": "shapes",
+	"shared_tier": "comms",
+	"shell_policy": "production 12/12; COMMS 20/20; SAT eligible production coverage",
+	"time_rate": 1,
+	"timing_note": "Matched active workloads, ordinary physics, no timed readbacks; exact frozen comparisons and real OS window geometry transition outside timing.",
+	"utc": "2026-12-16T00:00:38",
+	"vsync": false,
+	"vsync_actual": 0,
+	"vsync_reported": "0",
+	"wall_us": 45833129,
+	"window_size": "(2560, 1440)"
+}
